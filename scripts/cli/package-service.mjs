@@ -149,13 +149,20 @@ export function addSource({ location, id = null }) {
     enabled: true,
     addedAt: new Date().toISOString(),
   };
-  // The fetch runs outside the lock and can take minutes. The write re-reads the list under the
-  // lock, so a source change that finished meanwhile is kept and the duplicate checks see it.
-  const { catalog } = runRefresh(record, { revision: trusted?.commit || null });
-  withSourceConfig((current) => {
-    refuseDuplicateGitSource(normalized, sourceId, current);
-    writeSourceConfig([...current, record]);
-  });
+  // The fetch runs outside the lock and can take minutes, and its listing is only staged. The
+  // write re-reads the list under the lock, so a source change that finished meanwhile is kept and
+  // the duplicate checks see it; only an add that passes them publishes its listing.
+  const staged = runRefresh(record, { revision: trusted?.commit || null, stage: true });
+  const { catalog } = staged;
+  try {
+    withSourceConfig((current) => {
+      refuseDuplicateGitSource(normalized, sourceId, current);
+      staged.publish();
+      writeSourceConfig([...current, record]);
+    });
+  } finally {
+    staged.discard();
+  }
   return {
     source: sourceSummary(record, []),
     packages: catalog.packages.map((item) => item.packageId),

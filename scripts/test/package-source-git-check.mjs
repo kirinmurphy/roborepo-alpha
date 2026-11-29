@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { makeSourceRoots, repoRoot, runCli, runModules, writeRulesPackage } from "./fixtures/package-sources.mjs";
@@ -422,6 +422,46 @@ try {
   }
 
   // A remote that stops responding fails as unavailable instead of hanging the refresh.
+  // ---------------------------------------------------------------------------------------------
+  // Two adds race for one id: the slow one's fetch is held until the fast one has added the source.
+  // The slow add is refused under the lock, and the listing stays the winner's, never the refused
+  // repository's packages under the winner's URL.
+  {
+    const winner = makeRepo("race-winner", { "skills/race-won/SKILL.md": skill("race-won", "The winning repo.") });
+    const loser = makeRepo("race-loser", { "skills/race-lost/SKILL.md": skill("race-lost", "The refused repo.") });
+    const slowBin = path.join(roots.tmp, "slow-git");
+    const gate = path.join(roots.tmp, "slow-git-gate");
+    fs.mkdirSync(slowBin, { recursive: true });
+    const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    // Holds only the loser's fetch, until the gate file exists.
+    fs.writeFileSync(path.join(slowBin, "git"), `#!/bin/sh
+case "$*" in *fetch*race-loser*) while [ ! -e "${gate}" ]; do sleep 0.05; done ;; esac
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+    const slowEnv = { ...roots.env, PATH: `${slowBin}${path.delimiter}${process.env.PATH}` };
+    const slow = spawn(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "package", "source", "add", loser.url, "--id", "race"], { env: slowEnv });
+    let slowOutput = "";
+    slow.stdout.on("data", (chunk) => { slowOutput += chunk; });
+    slow.stderr.on("data", (chunk) => { slowOutput += chunk; });
+    const slowDone = new Promise((resolve) => slow.on("close", resolve));
+    // The loser is past its first duplicate check once it is waiting at the gate.
+    const deadline = Date.now() + 20_000;
+    const raceCache = path.join(roots.stateRoot, "packages", "cache", "race");
+    while (!(fs.existsSync(raceCache) && fs.readdirSync(raceCache).length)) {
+      assert.ok(Date.now() < deadline, "the slow add reached its fetch");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    json("package", "source", "add", winner.url, "--id", "race");
+    fs.writeFileSync(gate, "");
+    const slowStatus = await slowDone;
+    assert.notEqual(slowStatus, 0, `the slower add with the same id is refused\n${slowOutput}`);
+    assert.match(slowOutput, /package source race already exists/);
+    const listing = json("package", "source", "info", "race");
+    assert.equal(listing.location, winner.url);
+    assert.deepEqual(listing.packages, ["race-won"]);
+    ok("package", "source", "remove", "race");
+  }
+
   const fakeBin = path.join(roots.tmp, "hanging-git");
   fs.mkdirSync(fakeBin, { recursive: true });
   fs.writeFileSync(path.join(fakeBin, "git"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
