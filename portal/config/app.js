@@ -24,16 +24,19 @@ const disableDependentsDialog = createDisableDependentsDialog();
 // Packages whose on/off control lives on another page. Settings owns token telemetry and each Git
 // host's agent account (its package id comes from the server's provider list), so a second toggle
 // here would only duplicate them (and this one could switch agents to a bot that is not set up
-// yet); the terminal `roborepo config` view still lists them.
+// yet); the terminal `roborepo config` view still lists them. When the provider list cannot be read,
+// every package named like an agent account (`<provider>-agent-identity`) stays hidden instead.
 const agentAccountPackages = await portalGetJson("/api/forge-providers")
   .then((providers) => providers.map((provider) => provider.packageId).filter(Boolean))
-  .catch(() => []);
-const PACKAGES_CONTROLLED_ELSEWHERE = new Set(["telemetry", ...agentAccountPackages]);
+  .catch(() => null);
+const PACKAGES_CONTROLLED_ELSEWHERE = new Set(["telemetry", ...(agentAccountPackages ?? [])]);
+const controlledElsewhere = (id) => PACKAGES_CONTROLLED_ELSEWHERE.has(id)
+  || (agentAccountPackages === null && String(id).endsWith("-agent-identity"));
 
 function withoutPackagesControlledElsewhere(view) {
   return view
     .map((section) => (section.categoryId
-      ? { ...section, items: section.items.filter((item) => !PACKAGES_CONTROLLED_ELSEWHERE.has(item.id)) }
+      ? { ...section, items: section.items.filter((item) => !controlledElsewhere(item.id)) }
       : section))
     .filter((section) => !section.categoryId || section.items.length > 0);
 }

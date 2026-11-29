@@ -145,6 +145,15 @@ test.describe("Agents page", () => {
     expect(warningButtonGrid.row).toBe("1");
   });
 
+  test("keeps the agent account package hidden when the Git host list cannot be read", async ({ page }) => {
+    await page.route(/\/api\/forge-providers(\?.*)?$/, (route) => route.fulfill({ status: 500, json: { error: "boom" } }));
+    await page.goto("/agents");
+    await expect(page.getByRole("heading", { name: "Available Agent Tools" })).toBeVisible();
+    await expect(page.locator(".item-label").first()).toBeVisible();
+    await expect(page.getByText("GitHub Agent Identity", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Token Telemetry", { exact: true })).toHaveCount(0);
+  });
+
   test("required packages are a reference in the package's popup, not page rows; each row lists its dependencies", async ({ page }) => {
     const snapshot = await (await page.request.get("/api/config")).json();
     const byId = new Map(snapshot.packages.map((pkg) => [pkg.id, pkg]));

@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -25,6 +25,7 @@ const { listForgeProviders, providerForRemoteUrl, providerForRepositoryId } = aw
 const { githubProvider } = await import("../../modules/forge/providers/github/index.mjs");
 const { fakeAgentIdentity, fakeManifest, fakeProvider, makeFakeProvider } = await import("./fixtures/forge-fake-provider/index.mjs");
 const { readProtection } = await import("../../modules/forge/protection.mjs");
+const { readRepoAgentAccess } = await import("../../modules/forge/agent-identity.mjs");
 const { doctorLines, explainBotRepoAccess, formatReport, readCurrentAgentIdentity } = await import("../cli/forge-identity.mjs");
 const { listPortalForgeProviders, loadAgentIdentityAccount } = await import("../cli/repository-agent-identity.mjs");
 const { claudePermissions, renderCodexRules, resolveBehaviors } = await import("../harnesses/permissions-render.mjs");
@@ -39,6 +40,8 @@ try {
   const { invite: _invite, ...withoutInvite } = fakeAgentIdentity;
   assert.throws(() => makeFakeProvider({ adapters: { agentIdentity: withoutInvite } }), /capability "agent-identity" requires adapters\.agentIdentity\.invite to be a function/);
   assert.throws(() => makeFakeProvider({ manifest: { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "branch-protection"] } }), /requires adapters\.branchProtection to be an object/);
+  const { setupOnlyWarnings: _setupOnly, ...withoutSetupOnly } = fakeAgentIdentity;
+  assert.throws(() => makeFakeProvider({ adapters: { agentIdentity: withoutSetupOnly } }), /requires adapters\.agentIdentity\.setupOnlyWarnings to be a Set/);
   assert.match(validateForgeManifest({ ...fakeManifest, cli: undefined }).join("\n"), /cli must be an object/);
   assert.match(validateForgeManifest({ ...fakeManifest, capabilities: ["teleport"] }).join("\n"), /unknown capability: teleport/);
   assert.throws(() => defineForgeProvider({ manifest: { ...fakeManifest, hosts: [] }, adapters: {} }), /hosts must be a non-empty array/);
@@ -61,6 +64,18 @@ try {
   assert.equal(protection.repository, "example/project");
   assert.deepEqual(protection.manualSteps, githubProvider.adapters.branchProtection.manualSteps);
   console.log("✓ roborepo protect's read reports the missing capability for a repo on the fake's host.");
+
+  // The bot's repo read on a host RoboRepo cannot protect: the adapter gets the repo's host, and the
+  // protection finding points at the host's own settings, not at `roborepo protect`.
+  const accessCalls = [];
+  const spied = makeFakeProvider({ adapters: { agentIdentity: { ...fakeAgentIdentity, readRepoAccess: async (_bot, repo, _login, options) => { accessCalls.push({ repo, ...options }); return []; } } } });
+  const access = await readRepoAgentAccess({ provider: spied, repositoryId: FAKE_REPO, cwd: root, stateDir: path.join(root, "state"), botLogin: "fake-bot" });
+  assert.deepEqual(accessCalls, [{ repo: "example/project", userAdmin: null, host: "forge.example.test" }]);
+  const unprotected = access.problems.find((entry) => entry.id === "protection");
+  assert.equal(access.state, "problem");
+  assert.match(unprotected.fix, /RoboRepo cannot manage branch rules on Fake Forge; set rules in the repo's settings there/);
+  assert.doesNotMatch(unprotected.fix, /roborepo protect/);
+  console.log("✓ The bot's repo read passes the host, and unsupported protection points at the host's settings.");
 
   // The status command's read and text, under the fake's name.
   const status = await readCurrentAgentIdentity({ provider: fakeProvider, repositoryId: FAKE_REPO, cwd: root });
@@ -119,7 +134,7 @@ try {
     ? forgeModules(path.join(dir, entry.name))
     : entry.name.endsWith(".mjs") ? [path.join(dir, entry.name)] : []));
   for (const file of forgeModules(path.join(repoRoot, "modules", "forge"))) {
-    const loaded = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(new URL(`file://${file}`).href)})`], { encoding: "utf8" });
+    const loaded = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(file).href)})`], { encoding: "utf8" });
     assert.equal(loaded.status, 0, `${path.relative(repoRoot, file)} loads on its own: ${loaded.stderr}`);
   }
   console.log("✓ Every forge module loads as the first import, and the manifest list matches the registry.");

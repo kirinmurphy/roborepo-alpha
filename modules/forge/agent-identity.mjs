@@ -5,6 +5,7 @@
 // only one host knows (its token, its CLI, its invitations) comes from the provider's
 // `agent-identity` adapter. It only reads; the guided setup (scripts/cli/forge-setup.mjs) makes
 // every change.
+import { hasForgeCapability } from "./contract.mjs";
 import { ForgeError } from "./errors.mjs";
 import { forgeTargetForRepositoryId } from "./repository-id.mjs";
 import { readProtection } from "./protection.mjs";
@@ -138,7 +139,7 @@ export async function readRepoAgentAccess({ provider, repositoryId, cwd = proces
     result.defaultBranch = protection.defaultBranch || null;
     try {
       const bot = { cwd, timeoutMs, env: adapter.agentEnv(stateDir) };
-      problems.push(...await adapter.readRepoAccess(bot, target.repo, botLogin, { userAdmin: result.userAdmin }));
+      problems.push(...await adapter.readRepoAccess(bot, target.repo, botLogin, { userAdmin: result.userAdmin, host: target.host }));
     } catch (error) {
       // The protection was already read: what it found stays reported when the bot's read fails.
       if (error instanceof ForgeError) checkProtection(provider, protection, problems, result.userAdmin);
@@ -219,6 +220,16 @@ function checkProtection(provider, report, problems, userAdmin) {
   const host = provider.manifest.displayName;
   if (report.state === "unavailable") {
     problems.push(problem("protection-unchecked", `Branch protection could not be read${report.reason ? ` (${report.reason})` : ""}, so this could not confirm ${host} stops the bot from merging unreviewed work.`, "Run roborepo protect --check in your own terminal.", "unchecked"));
+    return;
+  }
+  if (report.state === "unsupported") {
+    // `roborepo protect` refuses this repo too, so the fix is the host's own settings. The manual
+    // steps are shown only when they come from this provider, the one that knows its host's rules.
+    const steps = hasForgeCapability(provider, "branch-protection") ? report.manualSteps ?? [] : [];
+    const fix = steps.length > 0
+      ? `RoboRepo cannot set these rules here; set them in the repo's settings on ${host}: ${steps.join(" ")}`
+      : `RoboRepo cannot manage branch rules on ${host}; set rules in the repo's settings there that stop the bot from pushing to the default branch or merging without an approval.`;
+    problems.push(problem("protection", `Branch protection for this repo is unsupported${report.reason ? ` (${report.reason})` : ""}, so ${host} does not stop the bot from merging unreviewed work.`, fix));
     return;
   }
   const skipped = report.policies?.some((policy) => policy.status === "skipped");

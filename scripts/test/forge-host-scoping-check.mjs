@@ -45,7 +45,9 @@ function hostOf(value) {
 }
 
 // The sections that route Git per host. `user` (the author file) and `include` are checked apart.
-function checkSections(sections, provider, label) {
+// `fileDir` is the folder of the file under test, so a relative include resolves as Git resolves it;
+// `stateFolderDir` is where the provider's own state folder sits relative to that file.
+function checkSections(sections, provider, label, { fileDir, stateFolderDir }) {
   const { hosts, agent } = provider.manifest;
   for (const section of sections) {
     if (["credential", "http"].includes(section.name)) {
@@ -61,7 +63,8 @@ function checkSections(sections, provider, label) {
       assert.ok(condition && hosts.includes(hostOf(condition[1])), `${label}: [includeIf "${section.subsection}"] applies only to remotes on ${hosts.join(", ")}`);
     } else if (section.name === "include") {
       for (const [, value] of section.keys) {
-        assert.ok(value.startsWith(`../../${agent.stateFolder}/`), `${label}: a plain include reaches only ${agent.stateFolder}/ (got ${value})`);
+        const resolved = path.resolve(fileDir, value);
+        assert.ok(resolved.startsWith(stateFolderDir + path.sep), `${label}: a plain include reaches only ${agent.stateFolder}/ (got ${value})`);
       }
     } else if (section.name !== "user") {
       assert.fail(`${label}: unexpected section [${section.name}]`);
@@ -84,10 +87,13 @@ try {
     const { hosts, cli, agent } = provider.manifest;
     const packageDir = path.join(repoRoot, "globals", "packages", agent.packageId);
     const packageGitconfig = fs.readFileSync(path.join(packageDir, "gitconfig"), "utf8");
-    checkSections(gitconfigSections(packageGitconfig), provider, `${agent.packageId}/gitconfig`);
+    // The package gitconfig is rendered at <state>/package-runtime/<packageId>/gitconfig.
+    const stateDir = path.join(root, provider.id, "state");
+    const stateFolderDir = path.join(stateDir, agent.stateFolder);
+    const runtime = path.join(stateDir, "package-runtime", agent.packageId);
+    checkSections(gitconfigSections(packageGitconfig), provider, `${agent.packageId}/gitconfig`, { fileDir: runtime, stateFolderDir });
 
     // The files setup writes beside the token.
-    const stateDir = path.join(root, provider.id, "state");
     const systemCa = path.join(root, provider.id, "system-ca.pem");
     fs.mkdirSync(path.dirname(systemCa), { recursive: true });
     fs.writeFileSync(systemCa, "fixture bundle\n");
@@ -95,18 +101,28 @@ try {
     provider.adapters.agentIdentity.refreshLocalFiles(stateDir);
     const written = fs.readdirSync(path.join(stateDir, agent.stateFolder)).filter((name) => name.startsWith("gitconfig"));
     assert.ok(written.length > 0, `${provider.id}: setup writes a Git file`);
-    for (const name of written) checkSections(gitconfigSections(fs.readFileSync(path.join(stateDir, agent.stateFolder, name), "utf8")), provider, `${agent.stateFolder}/${name}`);
+    for (const name of written) checkSections(gitconfigSections(fs.readFileSync(path.join(stateFolderDir, name), "utf8")), provider, `${agent.stateFolder}/${name}`, { fileDir: stateFolderDir, stateFolderDir });
+    // The resolved check refuses a path that leaves the folder after naming it.
+    assert.throws(() => checkSections([{ name: "include", subsection: null, keys: [["path", `../../${agent.stateFolder}/../other-agent/gitconfig.local`]] }], provider, "fixture", { fileDir: runtime, stateFolderDir }), /a plain include reaches only/);
 
     // Config patches: only the CLI's identity variables beside the one include pair, and only the
     // provider's own network domains, every one of them.
     const config = JSON.parse(fs.readFileSync(path.join(packageDir, "package.config.json"), "utf8"));
     const patches = config.resources.filter((resource) => resource.type === "config-patch").flatMap((resource) => resource.patches);
     const domains = new Set();
+    // Git's include slot (`GIT_CONFIG_KEY_<n>` / `GIT_CONFIG_VALUE_<n>`): any index, as long as the
+    // key is `include.path` and its value is this package's own gitconfig, in the same setting block.
+    const slots = new Map();
     for (const patch of patches) {
       const [first, second, third] = patch.path;
       const variable = first === "env" ? second : first === "shell_environment_policy" && second === "set" ? third : null;
       if (variable !== null) {
-        if (["GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"].includes(variable)) continue;
+        const slot = /^GIT_CONFIG_(KEY|VALUE)_(\d+)$/.exec(variable);
+        if (slot) {
+          const id = `${first}:${slot[2]}`;
+          slots.set(id, { ...slots.get(id), [slot[1]]: patch.value });
+          continue;
+        }
         assert.ok(cli.identityVariables.includes(variable), `${agent.packageId}: patch sets ${variable}, one of ${provider.id}'s identity variables`);
         continue;
       }
@@ -117,9 +133,12 @@ try {
       assert.deepEqual(patch.path, ["features", "network_proxy"], `${agent.packageId}: no other setting is patched (${patch.path.join(".")})`);
     }
     assert.deepEqual([...domains].sort(), [...agent.networkDomains].sort(), `${agent.packageId}: network domains equal agent.networkDomains`);
+    assert.ok(slots.size > 0, `${agent.packageId}: patches route Git through its gitconfig`);
+    for (const [id, slot] of slots) {
+      assert.deepEqual(slot, { KEY: "include.path", VALUE: "${package-runtime:gitconfig}" }, `${agent.packageId}: Git slot ${id} includes only its own gitconfig`);
+    }
 
     // A fixture repo per host: the bot's helper and author reach only the provider's hosts.
-    const runtime = path.join(stateDir, "package-runtime", agent.packageId);
     fs.mkdirSync(runtime, { recursive: true });
     fs.writeFileSync(path.join(runtime, "gitconfig"), packageGitconfig);
     fs.writeFileSync(path.join(stateDir, agent.stateFolder, "gitconfig.author"), "[user]\n\tname = fixture-bot\n\temail = bot@example.invalid\n");
@@ -133,10 +152,13 @@ try {
       return dir;
     };
     const own = repo("own", `https://${hosts[0]}/example/project.git`);
-    const other = repo("other", "https://gitlab.example.invalid/example/project.git");
+    // A host the provider does not declare, so the negative control is never one of its own.
+    const otherHost = ["gitlab.example.invalid", "forge-elsewhere.example.invalid"].find((host) => !hosts.includes(host));
+    const otherUrl = `https://${otherHost}/example/project.git`;
+    const other = repo("other", otherUrl);
     const helperFor = (dir, url) => git(dir, ["config", "--get-urlmatch", "credential.helper", url], routed).stdout.trim();
     assert.notEqual(helperFor(own, `https://${hosts[0]}/example/project.git`), "", `${provider.id}: control: its own host gets the bot's helper`);
-    assert.equal(helperFor(other, "https://gitlab.example.invalid/example/project.git"), "", `${provider.id}: another host gets no helper from the bot's settings`);
+    assert.equal(helperFor(other, otherUrl), "", `${provider.id}: another host gets no helper from the bot's settings`);
     const authorIn = (dir) => git(dir, ["var", "GIT_AUTHOR_IDENT"], routed).stdout;
     assert.match(authorIn(own), /^fixture-bot <bot@example\.invalid>/, `${provider.id}: control: its own host's commits are the bot's`);
     assert.match(authorIn(other), /^Person <person@example\.invalid>/, `${provider.id}: another host's commits keep the person's author`);

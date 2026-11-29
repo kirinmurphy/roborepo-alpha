@@ -31,14 +31,18 @@ provider is its own plan.
    (`packageId`, `stateFolder`, `commandNamespace`, `networkDomains`), and `capabilities`.
    `modules/forge/contract.mjs` validates it at load.
 2. **Adapters.** An `index.mjs` exporting the provider with one method group per declared
-   capability, each with the methods `FORGE_CAPABILITY_REQUIRED_METHODS` lists. Register it in
-   `SHIPPED` in `modules/forge/registry.mjs`.
+   capability, each with the methods `FORGE_CAPABILITY_REQUIRED_METHODS` lists. Register it in two
+   places: the provider in `SHIPPED` in `modules/forge/registry.mjs`, and its manifest in
+   `SHIPPED_FORGE_MANIFESTS` in `modules/forge/manifests.mjs`, which RoboRepo's own Git calls read
+   (the contract check fails until the two lists match).
 3. **Package.** `globals/packages/<id>-agent-identity/`: its gitconfig (credential helper, URL
    rewrite, author `includeIf`, all keyed on its hosts), `rules.md` naming
    `roborepo git <commandNamespace> setup`, and config patches for its identity variables and
    network domains. The Git include slot: GitHub owns `GIT_CONFIG_KEY_1`/`VALUE_1`, and two packages
-   cannot both own it. Move every identity package to one shared include file that lists each
-   enabled provider's gitconfig before shipping the second package.
+   cannot share a slot. Give the second package its own index (and make sure `GIT_CONFIG_COUNT`
+   covers it), or move every identity package to one shared include file that lists each enabled
+   provider's gitconfig. The host-scoping check accepts any index whose key is `include.path` and
+   whose value is the package's own gitconfig.
 4. **Commands.** In `manifests/platform/cli/command-definitions/git/`:
    `<commandNamespace>.namespace.json`, `<commandNamespace>-setup.command.json`, and
    `<commandNamespace>-status.command.json`, calling the shared exports in

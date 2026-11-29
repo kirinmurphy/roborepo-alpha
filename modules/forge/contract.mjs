@@ -11,6 +11,8 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // repository(context, repo) -> the host's record of the repo.
   repository: { group: "repository", methods: ["parseRemote", "repository"] },
   // The bot account agents act as on this provider, and the guided setup that creates it.
+  // readRepoAccess(bot, repo, botLogin, { userAdmin, host }) gets the repo's host, since one provider
+  // may serve several. The group also carries `setupOnlyWarnings`, a Set of finding ids.
   "agent-identity": {
     group: "agentIdentity",
     methods: [
@@ -107,6 +109,10 @@ export function validateForgeAdapters(capabilities, adapters) {
     }
     for (const method of requirement.methods) {
       if (typeof group[method] !== "function") errors.push(`capability "${capability}" requires adapters.${requirement.group}.${method} to be a function`);
+    }
+    // The finding ids only setup can clear; the account readers look each warning up in it.
+    if (capability === "agent-identity" && !(group.setupOnlyWarnings instanceof Set)) {
+      errors.push(`capability "${capability}" requires adapters.${requirement.group}.setupOnlyWarnings to be a Set`);
     }
   }
   return errors;
