@@ -255,11 +255,15 @@ An optional section of checkboxes for work that exists but that no test covers:
       a1b2c3d: `node scripts/test/plan-lifecycle-transitions-check.mjs` → passed.
 - [x] The approval question names the commit. — Confirmed by the user 2026-11-21: "saw the full
       commit id in the question".
+- [x] `roborepo github setup` renews an expired token. — Run by the user 2026-11-21 at a1b2c3d:
+      `roborepo github setup` → printed "Token renewed", and `gh auth status` then passed.
 ```
 
 Write an entry the moment a gap is known: a check skipped, an assumption not exercised, a claim
 resting on indirect evidence. `/plan-execute` writes them during its run; a sync adds them. Each
-entry states what to check.
+entry states what to check. An entry left for the user also gives the exact command or steps and the
+expected result, before its reason, so `/plan-review` can walk the user through it without
+inventing what passing means.
 
 An agent runs every check it can before leaving an entry for the user. An open entry ends with the
 reason an agent cannot clear it. A cleared entry ends with its evidence after a ` — ` dash, the
@@ -271,6 +275,7 @@ entry's resolution, as `## Review` findings do.
 | Open, blocked by a tool | `Blocked: <exact command> failed with <error>`, and what would unblock it | Any agent, after retrying through the harness's normal route |
 | Cleared by an agent | `— Verified by agent <date> at <commit>: <command or method> → <result>` | An agent, only after the check passed |
 | Cleared by the user | `— Confirmed by the user <date>: <what they reported>` | The user confirms; an agent only records it, quoting the user's explicit answer |
+| Cleared by a check the user ran | `— Run by the user <date> at <commit>: <command or action> → <what the agent read>` | An agent, only when the user performed the action, the agent read the result itself, and it matches an expected result stated before the run. Never for a check of human judgment |
 | Removed | Deleted, with the reason in `## Decision Log` | Only on the user's decision |
 
 Accepted reasons for `Needs a person:`:
@@ -286,7 +291,9 @@ that runs and fails is a defect to fix, never an entry.
 
 Safety rules, for every agent and every plan command:
 
-- An agent never checks off a person-only entry on its own judgment.
+- An agent never checks off a person-only entry on its own judgment. Reading the output of a check
+  the user ran against an expected result stated beforehand is evidence, not judgment; an entry
+  that asks for human judgment is cleared only by the user's own answer.
 - An agent never clears an entry without a resolution that names the passing evidence.
 - An agent records a user's confirmation or approval only from the user's explicit answer, and
   never grants or infers human approval.
