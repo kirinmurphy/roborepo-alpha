@@ -319,6 +319,9 @@ one of the states `/plan-write`'s `references/plan-schema.md` defines:
 | Only a person can make it | Open, ending `Needs a person: <why an agent cannot>` |
 
 The schema lists the accepted `Needs a person:` reasons and shows an example entry in each state.
+An entry left open for the user gives the exact command or steps and the expected result before its
+reason: `/plan-review` walks the user through these one at a time and judges each result against
+what the entry says, so an entry that only names a topic leaves review to guess what passing means.
 
 A blocked check is retried through the harness's normal route before it is written down:
 
