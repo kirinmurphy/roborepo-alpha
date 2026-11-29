@@ -59,8 +59,8 @@ instead of starting over.
 | Result | Record |
 | --- | --- |
 | Run or Observe, the result the agent read matches the expectation | Checked, ending `— Run by the user <date> at <commit>: <command or action> → <what the agent read>` |
-| Observe answered by the human, or Judge | Checked, ending `— Confirmed by the user <date>: "<their answer>"` |
-| The result does not match | The entry stays open. Record a finding, fix it as in step 5, then repeat this check and every earlier check the fix could have changed |
+| Observe answered by the human, or Judge, and the answer confirms the expected result | Checked, ending `— Confirmed by the user <date>: "<their answer>"` |
+| The result, read or reported, does not match | The entry stays open. Record a finding, fix it as in step 5, then repeat this check and every earlier check the fix could have changed |
 | The result is unclear | The entry stays open. Say what was expected and what was seen, and ask; never round an unclear result up to a pass |
 | The human skips or defers it | The entry stays open; move to the next check and name it again at the end |
 
