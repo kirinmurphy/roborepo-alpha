@@ -67,7 +67,8 @@ provider is its own plan.
    of hosts the portal builds web links for (it already names `gitlab.com`, `bitbucket.org`, and
    `codeberg.org`). Add the new host there if it is missing, or derive the list from the registry.
 10. **Checks.** The contract, parity, and host-scoping checks pick up the new provider from the
-   registry, as do RoboRepo's own Git calls (`agentGitConfigPaths` in
-   `modules/repositories/git-exec.mjs`) and the Agents page's list of packages Settings controls;
+   registry, as does the Agents page's list of packages Settings controls. RoboRepo's own Git calls
+   (`agentGitConfigPaths` in `modules/repositories/git-exec.mjs`) read `SHIPPED_FORGE_MANIFESTS`
+   instead, so they see the provider only once step 2's manifest entry is in;
    add tests for its adapter methods beside the GitHub ones, and portal UI cases only if the
    provider changes what the cards show.
