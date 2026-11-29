@@ -60,7 +60,18 @@ test.beforeAll(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portal-ui-packages-"));
 });
 
+// Removes installs, then sources, that a test added to the shared hermetic machine. Each removal
+// may find nothing left to remove, so this is safe after a test that passed or failed anywhere.
+function removeOwned({ packages = [], sources = [] }) {
+  for (const id of packages) cli("package", "remove", id);
+  for (const id of sources) cli("package", "source", "remove", id, "--keep-installed");
+}
+
+// A failed lifecycle test leaves its sources registered, and a retry runs against the same server,
+// where adding them again would be refused. So they go before the fixture files they point at.
 test.afterAll(() => {
+  if (!cliEnv) return;
+  removeOwned({ packages: ["uitool", "uifolderpkg", "uiextra"], sources: ["uiteam", "uifolder", "uiextra"] });
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -228,56 +239,58 @@ test("cards show each state the package view reports", async ({ page }) => {
     expect(result.status, `${args.join(" ")}\n${result.stderr}`).toBe(0);
   };
 
-  // No longer offered: installed, then the source's next commit drops it.
-  const dropping = repoFor("st-drop", { ...pkgFiles("stdropped", "St Dropped"), ...pkgFiles("stkept", "St Kept") });
-  ok("package", "source", "add", pathToFileURL(dropping).href, "--id", "stdrop");
-  ok("package", "install", "stdrop/stdropped", "--yes");
-  fs.rmSync(path.join(dropping, "packages", "stdropped"), { recursive: true });
-  fixtureGit(dropping, "add", "-A");
-  fixtureGit(dropping, "commit", "-q", "-m", "drop");
-  ok("package", "source", "refresh", "stdrop");
-
-  // Source repointed: installed from one repo, then the source record names another that offers the
-  // same package.
-  const first = repoFor("st-first", pkgFiles("stmoved", "St Moved"));
-  const second = repoFor("st-second", pkgFiles("stmoved", "St Moved"));
-  ok("package", "source", "add", pathToFileURL(first).href, "--id", "stmove");
-  ok("package", "install", "stmove/stmoved", "--yes");
-  const sourcesFile = path.join(cliEnv.ROBOREPO_STATE_ROOT, "package-sources.json");
-  const config = JSON.parse(fs.readFileSync(sourcesFile, "utf8"));
-  config.sources = config.sources.map((source) => (source.id === "stmove" ? { ...source, url: pathToFileURL(second).href } : source));
-  fs.writeFileSync(sourcesFile, JSON.stringify(config, null, 2));
-  ok("package", "source", "refresh", "stmove");
-
-  // Can't be found: a folder package installed, then its folder deleted.
-  const folder = path.join(tmp, "st-folder");
-  fs.mkdirSync(path.join(folder, "stgone"), { recursive: true });
-  fs.writeFileSync(path.join(folder, "stgone", "package.config.json"), manifest("stgone", "St Gone"));
-  fs.writeFileSync(path.join(folder, "stgone", "rules.md"), "## St gone\n");
-  ok("package", "source", "add", folder, "--id", "stfolder");
-  ok("package", "install", "stfolder/stgone", "--yes");
-  fs.rmSync(path.join(folder, "stgone"), { recursive: true });
-
-  // Hidden: a workspace package with the same id as an installed GitHub copy. The install record
-  // keeps the GitHub copy in use, so the workspace one is shadowed.
-  const shadowRepo = repoFor("st-shadow", pkgFiles("stshadow", "St Shadow"));
-  ok("package", "source", "add", pathToFileURL(shadowRepo).href, "--id", "stshade");
-  ok("package", "install", "stshade/stshadow", "--yes");
-  const workspacePackages = cliJson("package", "source", "info", "local").location;
-  fs.mkdirSync(path.join(workspacePackages, "stshadow"), { recursive: true });
-  fs.writeFileSync(path.join(workspacePackages, "stshadow", "package.config.json"), manifest("stshadow", "St Shadow Local"));
-  fs.writeFileSync(path.join(workspacePackages, "stshadow", "rules.md"), "## St shadow local\n");
-
-  // Collision: two folder sources offer one id and nothing chose between them.
-  for (const [dir, id] of [["st-clash-a", "stclasha"], ["st-clash-b", "stclashb"]]) {
-    const root = path.join(tmp, dir);
-    fs.mkdirSync(path.join(root, "stclash"), { recursive: true });
-    fs.writeFileSync(path.join(root, "stclash", "package.config.json"), manifest("stclash", "St Clash"));
-    fs.writeFileSync(path.join(root, "stclash", "rules.md"), "## St clash\n");
-    ok("package", "source", "add", root, "--id", id);
-  }
-
+  // Setup runs inside the try, so a failure partway through still cleans up what it added.
+  let workspacePackages = null;
   try {
+    // No longer offered: installed, then the source's next commit drops it.
+    const dropping = repoFor("st-drop", { ...pkgFiles("stdropped", "St Dropped"), ...pkgFiles("stkept", "St Kept") });
+    ok("package", "source", "add", pathToFileURL(dropping).href, "--id", "stdrop");
+    ok("package", "install", "stdrop/stdropped", "--yes");
+    fs.rmSync(path.join(dropping, "packages", "stdropped"), { recursive: true });
+    fixtureGit(dropping, "add", "-A");
+    fixtureGit(dropping, "commit", "-q", "-m", "drop");
+    ok("package", "source", "refresh", "stdrop");
+
+    // Source repointed: installed from one repo, then the source record names another that offers the
+    // same package.
+    const first = repoFor("st-first", pkgFiles("stmoved", "St Moved"));
+    const second = repoFor("st-second", pkgFiles("stmoved", "St Moved"));
+    ok("package", "source", "add", pathToFileURL(first).href, "--id", "stmove");
+    ok("package", "install", "stmove/stmoved", "--yes");
+    const sourcesFile = path.join(cliEnv.ROBOREPO_STATE_ROOT, "package-sources.json");
+    const config = JSON.parse(fs.readFileSync(sourcesFile, "utf8"));
+    config.sources = config.sources.map((source) => (source.id === "stmove" ? { ...source, url: pathToFileURL(second).href } : source));
+    fs.writeFileSync(sourcesFile, JSON.stringify(config, null, 2));
+    ok("package", "source", "refresh", "stmove");
+
+    // Can't be found: a folder package installed, then its folder deleted.
+    const folder = path.join(tmp, "st-folder");
+    fs.mkdirSync(path.join(folder, "stgone"), { recursive: true });
+    fs.writeFileSync(path.join(folder, "stgone", "package.config.json"), manifest("stgone", "St Gone"));
+    fs.writeFileSync(path.join(folder, "stgone", "rules.md"), "## St gone\n");
+    ok("package", "source", "add", folder, "--id", "stfolder");
+    ok("package", "install", "stfolder/stgone", "--yes");
+    fs.rmSync(path.join(folder, "stgone"), { recursive: true });
+
+    // Hidden: a workspace package with the same id as an installed GitHub copy. The install record
+    // keeps the GitHub copy in use, so the workspace one is shadowed.
+    const shadowRepo = repoFor("st-shadow", pkgFiles("stshadow", "St Shadow"));
+    ok("package", "source", "add", pathToFileURL(shadowRepo).href, "--id", "stshade");
+    ok("package", "install", "stshade/stshadow", "--yes");
+    workspacePackages = cliJson("package", "source", "info", "local").location;
+    fs.mkdirSync(path.join(workspacePackages, "stshadow"), { recursive: true });
+    fs.writeFileSync(path.join(workspacePackages, "stshadow", "package.config.json"), manifest("stshadow", "St Shadow Local"));
+    fs.writeFileSync(path.join(workspacePackages, "stshadow", "rules.md"), "## St shadow local\n");
+
+    // Collision: two folder sources offer one id and nothing chose between them.
+    for (const [dir, id] of [["st-clash-a", "stclasha"], ["st-clash-b", "stclashb"]]) {
+      const root = path.join(tmp, dir);
+      fs.mkdirSync(path.join(root, "stclash"), { recursive: true });
+      fs.writeFileSync(path.join(root, "stclash", "package.config.json"), manifest("stclash", "St Clash"));
+      fs.writeFileSync(path.join(root, "stclash", "rules.md"), "## St clash\n");
+      ok("package", "source", "add", root, "--id", id);
+    }
+
     await page.goto("/agents");
     // The clash stops the config snapshot from loading; the page says why and keeps the tabs.
     await expect(page.getByRole("alert").filter({ hasText: "Agent config could not be read:" })).toContainText("stclash");
@@ -306,20 +319,19 @@ test("cards show each state the package view reports", async ({ page }) => {
     // A preview that returns after Cancel does not reopen the dialog.
     let release;
     const held = new Promise((resolve) => { release = resolve; });
-    let previewAnswered;
-    const answered = new Promise((resolve) => { previewAnswered = resolve; });
     await page.route("**/api/packages/install-preview**", async (route) => {
       await held;
       await route.continue();
-      previewAnswered();
     });
+    const previewResponse = page.waitForResponse("**/api/packages/install-preview**");
     await card(page, "St Kept").getByRole("button", { name: "Install St Kept" }).click();
     await expect(dialog(page)).toContainText("Reading what it would install");
     await dialog(page).getByRole("button", { name: "Cancel" }).click();
     await expect(dialog(page)).toBeHidden();
     release();
-    await answered;
-    await page.waitForTimeout(300);
+    // The late answer has arrived in full, and the page has had a turn to act on it.
+    await (await previewResponse).finished();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
     await expect(dialog(page)).toBeHidden();
     await page.unroute("**/api/packages/install-preview**");
 
@@ -336,9 +348,11 @@ test("cards show each state the package view reports", async ({ page }) => {
     expect(cliJson("package", "list").unresolved.some((entry) => entry.id === "stgone")).toBe(false);
   } finally {
     // Leave the shared hermetic machine as it was for later specs.
-    fs.rmSync(path.join(workspacePackages, "stshadow"), { recursive: true, force: true });
-    for (const id of ["stdropped", "stmoved", "stshadow", "stgone", "stclash"]) cli("package", "remove", id);
-    for (const id of ["stdrop", "stmove", "stfolder", "stshade", "stclasha", "stclashb"]) cli("package", "source", "remove", id, "--keep-installed");
+    if (workspacePackages) fs.rmSync(path.join(workspacePackages, "stshadow"), { recursive: true, force: true });
+    removeOwned({
+      packages: ["stdropped", "stmoved", "stshadow", "stgone", "stclash"],
+      sources: ["stdrop", "stmove", "stfolder", "stshade", "stclasha", "stclashb"],
+    });
   }
 });
 

@@ -27,7 +27,7 @@ import {
 } from "./package-sources.mjs";
 import { composePackageCatalog, listPackageCandidates, normalizePackageEntry, validatePackageCatalog } from "./package-catalog.mjs";
 import { createSourceAdapter } from "./package-source-adapters.mjs";
-import { readPackageLock, writeLockRecord } from "./package-lock.mjs";
+import { readPackageLock, withPackageLock, writeLockRecord } from "./package-lock.mjs";
 import { deleteMaterializedCopy, promoteMaterialized, recordLiveInstall, removeInstalled } from "./package-install-store.mjs";
 import {
   contentsSummary,
@@ -129,18 +129,16 @@ export function addSource({ location, id = null }) {
   if (!text) throw new PackageServiceError("usage: roborepo package source add <github-url|folder> [--id <id>]", { code: "usage" });
   const sources = readSourceConfig().sources;
   if (id !== null && !SLUG_RE.test(id)) throw new PackageServiceError(`invalid package source id: ${id}`, { code: "usage" });
-  if (isFolderLocation(text)) return addPathSource(text, id, sources);
+  if (isFolderLocation(text)) return addPathSource(text, id);
   let normalized;
   try {
     normalized = normalizeGitUrl(text);
   } catch (err) {
     throw new PackageServiceError(err.message, { code: "usage" });
   }
-  refuseReusedSourceId(id || normalized.defaultId, normalized.url);
-  const existing = sources.find((record) => record.type === "git" && record.url === normalized.url);
-  if (existing) throw new PackageServiceError(`${normalized.display} is already the package source ${existing.id}`, { code: "refused" });
   const sourceId = id || normalized.defaultId;
-  if (findSource(sourceId, sources)) throw new PackageServiceError(`package source ${sourceId} already exists; pass --id to choose another`, { code: "refused" });
+  // Checked before the fetch so a duplicate is refused at once, and again with the write below.
+  refuseDuplicateGitSource(normalized, sourceId, sources);
   const trusted = trustedEntryFor(normalized.url);
   const record = {
     id: sourceId,
@@ -151,8 +149,13 @@ export function addSource({ location, id = null }) {
     enabled: true,
     addedAt: new Date().toISOString(),
   };
+  // The fetch runs outside the lock and can take minutes. The write re-reads the list under the
+  // lock, so a source change that finished meanwhile is kept and the duplicate checks see it.
   const { catalog } = runRefresh(record, { revision: trusted?.commit || null });
-  writeSourceConfig([...sources, record]);
+  withSourceConfig((current) => {
+    refuseDuplicateGitSource(normalized, sourceId, current);
+    writeSourceConfig([...current, record]);
+  });
   return {
     source: sourceSummary(record, []),
     packages: catalog.packages.map((item) => item.packageId),
@@ -162,7 +165,24 @@ export function addSource({ location, id = null }) {
   };
 }
 
-function addPathSource(folder, id, sources) {
+function refuseDuplicateGitSource(normalized, sourceId, sources) {
+  refuseReusedSourceId(sourceId, normalized.url);
+  const existing = sources.find((record) => record.type === "git" && record.url === normalized.url);
+  if (existing) throw new PackageServiceError(`${normalized.display} is already the package source ${existing.id}`, { code: "refused" });
+  if (findSource(sourceId, sources)) throw new PackageServiceError(`package source ${sourceId} already exists; pass --id to choose another`, { code: "refused" });
+}
+
+// Every read-check-write of the source list holds the package lock (it also guards sources.json),
+// so overlapping CLI runs and portal requests never write back a list that dropped another's change.
+function withSourceConfig(fn) {
+  return withPackageLock(() => fn(readSourceConfig().sources));
+}
+
+function addPathSource(folder, id) {
+  return withSourceConfig((sources) => addPathSourceLocked(folder, id, sources));
+}
+
+function addPathSourceLocked(folder, id, sources) {
   const dir = path.resolve(folder);
   const sourceId = id || path.basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   if (!SLUG_RE.test(sourceId)) throw new PackageServiceError(`cannot derive a source id from ${dir}; pass --id`, { code: "usage" });
@@ -206,8 +226,11 @@ function newCollisions() {
 // Removing a source never deletes user files and never silently uninstalls. With installed
 // packages from it, removal is refused unless `keepInstalled`, which leaves them installed and
 // usable without a source until the user removes them.
-export function removeSource(sourceId, { keepInstalled = false } = {}) {
-  const sources = readSourceConfig().sources;
+export function removeSource(sourceId, options = {}) {
+  return withSourceConfig((sources) => removeSourceLocked(sourceId, sources, options));
+}
+
+function removeSourceLocked(sourceId, sources, { keepInstalled = false }) {
   const record = requireSource(sourceId, sources);
   if (record.id === BUILTIN_SOURCE_ID || record.id === LOCAL_SOURCE_ID) {
     throw new PackageServiceError(`package source ${record.id} cannot be removed${record.id === LOCAL_SOURCE_ID ? "; disable it instead" : ""}`, { code: "refused" });
@@ -260,7 +283,10 @@ function refuseOrphaningDependents(record, verb) {
 }
 
 export function setSourceEnabled(sourceId, enabled) {
-  const sources = readSourceConfig().sources;
+  return withSourceConfig((sources) => setSourceEnabledLocked(sourceId, enabled, sources));
+}
+
+function setSourceEnabledLocked(sourceId, enabled, sources) {
   const record = requireSource(sourceId, sources);
   if (record.id === BUILTIN_SOURCE_ID && !enabled) throw new PackageServiceError("the builtin package source cannot be disabled", { code: "refused" });
   if (!enabled && record.enabled) refuseOrphaningDependents(record, "disable");
@@ -757,14 +783,18 @@ export async function updatePackage(reference, { confirmed = false, expectedRevi
   const candidates = safeCompose().candidates || [];
   const before = candidates.find((candidate) => candidate.id === packageId && candidate.sourceId === current.sourceId && candidate.revision === current.resolved) || null;
   // The prompt can wait a long time; the pin must still be the one the change was computed from.
-  const pinned = readPackageLock().packages[packageId];
-  if (!pinned || pinned.sourceId !== current.sourceId || pinned.resolved !== current.resolved) {
-    throw new PackageServiceError(`${name} changed while this update was waiting; run the update again to review the current change`, { code: "confirmationRequired" });
-  }
-  const { record: written, previous } = promoteMaterialized({
-    sourceFolder: nextFolder,
-    resolution,
-    metadata: { collection: pkg.collection || null, url: record.url },
+  // The check and the promotion hold the lock together, so a second update from the same pin cannot
+  // land between them and be silently replaced.
+  const { record: written, previous } = withPackageLock(() => {
+    const pinned = readPackageLock().packages[packageId];
+    if (!pinned || pinned.sourceId !== current.sourceId || pinned.resolved !== current.resolved) {
+      throw new PackageServiceError(`${name} changed while this update was waiting; run the update again to review the current change`, { code: "confirmationRequired" });
+    }
+    return promoteMaterialized({
+      sourceFolder: nextFolder,
+      resolution,
+      metadata: { collection: pkg.collection || null, url: record.url },
+    });
   });
   let reapplied = false;
   if (reapply) {

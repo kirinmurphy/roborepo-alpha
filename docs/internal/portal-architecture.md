@@ -190,11 +190,13 @@ from the page with `portalGetJson(path)`.
 
 ### Adding a Mutating API
 
-Mutating routes must be POST (or PATCH — see `portal-routes-repositories.mjs`). `route()` already
+Mutating routes must be POST, PATCH (see `portal-routes-repositories.mjs`), or DELETE (see
+`portal-routes-packages.mjs`). `route()` already
 gates every mutating method with the origin check and the mutation-token check before any handler
 runs (see "Mutation-Token Contract" below), so the handler itself only needs to validate its body
-shape and return a JSON result. Call it from the page with `portalPostJson(path, body)` — the
-token header is attached automatically.
+shape and return a JSON result. Call a POST route from the page with `portalPostJson(path, body)`,
+and any other method with `portalSendJson(method, path, body)`, such as
+`portalSendJson("DELETE", path)` — both attach the token header automatically.
 
 ## Server Route Dispatch
 
@@ -220,7 +222,7 @@ A route entry is `{ method, path, handler }`:
 
 | Field | Value | Notes |
 | --- | --- | --- |
-| `method` | `GET` / `POST` / `PATCH` / omitted | Omit to match any method — rare; only read-only routes with no side effect should do this. |
+| `method` | `GET` / `POST` / `PATCH` / `DELETE` / omitted | Omit to match any method — rare; only read-only routes with no side effect should do this. |
 | `path` | Literal (`/api/plans`) or `:param` pattern (`/api/repositories/:id/associations`) | Matcher splits pattern and URL on `/` and compares segment-by-segment, so a `:param` only ever captures one segment. |
 | `handler` | `(req, res, { params, qs, handlers }) => boolean` | `params` holds decoded `:param` values (repository ids contain `:`/`/`, so they arrive percent-encoded and come out decoded). Returns `true` once it has written a response; may return `false` to let matching continue, mirroring the old `handle<Domain>Api` contract. |
 

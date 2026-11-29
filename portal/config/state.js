@@ -221,3 +221,10 @@ export function contextCostChipSpecs(item, contextCost) {
   }
   return chips;
 }
+
+// Only a GitHub package needs an install before it can be turned on. A folder package is used in
+// place, and its switch installs it, as `roborepo package enable` does. A row that needs an install
+// shows no switch, and no section-wide switch turns it on either.
+export function packageNeedsInstall(state) {
+  return state?.sourceType === "git" && !state.installed;
+}

@@ -11,6 +11,7 @@ import {
   harnessChipSpec,
   rulesChipSpec,
   isBulkInFlight,
+  packageNeedsInstall,
 } from "./state.js";
 
 // Applies a chip spec ({ tokens, level, detail, breakdown, legend }) to a <token-chip> element;
@@ -324,7 +325,7 @@ export function standardSection(section, { onInspectClick, onToggle, onBulkToggl
   const bulkWrap = panel.querySelector('[data-slot="bulk"]');
   // Only rows the batch can act on count: a row on only because another selection requires it
   // has no root of its own, so the batch skips it and it must not make the group read as on.
-  const toggleableItems = section.items.filter((item) => item.toggle && item.selection !== "required");
+  const toggleableItems = section.items.filter((item) => item.toggle && item.selection !== "required" && !packageNeedsInstall(item.packageState));
   if (section.bulkToggle && typeof onBulkToggle === "function" && toggleableItems.length > 0) {
     const activeCount = toggleableItems.filter((item) => item.active).length;
     const allOn = toggleableItems.length > 0 && activeCount === toggleableItems.length;
@@ -831,7 +832,8 @@ export function packageTabs(tabs, activeTab, onSelect) {
     button.setAttribute("aria-controls", "package-tab-panel");
     button.setAttribute("aria-selected", String(selected));
     button.tabIndex = selected ? 0 : -1;
-    button.addEventListener("click", () => onSelect(tab.id));
+    // Selecting redraws the tab bar, so the new selected tab takes focus, as with the arrow keys.
+    button.addEventListener("click", () => onSelect(tab.id, { focus: true }));
     return button;
   }));
   // Arrow keys move between tabs, as a tab list does.

@@ -258,7 +258,8 @@ export function createDisableDependentsDialog() {
 // here. `show({ title, body, confirmLabel, danger, onConfirm })` opens it; `onConfirm()` runs the
 // action while the confirm button shows progress, and resolves to `true` when it is done (the dialog
 // closes) or to `{ body }` to show a new body and ask again (a changed install plan or update
-// change). A thrown error shows its message, the package service's own, and leaves the dialog open.
+// change); `{ body, confirmLabel, onConfirm }` also swaps the button, for an update the final check
+// found already done. A thrown error shows its message, the package service's own, and leaves the dialog open.
 // `loading` opens it with confirm disabled until `show` is called again with the body.
 export function createPackageActionDialog() {
   const dialogEl = document.getElementById("package-action-modal");
@@ -309,6 +310,8 @@ export function createPackageActionDialog() {
       setRunning(false);
       if (outcome === true) return finish(true);
       if (outcome?.body) contentEl.replaceChildren(outcome.body);
+      if (outcome?.confirmLabel) confirmEl.textContent = outcome.confirmLabel;
+      if (outcome?.onConfirm && current) current.onConfirm = outcome.onConfirm;
     } catch (err) {
       setRunning(false);
       setError(err?.message || String(err));

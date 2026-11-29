@@ -8,7 +8,7 @@
 // its toggle slot when the item is mutable.
 import { portalTpl as tpl, portalFillSlots as fill, portalMiddleEllipsis } from "/portal/shared/api.js";
 import { applyTokenChip, packageDependencies } from "../templates.js";
-import { contextCostChipSpecs } from "../state.js";
+import { contextCostChipSpecs, packageNeedsInstall } from "../state.js";
 
 // Package status strings surfaced as badges (config.mjs packagePresentationItem). "partial" and
 // "pending" mean something needs attention; "configured" means fully installed with a service that
@@ -75,9 +75,7 @@ function renderPackageState(row, item, { onPackageAction }) {
     revisionEl.title = state.revision;
     revisionEl.hidden = false;
   }
-  // Only a GitHub package needs an install before it can be turned on. A folder package is used in
-  // place, and its switch installs it, as `roborepo package enable` does.
-  const needsInstall = state?.sourceType === "git" && !state.installed;
+  const needsInstall = packageNeedsInstall(state);
   const kinds = item.packageActions || [
     ...(needsInstall ? ["install"] : []),
     ...(state.updateAvailable && !state.sourceChanged ? ["update"] : []),

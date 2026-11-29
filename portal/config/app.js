@@ -104,10 +104,7 @@ async function handleToggle(item, enabled, { offer = true } = {}) {
   }
   // Re-render from the authoritative post-mutation snapshot. Turning a package on or off can change
   // its installed and active state too, so the package view is re-read with it.
-  if (data.config) {
-    await loadPackageState();
-    applySnapshot(data.config);
-  }
+  if (data.config) await applyMutationSnapshot(data.config);
   void offerHookReview(data.hookHarnesses);
   if (offer && enabled && data.recommendations?.length) await offerRecommendations(item, data.recommendations);
 }
@@ -166,10 +163,7 @@ async function handleBulkToggle(section, items, enabled) {
       items.map((item) => item.id),
       enabled,
     );
-    if (data.config) {
-      await loadPackageState();
-      applySnapshot(data.config);
-    }
+    if (data.config) await applyMutationSnapshot(data.config);
     // One read and at most one offer for the whole batch, not one per package.
     void offerHookReview(data.hookHarnesses);
   } catch (err) {
@@ -334,6 +328,29 @@ let sourcesData = null; // listSources()
 let packageLoadError = null;
 let activeTab = readStoredTab();
 const sourcesState = { pending: [], status: null, expanded: new Map(), busy: new Set() };
+// The newest package-list read for each expanded source. A read writes its result only while it is
+// still the newest one and the source is still expanded, so a collapse, a later expand, or a later
+// re-read all retire it.
+const sourceReads = new Map();
+
+async function readSourcePackages(id) {
+  const read = {};
+  sourceReads.set(id, read);
+  let result;
+  try {
+    result = (await api.fetchSourceInfo(id)).packages;
+  } catch (err) {
+    result = err;
+  }
+  const current = sourceReads.get(id) === read && sourcesState.expanded.has(id);
+  if (current) sourcesState.expanded.set(id, result);
+  return current;
+}
+
+function collapseSource(id) {
+  sourcesState.expanded.delete(id);
+  sourceReads.delete(id);
+}
 
 function readStoredTab() {
   try {
@@ -400,6 +417,8 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
   const fallback = withoutSnapshot ? tmpl.packagesHeldBack() : tmpl.emptyPackageTab(tabs.find((tab) => tab.id === activeTab)?.label);
   panel.replaceChildren(...rendered, ...(rendered.length && !withoutSnapshot ? [] : [fallback]));
   return [
+    // A later read failed: the controls below are from the last read that worked.
+    packageLoadError ? tmpl.packageLoadFailed(packageLoadError.message) : null,
     tmpl.packageTabs(tabs, activeTab, selectTab),
     panel,
     sourcesData ? tmpl.sourcesSection(sourcesData, sourcesState, sourceCallbacks) : null,
@@ -515,12 +534,28 @@ async function updateFlow(item) {
     try {
       await api.updatePackage(ref, change);
     } catch (err) {
-      if (err.code !== "confirmationRequired" || !err.details?.change) throw err;
-      change = err.details.change;
-      return { body: tmpl.updateChangeBody(change, { notice: err.message }) };
+      if (err.code !== "confirmationRequired") throw err;
+      if (err.details?.change) {
+        change = err.details.change;
+        return { body: tmpl.updateChangeBody(change, { notice: err.message }) };
+      }
+      // The installed commit moved after the preview and the refusal names no new change: ask for
+      // the current one, and show it to confirm again, or show that nothing is left to update.
+      return recheckUpdate(err.message);
     }
     await reloadAll();
     return true;
+  };
+  const recheckUpdate = async (notice) => {
+    try {
+      const result = await api.updatePackage(ref);
+      await reloadAll();
+      return { body: tmpl.updateResultText(result), confirmLabel: "Done", onConfirm: async () => true };
+    } catch (err) {
+      if (err.code !== "confirmationRequired" || !err.details?.change) throw err;
+      change = err.details.change;
+      return { body: tmpl.updateChangeBody(change, { notice }) };
+    }
   };
   flow.show({ title, body: tmpl.updateChangeBody(change), confirmLabel: "Update", onConfirm: confirm });
   return flow.closed;
@@ -590,7 +625,7 @@ const sourceCallbacks = {
       danger: true,
       onConfirm: async () => {
         await api.removePackageSource(source.id, { keepInstalled: keepInstalled() });
-        sourcesState.expanded.delete(source.id);
+        collapseSource(source.id);
         await reloadAll();
         return true;
       },
@@ -598,17 +633,12 @@ const sourceCallbacks = {
   },
   async onExpand(source) {
     if (sourcesState.expanded.has(source.id)) {
-      sourcesState.expanded.delete(source.id);
+      collapseSource(source.id);
       return render(lastSnapshot);
     }
     sourcesState.expanded.set(source.id, "loading");
     render(lastSnapshot);
-    try {
-      sourcesState.expanded.set(source.id, (await api.fetchSourceInfo(source.id)).packages);
-    } catch (err) {
-      sourcesState.expanded.set(source.id, err);
-    }
-    if (sourcesState.expanded.has(source.id)) render(lastSnapshot);
+    if (await readSourcePackages(source.id)) render(lastSnapshot);
   },
 };
 
@@ -634,8 +664,11 @@ async function loadPackageState() {
 // reported as the action failing.
 async function reloadAll() {
   try {
-    const [snap] = await Promise.all([fetchConfigOrNull(), loadPackageState()]);
+    const seq = claimConfigRead();
+    const [snap] = await Promise.all([fetchConfigOrNull(seq), loadPackageState()]);
     await rereadExpandedSources();
+    // A newer read started while the sources were read: it applies its own, newer snapshot.
+    if (seq !== configReadSeq) return;
     last = null;
     applySnapshot(snap);
   } catch (err) {
@@ -649,15 +682,10 @@ async function rereadExpandedSources() {
   const ids = [...sourcesState.expanded.keys()];
   await Promise.all(ids.map(async (id) => {
     if (!sourcesData?.some((source) => source.id === id)) {
-      sourcesState.expanded.delete(id);
+      collapseSource(id);
       return;
     }
-    try {
-      const packages = (await api.fetchSourceInfo(id)).packages;
-      if (sourcesState.expanded.has(id)) sourcesState.expanded.set(id, packages);
-    } catch (err) {
-      if (sourcesState.expanded.has(id)) sourcesState.expanded.set(id, err);
-    }
+    await readSourcePackages(id);
   }));
 }
 
@@ -721,6 +749,14 @@ function showError(err) {
   console.error(err);
 }
 
+// A toggle's response carries the snapshot right after its change. It is applied once the package
+// view is re-read with it, unless a read that started meanwhile already applied something newer.
+async function applyMutationSnapshot(snap) {
+  const seq = claimConfigRead();
+  await loadPackageState();
+  if (seq === configReadSeq) applySnapshot(snap);
+}
+
 // The config snapshot, or null when the server cannot build it. A name clash between two sources
 // stops the package catalog from loading until one of them is installed, and the snapshot with it;
 // the page then still draws the package tabs and Sources, which is where the clash is resolved.
@@ -729,8 +765,12 @@ let configError = null;
 // started before an action must not put an older snapshot back over the action's own reload.
 const STALE = Symbol("stale config read");
 let configReadSeq = 0;
-async function fetchConfigOrNull() {
-  const seq = ++configReadSeq;
+// Starts a config read and returns its number. A caller that waits on more than the config read
+// checks `seq === configReadSeq` again before it applies, since a newer read may have landed.
+function claimConfigRead() {
+  return ++configReadSeq;
+}
+async function fetchConfigOrNull(seq = claimConfigRead()) {
   try {
     const snap = await api.fetchConfig();
     if (seq !== configReadSeq) return STALE;
@@ -745,9 +785,10 @@ async function fetchConfigOrNull() {
 
 async function load() {
   try {
-    const [snap, setup] = await Promise.all([fetchConfigOrNull(), api.fetchSetupState(), loadPackageState()]);
+    const seq = claimConfigRead();
+    const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState(), loadPackageState()]);
     lastSetup = setup;
-    applySnapshot(snap);
+    if (seq === configReadSeq) applySnapshot(snap);
   } catch (e) {
     showError(e);
   } finally {
