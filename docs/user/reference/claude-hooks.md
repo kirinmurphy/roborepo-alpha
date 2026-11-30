@@ -133,6 +133,29 @@ The agents' git hooks back this up, however the command reached git, such as thr
 `cherry-pick`, `am`, and `merge --squash` make ordinary commits, so only the shell hook sees those.
 Your own terminal is unaffected.
 
+### Branch moves in a protected checkout
+
+Agents leave the checkouts other sessions read and branch from where they are. The same hook denies
+(Claude and Codex alike) two kinds of `git switch` and `git checkout`, following `cd`, `git -C`,
+subshells, and `sh -c` as for deletes:
+
+| Agent command | Where | Result |
+| --- | --- | --- |
+| Create and check out a branch: `switch -c`/`-C`, `checkout -b`/`-B`, `--orphan` | The primary checkout, on any branch | Denied |
+| The same | A checkout on a protected branch, primary or linked | Denied |
+| Move to another branch, a detached commit (`--detach`, `checkout <commit>`), or a target the hook cannot read (`-`, `@{-1}`, a variable) | A checkout on a protected branch | Denied |
+| A file checkout (`checkout -- <file>`, `checkout <tree-ish> <file>`), a switch to the branch already checked out | Anywhere | Not affected |
+| `git worktree add -b`, `git branch <name>` | Anywhere | Not affected: neither moves a checkout |
+| Any branch move | A linked worktree on a feature branch | Not affected |
+
+The denial names the way forward: create a worktree with `git worktree add -b <branch> <folder>
+<base>`. The primary checkout is the folder whose git directory is the repository's common one;
+a linked worktree's lives under `.git/worktrees/`. A deny outranks the `switch-branches` ask rule,
+so you are not prompted to approve the move.
+
+This reads the command text only. No git hook can refuse a checkout (`post-checkout` runs after the
+move), so a script or alias passes; the delivery rule covers intent there.
+
 ### Deletes on a protected branch
 
 Deleting files is allowed by default (`delete-files`), because Claude's shell sandbox keeps shell
@@ -167,7 +190,7 @@ A few more rules keep a temp-looking path from reaching a protected checkout:
 - Operands written after `find … -exec rm` or `xargs rm` count, not only where the command runs.
 - A `git switch` or `git checkout` earlier in the command counts alongside the branch already
   checked out, since the switch may fail. `-b main` (or `-bmain`, `--create=main`), `--track origin/main`, and a name the hook
-  cannot read (`-`, `@{-1}`, a variable) count as protected.
+  cannot read (`-`, `@{-1}`, a variable) count as protected. A detached HEAD counts as no branch.
 - When Claude runs a command outside its sandbox (`dangerouslyDisableSandbox`), nothing limits a
   delete to the checkout, so any delete outside the temp folders asks.
 

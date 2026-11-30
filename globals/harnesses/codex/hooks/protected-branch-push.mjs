@@ -39,6 +39,15 @@ import { fileURLToPath } from 'node:url'
 // is in such a checkout. Temp-folder targets and checkouts on any other branch are left alone, and
 // so is anything this parser cannot see (a script, mv over a file, a redirect).
 //
+// It denies two branch moves (`git switch`, `git checkout`), so the checkouts other sessions read
+// and branch from stay where they are. In the primary checkout, whatever it has checked out, it
+// denies creating and checking out a branch (`-c`, `-b`, their force forms, `--orphan`). In any
+// checkout that has a protected branch checked out, primary or linked, it denies every move off that
+// branch: to another branch, a new one, a detached commit, or a target it cannot read (`-`, a
+// variable). File checkouts, a switch to the branch already checked out, `git worktree add -b`, and
+// `git branch` stay allowed. Each denial names `git worktree add`. No Git hook can refuse a checkout
+// (post-checkout runs after the move), so these have no backstop: a script or alias passes.
+//
 // The same file is installed for Claude and Codex; both send PreToolUse input on stdin and accept
 // hookSpecificOutput.permissionDecision. Keep the two copies identical.
 //
@@ -966,47 +975,82 @@ function checkoutAt(dir) {
   return found
 }
 
-// Records the branch `git switch` or `git checkout` moves the checkout at `dir` to. A file checkout
-// (`git checkout -- x`, or a name that is no branch) changes nothing. A new branch (`-b`, `-c`,
-// `--orphan`) is a branch by definition, and `--track origin/main` lands on `main`. A name the hook
-// cannot read (`-`, `@{-1}`, a variable) counts as protected.
-function recordBranchChange(dir, subcommand, args) {
-  const top = git(dir, ['rev-parse', '--show-toplevel'])
-  if (!top || (subcommand === 'checkout' && args.includes('--'))) return
-  const record = (branch) => branchChanges.set(top, new Set([...(branchChanges.get(top) ?? []), branch]))
-  let target = null
-  let created = false
+const CREATE_OPTIONS = new Set(['-c', '-C', '-b', '-B', '--create', '--force-create', '--orphan'])
+const ATTACHED_CREATE = /^(?:-[cCbB]|--(?:create|force-create|orphan)=)(.+)$/
+// A target the hook cannot read: the previous branch (`-`, `@{-1}`) or a word the shell fills in.
+const UNREADABLE_TARGET = /^-$|[$`]|@\{/
+
+// Where `git switch` or `git checkout` moves the checkout at `dir`, or null when it moves nothing:
+//   { kind: 'create', name }  a new branch (`-c`, `-b`, their force forms, `--orphan`)
+//   { kind: 'branch', name }  an existing branch; `--track origin/main` lands on `main`
+//   { kind: 'detached' }      `--detach`, or `git checkout <commit>`
+//   { kind: 'unknown' }       a target the hook cannot read
+// A file checkout (`git checkout -- x`, `git checkout <tree-ish> <path>`, a name that is no branch or
+// commit, `--patch`) moves nothing. `git switch` takes only branches, so its target is one.
+function branchMove(dir, subcommand, args) {
+  if (subcommand === 'checkout' && args.some((arg) => ['--', '-p', '--patch'].includes(arg) || arg.startsWith('--pathspec-from-file'))) return null
+  let detach = false
+  const operands = []
   for (let k = 0; k < args.length; k += 1) {
-    if (['-c', '-C', '-b', '-B', '--create', '--force-create', '--orphan'].includes(args[k])) {
-      target = args[k + 1] ?? null
-      created = true
-      break
-    }
-    const attached = /^(?:-[cCbB]|--(?:create|force-create|orphan)=)(.+)$/.exec(args[k])
-    if (attached) {
-      target = attached[1]
-      created = true
-      break
-    }
-    if (args[k] === '-' || !args[k].startsWith('-')) {
-      target = args[k]
-      break
-    }
+    if (CREATE_OPTIONS.has(args[k])) return args[k + 1] === undefined ? null : { kind: 'create', name: args[k + 1] }
+    const attached = ATTACHED_CREATE.exec(args[k])
+    if (attached) return { kind: 'create', name: attached[1] }
+    if (args[k] === '--detach' || (subcommand === 'switch' && args[k] === '-d')) detach = true
+    else if (args[k] === '-' || !args[k].startsWith('-')) operands.push(args[k])
   }
-  if (target === null) return
-  if (target === '-' || /[$`]|@\{/.test(target)) {
-    record(UNKNOWN_BRANCH)
-    return
+  if (detach) return { kind: 'detached' }
+  if (operands.length === 0 || (subcommand === 'checkout' && operands.length > 1)) return null
+  const target = operands[0]
+  if (UNREADABLE_TARGET.test(target)) return { kind: 'unknown' }
+  if (target === 'HEAD') return null
+  if (args.some((arg) => arg === '-t' || arg.startsWith('--track')) && target.includes('/')) {
+    return { kind: 'branch', name: target.slice(target.indexOf('/') + 1) }
   }
-  const tracking = !created && args.some((arg) => arg === '-t' || arg.startsWith('--track'))
-  if (tracking && target.includes('/')) {
-    record(target.slice(target.indexOf('/') + 1))
-    return
-  }
-  const isBranch = created || subcommand === 'switch'
+  if (subcommand === 'switch'
     || git(dir, ['rev-parse', '--verify', '-q', `refs/heads/${target}`])
-    || git(dir, ['for-each-ref', '--count=1', '--format=%(refname)', `refs/remotes/*/${target}`])
-  if (isBranch) record(target)
+    || git(dir, ['for-each-ref', '--count=1', '--format=%(refname)', `refs/remotes/*/${target}`])) return { kind: 'branch', name: target }
+  if (git(dir, ['rev-parse', '--verify', '-q', `${target}^{commit}`])) return { kind: 'detached' }
+  return null
+}
+
+// Records the branch a move leaves the checkout at `dir` on, for the delete and merge guards later
+// in the same command. A detached HEAD is no branch, so it records nothing; a name the hook cannot
+// read counts as protected.
+function recordBranchChange(dir, move) {
+  if (!move || move.kind === 'detached') return
+  const top = git(dir, ['rev-parse', '--show-toplevel'])
+  if (!top) return
+  const branch = move.kind === 'unknown' || UNREADABLE_TARGET.test(move.name) ? UNKNOWN_BRANCH : move.name
+  branchChanges.set(top, new Set([...(branchChanges.get(top) ?? []), branch]))
+}
+
+// Only the primary checkout keeps its git dir in the common dir; a linked worktree's lives under
+// <common dir>/worktrees/<name>.
+function isPrimaryCheckout(dir) {
+  const [gitDir, commonDir] = git(dir, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).split('\n')
+  return Boolean(gitDir && commonDir) && realDirectory(gitDir) === realDirectory(commonDir)
+}
+
+// Denies creating and checking out a branch in the primary checkout, whatever it has checked out,
+// and any move of a checkout that has a protected branch checked out, primary or linked: other
+// sessions read the project and branch new work from those checkouts. Runs before the move is
+// recorded, so it judges the branch the checkout starts on.
+function judgeBranchMove(dir, command, move) {
+  if (!move) return null
+  if (move.kind === 'create' && isPrimaryCheckout(dir)) {
+    const top = git(dir, ['rev-parse', '--show-toplevel'])
+    return denyBranchMove(command, `would create a branch and check it out in the primary checkout at ${top}. Agents never check out a new branch there`)
+  }
+  const holding = checkoutAt(dir)
+  if (!holding || (move.kind === 'branch' && move.name === holding.branch)) return null
+  return denyBranchMove(command, `would move ${holding.top} off protected branch "${holding.branch}". Agents never move a checkout that has a protected branch checked out`)
+}
+
+function denyBranchMove(command, detail) {
+  return {
+    decision: 'deny',
+    reason: `roborepo: \`${command}\` ${detail}: create a worktree for the work instead, with \`git worktree add -b <branch> <folder> <base>\`.`,
+  }
 }
 
 // The protected checkout `target` lies in, or that lies within `target` when it is a folder (a
@@ -1411,7 +1455,7 @@ function classifyDeletes(text, startCwd) {
   return result
 }
 
-// The delete or merge decision for one simple command run in `cwd`.
+// The delete, merge, or branch-move decision for one simple command run in `cwd`.
 function judgeCommand(cwd, program, args) {
   let result = null
   if (SHELLS.has(program)) {
@@ -1442,7 +1486,11 @@ function judgeCommand(cwd, program, args) {
         j += ['-c', '--git-dir', '--work-tree', '--namespace', '--config-env'].includes(args[j]) ? 2 : 1
       }
     }
-    if (['switch', 'checkout'].includes(args[j])) recordBranchChange(gitCwd, args[j], args.slice(j + 1))
+    if (['switch', 'checkout'].includes(args[j])) {
+      const move = branchMove(gitCwd, args[j], args.slice(j + 1))
+      result = stricter(result, judgeBranchMove(gitCwd, `git ${args.slice(j).join(' ')}`, move))
+      recordBranchChange(gitCwd, move)
+    }
     const deletes = args[j] && gitDeletes(args[j], args.slice(j + 1))
     if (deletes) result = stricter(result, classifyDelete(gitCwd, deletes, []))
     const checkout = args[j] && INTEGRATING_SUBCOMMANDS.includes(args[j]) && checkoutAt(gitCwd)
@@ -2021,7 +2069,7 @@ const command = Array.isArray(rawCommand) ? rawCommand.map((w) => `'${String(w).
 // backtick can build a word the quick check cannot see (`$'pu\x73h'`, `pu$(true)sh`), so it sends
 // the command to the full check. Interpreter code lists words with commas (`['git','push']`), so the
 // check also reads the text with its commas kept.
-const KEYWORDS = /\b(push|gh|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am)\b/
+const KEYWORDS = /\b(push|gh|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout)\b/
 if (!SHELL_TOOLS.has(toolName) || typeof command !== 'string'
   || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
     || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command))) process.exit(0)

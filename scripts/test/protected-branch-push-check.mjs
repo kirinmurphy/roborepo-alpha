@@ -827,6 +827,13 @@ for (const [dir, branch] of [[onMain, "main"], [onFeature, "feature"]]) {
   gitOk(dir, "commit", "-q", "-m", "init");
 }
 gitOk(onFeature, "branch", "main");
+gitOk(onMain, "branch", "side");
+// Linked worktrees, one on a protected branch and one on a feature branch, beside the two primary
+// checkouts above.
+const linkedOnMain = path.join(tmp, "linked-main");
+const linkedOnFeature = path.join(tmp, "linked-feature");
+gitOk(onFeature, "worktree", "add", "-q", linkedOnMain, "main");
+gitOk(onMain, "worktree", "add", "-q", "-b", "linked-feature", linkedOnFeature);
 fs.symlinkSync(onMain, path.join(scratch, "main-link"));
 fs.mkdirSync(path.join(onMain, "src"));
 fs.symlinkSync(path.join(onMain, "src"), path.join(scratch, "src-link"));
@@ -967,7 +974,7 @@ const deleteCases = [
   [onFeature, "git checkout main && rm a.txt", "ask"],
   [onFeature, "git checkout - && rm a.txt", "ask"],
   [onFeature, "git checkout -- a.txt && rm a.txt", "defer"],
-  [onFeature, "git switch -c other && rm a.txt", "defer"],
+  [linkedOnFeature, "git switch -c other && rm a.txt", "defer"],
   // Through a symlink: a trailing slash, a glob, and `..` reach what the link points to.
   [scratch, `rm -rf ${path.join(scratch, "main-link")}/`, "ask"],
   [scratch, `rm -rf ${path.join(scratch, "main-link")}/*`, "ask"],
@@ -990,16 +997,17 @@ const deleteCases = [
   [onMain, `pushd ${scratch}; pushd ${scratch}/n1; pushd; rm -rf a.txt`, "ask"],
   // Past the folder cap, a relative cd back out of a collapsed folder still counts the start.
   [onMain, `mkdir -p n1/n2; cd n1/n2; ${Array.from({ length: 18 }, (_, k) => `cd ${scratch}/z${k}`).join("; ")}; cd ../..; rm -rf a.txt`, "ask"],
-  // Attached create options name the new branch too.
-  [onFeature, "git switch -cmain && rm a.txt", "ask"],
-  [onFeature, "git switch --create=main && rm a.txt", "ask"],
-  [onFeature, "git checkout -bmain && rm a.txt", "ask"],
+  // Attached create options name the new branch too. Creating a branch is denied in a primary
+  // checkout, so these run in a linked worktree on a feature branch.
+  [linkedOnFeature, "git switch -cmain && rm a.txt", "ask"],
+  [linkedOnFeature, "git switch --create=main && rm a.txt", "ask"],
+  [linkedOnFeature, "git checkout -bmain && rm a.txt", "ask"],
   // A switch that may fail leaves the branch before it in play.
   [onMain, "git checkout feature; rm a.txt", "ask"],
   [onMain, "git switch feature || git merge feature", "deny"],
-  // New and tracking branches, and @{-N}, are what they name.
-  [onFeature, "git checkout -b main && rm a.txt", "ask"],
-  [onFeature, "git checkout --orphan main && rm a.txt", "ask"],
+  // New and tracking branches, and @{-N}, are what they name (the new ones in a linked worktree).
+  [linkedOnFeature, "git checkout -b main && rm a.txt", "ask"],
+  [linkedOnFeature, "git checkout --orphan main && rm a.txt", "ask"],
   [onFeature, "git switch --track origin/main && rm a.txt", "ask"],
   [onFeature, "git checkout @{-1} && rm a.txt", "ask"],
 ];
@@ -1068,6 +1076,93 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
   );
   assert.equal(fromManifest("rm -rf /private/var/folders/zz/roborepo-probe/C/cache"), "ask", "a per-user cache folder is not temp");
 }
+
+// Agents never create and check out a branch in a primary checkout, whatever it has checked out, and
+// never move a checkout off a protected branch, primary or linked. Creating a branch without
+// checking it out (`git worktree add -b`, `git branch`) and file checkouts stay allowed. Every denial
+// names `git worktree add`.
+const mainCommit = gitOk(onMain, "rev-parse", "HEAD");
+const branchMoveCases = [
+  // The primary checkout on main.
+  [onMain, "git switch -c x", "deny"],
+  [onMain, "git switch -cx", "deny"],
+  [onMain, "git switch --create=x", "deny"],
+  [onMain, "git switch -C x", "deny"],
+  [onMain, "git switch --orphan x", "deny"],
+  [onMain, "git checkout -b x", "deny"],
+  [onMain, "git checkout -B x origin/main", "deny"],
+  [onMain, "git checkout --orphan x", "deny"],
+  [onMain, "git switch side", "deny"],
+  [onMain, "git checkout side", "deny"],
+  [onMain, "git switch --detach", "deny"],
+  [onMain, "git switch -d side", "deny"],
+  [onMain, "git checkout --detach", "deny"],
+  [onMain, `git checkout ${mainCommit}`, "deny"],
+  [onMain, "git checkout HEAD~0", "deny"],
+  [onMain, "git checkout -", "deny"],
+  [onMain, "git switch -", "deny"],
+  [onMain, "git checkout @{-1}", "deny"],
+  [onMain, 'git switch "$BRANCH"', "deny"],
+  [onMain, "git checkout -- a.txt", "defer"],
+  [onMain, "git checkout a.txt", "defer"],
+  [onMain, "git checkout side a.txt", "defer"],
+  [onMain, "git checkout HEAD -- a.txt", "defer"],
+  [onMain, "git switch main", "defer"],
+  [onMain, "git checkout main", "defer"],
+  [onMain, "git checkout HEAD", "defer"],
+  [onMain, "git worktree add -b x ../wt", "defer"],
+  [onMain, "git worktree add ../wt side", "defer"],
+  [onMain, "git branch x", "defer"],
+  // Wherever the command runs from, the checkout it lands in decides.
+  [scratch, `git -C ${onMain} switch side`, "deny"],
+  [scratch, `cd ${onMain} && git switch -c x`, "deny"],
+  [scratch, `sh -c 'cd ${onMain} && git checkout side'`, "deny"],
+  [onMain, "git status && git switch -c x", "deny"],
+  // The primary checkout on a feature branch: creating is denied, moving to an existing branch is not.
+  [onFeature, "git switch -c x", "deny"],
+  [onFeature, "git checkout -b x", "deny"],
+  [onFeature, "git checkout -B x", "deny"],
+  [onFeature, "git switch --orphan x", "deny"],
+  [onFeature, "git switch main", "defer"],
+  [onFeature, "git checkout main", "defer"],
+  [onFeature, "git switch --detach", "defer"],
+  [onFeature, "git worktree add -b x ../wt", "defer"],
+  [onFeature, "git branch x", "defer"],
+  // A linked worktree on a protected branch.
+  [linkedOnMain, "git switch -c x", "deny"],
+  [linkedOnMain, "git checkout -b x", "deny"],
+  [linkedOnMain, "git switch feature", "deny"],
+  [linkedOnMain, "git switch --detach", "deny"],
+  [linkedOnMain, "git checkout -", "deny"],
+  [linkedOnMain, "git checkout -- a.txt", "defer"],
+  [linkedOnMain, "git switch main", "defer"],
+  [linkedOnMain, "git worktree add -b x ../wt", "defer"],
+  [linkedOnMain, "git branch x", "defer"],
+  // A linked worktree on a feature branch is left alone.
+  [linkedOnFeature, "git switch -c x", "defer"],
+  [linkedOnFeature, "git checkout -b x", "defer"],
+  [linkedOnFeature, "git switch side", "defer"],
+  [linkedOnFeature, "git checkout --detach", "defer"],
+  [linkedOnFeature, "git checkout -", "defer"],
+];
+const hookReason = (command, cwd, hookPath = hook) => {
+  const out = spawnSync(process.execPath, [hookPath], {
+    input: JSON.stringify({ cwd, tool_name: "Bash", tool_input: { command } }),
+    encoding: "utf8", env: { ...gitEnv, ...temps },
+  }).stdout;
+  return JSON.parse(out).hookSpecificOutput.permissionDecisionReason;
+};
+for (const [cwd, command, expected] of branchMoveCases) {
+  assert.equal(decide(command, { cwd, env: temps }), expected, `${path.basename(cwd)}: ${command}`);
+  assert.equal(decide(command, { cwd, env: temps, toolName: "exec_command", hookPath: codexHook, key: "cmd" }), expected, `Codex, ${path.basename(cwd)}: ${command}`);
+  if (expected === "deny") assert.match(hookReason(command, cwd), /git worktree add/, `the deny names git worktree add: ${command}`);
+}
+assert.match(hookReason("git switch -c x", onFeature), /primary checkout/, "the creation deny names the primary checkout");
+assert.match(hookReason("git switch side", onMain), /protected branch "main"/, "the move deny names the branch");
+assert.equal(decide("git switch -c x", { cwd: linkedOnFeature, env: { ...temps, ROBOREPO_PROTECTED_BRANCHES: "linked-feature" } }), "deny", "extra protected names guard branch moves");
+// Only the primary checkout shares its git dir with the common dir.
+assert.equal(path.resolve(onMain, gitOk(onMain, "rev-parse", "--git-dir")), path.resolve(onMain, gitOk(onMain, "rev-parse", "--git-common-dir")), "primary: git dir is the common dir");
+assert.notEqual(path.resolve(linkedOnMain, gitOk(linkedOnMain, "rev-parse", "--git-dir")), path.resolve(linkedOnMain, gitOk(linkedOnMain, "rev-parse", "--git-common-dir")), "linked: git dir is not the common dir");
 
 // Agents never merge into a protected branch: merge, pull, rebase, and cherry-pick are denied in a
 // checkout that has one checked out, wherever the command runs from. A fast-forward-only update

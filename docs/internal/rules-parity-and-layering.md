@@ -89,11 +89,25 @@ Once the work passes its checks, the agent commits the intended changes on a fea
 opens or updates a pull request, and follows CI at the pushed commit. The user merges the pull
 request.
 
-For eligible work begun on the default branch, the agent checks the proposed branch name and
-outgoing commits, then requests approval to switch to a feature branch. Existing edits move with
-the switch. Unrelated unpublished base commits pause delivery for a decision. After delivery, the
-agent names the checked-out branch so the user can return to the base before plan lifecycle
-transitions.
+The work happens in a new worktree, never on a new branch in the primary checkout, so `main` stays
+checked out there for every other session. Before the first edit the agent confirms the branch name
+is unused, runs `roborepo delivery fetch <remote>`, and creates the worktree with
+`git worktree add --no-track -b <branch> <folder>/<branch> <remote>/<default branch>`; delivery
+authorizes that one worktree without asking (`06-branch-safety.md`). Starting from the remote
+default branch keeps unpublished local commits out of the pull request. The folder is the plan
+store's `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup,
+else `~/.worktrees/<repo name>`. The agent's own uncommitted edits already in the primary checkout
+move over through a stash of only their paths.
+
+The one exception is the user's explicit request to work in the primary checkout: the agent commits
+there on the branch already checked out and leaves the push to the user. The protected-branch hook
+backs the path for Claude and Codex by denying branch creation in the primary checkout and any
+move of a checkout on a protected branch
+([Branch moves in a protected checkout](../user/reference/claude-hooks.md#branch-moves-in-a-protected-checkout)).
+
+Where the plan suite is enabled, its rules add Plan or No Plan: before the first edit the agent
+answers three questions (decisions, reach, independence) and proposes working with or without a
+plan, once.
 
 An active skill's own delivery procedure takes precedence over this default. For example,
 `/plan-execute` and `/plan-review` push the plan's feature branch at the end of each run that
