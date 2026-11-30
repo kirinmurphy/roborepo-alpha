@@ -76,11 +76,12 @@ test.describe("Agents page", () => {
   test("permission rows that one harness alone renders name that harness", async ({ page }) => {
     await page.goto("/agents");
     // Permissions is its own tab beside the package tabs, with no package count.
-    await expect(page.locator('[data-slot="defaults-toggle"]')).toHaveCount(0);
+    await expect(page.locator('[data-slot="defaults-head"]')).toHaveCount(0);
     const tab = page.getByRole("tab", { name: "Permissions" });
     await expect(tab.locator(".package-tab-count")).toHaveCount(0);
     await tab.click();
-    await page.locator('[data-slot="defaults-toggle"]').click();
+    // On its own tab the defaults are listed open, with no show/hide control.
+    await expect(page.locator('[data-slot="defaults-head"]')).toHaveText(/^Defaults \(\d+\)$/);
     const row = (label) => page.locator(".behavior-row").filter({ has: page.locator(".behavior-label", { hasText: new RegExp(`^${label}$`) }) });
     for (const label of ["Sandboxed shell commands", "Reach allowed hosts", "Reach Claude's log upload"]) {
       await expect(row(label).getByText("Claude only", { exact: true })).toBeVisible();

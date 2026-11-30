@@ -440,28 +440,12 @@ main {
   font-size: var(--text-2xs);
   padding: 2px 0 4px;
 }
-/* Reads as the heading it sits in rather than as a control, since it only expands a list. */
-.perm-defaults-toggle {
-  font: inherit;
-  color: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-}
-.perm-defaults-toggle:hover {
-  color: var(--accent);
-}
 /* add-a-command control (section-level) */
 .arbitrary-add {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-top: 10px;
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
 }
 .arbitrary-input {
   flex: 1;

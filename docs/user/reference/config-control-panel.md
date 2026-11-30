@@ -266,11 +266,12 @@ The panel renders these sections:
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
   **Usage Statusline** and **Capture Dense Bash**. Manage Telemetry from **Settings** or
   **Tokens**.
-- **Permissions** — its own tab, after the three package tabs: flat behavior and command buckets. Named behaviors and arbitrary commands can
-  be set to `allow`, `ask`, `deny`, or reset to the manifest default. They render as one merged
-  list split by authorship rather than by kind: entries the user customized appear first, each
-  with a delete control, above the shipped defaults collapsed behind a count. Delete reverts to
-  the manifest default, or removes the entry outright when it was user-added and has no default.
+- **Permissions** — its own tab, after the three package tabs: flat behavior and command
+  buckets. Named behaviors and arbitrary commands can be set to `allow`, `ask`, `deny`, or reset to
+  the manifest default. They render as one merged list split by authorship rather than by kind:
+  entries the user customized appear first, each with a delete control, then the box for adding a
+  command, then every shipped default, listed open by category. Delete reverts to the manifest
+  default, or removes the entry outright when it was user-added and has no default.
 
 ## Happy Path
 

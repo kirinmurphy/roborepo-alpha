@@ -167,15 +167,9 @@ export function behaviorRow(item, { onApplyBucket }) {
   return row;
 }
 
-// Whether the defaults list is expanded, kept outside the panel because a permission change
-// rebuilds the whole section from the new snapshot. Without this, changing a bucket on a default
-// row collapses the list out from under the click that caused it — the exact moment the user is
-// most likely to have it open. Module-level rather than per-panel since only one renders.
-let defaultsExpanded = false;
-
 // Permissions renders as one list split by authorship, not by entry kind: the user's own settings
-// first, then the shipped defaults collapsed behind a count. Someone who has changed three things
-// sees three rows, not 39 — but every default stays one click away rather than hidden.
+// first, then the add-a-command box, then every shipped default. It has a tab of its own, so the
+// defaults are listed open rather than collapsed behind a count.
 export function permissionsSection(section, callbacks) {
   const panel = tpl("tpl-permissions-section");
   const items = section.items || [];
@@ -210,18 +204,9 @@ export function permissionsSection(section, callbacks) {
     toggleSlot(head, "description", group.description, group.description);
     return [head, ...group.rows.map((it) => permissionRow(it, callbacks))];
   }));
-  const toggle = panel.querySelector('[data-slot="defaults-toggle"]');
-  const setOpen = (open) => {
-    defaultsExpanded = open;
-    defaultsSlot.hidden = !open;
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.textContent = open
-      ? `Hide defaults (${defaults.length})`
-      : `Show defaults (${defaults.length})`;
-  };
-  setOpen(defaultsExpanded);
-  toggle.addEventListener("click", () => setOpen(defaultsSlot.hidden));
-  panel.querySelector('[data-slot="defaults-head"]').hidden = defaults.length === 0;
+  const defaultsHead = panel.querySelector('[data-slot="defaults-head"]');
+  defaultsHead.textContent = `Defaults (${defaults.length})`;
+  defaultsHead.hidden = defaults.length === 0;
 
   // Adding a command is a section-level action now that there is no separate arbitrary list to
   // hang it off. New commands land in `ask`, the conservative choice for something unreviewed.

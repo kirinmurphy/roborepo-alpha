@@ -475,15 +475,6 @@
         <div class="perm-empty" data-slot="yours-empty" hidden>
           Nothing customized yet — every permission below is the shipped default.
         </div>
-        <div class="perm-group-head" data-slot="defaults-head">
-          <button
-            type="button"
-            class="perm-defaults-toggle"
-            data-slot="defaults-toggle"
-            aria-expanded="false"
-          ></button>
-        </div>
-        <div data-slot="defaults" hidden></div>
         <div class="arbitrary-add">
           <input
             type="text"
@@ -496,6 +487,8 @@
           </button>
           <span class="item-err" data-slot="add-err"></span>
         </div>
+        <div class="perm-group-head" data-slot="defaults-head"></div>
+        <div data-slot="defaults"></div>
       </section>
     </template>
     <template id="tpl-config-item">
