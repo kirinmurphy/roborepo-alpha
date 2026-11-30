@@ -567,11 +567,21 @@ async function resolveConfigSnapshotId(event, sessionId, harness, stats) {
       return null;
     }
   }
+  let snapshotId;
   try {
-    return JSON.parse(fs.readFileSync(cachePath, "utf8")).snapshot_id ?? null;
+    snapshotId = JSON.parse(fs.readFileSync(cachePath, "utf8")).snapshot_id ?? null;
   } catch {
     return null;
   }
+  // Every other cursor is rewritten on each event; this one is only read. Touch it so its mtime
+  // tracks session activity too, or pruneCollector would expire it in a session that is still live.
+  try {
+    const now = new Date();
+    fs.utimesSync(cachePath, now, now);
+  } catch {
+    // Best-effort; at worst a session quiet past the collector's age bound loses its snapshot id.
+  }
+  return snapshotId;
 }
 
 // Dynamic import (not a top-level one) is the whole point here: config.mjs pulls in

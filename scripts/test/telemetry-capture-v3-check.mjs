@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { privacyHash } from "../cli/telemetry-schemas/hash.mjs";
 
 // capture_id/call_id,
 // call-aware duration pairing, config snapshot references, and operation classification wired into
@@ -151,7 +152,15 @@ function testSessionStartPrunesStaleCollectorCursors() {
 
   capture({ session_id: "sess-prune", cwd: repoRoot, tool_name: "Read", tool_use_id: "tu_prune" }, { event: "PreToolUse" });
   assert.ok(fs.existsSync(staleFile), "per-tool-call captures do not prune");
+  // A session that started long ago but is still capturing keeps its snapshot cursor: reading it
+  // refreshes its mtime, because only SessionStart rewrites it.
+  const snapshotCursor = path.join(collectorDir, `snapshot-${privacyHash("claude:sess-snapshot")}.json`);
+  assert.ok(fs.existsSync(snapshotCursor), "the earlier SessionStart cached a snapshot cursor");
+  fs.utimesSync(snapshotCursor, old, old);
+  capture({ session_id: "sess-snapshot", cwd: repoRoot, tool_name: "Read", tool_use_id: "tu_long" }, { event: "PreToolUse" });
+
   capture({ session_id: "sess-prune", cwd: repoRoot }, { event: "SessionStart" });
   assert.equal(fs.existsSync(staleFile), false, "SessionStart prunes cursors past the collector's age bound");
+  assert.ok(fs.existsSync(snapshotCursor), "a live session's snapshot cursor survives the prune");
   assert.ok(fs.readdirSync(collectorDir).some((name) => name.startsWith("activity-")), "live session cursors survive the prune");
 }
