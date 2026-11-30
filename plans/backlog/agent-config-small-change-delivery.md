@@ -1,10 +1,10 @@
 ---
 id: 0ubk9sug
-next_action: Answer the one open question in this plan (after proposing plan or no plan, whether the agent proceeds on its own or waits for a yes), then run /plan-promote on it.
+next_action: Start with /plan-execute. Begin with the failing hook cases in scripts/test/protected-branch-push-check.mjs, then the guard, then the rule text and docs.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
-reviewed_commit: 81e22c8017399ec8f0f698e685c8c56a6384a78c
+reviewed_commit: 72e330eef3e2e3bf7e5d606f4f197ad7139e823b
 worktree:
 ---
 
@@ -30,6 +30,8 @@ These terms are used throughout:
 | Term | Meaning |
 | --- | --- |
 | Main checkout | The repository's primary working folder, which normally has `main` checked out |
+| Protected branch | A branch the push guard hook refuses to push to: `main`, `master`, the remote's default branch, names in `ROBOREPO_PROTECTED_BRANCHES`, and `repo-plans` |
+| Plan store | The `repo-plans` branch and its reserved worktree, where plan files and `plans/plans-config.json` live; set up only in repositories that use the plan suite |
 | Worktree | A second working folder of the same repository on its own branch, made with `git worktree add` |
 | Base path | The delivery steps every change follows whether or not it has a plan: isolate, check, push, pull request, CI, user merges |
 | Plan suite | The optional package of plan commands (`/plan-write`, `/plan-promote`, `/plan-execute`, `/plan-review`, `/plan-close`) that carries larger work through a written plan |
@@ -46,11 +48,11 @@ checkout that stays on `main` is a precondition for that.
 
 Three other plans touch the same sessions. None is a prerequisite.
 
-| Plan | Overlap |
-| --- | --- |
-| Session Titles Show the Workflow Stage (`gcfw77cq`) | Defines the `Quick Change:` session title for work with no plan, which is the work this base path carries |
-| Deliver finished plans as a watched pull request (`i5mnkm7z`) | Adds CI watching to plan delivery; the base path keeps the existing "follow CI" instruction until then |
-| GitHub agent identity (`w7vls1yk`) | Makes GitHub itself reject an agent push to `main`, where today only local hooks do |
+| Plan | State | Overlap |
+| --- | --- | --- |
+| Session Titles Show the Workflow Stage (`gcfw77cq`) | In review, not merged | Defines the `Quick Change:` session title for work with no plan, which is the work this base path carries. It also adds a section to `globals/packages/plan-suite/rules.md`; the sections are separate, and whichever plan lands second rebases on the other |
+| Deliver finished plans as a watched pull request (`i5mnkm7z`) | Landed | Plan delivery now watches CI to a result (the "Watch CI" step in `handoff.md`). Work without a plan keeps the delivery rule's "follow CI at the pushed head" wording; this plan does not change it |
+| GitHub agent identity (`w7vls1yk`) | Landed | With the bot identity on, GitHub rejects an agent push to `main`, in addition to the local hooks |
 
 ## Goals
 
@@ -68,7 +70,9 @@ Three other plans touch the same sessions. None is a prerequisite.
 - Changing any plan suite step, or adding a small-change mode to the suite.
 - Committing or pushing directly to `main`. Agents cannot push to `main` today, and that stays.
 - Letting an agent return the main checkout to `main`. The permission rule that denies it stays.
-- Automatic session launching, and watching CI to a result. Other backlog plans own those.
+- Automatic session launching, which the session-launching plans own.
+- Watching CI to a result for work without a plan. Plan delivery already does it; work without a
+  plan keeps the existing "follow CI" wording.
 - Guarding the user's own terminal. The hook reads agent commands only.
 
 ## Current state
@@ -80,7 +84,7 @@ Three other plans touch the same sessions. None is a prerequisite.
 | Returning to `main` | Denied for agents | `occupy-main` in `manifests/inventory/agent-permissions.json` |
 | Creating a worktree | Asks first, except inside a workflow such as `/plan-execute` | `globals/system/rules/shared/06-branch-safety.md` |
 | Checks before delivery | Scaled to what the change touches | `globals/system/rules/shared/08-validation-gates.md` |
-| Push to `main` | Denied by the push guard hook and a Git pre-push backstop | `globals/system/hooks/claude/protected-branch-push.mjs`, `scripts/git-hooks/pre-push` |
+| Push to `main` | Denied by the push guard hook and a Git pre-push backstop; with the bot identity on, GitHub rejects it too | `globals/system/hooks/claude/protected-branch-push.mjs`, `scripts/git-hooks/pre-push` |
 | Branch creation in the main checkout | Nothing refuses it | Read of the same hook: it parses `git switch` and `git checkout` (`recordBranchChange`) only to know which branch a checkout will be on for its merge and delete guards |
 | Cleanup after merge | Automatic cleanup can remove a merged worktree that no plan claims, but only inside the configured worktree folder | `docs/user/reference/repositories.md`, "Proven-safe cleanup" |
 | When a plan is required | No rule says | `globals/packages/plan-suite/rules.md` has no such section |
@@ -92,7 +96,11 @@ opens the pull request. The delivery rule defers to it: "Follow the active skill
 when it defines its own."
 
 A test asserts the current wording. `scripts/test/agent-workflow-rules-check.mjs` requires the
-sentence "Request approval to run `git switch -c <branch>` in the primary checkout."
+sentence "Request approval to run `git switch -c <branch>` in the primary checkout." It also
+matches the workflow worktree exception in `06-branch-safety.md` ("Invoking a workflow that
+explicitly creates its own worktree … checkout changes.") and requires it to name `/plan-execute`.
+No skill or other rule tells an agent to run `git switch` or `git checkout`; the two rule files
+above are the only places.
 
 ## Proposed design
 
@@ -141,8 +149,7 @@ Codex). It adds no new command.
 ### Required rules
 
 - No agent command moves a checkout that has a protected branch checked out to another branch or
-  commit. Protected means what the push guard hook already protects: `main`, `master`, the remote's
-  default branch, names in `ROBOREPO_PROTECTED_BRANCHES`, and `repo-plans`.
+  commit.
 - Work to be delivered is never committed on a protected branch.
 - Delivering work authorizes exactly one new worktree under the worktree folder, without asking.
   Every other branch or worktree creation still asks.
@@ -152,7 +159,14 @@ Codex). It adds no new command.
 ### The scope estimate
 
 Before the first edit, the agent answers three questions and states its proposal in one line:
-with a plan or without, and the question that decided it.
+with a plan or without, and the question that decided it. What it does next depends on the
+proposal:
+
+| The agent proposes | It then |
+| --- | --- |
+| No plan, with all three answers clear | Proceeds on the base path without waiting |
+| No plan, with an answer it is unsure of | Asks the user before the first edit |
+| A plan | Stops and offers `/plan-write`; it does not write a plan unasked |
 
 | Question | Answer that points to a plan |
 | --- | --- |
@@ -173,9 +187,14 @@ The guard goes into the push guard hook, `protected-branch-push.mjs`, in both co
 already resolves which checkout a command runs in and whether that checkout has a protected branch
 checked out (`checkoutAt`), and already parses the target of `git switch` and `git checkout`
 (`recordBranchChange`). The branch rows below add one decision on top of that parsing. The
-detached rows need new target parsing: today a commit target is treated as a file checkout, and a
-bare `--detach` is not recorded. The unreadable-target row needs none: the hook already records
-such a target as an unknown branch.
+detached rows need new target parsing: today `git checkout <commit>` is treated as a file
+checkout, `git switch --detach <commit>` records the commit as if it were a branch name, and a bare
+`--detach` records nothing. The unreadable-target row needs none: the hook already records such a
+target as an unknown branch.
+
+`checkoutAt` counts branches recorded earlier in the same command line, so the guard reads the
+checkout's branch before `recordBranchChange` records the new target. Otherwise a switch would be
+judged by where it lands instead of where it starts.
 
 | Agent command, run in a checkout on a protected branch | Decision |
 | --- | --- |
@@ -184,6 +203,7 @@ such a target as an unknown branch.
 | `git switch --detach`, `git checkout <commit>` | Deny |
 | A target the hook cannot read, such as `-` or a shell variable | Deny |
 | `git checkout -- <file>` and other file checkouts | Unchanged |
+| A switch to the branch already checked out | Unchanged |
 | `git worktree add ...`, `git branch <name>` | Unchanged: neither moves the checkout |
 | Any of the above in a checkout on a feature branch | Unchanged |
 
@@ -220,7 +240,7 @@ is accepted: the rule text covers intent, and the hook covers the direct command
 - **The main checkout is already on a feature branch.** The guard does not apply, since no
   protected branch is checked out. The agent still uses a worktree and tells the user the main
   checkout is not on `main`.
-- **Gemini.** It runs no hooks, so only the rule text applies there.
+- **Gemini.** It does not run the push guard hook, so only the rule text applies there.
 - **Codex.** A hook "ask" already becomes a deny under Codex; the guard is a deny for both.
 
 ## Implementation plan
@@ -231,7 +251,10 @@ is accepted: the rule text covers intent, and the hook covers the direct command
 - [ ] Update `06-branch-safety.md` with the delivery worktree authorization.
 - [ ] Add the scope estimate to `globals/packages/plan-suite/rules.md`.
 - [ ] In `scripts/test/agent-workflow-rules-check.mjs`, assert the "Plan or No Plan" heading is
-      rendered when the plan suite package is enabled and absent when it is not.
+      rendered when the plan suite package is enabled and absent when it is not, using the package
+      list that `renderRulesPreview(harness, packages)` already takes.
+- [ ] Keep the workflow worktree exception in `06-branch-safety.md` matching the test's pattern, or
+      update the pattern with it.
 - [ ] Update `scripts/test/agent-workflow-rules-check.mjs`: for every harness it renders, require
       the fixed worktree sentence quoted under Rule changes, and assert the delivery rule contains
       neither `git switch -c` nor `git checkout -b`.
@@ -243,7 +266,8 @@ is accepted: the rule text covers intent, and the hook covers the direct command
       guard table, in a checkout on `main` and in one on a feature branch. Each deny case also
       asserts the message names `git worktree add`.
 - [ ] Add the guard to `globals/system/hooks/claude/protected-branch-push.mjs`, reusing
-      `checkoutAt` and the target parsing in `recordBranchChange`.
+      `checkoutAt` and the target parsing in `recordBranchChange`. Read the checkout's branch
+      before the new target is recorded.
 - [ ] Extend that parsing to recognize a detached target: `--detach` with or without a commit, and
       `git checkout <commit>`.
 - [ ] Copy the change to `globals/harnesses/codex/hooks/protected-branch-push.mjs`; the two files
@@ -254,7 +278,12 @@ is accepted: the rule text covers intent, and the hook covers the direct command
 
 ### Docs
 
-- [ ] Make the documentation updates listed under Documentation impact.
+- [ ] Hook references (`claude-hooks.md`, `codex-hooks.md`, `hooks-internals.md`): the new deny
+      and its command-text limit.
+- [ ] `rules-parity-and-layering.md`: rewrite "Delivering finished work" for the worktree path.
+- [ ] `config-control-panel.md`, `config-panel-internals.md`: `switch-branches` is denied, not
+      asked, in a checkout on a protected branch.
+- [ ] `plan-suite.md` guide: when a change needs a plan, and what happens to one that does not.
 
 ## Validation
 
@@ -279,6 +308,8 @@ Acceptance criteria:
   the observed session below.
 - The "Plan or No Plan" section appears in a harness's generated rules when the plan suite package
   is enabled, and not when it is disabled.
+- That section states the three questions and the next step for each proposal: proceed when sure
+  of no plan, ask when unsure, offer `/plan-write` for a plan.
 - A session given a small change with no plan creates a worktree, opens a pull request, and leaves
   the main checkout on `main`. This is observed in one real session, not asserted by a test.
 
@@ -298,16 +329,11 @@ Acceptance criteria:
 | --- | --- |
 | The guard blocks a legitimate agent step that switches the main checkout | No plan suite command does so, since plans live on their own branch; the hook tests keep feature-branch checkouts unaffected |
 | Worktrees from small changes pile up | Existing automatic cleanup covers them inside a configured or confirmed worktree folder; in the fallback folder they stay until the user confirms it |
-| An agent's estimate is wrong | The proposal and the question that decided it are stated in the session, so a wrong call is visible; the pull request and CI apply on either path. Whether the user can overrule it before any edit depends on the open question |
+| An agent's estimate is wrong | The proposal and the question that decided it are stated in the session, so a wrong call is visible; an unsure answer makes the agent ask before editing; the pull request and CI apply on either path |
 
-## Open questions
+## Decision Log
 
-1. **After stating its proposal, does the agent proceed or wait?** Options: proceed on its own
-   estimate unless the user objects, which keeps small work to one uninterrupted session; or wait
-   for a yes every time, which adds a round trip to every small change. Recommended, by proposal:
-
-   | The agent proposes | It then |
-   | --- | --- |
-   | No plan, with all three answers clear | Proceeds on the base path without waiting |
-   | No plan, with an answer it is unsure of | Asks before the first edit |
-   | A plan | Stops and offers `/plan-write`; it does not write a plan unasked |
+- 2026-11-29 (user decision): after proposing, the agent proceeds without waiting only when it
+  proposes no plan and is sure of all three answers. It asks first when unsure of one, and stops
+  to offer `/plan-write` when it proposes a plan. Chosen over always proceeding (a wrong call shows
+  only after edits start) and always waiting (a round trip on every small change).
