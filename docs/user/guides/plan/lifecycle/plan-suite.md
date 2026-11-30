@@ -23,7 +23,7 @@ Use it when you want to:
 
 | Command | What you get |
 | --- | --- |
-| `/plan-suite-init` | Set up a repo for the suite once: the plans branch and its worktree, where worktrees go, and `plans-config.json` with your plan-name namespaces. On a new machine it reconnects to the existing plans. It ends by checking [branch protection](#protect-the-plans-branch) and offering to add it. `/plan-write` runs it for you when the config is missing |
+| `/plan-suite-init` | Set up a repo for the suite once: the plans branch and its worktree, where worktrees go, and `plans-config.json` with your plan-name namespaces. On a new machine it reconnects to the existing plans. It ends by checking [branch protection](#protect-the-plans-branch) and offering to add it, then runs `roborepo github status --json` and offers the [GitHub agent identity](../../setup-and-daily-use.md#let-agents-act-as-a-github-bot) setup when it is not set up. `/plan-write` runs it for you when the config is missing |
 | `/plan-write` | Create a plan with its initial checklist, or revise an existing one, including bringing it up to date with the repository |
 | `/plan-promote` | Review and prepare a plan for development, then move it to `ready/` |
 | `/plan-execute` | Start or resume implementation in an isolated worktree, check it with a validator and fix what it finds, then move the plan to `review/`; or fix findings a review sent back |
@@ -148,7 +148,9 @@ nothing, and running a move again after it succeeded commits nothing.
 
 If the remote can't be reached, or refuses the push (a hook or branch rule), the commit stays local
 and the command reports **not synchronized** with Git's reason. The next command or portal Refresh
-that reaches the remote pushes it; a refusal keeps recurring until the rule allows the push. If another machine changed the
+that reaches the remote pushes it. Codex's sandbox blocks GitHub, so a Codex save reports **not
+synchronized** until the GitHub agent identity is on; with it, Codex saves push as the bot, and
+earlier saves push on the next one. A refusal keeps recurring until the rule allows the push. If another machine changed the
 same plan, the command refuses rather than overwriting. Backlog order changes from both sides combine:
 added and removed plans from each, and a reorder from either side, unless both reordered the same
 namespace differently, which also refuses.
@@ -467,8 +469,15 @@ the agent runs every check it can, so you are asked only for what an agent canno
 | Open, blocked by a tool | `Blocked:`, the exact command, and its error | You allow the command; the agent then runs the check |
 | Cleared by an agent | `— Verified by agent`, the date, commit, command or method, and result | Already settled |
 | Cleared by you | `— Confirmed by the user`, the date, and what you reported | Already settled |
+| Cleared by a check you ran | `— Run by the user`, the date, commit, command or action, and the result the agent read | Already settled |
 
-An agent never checks off a check only a person can make, never clears an entry without recorded
+`/plan-review` walks you through the open entries one at a time instead of handing you a list. For
+each it states the expected result, gives you the one command to run or the one action to take, and
+reads the result itself where it can: a command's output, a file, a page. You only report in your
+own words when the check is a judgment, such as how a page looks, or leaves nothing an agent can
+read. You can skip a check; it stays open and blocks approval until it is settled.
+
+An agent never checks off a check of human judgment, never clears an entry without recorded
 passing evidence, and never approves on your behalf or infers your approval; it records approval
 only from your explicit answer. A check that runs and fails is a defect the agent fixes, not an
 entry. Deleting an entry is your decision, with the reason in the plan's

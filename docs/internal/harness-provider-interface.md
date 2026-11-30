@@ -153,7 +153,7 @@ Each capability maps to a required adapter group and method set, defined in
 | `session-resume` | `session` | `resume` |
 | `session-title` | `sessionTitle` | `readHookInput(text)` returns `{ prompt, title }` from a prompt hook's input (`title` null when the session has no custom title); `hookOutput({ title })` returns the text a hook prints to set that title |
 
-### Optional groups: project inventory
+### Optional groups: project inventory and agent shell
 
 Some adapter groups belong to no capability. `OPTIONAL_ADAPTER_GROUPS` in `contract.mjs` lists
 them; a provider may omit one, and one it supplies must have every method.
@@ -161,6 +161,12 @@ them; a provider may omit one, and one it supplies must have every method.
 | Group | Methods | Used by |
 | --- | --- | --- |
 | `projectInventory` | `classify(relPath, { symlink })`, `describe(entry, text)`, optional `startupEntries(entries)` | The Agents repo inspector |
+| `agentShell` | `envValue(rootConfigText, name)` | The bot account's "Agents use the bot" check, which loops over enabled providers with this group to find live configs missing the bot's Git settings |
+
+`agentShell.envValue` reads one variable from the environment the harness gives its agents' shell
+commands, in the harness's own config layout (Claude: `env`; Codex:
+`[shell_environment_policy.set]`), and returns undefined when it is not set. A harness whose agent
+shells get no RoboRepo-rendered environment (Gemini) omits the group and is not checked.
 
 `classify` names a native project file from its relative path alone (area, kind, label, loading
 hint, and whether it is text or structured); `describe` extracts display metadata from text the
@@ -406,10 +412,11 @@ Codex is the only implementer. Its sandbox stops writes outside the workspace ro
 Both depend on the repository the render runs in, so they appear only after `roborepo update` runs
 inside a repository that has a plans store. The tracked `generated/codex/config.toml` has neither.
 
-Writable paths that hold for every checkout are not adapter output: `CODEX_SANDBOX_WRITABLE_PATHS` in
-`scripts/harnesses/codex/index.mjs` (the agent scratch folder, `~/.roborepo/scratch/**`) is merged
-into every Codex render, so the tracked `generated/codex/config.toml` carries it, the way Claude's
-`CLAUDE_SANDBOX_WRITABLE_PATHS` lists `~/.npm` and the scratch folder.
+Writable paths that hold for every checkout are not adapter output: `codexSandboxWritablePaths` in
+`scripts/harnesses/codex/index.mjs` (the manifest's `temporaryLocations` for Codex under the home
+folder, today `~/.roborepo/scratch/**`) is merged into every Codex render, so the tracked
+`generated/codex/config.toml` carries it, the way Claude's sandbox lists `~/.npm` and its own
+home-folder temporary locations.
 
 Claude renders a sandbox too, but implements neither method. Its `permissions.render` sets the
 `sandbox` key of `settings.json` from `scripts/harnesses/claude/sandbox-settings.mjs`, and
