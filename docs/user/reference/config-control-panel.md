@@ -107,7 +107,9 @@ In the All repos view, Available Agent Config has four tabs: **System**, **Custo
 **Third Party** hold packages, each with its count, and **Permissions** holds the permission list.
 Scoped to one repo, the page shows that repo's files instead, with no tabs or sources: sources and
 installs are machine-wide. What RoboRepo keeps on disk (the local stores) shows under **Storage** on
-the Settings page, collapsed to a total; `roborepo maintenance stores` lists the same stores.
+the Settings page, collapsed to a total. A store that only a package fills (telemetry, dense bash
+capture, browser evidence) is listed only while that package is on or the store holds data;
+`roborepo maintenance stores` always lists every store.
 
 Everything here calls the same package service the CLI calls, so the page and
 `roborepo package ...` show the same state and refuse the same things, with the same message. The

@@ -14,7 +14,8 @@ export async function mountStorage(row, { fetchStores }) {
     summary.textContent = `Storage could not be read: ${err?.message || err}`;
     return;
   }
-  const items = section.items || [];
+  // A package's store shows only while the package is on or the store holds data.
+  const items = (section.items || []).filter((item) => item.relevant !== false);
   const total = items.reduce((sum, item) => sum + (item.bytes || 0), 0);
   const over = items.filter((item) => item.over).length;
   summary.textContent = `RoboRepo data on disk: ${formatBytes(total)}${over ? ` · ${over} over its cap` : ""}`;

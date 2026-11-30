@@ -235,6 +235,12 @@ try {
 
   const ids = stores.map((store) => store.id);
   assert.equal(new Set(ids).size, ids.length, "store ids are unique");
+  // A store's package decides whether the portal lists it, so a misspelled id would hide the store
+  // for good: each one must name a package that ships.
+  const shippedPackages = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "globals", "packages");
+  for (const store of stores.filter((entry) => entry.package)) {
+    assert.ok(fs.existsSync(path.join(shippedPackages, store.package, "package.config.json")), `${store.id} names a shipped package: ${store.package}`);
+  }
   for (const store of stores) {
     assert.ok([LOG_SHAPE, FILE_SET_SHAPE, FOLDER_SET_SHAPE].includes(store.shape), `${store.id} has a known shape`);
     const root = store.id === "side-session-notes" ? homeRoot : tempRoot;

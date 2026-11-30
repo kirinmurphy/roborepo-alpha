@@ -95,11 +95,19 @@ test.describe("Agents page", () => {
   });
 
   test("Settings Storage totals the stores and marks only a real over-cap one", async ({ page }) => {
+    // The real read: on this hermetic machine dense bash capture is off and has written nothing, so
+    // its store is not relevant; RoboRepo's own scratch store always is.
+    const real = await (await page.request.get("/api/maintenance/stores")).json();
+    const realStore = (id) => real.items.find((item) => item.id === id);
+    expect(realStore("capture-dense-bash-claude")).toMatchObject({ package: "capture-dense-bash", bytes: 0, relevant: false });
+    expect(realStore("scratch")).toMatchObject({ package: null, relevant: true });
     const MB = 1024 * 1024;
     const base = { kind: "store", path: "scratch", maxBytes: 500 * MB };
     await page.route("**/api/maintenance/stores", (route) => route.fulfill({ json: { items: [
       { ...base, id: "scratch", label: "scratch", bytes: 600 * MB, over: false, spared: true },
       { ...base, id: "scratch-quiet", label: "scratch-quiet", bytes: 700 * MB, over: true, spared: false },
+      // A package's empty store while the package is off: left out.
+      { ...base, id: "dense-off", label: "dense-off", bytes: 0, over: false, spared: false, package: "capture-dense-bash", relevant: false },
     ] } }));
     // Local Stores is RoboRepo's data on disk, not agent config, so Agents no longer shows it.
     await page.goto("/agents");
@@ -111,6 +119,7 @@ test.describe("Agents page", () => {
     await expect(storage.locator('[data-slot="summary"]')).toHaveText("RoboRepo data on disk: 1300.0MB · 1 over its cap");
     await expect(storage.locator(".storage-list")).toBeHidden();
     await storage.getByRole("button", { name: "Show (2)" }).click();
+    await expect(storage.locator(".storage-row", { hasText: "dense-off" })).toHaveCount(0);
     const row = (label) => storage.locator(".storage-row").filter({ has: page.locator('[data-slot="label"]', { hasText: new RegExp(`^${label}$`) }) });
     await expect(row("scratch").locator('[data-slot="size"]')).toHaveText("600.0MB of 500.0MB — over cap, nothing removable");
     await expect(row("scratch")).not.toHaveClass(/\bover\b/);
