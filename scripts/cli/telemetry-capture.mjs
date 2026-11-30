@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { telemetryCollectorDir, telemetryDir, telemetrySpoolDir } from "./state-paths.mjs";
-import { measureLog } from "../../modules/retention/index.mjs";
+import { stateDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir } from "./state-paths.mjs";
+import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measureLog } from "../../modules/retention/index.mjs";
 // Direct leaf-module import, not getHarnessProvider(...).adapters.transcripts.parse: this hot
 // PreToolUse/PostToolUse path must not pay to load either provider's full adapter module (root
 // config, permissions, MCP, etc.) just to append one JSONL line. The registry dispatch is for
@@ -107,6 +107,7 @@ export async function telemetryCaptureCommand(args) {
     biggest_result: stats ? stats.biggest_result : null,
   };
   ensureTelemetryDirs();
+  if (event === "SessionStart") pruneCollector();
   const spoolFile = path.join(telemetrySpoolDir, `${options.harness}.jsonl`);
   fs.appendFileSync(spoolFile, JSON.stringify(record) + "\n");
   capSpool(spoolFile);
@@ -142,6 +143,21 @@ function capSpool(spoolFile) {
     fs.writeFileSync(spoolFile, keep.join("\n") + "\n");
   } catch {
     // Best-effort: a failed trim just means the file stays large until the next successful capture.
+  }
+}
+
+// Apply the collector store's age and byte bounds. Runs once per session start rather than per
+// tool call, because measuring means a stat of every cursor file and the per-tool-call path must
+// stay cheap. A live session rewrites its cursors on every event, so its files are never the old
+// ones. Best-effort: pruning must never fail a capture.
+export function pruneCollector({ stateRoot = stateDir, now = new Date() } = {}) {
+  try {
+    const store = findRetentionStore(stateRoot, TELEMETRY_COLLECTOR_STORE_ID);
+    const verdict = measureFileSet({ dirPath: store.target, policy: store.policy, filter: store.filter, now });
+    for (const filePath of verdict.files) fs.rmSync(filePath, { force: true });
+    return verdict.files.length;
+  } catch {
+    return 0;
   }
 }
 

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { transcriptStats } from "../harnesses/transcript-parse.mjs";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
+import { pruneCollector } from "../cli/telemetry-capture.mjs";
 
 const FIXTURES_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "telemetry");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-correctness-"));
@@ -21,6 +22,7 @@ try {
   testAnalyzerWarnings();
   testAnalyzerRateLimitPresent();
   testAnalyzerIndexedSummaries();
+  testCollectorPrunesStaleSessionCursors();
   console.log("telemetry correctness checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -197,4 +199,33 @@ function tool(name, ext, hash, commandChars = 0) {
     file_path_hash: hash,
     command_chars: commandChars,
   };
+}
+
+// Cursors from sessions quiet for longer than the collector's 30-day bound are removed; a live
+// session's cursors, and files capture does not own, stay.
+function testCollectorPrunesStaleSessionCursors() {
+  const stateRoot = path.join(tmp, "collector-state");
+  const dir = path.join(stateRoot, "telemetry", "collector");
+  fs.mkdirSync(dir, { recursive: true });
+  const now = new Date("2026-11-30T00:00:00.000Z");
+  const daysAgo = (days) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  const write = (name, mtime) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, "{}");
+    fs.utimesSync(file, mtime, mtime);
+    return file;
+  };
+  const kinds = ["activity", "callseq", "cursor", "snapshot", "tool", "transcript"];
+  const stale = kinds.map((kind) => write(`${kind}-aaaa.json`, daysAgo(45)));
+  const live = kinds.map((kind) => write(`${kind}-bbbb.json`, daysAgo(2)));
+  const foreign = write("notes.json", daysAgo(90));
+  // A cursor transcriptStats itself writes stays when fresh, so a resumed session continues.
+  transcriptStats(fixture("claude-basic.jsonl"), { sessionId: "resumed-session", collectorDir: dir });
+
+  assert.equal(pruneCollector({ stateRoot, now }), stale.length);
+  for (const file of stale) assert.equal(fs.existsSync(file), false, `${path.basename(file)} is pruned`);
+  for (const file of live) assert.ok(fs.existsSync(file), `${path.basename(file)} is kept`);
+  assert.ok(fs.existsSync(foreign), "files capture does not own are left alone");
+  assert.ok(fs.readdirSync(dir).some((name) => name.startsWith("transcript-") && !name.includes("bbbb")), "a fresh transcript cursor is kept");
+  assert.equal(pruneCollector({ stateRoot: path.join(tmp, "absent-state"), now }), 0, "an absent collector is not an error");
 }

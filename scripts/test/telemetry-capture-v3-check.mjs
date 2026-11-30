@@ -25,6 +25,7 @@ try {
   testOperationClassificationOnBashCommand();
   testRawCommandNeverPersisted();
   testRepositoryIdentityIsRepositoryIdOnly();
+  testSessionStartPrunesStaleCollectorCursors();
   console.log("telemetry capture v3 checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -136,4 +137,21 @@ function testRepositoryIdentityIsRepositoryIdOnly() {
   for (const field of ["normalized_remote_hash", "git_root_hash", "remote_hash"]) {
     assert.equal(field in record.repo, false, `capture must not write repo.${field}`);
   }
+}
+
+// The collector is pruned on the hook path itself, with no user step: a SessionStart capture
+// removes another session's cursor that has been quiet past the 30-day bound.
+function testSessionStartPrunesStaleCollectorCursors() {
+  const collectorDir = path.join(tmp, ".roborepo/telemetry/collector");
+  fs.mkdirSync(collectorDir, { recursive: true });
+  const staleFile = path.join(collectorDir, "cursor-deadbeef.json");
+  fs.writeFileSync(staleFile, JSON.stringify({ total: 1 }));
+  const old = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+  fs.utimesSync(staleFile, old, old);
+
+  capture({ session_id: "sess-prune", cwd: repoRoot, tool_name: "Read", tool_use_id: "tu_prune" }, { event: "PreToolUse" });
+  assert.ok(fs.existsSync(staleFile), "per-tool-call captures do not prune");
+  capture({ session_id: "sess-prune", cwd: repoRoot }, { event: "SessionStart" });
+  assert.equal(fs.existsSync(staleFile), false, "SessionStart prunes cursors past the collector's age bound");
+  assert.ok(fs.readdirSync(collectorDir).some((name) => name.startsWith("activity-")), "live session cursors survive the prune");
 }
