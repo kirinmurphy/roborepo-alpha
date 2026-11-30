@@ -203,7 +203,7 @@ then the run proceeds without questions.
     uncommitted. If the run made no implementation changes because the work was already complete,
     report that no implementation commit was needed. Never create this commit on the primary
     checkout or base branch. Then push it, opening the draft pull request.
-14. Run the Validation Loop (below), pushing each pass's fixes as they are committed.
+14. Run the Validation Loop (below), pushing each pass's fixes and repeating step 11 for them.
 15. Decide implementation completion (below).
 16. Report the final state.
 
@@ -286,7 +286,7 @@ A plan in `review/` returns here only to fix what review recorded.
    deciding an escalated question. A finding marked `fixed in review` is already resolved; leave it
    as it is.
 2. Fix each finding within the plan's existing requirements, with the same verification discipline
-   as the Implementation Workflow, including its environment step (reuse a server still running from the worktree) and the behavioral evidence handoff, then run the Validation Loop over the result.
+   as the Implementation Workflow, including its environment step (reuse a server running from the worktree only while it runs the current code; restart a stale one) and the behavioral evidence handoff, then run the Validation Loop over the result.
 3. Check each fixed finding off and add its resolution after a dash, for example
    `- [x] Missing retry test — added and verified`. Never edit `### Approval`: a code change already
    makes a recorded approval stale, and only `/plan-review` records a new one.
