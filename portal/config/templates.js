@@ -237,54 +237,6 @@ export function permissionsSection(section, callbacks) {
   return panel;
 }
 
-// Read-only view of what roborepo keeps on disk. No reset control here on purpose — clearing a
-// store is destructive and belongs behind `roborepo maintenance stores reset <id>`.
-export function storesSection(section) {
-  const panel = tpl("tpl-stores-section");
-  panel.querySelector('[data-slot="description"]').textContent = section.description || "";
-  panel.querySelector('[data-slot="rows"]').replaceChildren(...section.items.map(storeRow));
-  // Collapsed by default: store paths are diagnostics, not daily controls — the same
-  // show/hide-with-count pattern the Permissions section uses for its defaults list.
-  const rows = panel.querySelector('[data-slot="rows"]');
-  const toggle = panel.querySelector('[data-slot="stores-toggle"]');
-  const setOpen = (open) => {
-    rows.hidden = !open;
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.textContent = open
-      ? `Hide stores (${section.items.length})`
-      : `Show stores (${section.items.length})`;
-  };
-  setOpen(false);
-  toggle.addEventListener("click", () => setOpen(rows.hidden));
-  return panel;
-}
-
-function storeRow(item) {
-  const row = tpl("tpl-store-row");
-  row.querySelector('[data-slot="label"]').textContent = item.label;
-  row.querySelector('[data-slot="path"]').textContent = item.path;
-  const size = item.maxBytes
-    ? `${formatBytes(item.bytes)} of ${formatBytes(item.maxBytes)}`
-    : formatBytes(item.bytes);
-  // A spared store is over its cap only through folders a reset keeps (recently changed folders
-  // and the newest); it is not a fault.
-  const suffix = item.over ? " — over cap" : item.spared ? " — over cap, nothing removable" : "";
-  row.querySelector('[data-slot="size"]').textContent = `${size}${suffix}`;
-  // Only an over-cap store is worth colouring; a store at 3% and one at 80% are both fine, and
-  // shading the difference would imply an action the user does not need to take.
-  row.querySelector('[data-slot="dot"]').classList.add(item.over ? "off" : "on");
-  return row;
-}
-
-// Duplicated from modules/retention/policy.mjs rather than imported: this file is served to the
-// browser, which cannot resolve a repo-relative Node module path. Keep the two in step — a store
-// shown as "18.8MB" in the portal and something else in the CLI reads as two different numbers.
-function formatBytes(bytes) {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)}KB`;
-  return `${bytes}B`;
-}
-
 function permissionRow(item, callbacks) {
   // Both permission kinds render through the same row; behaviorRow branches internally only on
   // how the entry is addressed when mutating it.
@@ -737,11 +689,12 @@ export function configFiles(snap, { onInspectClick }) {
 
 const short = (sha) => (sha ? sha.slice(0, 12) : "");
 
-// `tabs` is packageView().tabs ({ id, label, count }).
+// `tabs` is packageView().tabs ({ id, label, count }), plus Permissions with a null count.
 export function packageTabs(tabs, activeTab, onSelect) {
   const bar = tpl("tpl-package-tabs");
   bar.replaceChildren(...tabs.map((tab) => {
-    const button = fill(tpl("tpl-package-tab"), { label: tab.label, count: String(tab.count) });
+    const button = fill(tpl("tpl-package-tab"), { label: tab.label, count: tab.count == null ? "" : String(tab.count) });
+    if (tab.count == null) button.querySelector('[data-slot="count"]').remove();
     const selected = tab.id === activeTab;
     button.id = `package-tab-${tab.id}`;
     button.setAttribute("aria-controls", "package-tab-panel");

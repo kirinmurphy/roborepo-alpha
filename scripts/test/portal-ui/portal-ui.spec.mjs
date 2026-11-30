@@ -75,6 +75,11 @@ test.describe("Agents page", () => {
 
   test("permission rows that one harness alone renders name that harness", async ({ page }) => {
     await page.goto("/agents");
+    // Permissions is its own tab beside the package tabs, with no package count.
+    await expect(page.locator('[data-slot="defaults-toggle"]')).toHaveCount(0);
+    const tab = page.getByRole("tab", { name: "Permissions" });
+    await expect(tab.locator(".package-tab-count")).toHaveCount(0);
+    await tab.click();
     await page.locator('[data-slot="defaults-toggle"]').click();
     const row = (label) => page.locator(".behavior-row").filter({ has: page.locator(".behavior-label", { hasText: new RegExp(`^${label}$`) }) });
     for (const label of ["Sandboxed shell commands", "Reach allowed hosts", "Reach Claude's log upload"]) {
@@ -88,25 +93,28 @@ test.describe("Agents page", () => {
     }
   });
 
-  test("a store over its cap only through recently changed folders is labelled spared, not failed", async ({ page }) => {
-    await page.route("**/api/config", async (route) => {
-      const data = await (await route.fetch()).json();
-      const stores = data.behaviorView.find((section) => section.kind === "stores");
-      const MB = 1024 * 1024;
-      const base = { kind: "store", path: "scratch", maxBytes: 500 * MB };
-      stores.items = [
-        { ...base, id: "scratch", label: "scratch", bytes: 600 * MB, over: false, spared: true },
-        { ...base, id: "scratch-quiet", label: "scratch-quiet", bytes: 700 * MB, over: true, spared: false },
-      ];
-      await route.fulfill({ json: data });
-    });
+  test("Settings Storage totals the stores and marks only a real over-cap one", async ({ page }) => {
+    const MB = 1024 * 1024;
+    const base = { kind: "store", path: "scratch", maxBytes: 500 * MB };
+    await page.route("**/api/maintenance/stores", (route) => route.fulfill({ json: { items: [
+      { ...base, id: "scratch", label: "scratch", bytes: 600 * MB, over: false, spared: true },
+      { ...base, id: "scratch-quiet", label: "scratch-quiet", bytes: 700 * MB, over: true, spared: false },
+    ] } }));
+    // Local Stores is RoboRepo's data on disk, not agent config, so Agents no longer shows it.
     await page.goto("/agents");
-    await page.locator('[data-slot="stores-toggle"]').click();
-    const row = (label) => page.locator(".item").filter({ has: page.locator('[data-slot="label"]', { hasText: new RegExp(`^${label}$`) }) });
+    await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
+    await expect(page.getByText("Local Stores")).toHaveCount(0);
+
+    await page.goto("/settings");
+    const storage = page.locator("#storage-row");
+    await expect(storage.locator('[data-slot="summary"]')).toHaveText("RoboRepo data on disk: 1300.0MB · 1 over its cap");
+    await expect(storage.locator(".storage-list")).toBeHidden();
+    await storage.getByRole("button", { name: "Show (2)" }).click();
+    const row = (label) => storage.locator(".storage-row").filter({ has: page.locator('[data-slot="label"]', { hasText: new RegExp(`^${label}$`) }) });
     await expect(row("scratch").locator('[data-slot="size"]')).toHaveText("600.0MB of 500.0MB — over cap, nothing removable");
-    await expect(row("scratch").locator('[data-slot="dot"]')).toHaveClass(/\bon\b/);
+    await expect(row("scratch")).not.toHaveClass(/\bover\b/);
     await expect(row("scratch-quiet").locator('[data-slot="size"]')).toHaveText("700.0MB of 500.0MB — over cap");
-    await expect(row("scratch-quiet").locator('[data-slot="dot"]')).toHaveClass(/\boff\b/);
+    await expect(row("scratch-quiet")).toHaveClass(/\bover\b/);
   });
 
   test("keeps the high token-use banner hidden", async ({ page }) => {
@@ -125,8 +133,8 @@ test.describe("Agents page", () => {
     await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
 
     await page.goto("/agents");
-    await expect(page.getByRole("heading", { name: "Available Agent Tools" })).toBeVisible();
-    await expect(page.locator(".packages-intro p")).toHaveText("Extend your harness config. Toggling a package below writes it into every active harness's configuration.");
+    await expect(page.getByRole("heading", { name: "Available Agent Config" })).toBeVisible();
+    await expect(page.locator(".packages-intro p")).toHaveText("Extend your harness config. Turning on a package or changing a permission writes it into every active harness's configuration.");
     // Settings owns the token telemetry toggle; the Agents page does not repeat it.
     await expect(page.getByText("Token Telemetry", { exact: true })).toHaveCount(0);
     // Settings also owns the agent GitHub account, whose switch only turns on once the bot works.
@@ -728,7 +736,7 @@ test.describe("hook readiness warning", () => {
     await expect(page.locator("#tokens-hook-readiness [data-slot=title]")).toHaveText("Codex hooks need review");
 
     await page.goto("/agents");
-    await expect(page.getByRole("heading", { name: "Available Agent Tools" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Available Agent Config" })).toBeVisible();
     await expect(page.getByText("Codex hooks need review")).toHaveCount(0);
     expect(launches).toHaveLength(0);
   });
@@ -1166,7 +1174,7 @@ test.describe("hook readiness warning", () => {
     expect(reads.filter((read) => read.fresh)).toHaveLength(1);
     const offer = page.getByRole("region", { name: "Hook review" });
     await expect(offer).toHaveCSS("position", "static");
-    expect((await offer.boundingBox()).y).toBeLessThan((await page.getByRole("heading", { name: "Available Agent Tools" }).boundingBox()).y);
+    expect((await offer.boundingBox()).y).toBeLessThan((await page.getByRole("heading", { name: "Available Agent Config" }).boundingBox()).y);
     await offer.getByRole("button", { name: "Later" }).click();
     await page.getByRole("checkbox", { name: new RegExp(`^${escaped}: (Select|Deselect) All$`) }).dispatchEvent("click");
     await expect.poll(() => reads.filter((read) => read.fresh).length).toBe(2);

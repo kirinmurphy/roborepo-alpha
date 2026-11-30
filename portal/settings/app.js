@@ -7,6 +7,7 @@ import { onRepositoriesChanged } from "/portal/shared/repository-list-change.js"
 import { mountAgentIdentitySetting } from "./agent-identity.js";
 import * as api from "./api.js";
 import { harnessEmptyState, harnessRow } from "./templates.js";
+import { mountStorage } from "./storage.js";
 import { mountUninstall } from "./uninstall.js";
 
 const main = document.getElementById("main");
@@ -34,6 +35,7 @@ onRepositoriesChanged(() => refresh());
 checkHarnesses.addEventListener("click", refreshHarnesses);
 telemetryToggle.addEventListener("click", toggleTelemetry);
 mountAgentIdentitySetting(document.getElementById("agent-identity-row"), { onError: showError });
+mountStorage(document.getElementById("storage-row"), { fetchStores: api.fetchStores });
 mountUninstall(document.getElementById("uninstall-row"), { fetchPreview: api.fetchUninstallPreview, execute: api.executeUninstall });
 
 async function refresh() {

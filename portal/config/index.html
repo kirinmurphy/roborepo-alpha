@@ -347,8 +347,8 @@
          header, not a .panel: .panel is reserved for the package-group sections below it. -->
     <template id="tpl-packages-intro">
       <header class="packages-intro">
-        <h2>Available Agent Tools</h2>
-        <p>Extend your harness config. Toggling a package below writes it into every active harness's configuration.</p>
+        <h2>Available Agent Config</h2>
+        <p>Extend your harness config. Turning on a package or changing a permission writes it into every active harness's configuration.</p>
       </header>
     </template>
     <!-- Config grid shell: one column per config type, one row per harness, so adding a harness
@@ -497,33 +497,6 @@
           <span class="item-err" data-slot="add-err"></span>
         </div>
       </section>
-    </template>
-    <template id="tpl-stores-section">
-      <section class="panel">
-        <div class="panel-head">
-          <h2>Local Stores</h2>
-          <span class="muted" data-slot="description"></span>
-        </div>
-        <button
-          type="button"
-          class="perm-defaults-toggle stores-toggle"
-          data-slot="stores-toggle"
-          aria-expanded="false"
-        ></button>
-        <div data-slot="rows" hidden></div>
-      </section>
-    </template>
-    <template id="tpl-store-row">
-      <div class="item">
-        <span class="dot" data-slot="dot"></span>
-        <div class="item-body">
-          <div class="item-row">
-            <span class="item-label" data-slot="label"></span>
-            <span class="muted" data-slot="size"></span>
-          </div>
-          <div class="muted" data-slot="path"></div>
-        </div>
-      </div>
     </template>
     <template id="tpl-config-item">
       <div class="item">

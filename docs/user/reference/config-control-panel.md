@@ -103,9 +103,11 @@ groups several skills. Categories and collections still apply inside each tab. C
 
 ### Managing sources and installs on the Agents page
 
-In the All repos view, the packages under Available Agent Tools sit in three tabs, **System**,
-**Custom**, and **Third Party**, each with its count. Scoped to one repo, the page shows that
-repo's files instead, with no tabs or sources: sources and installs are machine-wide.
+In the All repos view, Available Agent Config has four tabs: **System**, **Custom**, and
+**Third Party** hold packages, each with its count, and **Permissions** holds the permission list.
+Scoped to one repo, the page shows that repo's files instead, with no tabs or sources: sources and
+installs are machine-wide. What RoboRepo keeps on disk (the local stores) shows under **Storage** on
+the Settings page, collapsed to a total; `roborepo maintenance stores` lists the same stores.
 
 Everything here calls the same package service the CLI calls, so the page and
 `roborepo package ...` show the same state and refuse the same things, with the same message. The
@@ -264,7 +266,7 @@ The panel renders these sections:
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
   **Usage Statusline** and **Capture Dense Bash**. Manage Telemetry from **Settings** or
   **Tokens**.
-- **Permissions** — flat behavior and command buckets. Named behaviors and arbitrary commands can
+- **Permissions** — its own tab, after the three package tabs: flat behavior and command buckets. Named behaviors and arbitrary commands can
   be set to `allow`, `ask`, `deny`, or reset to the manifest default. They render as one merged
   list split by authorship rather than by kind: entries the user customized appear first, each
   with a delete control, above the shipped defaults collapsed behind a count. Delete reverts to

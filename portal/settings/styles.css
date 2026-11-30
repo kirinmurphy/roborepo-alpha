@@ -74,3 +74,36 @@ main.settings-main {
 .uninstall-error:empty {
   display: none;
 }
+
+/* Storage: one summary line; the per-store list stays collapsed until asked for. */
+.storage-list {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.storage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+}
+.storage-name {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+.storage-size {
+  color: var(--dim);
+  font-size: var(--text-xs);
+  text-align: right;
+}
+.storage-row.over .storage-size {
+  color: var(--danger);
+}
+.storage-path {
+  grid-column: 1 / -1;
+  color: var(--dim);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}

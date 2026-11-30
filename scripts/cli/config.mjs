@@ -478,7 +478,8 @@ function permissionItems(perms) {
 //
 // Sizes are measured on read, so this is a live view rather than a cached one. Stores that do not
 // exist yet report zero instead of being hidden — "nothing captured yet" is information.
-function storesSection() {
+// Also served alone at /api/maintenance/stores, for the Settings page.
+export function storesSection() {
   return {
     category: "Local Stores",
     kind: "stores",

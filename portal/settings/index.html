@@ -49,6 +49,18 @@
           <button type="button" data-btn="secondary" data-slot="action" hidden></button>
         </div>
       </section>
+      <section class="portal-section settings-section" aria-labelledby="storage-title">
+        <header class="portal-section-head"><h2 id="storage-title">Storage</h2></header>
+        <div class="settings-storage" id="storage-row">
+          <div class="settings-control-row">
+            <div class="settings-control-copy">
+              <span data-slot="summary" role="status">Reading…</span>
+            </div>
+            <button type="button" data-btn="text" data-slot="toggle" aria-expanded="false" aria-controls="storage-list" hidden>Show</button>
+          </div>
+          <ul class="storage-list" id="storage-list" data-slot="list" hidden></ul>
+        </div>
+      </section>
       <section class="portal-section settings-section" aria-labelledby="uninstall-title">
         <header class="portal-section-head"><h2 id="uninstall-title">Uninstall RoboRepo</h2></header>
         <div class="settings-uninstall" id="uninstall-row">
@@ -63,6 +75,13 @@
       </section>
     </main>
     {{REPOSITORY_SOURCES}}
+    <template id="tpl-storage-row">
+      <li class="storage-row">
+        <span class="storage-name" data-slot="label"></span>
+        <span class="storage-size" data-slot="size"></span>
+        <span class="storage-path" data-slot="path"></span>
+      </li>
+    </template>
     <template id="tpl-uninstall-confirm">
       <div class="uninstall-confirm">
         <strong>This removes:</strong>

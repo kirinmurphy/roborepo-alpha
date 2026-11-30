@@ -454,9 +454,6 @@ main {
 .perm-defaults-toggle:hover {
   color: var(--accent);
 }
-.stores-toggle {
-  margin-bottom: var(--space-sm);
-}
 /* add-a-command control (section-level) */
 .arbitrary-add {
   display: flex;

@@ -201,7 +201,6 @@ function renderStandardSection(section, contextCost) {
 
 function renderSection(section, contextCost) {
   if (section.kind === "permissions") return renderPermissionsSection(section);
-  if (section.kind === "stores") return tmpl.storesSection(section);
   return renderStandardSection(section, contextCost);
 }
 
@@ -293,19 +292,18 @@ function render(snap) {
     return;
   }
   const view = withoutPackagesControlledElsewhere(snap.behaviorView || []);
-  // Package-category sections (everything the packages intro describes) vs the machine-wide
-  // sections (Permissions, Local Stores). The machine-wide ones come before the package tabs, so
-  // nothing below a tab reads as part of it; the harness-warning notice stays at the top.
+  // Package-category sections fill the System, Custom, and Third Party tabs; Permissions is a tab
+  // of its own beside them. Local Stores is shown on Settings, not here: it is RoboRepo's data on
+  // disk, not agent config.
   const packageSections = view.filter((section) => section.categoryId);
-  const otherSections = view.filter((section) => !section.categoryId);
+  const permissions = view.find((section) => section.kind === "permissions") || null;
   main.replaceChildren(
     ...[
       tmpl.harnessWarning(lastSetup || snap, { onRefreshed: reloadSetup, watch: false }),
       tmpl.configFiles(snap, { onInspectClick: openSourceModal }),
+      tmpl.packagesIntro(),
     ].filter(Boolean),
-    ...otherSections.map((section) => renderSection(section, snap.contextCost)).filter(Boolean),
-    tmpl.packagesIntro(),
-    ...renderPackageTabs(packageSections, snap.contextCost),
+    ...renderPackageTabs(packageSections, snap.contextCost, { permissions }),
   );
 }
 
@@ -373,10 +371,10 @@ function sourceTabOf(sourceId) {
   return sourcesData?.find((source) => source.id === sourceId)?.tab || null;
 }
 
-function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = false } = {}) {
+function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = false, permissions = null } = {}) {
   if (!packageData) {
-    // Without the package view the page still shows every package, untabbed, as before.
-    const sections = packageSections.map((section) => renderSection(section, contextCost)).filter(Boolean);
+    // Without the package view the page still shows every package, untabbed, then Permissions.
+    const sections = [...packageSections, permissions].filter(Boolean).map((section) => renderSection(section, contextCost)).filter(Boolean);
     return packageLoadError ? [tmpl.packageLoadFailed(packageLoadError.message), ...sections] : sections;
   }
   // The service's counts, less the packages this page leaves to another page, so a count matches
@@ -385,6 +383,8 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
     ...tab,
     count: tab.count - packageData.packages.filter((row) => row.tab === tab.id && PACKAGES_CONTROLLED_ELSEWHERE.has(row.id)).length,
   }));
+  // Permissions has no package count; its tab is there whenever the snapshot carries the section.
+  if (permissions) tabs.push({ id: "permissions", label: "Permissions", count: null });
   if (!tabs.some((tab) => tab.id === activeTab)) activeTab = tabs[0]?.id || "system";
   const rows = new Map(packageData.packages.map((row) => [rowKey(row.sourceId, row.id), row]));
   const shown = new Set();
@@ -406,6 +406,17 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
   panel.id = "package-tab-panel";
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", `package-tab-${activeTab}`);
+  if (activeTab === "permissions") {
+    const section = renderPermissionsSection(permissions);
+    // The tab already names it.
+    section.querySelector(".panel-head")?.remove();
+    panel.replaceChildren(section);
+    return [
+      packageLoadError ? tmpl.packageLoadFailed(packageLoadError.message) : null,
+      tmpl.packageTabs(tabs, activeTab, selectTab),
+      panel,
+    ].filter(Boolean);
+  }
   const rendered = [...extra, ...sections].map((section) => renderSection(section, contextCost)).filter(Boolean);
   const sources = activeTab === "system" ? [] : tabSources();
   // A Custom or Third Party tab the user has not used yet (no packages, no sources, no add under
