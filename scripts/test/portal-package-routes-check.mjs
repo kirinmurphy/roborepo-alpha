@@ -168,7 +168,7 @@ try {
   const row = view.packages.find((entry) => entry.qualifiedName === "team/routetool");
   assert.equal(row.installed, true);
   assert.equal(row.active, false);
-  assert.equal(row.tab, "third-party");
+  assert.equal(row.tab, "remote");
 
   // Enable from the CLI; the update from the portal re-applies it.
   assert.equal(cli("package", "enable", "routetool").status, 0);

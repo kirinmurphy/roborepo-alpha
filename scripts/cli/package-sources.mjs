@@ -30,11 +30,11 @@ export const TRUST_LEVELS = ["official", "local", "trusted", "unverified"];
 // once into the managed store and its packages are used from there.
 const LIVE_SOURCE_TYPES = new Set(["bundled", "path"]);
 
-const TAB_BY_TYPE = { bundled: "system", path: "custom", git: "third-party" };
+const TAB_BY_TYPE = { bundled: "system", path: "local", git: "remote" };
 export const SOURCE_TABS = [
   { id: "system", label: "System" },
-  { id: "custom", label: "Custom" },
-  { id: "third-party", label: "Third Party" },
+  { id: "local", label: "Local" },
+  { id: "remote", label: "Remote" },
 ];
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
@@ -59,7 +59,7 @@ export function isLiveSource(record) {
 }
 
 export function sourceTab(record) {
-  return TAB_BY_TYPE[record.type] || "third-party";
+  return TAB_BY_TYPE[record.type] || "remote";
 }
 
 export function tabLabel(tabId) {

@@ -100,7 +100,7 @@ try {
   });
   const added = json("package", "source", "add", skillsRepo.url, "--id", "audits");
   assert.equal(added.source.trust, "unverified");
-  assert.equal(added.source.tab, "third-party");
+  assert.equal(added.source.tab, "remote");
   assert.deepEqual(added.packages, ["audit-one", "audit-two"]);
   assert.deepEqual(lock(), {}, "adding a source installs nothing");
 
@@ -108,7 +108,7 @@ try {
   const one = view.packages.find((row) => row.qualifiedName === "audits/audit-one");
   assert.ok(one && one.available && !one.installed && !one.active, `available, not installed: ${JSON.stringify(one)}`);
   assert.deepEqual(one.collection, { id: "audits", title: added.source.location.replace(/^file:\/\//, "") }, "two skill folders form a collection derived from the source");
-  assert.equal(one.tab, "third-party");
+  assert.equal(one.tab, "remote");
 
   // Unverified: the summary is shown and a non-interactive install without --yes refuses.
   const refused = cli("package", "install", "audits/audit-one");
@@ -474,6 +474,42 @@ exec "${realGit}" "$@"
   assert.equal(hung.value.code, "unavailable");
   assert.match(hung.value.message, /git ls-remote did not finish within/);
   assert.ok(Date.now() - started < 20_000, "the deadline ends the wait");
+
+  // ---------------------------------------------------------------------------------------------
+  // Install all: every package a repo lists that is not installed yet, behind one preview. One-time:
+  // a skill the repo adds later is offered, not installed.
+  const bulkRepo = makeRepo("bulk-skills", {
+    "skills/bulk-one/SKILL.md": skill("bulk-one", "First bulk skill."),
+    "skills/bulk-two/SKILL.md": skill("bulk-two", "Second bulk skill."),
+  });
+  ok("package", "source", "add", bulkRepo.url, "--id", "bulk");
+  ok("package", "install", "bulk/bulk-one", "--yes");
+  const unconfirmedAll = cli("package", "install", "bulk", "--all");
+  assert.equal(unconfirmedAll.status, 4, `an unverified install all needs confirming\n${unconfirmedAll.output}`);
+  assert.equal(lock()["bulk-two"], undefined, "a refused install all writes nothing");
+  const allResult = json("package", "install", "bulk", "--all", "--yes");
+  assert.deepEqual(allResult.installed.map((item) => item.qualifiedName), ["bulk/bulk-two"], "already installed packages are left as they are");
+  assert.equal(lock()["bulk-two"].resolved, bulkRepo.first);
+  bulkRepo.commit({ "skills/bulk-three/SKILL.md": skill("bulk-three", "Added later.") });
+  ok("package", "source", "refresh", "bulk");
+  assert.equal(lock()["bulk-three"], undefined, "a skill added later is not installed by the earlier install all");
+  assert.match(ok("package", "install", "bulk", "--all", "--yes"), /installed: bulk\/bulk-three/);
+  assert.match(ok("package", "install", "bulk", "--all", "--yes"), /nothing to install/);
+  assert.notEqual(cli("package", "install", "local", "--all").status, 0, "a folder source has nothing to install");
+
+  // A tab's add takes only its own kind of source and says where the other kind goes.
+  const kinds = runModules(roots.env, { s: "scripts/cli/package-service.mjs" }, `
+    const attempt = (options) => { try { s.addSource(options); return "added"; } catch (err) { return err.message; } };
+    return {
+      repoOnLocal: attempt({ location: ${JSON.stringify(bulkRepo.url)}, kind: "local" }),
+      folderOnRemote: attempt({ location: ${JSON.stringify(roots.tmp)}, kind: "remote" }),
+      missingOnLocal: attempt({ location: "/no/such/folder", kind: "local" }),
+    };
+  `);
+  assert.ok(kinds.ok, kinds.error);
+  assert.equal(kinds.value.repoOnLocal, `${bulkRepo.url} is a repo URL; add it on the Remote tab`);
+  assert.equal(kinds.value.folderOnRemote, `${roots.tmp} is a folder on this computer; add it on the Local tab`);
+  assert.equal(kinds.value.missingOnLocal, "no folder at /no/such/folder");
 
   // The adapter contract holds for a git source too.
   const contract = runModules(roots.env, { s: "scripts/cli/package-sources.mjs", a: "scripts/cli/package-source-adapters.mjs", g: "scripts/cli/package-source-git.mjs" }, `

@@ -691,7 +691,7 @@ function packageItemBase(item, contextCost) {
     toggle: item.selectable === false ? null : "package",
     selection: item.selection || "off",
     builtIn: item.origin === "built-in",
-    // Where the package came from: its portal tab (system, custom, third-party), the source badge
+    // Where the package came from: its portal tab (system, custom, remote), the source badge
     // a card shows, its trust, and the collection a source derived for it.
     tab: item.tab || null,
     sourceId: item.sourceId || null,

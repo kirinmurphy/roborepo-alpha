@@ -13,11 +13,13 @@ import { defineRoutes } from "./portal-router.mjs";
 import {
   PackageServiceError,
   addSource,
+  installAll,
   installPackage,
   isFolderLocation,
   listSources,
   packageView,
   previewInstall,
+  previewInstallAll,
   removePackage,
   removeSource,
   setSourceEnabled,
@@ -100,15 +102,18 @@ export const packagesRoutes = defineRoutes([
   {
     method: "POST",
     path: "/api/packages/sources",
-    handler: withBody(({ location, id = null }, { actor }) => {
-      if (typeof location !== "string" || !location.trim()) throw usage("expected { location: string, id?: string }");
-      if (id !== null && typeof id !== "string") throw usage("expected { location: string, id?: string }");
+    handler: withBody(({ location, id = null, kind = null }, { actor }) => {
+      const shape = "expected { location: string, id?: string, kind?: \"local\" | \"remote\" }";
+      if (typeof location !== "string" || !location.trim()) throw usage(shape);
+      if (id !== null && typeof id !== "string") throw usage(shape);
+      if (kind !== null && kind !== "local" && kind !== "remote") throw usage(shape);
       // A typed `~/…` means the home folder, as it does in the shell the CLI runs in. A folder is
       // read from disk, resolved here so it names the folder the server sees; only a git source
-      // runs Git.
+      // runs Git. A Local add that names no folder is refused here, without starting Git.
       const typed = location.trim().replace(/^~(?=$|[\\/])/, os.homedir());
-      if (isFolderLocation(typed)) return addSource({ location: path.resolve(typed), id: id?.trim() || null });
-      return runPackageServiceInChild("addSource", [{ location: typed, id: id?.trim() || null }], { actor });
+      const folder = isFolderLocation(typed);
+      if (folder || kind === "local") return addSource({ location: folder ? path.resolve(typed) : typed, id: id?.trim() || null, kind });
+      return runPackageServiceInChild("addSource", [{ location: typed, id: id?.trim() || null, kind }], { actor });
     }),
   },
   {
@@ -152,6 +157,28 @@ export const packagesRoutes = defineRoutes([
       });
       return true;
     },
+  },
+  {
+    // Everything a GitHub source offers that is not installed yet, as one preview.
+    method: "GET",
+    path: "/api/packages/install-all-preview",
+    handler: (req, res, { qs }) => {
+      const source = new URLSearchParams(qs).get("source");
+      answer(res, () => {
+        if (!source) throw usage("expected ?source=<source id>");
+        return previewInstallAll(source);
+      });
+      return true;
+    },
+  },
+  {
+    // As /install: sent after the person confirmed that preview, and bound to it.
+    method: "POST",
+    path: "/api/packages/install-all",
+    handler: withBody(({ source, expectedPlan }) => {
+      if (typeof source !== "string" || !source || !Array.isArray(expectedPlan)) throw usage("expected { source: string, expectedPlan: array }");
+      return installAll(source, { confirmed: true, expectedPlan });
+    }),
   },
   {
     // Sent only after the person confirmed the preview, so `confirmed` is implied; `expectedPlan`

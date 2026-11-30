@@ -98,7 +98,7 @@ In the All repos scope the page loads `GET /api/packages` (`packageView()`, the 
 `roborepo package list --json` prints) and `GET /api/packages/sources` (`listSources()`) beside
 `/api/config`, on every poll, after every package, source, or switch action, and when the window regains
 focus. The config snapshot still drives categories and switches; `portal/config/app.js` matches
-each Custom and Third Party item to its view row by `sourceId/id` and passes the row as
+each Local and Remote item to its view row by `sourceId/id` and passes the row as
 `item.packageState`, which `config-item.js` renders as the badge, pinned commit, state notes, and
 Install / Update / Remove. View rows with no snapshot item (a GitHub package not installed yet) go in
 an Available to Install section; `unresolved` and `shadowed` entries go in Needs Attention on their

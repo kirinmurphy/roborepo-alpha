@@ -124,12 +124,24 @@ export function isFolderLocation(location) {
 
 // Add a git repository or a local folder as a source. A git source is fetched and listed before
 // its record is written, so an unreachable repo or a repo without packages leaves no state.
-export function addSource({ location, id = null }) {
+// `kind` ("local" or "remote") is the tab the add came from: a Local add takes only a folder and a
+// Remote add only a repo URL, and the other kind is refused with where it belongs. Without it, as
+// from the CLI, the location decides.
+export function addSource({ location, id = null, kind = null }) {
   const text = String(location || "").trim();
   if (!text) throw new PackageServiceError("usage: roborepo package source add <github-url|folder> [--id <id>]", { code: "usage" });
   const sources = readSourceConfig().sources;
   if (id !== null && !SLUG_RE.test(id)) throw new PackageServiceError(`invalid package source id: ${id}`, { code: "usage" });
-  if (isFolderLocation(text)) return addPathSource(text, id);
+  const folder = isFolderLocation(text);
+  if (kind === "remote" && folder) {
+    throw new PackageServiceError(`${text} is a folder on this computer; add it on the Local tab`, { code: "usage" });
+  }
+  if (kind === "local" && !folder) {
+    throw new PackageServiceError(/^(https?:|file:|github\.com\/)/.test(text)
+      ? `${text} is a repo URL; add it on the Remote tab`
+      : `no folder at ${text}`, { code: "usage" });
+  }
+  if (folder) return addPathSource(text, id);
   let normalized;
   try {
     normalized = normalizeGitUrl(text);
@@ -459,6 +471,80 @@ export function installPackage(reference, { confirmed = false, expectedPlan = nu
   const plan = installPlan(pkg, available, lock);
   if (expectedPlan && !samePlan(planDigest(plan), expectedPlan)) {
     throw planChangedError(plan.at(-1).qualifiedName, plan);
+  }
+  const unconfirmed = plan.filter((entry) => entry.trust === "unverified");
+  if (unconfirmed.length > 0 && !confirmed) {
+    throw new PackageServiceError(
+      `${unconfirmed.map((entry) => entry.qualifiedName).join(", ")} ${unconfirmed.length === 1 ? "comes" : "come"} from an unverified source; review the contents and confirm to install`,
+      { code: "confirmationRequired", details: { preview: unconfirmed.map((entry) => previewOf(entry)) } },
+    );
+  }
+  refuseSwitchingActive(plan, lock);
+  validateProspective(plan);
+  const installed = [];
+  for (const entry of plan) installed.push(installOne(entry, lock));
+  return { installed, preview: plan.map((entry) => previewOf(entry)) };
+}
+
+// Install every package a GitHub source offers, in one step, behind one preview. One-time: it takes
+// what the source lists now. A package the source adds later is offered for install like any other;
+// nothing is installed without being shown. Skipped: packages already installed from this source,
+// and ids already recorded from another source (choosing between sources stays explicit).
+function installAllPlan(sourceId, available, lock) {
+  const record = requireSource(sourceId);
+  if (record.type !== "git") {
+    throw new PackageServiceError(`${sourceId} is a folder source; its packages are used in place and need no install`, { code: "usage" });
+  }
+  const offered = available.filter((pkg) => pkg.sourceId === sourceId);
+  const skipped = [];
+  const roots = [];
+  for (const pkg of offered) {
+    const recorded = lock.packages[pkg.id];
+    if (recorded?.sourceId === sourceId) continue;
+    if (recorded) {
+      skipped.push({ qualifiedName: pkg.qualifiedName, reason: `${pkg.id} is installed from ${recorded.sourceId}` });
+      continue;
+    }
+    roots.push(pkg);
+  }
+  // One plan for the whole set: each root with what it requires, every package once, in order.
+  const plan = [];
+  const seen = new Set();
+  for (const root of roots) {
+    for (const entry of installPlan(root, available, lock)) {
+      if (seen.has(entry.qualifiedName)) continue;
+      seen.add(entry.qualifiedName);
+      plan.push(entry);
+    }
+  }
+  return { record, roots, skipped, plan };
+}
+
+export function previewInstallAll(sourceId) {
+  const { record, roots, skipped, plan } = installAllPlan(sourceId, listAvailablePackages(), readPackageLock());
+  return {
+    sourceId: record.id,
+    roots: roots.map((pkg) => pkg.qualifiedName),
+    skipped,
+    needsConfirmation: plan.some((entry) => entry.trust === "unverified"),
+    warning: unverifiedWarning(plan),
+    packages: plan.map((entry) => previewOf(entry)),
+    plan: planDigest(plan),
+  };
+}
+
+// Bound to the preview the same way installPackage is: `expectedPlan` must still describe exactly
+// what would be installed, and an unverified source needs `confirmed`.
+export function installAll(sourceId, { confirmed = false, expectedPlan = null } = {}) {
+  const available = listAvailablePackages();
+  const lock = readPackageLock();
+  const { plan } = installAllPlan(sourceId, available, lock);
+  if (plan.length === 0) return { installed: [], preview: [] };
+  if (expectedPlan && !samePlan(planDigest(plan), expectedPlan)) {
+    throw new PackageServiceError(
+      `what installing everything from ${sourceId} would bring changed since it was shown; review it and confirm again`,
+      { code: "confirmationRequired", details: { planChanged: true, preview: plan.map((entry) => previewOf(entry)), plan: planDigest(plan), warning: unverifiedWarning(plan) } },
+    );
   }
   const unconfirmed = plan.filter((entry) => entry.trust === "unverified");
   if (unconfirmed.length > 0 && !confirmed) {

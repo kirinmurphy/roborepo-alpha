@@ -54,8 +54,8 @@ works without a separate install: the apply step records it (see The lock).
 | Type | Offers | Tab | Trust | Notes |
 | --- | --- | --- | --- | --- |
 | `bundled` | `<appRoot>/globals/packages/*` | System | `official` | Only the `builtin` source. Temporary bridge until the official registry replaces it. |
-| `path` | Subfolders of a folder | Custom | `local` | `local` follows the workspace root (`workspace: true`) instead of storing a path. |
-| `git` | A public GitHub repo at one commit | Third Party | `trusted` or `unverified` | `trusted` when the URL is in the trusted catalog. |
+| `path` | Subfolders of a folder | Local | `local` | `local` follows the workspace root (`workspace: true`) instead of storing a path. |
+| `git` | A public GitHub repo at one commit | Remote | `trusted` or `unverified` | `trusted` when the URL is in the trusted catalog. |
 | `registry` | Reserved | — | — | Refused until the official registry lands. |
 
 - The file is written only when the user changes a source. Reads without a file return the two
@@ -64,7 +64,7 @@ works without a separate install: the apply step records it (see The lock).
   be disabled or removed; `local` can be disabled but not removed.
 - An unreadable or invalid file throws `PackageSourceError` rather than falling back to defaults.
 - The tab follows the source type, not the original author: a local clone of someone else's repo
-  added as a `path` source is Custom.
+  added as a `path` source is Local.
 
 ## Catalog composition and same-ID resolution
 

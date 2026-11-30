@@ -292,7 +292,7 @@ function render(snap) {
     return;
   }
   const view = withoutPackagesControlledElsewhere(snap.behaviorView || []);
-  // Package-category sections fill the System, Custom, and Third Party tabs; Permissions is a tab
+  // Package-category sections fill the System, Local, and Remote tabs; Permissions is a tab
   // of its own beside them. Local Stores is shown on Settings, not here: it is RoboRepo's data on
   // disk, not agent config.
   const packageSections = view.filter((section) => section.categoryId);
@@ -309,9 +309,9 @@ function render(snap) {
 
 // --------------------------------------------------------------------------- package sources
 //
-// Package rows split into System, Custom, and Third Party tabs, from the package service's view
+// Package rows split into System, Local, and Remote tabs, from the package service's view
 // (/api/packages, what `roborepo package list --json` prints). The config snapshot still drives the
-// categories and switches; the view adds each Custom and Third Party card's source, commit, and
+// categories and switches; the view adds each Local and Remote card's source, commit, and
 // Install, Update, and Remove. Sources sit in their own section below the tabs. Only the All repos
 // scope shows any of this: sources and installs are machine-wide.
 
@@ -419,7 +419,7 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
   }
   const rendered = [...extra, ...sections].map((section) => renderSection(section, contextCost)).filter(Boolean);
   const sources = activeTab === "system" ? [] : tabSources();
-  // A Custom or Third Party tab the user has not used yet (no packages, no sources, no add under
+  // A Local or Remote tab the user has not used yet (no packages, no sources, no add under
   // way) shows only how to start.
   const untouched = activeTab !== "system" && !rendered.length && !sources.length && !sourcesState.pending.length && !sourcesState.status;
   if (untouched && !withoutSnapshot) {
@@ -465,8 +465,8 @@ function availableSection(shown, { withoutSnapshot = false } = {}) {
 // Packages the catalog cannot use as they are: unresolved records (with the service's reason),
 // shadowed packages (another source's package with the same id is in use), and collisions (two
 // sources offer one id and nothing chose between them, so neither loads until one is installed).
-// Each shows on the tab of the source it names; a record whose source is gone shows on both Custom
-// and Third Party, since only its source says which tab it belongs to.
+// Each shows on the tab of the source it names; a record whose source is gone shows on both Local
+// and Remote, since only its source says which tab it belongs to.
 function attentionSection() {
   const onThisTab = (sourceId) => {
     const tab = sourceTabOf(sourceId);
@@ -601,23 +601,52 @@ function removeFlow(item) {
   }).closed;
 }
 
+// Install All is bound to the preview it showed, as a single install is: if the source moved in
+// between, the refusal carries the new set, which replaces the dialog's contents and asks again.
+async function installAllFlow(source) {
+  const title = `Install all from ${source.id}`;
+  const flow = packageActionDialog.open({ title, body: tmpl.loadingText("Reading what it would install…"), confirmLabel: "Install All", loading: true });
+  let preview;
+  try {
+    preview = await api.fetchInstallAllPreview(source.id);
+  } catch (err) {
+    return flow.fail(err.message);
+  }
+  const confirm = async () => {
+    try {
+      await api.installAll(source.id, preview.plan);
+    } catch (err) {
+      if (!err.details?.planChanged) throw err;
+      preview = { ...preview, packages: err.details.preview, plan: err.details.plan, warning: err.details.warning ?? null };
+      return { body: tmpl.installAllPreviewBody(preview, { notice: err.message }) };
+    }
+    await reloadAll();
+    return true;
+  };
+  flow.show({ title, body: tmpl.installAllPreviewBody(preview), confirmLabel: `Install ${preview.packages.length}`, onConfirm: confirm });
+  return flow.closed;
+}
+
 const sourceCallbacks = {
+  onInstallAll: (source) => installAllFlow(source),
   // The dialog closes on submit and the add shows as a pending row, so the page stays usable while
   // a GitHub repo is fetched.
   async onAdd() {
-    const request = await addSourceDialog.ask();
+    // The tab decides what kind of source this is: a folder on Local, a repo on Remote.
+    const kind = activeTab === "remote" ? "remote" : "local";
+    const request = await addSourceDialog.ask(kind);
     if (!request) return;
     const entry = { location: request.location };
     sourcesState.pending.push(entry);
     sourcesState.status = null;
     render(lastSnapshot);
     try {
-      const result = await api.addPackageSource(request.location, request.id);
+      const result = await api.addPackageSource(request.location, request.id, kind);
       const count = result.packages.length;
       // As `package source add` prints: a new name clash needs a choice before either package loads.
       const clashes = (result.collisions || []).map((collision) => `${collision.candidates.join(" and ")} share a name; install the one you want under Needs Attention.`);
       sourcesState.status = { text: [`Added ${result.source.id}: ${count} package${count === 1 ? "" : "s"} available.`, result.warning, ...clashes].filter(Boolean).join(" ") };
-      // A folder lands on Custom and a GitHub repo on Third Party, whichever tab it was added from.
+      // A folder lands on Local and a GitHub repo on Remote, whichever tab it was added from.
       if (result.source.tab) selectTab(result.source.tab);
     } catch (err) {
       sourcesState.status = { text: err.message, error: true };

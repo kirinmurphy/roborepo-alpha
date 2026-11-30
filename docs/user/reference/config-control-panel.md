@@ -65,7 +65,7 @@ the user's live harness config, some in repo manifests, some in RoboRepo state.
 | Noun | What it is | Source of truth |
 | --- | --- | --- |
 | **Package** | A named feature made of typed resources | `package.config.json` in its source (the built-in library, the workspace, another folder, or an installed Git copy); live config (enabled state) |
-| **Package source** | Where a package comes from; decides its tab (System, Custom, Third Party) and the source badge on its card | `~/.roborepo/package-sources.json`; `~/.roborepo/packages/package-lock.json` (which source each installed package came from) |
+| **Package source** | Where a package comes from; decides its tab (System, Local, Remote) and the source badge on its card | `~/.roborepo/package-sources.json`; `~/.roborepo/packages/package-lock.json` (which source each installed package came from) |
 | **Resource** | One typed unit of a package's install or presentation | the package config |
 | **Skill** | A shared or native skill, inspected without flattening harness-specific metadata | package-owned `skills/<name>` source or system skill source; `~/.roborepo/skills/<name>` (managed cache); installed harness skill directories (harness install state) |
 | **Permission behavior** | A named behavior or arbitrary command set to `allow`, `ask`, `deny`, or `default` | `manifests/inventory/agent-permissions.json` (defaults); `~/.roborepo/command-overrides.json` (personal overrides); live config (active render) |
@@ -93,8 +93,8 @@ three tabs instead of one list. The tab follows the package's source:
 | Tab | Packages | Source types | Turn off | Remove |
 | --- | --- | --- | --- | --- |
 | **System** | RoboRepo's own library | `builtin` | Disable | Never offered |
-| **Custom** | Packages you keep in a local folder, including the workspace | `path` | Disable | Forgets RoboRepo's record; never your folder |
-| **Third Party** | Packages from someone else's GitHub repo | `git` | Disable | Deletes the installed copy and its record |
+| **Local** | Packages in a folder on this computer, including the workspace, used in place: an edit is the version in use | `path` | Disable | Forgets RoboRepo's record; never your folder |
+| **Remote** | Packages from a GitHub repo, yours or someone else's, installed as a copy pinned to one commit | `git` | Disable | Deletes the installed copy and its record |
 
 Each item has `tab`, `sourceId`, `trust`, and `sourceBadge` (null for System; the source name for
 the rest, with ` · Trusted` for a repo from the trusted catalog), plus `collection` when a source
@@ -103,8 +103,8 @@ groups several skills. Categories and collections still apply inside each tab. C
 
 ### Managing sources and installs on the Agents page
 
-In the All repos view, Agent Config has four tabs: **System**, **Custom**, and
-**Third Party** hold packages, each with its count, and **Permissions** holds the permission list.
+In the All repos view, Agent Config has four tabs: **System**, **Local**, and
+**Remote** hold packages, each with its count, and **Permissions** holds the permission list.
 Scoped to one repo, the page shows that repo's files instead, with no tabs or sources: sources and
 installs are machine-wide. What RoboRepo keeps on disk (the local stores) shows under **Storage** on
 the Settings page, collapsed to a total. A store that only a package fills (telemetry, dense bash
@@ -118,17 +118,20 @@ CLI shows without a restart.
 
 The usual path:
 
-1. On the Custom or Third Party tab, select **Add a Source** and enter a GitHub URL or a folder
-   path (and an id if you want one). Use a full path or one starting with `~/`. A GitHub repo is
-   fetched and listed first, which can take several minutes; the source shows as "Adding…" and the
-   rest of the page stays usable. Once added, the page opens the tab the source belongs to: a
-   folder lands on Custom, a GitHub repo on Third Party.
-2. For a GitHub package, on the Third Party tab, select **Install** on its card, read the preview,
-   and confirm. A folder package (Custom) needs no install: it is used in place.
+1. On the Local tab, select **Add a Folder** and enter a folder path; on the Remote tab, select
+   **Add a Repo** and enter a GitHub URL. Either takes an optional id. Use a full path or one
+   starting with `~/`. Each tab takes only its own kind: a repo URL on Local, or a folder on
+   Remote, is refused with the tab it belongs on. A GitHub repo is fetched and listed first, which
+   can take several minutes; the source shows as "Adding…" and the rest of the page stays usable.
+2. For a GitHub package, on the Remote tab, select **Install** on its card, read the preview,
+   and confirm. To take everything a repo offers, select **Install All** on its source row: one
+   preview lists every package not installed yet, and one confirmation installs them, each as its
+   own package. It takes what the repo lists now; a package the repo adds later shows as an
+   **Install** card. A folder package (Local) needs no install: it is used in place.
 3. Turn the package on with its switch.
 4. Later, select **Update** when it appears, read the change, and confirm; or select **Remove**.
 
-What a Custom or Third Party card shows:
+What a Local or Remote card shows:
 
 | Package state | Card shows |
 | --- | --- |
@@ -160,15 +163,15 @@ confirming is refused and the dialog shows the current change, from what is inst
 source's newest commit, to confirm again. An
 active package is re-applied to the harnesses, as `roborepo package update` does.
 
-**Remove** turns the package off first if it is on. A Third Party package's installed copy is
-deleted; a Custom package's folder is never touched.
+**Remove** turns the package off first if it is on. A Remote package's installed copy is
+deleted; a Local package's folder is never touched.
 
-A Custom or Third Party tab with no packages and no sources shows only a short note on what goes
-there and **Add a Source**. Once it has one, its **Sources** section lists that tab's sources: their
+A Local or Remote tab with no packages and no sources shows only a short note on what goes
+there and its add button. Once it has one, its **Sources** section lists that tab's sources: their
 location and how many packages each offers and has installed, plus trust for a GitHub repo;
 **Show packages** lists what a source offers. The built-in library is the System tab itself, so it
 is not listed as a source. The workspace folder (`local`, shown as **Workspace**) is listed on
-Custom once it holds a package. GitHub sources have **Refresh**. Every listed source has an on/off
+Local once it holds a package. GitHub sources have **Refresh**. Every listed source has an on/off
 switch, and every one but the workspace has **Remove**. Removing a GitHub source with installed packages can keep
 them installed without a source; a folder source's packages must be removed first. The trusted
 catalog listing stays CLI-only (`roborepo package source trusted`).

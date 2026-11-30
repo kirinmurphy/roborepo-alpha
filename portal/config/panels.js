@@ -364,11 +364,33 @@ export function createPackageActionDialog() {
 }
 
 // The add-a-source dialog. `ask()` resolves to { location, id } on submit, or null.
+// What the dialog asks for on each tab: a Local add takes a folder, a Remote add a repo URL.
+const ADD_SOURCE_TEXT = {
+  local: {
+    title: "Add a Local Folder",
+    label: "Folder path",
+    placeholder: "~/my-packages or /path/to/packages",
+    note: "Each package is a subfolder with a package.config.json. Packages are used in place: edit a file and that is the version in use.",
+    submit: "Add Folder",
+  },
+  remote: {
+    title: "Add a Remote Repo",
+    label: "GitHub URL",
+    placeholder: "https://github.com/owner/repo",
+    note: "The repo is fetched and listed first, which can take several minutes. Nothing installs until you choose it.",
+    submit: "Add Repo",
+  },
+};
+
 export function createAddSourceDialog() {
   const dialogEl = document.getElementById("add-source-modal");
   const formEl = document.getElementById("add-source-form");
   const locationEl = document.getElementById("add-source-location");
   const idEl = document.getElementById("add-source-id");
+  const titleEl = document.getElementById("add-source-title");
+  const labelEl = document.getElementById("add-source-location-label");
+  const noteEl = document.getElementById("add-source-note");
+  const submitEl = document.getElementById("add-source-submit");
   let settle = null;
 
   function finish(value) {
@@ -389,9 +411,16 @@ export function createAddSourceDialog() {
     finish({ location, id: idEl.value.trim() || null });
   });
 
-  function ask() {
+  // `kind`: "local" or "remote", the tab the add was started from.
+  function ask(kind) {
     finish(null);
     formEl.reset();
+    const text = ADD_SOURCE_TEXT[kind];
+    titleEl.textContent = text.title;
+    labelEl.textContent = text.label;
+    locationEl.placeholder = text.placeholder;
+    noteEl.textContent = text.note;
+    submitEl.textContent = text.submit;
     return new Promise((resolve) => {
       settle = resolve;
       dialogEl.showModal();

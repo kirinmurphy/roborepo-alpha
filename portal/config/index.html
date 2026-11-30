@@ -116,9 +116,9 @@
         <button type="button" data-btn="cta" id="package-action-confirm"></button>
       </div>
     </dialog>
-    <!-- Add a source: a GitHub URL or a folder path, and an optional id. Submitting closes the
-         dialog; the Sources section shows the add in progress, so the page stays usable while a
-         GitHub repo is fetched. -->
+    <!-- Add a source: a folder on the Local tab, a GitHub URL on the Remote tab (panels.js fills in
+         the wording), and an optional id. Submitting closes the dialog; the Sources section shows
+         the add in progress, so the page stays usable while a GitHub repo is fetched. -->
     <dialog id="add-source-modal" class="portal-dialog" aria-labelledby="add-source-title" data-dialog-size="md">
       <form method="dialog" id="add-source-form">
         <div class="modal-head">
@@ -129,14 +129,14 @@
         </div>
         <div class="modal-body add-source-body">
           <label class="add-source-field">
-            <span>GitHub URL or folder path</span>
-            <input type="text" id="add-source-location" name="location" required autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo or /path/to/packages" />
+            <span id="add-source-location-label"></span>
+            <input type="text" id="add-source-location" name="location" required autocomplete="off" spellcheck="false" />
           </label>
           <label class="add-source-field">
             <span>Id (optional)</span>
             <input type="text" id="add-source-id" name="id" autocomplete="off" spellcheck="false" placeholder="derived from the repo or folder name" />
           </label>
-          <p class="add-source-note">Adding a GitHub repo fetches and lists it first, which can take several minutes.</p>
+          <p class="add-source-note" id="add-source-note"></p>
         </div>
         <div class="modal-footer">
           <button type="button" data-btn="secondary" id="add-source-cancel">Cancel</button>
@@ -144,7 +144,7 @@
         </div>
       </form>
     </dialog>
-    <!-- System / Custom / Third Party: where a package comes from, with the service's counts. -->
+    <!-- System / Local / Remote: where a package comes from, with the service's counts. -->
     <template id="tpl-package-tabs">
       <div class="package-tabs" role="tablist" aria-label="Package tabs"></div>
     </template>
@@ -190,18 +190,18 @@
         <div class="sources-list" data-slot="list"></div>
       </section>
     </template>
-    <template id="tpl-sources-onboarding-custom">
+    <template id="tpl-sources-onboarding-local">
       <div class="sources-onboarding">
-        <strong>No custom packages yet</strong>
-        <p>Add a folder of packages you write yourself. Each package is a subfolder with a <code>package.config.json</code>.</p>
-        <button type="button" data-btn="cta" data-slot="add">Add a Source</button>
+        <strong>No local packages yet</strong>
+        <p>Add a folder on this computer. Its packages are used in place: edit a file and that is the version in use, with nothing to install or update.</p>
+        <button type="button" data-btn="cta" data-slot="add">Add a Folder</button>
       </div>
     </template>
-    <template id="tpl-sources-onboarding-third-party">
+    <template id="tpl-sources-onboarding-remote">
       <div class="sources-onboarding">
-        <strong>No third-party packages yet</strong>
-        <p>Add a GitHub repo to install packages someone else publishes. Nothing installs until you choose it.</p>
-        <button type="button" data-btn="cta" data-slot="add">Add a Source</button>
+        <strong>No remote packages yet</strong>
+        <p>Add a GitHub repo, yours or someone else's. Each package installs as a copy pinned to one commit, and Update shows what changed before you take it.</p>
+        <button type="button" data-btn="cta" data-slot="add">Add a Repo</button>
       </div>
     </template>
     <template id="tpl-source-row">

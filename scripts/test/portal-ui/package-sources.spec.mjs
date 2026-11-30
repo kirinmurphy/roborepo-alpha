@@ -71,7 +71,7 @@ function removeOwned({ packages = [], sources = [] }) {
 // where adding them again would be refused. So they go before the fixture files they point at.
 test.afterAll(() => {
   if (!cliEnv) return;
-  removeOwned({ packages: ["uitool", "uifolderpkg", "uiextra"], sources: ["uiteam", "uifolder", "uiextra"] });
+  removeOwned({ packages: ["uitool", "uifolderpkg", "uiextra", "uiextratwo"], sources: ["uiteam", "uifolder", "uiextra"] });
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -87,27 +87,27 @@ test("package sources and installs agree between the portal and the CLI", async 
   const first = commit(repo, { "packages/uitool/package.config.json": manifest("uitool", "UI Tool"), "packages/uitool/rules.md": "## UI tool v1\n" });
 
   // Portal: add the folder source. The CLI lists it.
-  // System is the built-in library itself, so it lists no sources. A Custom tab not used yet shows
+  // System is the built-in library itself, so it lists no sources. A Local tab not used yet shows
   // only how to start.
   await page.goto("/agents");
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
-  await page.getByRole("tab", { name: /Custom/ }).click();
-  await expect(page.getByText("No custom packages yet")).toBeVisible();
+  await page.getByRole("tab", { name: /Local/ }).click();
+  await expect(page.getByText("No local packages yet")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Add a Source" }).click();
-  await page.getByLabel("GitHub URL or folder path").fill(folder);
+  await page.getByRole("button", { name: "Add a Folder" }).click();
+  await page.getByLabel("Folder path").fill(folder);
   await page.getByLabel("Id (optional)").fill("uifolder");
-  await page.getByRole("button", { name: "Add Source", exact: true }).click();
+  await page.getByRole("button", { name: "Add Folder", exact: true }).click();
   await expect(sourceRow(page, "uifolder")).toBeVisible();
   await expect(page.locator(".sources-status")).toContainText("Added uifolder: 1 package available.");
   expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uifolder");
 
-  // CLI: add the GitHub source. The portal shows it after a reload, with its package on Third Party.
+  // CLI: add the GitHub source. The portal shows it after a reload, with its package on Remote.
   expect(cli("package", "source", "add", pathToFileURL(repo).href, "--id", "uiteam").status).toBe(0);
   await page.reload();
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);
-  await page.getByRole("tab", { name: /Third Party/ }).click();
+  await page.getByRole("tab", { name: /Remote/ }).click();
   await expect(sourceRow(page, "uiteam")).toBeVisible();
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
   const tool = card(page, "UI Tool");
@@ -165,9 +165,9 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(tool.getByRole("button", { name: "Install UI Tool" })).toBeVisible();
   expect(listed("uitool")).toMatchObject({ installed: false, active: false });
 
-  // The folder's package is on Custom with its switch: a folder package is used in place, so its
+  // The folder's package is on Local with its switch: a folder package is used in place, so its
   // switch installs it, as `roborepo package enable` does, and it has no Install.
-  await page.getByRole("tab", { name: /Custom/ }).click();
+  await page.getByRole("tab", { name: /Local/ }).click();
   const folderCard = card(page, "UI Folder Pkg");
   await expect(folderCard.getByRole("checkbox", { name: "UI Folder Pkg" })).toHaveCount(1);
   await expect(folderCard.getByRole("button", { name: "Install UI Folder Pkg" })).toHaveCount(0);
@@ -189,12 +189,23 @@ test("package sources and installs agree between the portal and the CLI", async 
   fs.mkdirSync(extra, { recursive: true });
   fixtureGit(extra, "init", "-q");
   commit(extra, { "packages/uiextra/package.config.json": manifest("uiextra", "UI Extra"), "packages/uiextra/rules.md": "## UI extra v1\n" });
-  await page.getByRole("button", { name: "Add a Source" }).click();
-  await page.getByLabel("GitHub URL or folder path").fill(pathToFileURL(extra).href);
+  // Local takes only folders: a repo URL there is refused with where it belongs, and nothing is added.
+  await page.getByRole("button", { name: "Add a Folder" }).click();
+  await page.getByLabel("Folder path").fill(pathToFileURL(extra).href);
+  await page.getByRole("button", { name: "Add Folder", exact: true }).click();
+  await expect(page.locator(".sources-status")).toHaveText(`${pathToFileURL(extra).href} is a repo URL; add it on the Remote tab`);
+  expect(cliJson("package", "source", "list").map((source) => source.id)).not.toContain("uiextra");
+  // Remote takes only repos: the folder source's own folder is refused there.
+  await page.getByRole("tab", { name: /Remote/ }).click();
+  await page.getByRole("button", { name: "Add a Repo" }).click();
+  await page.getByLabel("GitHub URL").fill(folder);
+  await page.getByRole("button", { name: "Add Repo", exact: true }).click();
+  await expect(page.locator(".sources-status")).toHaveText(`${folder} is a folder on this computer; add it on the Local tab`);
+  await page.getByRole("button", { name: "Add a Repo" }).click();
+  await page.getByLabel("GitHub URL").fill(pathToFileURL(extra).href);
   await page.getByLabel("Id (optional)").fill("uiextra");
-  await page.getByRole("button", { name: "Add Source", exact: true }).click();
-  // Added from Custom, the repo's tab opens.
-  await expect(page.getByRole("tab", { name: /Third Party/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Add Repo", exact: true }).click();
+  await expect(page.getByRole("tab", { name: /Remote/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".sources-status")).toContainText("Added uiextra: 1 package available.");
   await expect(page.locator(".sources-status")).toContainText("This repository is not in RoboRepo's trusted catalog.");
   expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uiextra");
@@ -210,7 +221,18 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(page.locator(".sources-status")).toHaveText(`uiextra is now at ${extraSecond.slice(0, 12)}.`);
   await expect(sourceRow(page, "uiextra").locator(".source-packages li")).toHaveText(["uiextra/uiextra", "uiextra/uiextratwo"]);
   expect(cliJson("package", "source", "list").find((source) => source.id === "uiextra").revision).toBe(extraSecond);
-  expect(cli("package", "install", "uiextra/uiextra", "--yes").status).toBe(0);
+  // Install All: one preview of both packages, confirmed once; each is then its own install.
+  await sourceRow(page, "uiextra").getByRole("button", { name: "Install all from uiextra" }).click();
+  await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(2);
+  await expect(dialog(page)).toContainText("uiextra/uiextra");
+  await expect(dialog(page)).toContainText("uiextra/uiextratwo");
+  await dialog(page).getByRole("button", { name: "Install 2", exact: true }).click();
+  await expect(dialog(page)).toBeHidden();
+  expect(listed("uiextra")).toMatchObject({ installed: true, revision: extraSecond });
+  expect(listed("uiextratwo")).toMatchObject({ installed: true, revision: extraSecond });
+  // Nothing left to install, so the button goes.
+  await expect(sourceRow(page, "uiextra").getByRole("button", { name: "Install all from uiextra" })).toHaveCount(0);
+  expect(cli("package", "remove", "uiextratwo").status).toBe(0);
   await page.reload();
   await sourceRow(page, "uiextra").getByRole("button", { name: "Remove uiextra" }).click();
   await dialog(page).getByLabel("Keep its installed packages, usable without a source").check();
@@ -224,7 +246,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   expect(cli("package", "source", "remove", "uiteam").status).toBe(0);
   await page.reload();
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);
-  await page.getByRole("tab", { name: /Custom/ }).click();
+  await page.getByRole("tab", { name: /Local/ }).click();
   await sourceRow(page, "uifolder").getByRole("button", { name: "Remove uifolder" }).click();
   await dialog(page).getByRole("button", { name: "Remove Source" }).click();
   await expect(dialog(page)).toBeHidden();
@@ -307,11 +329,11 @@ test("cards show each state the package view reports", async ({ page }) => {
     await expect(page.getByRole("alert").filter({ hasText: "Agent config could not be read:" })).toContainText("stclash");
     // Installed packages have no categories or switches without the snapshot, so a tab holds them
     // back and says so, rather than listing them as available.
-    await page.getByRole("tab", { name: /Third Party/ }).click();
+    await page.getByRole("tab", { name: /Remote/ }).click();
     await expect(page.locator(".package-tab-panel")).toContainText("Installed packages show again once the agent config can be read.");
     await expect(card(page, "St Dropped")).toHaveCount(0);
     await expect(card(page, "St Kept").getByRole("button", { name: "Install St Kept" })).toBeVisible();
-    await page.getByRole("tab", { name: /Custom/ }).click();
+    await page.getByRole("tab", { name: /Local/ }).click();
     const clashA = card(page, "stclasha/stclash");
     await expect(clashA.locator(".package-state-note")).toHaveText("Shares its id with stclashb/stclash; install the one you want");
     await expect(card(page, "stclashb/stclash")).toBeVisible();
@@ -322,7 +344,7 @@ test("cards show each state the package view reports", async ({ page }) => {
     await expect(page.getByText("Agent config could not be read:")).toHaveCount(0);
     expect(listed("stclash")).toMatchObject({ sourceId: "stclasha", installed: true });
 
-    await page.getByRole("tab", { name: /Third Party/ }).click();
+    await page.getByRole("tab", { name: /Remote/ }).click();
     await expect(card(page, "St Dropped").locator(".package-state-note")).toHaveText("No longer offered by its source");
     await expect(card(page, "St Moved").locator(".package-state-note")).toHaveText("Its source now points at a different repo");
     await expect(card(page, "St Moved").getByRole("button", { name: "Update St Moved" })).toHaveCount(0);
@@ -346,7 +368,7 @@ test("cards show each state the package view reports", async ({ page }) => {
     await expect(dialog(page)).toBeHidden();
     await page.unroute("**/api/packages/install-preview**");
 
-    await page.getByRole("tab", { name: /Custom/ }).click();
+    await page.getByRole("tab", { name: /Local/ }).click();
     await expect(card(page, "local/stshadow").locator(".package-state-note")).toHaveText("Hidden by stshade/stshadow");
     const gone = card(page, "stfolder/stgone");
     await expect(gone.locator(".package-state-note")).toContainText("Can't be found: ");
@@ -369,10 +391,10 @@ test("cards show each state the package view reports", async ({ page }) => {
 
 test("a refused source action shows the package service's message", async ({ page }) => {
   await page.goto("/agents");
-  await page.getByRole("tab", { name: /Third Party/ }).click();
-  await page.getByRole("button", { name: "Add a Source" }).click();
-  await page.getByLabel("GitHub URL or folder path").fill("not a repo or folder");
-  await page.getByRole("button", { name: "Add Source", exact: true }).click();
+  await page.getByRole("tab", { name: /Remote/ }).click();
+  await page.getByRole("button", { name: "Add a Repo" }).click();
+  await page.getByLabel("GitHub URL").fill("not a repo or folder");
+  await page.getByRole("button", { name: "Add Repo", exact: true }).click();
   const expected = cli("package", "source", "add", "not a repo or folder").stderr.trim();
   expect(expected).not.toBe("");
   await expect(page.locator(".sources-status")).toHaveText(expected);
@@ -386,15 +408,15 @@ test("package tabs and sources stay out of a single-repo scope", async ({ page }
   // means the scope left it out, not that nothing drew.
   await expect(page.getByText("Primary checkout unavailable")).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Add a Source" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Add a (Folder|Repo)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Install / })).toHaveCount(0);
 
   // Back to All repos through the selector: the tabs and sources return without waiting for a poll.
   await page.getByRole("button", { name: /^Repo: / }).click();
   await page.getByRole("option", { name: "All repos", exact: true }).click();
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible({ timeout: 3_000 });
-  await page.getByRole("tab", { name: /Custom/ }).click();
-  await expect(page.getByRole("button", { name: "Add a Source" })).toBeVisible();
+  await page.getByRole("tab", { name: /Local/ }).click();
+  await expect(page.getByRole("button", { name: "Add a Folder" })).toBeVisible();
 });
 
 // The uninstall lives on Settings, not Agents. Its routes are stubbed: the first click only lists

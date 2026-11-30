@@ -60,8 +60,9 @@ export function fetchSourceInfo(id) {
   return resultOf(portalGetJson(`/api/packages/sources/${segment(id)}`));
 }
 
-export function addPackageSource(location, id = null) {
-  return resultOf(portalPostJson("/api/packages/sources", id ? { location, id } : { location }));
+// `kind` is the tab the add came from ("local" or "remote"); the service refuses the other kind.
+export function addPackageSource(location, id = null, kind = null) {
+  return resultOf(portalPostJson("/api/packages/sources", { location, ...(id ? { id } : {}), ...(kind ? { kind } : {}) }));
 }
 
 export function refreshPackageSource(id) {
@@ -82,6 +83,14 @@ export function fetchInstallPreview(ref) {
 
 export function installPackage(ref, expectedPlan) {
   return resultOf(portalPostJson("/api/packages/install", { ref, expectedPlan }));
+}
+
+export function fetchInstallAllPreview(source) {
+  return resultOf(portalGetJson(`/api/packages/install-all-preview?${new URLSearchParams({ source })}`));
+}
+
+export function installAll(source, expectedPlan) {
+  return resultOf(portalPostJson("/api/packages/install-all", { source, expectedPlan }));
 }
 
 // Without `change`, asks what an update would change: the service refuses with

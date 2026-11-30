@@ -43,7 +43,7 @@ function rowCostChip(spec) {
   return chip;
 }
 
-// A Custom or Third Party card's source state, from the package service's view (item.packageState,
+// A Local or Remote card's source state, from the package service's view (item.packageState,
 // one `packageView()` row): its source badge, pinned commit, what its source no longer offers, and
 // the Install, Update, and Remove actions. `item.packageNote` is a state the row cannot carry (an
 // unresolved or shadowed package). Returns whether the on/off switch shows: every package but a

@@ -668,7 +668,7 @@ export function configFiles(snap, { onInspectClick }) {
 
 // --------------------------------------------------------------------------- package sources
 //
-// The System / Custom / Third Party tabs, the install and update previews, and the Sources
+// The System / Local / Remote tabs, the install and update previews, and the Sources
 // section. All state comes from the package service's view (/api/packages) and source list
 // (/api/packages/sources); nothing here computes package state.
 
@@ -791,6 +791,18 @@ function previewShell({ notice, warning, entries }) {
 
 // An install preview (previewInstall()): every package the install brings, dependencies included.
 // `notice` says why it is shown again, after a changed plan.
+// Install All's preview: every package it would install, then any it leaves out and why.
+export function installAllPreviewBody(preview, { notice = null } = {}) {
+  const body = installPreviewBody(preview, { notice });
+  if (preview.skipped?.length) {
+    const p = document.createElement("p");
+    p.className = "install-all-skipped";
+    p.textContent = `Left out: ${preview.skipped.map((skip) => `${skip.qualifiedName} (${skip.reason})`).join("; ")}.`;
+    body.append(p);
+  }
+  return body;
+}
+
 export function installPreviewBody(preview, { notice = null } = {}) {
   const entries = preview.packages.map((entry) => previewEntry({
     name: entry.qualifiedName,
@@ -849,7 +861,7 @@ function sourceCounts(source) {
   return parts.join(" · ");
 }
 
-// What a Custom or Third Party tab shows before it has any source: what goes there, and the add.
+// What a Local or Remote tab shows before it has any source: what goes there, and the add.
 export function sourcesOnboarding(tab, { onAdd }) {
   const node = tpl(`tpl-sources-onboarding-${tab}`);
   node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
@@ -858,12 +870,14 @@ export function sourcesOnboarding(tab, { onAdd }) {
 
 // The open tab's sources. `state`: { pending: [{ location }], status: { text, error } | null,
 // expanded: Map<id, ids[] | "loading" | Error>, busy: Set<id> }. Callbacks: onAdd(),
-// onRefresh(source, button), onToggle(source, enabled), onRemove(source), onExpand(source).
+// onRefresh(source, button), onToggle(source, enabled), onRemove(source), onExpand(source),
+// onInstallAll(source).
 export function sourcesSection(tab, sources, state, callbacks) {
   const panel = tpl("tpl-sources-section");
-  panel.querySelector('[data-slot="desc"]').textContent = tab === "custom"
-    ? "Folders your Custom packages come from."
-    : "GitHub repos your Third Party packages come from.";
+  panel.querySelector('[data-slot="desc"]').textContent = tab === "local"
+    ? "Folders on this computer. Their packages are used in place."
+    : "GitHub repos. Each package installs as a copy pinned to one commit.";
+  panel.querySelector('[data-slot="add"]').textContent = tab === "local" ? "Add a Folder" : "Add a Repo";
   panel.querySelector('[data-slot="add"]').addEventListener("click", () => callbacks.onAdd());
   const status = panel.querySelector('[data-slot="status"]');
   status.textContent = state.status?.text || "";
@@ -889,7 +903,7 @@ export function sourcesSection(tab, sources, state, callbacks) {
 // Named by its id, as `roborepo package source list` names it; the location line says where it is.
 // The workspace folder is named for what it is. The tab is the one it is listed on, so it has no
 // badge; a trust badge shows only where it tells something, on a repo (trusted or unverified).
-function sourceRow(source, state, { onRefresh, onToggle, onRemove, onExpand }) {
+function sourceRow(source, state, { onRefresh, onToggle, onRemove, onExpand, onInstallAll }) {
   const name = source.id === "local" ? "Workspace" : source.id;
   const row = fill(tpl("tpl-source-row"), {
     name,
@@ -904,6 +918,12 @@ function sourceRow(source, state, { onRefresh, onToggle, onRemove, onExpand }) {
   row.querySelector('[data-slot="error"]').hidden = !source.error;
   const statusEl = row.querySelector('[data-slot="status"]');
   const actions = row.querySelector('[data-slot="actions"]');
+  // Install All takes every package the repo lists now that is not installed yet, in one preview.
+  if (source.type === "git" && source.enabled && source.available > source.installed.length) {
+    const all = actionButton("Install All", `Install all from ${name}`);
+    all.addEventListener("click", () => onInstallAll(source));
+    actions.append(all);
+  }
   if (source.type === "git") {
     const refresh = actionButton("Refresh", `Refresh ${name}`);
     if (state.busy.has(source.id)) busy(refresh);

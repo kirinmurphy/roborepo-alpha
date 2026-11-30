@@ -829,7 +829,7 @@ dialog#config-modal .modal-path {
   }
 }
 
-/* A Custom or Third Party tab before its first source: what goes there, and the add. */
+/* A Local or Remote tab before its first source: what goes there, and the add. */
 .sources-onboarding {
   display: flex;
   flex-direction: column;
@@ -1142,7 +1142,7 @@ dialog#config-modal .modal-path {
   color: var(--dim);
 }
 
-/* Package source tabs: System / Custom / Third Party, above the package sections. */
+/* Package source tabs: System / Local / Remote, above the package sections. */
 .package-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1185,7 +1185,7 @@ dialog#config-modal .modal-path {
   color: var(--dim);
 }
 
-/* A Custom or Third Party card's commit, state note, and Install / Update / Remove. */
+/* A Local or Remote card's commit, state note, and Install / Update / Remove. */
 .item-revision {
   font-family: var(--mono);
   font-size: var(--text-2xs);
