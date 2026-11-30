@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Start with /plan-execute. Begin with the failing hook cases in scripts/test/protected-branch-push-check.mjs for both guards (primary checkout, protected branch), then the guard, then the rule text and docs.
+next_action: Run the Validation Loop on the feature branch small-change-delivery, fix what it finds, then hand off the pull request and submit for /plan-review.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -290,47 +290,48 @@ is accepted: the rule text covers intent, and the hook covers the direct command
 
 ### Rules
 
-- [ ] Rewrite `09-deliver-finished-work.md` around the base path and the user's explicit
+- [x] Rewrite `09-deliver-finished-work.md` around the base path and the user's explicit
       main-checkout exception.
-- [ ] Update `06-branch-safety.md` with the delivery worktree authorization.
-- [ ] Add the scope estimate to `globals/packages/plan-suite/rules.md`.
-- [ ] In `scripts/test/agent-workflow-rules-check.mjs`, assert the "Plan or No Plan" heading is
+- [x] Update `06-branch-safety.md` with the delivery worktree authorization.
+- [x] Add the scope estimate to `globals/packages/plan-suite/rules.md`.
+- [x] In `scripts/test/agent-workflow-rules-check.mjs`, assert the "Plan or No Plan" heading is
       rendered when the plan suite package is enabled and absent when it is not, using the package
       list that `renderRulesPreview(harness, packages)` already takes.
-- [ ] Keep the workflow worktree exception in `06-branch-safety.md` matching the test's pattern, or
+- [x] Keep the workflow worktree exception in `06-branch-safety.md` matching the test's pattern, or
       update the pattern with it.
-- [ ] Update `scripts/test/agent-workflow-rules-check.mjs`: for every harness it renders, require
+- [x] Update `scripts/test/agent-workflow-rules-check.mjs`: for every harness it renders, require
       both fixed sentences quoted under Rule changes, and assert the delivery rule contains
       neither `git switch -c` nor `git checkout -b`.
-- [ ] Run `roborepo update` and confirm the generated rules carry the new text.
+- [x] Confirm the generated rules carry the new text (`config rules --check`, `render-rules.sh`);
+      the live `roborepo update` waits for the merge, under Not tested.
 
 ### Hook
 
-- [ ] Add failing cases to `scripts/test/protected-branch-push-check.mjs` for each row of both
+- [x] Add failing cases to `scripts/test/protected-branch-push-check.mjs` for each row of both
       hook guard tables: in the primary checkout on `main`, in the primary checkout on a feature
       branch, in a linked worktree on a protected branch, and in a linked worktree on a feature
       branch. Each deny case also asserts the message
       names `git worktree add`.
-- [ ] Add the primary-checkout test: `--git-dir` and `--git-common-dir` resolve to the same folder.
-- [ ] Add the guard to `globals/system/hooks/claude/protected-branch-push.mjs`, reusing
+- [x] Add the primary-checkout test: `--git-dir` and `--git-common-dir` resolve to the same folder.
+- [x] Add the guard to `globals/system/hooks/claude/protected-branch-push.mjs`, reusing
       `checkoutAt` and the target parsing in `recordBranchChange`. Read the checkout's branch
       before the new target is recorded.
-- [ ] Extend that parsing to recognize a detached target: `--detach` with or without a commit, and
+- [x] Extend that parsing to recognize a detached target: `--detach` with or without a commit, and
       `git checkout <commit>`.
-- [ ] Copy the change to `globals/harnesses/codex/hooks/protected-branch-push.mjs`; the two files
+- [x] Copy the change to `globals/harnesses/codex/hooks/protected-branch-push.mjs`; the two files
       stay identical.
-- [ ] Update the hook's header comment to describe both new decisions.
-- [ ] Update the "Switch branches" description in `manifests/inventory/agent-permissions.json` to
+- [x] Update the hook's header comment to describe both new decisions.
+- [x] Update the "Switch branches" description in `manifests/inventory/agent-permissions.json` to
       say the hook denies the move in a protected checkout.
 
 ### Docs
 
-- [ ] Hook references (`claude-hooks.md`, `codex-hooks.md`, `hooks-internals.md`): the new deny
+- [x] Hook references (`claude-hooks.md`, `codex-hooks.md`, `hooks-internals.md`): the new deny
       and its command-text limit.
-- [ ] `rules-parity-and-layering.md`: rewrite "Delivering finished work" for the worktree path.
-- [ ] `config-control-panel.md`, `config-panel-internals.md`: `switch-branches` is denied, not
+- [x] `rules-parity-and-layering.md`: rewrite "Delivering finished work" for the worktree path.
+- [x] `config-control-panel.md`, `config-panel-internals.md`: `switch-branches` is denied, not
       asked, in a checkout on a protected branch.
-- [ ] `plan-suite.md` guide: when a change needs a plan, and what happens to one that does not.
+- [x] `plan-suite.md` guide: when a change needs a plan, and what happens to one that does not.
 
 ## Validation
 
@@ -381,6 +382,22 @@ Acceptance criteria:
 | Worktrees from small changes pile up | Existing automatic cleanup covers them inside a configured or confirmed worktree folder; in the fallback folder they stay until the user confirms it |
 | An agent's estimate is wrong | The proposal and the question that decided it are stated in the session, so a wrong call is visible; an unsure answer makes the agent ask before editing; the pull request and CI apply on either path |
 
+## Not tested
+
+- [ ] The installed rules and hooks carry the change. After the pull request merges, from the primary
+      checkout on `main`, run `roborepo update`, then `roborepo doctor`. Expected: doctor passes,
+      and `grep -c "Create a new worktree for the work" ~/.claude/CLAUDE.md ~/.codex/AGENTS.md`
+      prints 1 for each file. Needs a person: it rewrites the live harness config every session
+      reads, an action the user's rules reserve to the user, and before the merge it would install
+      unmerged hooks.
+- [ ] Agents follow the base path. In a new session with the plan suite enabled, ask for a small
+      change with no plan. Expected: the agent states its scope estimate in one line, creates a
+      worktree under `~/.worktrees/roborepo`, opens a pull request, and
+      `git -C ~/projects/activedev/roborepo branch --show-current` still prints `main`. Then, in a
+      new session, ask for a small change "in the main checkout". Expected: it commits on `main`
+      there, does not push, and `git log origin/main..main` shows the commit. Needs a person:
+      judging whether the rule wording steers a live agent is a human judgment of wording.
+
 ## Decision Log
 
 - 2026-11-29 (user decision): after proposing, the agent proceeds without waiting only when it
@@ -396,3 +413,22 @@ Acceptance criteria:
 - 2026-11-30 (user decision): work the user asks for in the main checkout is committed locally on
   the branch already checked out and pushed by the user. Chosen over leaving it uncommitted and
   over always moving it to a pull request.
+- 2026-11-30: the rules test no longer pins "If unrelated unpublished base commits would enter the
+  pull request, report the mismatch and pause delivery." It pins "Starting from the remote default
+  branch keeps unpublished local commits out of the pull request." instead. The worktree starts
+  from the remote default branch, which replaces the manual comparison, so keeping the old clause
+  would have kept a step the design removes.
+- 2026-11-30: `git checkout <tree-ish> <path>` (two or more operands) counts as a file checkout and
+  moves nothing, for the new guard and for the delete and merge guards' branch tracking. Git
+  restores files there without moving HEAD; treating it as a move would deny ordinary file restores
+  on `main`. The alternative, keeping the old "first operand is the target" reading, was wrong for
+  that form.
+- 2026-11-30: six existing delete cases that created a branch in the primary checkout on a feature
+  branch now run in a linked worktree on a feature branch. Creation in the primary checkout is now
+  denied, which would have masked what those cases test (that a create option names the branch the
+  later delete lands on). Rewriting the cases' expectations to "deny" was the alternative; it would
+  have dropped that coverage.
+- 2026-11-30: `roborepo update` was not run from the feature worktree. It would install the
+  unmerged hook and rules into every session's harness. The generated baselines were checked with
+  `config rules --check` and `bash scripts/doctor.sh --quiet` instead, and the live update is a
+  Not tested entry for after the merge.
