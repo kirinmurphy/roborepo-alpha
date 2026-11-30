@@ -42,7 +42,7 @@ test.describe("Agents page", () => {
       expect(await chip.evaluate((el) => el.tokens)).toBeGreaterThan(0);
     }
     await expect(modal.locator("#modal-back")).toBeHidden();
-    await expect(modal.locator(".package-contents-entry", { hasText: "Rules" }).locator(".package-contents-desc")).toHaveText("Code Outlives Plans");
+    await expect(modal.locator(".package-contents-entry", { hasText: "Rules" }).locator(".package-contents-desc")).toHaveText("Plan or No Plan");
 
     await modal.locator(".package-contents-entry", { hasText: "/plan-execute" }).click();
     await expect(modal.locator("#modal-title")).toHaveText(/plan-execute/);
