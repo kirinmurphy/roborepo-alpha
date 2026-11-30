@@ -398,6 +398,15 @@ Acceptance criteria:
       there, does not push, and `git log origin/main..main` shows the commit. Needs a person:
       judging whether the rule wording steers a live agent is a human judgment of wording.
 
+## Open Questions
+
+- [ ] **A session already in a linked feature worktree: deliver from there, or create another?**
+  The delivery rule always creates a new worktree. A session the app already started in its own
+  linked worktree on a feature branch (an app-made `claude/*` worktree, say) would make a second
+  worktree for the same work. Options: (a) add a clause that such a session delivers from the
+  worktree it is in, the validator's recommendation; (b) keep the rule as written. It changes the
+  rule's fixed sentence, so it waits for you; it blocks no other task.
+
 ## Decision Log
 
 - 2026-11-29 (user decision): after proposing, the agent proceeds without waiting only when it
@@ -432,3 +441,11 @@ Acceptance criteria:
   unmerged hook and rules into every session's harness. The generated baselines were checked with
   `config rules --check` and `bash scripts/doctor.sh --quiet` instead, and the live update is a
   Not tested entry for after the merge.
+
+## Review
+
+### Findings
+- [x] Bundled short create options (`-qb x`) and a trailing `--` (`git checkout side --`) slipped past the branch-move guard — fixed (cb74210e)
+- [x] `git stash push`, the rule's own step for moving edits, was read as a `git push` (ask in Claude, deny in Codex) — fixed (cb74210e)
+- [ ] Sessions already in a linked feature worktree would create a second worktree — escalated, see Open Questions
+
