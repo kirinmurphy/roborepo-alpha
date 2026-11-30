@@ -122,7 +122,7 @@ test("ignoring the selected repo on Agents returns it to All repos", async ({ pa
   await expect(selector(page)).toHaveAccessibleName("Repo: All repos");
   await expect(page.getByRole("button", { name: "Show all repos" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^Token Use for / })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Available Agent Config" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Agent Config" })).toBeVisible();
 });
 
 test("ignoring another repo keeps Agents on the selected repo and re-reads its config", async ({ page }) => {

@@ -103,7 +103,7 @@ groups several skills. Categories and collections still apply inside each tab. C
 
 ### Managing sources and installs on the Agents page
 
-In the All repos view, Available Agent Config has four tabs: **System**, **Custom**, and
+In the All repos view, Agent Config has four tabs: **System**, **Custom**, and
 **Third Party** hold packages, each with its count, and **Permissions** holds the permission list.
 Scoped to one repo, the page shows that repo's files instead, with no tabs or sources: sources and
 installs are machine-wide. What RoboRepo keeps on disk (the local stores) shows under **Storage** on

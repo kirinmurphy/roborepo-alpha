@@ -228,7 +228,8 @@ test("an unavailable scope never shows all repositories and clears to All with p
 
   await page.goto("/agents?repo=no-such-repo");
   await expect(page.getByRole("heading", { name: "Repo unavailable" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Available Agent Config" })).toHaveCount(0);
+  // The machine-wide Agent Config (packages and permissions) is left out; the repo has its own.
+  await expect(page.locator(".packages-intro")).toHaveCount(0);
 
   // The hermetic machine shows Tokens' demo report, which no route resolves; the selector decides.
   await page.goto("/tokens?repo=no-such-repo");
@@ -288,7 +289,8 @@ test("scoped Agents shows the repo's token use and its own files read-only, with
   // Repo files are read-only: no package actions on repo skills, no editing on repo permissions.
   await expect(page.locator(".repo-inspector-section config-toggle")).toHaveCount(0);
   await expect(page.locator(".repo-inspector-section .bucket-btn")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Available Agent Config" })).toHaveCount(0);
+  // The machine-wide Agent Config (packages and permissions) is left out; the repo has its own.
+  await expect(page.locator(".packages-intro")).toHaveCount(0);
 
   // Markdown renders, and the popup names the file's location and Git status.
   await rules.getByRole("button", { name: "CLAUDE.md", exact: true }).click();
@@ -319,7 +321,7 @@ test("scoped Agents shows the repo's token use and its own files read-only, with
   await page.getByRole("button", { name: "View Global Config" }).click();
   await expect(page).toHaveURL(/\/agents$/);
   await expect(selector(page)).toHaveAccessibleName("Repo: All repos");
-  await expect(page.getByRole("heading", { name: "Available Agent Config" })).toBeVisible();
+  await expect(page.locator(".packages-intro").getByRole("heading", { name: "Agent Config" })).toBeVisible();
   await expect(page.getByRole("heading", { name: /^Token Use for / })).toHaveCount(0);
 });
 
@@ -386,7 +388,7 @@ test("scoped Agents says when the scan is partial or an active harness is unsupp
   await expect(page.locator(".repo-inspector-section")).toHaveCount(0);
   await splash.getByRole("button", { name: "View Global Config" }).click();
   await expect(page).toHaveURL(/\/agents$/);
-  await expect(page.getByRole("heading", { name: "Available Agent Config" })).toBeVisible();
+  await expect(page.locator(".packages-intro").getByRole("heading", { name: "Agent Config" })).toBeVisible();
 });
 
 // Holds matching requests until `release()`: `reached` settles when one is held, `continued` once

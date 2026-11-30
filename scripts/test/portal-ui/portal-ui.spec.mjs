@@ -143,7 +143,7 @@ test.describe("Agents page", () => {
     await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
 
     await page.goto("/agents");
-    await expect(page.getByRole("heading", { name: "Available Agent Config" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Agent Config" })).toBeVisible();
     await expect(page.locator(".packages-intro p")).toHaveText("Extend your harness config. Turning on a package or changing a permission writes it into every active harness's configuration.");
     // Settings owns the token telemetry toggle; the Agents page does not repeat it.
     await expect(page.getByText("Token Telemetry", { exact: true })).toHaveCount(0);
@@ -746,7 +746,7 @@ test.describe("hook readiness warning", () => {
     await expect(page.locator("#tokens-hook-readiness [data-slot=title]")).toHaveText("Codex hooks need review");
 
     await page.goto("/agents");
-    await expect(page.getByRole("heading", { name: "Available Agent Config" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Agent Config" })).toBeVisible();
     await expect(page.getByText("Codex hooks need review")).toHaveCount(0);
     expect(launches).toHaveLength(0);
   });
@@ -1184,7 +1184,7 @@ test.describe("hook readiness warning", () => {
     expect(reads.filter((read) => read.fresh)).toHaveLength(1);
     const offer = page.getByRole("region", { name: "Hook review" });
     await expect(offer).toHaveCSS("position", "static");
-    expect((await offer.boundingBox()).y).toBeLessThan((await page.getByRole("heading", { name: "Available Agent Config" }).boundingBox()).y);
+    expect((await offer.boundingBox()).y).toBeLessThan((await page.getByRole("heading", { name: "Agent Config" }).boundingBox()).y);
     await offer.getByRole("button", { name: "Later" }).click();
     await page.getByRole("checkbox", { name: new RegExp(`^${escaped}: (Select|Deselect) All$`) }).dispatchEvent("click");
     await expect.poll(() => reads.filter((read) => read.fresh).length).toBe(2);
