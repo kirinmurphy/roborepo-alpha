@@ -87,8 +87,14 @@ test("package sources and installs agree between the portal and the CLI", async 
   const first = commit(repo, { "packages/uitool/package.config.json": manifest("uitool", "UI Tool"), "packages/uitool/rules.md": "## UI tool v1\n" });
 
   // Portal: add the folder source. The CLI lists it.
+  // System is the built-in library itself, so it lists no sources. A Custom tab not used yet shows
+  // only how to start.
   await page.goto("/agents");
-  await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
+  await page.getByRole("tab", { name: /Custom/ }).click();
+  await expect(page.getByText("No custom packages yet")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
   await page.getByRole("button", { name: "Add a Source" }).click();
   await page.getByLabel("GitHub URL or folder path").fill(folder);
   await page.getByLabel("Id (optional)").fill("uifolder");
@@ -100,8 +106,10 @@ test("package sources and installs agree between the portal and the CLI", async 
   // CLI: add the GitHub source. The portal shows it after a reload, with its package on Third Party.
   expect(cli("package", "source", "add", pathToFileURL(repo).href, "--id", "uiteam").status).toBe(0);
   await page.reload();
-  await expect(sourceRow(page, "uiteam")).toBeVisible();
+  await expect(sourceRow(page, "uiteam")).toHaveCount(0);
   await page.getByRole("tab", { name: /Third Party/ }).click();
+  await expect(sourceRow(page, "uiteam")).toBeVisible();
+  await expect(sourceRow(page, "uifolder")).toHaveCount(0);
   const tool = card(page, "UI Tool");
   await expect(tool.getByRole("button", { name: "Install UI Tool" })).toBeVisible();
   await expect(tool.getByRole("checkbox")).toHaveCount(0);
@@ -185,6 +193,8 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByLabel("GitHub URL or folder path").fill(pathToFileURL(extra).href);
   await page.getByLabel("Id (optional)").fill("uiextra");
   await page.getByRole("button", { name: "Add Source", exact: true }).click();
+  // Added from Custom, the repo's tab opens.
+  await expect(page.getByRole("tab", { name: /Third Party/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".sources-status")).toContainText("Added uiextra: 1 package available.");
   await expect(page.locator(".sources-status")).toContainText("This repository is not in RoboRepo's trusted catalog.");
   expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uiextra");
@@ -214,6 +224,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   expect(cli("package", "source", "remove", "uiteam").status).toBe(0);
   await page.reload();
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);
+  await page.getByRole("tab", { name: /Custom/ }).click();
   await sourceRow(page, "uifolder").getByRole("button", { name: "Remove uifolder" }).click();
   await dialog(page).getByRole("button", { name: "Remove Source" }).click();
   await expect(dialog(page)).toBeHidden();
@@ -358,6 +369,7 @@ test("cards show each state the package view reports", async ({ page }) => {
 
 test("a refused source action shows the package service's message", async ({ page }) => {
   await page.goto("/agents");
+  await page.getByRole("tab", { name: /Third Party/ }).click();
   await page.getByRole("button", { name: "Add a Source" }).click();
   await page.getByLabel("GitHub URL or folder path").fill("not a repo or folder");
   await page.getByRole("button", { name: "Add Source", exact: true }).click();
@@ -374,12 +386,43 @@ test("package tabs and sources stay out of a single-repo scope", async ({ page }
   // means the scope left it out, not that nothing drew.
   await expect(page.getByText("Primary checkout unavailable")).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a Source" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Install / })).toHaveCount(0);
 
   // Back to All repos through the selector: the tabs and sources return without waiting for a poll.
   await page.getByRole("button", { name: /^Repo: / }).click();
   await page.getByRole("option", { name: "All repos", exact: true }).click();
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible({ timeout: 3_000 });
-  await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible({ timeout: 3_000 });
+  await page.getByRole("tab", { name: /Custom/ }).click();
+  await expect(page.getByRole("button", { name: "Add a Source" })).toBeVisible();
+});
+
+// The uninstall lives on Settings, not Agents. Its routes are stubbed: the first click only lists
+// what would go, Cancel leaves everything, and Uninstall is what posts the confirm.
+test("uninstall is a Settings action that lists what goes before it runs", async ({ page }) => {
+  const posts = [];
+  await page.route("**/api/maintenance/uninstall/preview", (route) => route.fulfill({ json: { workspace: "/ws", removals: ["remove: /home/.claude/settings.json"] } }));
+  await page.route("**/api/maintenance/uninstall", (route) => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ json: { workspace: "/ws", npmCommand: "npm uninstall -g roborepo" } });
+  });
+  await page.goto("/agents");
+  await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Uninstall/ })).toHaveCount(0);
+
+  await page.goto("/settings");
+  const start = page.getByRole("button", { name: "Uninstall…" });
+  await expect(start).toHaveAttribute("data-btn", "danger");
+  await start.click();
+  await expect(page.locator(".uninstall-removals li")).toHaveText(["remove: /home/.claude/settings.json"]);
+  await expect(page.getByText("Kept: your workspace at /ws")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".uninstall-removals")).toHaveCount(0);
+  expect(posts).toHaveLength(0);
+
+  await start.click();
+  await page.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await expect(page.getByText("RoboRepo is uninstalled. Your workspace was kept.")).toBeVisible();
+  await expect(page.locator(".uninstall-done code")).toHaveText("npm uninstall -g roborepo");
+  expect(posts).toEqual([{ confirm: true }]);
 });

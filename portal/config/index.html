@@ -185,17 +185,30 @@
           <h2>Sources</h2>
           <button type="button" data-btn="secondary" class="sources-add" data-slot="add">Add a Source</button>
         </div>
-        <p class="panel-desc">Where packages come from. Custom packages come from folders, Third Party packages from GitHub repos.</p>
+        <p class="panel-desc" data-slot="desc"></p>
         <p class="sources-status" data-slot="status" role="status" hidden></p>
         <div class="sources-list" data-slot="list"></div>
       </section>
+    </template>
+    <template id="tpl-sources-onboarding-custom">
+      <div class="sources-onboarding">
+        <strong>No custom packages yet</strong>
+        <p>Add a folder of packages you write yourself. Each package is a subfolder with a <code>package.config.json</code>.</p>
+        <button type="button" data-btn="cta" data-slot="add">Add a Source</button>
+      </div>
+    </template>
+    <template id="tpl-sources-onboarding-third-party">
+      <div class="sources-onboarding">
+        <strong>No third-party packages yet</strong>
+        <p>Add a GitHub repo to install packages someone else publishes. Nothing installs until you choose it.</p>
+        <button type="button" data-btn="cta" data-slot="add">Add a Source</button>
+      </div>
     </template>
     <template id="tpl-source-row">
       <div class="source-row">
         <div class="source-main">
           <div class="source-title">
             <span class="source-name" data-slot="name"></span>
-            <span class="badge badge-info" data-slot="tab"></span>
             <span class="badge badge-info" data-slot="trust"></span>
             <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
           </div>
@@ -374,44 +387,6 @@
     <!-- Managed cleanup. Preserve-only by construction: there is no workspace-deletion control
          here, because irreversibly removing a user's authored content should be a deliberate typed
          CLI opt-in (roborepo uninstall --delete-workspace), not a button. -->
-    <template id="tpl-maintenance">
-      <section class="panel wide">
-        <h2>Maintenance</h2>
-        <div class="maintenance-row">
-          <div class="maintenance-copy">
-            <strong>Uninstall RoboRepo</strong>
-            <span>
-              Removes RoboRepo-managed harness configuration and machine-local state. Your workspace
-              is preserved. This does not remove the npm package.
-            </span>
-          </div>
-          <button type="button" class="danger" data-slot="preview">Preview cleanup</button>
-        </div>
-        <div class="maintenance-detail" data-slot="detail" hidden></div>
-      </section>
-    </template>
-    <template id="tpl-maintenance-preview">
-      <div class="maintenance-preview">
-        <div data-slot="preserved" class="maintenance-preserve"></div>
-        <div class="maintenance-removals">
-          <strong>Will be removed</strong>
-          <ul data-slot="removals"></ul>
-        </div>
-        <div class="maintenance-actions">
-          <button type="button" class="danger" data-slot="confirm">Remove managed configuration</button>
-          <button type="button" data-slot="cancel">Cancel</button>
-        </div>
-        <div class="maintenance-error" data-slot="error"></div>
-      </div>
-    </template>
-    <template id="tpl-maintenance-result">
-      <div class="maintenance-result">
-        <strong>RoboRepo-managed configuration has been removed.</strong>
-        <div data-slot="preserved"></div>
-        <div>Remove the application with:</div>
-        <code data-slot="npm"></code>
-      </div>
-    </template>
     <template id="tpl-config-harness-row">
       <div class="config-grid-row" role="row">
         <div class="config-harness" role="rowheader" data-slot="label"></div>

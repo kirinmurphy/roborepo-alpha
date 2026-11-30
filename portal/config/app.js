@@ -293,24 +293,19 @@ function render(snap) {
     return;
   }
   const view = withoutPackagesControlledElsewhere(snap.behaviorView || []);
-  // Package-category sections (everything the packages intro describes) vs the non-package
-  // sections that follow. The intro sits between the harness file grid and the first package
-  // section; the harness-warning notice (no active harness) stays at the top of the page.
+  // Package-category sections (everything the packages intro describes) vs the machine-wide
+  // sections (Permissions, Local Stores). The machine-wide ones come before the package tabs, so
+  // nothing below a tab reads as part of it; the harness-warning notice stays at the top.
   const packageSections = view.filter((section) => section.categoryId);
   const otherSections = view.filter((section) => !section.categoryId);
   main.replaceChildren(
     ...[
       tmpl.harnessWarning(lastSetup || snap, { onRefreshed: reloadSetup, watch: false }),
       tmpl.configFiles(snap, { onInspectClick: openSourceModal }),
-      tmpl.packagesIntro(),
     ].filter(Boolean),
-    ...renderPackageTabs(packageSections, snap.contextCost),
     ...otherSections.map((section) => renderSection(section, snap.contextCost)).filter(Boolean),
-    // Last panel on the page: app-level lifecycle, well below the day-to-day controls.
-    tmpl.maintenancePanel({
-      onPreview: api.fetchUninstallPreview,
-      onExecute: api.executeUninstall,
-    }),
+    tmpl.packagesIntro(),
+    ...renderPackageTabs(packageSections, snap.contextCost),
   );
 }
 
@@ -412,17 +407,36 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", `package-tab-${activeTab}`);
   const rendered = [...extra, ...sections].map((section) => renderSection(section, contextCost)).filter(Boolean);
-  // Without the snapshot, installed packages have no categories or switches to show them with, so
-  // the tab says they are held back rather than calling itself empty.
-  const fallback = withoutSnapshot ? tmpl.packagesHeldBack() : tmpl.emptyPackageTab(tabs.find((tab) => tab.id === activeTab)?.label);
-  panel.replaceChildren(...rendered, ...(rendered.length && !withoutSnapshot ? [] : [fallback]));
+  const sources = activeTab === "system" ? [] : tabSources();
+  // A Custom or Third Party tab the user has not used yet (no packages, no sources, no add under
+  // way) shows only how to start.
+  const untouched = activeTab !== "system" && !rendered.length && !sources.length && !sourcesState.pending.length && !sourcesState.status;
+  if (untouched && !withoutSnapshot) {
+    panel.replaceChildren(tmpl.sourcesOnboarding(activeTab, sourceCallbacks));
+  } else {
+    // Without the snapshot, installed packages have no categories or switches to show them with, so
+    // the tab says they are held back rather than calling itself empty.
+    const fallback = withoutSnapshot ? tmpl.packagesHeldBack() : tmpl.emptyPackageTab(tabs.find((tab) => tab.id === activeTab)?.label);
+    panel.replaceChildren(
+      ...rendered,
+      ...(rendered.length && !withoutSnapshot ? [] : [fallback]),
+      ...(activeTab !== "system" && sourcesData ? [tmpl.sourcesSection(activeTab, sources, sourcesState, sourceCallbacks)] : []),
+    );
+  }
   return [
     // A later read failed: the controls below are from the last read that worked.
     packageLoadError ? tmpl.packageLoadFailed(packageLoadError.message) : null,
     tmpl.packageTabs(tabs, activeTab, selectTab),
     panel,
-    sourcesData ? tmpl.sourcesSection(sourcesData, sourcesState, sourceCallbacks) : null,
   ].filter(Boolean);
+}
+
+// The sources behind the open tab. The built-in library is the System tab itself, so it is not
+// listed as a source; the workspace folder is listed only once it holds a package.
+function tabSources() {
+  return (sourcesData || []).filter((source) => source.tab === activeTab
+    && source.id !== "builtin"
+    && (source.id !== "local" || source.available > 0 || source.installed.length > 0));
 }
 
 // Packages a source offers that the config snapshot has no row for: not installed from a GitHub
@@ -592,6 +606,8 @@ const sourceCallbacks = {
       // As `package source add` prints: a new name clash needs a choice before either package loads.
       const clashes = (result.collisions || []).map((collision) => `${collision.candidates.join(" and ")} share a name; install the one you want under Needs Attention.`);
       sourcesState.status = { text: [`Added ${result.source.id}: ${count} package${count === 1 ? "" : "s"} available.`, result.warning, ...clashes].filter(Boolean).join(" ") };
+      // A folder lands on Custom and a GitHub repo on Third Party, whichever tab it was added from.
+      if (result.source.tab) selectTab(result.source.tab);
     } catch (err) {
       sourcesState.status = { text: err.message, error: true };
     } finally {

@@ -905,7 +905,7 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
     mutateCommand: (tokens, bucket) => setCommandBucket(tokens, bucket),
     // Managed cleanup, shared with `roborepo uninstall` so both consume one implementation of what
     // is safe to remove. Imported lazily: the portal starts on every `roborepo web` and has no
-    // reason to load the uninstall path unless someone opens the Maintenance panel.
+    // reason to load the uninstall path unless someone starts the uninstall on the Settings page.
     uninstallPreview: async () => (await import("./uninstall.mjs")).uninstallPreview(),
     uninstallExecute: async () => (await import("./uninstall.mjs")).uninstallExecute(),
     onListening: (actualPort) => {

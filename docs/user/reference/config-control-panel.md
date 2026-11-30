@@ -114,9 +114,11 @@ CLI shows without a restart.
 
 The usual path:
 
-1. In **Sources**, select **Add a Source** and enter a GitHub URL or a folder path (and an id if
-   you want one). Use a full path or one starting with `~/`. A GitHub repo is fetched and listed first, which can take several minutes; the
-   source shows as "Adding…" and the rest of the page stays usable.
+1. On the Custom or Third Party tab, select **Add a Source** and enter a GitHub URL or a folder
+   path (and an id if you want one). Use a full path or one starting with `~/`. A GitHub repo is
+   fetched and listed first, which can take several minutes; the source shows as "Adding…" and the
+   rest of the page stays usable. Once added, the page opens the tab the source belongs to: a
+   folder lands on Custom, a GitHub repo on Third Party.
 2. For a GitHub package, on the Third Party tab, select **Install** on its card, read the preview,
    and confirm. A folder package (Custom) needs no install: it is used in place.
 3. Turn the package on with its switch.
@@ -157,10 +159,13 @@ active package is re-applied to the harnesses, as `roborepo package update` does
 **Remove** turns the package off first if it is on. A Third Party package's installed copy is
 deleted; a Custom package's folder is never touched.
 
-**Sources** lists every source with its tab, trust, location, and how many packages it offers and
-has installed; **Show packages** lists what it offers. GitHub sources have **Refresh**. Every source
-but the built-in library has an on/off switch, and every source but the built-in library and the
-workspace (`local`) has **Remove**. Removing a GitHub source with installed packages can keep
+A Custom or Third Party tab with no packages and no sources shows only a short note on what goes
+there and **Add a Source**. Once it has one, its **Sources** section lists that tab's sources: their
+location and how many packages each offers and has installed, plus trust for a GitHub repo;
+**Show packages** lists what a source offers. The built-in library is the System tab itself, so it
+is not listed as a source. The workspace folder (`local`, shown as **Workspace**) is listed on
+Custom once it holds a package. GitHub sources have **Refresh**. Every listed source has an on/off
+switch, and every one but the workspace has **Remove**. Removing a GitHub source with installed packages can keep
 them installed without a source; a folder source's packages must be removed first. The trusted
 catalog listing stays CLI-only (`roborepo package source trusted`).
 

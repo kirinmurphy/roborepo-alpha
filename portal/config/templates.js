@@ -729,91 +729,6 @@ export function configFiles(snap, { onInspectClick }) {
   return panel;
 }
 
-// --------------------------------------------------------------------------- maintenance
-
-// Managed cleanup panel. Preview -> explicit confirm -> result, all server-driven: the browser
-// never decides what gets removed, it only renders the plan the server produced and posts back a
-// confirmation. Workspace deletion is deliberately not offered here (see index.html).
-export function maintenancePanel({ onPreview, onExecute }) {
-  const panel = tpl("tpl-maintenance");
-  const detail = panel.querySelector("[data-slot=detail]");
-  const previewBtn = panel.querySelector("[data-slot=preview]");
-
-  previewBtn.addEventListener("click", async () => {
-    previewBtn.disabled = true;
-    try {
-      const preview = await onPreview();
-      detail.replaceChildren(renderPreview(preview, { onExecute, detail, previewBtn }));
-      detail.hidden = false;
-    } catch (err) {
-      detail.replaceChildren(errorText(err));
-      detail.hidden = false;
-    } finally {
-      previewBtn.disabled = false;
-    }
-  });
-
-  return panel;
-}
-
-function renderPreview(preview, { onExecute, detail, previewBtn }) {
-  const node = tpl("tpl-maintenance-preview");
-  const preserved = node.querySelector("[data-slot=preserved]");
-  preserved.textContent = preview.workspace
-    ? `Your workspace will be preserved: ${preview.workspace}`
-    : "No workspace found.";
-
-  const list = node.querySelector("[data-slot=removals]");
-  for (const line of preview.removals || []) {
-    const li = document.createElement("li");
-    li.textContent = line;
-    list.append(li);
-  }
-  if (!(preview.removals || []).length) {
-    const li = document.createElement("li");
-    li.textContent = "Nothing managed left to remove.";
-    list.append(li);
-  }
-
-  const errorEl = node.querySelector("[data-slot=error]");
-  node.querySelector("[data-slot=cancel]").addEventListener("click", () => {
-    detail.hidden = true;
-    detail.replaceChildren();
-  });
-
-  const confirmBtn = node.querySelector("[data-slot=confirm]");
-  confirmBtn.addEventListener("click", async () => {
-    confirmBtn.disabled = true;
-    errorEl.textContent = "";
-    try {
-      const result = await onExecute();
-      detail.replaceChildren(renderResult(result));
-      previewBtn.disabled = true;
-    } catch (err) {
-      errorEl.textContent = (err && err.message) || String(err);
-      confirmBtn.disabled = false;
-    }
-  });
-
-  return node;
-}
-
-function renderResult(result) {
-  const node = tpl("tpl-maintenance-result");
-  node.querySelector("[data-slot=preserved]").textContent = result.workspace
-    ? `Your workspace was preserved: ${result.workspace}`
-    : "";
-  node.querySelector("[data-slot=npm]").textContent = result.npmCommand || "";
-  return node;
-}
-
-function errorText(err) {
-  const div = document.createElement("div");
-  div.className = "maintenance-error";
-  div.textContent = (err && err.message) || String(err);
-  return div;
-}
-
 // --------------------------------------------------------------------------- package sources
 //
 // The System / Custom / Third Party tabs, the install and update previews, and the Sources
@@ -850,7 +765,7 @@ export function packageTabs(tabs, activeTab, onSelect) {
 export function emptyPackageTab(label) {
   const p = document.createElement("p");
   p.className = "package-tab-empty";
-  p.textContent = label === "System" ? "No System packages." : `No ${label} packages yet. Add a source below to list its packages here.`;
+  p.textContent = label === "System" ? "No System packages." : `No ${label} packages in these sources yet.`;
   return p;
 }
 
@@ -996,11 +911,21 @@ function sourceCounts(source) {
   return parts.join(" · ");
 }
 
-// `state`: { pending: [{ location }], status: { text, error } | null, expanded: Map<id, ids[] |
-// "loading" | Error>, busy: Set<id> }. Callbacks: onAdd(), onRefresh(source, button),
-// onToggle(source, enabled), onRemove(source), onExpand(source).
-export function sourcesSection(sources, state, callbacks) {
+// What a Custom or Third Party tab shows before it has any source: what goes there, and the add.
+export function sourcesOnboarding(tab, { onAdd }) {
+  const node = tpl(`tpl-sources-onboarding-${tab}`);
+  node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
+  return node;
+}
+
+// The open tab's sources. `state`: { pending: [{ location }], status: { text, error } | null,
+// expanded: Map<id, ids[] | "loading" | Error>, busy: Set<id> }. Callbacks: onAdd(),
+// onRefresh(source, button), onToggle(source, enabled), onRemove(source), onExpand(source).
+export function sourcesSection(tab, sources, state, callbacks) {
   const panel = tpl("tpl-sources-section");
+  panel.querySelector('[data-slot="desc"]').textContent = tab === "custom"
+    ? "Folders your Custom packages come from."
+    : "GitHub repos your Third Party packages come from.";
   panel.querySelector('[data-slot="add"]').addEventListener("click", () => callbacks.onAdd());
   const status = panel.querySelector('[data-slot="status"]');
   status.textContent = state.status?.text || "";
@@ -1024,17 +949,19 @@ export function sourcesSection(sources, state, callbacks) {
 }
 
 // Named by its id, as `roborepo package source list` names it; the location line says where it is.
+// The workspace folder is named for what it is. The tab is the one it is listed on, so it has no
+// badge; a trust badge shows only where it tells something, on a repo (trusted or unverified).
 function sourceRow(source, state, { onRefresh, onToggle, onRemove, onExpand }) {
-  const name = source.id;
+  const name = source.id === "local" ? "Workspace" : source.id;
   const row = fill(tpl("tpl-source-row"), {
     name,
-    tab: source.tabLabel,
     trust: source.trust,
     location: source.location,
     counts: sourceCounts(source),
     error: source.error || "",
   });
   row.dataset.sourceId = source.id;
+  row.querySelector('[data-slot="trust"]').hidden = source.type !== "git";
   row.querySelector('[data-slot="disabled"]').hidden = source.enabled;
   row.querySelector('[data-slot="error"]').hidden = !source.error;
   const statusEl = row.querySelector('[data-slot="status"]');

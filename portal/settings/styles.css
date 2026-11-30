@@ -35,3 +35,42 @@ main.settings-main {
   .settings-list-row { align-items: flex-start; }
   .settings-list-actions { align-items: flex-end; flex-direction: column; gap: var(--space-xs); }
 }
+
+/* Uninstall: the list of what goes, then the confirm, below the row that starts it. */
+.uninstall-detail {
+  padding: 12px;
+}
+.uninstall-confirm,
+.uninstall-done {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.uninstall-removals {
+  margin: 0;
+  padding-left: 20px;
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.uninstall-kept {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.uninstall-kept:empty {
+  display: none;
+}
+.uninstall-actions {
+  display: flex;
+  gap: 8px;
+}
+.uninstall-error {
+  margin: 0;
+  color: var(--danger);
+}
+.uninstall-error:empty {
+  display: none;
+}

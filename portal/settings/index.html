@@ -49,8 +49,38 @@
           <button type="button" data-btn="secondary" data-slot="action" hidden></button>
         </div>
       </section>
+      <section class="portal-section settings-section" aria-labelledby="uninstall-title">
+        <header class="portal-section-head"><h2 id="uninstall-title">Uninstall RoboRepo</h2></header>
+        <div class="settings-uninstall" id="uninstall-row">
+          <div class="settings-control-row">
+            <div class="settings-control-copy">
+              <span>Removes RoboRepo's harness config and local data from this machine. Your workspace stays.</span>
+            </div>
+            <button type="button" data-btn="danger" data-slot="start">Uninstall…</button>
+          </div>
+          <div class="uninstall-detail" data-slot="detail" hidden></div>
+        </div>
+      </section>
     </main>
     {{REPOSITORY_SOURCES}}
+    <template id="tpl-uninstall-confirm">
+      <div class="uninstall-confirm">
+        <strong>This removes:</strong>
+        <ul class="uninstall-removals" data-slot="removals"></ul>
+        <p class="uninstall-kept" data-slot="kept"></p>
+        <div class="uninstall-actions">
+          <button type="button" data-btn="danger" data-slot="confirm">Uninstall</button>
+          <button type="button" data-btn="secondary" data-slot="cancel">Cancel</button>
+        </div>
+        <p class="uninstall-error" data-slot="error" role="alert"></p>
+      </div>
+    </template>
+    <template id="tpl-uninstall-done">
+      <div class="uninstall-done" role="status">
+        <strong>RoboRepo is uninstalled. Your workspace was kept.</strong>
+        <div data-slot="npm-row">To remove the app itself, run <code data-slot="npm"></code></div>
+      </div>
+    </template>
     <template id="tpl-settings-harness-row">
       <li class="settings-list-row">
         <div class="settings-list-copy"><strong data-slot="name"></strong></div>

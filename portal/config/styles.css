@@ -848,62 +848,22 @@ dialog#config-modal .modal-path {
   }
 }
 
-/* Maintenance panel: app-level lifecycle actions (managed uninstall). */
-.maintenance-row {
+/* A Custom or Third Party tab before its first source: what goes there, and the add. */
+.sources-onboarding {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-.maintenance-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+  padding: 20px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
   color: var(--dim);
 }
-.maintenance-copy strong {
+.sources-onboarding strong {
   color: var(--fg);
 }
-.maintenance-detail {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-.maintenance-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.maintenance-preserve {
-  color: var(--fg);
-}
-.maintenance-removals ul {
-  margin: 6px 0 0;
-  padding-left: 20px;
-  max-height: 220px;
-  overflow-y: auto;
-  color: var(--dim);
-  font-family: var(--mono);
-  font-size: var(--text-xs);
-}
-.maintenance-actions {
-  display: flex;
-  gap: 8px;
-}
-.maintenance-error:not(:empty) {
-  color: var(--danger);
-}
-.maintenance-result {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.maintenance-result code {
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--bg);
-  width: fit-content;
+.sources-onboarding p {
+  margin: 0;
 }
 
 /* A row's Dependencies button and its popover: Included, then Recommended, each entry a
