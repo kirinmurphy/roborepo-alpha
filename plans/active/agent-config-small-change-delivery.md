@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
 reviewed_commit: 72e330eef3e2e3bf7e5d606f4f197ad7139e823b
-worktree:
+worktree: small-change-delivery
 ---
 
 # Small changes are delivered from a worktree, never from a branch in the main checkout
