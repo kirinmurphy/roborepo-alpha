@@ -1,6 +1,6 @@
 ---
 id: gcfw77cq
-next_action: Report the three person-only Not tested checks (desktop app title, interactive CLI picker, Codex rename line) and confirm CI on the pushed head, then rerun /plan-review to approve 8d398564
+next_action: Run the Setup step under Not tested, then the three person-only checks one at a time, and approve the branch tip in /plan-review
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "96r9wbj0", "0ubk9sug"]
@@ -307,22 +307,32 @@ desktop app shows the new title in the session list.
 
 ## Not tested
 
+Setup for the three checks below, before merging: point the `roborepo` command at this plan's
+worktree and install, with `ln -sfn ~/.worktrees/roborepo/session-stage-titles/bin/roborepo
+~/.local/bin/roborepo && roborepo update`. `readlink ~/.local/bin/roborepo` then prints the
+worktree path, and `~/.claude/settings.json` lists `roborepo plans session-title --harness claude`
+under `UserPromptSubmit`. Afterwards, `roborepo update` from the main checkout's
+`bin/roborepo` points the command back.
+
 - [ ] Trial A: in the Claude desktop app, a hook-returned title becomes the session's title, and the
-      next prompt's hook input carries it as `session_title`. With plan-suite enabled, send
-      `/plan-review <plan id>` in a new desktop session and look at the session list; send a second
-      plan command and confirm the title moves to that stage. If the title does not change, the
-      desktop app relies on the agent's rename tool, which the rule already instructs; edit only the
-      Hook row of "How a title reaches a session" and the desktop row of the plan-suite guide's
-      Session Titles table. Needs a person: it needs plan-suite's hook installed in your live Claude
-      settings and the desktop app's session list read, a third-party system the agent cannot reach
-      from here.
-- [ ] After `roborepo package enable plan-suite` (or a reapply), a plan command typed in the
-      interactive Claude Code CLI shows `/plan-…: <plan title>` in the session picker
-      (`claude --resume`). Needs a person: the interactive CLI's session list is a third-party UI
-      the agent cannot reach; `claude -p` runs could not sign in from the sandbox during the trial.
-- [ ] In Codex, a plan command prints one `/rename /plan-…: <plan title>` line and continues
-      without waiting. Needs a person: it needs a live Codex session on your account, which an
-      agent must not use.
+      next prompt's hook input carries it as `session_title`. Steps: open a new desktop session in
+      this repo and send `/plan-review gcfw77cq`; then send `/plan-close gcfw77cq` and stop it
+      before it acts. Expected: the session list shows `/plan-review: Session Titles Show the
+      Workflow Stage`, then `/plan-close: Session Titles Show the Workflow Stage`. If the title does
+      not change, the desktop app relies on the agent's rename tool, which the rule already
+      instructs; edit only the Hook row of "How a title reaches a session" and the desktop row of
+      the plan-suite guide's Session Titles table. Needs a person: it needs plan-suite's hook
+      installed in your live Claude settings and the desktop app's session list read, a third-party
+      system the agent cannot reach from here.
+- [ ] Interactive Claude Code CLI. Steps: in this repo run `claude`, send `/plan-review gcfw77cq`,
+      exit, then run `claude --resume`. Expected: the session picker shows that session as
+      `/plan-review: Session Titles Show the Workflow Stage`. Needs a person: the interactive CLI's
+      session list is a third-party UI the agent cannot reach; `claude -p` runs could not sign in
+      from the sandbox during the trial.
+- [ ] Codex. Steps: in this repo run `codex` and send `/plan-review gcfw77cq`. Expected: the agent
+      prints exactly one `/rename /plan-review: Session Titles Show the Workflow Stage` line near
+      the start and keeps working without waiting for you. Needs a person: it needs a live Codex
+      session on your account, which an agent must not use.
 - [x] The title hook prints the Claude title output for a typed plan command, a copied prompt's
       title line, and a stage change, and prints nothing for ordinary prompts, hand-written titles,
       malformed input, and Codex. — Verified by agent 2026-11-25 at 4d600210:
@@ -458,11 +468,20 @@ title, because nothing reliable signals that the plan work ended.
   cancelled with it; `windows-installer` passed. Fixed in 8d398564; the test passes locally
   (`node scripts/test/portal-ui/run.mjs portal-ui.spec.mjs -g "several skills"`)
 - Validator pass 7 over 831d29a5..8d398564 (fresh-context subagent): clean
-- CI at 8d398564: not yet reported
+- CI at 8d398564: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed
+- /plan-review 2026-11-29: base `main` 72e330ee merged at 8400ac8f with no conflicts. At 8400ac8f
+  `plan-session-title-check`, `plan-suite-check`, `harness-manifest-check`,
+  `hook-composition-check`, `package-catalog-check`, `plan-suite-skills-check`,
+  `cli-command-catalog-check`, `docs-reference-check`, and the portal "several skills" spec passed
+- Validator pass 8 over the merge (fresh-context subagent): no code findings; the `## Not tested`
+  entries now give exact steps and expected results
+- CI at 8400ac8f: not yet reported
+- The first manual attempt tested nothing: `roborepo` still ran the main checkout and no title hook
+  was installed, so the Setup line was added to `## Not tested`
 
 ### Result
 
 - Status: pending
-- Reviewed implementation commit: 8d398564f240060aaf7f53665231959953b459bd
-- Base commit: 976052259a3e93d27047c52259eda32a0799082b
+- Reviewed implementation commit: 8400ac8ff1176a65e81943eb1d4d22abf6b874b4
+- Base commit: 72e330eef3e2e3bf7e5d606f4f197ad7139e823b
 - Pending: three person-only `## Not tested` checks and CI on the pushed head
