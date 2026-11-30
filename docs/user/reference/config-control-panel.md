@@ -166,12 +166,22 @@ active package is re-applied to the harnesses, as `roborepo package update` does
 **Remove** turns the package off first if it is on. A Remote package's installed copy is
 deleted; a Local package's folder is never touched.
 
-A Local or Remote tab with no packages and no sources shows only a short note on what goes
-there and its add button. Once it has one, its **Sources** section lists that tab's sources: their
-location and how many packages each offers and has installed, plus trust for a GitHub repo;
-**Show packages** lists what a source offers. The built-in library is the System tab itself, so it
-is not listed as a source. The workspace folder (`local`, shown as **Workspace**) is listed on
-Local once it holds a package. GitHub sources have **Refresh**. Every listed source has an on/off
+A Remote tab with no packages and no sources shows only a short note on what goes there and
+**Add a Repo**. An unused Local tab shows a note that leads with asking your agent to save a skill
+("save this as a skill" in a session), with **Add a Folder** second, above its Sources section.
+A tab's **Sources** section lists that tab's sources: their location and how many packages each
+offers and has installed, plus trust for a GitHub repo; **Show packages** lists what a source
+offers. The built-in library is the System tab itself, so it is not listed as a source. The
+workspace folder (`local`, shown as **Workspace**) is always listed on Local, even while empty,
+because that is where an agent saves a skill you ask for.
+
+Each Local source also says where its folder is kept besides this computer: **Only on this
+computer**, a Git repo's uncommitted changes or unpushed commits, **Backed up to** its upstream
+branch, or **Synced by** a sync service such as iCloud Drive or Dropbox. A folder kept nowhere
+else offers **How to back it up**: keep it in a Git repo you push, or in a synced folder. The
+folder stays the copy in use either way; on another computer, clone the repo and add it as a
+folder to keep editing it, or add it on Remote for pinned copies. `roborepo package source list`
+prints the same status on a `backup:` line. GitHub sources have **Refresh**. Every listed source has an on/off
 switch, and every one but the workspace has **Remove**. Removing a GitHub source with installed packages can keep
 them installed without a source; a folder source's packages must be removed first. The trusted
 catalog listing stays CLI-only (`roborepo package source trusted`).
