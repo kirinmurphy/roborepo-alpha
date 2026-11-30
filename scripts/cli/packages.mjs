@@ -140,9 +140,12 @@ function createPackage(rest) {
   const opts = parseCreateArgs(rest);
   // Package mode scaffolds into the portable workspace; a development
   // checkout scaffolds directly into the real shared source (globals/packages/), matching where
-  // `roborepo package validate`/the built-in catalog actually reads from.
-  const packagesDir = packageMode ? workspacePackagesDir : BUILT_IN_PACKAGES_DIR;
-  if (packageMode) initializeWorkspace();
+  // `roborepo package validate`/the built-in catalog actually reads from. `--workspace` forces the
+  // workspace in a development checkout too: a skill an agent saves for the user is the user's
+  // Local package, never a new built-in.
+  const toWorkspace = packageMode || opts.workspace;
+  const packagesDir = toWorkspace ? workspacePackagesDir : BUILT_IN_PACKAGES_DIR;
+  if (toWorkspace) initializeWorkspace();
   const packageDir = path.join(packagesDir, opts.id);
   const configPath = path.join(packageDir, "package.config.json");
   if (fs.existsSync(configPath)) throw new Error(`package already exists: ${opts.id}`);
@@ -266,7 +269,7 @@ function parseCreateArgs(rest) {
   const { flags, positional } = parseFlags(rest);
   const id = positional[0] || flags.get("id") || flags.get("name");
   if (!/^[a-z0-9][a-z0-9-]*$/.test(String(id || ""))) {
-    console.error("usage: roborepo package dev create <id> [--kind=empty|auto-skill|skill-command|standalone-command] [--description=<text>] [--default-enabled=true]");
+    console.error("usage: roborepo package dev create <id> [--kind=empty|auto-skill|skill-command|standalone-command] [--description=<text>] [--default-enabled=true] [--workspace]");
     process.exit(2);
   }
   return {
@@ -275,6 +278,7 @@ function parseCreateArgs(rest) {
     description: flags.get("description") || `Custom package ${id}`,
     command: flags.get("command") || id,
     defaultEnabled: flags.get("default-enabled") === "true",
+    workspace: flags.get("workspace") === "true",
   };
 }
 

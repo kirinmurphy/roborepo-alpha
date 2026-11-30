@@ -872,13 +872,15 @@ export function sourcesOnboarding(tab, { onAdd }) {
 // expanded: Map<id, ids[] | "loading" | Error>, busy: Set<id> }. Callbacks: onAdd(),
 // onRefresh(source, button), onToggle(source, enabled), onRemove(source), onExpand(source),
 // onInstallAll(source).
-export function sourcesSection(tab, sources, state, callbacks) {
+export function sourcesSection(tab, sources, state, callbacks, { withAdd = true } = {}) {
   const panel = tpl("tpl-sources-section");
   panel.querySelector('[data-slot="desc"]').textContent = tab === "local"
     ? "Folders on this computer. Their packages are used in place."
     : "GitHub repos. Each package installs as a copy pinned to one commit.";
-  panel.querySelector('[data-slot="add"]').textContent = tab === "local" ? "Add a Folder" : "Add a Repo";
-  panel.querySelector('[data-slot="add"]').addEventListener("click", () => callbacks.onAdd());
+  const add = panel.querySelector('[data-slot="add"]');
+  add.textContent = tab === "local" ? "Add a Folder" : "Add a Repo";
+  add.hidden = !withAdd;
+  add.addEventListener("click", () => callbacks.onAdd());
   const status = panel.querySelector('[data-slot="status"]');
   status.textContent = state.status?.text || "";
   status.classList.toggle("error", Boolean(state.status?.error));
@@ -916,6 +918,8 @@ function sourceRow(source, state, { onRefresh, onToggle, onRemove, onExpand, onI
   row.querySelector('[data-slot="trust"]').hidden = source.type !== "git";
   row.querySelector('[data-slot="disabled"]').hidden = source.enabled;
   row.querySelector('[data-slot="error"]').hidden = !source.error;
+  const backup = sourceBackup(source.backup);
+  if (backup) row.querySelector('[data-slot="location"]').after(backup);
   const statusEl = row.querySelector('[data-slot="status"]');
   const actions = row.querySelector('[data-slot="actions"]');
   // Install All takes every package the repo lists now that is not installed yet, in one preview.
@@ -961,6 +965,30 @@ function sourceRow(source, state, { onRefresh, onToggle, onRemove, onExpand, onI
   }
   expand.addEventListener("click", () => onExpand(source));
   return row;
+}
+
+// Where a Local folder is kept besides this computer. The folder stays the copy in use; backing it
+// up is a Git repo the user pushes or a synced folder, never a switch to installing it from Remote.
+const BACKUP_TEXT = {
+  "local-only": () => "Only on this computer",
+  "git-no-remote": () => "Git repo with no remote: only on this computer",
+  "git-uncommitted": (b) => `${b.changes} uncommitted change${b.changes === 1 ? "" : "s"}`,
+  "git-unpushed": (b) => (b.ahead ? `${b.ahead} commit${b.ahead === 1 ? "" : "s"} not pushed` : "Branch not pushed"),
+  "git-backed-up": (b) => `Backed up to ${b.upstream}`,
+  "synced": (b) => `Synced by ${b.provider}`,
+};
+const BACKUP_AT_RISK = new Set(["local-only", "git-no-remote", "git-uncommitted", "git-unpushed"]);
+
+function sourceBackup(backup) {
+  const text = BACKUP_TEXT[backup?.state];
+  if (!text) return null;
+  const node = tpl("tpl-source-backup");
+  const label = node.querySelector('[data-slot="label"]');
+  label.textContent = text(backup);
+  node.classList.toggle("at-risk", BACKUP_AT_RISK.has(backup.state));
+  // The how-to is for a folder nothing keeps yet; a Git repo with pending work only needs a push.
+  node.querySelector('[data-slot="help"]').hidden = !["local-only", "git-no-remote"].includes(backup.state);
+  return node;
 }
 
 function actionButton(text, ariaLabel) {

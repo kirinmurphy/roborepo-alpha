@@ -27,6 +27,7 @@ import {
 } from "./package-sources.mjs";
 import { composePackageCatalog, listPackageCandidates, normalizePackageEntry, validatePackageCatalog } from "./package-catalog.mjs";
 import { createSourceAdapter } from "./package-source-adapters.mjs";
+import { localBackupStatus } from "./package-source-backup.mjs";
 import { readPackageLock, withPackageLock, writeLockRecord } from "./package-lock.mjs";
 import { deleteMaterializedCopy, promoteMaterialized, recordLiveInstall, removeInstalled } from "./package-install-store.mjs";
 import {
@@ -105,6 +106,8 @@ function sourceSummary(record, installed) {
     installed: installed.filter((entry) => entry.sourceId === record.id).map((entry) => entry.packageId),
     revision: catalog?.revision || null,
     refreshedAt: catalog?.refreshedAt || null,
+    // Local folders are used in place, so the only copy may be this computer's.
+    backup: record.type === "path" ? localBackupStatus(sourceDirectory(record)) : null,
     error,
   };
 }

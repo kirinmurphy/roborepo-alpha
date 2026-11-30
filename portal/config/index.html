@@ -193,8 +193,9 @@
     <template id="tpl-sources-onboarding-local">
       <div class="sources-onboarding">
         <strong>No local packages yet</strong>
-        <p>Add a folder on this computer. Its packages are used in place: edit a file and that is the version in use, with nothing to install or update.</p>
-        <button type="button" data-btn="cta" data-slot="add">Add a Folder</button>
+        <p>Ask your agent to save a skill: say “save this as a skill” in a session. It is saved to Workspace below and used in place: edit a file and that is the version in use, with nothing to install or update.</p>
+        <p>Already keep packages in a folder on this computer?</p>
+        <button type="button" data-btn="secondary" data-slot="add">Add a Folder</button>
       </div>
     </template>
     <template id="tpl-sources-onboarding-remote">
@@ -220,6 +221,16 @@
           <ul class="source-packages" data-slot="packages" hidden></ul>
         </div>
         <div class="source-actions" data-slot="actions"></div>
+      </div>
+    </template>
+    <template id="tpl-source-backup">
+      <div class="source-backup">
+        <span data-slot="label"></span>
+        <details class="source-backup-help" data-slot="help">
+          <summary>How to back it up</summary>
+          <p>Keep this folder in a Git repo you push (to GitHub or any host), or in a folder a sync service copies, such as iCloud Drive or Dropbox. RoboRepo keeps using it here, in place, either way.</p>
+          <p>On another computer, clone the repo and add it here as a folder to keep editing it, or add it on Remote for copies pinned to one commit.</p>
+        </details>
       </div>
     </template>
     <template id="tpl-source-remove">

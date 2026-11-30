@@ -2,6 +2,7 @@
 // package-service.mjs; this module parses arguments, asks for confirmation on a terminal, prints,
 // and turns a refusal into its exit code.
 import { PackageServiceError, addSource, installAll, installPackage, listSources, packageView, previewInstall, previewInstallAll, refreshSources, removePackage, removeSource, setSourceEnabled, sourceInfo, trustedCatalog, updatePackage } from "./package-service.mjs";
+import { backupSummary } from "./package-source-backup.mjs";
 import { formatContentsSummary } from "./package-source-git.mjs";
 import { confirmYesNo, makePrompter } from "./prompts.mjs";
 
@@ -75,6 +76,8 @@ export function packageSourceCommand(args = []) {
           const revision = source.revision ? ` @ ${short(source.revision)}` : "";
           console.log(`${source.id.padEnd(16)} ${source.tabLabel.padEnd(11)} ${source.trust.padEnd(10)} ${source.available} available, ${source.installed.length} installed${revision}${state}`);
           console.log(`${"".padEnd(16)} ${source.location}`);
+          const backup = backupSummary(source.backup);
+          if (backup) console.log(`${"".padEnd(16)} backup: ${backup}`);
         }
         return;
       }

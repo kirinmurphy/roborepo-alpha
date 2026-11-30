@@ -1348,6 +1348,20 @@ dialog#config-modal .modal-path {
   color: var(--dim);
   overflow-wrap: anywhere;
 }
+.source-backup {
+  font-size: var(--text-2xs);
+  color: var(--desc-dim);
+}
+.source-backup.at-risk > [data-slot="label"] {
+  color: var(--warn);
+}
+.source-backup-help summary {
+  cursor: pointer;
+  color: var(--dim);
+}
+.source-backup-help p {
+  margin: 4px 0 0;
+}
 .source-counts {
   font-size: var(--text-2xs);
   color: var(--desc-dim);

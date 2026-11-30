@@ -87,20 +87,26 @@ test("package sources and installs agree between the portal and the CLI", async 
   const first = commit(repo, { "packages/uitool/package.config.json": manifest("uitool", "UI Tool"), "packages/uitool/rules.md": "## UI tool v1\n" });
 
   // Portal: add the folder source. The CLI lists it.
-  // System is the built-in library itself, so it lists no sources. A Local tab not used yet shows
-  // only how to start.
+  // System is the built-in library itself, so it lists no sources. A Local tab not used yet leads
+  // with asking an agent to save a skill, and still lists the empty Workspace that skill goes to,
+  // with the one Add a Folder in the note.
   await page.goto("/agents");
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
   await page.getByRole("tab", { name: /Local/ }).click();
   await expect(page.getByText("No local packages yet")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
+  await expect(page.locator(".sources-onboarding")).toContainText("save this as a skill");
+  await expect(sourceRow(page, "local")).toContainText("Workspace");
+  await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
   await page.getByRole("button", { name: "Add a Folder" }).click();
   await page.getByLabel("Folder path").fill(folder);
   await page.getByLabel("Id (optional)").fill("uifolder");
   await page.getByRole("button", { name: "Add Folder", exact: true }).click();
   await expect(sourceRow(page, "uifolder")).toBeVisible();
   await expect(page.locator(".sources-status")).toContainText("Added uifolder: 1 package available.");
+  // The folder is in neither Git nor a synced folder, so the row says so and offers the how-to.
+  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toContainText("Only on this computer");
+  await expect(sourceRow(page, "uifolder").getByText("How to back it up")).toBeVisible();
   expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uifolder");
 
   // CLI: add the GitHub source. The portal shows it after a reload, with its package on Remote.

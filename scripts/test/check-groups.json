@@ -6,6 +6,7 @@
     "package-lifecycle-check.mjs",
     "package-default-enabled-check.mjs",
     "package-source-registry-check.mjs",
+    "package-source-backup-check.mjs",
     "package-provenance-check.mjs",
     "package-resolution-check.mjs",
     "package-source-git-check.mjs",

@@ -421,9 +421,16 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
   const sources = activeTab === "system" ? [] : tabSources();
   // A Local or Remote tab the user has not used yet (no packages, no sources, no add under
   // way) shows only how to start.
-  const untouched = activeTab !== "system" && !rendered.length && !sources.length && !sourcesState.pending.length && !sourcesState.status;
+  // The Workspace folder is always listed on Local, so an empty one does not count as use.
+  const used = sources.filter((source) => source.id !== "local" || source.available > 0 || source.installed.length > 0);
+  const untouched = activeTab !== "system" && !rendered.length && !used.length && !sourcesState.pending.length && !sourcesState.status;
   if (untouched && !withoutSnapshot) {
-    panel.replaceChildren(tmpl.sourcesOnboarding(activeTab, sourceCallbacks));
+    // Local still lists Workspace under the note, since that is where an agent saves a skill. The
+    // note carries the add, so the section's own Add a Folder is left out.
+    panel.replaceChildren(
+      tmpl.sourcesOnboarding(activeTab, sourceCallbacks),
+      ...(activeTab === "local" && sourcesData ? [tmpl.sourcesSection(activeTab, sources, sourcesState, sourceCallbacks, { withAdd: false })] : []),
+    );
   } else {
     // Without the snapshot, installed packages have no categories or switches to show them with, so
     // the tab says they are held back rather than calling itself empty.
@@ -443,11 +450,10 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
 }
 
 // The sources behind the open tab. The built-in library is the System tab itself, so it is not
-// listed as a source; the workspace folder is listed only once it holds a package.
+// listed as a source. The Workspace folder is listed even while empty: it is where an agent saves
+// a skill the user asks for.
 function tabSources() {
-  return (sourcesData || []).filter((source) => source.tab === activeTab
-    && source.id !== "builtin"
-    && (source.id !== "local" || source.available > 0 || source.installed.length > 0));
+  return (sourcesData || []).filter((source) => source.tab === activeTab && source.id !== "builtin");
 }
 
 // Packages a source offers that the config snapshot has no row for: not installed from a GitHub
