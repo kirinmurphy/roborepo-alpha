@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Start with /plan-execute. Begin with the failing hook cases in scripts/test/protected-branch-push-check.mjs, then the guard, then the rule text and docs.
+next_action: Start with /plan-execute. Begin with the failing hook cases in scripts/test/protected-branch-push-check.mjs for both guards (primary checkout, protected branch), then the guard, then the rule text and docs.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -18,10 +18,12 @@ rule for that work tells an agent to create a feature branch inside the main che
 checkout there. That takes `main` away from every other session, and an agent is not allowed to
 switch it back.
 
-This plan gives work without a plan one delivery path: a new worktree, a feature branch, and a pull
-request. A hook refuses the direct agent commands that would move the main checkout off `main`. The plan
-suite keeps its own steps and its own handoff text; it already works from a worktree, and the new
-hook guard covers planned and unplanned work alike.
+This plan gives work without a plan one default delivery path: a new worktree, a feature branch,
+and a pull request. An agent never creates and checks out a branch in the main checkout; a hook refuses
+that, and refuses moving the main checkout off `main`. The one exception is the user's explicit request: when
+the user says to do the work in the main checkout, the agent edits there and commits locally, and
+the user pushes. The plan suite keeps its own steps and its own handoff text; it already works from
+a worktree, and the new hook guard covers planned and unplanned work alike.
 
 ## Context
 
@@ -56,19 +58,29 @@ Three other plans touch the same sessions. None is a prerequisite.
 
 ## Goals
 
-- Work without a plan is always done in a new worktree and delivered as a pull request.
-- A direct `git switch` or `git checkout` that would move the main checkout off a protected branch
-  is refused by a hook, for Claude and Codex.
+- Work without a plan is done in a new worktree and delivered as a pull request, unless the user
+  explicitly says to do it in the main checkout.
+- An agent never creates and checks out a branch in the main checkout, whatever branch it is on.
+  A hook refuses the direct commands for Claude and Codex. Making a branch for a new worktree
+  (`git worktree add -b`) stays allowed.
+- A direct `git switch` or `git checkout` that would move a checkout off a protected branch is
+  refused by the same hook.
+- When the user explicitly says to work in the main checkout, the agent edits there, commits on the
+  branch already checked out, and does not push.
 - Where the plan suite is enabled: before the first edit, the agent estimates the scope of the work with three written questions
   and proposes a plan or no plan. The decision is made once and is not reopened because the change
   took more files, lines or time than expected.
 - Planned and unplanned work follow the same shape (worktree, feature branch, pull request) and
-  are held to it by the same hook.
+  are held to it by the same hook. The only exception is work the user explicitly asks for in the
+  main checkout.
 
 ## Non-goals
 
 - Changing any plan suite step, or adding a small-change mode to the suite.
-- Committing or pushing directly to `main`. Agents cannot push to `main` today, and that stays.
+- Pushing to `main`. Agents cannot push to `main` today, and that stays, including for work the
+  user asked to have committed in the main checkout.
+- The agent judging on its own that a change is small enough for the main checkout. Only the
+  user's explicit request puts work there.
 - Letting an agent return the main checkout to `main`. The permission rule that denies it stays.
 - Automatic session launching, which the session-launching plans own.
 - Watching CI to a result for work without a plan. Plan delivery already does it; work without a
@@ -108,7 +120,11 @@ above are the only places.
 
 ```mermaid
 flowchart TD
-  A[Request with no plan] -->|is assessed by| B{Scope estimate: does it need a plan?}
+  R[Request with no plan] -->|is checked for| M{Did the user say to work in the main checkout?}
+  M -->|yes: still gets| S[Scope estimate, with any plan it points to flagged in one line]
+  S -->|then is done as| L[Edits and a local commit in the main checkout; the user pushes]
+  M -->|no: goes to| A[Request on the default path]
+  A -->|is assessed by| B{Scope estimate: does it need a plan?}
   B -->|yes: becomes| P[A plan, written with /plan-write]
   B -->|no: starts with| C[Fetch, then create a worktree and branch from the remote default branch]
   C -->|is entered by| D[Session moves into the worktree before the first edit]
@@ -127,7 +143,8 @@ git worktree add --no-track -b <branch> <worktree folder>/<branch> <remote>/<def
 
 Checks follow the Validation Gates rule (`globals/system/rules/shared/08-validation-gates.md`),
 which scales them to what the change touches. The commit stages explicit paths, and the pull request
-carries a written body. The main checkout is never touched.
+carries a written body. On this path the main checkout is never touched; the exception the user can ask for is described
+under Edge cases.
 
 Starting from the remote default branch keeps unpublished local commits out of the pull request,
 which the current rule handles with a manual comparison.
@@ -150,7 +167,11 @@ Codex). It adds no new command.
 
 - No agent command moves a checkout that has a protected branch checked out to another branch or
   commit.
-- Work to be delivered is never committed on a protected branch.
+- No agent command creates a branch and checks it out in the primary checkout, whatever branch it
+  has checked out. Creating a branch without checking it out (`git worktree add -b`, `git branch`)
+  stays allowed.
+- Work is never committed on a protected branch, except when the user explicitly asked for the work
+  in the main checkout. That commit stays local; the user pushes it.
 - Delivering work authorizes exactly one new worktree under the worktree folder, without asking.
   Every other branch or worktree creation still asks.
 - The plan-or-no-plan decision is made once, before the first edit. More files, lines or time
@@ -174,6 +195,10 @@ proposal:
 | **Reach.** Does it touch an install, update or uninstall flow, a hook, a permission rule, harness config, a CI workflow, or an interface or schema other code depends on, or leave state behind that reverting one pull request does not undo? | Yes: a mistake there reaches every repository or cannot be taken back |
 | **Independence.** Does it fit one session and one pull request, depending on no other work and belonging to no open plan? | No: work that spans sessions needs a place to record where it stands |
 
+When the user has explicitly said to do the work in the main checkout, the agent still answers
+the three questions. If one points to a plan, it says so in one line, then does what the user
+asked.
+
 One answer pointing to a plan is enough to propose one. No question counts files or lines: a
 large mechanical rename can go without a plan, and a three-line change to a hook cannot.
 
@@ -195,6 +220,19 @@ target as an unknown branch.
 `checkoutAt` counts branches recorded earlier in the same command line, so the guard reads the
 checkout's branch before `recordBranchChange` records the new target. Otherwise a switch would be
 judged by where it lands instead of where it starts.
+
+The guard makes two decisions. The first applies to the primary checkout on any branch. The hook
+tells the primary checkout from a linked worktree by comparing `git rev-parse --git-dir` with
+`--git-common-dir`; they are the same folder only in the primary checkout.
+
+| Agent command, run in the primary checkout on any branch | Decision |
+| --- | --- |
+| `git switch -c <name>`, `git checkout -b <name>`, their `-C`/`-B` forms, `--orphan` | Deny |
+| `git worktree add -b <name> ...` | Unchanged: the branch is made for the new worktree, not checked out here |
+| `git branch <name>` | Unchanged: the branch is made but not checked out |
+| The same branch-creating commands in a linked worktree | Unchanged |
+
+The second applies to any checkout, primary or linked, that has a protected branch checked out:
 
 | Agent command, run in a checkout on a protected branch | Decision |
 | --- | --- |
@@ -219,7 +257,7 @@ is accepted: the rule text covers intent, and the hook covers the direct command
 
 | File | Change |
 | --- | --- |
-| `globals/system/rules/shared/09-deliver-finished-work.md` | Replace the `git switch -c` paragraph and the closing paragraph with the base path. The new text includes this fixed sentence, which the test `scripts/test/agent-workflow-rules-check.mjs` matches: "Create a new worktree for the work; never create or switch a branch in the primary checkout." |
+| `globals/system/rules/shared/09-deliver-finished-work.md` | Replace the `git switch -c` paragraph and the closing paragraph with the base path. The new text includes two fixed sentences, which the test `scripts/test/agent-workflow-rules-check.mjs` matches: "Create a new worktree for the work; never check out a new or different branch in the primary checkout." and "When the user explicitly asks for the work in the primary checkout, edit and commit there on the branch it has checked out, and leave the push to the user." |
 | `globals/system/rules/shared/06-branch-safety.md` | Add the one-worktree authorization for delivery; point at the worktree command for isolation |
 | `globals/packages/plan-suite/rules.md` | Add a section, headed "Plan or No Plan", holding the scope estimate and its three questions |
 
@@ -237,9 +275,14 @@ is accepted: the rule text covers intent, and the hook covers the direct command
   three questions changes mid-work, for example the change turns out to need a hook edit, a choice
   between real alternatives, or a second session, the agent says so and the user decides whether
   to continue or move to a plan. Nothing switches paths automatically.
-- **The main checkout is already on a feature branch.** The guard does not apply, since no
-  protected branch is checked out. The agent still uses a worktree and tells the user the main
-  checkout is not on `main`.
+- **The main checkout is already on a feature branch.** Creating a branch there is still denied.
+  Moving it to another existing branch is not, since no protected branch is checked out. The agent
+  still uses a worktree and tells the user the main checkout is not on `main`.
+- **The user says to do the work in the main checkout.** The agent edits there and commits on the
+  branch the checkout already has, staging explicit paths. It does not create a branch and does not
+  push; the push guard still denies a push to `main`. The local commit cannot leak into the
+  pull request of later work, because the base path starts each worktree from the remote default
+  branch, not from local `main`.
 - **Gemini.** It does not run the push guard hook, so only the rule text applies there.
 - **Codex.** A hook "ask" already becomes a deny under Codex; the guard is a deny for both.
 
@@ -247,7 +290,8 @@ is accepted: the rule text covers intent, and the hook covers the direct command
 
 ### Rules
 
-- [ ] Rewrite `09-deliver-finished-work.md` around the base path.
+- [ ] Rewrite `09-deliver-finished-work.md` around the base path and the user's explicit
+      main-checkout exception.
 - [ ] Update `06-branch-safety.md` with the delivery worktree authorization.
 - [ ] Add the scope estimate to `globals/packages/plan-suite/rules.md`.
 - [ ] In `scripts/test/agent-workflow-rules-check.mjs`, assert the "Plan or No Plan" heading is
@@ -256,15 +300,18 @@ is accepted: the rule text covers intent, and the hook covers the direct command
 - [ ] Keep the workflow worktree exception in `06-branch-safety.md` matching the test's pattern, or
       update the pattern with it.
 - [ ] Update `scripts/test/agent-workflow-rules-check.mjs`: for every harness it renders, require
-      the fixed worktree sentence quoted under Rule changes, and assert the delivery rule contains
+      both fixed sentences quoted under Rule changes, and assert the delivery rule contains
       neither `git switch -c` nor `git checkout -b`.
 - [ ] Run `roborepo update` and confirm the generated rules carry the new text.
 
 ### Hook
 
-- [ ] Add failing cases to `scripts/test/protected-branch-push-check.mjs` for each row of the hook
-      guard table, in a checkout on `main` and in one on a feature branch. Each deny case also
-      asserts the message names `git worktree add`.
+- [ ] Add failing cases to `scripts/test/protected-branch-push-check.mjs` for each row of both
+      hook guard tables: in the primary checkout on `main`, in the primary checkout on a feature
+      branch, in a linked worktree on a protected branch, and in a linked worktree on a feature
+      branch. Each deny case also asserts the message
+      names `git worktree add`.
+- [ ] Add the primary-checkout test: `--git-dir` and `--git-common-dir` resolve to the same folder.
 - [ ] Add the guard to `globals/system/hooks/claude/protected-branch-push.mjs`, reusing
       `checkoutAt` and the target parsing in `recordBranchChange`. Read the checkout's branch
       before the new target is recorded.
@@ -272,7 +319,7 @@ is accepted: the rule text covers intent, and the hook covers the direct command
       `git checkout <commit>`.
 - [ ] Copy the change to `globals/harnesses/codex/hooks/protected-branch-push.mjs`; the two files
       stay identical.
-- [ ] Update the hook's header comment to describe the new decision.
+- [ ] Update the hook's header comment to describe both new decisions.
 - [ ] Update the "Switch branches" description in `manifests/inventory/agent-permissions.json` to
       say the hook denies the move in a protected checkout.
 
@@ -292,17 +339,18 @@ it takes the tier for harness config and generated outputs.
 
 | Check | Proves |
 | --- | --- |
-| `node scripts/test/agent-workflow-rules-check.mjs` | Every harness renders the delivery rule with the fixed worktree sentence, and that rule contains neither `git switch -c` nor `git checkout -b`. The scope estimate renders only where the plan suite package is enabled |
-| `node scripts/test/protected-branch-push-check.mjs` | Each row of the hook guard table, that each denial message names `git worktree add`, and that pushes, merges and deletes decide as before |
+| `node scripts/test/agent-workflow-rules-check.mjs` | Every harness renders the delivery rule with both fixed sentences, and that rule contains neither `git switch -c` nor `git checkout -b`. The scope estimate renders only where the plan suite package is enabled |
+| `node scripts/test/protected-branch-push-check.mjs` | Each row of both hook guard tables, that each denial message names `git worktree add`, and that pushes, merges and deletes decide as before |
 | `roborepo doctor` | The installed hooks and rules match the checkout after `roborepo update` |
 | CI on the pull request | The full gate |
 
 Acceptance criteria:
 
-- In a checkout on `main`, an agent's `git switch -c x` is denied under Claude and Codex, and the
-  message names `git worktree add`.
+- In the primary checkout, an agent's `git switch -c x` is denied under Claude and Codex whether
+  the checkout is on `main` or on a feature branch, and the message names `git worktree add`.
 - In a linked worktree on a feature branch, the same command behaves as it does today.
-- The generated delivery rule for each harness contains the fixed worktree sentence and neither
+- In the primary checkout on `main`, `git switch <other branch>` is denied; a file checkout is not.
+- The generated delivery rule for each harness contains both fixed sentences and neither
   `git switch -c` nor `git checkout -b`, as `scripts/test/agent-workflow-rules-check.mjs` asserts.
   That the rule's wording as a whole steers agents to a worktree is judged by reading it and by
   the observed session below.
@@ -311,7 +359,8 @@ Acceptance criteria:
 - That section states the three questions and the next step for each proposal: proceed when sure
   of no plan, ask when unsure, offer `/plan-write` for a plan.
 - A session given a small change with no plan creates a worktree, opens a pull request, and leaves
-  the main checkout on `main`. This is observed in one real session, not asserted by a test.
+  the main checkout on `main`. A session told to make a change in the main checkout commits it
+  there and does not push. Both are observed in a real session, not asserted by a test.
 
 ## Documentation impact
 
@@ -328,6 +377,7 @@ Acceptance criteria:
 | Risk | Mitigation |
 | --- | --- |
 | The guard blocks a legitimate agent step that switches the main checkout | No plan suite command does so, since plans live on their own branch; the hook tests keep feature-branch checkouts unaffected |
+| Local commits on `main` from requested main-checkout work go unpushed | The agent reports the commit and that the push is the user's; later worktrees start from the remote default branch, so the commit cannot ride into another pull request |
 | Worktrees from small changes pile up | Existing automatic cleanup covers them inside a configured or confirmed worktree folder; in the fallback folder they stay until the user confirms it |
 | An agent's estimate is wrong | The proposal and the question that decided it are stated in the session, so a wrong call is visible; an unsure answer makes the agent ask before editing; the pull request and CI apply on either path |
 
@@ -337,3 +387,12 @@ Acceptance criteria:
   proposes no plan and is sure of all three answers. It asks first when unsure of one, and stops
   to offer `/plan-write` when it proposes a plan. Chosen over always proceeding (a wrong call shows
   only after edits start) and always waiting (a round trip on every small change).
+- 2026-11-30 (user decision): an agent never creates and checks out a branch in the main
+  checkout, whatever branch it has checked out, and the hook denies it there. In a linked worktree, creation is
+  denied only when that worktree has a protected branch checked out. Work goes to a worktree
+  unless the user explicitly says to do it in the main checkout. The agent does not decide on its
+  own that a change is small enough for the main checkout. Chosen over a fixed size test the agent
+  applies (less predictable between sessions) and the agent's own judgment.
+- 2026-11-30 (user decision): work the user asks for in the main checkout is committed locally on
+  the branch already checked out and pushed by the user. Chosen over leaving it uncommitted and
+  over always moving it to a pull request.
