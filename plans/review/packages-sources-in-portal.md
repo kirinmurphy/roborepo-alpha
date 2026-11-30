@@ -1,10 +1,10 @@
 ---
 id: 62hoz5a9
-next_action: Implementation is complete and validated; run /plan-review on this plan to review the Agents page's package tabs, dialogs, and Sources section and approve it.
+next_action: The review-time additions (Local and Remote tabs, Install All, agent-saved skills in Local, and Local backup status) are built and pushed; run /plan-review on this plan to review them with the rest and approve it.
 blocked_by: []
 depends_on: ["jdsobwn"]
 related: ["user-managed-packages-and-add-workflows", "4qzo8h0s", "package-cli-test-guide", "f5exs0bd"]
-reviewed_commit: 5cba47f08635f5019e07aa26fb4726b9c0177e3e
+reviewed_commit: 2e39bade
 worktree: packages-sources-in-portal
 ---
 
@@ -24,6 +24,13 @@ calls, so both show the same state and refuse the same things. The plan ends wit
 that drives each action through the portal and through the CLI against the same machine state, and
 checks that each surface sees what the other did.
 
+Review reshaped the page around how a package is delivered. **Local** holds folders on this
+computer, used in place; **Remote** holds GitHub repos, installed as pinned copies. Most local
+skills are expected to come from a session: the user asks the agent to "save this as a skill", and
+it lands in the Local workspace. A mature local skill is kept safe by keeping its folder in a Git
+repo or a synced folder, and the Local tab says which of those each folder has. The local copy stays
+the one in use; a backup never turns it into a Remote package.
+
 ## Context
 
 ### Terms
@@ -33,7 +40,9 @@ checks that each surface sees what the other did.
 | **Source** | A place packages come from: the built-in library (`builtin`), the workspace (`local`), another local folder, or a public GitHub repo. Stored in `<stateRoot>/package-sources.json` (`~/.roborepo/` by default). |
 | **Install** | Recording a package as installed. A GitHub package is copied into the store at a pinned commit; a folder package is used in place. Install does not turn the package on. |
 | **Enable** | Applying an installed package to the harnesses, so they read it. |
-| **Tab** | Where a package appears in the portal, derived from its source: **System** (built-in), **Custom** (local folders), **Third Party** (GitHub). |
+| **Tab** | Where a package appears in the portal, derived from how its source delivers it: **System** (built-in), **Local** (folders on this computer, used in place, id `local`), **Remote** (GitHub repos, pinned copies, id `remote`). A fourth tab, **Permissions**, holds the permission list. The original design named the package tabs Custom and Third Party. |
+| **Workspace** | The `local` source: the workspace's `packages/` folder, where `package dev create --workspace` writes, which is how an agent saves a skill. |
+| **Backup status** | Whether a Local folder is kept anywhere but this computer: a Git working copy and how far it is pushed, or a folder a sync service copies. |
 | **All repos scope** | The Agents page's machine-wide view, chosen in its repo selector. Scoped to one repo, the page shows that repo's inspector instead of package rows. |
 | **Package service** | `scripts/cli/package-service.mjs`: the one module that reads and changes sources and installs. |
 
@@ -98,9 +107,9 @@ The portal side:
 ### How this splits from related plans
 
 - **Part 05** (`user-managed-packages-and-add-workflows`) already names this plan as the owner of
-  the System / Custom / Third Party tab bar, source badges, Install, Update, and Remove on cards,
+  the package tab bar (now System / Local / Remote), source badges, Install, Update, and Remove on cards,
   the Sources panel, and adding a GitHub repo or folder. Part 05 keeps the typed add flows
-  (`roborepo add skill`, `add mcp`, and the rest), the Custom tab's Add button, inspect and export,
+  (`roborepo add skill`, `add mcp`, and the rest), typed add flows beside this plan's Local tab, inspect and export,
   user-content status badges, and drift repair. Its own checklist depends on this plan's tab bar.
 - **Audit** (4qzo8h0s, "Audit Every Third-Party Package Before It Installs or Updates", in backlog) plans to remove the Trusted tier, including `trustedCatalog()` and
   `package source trusted`. This plan therefore builds no trusted-catalog screen (see Non-Goals).
@@ -108,6 +117,9 @@ The portal side:
   portal change once the audit plan lands. The audit plan's Non-Goals say the portal does not
   install packages yet and that Part 05 builds that screen; once this plan lands, that sentence is
   stale, and the audit plan should show its findings in this plan's install and update dialogs.
+  The trusted catalog is going away in favor of auditing every import, so nothing added in this
+  plan reads it: the trust badge on a Remote source row and the unverified-source warning are the
+  service's, and change with it.
 - **CLI test guide** (package-cli-test-guide, "Package & User-Content CLI Test Guide", in backlog) wants a CLI-to-portal persistence scenario for user
   content. This plan's parity spec covers package sources and installs only; the test guide keeps
   the typed user-content cases and can reuse this spec's fixtures.
@@ -122,6 +134,10 @@ The portal side:
 - An install or update in the portal shows what will change and asks first, and is bound to what
   the person saw, exactly as the CLI's confirmation is.
 - An action taken in either surface shows in the other without restarting anything.
+- A user who asks their agent to save a skill finds it on the Local tab, used in place, without
+  adding a folder by hand.
+- A user can see, for each Local folder, whether it exists anywhere but this computer, and how to
+  change that, without RoboRepo pushing or syncing anything itself.
 
 ## Non-Goals
 
@@ -134,6 +150,11 @@ The portal side:
 - Package actions in a single-repo scope. Sources and installs are machine-wide, so they appear
   only in the All repos scope, where package rows already live.
 - New service behavior. A gap the screens expose is fixed in the service, shared with the CLI.
+- Reading plain `SKILL.md` folders in place as packages. A saved skill is scaffolded as a package.
+- Pushing, publishing, or syncing a Local folder from the portal. Backup is the user's Git repo or
+  sync service; the portal and agent only report and offer.
+- Sourcing a Local skill from its backup. A backed-up folder stays Local; another computer chooses
+  between a Local clone (edited there) and a Remote source (pinned copies).
 
 ## Proposed Design
 
@@ -199,15 +220,16 @@ A `confirmationRequired` with `planChanged` tells the page to show the new previ
 
 Everything below renders only in the All repos scope. The normal path for a person:
 
-1. In the Sources section, add a GitHub URL or folder path.
-2. On the Custom or Third Party tab, select **Install** on a card, read the preview, and confirm.
+1. On the Remote tab, select **Add a Repo** and enter a GitHub URL; on the Local tab, select
+   **Add a Folder** and enter a folder path.
+2. On the Remote tab, select **Install** on a card, read the preview, and confirm.
 3. Turn the package on with its existing toggle.
 4. Later, select **Update** when it appears, read the change, and confirm; or select **Remove**.
 
 The sections below describe each screen, then what happens when a confirmation goes stale.
 
-**Tabs.** Packages on the Agents page split into System, Custom, and Third Party, with counts from
-`packageView().tabs`. Categories still group packages inside each tab. Each Custom and Third Party
+**Tabs.** Packages on the Agents page split into System, Local, and Remote, with counts from
+`packageView().tabs`. Categories still group packages inside each tab. Each Local and Remote
 card shows its source badge (which includes `· Trusted` when the service says so), its pinned commit
 for GitHub packages, and **Remove** when the row is `removable`.
 
@@ -235,20 +257,78 @@ either moved, the refusal carries the current change, which replaces the dialog'
 again.
 
 **Remove.** A confirmation that says what happens: the package is turned off first, the installed
-copy is deleted for a GitHub package, and a Custom package's folder is never touched.
+copy is deleted for a GitHub package, and a Local package's folder is never touched.
 
-**Sources section.** A section below the package tabs, so the tabs stay about packages. It lists
-every source with its type, tab, trust, location, and package counts, from `listSources()`.
+**Sources section.** A section on the Local and Remote tabs, below that tab's packages. It lists
+that tab's sources with their location and package counts (plus trust for a GitHub repo, and backup
+status for a folder), from `listSources()`; the built-in library is the System tab itself.
 Expanding a row shows the packages it offers, from `sourceInfo()`, which together match what
 `package source info` prints. Each row offers **Refresh** (GitHub sources), an on/off toggle, and
 **Remove**. Remove asks whether to keep installed packages, matching `--keep-installed`, which the
 service allows only for GitHub sources. `builtin` offers neither remove nor turning off, and
 `local` (the workspace) can be turned off but not removed, matching what the service refuses.
 
-**Add a source.** A button in the Sources section opens one dialog with a field that takes a
-GitHub URL or a folder path, and an optional id. A GitHub add refreshes the listing before it
+**Add a source.** **Add a Folder** on Local and **Add a Repo** on Remote each open a dialog with a
+field for that kind of location and an optional id. A GitHub add refreshes the listing before it
 returns, which can take several minutes; the button shows progress and the rest of the page stays
 usable.
+
+### Revised during review: tabs, Install All, and Settings
+
+- The package tabs are **System**, **Local**, and **Remote**, split by delivery rather than
+  authorship, under an **Agent Config** heading; **Permissions** is a fourth tab with its defaults
+  listed open. `package list --json` reports tab ids `local` and `remote`.
+- Each tab lists only its own sources. Local has **Add a Folder**, Remote has **Add a Repo**, and the
+  service refuses the wrong kind (`addSource({ kind })`) with the tab it belongs on. An unused Remote
+  tab shows only an onboarding note.
+- A Remote source with packages not yet installed offers **Install All**, a one-time install of
+  everything it lists now, in one preview (`roborepo package install <source> --all`). It does not
+  follow the repo afterwards.
+- Uninstall and a collapsed **Storage** section live on Settings. Storage lists a package's store
+  only while that package is on or the store holds data (a `package` field on retention registry
+  entries).
+
+### Saving a skill from a session
+
+```mermaid
+flowchart LR
+  ask["User: save this as a skill"] --> agent[Agent, via roborepo-support]
+  agent -->|dev create --workspace| ws[Workspace packages folder]
+  agent -->|dev validate| ws
+  agent -->|asks, then package enable| on[Skill on]
+  ws --> tab[Local tab: Workspace row]
+```
+
+- `roborepo-support`, the system skill every harness always loads, gains a "save this as a skill"
+  trigger and a reference, `references/save-skill.md`, with the procedure: agree id, description,
+  and outline with the user; `roborepo package dev create <id> --kind=auto-skill --workspace`;
+  write the `SKILL.md`; `roborepo package dev validate <id>`; ask before `roborepo package enable`;
+  then read the folder's backup status and offer a commit and push only when it is a Git repo.
+- `--workspace` makes `dev create` write to the workspace in a development checkout too, where it
+  otherwise writes a new built-in under `globals/packages/`.
+- The Local tab always lists Workspace, even while empty. An unused Local tab leads with "ask your
+  agent to save a skill", with **Add a Folder** second; the Sources section below it omits its own
+  add so there is one.
+
+### Backup status for Local folders
+
+`scripts/cli/package-source-backup.mjs` reads a `path` source's folder and reports one state, which
+`listSources()` returns as `backup` and the Local row and `package source list` show:
+
+| State | Meaning | Local row shows |
+| --- | --- | --- |
+| `local-only` | Not in Git, not under a sync root | Only on this computer, with How to back it up |
+| `git-no-remote` | A Git working copy with no remote | Git repo with no remote: only on this computer, with How to back it up |
+| `git-uncommitted` | Changes under this folder are not committed | `<n>` uncommitted changes |
+| `git-unpushed` | Commits not on the upstream, or no upstream | `<n>` commits not pushed, or Branch not pushed |
+| `git-backed-up` | Committed and pushed | Backed up to `<upstream>` |
+| `synced` | Under iCloud Drive, `~/Library/CloudStorage`, Dropbox, OneDrive, or Google Drive | Synced by `<provider>` |
+| `missing` | The folder does not exist | No backup line (`package source list` prints "folder not found") |
+
+A Git working copy reports its Git state even inside a synced folder, and uncommitted changes are
+reported before a missing remote. Only the folder's own changes count; an ignored folder inside a
+repo is not kept by it. Git runs with no prompt, no optional locks, and a 5-second timeout.
+RoboRepo runs no push or sync.
 
 ### Required rules
 
@@ -273,13 +353,30 @@ usable.
       `scripts/test/check-groups.json` (the `ci` group) beside the other package checks.
 - [x] Add the package and source fetch calls to `portal/config/api.js`, and load `/api/packages`
       beside `/api/config` in the All repos scope.
-- [x] Add the System / Custom / Third Party tab bar, badges, and commit display to the Agents page.
+- [x] Add the System / Custom / Third Party tab bar, badges, and commit display to the Agents page
+      (renamed Local / Remote in 61336972, 7dda27fe).
 - [x] Add Install, Update, and Remove to cards, with the install and update dialogs.
 - [x] Show the `sourceChanged`, `available: false`, unresolved, and shadowed states on cards.
 - [x] Add the Sources section with expand, refresh, on/off, and remove.
 - [x] Add the add-a-source dialog.
 - [x] Add `scripts/test/portal-ui/package-sources.spec.mjs` with the parity scenario below.
 - [x] Update the docs of record listed under Documentation impact.
+- [x] List sources per tab, with an onboarding note on an unused tab (e096040c).
+- [x] Move uninstall and Storage to Settings, and give Permissions its own tab (e096040c, c840b9cc,
+      390875cf, 72db6af4).
+- [x] Rename the heading to Agent Config and the package tabs to System, Local, and Remote, with
+      Add a Folder and Add a Repo and the service refusing the wrong kind (61336972, 7dda27fe).
+- [x] Add one-time Install All for a Remote source, in the portal and as
+      `roborepo package install <source> --all` (7dda27fe).
+- [x] Add `--workspace` to `package dev create` and the save-a-skill procedure to `roborepo-support`
+      (844f2f95).
+- [x] Add `scripts/cli/package-source-backup.mjs`, the `backup` field on source summaries, and its
+      `backup:` line in `package source list`, with `scripts/test/package-source-backup-check.mjs`
+      in the `ci` group (844f2f95).
+- [x] Always list Workspace on Local, lead the empty state with asking an agent, and show each Local
+      folder's backup status with How to back it up (844f2f95).
+- [x] Describe the Local tab and backup status in `docs/user/reference/config-control-panel.md`
+      (2e39bade).
 
 ## Validation
 
@@ -291,6 +388,9 @@ usable.
 | `npm run test:portal-ui -- package-sources.spec.mjs` (new spec `scripts/test/portal-ui/package-sources.spec.mjs`) | A person can add a folder and a GitHub source, install with the preview, turn the package on, update after a new commit, remove it, and remove the sources, found by role and visible text. |
 | The same spec, interleaved with CLI calls | The two surfaces agree on one state root: a step done with `roborepo package ...` shows on the page after reload, and a step done on the page shows in `roborepo package list --json`. |
 | `node scripts/test/package-update-check.mjs`, `package-source-git-check.mjs`, `package-source-registry-check.mjs`, `package-lifecycle-check.mjs` | The service the routes call is unchanged in behavior. |
+| `node scripts/test/package-source-backup-check.mjs` (new, `ci` group) | Each backup state from real Git repos in a temp folder: missing, local-only, each sync root, uncommitted, no remote, no upstream, unpushed, backed up, changes elsewhere in the repo ignored, and an ignored folder. |
+| `package-sources.spec.mjs`, Local steps | An unused Local tab leads with saving a skill, lists Workspace, has one Add a Folder, and an added plain folder shows Only on this computer with How to back it up. |
+| `roborepo skill triggers --check`, `package-catalog-check.mjs`, `skill-structure-check.mjs` | The `roborepo-support` description carries the save triggers, every built-in package stays off by default, and the new reference is linked. |
 
 The parity scenario runs one package lifecycle: add a folder source and a GitHub source (a
 `file://` fixture repo), an install refused when the plan changed after the preview, a confirmed
@@ -304,12 +404,17 @@ alternates which surface performs each step.
 - [x] Each card state in the Card states table renders from `packageView()` data.
 - [x] Install and update in the portal refuse a changed plan or moved revision and show the new one.
 - [x] Updating an active package in the portal re-applies it, as `roborepo package update` does.
-- [x] Removing a Custom package leaves its folder untouched; removing a GitHub package deletes its
+- [x] Removing a Local package leaves its folder untouched; removing a GitHub package deletes its
       copy.
 - [x] Package actions do not appear when the page is scoped to one repo.
 - [x] While a GitHub add or refresh runs, other portal pages still answer.
 - [x] The interleaved CLI and portal scenario passes.
 - [x] A refusal in the portal shows the same message the CLI prints for the same case.
+- [x] Packages are split into Local and Remote tabs, each adding only its own kind of source.
+- [x] Install All installs every package a Remote source lists now, once, after one preview.
+- [x] `roborepo package dev create --workspace` writes a Local package in a development checkout.
+- [x] The Local tab lists Workspace while empty and leads its empty state with asking an agent.
+- [x] Each Local source shows its backup status in the portal and in `package source list`.
 
 ## Risks
 
@@ -344,7 +449,7 @@ alternates which surface performs each step.
   relative path means the same thing in both processes.
 - **Unresolved cards offer Remove.** The table named only the "Can't be found" text; the service
   removes such a record, and without Remove the card is a dead end. A record whose source is gone
-  shows on both Custom and Third Party, since only its source says which tab it belongs to.
+  shows on both Local and Remote, since only its source says which tab it belongs to.
 - **Source rows are named by id,** as `package source list` names them; a local repo's display
   name is its whole path, which the location line already shows. Long source badges on cards are
   middle-truncated with the full name on hover.
@@ -368,12 +473,35 @@ alternates which surface performs each step.
 - **The child process has a 15-minute ceiling and stops with the server,** so a hung operation
   cannot hold a request or outlive the portal.
 - **A typed `~/` folder path means the home folder,** as in the CLI's shell.
+- **Tabs split by delivery, not authorship: Local and Remote.** The user's own GitHub repo is
+  Remote, because it installs as a pinned copy; a folder of someone else's packages is Local.
+  Alternative: Custom and Third Party, which put the user's own repo on the wrong side.
+- **Install All is one-time,** by the user's choice. Alternative: following a repo so new packages
+  install themselves, which installs content nobody previewed.
+- **Agents save skills into the Workspace as packages; plain `SKILL.md` folders are not read in
+  place.** Agreed with the user. A package carries validation, ids, and the enable switch the rest of
+  the page relies on.
+- **The save procedure lives in `roborepo-support`, not a new default-on package.**
+  `package-catalog-check.mjs` requires every built-in package to be off by default, and a second
+  always-loaded system skill needs install-script plumbing in several places. `roborepo-support` is
+  already loaded everywhere and covers skill authoring.
+- **A Local folder is backed up by being a Git repo or a synced folder; RoboRepo only reports it.**
+  Agreed with the user. Alternatives: a Publish button that copies a package into a GitHub repo
+  (needs Git credentials in the portal, and the copy drifts from the one in use), or status with no
+  agent step. The agent offers to commit and push only the saved package, and only with a yes.
 
 ## Not tested
 
-- [ ] The tabs, cards, dialogs, and Sources section read well in the light theme and at phone
-      width. Seen in dark theme at 1280 px wide only. Needs a person: judging look and layout is a
-      human judgment.
+- [ ] The tabs, cards, dialogs, and Sources section, including the Local tab's agent-first empty
+      state and each Local row's backup line and How to back it up, read well in the light theme and
+      at phone width. Seen in dark theme at 1280 px wide only. Needs a person: judging look and
+      layout is a human judgment.
+- [ ] Saying "save this as a skill" in a real harness session leads the agent through the
+      procedure. Steps: on a machine with this branch installed (`roborepo skill sync-global`),
+      finish a small task in a session and say "save this as a skill". Expected: the agent proposes
+      an id, description, and outline; scaffolds with `package dev create --workspace`; validates;
+      asks before enabling; and the package then shows under Workspace on the Local tab. Needs a
+      person: whether the saved skill captures what the session worked out is a human judgment.
 - [x] Adding a public GitHub repo, installing from it, checking for an update, and removing both
       run through the portal routes against the network. — Verified by agent 2026-11-25 at
       1e848a18: POST `/api/packages/sources` with `https://github.com/anthropics/skills` on an
@@ -394,6 +522,8 @@ None.
 | `docs/internal/config-panel-internals.md` | How the Agents page loads package and source data |
 | `docs/internal/portal-architecture.md` | The `/api/packages` routes, their module, and the child-process runner |
 | `docs/internal/package-sources.md` | The portal as a second client of the service, beside the CLI |
+| `docs/user/reference/roborepo-cli.md` | `package dev create --workspace` |
+| `local/skills/roborepo-development/references/package-development.md` | The `backup` field on `path` source summaries |
 
 ## Review
 
@@ -417,3 +547,4 @@ None.
 - `npm run test:portal-ui` → 283 passed at b69fd480; `-- package-sources.spec.mjs portal-ui.spec.mjs` → 107 passed at 56820e0b
 - `node scripts/test/portal-package-routes-check.mjs` → pass at 56820e0b
 - package-update-check, package-source-git-check, package-lifecycle-check → pass at b69fd480; package-source-registry-check, write-log-check, orphan-test-check, portal-surface-layers-check, portal-pages-check, harness-portal-api-check, portal-server-code-signature-check → pass at dd46c920 or 1e848a18; docs-reference-check → pass at 56820e0b
+- At 844f2f95/2e39bade: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; `package-source-backup-check`, `package-catalog-check`, `package-source-registry-check`, `package-lifecycle-check`, `package-default-enabled-check`, `package-update-check`, `package-source-git-check`, `portal-package-routes-check`, `skill-structure-check`, `cli-command-catalog-check` → pass; `roborepo skill triggers --check` → ok; `bash scripts/doctor.sh --quiet` → passed (99 checks); docs-reference-check → pass
