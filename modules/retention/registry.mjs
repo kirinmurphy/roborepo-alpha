@@ -122,6 +122,7 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
       // the file count is what the age bound keeps in check.
       policy: { maxAgeDays: 30, maxBytes: 50 * MB, floorBytes: 0, keepFraction: null },
       filter: isTelemetryCollectorFile,
+      package: "telemetry",
       description: "Per-session cursors telemetry capture keeps between hook events.",
     },
     {
