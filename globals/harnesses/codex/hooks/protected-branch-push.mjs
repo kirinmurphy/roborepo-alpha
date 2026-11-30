@@ -976,39 +976,66 @@ function checkoutAt(dir) {
 }
 
 const CREATE_OPTIONS = new Set(['-c', '-C', '-b', '-B', '--create', '--force-create', '--orphan'])
-const ATTACHED_CREATE = /^(?:-[cCbB]|--(?:create|force-create|orphan)=)(.+)$/
+const ATTACHED_CREATE = /^--(?:create|force-create|orphan)=(.+)$/
+// A bundle of short options (`-qb`, `-fbname`): a create letter takes the rest of the bundle, or the
+// next word, as the new branch's name.
+const SHORT_BUNDLE = /^-[A-Za-z]/
+const SHORT_CREATE = 'cCbB'
+// Long options whose value is the next word, so it is never read as the branch or a path.
+const MOVE_VALUE_OPTIONS = new Set(['--conflict'])
 // A target the hook cannot read: the previous branch (`-`, `@{-1}`) or a word the shell fills in.
 const UNREADABLE_TARGET = /^-$|[$`]|@\{/
 
 // Where `git switch` or `git checkout` moves the checkout at `dir`, or null when it moves nothing:
-//   { kind: 'create', name }  a new branch (`-c`, `-b`, their force forms, `--orphan`)
-//   { kind: 'branch', name }  an existing branch; `--track origin/main` lands on `main`
-//   { kind: 'detached' }      `--detach`, or `git checkout <commit>`
+//   { kind: 'create', name }  a new branch (`-c`, `-b`, their force forms, `--orphan`), or a
+//                             missing local branch that `--track origin/topic` or a name only a
+//                             remote has would create
+//   { kind: 'branch', name }  an existing local branch
+//   { kind: 'detached' }      `--detach` or `-d`, or `git checkout <commit>`
 //   { kind: 'unknown' }       a target the hook cannot read
 // A file checkout (`git checkout -- x`, `git checkout <tree-ish> <path>`, a name that is no branch or
-// commit, `--patch`) moves nothing. `git switch` takes only branches, so its target is one.
+// commit, `--patch`) moves nothing; a `--` with no path after it (`git checkout main --`) still moves.
+// `git switch` takes only branches, so its target is one.
 function branchMove(dir, subcommand, args) {
-  if (subcommand === 'checkout' && args.some((arg) => ['--', '-p', '--patch'].includes(arg) || arg.startsWith('--pathspec-from-file'))) return null
+  const separator = args.indexOf('--')
+  if (subcommand === 'checkout' && separator !== -1 && separator < args.length - 1) return null
+  if (separator !== -1) args = args.slice(0, separator)
+  if (subcommand === 'checkout' && args.some((arg) => ['-p', '--patch'].includes(arg) || arg.startsWith('--pathspec-from-file'))) return null
   let detach = false
   const operands = []
   for (let k = 0; k < args.length; k += 1) {
+    if (MOVE_VALUE_OPTIONS.has(args[k])) {
+      k += 1
+      continue
+    }
     if (CREATE_OPTIONS.has(args[k])) return args[k + 1] === undefined ? null : { kind: 'create', name: args[k + 1] }
     const attached = ATTACHED_CREATE.exec(args[k])
     if (attached) return { kind: 'create', name: attached[1] }
-    if (args[k] === '--detach' || (subcommand === 'switch' && args[k] === '-d')) detach = true
+    if (SHORT_BUNDLE.test(args[k])) {
+      const letters = args[k].slice(1)
+      const at = [...letters].findIndex((letter) => SHORT_CREATE.includes(letter))
+      if (at !== -1) {
+        const name = letters.slice(at + 1) || args[k + 1]
+        return name === undefined ? null : { kind: 'create', name }
+      }
+      if (letters.includes('d')) detach = true
+    } else if (args[k] === '--detach') detach = true
     else if (args[k] === '-' || !args[k].startsWith('-')) operands.push(args[k])
   }
   if (detach) return { kind: 'detached' }
   if (operands.length === 0 || (subcommand === 'checkout' && operands.length > 1)) return null
   const target = operands[0]
   if (UNREADABLE_TARGET.test(target)) return { kind: 'unknown' }
-  if (target === 'HEAD') return null
+  if (target === 'HEAD' || target === '@') return null
+  // `--track <remote>/<name>`, and a name only a remote has, create the local branch when it is missing.
   if (args.some((arg) => arg === '-t' || arg.startsWith('--track')) && target.includes('/')) {
-    return { kind: 'branch', name: target.slice(target.indexOf('/') + 1) }
+    const name = target.slice(target.indexOf('/') + 1)
+    const exists = git(dir, ['rev-parse', '--verify', '-q', `refs/heads/${name}`])
+    return { kind: exists ? 'branch' : 'create', name }
   }
-  if (subcommand === 'switch'
-    || git(dir, ['rev-parse', '--verify', '-q', `refs/heads/${target}`])
-    || git(dir, ['for-each-ref', '--count=1', '--format=%(refname)', `refs/remotes/*/${target}`])) return { kind: 'branch', name: target }
+  if (git(dir, ['rev-parse', '--verify', '-q', `refs/heads/${target}`])) return { kind: 'branch', name: target }
+  if (git(dir, ['for-each-ref', '--count=1', '--format=%(refname)', `refs/remotes/*/${target}`])) return { kind: 'create', name: target }
+  if (subcommand === 'switch') return { kind: 'branch', name: target }
   if (git(dir, ['rev-parse', '--verify', '-q', `${target}^{commit}`])) return { kind: 'detached' }
   return null
 }
@@ -1968,7 +1995,8 @@ function mayPush(words, mentionsOnly = false) {
     let j = g + 1
     while (j < words.length && words[j].startsWith('-')) j += GIT_VALUE_OPTIONS.has(words[j]) ? 2 : 1
     if (mentionsOnly && g === p && INERT_GIT_SUBCOMMANDS.has(words[j])) return false
-    if (after.includes('push')) return true
+    // `git stash push` saves edits to the stash; it pushes nothing to a remote.
+    if (after.some((word, k) => word === 'push' && !(words[j] === 'stash' && g + 1 + k === j + 1))) return true
     if (after.some((word) => !word.startsWith('-') && word.includes('{') && word.replace(/[{},]/g, '').includes('push'))) return true
     if (/[$`]/.test(words[j] ?? '') || words[j + 1]?.startsWith(JOINED_SUBSTITUTION_PLACEHOLDER)) return true
     if (words.slice(0, g).some((word) => path.basename(word) === 'xargs') && !/^[a-z][a-z0-9-]*$/.test(words[j] ?? '')) return true

@@ -828,6 +828,8 @@ for (const [dir, branch] of [[onMain, "main"], [onFeature, "feature"]]) {
 }
 gitOk(onFeature, "branch", "main");
 gitOk(onMain, "branch", "side");
+// A branch only a remote has: checking it out by name creates the local branch.
+gitOk(onFeature, "update-ref", "refs/remotes/origin/topic", "HEAD");
 // Linked worktrees, one on a protected branch and one on a feature branch, beside the two primary
 // checkouts above.
 const linkedOnMain = path.join(tmp, "linked-main");
@@ -1113,6 +1115,26 @@ const branchMoveCases = [
   [onMain, "git worktree add -b x ../wt", "defer"],
   [onMain, "git worktree add ../wt side", "defer"],
   [onMain, "git branch x", "defer"],
+  // Bundled short options create a branch too, and a `--` with no path after it is no file checkout.
+  [onMain, "git checkout -qb x", "deny"],
+  [onMain, "git checkout -fb x", "deny"],
+  [onMain, "git checkout -qbx", "deny"],
+  [onMain, "git checkout side --", "deny"],
+  [onMain, "git checkout -b x --", "deny"],
+  [onMain, "git checkout -b x main --", "deny"],
+  [onMain, "git switch -qd side", "deny"],
+  [onMain, "git checkout -q -- a.txt", "defer"],
+  [onMain, "git checkout -q main", "defer"],
+  [onMain, "git checkout @", "defer"],
+  // `-d` detaches for checkout as well as switch, and an option's value is not a path.
+  [onMain, "git checkout -d main", "deny"],
+  [onMain, "git checkout -d", "deny"],
+  [onMain, "git checkout --conflict merge side", "deny"],
+  [onMain, "git checkout --conflict=merge main", "defer"],
+  [onMain, "git checkout side a.txt", "defer"],
+  // Saving edits to the stash, the way a delivery moves its own edits to a worktree, pushes nothing.
+  [onMain, "git stash push --include-untracked -m move-to-worktree -- a.txt", "defer"],
+  [onMain, "git stash push -u -- a.txt", "defer"],
   // Wherever the command runs from, the checkout it lands in decides.
   [scratch, `git -C ${onMain} switch side`, "deny"],
   [scratch, `cd ${onMain} && git switch -c x`, "deny"],
@@ -1123,6 +1145,11 @@ const branchMoveCases = [
   [onFeature, "git checkout -b x", "deny"],
   [onFeature, "git checkout -B x", "deny"],
   [onFeature, "git switch --orphan x", "deny"],
+  [onFeature, "git switch -qc x", "deny"],
+  [onFeature, "git checkout -b x --", "deny"],
+  [onFeature, "git checkout topic", "deny"],
+  [onFeature, "git switch topic", "deny"],
+  [onFeature, "git checkout --track origin/topic", "deny"],
   [onFeature, "git switch main", "defer"],
   [onFeature, "git checkout main", "defer"],
   [onFeature, "git switch --detach", "defer"],
@@ -1134,6 +1161,7 @@ const branchMoveCases = [
   [linkedOnMain, "git switch feature", "deny"],
   [linkedOnMain, "git switch --detach", "deny"],
   [linkedOnMain, "git checkout -", "deny"],
+  [linkedOnMain, "git checkout feature --", "deny"],
   [linkedOnMain, "git checkout -- a.txt", "defer"],
   [linkedOnMain, "git switch main", "defer"],
   [linkedOnMain, "git worktree add -b x ../wt", "defer"],

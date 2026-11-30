@@ -97,7 +97,8 @@ authorizes that one worktree without asking (`06-branch-safety.md`). Starting fr
 default branch keeps unpublished local commits out of the pull request. The folder is the plan
 store's `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup,
 else `~/.worktrees/<repo name>`. The agent's own uncommitted edits already in the primary checkout
-move over through a stash of only their paths.
+move over through a stash of only their paths; a file that also holds someone else's edits is left
+for the user to decide, because a stash takes whole files.
 
 The one exception is the user's explicit request to work in the primary checkout: the agent commits
 there on the branch already checked out and leaves the push to the user. The protected-branch hook

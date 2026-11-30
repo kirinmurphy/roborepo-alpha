@@ -141,12 +141,13 @@ commits out of the pull request. Take the folder, without asking, from the first
 | Repo has | Worktree folder |
 | --- | --- |
 | A plan store | `<worktreeRoot>/<worktreeRepoName>` from `plans/plans-config.json` |
-| A worktree folder the user confirmed for cleanup | That folder |
+| A worktree folder the user confirmed for cleanup on the portal's Home page | That folder |
 | Neither | `~/.worktrees/<repo name>` |
 
 If your own edits for the work already sit uncommitted in the primary checkout, move only those
 paths: `git stash push --include-untracked -m <tag> -- <paths>` there, then apply that stash entry
-in the new worktree and drop it. Move edits you did not make only when the user asks. If the apply
+in the new worktree and drop it. A stash takes whole files, so a path that also holds edits you did
+not make stays put: ask the user how to move it. Move edits you did not make only when the user asks. If the apply
 fails, leave the stash in place and report it.
 
 Stage only the paths or hunks from the requested work. Check what the commit will include so any
