@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Run /plan-review on this plan. PR #101 is still a draft because GitHub could not assign a macOS runner at c11d07e3 (twice, including one retry); Linux and the Windows installer passed. Rerun the macOS job once runners are available, then /plan-review can mark it ready.
+next_action: Run /plan-review on this plan to review and approve it; PR #101 is ready with CI green at c11d07e3. Merge only after that approval, then run /plan-close.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -458,3 +458,4 @@ Acceptance criteria:
 - CI fix after the last pass, not revalidated: the portal UI test now expects the plan suite rules entry's new label "Plan or No Plan" (195d3505)
 - Validation after the user's answer: clean on pass 4 at 8705062e (fresh-context subagent); passes 1–3 found the three items above
 - CI at c11d07e3: ubuntu and windows-installer passed; macOS cancelled twice because no hosted macOS runner was assigned ("The job was not acquired by Runner of type hosted"), not a test failure
+- CI at c11d07e3 after a later rerun: ubuntu, macOS and windows-installer passed; PR marked ready
