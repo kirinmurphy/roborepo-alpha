@@ -855,11 +855,6 @@ export function removeSourceBody(source) {
   return { node, keepInstalled: () => !keep.hidden && input.checked };
 }
 
-function sourceCounts(source) {
-  const parts = [`${source.available} available`, `${source.installed.length} installed`];
-  if (source.revision) parts.push(`at ${short(source.revision)}`);
-  return parts.join(" · ");
-}
 
 // What a Local or Remote tab shows before it has any source: what goes there, and the add.
 export function sourcesOnboarding(tab, { onAdd }) {
@@ -868,27 +863,24 @@ export function sourcesOnboarding(tab, { onAdd }) {
   return node;
 }
 
-// The open tab's sources. `state`: { pending: [{ location }], status: { text, error } | null,
-// expanded: Map<id, ids[] | "loading" | Error>, busy: Set<id> }. Callbacks: onAdd(),
-// onRefresh(source, button), onToggle(source, enabled), onRemove(source), onExpand(source),
-// onInstallAll(source).
-export function sourcesSection(tab, sources, state, callbacks, { withAdd = true } = {}) {
-  const panel = tpl("tpl-sources-section");
-  panel.querySelector('[data-slot="desc"]').textContent = tab === "local"
-    ? "Folders on this computer. Their packages are used in place."
-    : "GitHub repos. Install their skills one at a time, or Install All from a repo. Each install is a copy pinned to one commit.";
-  const add = panel.querySelector('[data-slot="add"]');
+// What sits above a used Local or Remote tab's sources: what the tab holds, the add, the result of
+// the last add or refresh, and any add still running. `state`: { pending: [{ location }],
+// status: { text, error } | null, busy: Set<id> }.
+export function sourcesToolbar(tab, state, { onAdd }) {
+  const node = tpl("tpl-sources-toolbar");
+  node.querySelector('[data-slot="desc"]').textContent = tab === "local"
+    ? "Folders on this computer, used in place."
+    : "GitHub repos. Each install is pinned to a commit.";
+  const add = node.querySelector('[data-slot="add"]');
   add.textContent = tab === "local" ? "Add a Folder" : "Add Skills from GitHub";
-  add.hidden = !withAdd;
-  add.addEventListener("click", () => callbacks.onAdd());
-  const status = panel.querySelector('[data-slot="status"]');
+  add.addEventListener("click", () => onAdd());
+  const status = node.querySelector('[data-slot="status"]');
   status.textContent = state.status?.text || "";
   status.classList.toggle("error", Boolean(state.status?.error));
   status.hidden = !state.status?.text;
-  const rows = sources.map((source) => sourceRow(source, state, callbacks));
-  const pending = state.pending.map((entry) => {
+  node.querySelector('[data-slot="pending"]').replaceChildren(...state.pending.map((entry) => {
     const row = document.createElement("div");
-    row.className = "source-row source-pending";
+    row.className = "source-pending";
     const spinner = document.createElement("span");
     spinner.className = "spinner";
     spinner.setAttribute("aria-hidden", "true");
@@ -897,74 +889,89 @@ export function sourcesSection(tab, sources, state, callbacks, { withAdd = true 
     text.textContent = `Adding ${entry.location}…`;
     row.append(spinner, text);
     return row;
-  });
-  panel.querySelector('[data-slot="list"]').replaceChildren(...rows, ...pending);
-  return panel;
+  }));
+  return node;
 }
 
-// Named by its id, as `roborepo package source list` names it; the location line says where it is.
-// The workspace folder is named for what it is. The tab is the one it is listed on, so it has no
-// badge; a trust badge shows only where it tells something, on a repo (trusted or unverified).
-function sourceRow(source, state, { onRefresh, onToggle, onRemove, onExpand, onInstallAll }) {
+// One Local or Remote source as one card: its header (name, where it is, its state, and a menu of
+// the source's own actions), then its packages as the page's ordinary rows, so Install or the
+// on/off switch is each row's one control. Install All follows when two or more are left to install.
+// Named by its id, as `roborepo package source list` names it; the workspace folder is named for
+// what it is. A trust badge shows only on a repo, where it tells something.
+export function sourceCard(source, items, state, callbacks, sectionCallbacks) {
   const name = source.id === "local" ? "Workspace" : source.id;
-  const row = fill(tpl("tpl-source-row"), {
-    name,
-    trust: source.trust,
+  const rows = items.map((item) => ({ ...item, inSource: { revision: source.revision } }));
+  const card = standardSection({ categoryId: `source-${source.id}`, category: name, items: rows }, sectionCallbacks);
+  card.classList.add("source-card");
+  card.dataset.sourceId = source.id;
+
+  const head = fill(tpl("tpl-source-card-head"), { name, trust: source.trust });
+  head.querySelector('[data-slot="trust"]').hidden = source.type !== "git";
+  head.querySelector('[data-slot="disabled"]').hidden = source.enabled;
+  head.querySelector('[data-slot="menu"]').replaceWith(sourceMenu(source, name, state, callbacks));
+  card.querySelector(".panel-head").replaceChildren(...head.childNodes);
+
+  const meta = fill(tpl("tpl-source-card-meta"), {
     location: source.location,
-    counts: sourceCounts(source),
+    revision: source.revision ? `at ${short(source.revision)}` : "",
     error: source.error || "",
   });
-  row.dataset.sourceId = source.id;
-  row.querySelector('[data-slot="trust"]').hidden = source.type !== "git";
-  row.querySelector('[data-slot="disabled"]').hidden = source.enabled;
-  row.querySelector('[data-slot="error"]').hidden = !source.error;
+  meta.querySelector('[data-slot="revision"]').hidden = !source.revision;
+  meta.querySelector('[data-slot="error"]').hidden = !source.error;
   const backup = sourceBackup(source.backup);
-  if (backup) row.querySelector('[data-slot="location"]').after(backup);
-  const statusEl = row.querySelector('[data-slot="status"]');
-  const actions = row.querySelector('[data-slot="actions"]');
+  if (backup) meta.querySelector('[data-slot="location"]').after(backup);
+  const status = meta.querySelector('[data-slot="status"]');
+  if (state.busy.has(source.id)) {
+    const spinner = document.createElement("span");
+    spinner.className = "spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    status.append(spinner, document.createTextNode("Refreshing…"));
+  }
+  status.hidden = !state.busy.has(source.id);
+  card.querySelector(".panel-head").after(meta);
+
+  if (items.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "source-card-empty";
+    empty.textContent = source.id === "local" ? "Nothing saved yet." : "No packages.";
+    card.querySelector('[data-slot="items"]').replaceChildren(empty);
+  }
+
   // Install All takes every package the repo lists now that is not installed yet, in one preview.
-  if (source.type === "git" && source.enabled && source.available > source.installed.length) {
+  // With one left, that package's own Install says the same, so the card leaves it out.
+  if (source.type === "git" && source.enabled && source.available - source.installed.length >= 2) {
+    const footer = document.createElement("div");
+    footer.className = "source-card-footer";
     const all = actionButton("Install All", `Install all from ${name}`);
-    all.addEventListener("click", () => onInstallAll(source));
-    actions.append(all);
+    all.addEventListener("click", () => callbacks.onInstallAll(source));
+    footer.append(all);
+    card.append(footer);
   }
-  if (source.type === "git") {
-    const refresh = actionButton("Refresh", `Refresh ${name}`);
-    if (state.busy.has(source.id)) busy(refresh);
-    refresh.addEventListener("click", () => onRefresh(source, refresh));
-    actions.append(refresh);
-  }
-  // The built-in library cannot be turned off; every other source can.
-  if (source.id !== "builtin") {
-    const toggle = document.createElement("config-toggle");
-    toggle.item = { active: source.enabled, label: `${name} source on` };
-    toggle.onToggle = (item, enabled) => onToggle(source, enabled);
-    toggle.statusSlot = statusEl;
-    actions.append(toggle);
-  }
-  if (source.removable) {
-    const remove = actionButton("Remove", `Remove ${name}`);
-    remove.addEventListener("click", () => onRemove(source));
-    actions.append(remove);
-  }
-  const expand = row.querySelector('[data-slot="expand"]');
-  const list = row.querySelector('[data-slot="packages"]');
-  const shown = state.expanded.get(source.id);
-  if (shown) {
-    expand.textContent = "Hide packages";
-    expand.setAttribute("aria-expanded", "true");
-    list.hidden = false;
-    const items = shown === "loading" ? ["Loading…"]
-      : shown instanceof Error ? [shown.message]
-      : shown.length ? shown.map((id) => `${source.id}/${id}`) : ["No packages."];
-    list.replaceChildren(...items.map((text) => {
-      const li = document.createElement("li");
-      li.textContent = text;
-      return li;
-    }));
-  }
-  expand.addEventListener("click", () => onExpand(source));
-  return row;
+  return card;
+}
+
+// The source's own actions, kept out of the way of each row's Install or switch.
+function sourceMenu(source, name, state, { onRefresh, onToggle, onRemove }) {
+  const menu = document.createElement("portal-menu-button");
+  menu.className = "source-menu";
+  menu.label = "Actions";
+  menu.setAttribute("aria-label", `${name} actions`);
+  const items = document.createElement("div");
+  const add = (text, handler, { disabled = false } = {}) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "menu-button-item";
+    item.textContent = text;
+    item.disabled = disabled;
+    item.addEventListener("click", handler);
+    items.append(item);
+  };
+  if (source.type === "git") add("Refresh", () => onRefresh(source), { disabled: state.busy.has(source.id) });
+  // The built-in library cannot be turned off; it is the System tab, never a card.
+  add(source.enabled ? "Turn Off" : "Turn On", () => onToggle(source, !source.enabled));
+  if (source.removable) add("Remove", () => onRemove(source));
+  menu.panelContent = items;
+  return menu;
 }
 
 // Where a Local folder is kept besides this computer. The folder stays the copy in use; backing it

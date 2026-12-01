@@ -370,14 +370,14 @@ const ADD_SOURCE_TEXT = {
     title: "Add a Local Folder",
     label: "Folder path",
     placeholder: "~/my-packages or /path/to/packages",
-    note: "Each package is a subfolder with a package.config.json. Packages are used in place: edit a file and that is the version in use.",
+    note: "Each subfolder with a package.config.json is a package, used in place.",
     submit: "Add Folder",
   },
   remote: {
     title: "Add Skills from GitHub",
     label: "GitHub URL",
     placeholder: "https://github.com/owner/repo",
-    note: "RoboRepo lists every skill and package in the repo first, which can take a few minutes. Nothing installs until you choose: one at a time, or Install All.",
+    note: "Listing a repo can take a few minutes. Nothing installs yet.",
     submit: "Add Repo",
   },
 };

@@ -136,7 +136,7 @@
           <label class="add-source-field" id="add-source-id-field" hidden>
             <span>Source id</span>
             <input type="text" id="add-source-id" name="id" autocomplete="off" spellcheck="false" aria-describedby="add-source-id-hint" />
-            <span class="add-source-hint" id="add-source-id-hint">RoboRepo's name for this source. Commands name its packages as <code>&lt;id&gt;/&lt;package&gt;</code>. Change it for a shorter name.</span>
+            <span class="add-source-hint" id="add-source-id-hint">Names this source in commands: <code>&lt;id&gt;/&lt;package&gt;</code>.</span>
           </label>
           <p class="add-source-note" id="add-source-note"></p>
         </div>
@@ -180,50 +180,50 @@
         <dd data-slot="items"></dd>
       </div>
     </template>
-    <!-- Package sources: every source with its type, tab, trust, location, and counts. -->
-    <template id="tpl-sources-section">
-      <section class="panel wide sources-panel">
-        <div class="panel-head">
-          <h2>Sources</h2>
-          <button type="button" data-btn="secondary" class="sources-add" data-slot="add">Add a Source</button>
+    <!-- Above a used Local or Remote tab's source cards: what the tab holds, the add, and adds
+         under way. -->
+    <template id="tpl-sources-toolbar">
+      <div class="sources-toolbar">
+        <div class="sources-toolbar-row">
+          <p class="panel-desc" data-slot="desc"></p>
+          <button type="button" data-btn="secondary" class="sources-add" data-slot="add"></button>
         </div>
-        <p class="panel-desc" data-slot="desc"></p>
         <p class="sources-status" data-slot="status" role="status" hidden></p>
-        <div class="sources-list" data-slot="list"></div>
-      </section>
+        <div class="sources-pending" data-slot="pending"></div>
+      </div>
+    </template>
+    <!-- A source card's header and the lines under it; its rows are the page's own package rows. -->
+    <template id="tpl-source-card-head">
+      <div>
+        <div class="source-title">
+          <h2 data-slot="name"></h2>
+          <span class="badge badge-info" data-slot="trust"></span>
+          <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
+        </div>
+        <span data-slot="menu"></span>
+      </div>
+    </template>
+    <template id="tpl-source-card-meta">
+      <div class="source-card-meta">
+        <div class="source-location" data-slot="location"></div>
+        <div class="source-revision" data-slot="revision"></div>
+        <div class="item-status error" data-slot="error"></div>
+        <div class="item-status" data-slot="status"></div>
+      </div>
     </template>
     <template id="tpl-sources-onboarding-local">
       <div class="sources-onboarding">
         <strong>No local packages yet</strong>
-        <p>Ask your agent to save a skill: say “save this as a skill” in a session. It is saved to Workspace below and used in place: edit a file and that is the version in use, with nothing to install or update.</p>
-        <p>Already keep packages in a folder on this computer?</p>
+        <p>Ask your agent to “save this as a skill”. It lands in Workspace below, used in place.</p>
+        <p>Or add a folder of packages you already have.</p>
         <button type="button" data-btn="secondary" data-slot="add">Add a Folder</button>
       </div>
     </template>
     <template id="tpl-sources-onboarding-remote">
       <div class="sources-onboarding">
         <strong>No remote packages yet</strong>
-        <p>Get skills from a GitHub repo, yours or someone else's. A repo can hold one skill or many. Once it is added, each skill has its own Install, so you take only the ones you want, or Install All takes everything the repo has now.</p>
-        <p>Each install is a copy pinned to one commit, and Update shows what changed before you take it.</p>
+        <p>Install skills from a GitHub repo, one at a time or all at once. Each is pinned to a commit.</p>
         <button type="button" data-btn="cta" data-slot="add">Add Skills from GitHub</button>
-      </div>
-    </template>
-    <template id="tpl-source-row">
-      <div class="source-row">
-        <div class="source-main">
-          <div class="source-title">
-            <span class="source-name" data-slot="name"></span>
-            <span class="badge badge-info" data-slot="trust"></span>
-            <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
-          </div>
-          <div class="source-location" data-slot="location"></div>
-          <div class="source-counts" data-slot="counts"></div>
-          <div class="item-status error" data-slot="error"></div>
-          <div class="item-status" data-slot="status"></div>
-          <button type="button" data-btn="text" class="source-expand" data-slot="expand" aria-expanded="false">Show packages</button>
-          <ul class="source-packages" data-slot="packages" hidden></ul>
-        </div>
-        <div class="source-actions" data-slot="actions"></div>
       </div>
     </template>
     <template id="tpl-source-backup">
@@ -231,8 +231,8 @@
         <span data-slot="label"></span>
         <details class="source-backup-help" data-slot="help">
           <summary>How to back it up</summary>
-          <p>Keep this folder in a Git repo you push (to GitHub or any host), or in a folder a sync service copies, such as iCloud Drive or Dropbox. RoboRepo keeps using it here, in place, either way.</p>
-          <p>On another computer, clone the repo and add it here as a folder to keep editing it, or add it on Remote for copies pinned to one commit.</p>
+          <p>Keep this folder in a Git repo you push, or in a synced folder such as iCloud Drive or Dropbox. It stays in use here either way.</p>
+          <p>On another computer, add the clone here, or add the repo on Remote.</p>
         </details>
       </div>
     </template>

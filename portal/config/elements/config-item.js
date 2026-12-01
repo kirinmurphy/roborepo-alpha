@@ -66,11 +66,13 @@ function renderPackageState(row, item, { onPackageAction }) {
   noteEl.textContent = notes.join(". ");
   noteEl.hidden = notes.length === 0;
   // A GitHub badge is owner/repo; a local repo's is its whole path, so long names keep both ends.
-  if (state?.sourceBadge) {
+  // A row inside its source's card (`item.inSource`) leaves the badge out: the card names it.
+  if (state?.sourceBadge && !item.inSource) {
     row.querySelector('[data-slot="badges"]').prepend(badge({ text: portalMiddleEllipsis(state.sourceBadge, 40), status: "inactive", title: `Source: ${state.sourceBadge}` }));
   }
   if (!state && !item.packageActions?.length) return true;
-  if (state?.sourceType === "git" && state.revision) {
+  // Inside its source's card, a pin shows only when it is not the commit the card shows.
+  if (state?.sourceType === "git" && state.revision && state.revision !== item.inSource?.revision) {
     revisionEl.textContent = `@ ${state.revision.slice(0, 12)}`;
     revisionEl.title = state.revision;
     revisionEl.hidden = false;

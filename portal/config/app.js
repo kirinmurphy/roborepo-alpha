@@ -320,30 +320,7 @@ let packageData = null; // packageView()
 let sourcesData = null; // listSources()
 let packageLoadError = null;
 let activeTab = readStoredTab();
-const sourcesState = { pending: [], status: null, expanded: new Map(), busy: new Set() };
-// The newest package-list read for each expanded source. A read writes its result only while it is
-// still the newest one and the source is still expanded, so a collapse, a later expand, or a later
-// re-read all retire it.
-const sourceReads = new Map();
-
-async function readSourcePackages(id) {
-  const read = {};
-  sourceReads.set(id, read);
-  let result;
-  try {
-    result = (await api.fetchSourceInfo(id)).packages;
-  } catch (err) {
-    result = err;
-  }
-  const current = sourceReads.get(id) === read && sourcesState.expanded.has(id);
-  if (current) sourcesState.expanded.set(id, result);
-  return current;
-}
-
-function collapseSource(id) {
-  sourcesState.expanded.delete(id);
-  sourceReads.delete(id);
-}
+const sourcesState = { pending: [], status: null, busy: new Set() };
 
 function readStoredTab() {
   try {
@@ -417,29 +394,11 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
       panel,
     ].filter(Boolean);
   }
-  const rendered = [...extra, ...sections].map((section) => renderSection(section, contextCost)).filter(Boolean);
-  const sources = activeTab === "system" ? [] : tabSources();
-  // A Local or Remote tab the user has not used yet (no packages, no sources, no add under
-  // way) shows only how to start.
-  // The Workspace folder is always listed on Local, so an empty one does not count as use.
-  const used = sources.filter((source) => source.id !== "local" || source.available > 0 || source.installed.length > 0);
-  const untouched = activeTab !== "system" && !rendered.length && !used.length && !sourcesState.pending.length && !sourcesState.status;
-  if (untouched && !withoutSnapshot) {
-    // Local still lists Workspace under the note, since that is where an agent saves a skill. The
-    // note carries the add, so the section's own Add a Folder is left out.
-    panel.replaceChildren(
-      tmpl.sourcesOnboarding(activeTab, sourceCallbacks),
-      ...(activeTab === "local" && sourcesData ? [tmpl.sourcesSection(activeTab, sources, sourcesState, sourceCallbacks, { withAdd: false })] : []),
-    );
+  if (activeTab === "system") {
+    const rendered = [...extra, ...sections].map((section) => renderSection(section, contextCost)).filter(Boolean);
+    panel.replaceChildren(...rendered, ...(rendered.length ? [] : [tmpl.emptyPackageTab("System")]));
   } else {
-    // Without the snapshot, installed packages have no categories or switches to show them with, so
-    // the tab says they are held back rather than calling itself empty.
-    const fallback = withoutSnapshot ? tmpl.packagesHeldBack() : tmpl.emptyPackageTab(tabs.find((tab) => tab.id === activeTab)?.label);
-    panel.replaceChildren(
-      ...rendered,
-      ...(rendered.length && !withoutSnapshot ? [] : [fallback]),
-      ...(activeTab !== "system" && sourcesData ? [tmpl.sourcesSection(activeTab, sources, sourcesState, sourceCallbacks)] : []),
-    );
+    panel.replaceChildren(...renderSourceTab(sections, extra, contextCost, { withoutSnapshot }));
   }
   return [
     // A later read failed: the controls below are from the last read that worked.
@@ -447,6 +406,42 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
     tmpl.packageTabs(tabs, activeTab, selectTab),
     panel,
   ].filter(Boolean);
+}
+
+// Local and Remote list each source as one card holding its packages, so a package's Install or
+// switch sits with the repo or folder it comes from. Packages whose source is gone (kept after their
+// source was removed) get a card of their own; Needs Attention stays on top.
+function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
+  const sources = tabSources();
+  const sectionCallbacks = { onInspectClick: openSourceModal, onToggle: handleToggle, onBulkToggle: handleBulkToggle, onDependency: openDependency, onPackageAction: handlePackageAction, contextCost };
+  const attention = extra.filter((section) => section.categoryId === "attention");
+  const available = extra.find((section) => section.categoryId === "available")?.items || [];
+  // Installed rows first, then the ones still to install, each in the page's own order.
+  const bySource = new Map();
+  for (const item of [...sections.flatMap((section) => section.items), ...available]) {
+    if (!bySource.has(item.sourceId)) bySource.set(item.sourceId, []);
+    bySource.get(item.sourceId).push(item);
+  }
+  const cards = sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourcesState, sourceCallbacks, sectionCallbacks));
+  const orphans = [...bySource].filter(([id]) => !sources.some((source) => source.id === id)).flatMap(([, items]) => items);
+  const rendered = [
+    ...attention.map((section) => renderSection(section, contextCost)),
+    ...(orphans.length ? [renderSection({ categoryId: "no-source", category: "Without a Source", items: orphans }, contextCost)] : []),
+  ];
+  // A tab not used yet (no packages, no source but an empty Workspace, no add under way) leads with
+  // how to start. Local still shows the empty Workspace card, since that is where an agent saves a
+  // skill; the note carries the add.
+  const used = sources.some((source) => source.id !== "local" || source.available > 0 || source.installed.length > 0);
+  const untouched = !rendered.length && !bySource.size && !used && !sourcesState.pending.length && !sourcesState.status;
+  if (untouched && !withoutSnapshot) return [tmpl.sourcesOnboarding(activeTab, sourceCallbacks), ...cards];
+  return [
+    // Without the snapshot, installed packages have no switches to show them with, so the tab says
+    // they are held back.
+    ...(withoutSnapshot ? [tmpl.packagesHeldBack()] : []),
+    ...(sourcesData ? [tmpl.sourcesToolbar(activeTab, sourcesState, sourceCallbacks)] : []),
+    ...rendered,
+    ...cards,
+  ];
 }
 
 // The sources behind the open tab. The built-in library is the System tab itself, so it is not
@@ -536,10 +531,11 @@ async function installFlow(item) {
       preview = { ...preview, packages: err.details.preview, plan: err.details.plan, warning: err.details.warning ?? null };
       return { body: tmpl.installPreviewBody(preview, { notice: err.message }) };
     }
-    await reloadAll();
+    // Installing is for using it, so the package turns on too; dependencies come with it.
+    await turnOnInstalled([ref.split("/").pop()]);
     return true;
   };
-  flow.show({ title, body: tmpl.installPreviewBody(preview), confirmLabel: "Install", onConfirm: confirm });
+  flow.show({ title, body: tmpl.installPreviewBody(preview), confirmLabel: "Install and Turn On", onConfirm: confirm });
   return flow.closed;
 }
 
@@ -592,6 +588,19 @@ async function updateFlow(item) {
   return flow.closed;
 }
 
+// After an install: turn the installed packages on, then re-read everything. The install already
+// happened, so a failed turn-on says so and leaves the packages installed and off.
+async function turnOnInstalled(ids) {
+  try {
+    if (ids.length === 1) await api.toggleItem("package", ids[0], true);
+    else if (ids.length > 1) await api.bulkTogglePackages(ids, true);
+  } catch (err) {
+    await reloadAll();
+    throw new Error(`Installed, but turning it on failed: ${err.message}`);
+  }
+  await reloadAll();
+}
+
 function removeFlow(item) {
   const ref = item.removeRef || item.packageState.qualifiedName;
   return packageActionDialog.open({
@@ -626,10 +635,11 @@ async function installAllFlow(source) {
       preview = { ...preview, packages: err.details.preview, plan: err.details.plan, warning: err.details.warning ?? null };
       return { body: tmpl.installAllPreviewBody(preview, { notice: err.message }) };
     }
-    await reloadAll();
+    // The source's own packages turn on; a dependency from elsewhere comes on with what needs it.
+    await turnOnInstalled(preview.packages.map((entry) => entry.qualifiedName).filter((name) => name.startsWith(`${source.id}/`)).map((name) => name.split("/").pop()));
     return true;
   };
-  flow.show({ title, body: tmpl.installAllPreviewBody(preview), confirmLabel: `Install ${preview.packages.length}`, onConfirm: confirm });
+  flow.show({ title, body: tmpl.installAllPreviewBody(preview), confirmLabel: `Install and Turn On ${preview.packages.length}`, onConfirm: confirm });
   return flow.closed;
 }
 
@@ -651,7 +661,8 @@ const sourceCallbacks = {
       const count = result.packages.length;
       // As `package source add` prints: a new name clash needs a choice before either package loads.
       const clashes = (result.collisions || []).map((collision) => `${collision.candidates.join(" and ")} share a name; install the one you want under Needs Attention.`);
-      sourcesState.status = { text: [`Added ${result.source.id}: ${count} package${count === 1 ? "" : "s"} available.`, result.warning, ...clashes].filter(Boolean).join(" ") };
+      // The unverified-source warning waits for the install preview, where the choice is made.
+      sourcesState.status = { text: [`Added ${result.source.id}: ${count} package${count === 1 ? "" : "s"}.`, ...clashes].join(" ") };
       // A folder lands on Local and a GitHub repo on Remote, whichever tab it was added from.
       if (result.source.tab) selectTab(result.source.tab);
     } catch (err) {
@@ -661,9 +672,9 @@ const sourceCallbacks = {
     }
     await reloadAll();
   },
-  async onRefresh(source, button) {
+  async onRefresh(source) {
     sourcesState.busy.add(source.id);
-    tmpl.busy(button);
+    render(lastSnapshot);
     try {
       const [result] = await api.refreshPackageSource(source.id);
       sourcesState.status = { text: result.changed ? `${source.id} is now at ${result.revision.slice(0, 12)}.` : `${source.id} is up to date.` };
@@ -675,7 +686,12 @@ const sourceCallbacks = {
     await reloadAll();
   },
   async onToggle(source, enabled) {
-    await api.setPackageSourceEnabled(source.id, enabled);
+    try {
+      await api.setPackageSourceEnabled(source.id, enabled);
+      sourcesState.status = null;
+    } catch (err) {
+      sourcesState.status = { text: err.message, error: true };
+    }
     await reloadAll();
   },
   onRemove(source) {
@@ -687,20 +703,10 @@ const sourceCallbacks = {
       danger: true,
       onConfirm: async () => {
         await api.removePackageSource(source.id, { keepInstalled: keepInstalled() });
-        collapseSource(source.id);
         await reloadAll();
         return true;
       },
     }).closed;
-  },
-  async onExpand(source) {
-    if (sourcesState.expanded.has(source.id)) {
-      collapseSource(source.id);
-      return render(lastSnapshot);
-    }
-    sourcesState.expanded.set(source.id, "loading");
-    render(lastSnapshot);
-    if (await readSourcePackages(source.id)) render(lastSnapshot);
   },
 };
 
@@ -728,7 +734,6 @@ async function reloadAll() {
   try {
     const seq = claimConfigRead();
     const [snap] = await Promise.all([fetchConfigOrNull(seq), loadPackageState()]);
-    await rereadExpandedSources();
     // A newer read started while the sources were read: it applies its own, newer snapshot.
     if (seq !== configReadSeq) return;
     last = null;
@@ -736,19 +741,6 @@ async function reloadAll() {
   } catch (err) {
     showError(err);
   }
-}
-
-// An expanded source's package list is re-read with everything else, so it never disagrees with
-// the counts above it; a source that is gone is collapsed.
-async function rereadExpandedSources() {
-  const ids = [...sourcesState.expanded.keys()];
-  await Promise.all(ids.map(async (id) => {
-    if (!sourcesData?.some((source) => source.id === id)) {
-      collapseSource(id);
-      return;
-    }
-    await readSourcePackages(id);
-  }));
 }
 
 // --------------------------------------------------------------------------- poll

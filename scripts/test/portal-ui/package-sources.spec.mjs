@@ -51,7 +51,12 @@ function commit(dir, files) {
 }
 
 const listed = (id) => cliJson("package", "list").packages.find((row) => row.id === id);
-const sourceRow = (page, id) => page.locator(`.source-row[data-source-id="${id}"]`);
+const sourceRow = (page, id) => page.locator(`.source-card[data-source-id="${id}"]`);
+// A source's own actions sit in its card's Actions menu.
+async function sourceAction(page, id, action) {
+  await sourceRow(page, id).getByRole("button", { name: `${id} actions` }).click();
+  await page.locator(".menu-button-panel").getByRole("button", { name: action, exact: true }).click();
+}
 const card = (page, label) => page.locator(".item").filter({ has: page.locator(".item-label", { hasText: label }) });
 const dialog = (page) => page.locator("#package-action-modal");
 
@@ -71,7 +76,7 @@ function removeOwned({ packages = [], sources = [] }) {
 // where adding them again would be refused. So they go before the fixture files they point at.
 test.afterAll(() => {
   if (!cliEnv) return;
-  removeOwned({ packages: ["uitool", "uifolderpkg", "uiextra", "uiextratwo"], sources: ["uiteam", "uifolder", "uiextra"] });
+  removeOwned({ packages: ["uitool", "uifolderpkg", "uiextra", "uiextratwo", "uiextrathree"], sources: ["uiteam", "uifolder", "uiextra"] });
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -106,7 +111,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByLabel("Source id").fill("uifolder");
   await page.getByRole("button", { name: "Add Folder", exact: true }).click();
   await expect(sourceRow(page, "uifolder")).toBeVisible();
-  await expect(page.locator(".sources-status")).toContainText("Added uifolder: 1 package available.");
+  await expect(page.locator(".sources-status")).toContainText("Added uifolder: 1 package.");
   // The folder is in neither Git nor a synced folder, so the row says so and offers the how-to.
   await expect(sourceRow(page, "uifolder").locator(".source-backup")).toContainText("Only on this computer");
   await expect(sourceRow(page, "uifolder").getByText("How to back it up")).toBeVisible();
@@ -119,7 +124,11 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByRole("tab", { name: /Remote/ }).click();
   await expect(sourceRow(page, "uiteam")).toBeVisible();
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
+  // A repo with one package: its package is the card's one row, and its Install the only one.
+  await expect(sourceRow(page, "uiteam").getByRole("button", { name: "Install all from uiteam" })).toHaveCount(0);
+  await expect(sourceRow(page, "uiteam").locator(".item")).toHaveCount(1);
   const tool = card(page, "UI Tool");
+  await expect(sourceRow(page, "uiteam")).toContainText("UI Tool");
   await expect(tool.getByRole("button", { name: "Install UI Tool" })).toBeVisible();
   await expect(tool.getByRole("checkbox")).toHaveCount(0);
 
@@ -130,19 +139,19 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(dialog(page)).toContainText("This repository is not in RoboRepo's trusted catalog.");
   const second = commit(repo, { "packages/uitool/rules.md": "## UI tool v2\n" });
   expect(cli("package", "source", "refresh", "uiteam").status).toBe(0);
-  await dialog(page).getByRole("button", { name: "Install", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
   await expect(dialog(page)).toContainText("changed since it was shown");
   await expect(dialog(page)).toContainText(`commit ${second.slice(0, 12)}`);
-  await dialog(page).getByRole("button", { name: "Install", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
-  expect(listed("uitool")).toMatchObject({ installed: true, active: false, revision: second });
-
-  // Portal: turn it on. The CLI sees it active. The hermetic machine has no harness installed, so
-  // nothing reaches harness files here; portal-package-routes-check.mjs asserts the re-apply.
-  await expect(tool.locator(".item-revision")).toHaveText(`@ ${second.slice(0, 12)}`);
-  // The switch's input is visually hidden behind its track, as on every Agents row.
-  await tool.getByRole("checkbox", { name: "UI Tool" }).dispatchEvent("click");
-  await expect.poll(() => listed("uitool").active).toBe(true);
+  // Installing turns it on: the CLI sees it active, and the row now has its switch. The hermetic
+  // machine has no harness installed, so nothing reaches harness files here;
+  // portal-package-routes-check.mjs asserts the re-apply.
+  expect(listed("uitool")).toMatchObject({ installed: true, active: true, revision: second });
+  await expect(tool.getByRole("checkbox", { name: "UI Tool" })).toBeChecked();
+  // The card shows the commit; a row repeats it only when its pin differs.
+  await expect(sourceRow(page, "uiteam").locator(".source-revision")).toHaveText(`at ${second.slice(0, 12)}`);
+  await expect(tool.locator(".item-revision")).toBeHidden();
 
   // CLI: a new upstream commit and a refresh. The portal offers Update; confirming re-applies it.
   const third = commit(repo, { "packages/uitool/rules.md": "## UI tool v3\n" });
@@ -197,7 +206,12 @@ test("package sources and installs agree between the portal and the CLI", async 
   const extra = path.join(tmp, "ui-extra");
   fs.mkdirSync(extra, { recursive: true });
   fixtureGit(extra, "init", "-q");
-  commit(extra, { "packages/uiextra/package.config.json": manifest("uiextra", "UI Extra"), "packages/uiextra/rules.md": "## UI extra v1\n" });
+  commit(extra, {
+    "packages/uiextra/package.config.json": manifest("uiextra", "UI Extra"),
+    "packages/uiextra/rules.md": "## UI extra v1\n",
+    "packages/uiextratwo/package.config.json": manifest("uiextratwo", "UI Extra Two"),
+    "packages/uiextratwo/rules.md": "## UI extra two\n",
+  });
   // Local takes only folders: a repo URL there is refused with where it belongs, and nothing is added.
   await page.getByRole("button", { name: "Add a Folder" }).click();
   await page.getByLabel("Folder path").fill(pathToFileURL(extra).href);
@@ -216,35 +230,35 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByLabel("Source id").fill("uiextra");
   await page.getByRole("button", { name: "Add Repo", exact: true }).click();
   await expect(page.getByRole("tab", { name: /Remote/ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator(".sources-status")).toContainText("Added uiextra: 1 package available.");
-  await expect(page.locator(".sources-status")).toContainText("This repository is not in RoboRepo's trusted catalog.");
+  // The unverified-source warning waits for the install preview, where the choice is made.
+  await expect(page.locator(".sources-status")).toHaveText("Added uiextra: 2 packages.");
   expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uiextra");
-  // An expanded package list follows the refresh, as the counts above it do.
-  await sourceRow(page, "uiextra").getByRole("button", { name: "Show packages" }).click();
-  await expect(sourceRow(page, "uiextra").locator(".source-packages")).toHaveText("uiextra/uiextra");
+  // The card lists the repo's packages, and follows a refresh.
+  await expect(sourceRow(page, "uiextra").locator(".item-label")).toHaveText(["UI Extra", "UI Extra Two"]);
   const extraSecond = commit(extra, {
     "packages/uiextra/rules.md": "## UI extra v2\n",
-    "packages/uiextratwo/package.config.json": manifest("uiextratwo", "UI Extra Two"),
-    "packages/uiextratwo/rules.md": "## UI extra two\n",
+    "packages/uiextrathree/package.config.json": manifest("uiextrathree", "UI Extra Three"),
+    "packages/uiextrathree/rules.md": "## UI extra three\n",
   });
-  await sourceRow(page, "uiextra").getByRole("button", { name: "Refresh uiextra" }).click();
+  await sourceAction(page, "uiextra", "Refresh");
   await expect(page.locator(".sources-status")).toHaveText(`uiextra is now at ${extraSecond.slice(0, 12)}.`);
-  await expect(sourceRow(page, "uiextra").locator(".source-packages li")).toHaveText(["uiextra/uiextra", "uiextra/uiextratwo"]);
+  await expect(sourceRow(page, "uiextra").locator(".item-label")).toHaveCount(3);
+  await expect(sourceRow(page, "uiextra")).toContainText("UI Extra Three");
   expect(cliJson("package", "source", "list").find((source) => source.id === "uiextra").revision).toBe(extraSecond);
-  // Install All: one preview of both packages, confirmed once; each is then its own install.
+  // Install All: one preview of every package, confirmed once; each is then its own install.
   await sourceRow(page, "uiextra").getByRole("button", { name: "Install all from uiextra" }).click();
-  await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(2);
+  await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(3);
   await expect(dialog(page)).toContainText("uiextra/uiextra");
   await expect(dialog(page)).toContainText("uiextra/uiextratwo");
-  await dialog(page).getByRole("button", { name: "Install 2", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Install and Turn On 3", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
-  expect(listed("uiextra")).toMatchObject({ installed: true, revision: extraSecond });
-  expect(listed("uiextratwo")).toMatchObject({ installed: true, revision: extraSecond });
+  for (const id of ["uiextra", "uiextratwo", "uiextrathree"]) expect(listed(id)).toMatchObject({ installed: true, active: true, revision: extraSecond });
   // Nothing left to install, so the button goes.
   await expect(sourceRow(page, "uiextra").getByRole("button", { name: "Install all from uiextra" })).toHaveCount(0);
   expect(cli("package", "remove", "uiextratwo").status).toBe(0);
+  expect(cli("package", "remove", "uiextrathree").status).toBe(0);
   await page.reload();
-  await sourceRow(page, "uiextra").getByRole("button", { name: "Remove uiextra" }).click();
+  await sourceAction(page, "uiextra", "Remove");
   await dialog(page).getByLabel("Keep its installed packages, usable without a source").check();
   await dialog(page).getByRole("button", { name: "Remove Source" }).click();
   await expect(dialog(page)).toBeHidden();
@@ -257,7 +271,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.reload();
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);
   await page.getByRole("tab", { name: /Local/ }).click();
-  await sourceRow(page, "uifolder").getByRole("button", { name: "Remove uifolder" }).click();
+  await sourceAction(page, "uifolder", "Remove");
   await dialog(page).getByRole("button", { name: "Remove Source" }).click();
   await expect(dialog(page)).toBeHidden();
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
@@ -348,7 +362,7 @@ test("cards show each state the package view reports", async ({ page }) => {
     await expect(clashA.locator(".package-state-note")).toHaveText("Shares its id with stclashb/stclash; install the one you want");
     await expect(card(page, "stclashb/stclash")).toBeVisible();
     await clashA.getByRole("button", { name: "Install stclasha/stclash" }).click();
-    await dialog(page).getByRole("button", { name: "Install", exact: true }).click();
+    await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(clashA).toHaveCount(0);
     await expect(page.getByText("Agent config could not be read:")).toHaveCount(0);

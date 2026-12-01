@@ -15,6 +15,9 @@
   --bg: #0b0f14;
   --panel: #1a212b;
   --raised: #262f3c;
+  --btn-secondary-bg: #313b4a;
+  --btn-secondary-hover-bg: #3d4859;
+  --btn-secondary-line: #4d5868;
   --neutral-tint: #7c8794;
   --line: #37404b;
   --ink: #e6edf3;
@@ -142,6 +145,9 @@
   --bg: #e7eaee;
   --panel: #ffffff;
   --raised: #dbe0e6;
+  --btn-secondary-bg: #e3e7ec;
+  --btn-secondary-hover-bg: #d3d9e0;
+  --btn-secondary-line: #aeb7c1;
   --neutral-tint: #6e7781;
   --line: #c2cad2;
   --ink: #1f2328;
@@ -299,6 +305,14 @@ button:hover,
 [data-btn="secondary"]:hover {
   border-color: var(--dim);
   background: var(--raised);
+}
+/* A secondary button carries its own fill, so it stays visible on a panel of the same color. */
+[data-btn="secondary"] {
+  background: var(--btn-secondary-bg);
+  border-color: var(--btn-secondary-line);
+}
+[data-btn="secondary"]:hover {
+  background: var(--btn-secondary-hover-bg);
 }
 [data-btn="cta"] {
   color: var(--on-cta);

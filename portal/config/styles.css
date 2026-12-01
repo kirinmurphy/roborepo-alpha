@@ -1302,9 +1302,25 @@ dialog#config-modal .modal-path {
   color: var(--dim);
 }
 
-/* The Sources section. */
+/* Above a Local or Remote tab's source cards: the tab's description and its add, then the last
+ * add's result and any add still running. */
+.sources-toolbar {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.sources-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.sources-toolbar-row .panel-desc {
+  margin: 0;
+}
 .sources-status {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: var(--text-xs);
   color: var(--ok);
 }
@@ -1312,45 +1328,46 @@ dialog#config-modal .modal-path {
   color: var(--danger);
   white-space: pre-wrap;
 }
-.sources-list {
-  display: grid;
-}
-.source-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-.source-row:first-child {
-  border-top: none;
-}
 .source-pending {
-  justify-content: flex-start;
+  display: flex;
   align-items: center;
+  gap: 8px;
   color: var(--dim);
   font-size: var(--text-xs);
 }
-.source-main {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
+
+/* One repo or folder: its name and Actions menu, where it is, then its packages as ordinary rows. */
+.source-card .panel-head {
+  justify-content: space-between;
+  gap: 8px;
 }
 .source-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
-.source-name {
-  font-weight: 600;
+/* A repo or folder name, not a section label: kept as written. */
+.source-card .source-title h2 {
+  overflow-wrap: anywhere;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.source-card-meta {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 8px;
 }
 .source-location {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--dim);
   overflow-wrap: anywhere;
+}
+.source-revision {
+  font-size: var(--text-2xs);
+  color: var(--desc-dim);
 }
 .source-backup {
   font-size: var(--text-2xs);
@@ -1366,38 +1383,19 @@ dialog#config-modal .modal-path {
 .source-backup-help p {
   margin: 4px 0 0;
 }
-.source-counts {
-  font-size: var(--text-2xs);
-  color: var(--desc-dim);
+.source-card-empty {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--dim);
 }
-.source-expand {
-  justify-self: start;
-  font-size: var(--text-2xs);
-}
-.source-packages {
-  margin: 4px 0 0;
-  padding-left: 18px;
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-}
-.source-actions {
+.source-card-footer {
   display: flex;
-  flex-wrap: wrap;
   justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
+  margin-top: 8px;
 }
 .source-keep {
   display: flex;
   gap: 8px;
   align-items: center;
   font-size: var(--text-xs);
-}
-@media (max-width: 640px) {
-  .source-row {
-    flex-direction: column;
-  }
-  .source-actions {
-    justify-content: flex-start;
-  }
 }

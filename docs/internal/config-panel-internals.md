@@ -100,9 +100,13 @@ In the All repos scope the page loads `GET /api/packages` (`packageView()`, the 
 focus. The config snapshot still drives categories and switches; `portal/config/app.js` matches
 each Local and Remote item to its view row by `sourceId/id` and passes the row as
 `item.packageState`, which `config-item.js` renders as the badge, pinned commit, state notes, and
-Install / Update / Remove. View rows with no snapshot item (a GitHub package not installed yet) go in
-an Available to Install section; `unresolved` and `shadowed` entries go in Needs Attention on their
-source's tab, as do collisions, each with Install for one candidate. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and Sources from the view, so the clash can be resolved there. Expanded source package lists are re-read with every reload. The routes
+Install / Update / Remove. On Local and Remote, `renderSourceTab` groups those items, plus view rows
+with no snapshot item (a GitHub package not installed yet), into one card per source
+(`templates.js` `sourceCard`), whose header carries the source's Actions menu and whose rows are the
+ordinary package rows (`item.inSource` drops the repeated source badge and commit). Items whose
+source is gone go under Without a Source. `unresolved` and `shadowed` entries go in Needs Attention
+on their source's tab, as do collisions, each with Install for one candidate. Install, and Install
+All, turn the installed packages on in the same dialog. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
 are described in [package-sources.md](package-sources.md#the-portal).
 
 ### Repo inspector endpoints
