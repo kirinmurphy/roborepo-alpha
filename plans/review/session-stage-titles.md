@@ -105,7 +105,7 @@ answers; the last column says what changes otherwise.
 
 | Trial | Result | If yes | If no |
 | --- | --- | --- | --- |
-| A. Does a hook-returned title take effect in the Claude desktop app, not only the CLI? | Not yet run: it needs a person in the desktop app. First implementation task | The hook covers both | In the desktop app the agent sets the title with its rename tool, as the rule already instructs. No other change |
+| A. Does a hook-returned title take effect in the Claude desktop app, not only the CLI? | **Yes**, confirmed by the user 2026-12-01: a desktop session opened with `/plan-review gcfw77cq` was titled "/plan-review: Session Titles Show the Workflow Stage" by the hook (see `## Not tested`) | The hook covers both | In the desktop app the agent sets the title with its rename tool, as the rule already instructs. No other change |
 | B. Does `UserPromptSubmit` fire with the full text of a prompt that opens with a plan command? | **Yes** (*trial*), for a typed `/plan-execute …` and for a multi-line copied portal prompt with a title line. Run in `claude -p`; the interactive CLI is covered by the manual check under Validation | The hook covers typed commands and copied prompts | — |
 
 Trial A also confirms, in the same sitting, that a hook-set title comes back as `session_title` on
@@ -148,7 +148,7 @@ Those sessions keep the title they had.
 
 | Path | Works in | Covers |
 | --- | --- | --- |
-| Hook | Claude CLI (*trial*); the desktop app subject to Trial A | Any prompt that carries a title line or opens with a plan command |
+| Hook | Claude CLI (*trial*) and the desktop app (Trial A, confirmed 2026-12-01) | Any prompt that carries a title line or opens with a plan command |
 | Copied portal prompt | Every harness | Shows the identifier to the agent and the person; in Claude it also feeds the hook |
 | Rule | Every harness, as far as the agent's tools allow | Sub-task launches, `Quick Change:` and stages the agent starts itself where it has a rename tool, and the paste-ready rename line for plan stages in Codex |
 
