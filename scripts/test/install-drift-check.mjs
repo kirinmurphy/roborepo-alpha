@@ -151,6 +151,22 @@ try {
   fs.rmSync(settingsPath, { recursive: true });
   writeSettings(current);
 
+  // Codex's rules file is compared with what the permission render writes, as a permission file.
+  const codex = path.join(home, ".codex");
+  const rulesFile = path.join(codex, "rules", "roborepo.rules");
+  fs.mkdirSync(path.dirname(rulesFile), { recursive: true });
+  fs.writeFileSync(path.join(codex, "MANAGED_BY_ROBOREPO.md"), "managed\n");
+  fs.writeFileSync(path.join(codex, "config.toml"), "");
+  fs.copyFileSync(path.join(repoRoot, "generated", "codex", "rules", "roborepo.rules"), rulesFile);
+  const withCodex = run();
+  assert.doesNotMatch(withCodex.stdout, /roborepo\.rules/, `a rules file that matches the render\n${withCodex.stdout}`);
+  fs.writeFileSync(rulesFile, "# an older rules file\n");
+  const staleRules = run();
+  assert.equal(staleRules.status, 1, staleRules.stdout + staleRules.stderr);
+  assert.match(staleRules.stdout.split("\n")[0], /\b1 permission policy file\b/, staleRules.stdout);
+  assert.match(staleRules.stdout, /^ {2}codex: ~\/\.codex\/rules\/roborepo\.rules differs from the permission rules this checkout renders$/m);
+  fs.rmSync(codex, { recursive: true });
+
   // With no RoboRepo install in the home there is nothing to compare.
   fs.rmSync(path.join(claude, "MANAGED_BY_ROBOREPO.md"));
   expectCurrent("a home RoboRepo never installed into");
