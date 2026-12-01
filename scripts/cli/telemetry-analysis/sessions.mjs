@@ -1,5 +1,4 @@
-import { hasHarnessProvider, getHarnessProvider } from "../../harnesses/registry.mjs";
-import { sessionKeyOf, minStr, maxStr } from "./captures.mjs";
+import { sessionKeyOf, minStr, maxStr, overstatedTotal } from "./captures.mjs";
 import { LONG_SESSION_COUNT, STARTUP_MAX_MODEL_CALLS } from "./policy.mjs";
 // Session identity, activity summaries, and context shared by every finding.
 export function rollupSessions(captures) {
@@ -32,7 +31,7 @@ export function rollupSessions(captures) {
     if (event.repo?.sha) current.sha = event.repo.sha;
     if (event.session?.model && event.session.model !== PLACEHOLDER_MODEL) current.models.add(event.session.model);
     trackCounter(current.counterStates, event);
-    if (countedEveryEntry(event)) current.tokens_overstated = true;
+    if (overstatedTotal(event)) current.tokens_overstated = true;
     current.captures += 1;
     // Title = the earliest prompt preview seen for the session (the opening ask).
     const preview = event.prompt?.preview ?? null;
@@ -64,13 +63,6 @@ export function rollupSessions(captures) {
 // The harness writes this in place of a model on messages it generates itself, such as an error
 // notice; it is not a model the session ran on.
 const PLACEHOLDER_MODEL = "<synthetic>";
-
-// Whether a capture's stored total is known to run high. The harness's provider answers, since
-// only it knows how its transcripts were once parsed; a harness without the method is never marked.
-function countedEveryEntry(event) {
-  if (!hasHarnessProvider(event.harness)) return false;
-  return getHarnessProvider(event.harness).adapters.transcripts?.overstatedTotal?.(event) === true;
-}
 
 // The sessions whose totals are overstated, which harnesses they belong to, and how many tokens they
 // report, so the page can say how much of a figure rests on them.
