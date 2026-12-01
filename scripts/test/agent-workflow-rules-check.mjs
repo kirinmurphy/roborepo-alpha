@@ -38,7 +38,7 @@ const worktreeClauses = [
   "Create a new worktree for the work; never check out a new or different branch in the primary checkout.",
   "When the user explicitly asks for the work in the primary checkout, edit and commit there on the branch it has checked out, and leave the push to the user.",
   "delivers from that worktree: create no second worktree or branch.",
-  "confirm the branch has no commits ahead of `<remote>/<default branch>` and the worktree has no edits you did not make. If it has either, create a new worktree as above instead.",
+  "Check before the first edit: run `roborepo delivery fetch <remote>`, then confirm the branch name is unused on the remote, the branch has no commits ahead of `<remote>/<default branch>`, and the worktree has no edits you did not make. If any of these fails, create a new worktree as above instead.",
 ];
 const deliveryRule = (rendered) => rendered.match(/## Deliver Finished Work[^]*?(?=\n## |$)/)?.[0] ?? "";
 for (const harness of harnessIdsWithCapability("rules")) {
