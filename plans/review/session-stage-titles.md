@@ -510,5 +510,5 @@ title, because nothing reliable signals that the plan work ended.
 
 ### Approval
 - Decision: approved
-- Reviewed implementation commit: 8400ac8ff1176a65e81943eb1d4d22abf6b874b4
+- Reviewed implementation commit: 2a3f1f4c4bb8075101882c57b34f7d1da4d10566
 - Confirmed by: human
