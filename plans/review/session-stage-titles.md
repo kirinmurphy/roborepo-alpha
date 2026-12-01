@@ -1,10 +1,10 @@
 ---
 id: gcfw77cq
-next_action: Approve commit 8400ac8f in /plan-review, merge PR #89, then check the Codex rename line on the first plan command in Codex and run /plan-close
+next_action: Merge PR #89 on GitHub, check that Codex prints one /rename line on the first plan command after merge, then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "96r9wbj0", "0ubk9sug"]
-reviewed_commit: bfa57f1ba8c7a4ee0ccb76cc0d8916cb29fbe503
+reviewed_commit: 8400ac8ff1176a65e81943eb1d4d22abf6b874b4
 worktree: session-stage-titles
 ---
 # Session Titles Show the Workflow Stage
@@ -501,6 +501,7 @@ title, because nothing reliable signals that the plan work ended.
 - Status: complete
 - Reviewed implementation commit: 8400ac8ff1176a65e81943eb1d4d22abf6b874b4
 - Base commit: 72e330eef3e2e3bf7e5d606f4f197ad7139e823b
+- Human approval: the user answered "Approve 8400ac8f" to the approval question in /plan-review on 2026-12-01
 
 ### Approval
 - Decision: approved
