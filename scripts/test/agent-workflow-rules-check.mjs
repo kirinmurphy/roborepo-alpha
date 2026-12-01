@@ -3,7 +3,8 @@
 // current, so this pins the clauses themselves:
 //
 // - The shared delivery rule renders for every rules-capable harness, keeps its stop conditions,
-//   and delivers from a new worktree rather than a branch in the primary checkout.
+//   and delivers from a new worktree rather than a branch in the primary checkout, or from the
+//   session's own feature worktree when it already has one.
 // - The plan suite's Plan or No Plan section renders only where that package is enabled.
 // - The always-on branch-safety fragment states the workflow worktree exception.
 // - The Claude rule enters a linked worktree with `EnterWorktree`, not `change_directory`.
@@ -31,11 +32,12 @@ for (const clause of [
 ]) {
   assert.ok(shared.includes(clause), `shared rules keep the delivery clause: "${clause}"`);
 }
-// Work is delivered from a new worktree; the primary checkout never gets a new or different branch,
-// and work the user asks for there is committed locally and pushed by the user.
+// Work is delivered from a new worktree, or the session's own feature worktree; the primary checkout
+// never gets a new or different branch, and work the user asks for there is committed locally and pushed by the user.
 const worktreeClauses = [
   "Create a new worktree for the work; never check out a new or different branch in the primary checkout.",
   "When the user explicitly asks for the work in the primary checkout, edit and commit there on the branch it has checked out, and leave the push to the user.",
+  "delivers from that worktree: create no second worktree or branch.",
 ];
 const deliveryRule = (rendered) => rendered.match(/## Deliver Finished Work[^]*?(?=\n## |$)/)?.[0] ?? "";
 for (const harness of harnessIdsWithCapability("rules")) {

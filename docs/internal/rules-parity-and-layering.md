@@ -96,7 +96,10 @@ is unused, runs `roborepo delivery fetch <remote>`, and creates the worktree wit
 authorizes that one worktree without asking (`06-branch-safety.md`). Starting from the remote
 default branch keeps unpublished local commits out of the pull request. The folder is the plan
 store's `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup,
-else `~/.worktrees/<repo name>`. The agent's own uncommitted edits already in the primary checkout
+else `~/.worktrees/<repo name>`. A session already running in a linked worktree on a feature
+branch with no other work, such as one the app made for it, delivers from that worktree instead of
+creating a second one, after confirming the branch carries no commits beyond the remote default
+branch other than its own. The agent's own uncommitted edits already in the primary checkout
 move over through a stash of only their paths; a file that also holds someone else's edits is left
 for the user to decide, because a stash takes whole files.
 

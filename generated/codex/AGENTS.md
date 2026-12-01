@@ -144,6 +144,11 @@ commits out of the pull request. Take the folder, without asking, from the first
 | A worktree folder the user confirmed for cleanup on the portal's Home page | That folder |
 | Neither | `~/.worktrees/<repo name>` |
 
+A session that already runs in a linked worktree on a feature branch holding no other work, such as
+one the app made for the session, delivers from that worktree: create no second worktree or branch.
+Before the first push, confirm the branch has no commits ahead of `<remote>/<default branch>` other
+than this work's; report any that are and pause delivery.
+
 If your own edits for the work already sit uncommitted in the primary checkout, move only those
 paths: `git stash push --include-untracked -m <tag> -- <paths>` there, then apply that stash entry
 in the new worktree and drop it. A stash takes whole files, so a path that also holds edits you did
