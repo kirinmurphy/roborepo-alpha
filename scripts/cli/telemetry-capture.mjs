@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { telemetryCollectorDir, telemetryDir, telemetrySpoolDir } from "./state-paths.mjs";
-import { measureLog } from "../../modules/retention/index.mjs";
+import { stateDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir } from "./state-paths.mjs";
+import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measureLog } from "../../modules/retention/index.mjs";
 // Direct leaf-module import, not getHarnessProvider(...).adapters.transcripts.parse: this hot
 // PreToolUse/PostToolUse path must not pay to load either provider's full adapter module (root
 // config, permissions, MCP, etc.) just to append one JSONL line. The registry dispatch is for
@@ -107,6 +107,7 @@ export async function telemetryCaptureCommand(args) {
     biggest_result: stats ? stats.biggest_result : null,
   };
   ensureTelemetryDirs();
+  if (event === "SessionStart") pruneCollector();
   const spoolFile = path.join(telemetrySpoolDir, `${options.harness}.jsonl`);
   fs.appendFileSync(spoolFile, JSON.stringify(record) + "\n");
   capSpool(spoolFile);
@@ -142,6 +143,21 @@ function capSpool(spoolFile) {
     fs.writeFileSync(spoolFile, keep.join("\n") + "\n");
   } catch {
     // Best-effort: a failed trim just means the file stays large until the next successful capture.
+  }
+}
+
+// Apply the collector store's age and byte bounds. Runs once per session start rather than per
+// tool call, because measuring means a stat of every cursor file and the per-tool-call path must
+// stay cheap. A live session rewrites its cursors on every event, so its files are never the old
+// ones. Best-effort: pruning must never fail a capture.
+export function pruneCollector({ stateRoot = stateDir, now = new Date() } = {}) {
+  try {
+    const store = findRetentionStore(stateRoot, TELEMETRY_COLLECTOR_STORE_ID);
+    const verdict = measureFileSet({ dirPath: store.target, policy: store.policy, filter: store.filter, now });
+    for (const filePath of verdict.files) fs.rmSync(filePath, { force: true });
+    return verdict.files.length;
+  } catch {
+    return 0;
   }
 }
 
@@ -551,11 +567,21 @@ async function resolveConfigSnapshotId(event, sessionId, harness, stats) {
       return null;
     }
   }
+  let snapshotId;
   try {
-    return JSON.parse(fs.readFileSync(cachePath, "utf8")).snapshot_id ?? null;
+    snapshotId = JSON.parse(fs.readFileSync(cachePath, "utf8")).snapshot_id ?? null;
   } catch {
     return null;
   }
+  // Every other cursor is rewritten on each event; this one is only read. Touch it so its mtime
+  // tracks session activity too, or pruneCollector would expire it in a session that is still live.
+  try {
+    const now = new Date();
+    fs.utimesSync(cachePath, now, now);
+  } catch {
+    // Best-effort; at worst a session quiet past the collector's age bound loses its snapshot id.
+  }
+  return snapshotId;
 }
 
 // Dynamic import (not a top-level one) is the whole point here: config.mjs pulls in

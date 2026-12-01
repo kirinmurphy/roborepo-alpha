@@ -178,22 +178,22 @@ then the run proceeds without questions.
     - the implementation diff;
     - runtime behavior;
     - acceptance criteria.
-11. Set up and start the repository-appropriate test/development environment or build that
-    exercises the delivered behavior. Determine how to do this from the repository's own
-    instructions, scripts, configuration, and conventions; do not assume a universal framework,
-    command, or launch rule. Start it where the user's own tooling can find it:
-    - Make the target worktree the process's working directory; a script path into the worktree
-      run from another folder is not enough. Tools that map a running server to a checkout read
-      the process's working directory, so that server is filed under the other folder's branch.
-      A harness launch configuration that starts the server must also change into the worktree.
-    - Use the user's normal local state and configuration by default. Isolate them (a scratch data
-      directory or state root) only when exercising the change would write state the user would
-      not want touched, such as a migration, a first-run flow, or a destructive action. Isolated
-      servers may be hidden from the user's tooling, so the handoff says it is isolated and why.
+11. Decide from the changed files, not from a description of the work, whether to start an
+    environment. List the files the plan changed against its base. When any is served or loaded by
+    something the repository runs for a person to open (a page, its dev server, an API a page
+    calls), set up and start it; one served file in a mostly command-line plan still counts, and
+    only a diff with no served file may report `none`. Learn what is served and how to start it
+    from the repository's own instructions, scripts, and conventions. Start it where the user's
+    own tooling can find it:
+    - Make the target worktree the process's working directory, in a harness launch configuration
+      too. Tools that map a running server to a checkout read that directory, so a script path
+      into the worktree run from another folder files the server under the other folder's branch.
+    - Use the user's normal local state and configuration. Isolate them (a scratch state root)
+      only when the change would write state the user would not want touched, such as a migration
+      or a destructive action; isolated servers may be hidden from the user's tooling.
     - Leave it running for manual verification, and open its URL in the harness's browser pane
       when one exists (in the Claude desktop app, `preview_start` with the URL).
-    Report the URL in the handoff. If the repository cannot expose a link, record what was started
-    and why no link is available.
+    Report the URL in the handoff, and a failed start as failed with its command and error.
 12. Run completion-level verification, including manual verification against the started
     environment when applicable, and attempt every `## Not tested` entry (see Not Tested). Apply
     the behavioral evidence handoff below before committing.
@@ -203,7 +203,7 @@ then the run proceeds without questions.
     uncommitted. If the run made no implementation changes because the work was already complete,
     report that no implementation commit was needed. Never create this commit on the primary
     checkout or base branch. Then push it, opening the draft pull request.
-14. Run the Validation Loop (below), pushing each pass's fixes as they are committed.
+14. Run the Validation Loop (below), pushing each pass's fixes and repeating step 11 for them.
 15. Decide implementation completion (below).
 16. Report the final state.
 
@@ -286,7 +286,7 @@ A plan in `review/` returns here only to fix what review recorded.
    deciding an escalated question. A finding marked `fixed in review` is already resolved; leave it
    as it is.
 2. Fix each finding within the plan's existing requirements, with the same verification discipline
-   as the Implementation Workflow, including the behavioral evidence handoff, then run the Validation Loop over the result.
+   as the Implementation Workflow, including its environment step (reuse a server running from the worktree only while it runs the current code; restart a stale one) and the behavioral evidence handoff, then run the Validation Loop over the result.
 3. Check each fixed finding off and add its resolution after a dash, for example
    `- [x] Missing retry test — added and verified`. Never edit `### Approval`: a code change already
    makes a recorded approval stale, and only `/plan-review` records a new one.
@@ -319,6 +319,9 @@ one of the states `/plan-write`'s `references/plan-schema.md` defines:
 | Only a person can make it | Open, ending `Needs a person: <why an agent cannot>` |
 
 The schema lists the accepted `Needs a person:` reasons and shows an example entry in each state.
+An entry left open for the user gives the exact command or steps and the expected result before its
+reason: `/plan-review` walks the user through these one at a time and judges each result against
+what the entry says, so an entry that only names a topic leaves review to guess what passing means.
 
 A blocked check is retried through the harness's normal route before it is written down:
 

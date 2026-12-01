@@ -101,7 +101,18 @@ assert.ok(claudePermissions(manifest, { behaviors: { "push-code": "deny" } }, { 
       renderPermissionsTo(tmp, { manifest, agentIdentityProviders });
       const preview = previewPermissionRenders(tmp, { manifest, agentIdentityProviders }).find((entry) => entry.file === codexConfigFile);
       assert.ok(preview, "the Codex config is previewed");
-      assert.equal(preview.render(), fs.readFileSync(codexConfigFile, "utf8"), `identity ${agentIdentityProviders.length ? "on" : "off"}: the preview matches the live render`);
+      const identityOn = agentIdentityProviders.length > 0;
+      assert.equal(preview.render(), fs.readFileSync(codexConfigFile, "utf8"), `identity ${identityOn ? "on" : "off"}: the preview matches the live render`);
+      // The rules file is previewed too, for the same identity state, so an installed file that
+      // lifts the identity's prompts is not read as behind the copy shipped in the checkout.
+      const rulesFile = path.join(tmp, ".codex", CODEX_RULES_HOME_SUB);
+      const rulesPreview = previewPermissionRenders(tmp, { manifest, agentIdentityProviders }).find((entry) => entry.file === rulesFile);
+      assert.ok(rulesPreview, "the Codex rules file is previewed");
+      assert.equal(rulesPreview.cwdDependent, false, "the rules file renders the same from any folder");
+      assert.equal(rulesPreview.current, fs.readFileSync(rulesFile, "utf8"));
+      assert.equal(rulesPreview.render(), rulesPreview.current, `identity ${identityOn ? "on" : "off"}: the rules preview matches the live render`);
+      const shipped = fs.readFileSync(path.join(repoRoot, "generated", "codex", "rules", "roborepo.rules"), "utf8");
+      assert.equal(rulesPreview.render() === shipped, !identityOn, "only the identity-off render equals the shipped copy");
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

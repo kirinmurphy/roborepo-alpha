@@ -444,8 +444,15 @@ the agent runs every check it can, so you are asked only for what an agent canno
 | Open, blocked by a tool | `Blocked:`, the exact command, and its error | You allow the command; the agent then runs the check |
 | Cleared by an agent | `— Verified by agent`, the date, commit, command or method, and result | Already settled |
 | Cleared by you | `— Confirmed by the user`, the date, and what you reported | Already settled |
+| Cleared by a check you ran | `— Run by the user`, the date, commit, command or action, and the result the agent read | Already settled |
 
-An agent never checks off a check only a person can make, never clears an entry without recorded
+`/plan-review` walks you through the open entries one at a time instead of handing you a list. For
+each it states the expected result, gives you the one command to run or the one action to take, and
+reads the result itself where it can: a command's output, a file, a page. You only report in your
+own words when the check is a judgment, such as how a page looks, or leaves nothing an agent can
+read. You can skip a check; it stays open and blocks approval until it is settled.
+
+An agent never checks off a check of human judgment, never clears an entry without recorded
 passing evidence, and never approves on your behalf or infers your approval; it records approval
 only from your explicit answer. A check that runs and fails is a defect the agent fixes, not an
 entry. Deleting an entry is your decision, with the reason in the plan's

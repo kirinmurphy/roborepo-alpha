@@ -17,11 +17,13 @@ import {
   FILE_SET_SHAPE,
   FOLDER_SET_SHAPE,
   LOG_SHAPE,
+  TELEMETRY_COLLECTOR_STORE_ID,
   assertBounded,
   describeFileSet,
   describeFolderSet,
   dropCountForBytes,
   findRetentionStore,
+  isTelemetryCollectorFile,
   measureFileSet,
   measureFolderSet,
   measureLog,
@@ -244,6 +246,21 @@ try {
 
   assert.equal(findRetentionStore(tempRoot, "developer-runtime-history")?.policy.maxAgeDays, 14);
   assert.equal(findRetentionStore(tempRoot, "nope"), null);
+
+  // The telemetry collector is age-bounded (cursors outlive their session only so a resume can
+  // continue) and counts only the cursor kinds capture writes.
+  const collector = findRetentionStore(tempRoot, TELEMETRY_COLLECTOR_STORE_ID);
+  assert.equal(collector.shape, FILE_SET_SHAPE);
+  assert.equal(collector.target, path.join(tempRoot, "telemetry", "collector"));
+  assert.equal(collector.policy.maxAgeDays, 30, "collector cursors expire 30 days after their session's last event");
+  assert.ok(collector.policy.maxBytes > 0, "collector has a byte backstop");
+  assert.equal(collector.filter, isTelemetryCollectorFile);
+  for (const kind of ["activity", "callseq", "cursor", "snapshot", "tool", "transcript"]) {
+    assert.ok(isTelemetryCollectorFile(`${kind}-0a1b2c.json`), `${kind} cursors are counted`);
+  }
+  for (const name of ["notes.json", "cursor-0a1b2c.json.tmp", "other-0a1b2c.json", "cursor-.json"]) {
+    assert.equal(isTelemetryCollectorFile(name), false, `${name} is not a collector cursor`);
+  }
 
   // Registered policies must survive validation — a bad literal in the registry fails here, not at
   // the first append on a user's machine.

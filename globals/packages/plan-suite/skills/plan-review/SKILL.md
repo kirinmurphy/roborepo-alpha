@@ -34,8 +34,8 @@ Before ending a response, apply the first matching outcome:
 Never end a pending review without an actionable prompt to continue, unless the human explicitly
 chose to stop or defer. Use the harness's structured question tool when available; otherwise end
 with the question itself. A next-command suggestion or an offer such as "I can continue" is not
-a prompt. For required manual checks, name the steps and expected result and ask the human to
-report the outcome; never confirm it on their behalf.
+a prompt. For required manual checks, walk the human through them one at a time as step 6
+describes; never confirm one on their behalf.
 
 When the human answers, resume the appropriate step without requiring another `/plan-review`
 invocation. Recheck freshness before relying on earlier evidence. Resolve newly unblocked work
@@ -257,6 +257,13 @@ reference's Watch CI table, or name the exception (a base failure, or no checks 
 made here is a step 5 fix: commit and push it, run another Validator pass over it, then confirm
 again. A Blocked result keeps `### Result` pending, presented as the outstanding blocker.
 
+**Walk through the open checks before presenting.** When any `## Not tested` entry is still open,
+read [references/manual-walkthrough.md](references/manual-walkthrough.md) and follow it now: one
+check per turn, the expected result stated before the human acts, and each result saved to the plan
+as it lands. Do not hand the human the open checks as a list to work through alone, and do not ask
+for approval while the walkthrough is unfinished. The human runs what an agent may not; the agent
+reads the result wherever one can be read, and only the human settles a check of judgment.
+
 Then resolve the feature branch's tip as a full commit id: that is the implementation the human is
 asked to approve. Record `### Result` with `Status: complete`, that full reviewed implementation
 commit, and the full base commit synchronized in step 2. Commit this evidence before asking the
@@ -279,8 +286,9 @@ The first layer, always shown:
 - base failures, named as such, and issues outside this plan, each proposed as separate work when it
   is worth doing;
 - when the Validator reached its cap, the last pass's fixes, which were not revalidated;
-- the checks only the human can make: each open person-only `## Not tested` entry with its steps,
-  the expected result, and the reason an agent could not make it;
+- the checks only the human can make: each `## Not tested` entry the walkthrough left open, with
+  its steps, the expected result, and the reason an agent could not make it; entries the
+  walkthrough cleared appear as evidence, with who ran them;
 - the commands to allow: each `Blocked:` entry as the exact command a tool refused, and its error.
   A check an agent ran is evidence under its criterion, never a request to the human;
 - each escalated finding as a decision: the options, their consequences, and a recommendation.
@@ -306,6 +314,9 @@ question. An agent cannot approve, and passing tests are not approval.
 Approval needs every finding resolved and every `## Not tested` entry settled: person-only checks
 confirmed by the human, blocked ones run once allowed. Check a person-only entry off only from the
 human's explicit answer, quoting it: `— Confirmed by the user <date>: "<what they reported>"`.
+The one other route is a check the human ran whose result the agent read itself and compared with
+an expectation stated beforehand: `— Run by the user <date> at <commit>: <command or action> →
+<what the agent read>`. It never clears a check of human judgment.
 
 ```md
 ### Approval

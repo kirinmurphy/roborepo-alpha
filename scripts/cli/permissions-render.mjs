@@ -117,6 +117,21 @@ export function writeCodexRulesFile(codexHome, { manifest = loadPermissionManife
 // Whether `dir` reaches into the checkout through a link: its own, or one on a folder above it (a
 // Codex home linked into the checkout). A folder not made yet resolves through the nearest one that
 // exists, since writing would create it there.
+// What writeCodexRulesFile would leave in rules/roborepo.rules, in the shape previewPermissionRenders
+// returns. Null where it would not write: a rules folder linked into the checkout.
+function previewCodexRulesFile(provider, codexHome, { manifest, agentIdentityProviders }) {
+  const file = path.join(codexHome, CODEX_RULES_HOME_SUB);
+  if (linksIntoCheckout(path.dirname(file))) return null;
+  const isFile = fs.existsSync(file) && fs.lstatSync(file).isFile();
+  return {
+    provider,
+    file,
+    current: isFile ? fs.readFileSync(file, "utf8") : null,
+    cwdDependent: false,
+    render: () => renderCodexRules(manifest, {}, { agentIdentityProviders }),
+  };
+}
+
 function linksIntoCheckout(dir) {
   try {
     const lexical = path.resolve(dir);
@@ -208,6 +223,12 @@ export function previewPermissionRenders(
       cwdDependent: typeof adapter.workspaceRoots === "function" || typeof adapter.writablePaths === "function",
       render: () => adapter.render(target.seedCurrent && current !== null ? current : "", manifest, overrides, target.file, { ...permissionOptionsForProvider(provider, { cwd }), agentIdentityProviders }),
     });
+    // The rules file is written with the root config and follows the enabled agent identities, so the
+    // copy shipped in the checkout is the wrong thing to compare an installed one with.
+    if (provider.id === "codex") {
+      const rules = previewCodexRulesFile(provider, target.homeDir, { manifest, agentIdentityProviders });
+      if (rules) previews.push(rules);
+    }
   }
   return previews;
 }
