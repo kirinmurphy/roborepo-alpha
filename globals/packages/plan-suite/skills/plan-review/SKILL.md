@@ -146,10 +146,11 @@ merge-readiness <plan> --json` fails its "reviewed base implementation is curren
 human approved, too. Renew the review without asking first:
 
 1. Run `roborepo plans sync-base --base <base> --json` from the plan's worktree, and resolve any
-   conflict as above.
+   conflict as above. When it reports `landed`, the pull request already merged: stop this path and
+   follow the resume reference's landed route instead.
 2. Rerun the plan's own tests and the tests that cover the files the branch changes
-   (`git diff <base>...HEAD --name-only`). A conflict resolution that changed the branch's code is a
-   step 5 fix: run a Validator pass over it.
+   (`git diff <base>...HEAD --name-only`), and run a Validator pass over the merged result, as in
+   step 3, whether or not the merge had conflicts. Fix its **fix** findings as in step 5.
 3. Push the feature branch and wait for CI at the new head, by the shared reference's Watch CI
    procedure.
 4. Record the renewed review with `roborepo plans save`: `### Result` with the new full reviewed
