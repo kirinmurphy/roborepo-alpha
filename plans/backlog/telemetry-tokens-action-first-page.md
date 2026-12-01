@@ -248,7 +248,6 @@ insights stop producing action items; their data remains in Explore.
 - [ ] Phase 5: "Mark as tried" prefills the change dialog
 - [ ] Phase 5: demo data and seed updated
 - [ ] Documentation updated per Documentation impact
-- [ ] Remove the single-list, "Record what I tried" and ledger-collapse items from [[nl40n9vr]]
 
 ## Validation
 
