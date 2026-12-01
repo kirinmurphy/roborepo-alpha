@@ -321,6 +321,18 @@ export function loadPackageCatalog({ includeUnavailable = false, env = process.e
   return available.sort(packageSort);
 }
 
+// The skills README.md must name in its Automatic Helpers tables: RoboRepo's own skills that have no
+// slash command (a slash command is documented in the Commands table instead). A package from a
+// source the user added is someone else's, so it never counts, or adding a repo would fail doctor.
+export function readmeHelperSkillIds(packages) {
+  return packages
+    .filter((pkg) => pkg.sourceId === BUILTIN_SOURCE_ID)
+    .flatMap((pkg) => pkg.resources || [])
+    .filter((resource) => resource.type === "skill"
+      && !(resource.entrypoints || []).some((entrypoint) => entrypoint.type === "slash-command"))
+    .map((resource) => resource.id);
+}
+
 export function findPackageInManifest(pkgId) {
   return loadPackageCatalog({ includeUnavailable: true }).find((pkg) => pkg.id === pkgId) || null;
 }

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { repoRoot } from "./paths.mjs";
 import { loadPackageCatalog } from "./package-catalog.mjs";
+import { BUILTIN_SOURCE_ID } from "./package-sources.mjs";
 import { packageBoundaryFindings, pairedSkillRows, pairedSkillSection } from "./skill-package-boundaries.mjs";
 
 const AUDIT_REL = "docs/internal/skill-invocation-audit.md";
@@ -46,8 +47,14 @@ function manifestPolicies() {
   return new Map(packageSkillEntries().map((entry) => [entry.id, entry.policy]));
 }
 
+// The audit is a repo document generated from RoboRepo's own packages. A package from a source the
+// user added lives only on that machine, so counting it would make the committed audit stale there.
+function builtinPackages() {
+  return loadPackageCatalog({ includeUnavailable: true }).filter((pkg) => pkg.sourceId === BUILTIN_SOURCE_ID);
+}
+
 function packageSkillEntries() {
-  return loadPackageCatalog({ includeUnavailable: true }).flatMap((pkg) =>
+  return builtinPackages().flatMap((pkg) =>
     (pkg.resources || [])
       .filter((resource) => resource.type === "skill")
       .map((resource) => ({
@@ -202,7 +209,7 @@ function recommendation(policy, skillFindings) {
 // Skills grouped by package, as packageBoundaryFindings reads them.
 function packageSkillGroups(skills) {
   const byName = new Map(skills.map((skill) => [skill.name, skill]));
-  return loadPackageCatalog({ includeUnavailable: true }).map((pkg) => ({
+  return builtinPackages().map((pkg) => ({
     id: pkg.id,
     requires: pkg.requires || [],
     recommends: pkg.recommends || [],

@@ -585,7 +585,8 @@ check_orphan_tests() {
 
 # Helper-only shared skills must be documented in the README's Automatic Helpers table(s).
 # Skills with explicit slash commands are documented through the Commands table and
-# package-backed slash command rendering validates them.
+# package-backed slash command rendering validates them. Only RoboRepo's own packages count, not
+# ones from a source the user added (readmeHelperSkillIds in package-catalog.mjs).
 check_readme_skill_coverage() {
   local readme="${repo_root}/README.md" skill_name missing=0
   if ! command -v node >/dev/null 2>&1; then
@@ -600,13 +601,7 @@ check_readme_skill_coverage() {
     fi
   done < <(node -e '
     import(process.argv[1]).then((m) => {
-      for (const pkg of m.loadPackageCatalog({ includeUnavailable: true })) {
-        for (const resource of pkg.resources || []) {
-          if (resource.type !== "skill") continue;
-          const explicit = (resource.entrypoints || []).some((entrypoint) => entrypoint.type === "slash-command");
-          if (!explicit) console.log(resource.id);
-        }
-      }
+      for (const id of m.readmeHelperSkillIds(m.loadPackageCatalog({ includeUnavailable: true }))) console.log(id);
     });
   ' "${repo_root}/scripts/cli/package-catalog.mjs")
   [[ "${missing}" -eq 0 ]] && ok "README documents helper-only shared skills"

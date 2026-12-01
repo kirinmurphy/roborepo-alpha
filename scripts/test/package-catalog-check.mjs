@@ -5,7 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 // The rest of this repo derives the directory this way.
 import { fileURLToPath } from "node:url";
-import { loadPackageCatalog, validatePackageCatalog } from "../cli/package-catalog.mjs";
+import { loadPackageCatalog, readmeHelperSkillIds, validatePackageCatalog } from "../cli/package-catalog.mjs";
 import { loadSlashCommandPlan } from "../cli/slash-commands.mjs";
 import { readConfigSnapshot } from "../cli/config.mjs";
 import { buildOnboardSteps } from "../cli/presets.mjs";
@@ -20,6 +20,18 @@ function assert(condition, message) {
 
 const catalog = loadPackageCatalog({ includeUnavailable: true });
 validatePackageCatalog(catalog);
+
+// Doctor's README check covers RoboRepo's own helper-only skills: never a skill with a slash command,
+// and never one from a source the user added.
+{
+  const skill = (id, entrypoints) => ({ type: "skill", id, ...(entrypoints ? { entrypoints } : {}) });
+  const ids = readmeHelperSkillIds([
+    { sourceId: "builtin", resources: [skill("helper"), skill("commanded", [{ type: "slash-command" }]), { type: "rule", id: "a-rule" }] },
+    { sourceId: "someone-github-skill", resources: [skill("added-from-github")] },
+    { sourceId: "local", resources: [skill("saved-in-workspace")] },
+  ]);
+  assert(JSON.stringify(ids) === JSON.stringify(["helper"]), `README helper skills are builtin and command-less only: ${JSON.stringify(ids)}`);
+}
 
 // npm pack omits symlinks, so a linked file under a shipped package works from a checkout but is
 // missing from the published tarball. Share code with a real file or a re-export module instead.
