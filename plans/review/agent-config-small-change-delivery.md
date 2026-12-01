@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Review is complete and pull request 101 has merged; record the human's approval of commit d4ab7d1f with /plan-review, then run /plan-close.
+next_action: Approved and merged (pull request 101); run /plan-close to mark the plan finished and remove its worktree.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -470,6 +470,7 @@ Acceptance criteria:
 - Human review at d4ab7d1f: `node scripts/test/protected-branch-push-check.mjs` passed with the new redirect and `switch --` cases
 - Validation after the review fix: clean on human-review pass 2 at d4ab7d1f (fresh-context subagent); pass 1 found the three items above
 - CI at d4ab7d1f: ubuntu, macOS and windows-installer passed
+- Approval answer 2026-12-01: asked to approve the reviewed commit d4ab7d1f (merged as pull request 101), the user chose "Approve d4ab7d1f"; recorded with `roborepo plans approve`
 - Manual check 1 (installed rules) attempted before merge 2026-12-01: `roborepo update` from the worktree installed from the main checkout (the global `roborepo` command links there), so both counts were 0; the worktree's own `bin/roborepo update` stopped on a global command conflict and changed nothing. Both Not tested entries can run only after the merge.
 
 ### Result
