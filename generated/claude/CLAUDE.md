@@ -146,8 +146,9 @@ commits out of the pull request. Take the folder, without asking, from the first
 
 A session that already runs in a linked worktree on a feature branch holding no other work, such as
 one the app made for the session, delivers from that worktree: create no second worktree or branch.
-Before the first push, confirm the branch has no commits ahead of `<remote>/<default branch>` other
-than this work's; report any that are and pause delivery.
+Check before the first edit: run `roborepo delivery fetch <remote>`, then confirm the branch has no
+commits ahead of `<remote>/<default branch>` and the worktree has no edits you did not make. If it
+has either, create a new worktree as above instead.
 
 If your own edits for the work already sit uncommitted in the primary checkout, move only those
 paths: `git stash push --include-untracked -m <tag> -- <paths>` there, then apply that stash entry

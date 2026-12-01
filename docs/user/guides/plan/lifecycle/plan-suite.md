@@ -79,7 +79,8 @@ without a plan, and a three-line hook change cannot.
 - **No plan, and the agent is sure:** it goes ahead. It creates a new worktree from the remote
   default branch, makes the change there, and opens a pull request for you to merge. Your main
   checkout stays on the branch it has checked out. A session that already runs in its own feature worktree,
-  such as one the app made for it, delivers from that worktree instead of making a second one.
+  such as one the app made for it, delivers from that worktree instead of making a second one,
+  as long as that worktree holds no other work.
 - **No plan, but unsure of an answer:** it asks you before editing.
 - **A plan:** it stops and offers `/plan-write`.
 
