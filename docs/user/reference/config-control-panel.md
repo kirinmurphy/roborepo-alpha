@@ -119,7 +119,8 @@ CLI shows without a restart.
 The usual path:
 
 1. On the Local tab, select **Add a Folder** and enter a folder path; on the Remote tab, select
-   **Add a Repo** and enter a GitHub URL. Either takes an optional id. Use a full path or one
+   **Add Skills from GitHub** and enter a GitHub URL. Once you enter it, the dialog shows the
+   source id the add will use (the folder's name, or `<owner>-<repo>`), which you can change. Use a full path or one
    starting with `~/`. Each tab takes only its own kind: a repo URL on Local, or a folder on
    Remote, is refused with the tab it belongs on. A GitHub repo is fetched and listed first, which
    can take several minutes; the source shows as "Adding…" and the rest of the page stays usable.
@@ -167,7 +168,8 @@ active package is re-applied to the harnesses, as `roborepo package update` does
 deleted; a Local package's folder is never touched.
 
 A Remote tab with no packages and no sources shows only a short note on what goes there and
-**Add a Repo**. An unused Local tab shows a note that leads with asking your agent to save a skill
+**Add Skills from GitHub**. A repo may hold one skill or many; each gets its own **Install**, and
+**Install All** takes everything it has now. An unused Local tab shows a note that leads with asking your agent to save a skill
 ("save this as a skill" in a session), with **Add a Folder** second, above its Sources section.
 A tab's **Sources** section lists that tab's sources: their location and how many packages each
 offers and has installed, plus trust for a GitHub repo; **Show packages** lists what a source

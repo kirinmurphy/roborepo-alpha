@@ -245,6 +245,7 @@ callbacks (`reapplyPackage` for update; `disablePackage` and `retireStrandedPack
 | --- | --- | --- |
 | `GET /api/packages` | `packageView()` | server |
 | `GET /api/packages/sources`, `GET /api/packages/sources/:id` | `listSources()`, `sourceInfo(id)` | server |
+| `GET /api/packages/source-id?location=&kind=` | `defaultSourceId()`: the id an add would derive, for the add dialog | server |
 | `POST /api/packages/sources` `{ location, id? }` | `addSource()` | child for a git URL, server for a folder (`isFolderLocation`) |
 | `POST /api/packages/sources/:id/refresh` | `refreshSources(id)` | child |
 | `POST /api/packages/sources/:id/enabled` `{ enabled }` | `setSourceEnabled()` | server |

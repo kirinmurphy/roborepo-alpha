@@ -1292,6 +1292,10 @@ dialog#config-modal .modal-path {
   border: 1px solid var(--line);
   border-radius: 5px;
 }
+.add-source-hint {
+  font-size: var(--text-2xs);
+  color: var(--dim);
+}
 .add-source-note {
   margin: 0;
   font-size: var(--text-2xs);

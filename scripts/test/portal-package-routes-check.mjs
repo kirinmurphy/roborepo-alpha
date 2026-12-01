@@ -113,6 +113,14 @@ try {
     return result.body.result;
   };
 
+  // The id an add would derive, for the add dialog: a folder's name (a typed `~/` is the home
+  // folder), `<owner>-<repo>` for GitHub, and none for a location no add would take.
+  const sourceIdFor = (location, kind) => ok("GET", `/api/packages/source-id?${new URLSearchParams({ location, kind })}`);
+  assert.deepEqual(await sourceIdFor("~/My Packages", "local"), { id: "my-packages" });
+  assert.deepEqual(await sourceIdFor("https://github.com/Acme/Agent.Skills", "remote"), { id: "acme-agent-skills" });
+  assert.deepEqual(await sourceIdFor("not a url", "remote"), { id: null });
+  assert.equal((await call("GET", "/api/packages/source-id?location=x&kind=other")).status, 400);
+
   // Sources: a folder is added in process, a git URL in a child; both return the service result.
   const addedFolder = await ok("POST", "/api/packages/sources", { location: folder, id: "routefolders" });
   assert.equal(addedFolder.source.id, "routefolders");

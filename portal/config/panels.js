@@ -374,10 +374,10 @@ const ADD_SOURCE_TEXT = {
     submit: "Add Folder",
   },
   remote: {
-    title: "Add a Remote Repo",
+    title: "Add Skills from GitHub",
     label: "GitHub URL",
     placeholder: "https://github.com/owner/repo",
-    note: "The repo is fetched and listed first, which can take several minutes. Nothing installs until you choose it.",
+    note: "RoboRepo lists every skill and package in the repo first, which can take a few minutes. Nothing installs until you choose: one at a time, or Install All.",
     submit: "Add Repo",
   },
 };
@@ -391,7 +391,38 @@ export function createAddSourceDialog() {
   const labelEl = document.getElementById("add-source-location-label");
   const noteEl = document.getElementById("add-source-note");
   const submitEl = document.getElementById("add-source-submit");
+  const idFieldEl = document.getElementById("add-source-id-field");
   let settle = null;
+  let kind = null;
+  // Set once the person types their own id; clearing the field hands it back to the derived one.
+  let idEdited = false;
+  let lookup = 0;
+  let lookupTimer = null;
+
+  // Asks the service what id this location would get, so the field shows what the add will use.
+  // Only the latest lookup fills the field.
+  function deriveId() {
+    clearTimeout(lookupTimer);
+    const location = locationEl.value.trim();
+    idFieldEl.hidden = !location;
+    if (!location || idEdited) return;
+    const current = ++lookup;
+    lookupTimer = setTimeout(() => {
+      api.fetchDefaultSourceId(location, kind)
+        .then((result) => {
+          if (current === lookup && !idEdited) idEl.value = result?.id || "";
+        })
+        .catch(() => {
+          if (current === lookup && !idEdited) idEl.value = "";
+        });
+    }, 200);
+  }
+
+  locationEl.addEventListener("input", deriveId);
+  idEl.addEventListener("input", () => {
+    idEdited = Boolean(idEl.value.trim());
+    if (!idEdited) deriveId();
+  });
 
   function finish(value) {
     const resolve = settle;
@@ -412,10 +443,15 @@ export function createAddSourceDialog() {
   });
 
   // `kind`: "local" or "remote", the tab the add was started from.
-  function ask(kind) {
+  function ask(tab) {
     finish(null);
     formEl.reset();
-    const text = ADD_SOURCE_TEXT[kind];
+    kind = tab;
+    idEdited = false;
+    lookup++;
+    clearTimeout(lookupTimer);
+    idFieldEl.hidden = true;
+    const text = ADD_SOURCE_TEXT[tab];
     titleEl.textContent = text.title;
     labelEl.textContent = text.label;
     locationEl.placeholder = text.placeholder;

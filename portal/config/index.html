@@ -132,9 +132,11 @@
             <span id="add-source-location-label"></span>
             <input type="text" id="add-source-location" name="location" required autocomplete="off" spellcheck="false" />
           </label>
-          <label class="add-source-field">
-            <span>Id (optional)</span>
-            <input type="text" id="add-source-id" name="id" autocomplete="off" spellcheck="false" placeholder="derived from the repo or folder name" />
+          <!-- Shown once a location is typed, filled with the id the add would derive. -->
+          <label class="add-source-field" id="add-source-id-field" hidden>
+            <span>Source id</span>
+            <input type="text" id="add-source-id" name="id" autocomplete="off" spellcheck="false" aria-describedby="add-source-id-hint" />
+            <span class="add-source-hint" id="add-source-id-hint">RoboRepo's name for this source. Commands name its packages as <code>&lt;id&gt;/&lt;package&gt;</code>. Change it for a shorter name.</span>
           </label>
           <p class="add-source-note" id="add-source-note"></p>
         </div>
@@ -201,8 +203,9 @@
     <template id="tpl-sources-onboarding-remote">
       <div class="sources-onboarding">
         <strong>No remote packages yet</strong>
-        <p>Add a GitHub repo, yours or someone else's. Each package installs as a copy pinned to one commit, and Update shows what changed before you take it.</p>
-        <button type="button" data-btn="cta" data-slot="add">Add a Repo</button>
+        <p>Get skills from a GitHub repo, yours or someone else's. A repo can hold one skill or many. Once it is added, each skill has its own Install, so you take only the ones you want, or Install All takes everything the repo has now.</p>
+        <p>Each install is a copy pinned to one commit, and Update shows what changed before you take it.</p>
+        <button type="button" data-btn="cta" data-slot="add">Add Skills from GitHub</button>
       </div>
     </template>
     <template id="tpl-source-row">

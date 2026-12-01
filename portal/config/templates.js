@@ -876,9 +876,9 @@ export function sourcesSection(tab, sources, state, callbacks, { withAdd = true 
   const panel = tpl("tpl-sources-section");
   panel.querySelector('[data-slot="desc"]').textContent = tab === "local"
     ? "Folders on this computer. Their packages are used in place."
-    : "GitHub repos. Each package installs as a copy pinned to one commit.";
+    : "GitHub repos. Install their skills one at a time, or Install All from a repo. Each install is a copy pinned to one commit.";
   const add = panel.querySelector('[data-slot="add"]');
-  add.textContent = tab === "local" ? "Add a Folder" : "Add a Repo";
+  add.textContent = tab === "local" ? "Add a Folder" : "Add Skills from GitHub";
   add.hidden = !withAdd;
   add.addEventListener("click", () => callbacks.onAdd());
   const status = panel.querySelector('[data-slot="status"]');

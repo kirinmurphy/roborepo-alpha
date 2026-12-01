@@ -13,6 +13,7 @@ import { defineRoutes } from "./portal-router.mjs";
 import {
   PackageServiceError,
   addSource,
+  defaultSourceId,
   installAll,
   installPackage,
   isFolderLocation,
@@ -80,6 +81,11 @@ function withBody(handler) {
   };
 }
 
+// A typed `~/…` means the home folder, as it does in the shell the CLI runs in.
+function typedLocation(location) {
+  return location.trim().replace(/^~(?=$|[\\/])/, os.homedir());
+}
+
 const isRevision = (value) => value === undefined || value === null || (typeof value === "string" && /^[0-9a-f]{40}$/.test(value));
 
 export const packagesRoutes = defineRoutes([
@@ -107,14 +113,28 @@ export const packagesRoutes = defineRoutes([
       if (typeof location !== "string" || !location.trim()) throw usage(shape);
       if (id !== null && typeof id !== "string") throw usage(shape);
       if (kind !== null && kind !== "local" && kind !== "remote") throw usage(shape);
-      // A typed `~/…` means the home folder, as it does in the shell the CLI runs in. A folder is
-      // read from disk, resolved here so it names the folder the server sees; only a git source
-      // runs Git. A Local add that names no folder is refused here, without starting Git.
-      const typed = location.trim().replace(/^~(?=$|[\\/])/, os.homedir());
+      // A folder is read from disk, resolved here so it names the folder the server sees; only a
+      // git source runs Git. A Local add that names no folder is refused here, without starting Git.
+      const typed = typedLocation(location);
       const folder = isFolderLocation(typed);
       if (folder || kind === "local") return addSource({ location: folder ? path.resolve(typed) : typed, id: id?.trim() || null, kind });
       return runPackageServiceInChild("addSource", [{ location: typed, id: id?.trim() || null, kind }], { actor });
     }),
+  },
+  {
+    // The id an add would give this location, shown in the add dialog before the add. Runs no Git.
+    method: "GET",
+    path: "/api/packages/source-id",
+    handler: (req, res, { qs }) => {
+      const query = new URLSearchParams(qs);
+      const location = query.get("location") || "";
+      const kind = query.get("kind");
+      answer(res, () => {
+        if (kind !== null && kind !== "local" && kind !== "remote") throw usage("kind must be local or remote");
+        return { id: defaultSourceId(typedLocation(location), kind) };
+      });
+      return true;
+    },
   },
   {
     method: "GET",

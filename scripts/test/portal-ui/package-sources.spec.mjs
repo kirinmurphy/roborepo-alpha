@@ -99,8 +99,11 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(sourceRow(page, "local")).toContainText("Workspace");
   await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
   await page.getByRole("button", { name: "Add a Folder" }).click();
+  // The id field waits for a location, then shows the id the add would give it.
+  await expect(page.getByLabel("Source id")).toBeHidden();
   await page.getByLabel("Folder path").fill(folder);
-  await page.getByLabel("Id (optional)").fill("uifolder");
+  await expect(page.getByLabel("Source id")).toHaveValue("ui-folder");
+  await page.getByLabel("Source id").fill("uifolder");
   await page.getByRole("button", { name: "Add Folder", exact: true }).click();
   await expect(sourceRow(page, "uifolder")).toBeVisible();
   await expect(page.locator(".sources-status")).toContainText("Added uifolder: 1 package available.");
@@ -203,13 +206,14 @@ test("package sources and installs agree between the portal and the CLI", async 
   expect(cliJson("package", "source", "list").map((source) => source.id)).not.toContain("uiextra");
   // Remote takes only repos: the folder source's own folder is refused there.
   await page.getByRole("tab", { name: /Remote/ }).click();
-  await page.getByRole("button", { name: "Add a Repo" }).click();
+  await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill(folder);
   await page.getByRole("button", { name: "Add Repo", exact: true }).click();
   await expect(page.locator(".sources-status")).toHaveText(`${folder} is a folder on this computer; add it on the Local tab`);
-  await page.getByRole("button", { name: "Add a Repo" }).click();
+  await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill(pathToFileURL(extra).href);
-  await page.getByLabel("Id (optional)").fill("uiextra");
+  await expect(page.getByLabel("Source id")).toHaveValue("ui-extra");
+  await page.getByLabel("Source id").fill("uiextra");
   await page.getByRole("button", { name: "Add Repo", exact: true }).click();
   await expect(page.getByRole("tab", { name: /Remote/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".sources-status")).toContainText("Added uiextra: 1 package available.");
@@ -398,7 +402,7 @@ test("cards show each state the package view reports", async ({ page }) => {
 test("a refused source action shows the package service's message", async ({ page }) => {
   await page.goto("/agents");
   await page.getByRole("tab", { name: /Remote/ }).click();
-  await page.getByRole("button", { name: "Add a Repo" }).click();
+  await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill("not a repo or folder");
   await page.getByRole("button", { name: "Add Repo", exact: true }).click();
   const expected = cli("package", "source", "add", "not a repo or folder").stderr.trim();
@@ -414,7 +418,7 @@ test("package tabs and sources stay out of a single-repo scope", async ({ page }
   // means the scope left it out, not that nothing drew.
   await expect(page.getByText("Primary checkout unavailable")).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Add a (Folder|Repo)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Add (a Folder|Skills from GitHub)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Install / })).toHaveCount(0);
 
   // Back to All repos through the selector: the tabs and sources return without waiting for a poll.

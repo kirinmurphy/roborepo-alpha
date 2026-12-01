@@ -125,6 +125,25 @@ export function isFolderLocation(location) {
   return Boolean(text) && !/^(https?:|file:|github\.com\/)/.test(text) && fs.existsSync(text);
 }
 
+// The id `addSource` gives a location when none is passed, so an add dialog can show it before the
+// add: `<owner>-<repo>` for a GitHub repo, the folder's name for a folder. `kind` is the tab, as for
+// `addSource`. Null when the location is not one `addSource` would take.
+export function defaultSourceId(location, kind = null) {
+  const text = String(location || "").trim();
+  if (!text) return null;
+  if (kind === "local" || (kind === null && isFolderLocation(text))) return folderSourceId(path.resolve(text));
+  try {
+    return normalizeGitUrl(text).defaultId;
+  } catch {
+    return null;
+  }
+}
+
+function folderSourceId(dir) {
+  const id = path.basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return SLUG_RE.test(id) ? id : null;
+}
+
 // Add a git repository or a local folder as a source. A git source is fetched and listed before
 // its record is written, so an unreachable repo or a repo without packages leaves no state.
 // `kind` ("local" or "remote") is the tab the add came from: a Local add takes only a folder and a
@@ -206,8 +225,8 @@ function addPathSource(folder, id) {
 
 function addPathSourceLocked(folder, id, sources) {
   const dir = path.resolve(folder);
-  const sourceId = id || path.basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!SLUG_RE.test(sourceId)) throw new PackageServiceError(`cannot derive a source id from ${dir}; pass --id`, { code: "usage" });
+  const sourceId = id || folderSourceId(dir);
+  if (!sourceId || !SLUG_RE.test(sourceId)) throw new PackageServiceError(`cannot derive a source id from ${dir}; pass --id`, { code: "usage" });
   // A folder has no repository URL, so any copy a git source left installed under this id belongs
   // to another origin, and a later install would replace that copy with the folder's package.
   refuseReusedSourceId(sourceId, null);
