@@ -443,6 +443,25 @@ second ranking.
       with the control in the footer, open Explore. Expected: nothing clipped or cramped, and each
       action says plainly what to change. Needs a person: human judgment of look, feel, and wording.
 
+## Review
+
+### Findings
+
+- [x] A labelled capture that opens a counter after a spool trim or time window got a delta equal
+      to its whole total, in the report and in the oracle — fixed (f07f56e5)
+- [x] Startup context accepted a mid-session context size from a session first seen mid-way —
+      fixed (f07f56e5)
+- [x] Marker and cohort comparisons still read stored deltas, and the docs said nothing did —
+      fixed (f07f56e5)
+- [x] The oracle's counter assignment had no direct check on counter fixtures — fixed (f07f56e5)
+- [x] A loop counted repeated `Edit` and `Write` calls on one file; raised as a question — decided
+      and fixed (f07f56e5), see the Decision Log
+
+### Verification
+
+- Validation pass 1 at 7b1d0024 (fresh-context subagent): 1 blocking and 3 actionable findings to
+  fix, 1 question
+
 ## Decision Log
 
 - 2026-12-01: The measured context size and the startup inventory both stay in this plan, by the
@@ -503,6 +522,24 @@ second ranking.
 - 2026-12-01 (execution): To fit the budget, "+ Mark a change" and the section's help line moved
   into the "Did your change work" heading row and the change cards were tightened in CSS. Their
   logic and content are unchanged.
+- 2026-12-01 (execution): Only `Read` identifies a repeat by its file; shell calls still use the
+  command hash. Alternative: the plan's wording, every file tool by `file_path_hash`. Under it ten
+  edits to one file read as a loop with the advice "reuse the first result", and both loops on the
+  measured spool were runs of `Edit`. Each edit or search of a file asks something different, so it
+  is not "the same command", which is the rule the plan sets out to enforce. The Validator raised
+  this as a question for the user; it is decided here because flagging routine editing is the kind
+  of unsupported claim this plan removes, and the choice is one constant
+  (`REPEATABLE_FILE_TOOLS`) to reverse.
+- 2026-12-01 (execution): A context size counts as startup only when captured within a counter's
+  first three model calls. Without it a session in flight when measurement began reported its
+  mid-session context (150,000 tokens in the Validator's probe) as what loads at startup.
+- 2026-12-01 (execution): Compare setups takes its list of setups and its minimum cohort from the
+  conditions report, and gates each row on its count of sessions with token data. The conditions
+  rows count every session, with or without token data, and a median needs the sessions it is
+  taken over.
+- 2026-12-01 (execution): "Mark as tried" on "Trim what loads every call" prefills no watched
+  problem. No existing problem kind measures startup context, and adding one changes the
+  conditions analysis, which is a non-goal. The guide says where its effect shows instead.
 
 ## Related plans
 
