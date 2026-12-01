@@ -99,7 +99,8 @@ store's `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user con
 else `~/.worktrees/<repo name>`. A session already running in a linked worktree on a feature
 branch with no other work, such as one the app made for it, delivers from that worktree instead of
 creating a second one. Before the first edit it fetches and confirms the branch name is unused on
-the remote, the branch has no commits beyond the remote default branch, and no one else's edits; otherwise it creates a new worktree. The agent's own uncommitted edits already in the primary checkout
+the remote, the branch has no commits beyond the remote default branch, and the worktree holds no one else's
+edits; otherwise it creates a new worktree. The agent's own uncommitted edits already in the primary checkout
 move over through a stash of only their paths; a file that also holds someone else's edits is left
 for the user to decide, because a stash takes whole files.
 
