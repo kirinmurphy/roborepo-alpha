@@ -1,3 +1,31 @@
+## Plan or No Plan
+
+Before the first edit of work that has no plan, answer three questions and state your proposal in
+one line: with a plan or without, and the question that decided it.
+
+| Question | Answer that points to a plan |
+| --- | --- |
+| **Decisions.** Is there an open choice between real alternatives, or an outcome that still needs working out? | Yes: a choice needs a record a later reader can find |
+| **Reach.** Does it touch an install, update or uninstall flow, a hook, a permission rule, harness config, a CI workflow, or an interface or schema other code depends on, or leave state behind that reverting one pull request does not undo? | Yes: a mistake there reaches every repo or cannot be taken back |
+| **Independence.** Does it fit one session and one pull request, depending on no other work and belonging to no open plan? | No: work that spans sessions needs a place to record where it stands |
+
+One answer pointing to a plan is enough to propose one. No question counts files or lines: a large
+mechanical rename can go without a plan, and a three-line change to a hook cannot.
+
+| You propose | Then |
+| --- | --- |
+| No plan, sure of all three answers | Proceed on the Deliver Finished Work path without waiting |
+| No plan, unsure of an answer | Ask the user before the first edit |
+| A plan | Stop and offer `/plan-write`; do not write a plan unasked |
+
+When the user explicitly said to do the work in the primary checkout, still answer the three
+questions; if one points to a plan, say so in one line, then do what the user asked.
+
+Decide once. More files, lines, or time than expected never reopen the decision. When an answer
+itself changes mid-work (the change turns out to need a hook edit, a choice between real
+alternatives, or a second session), say so and let the user decide whether to continue or move to
+a plan.
+
 ## Code Outlives Plans
 
 Code must make sense without any plan document. In comments, test names, and error messages, never

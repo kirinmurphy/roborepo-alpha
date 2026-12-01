@@ -62,6 +62,37 @@ flowchart LR
 7. Merge the reviewed branch yourself through a pull request.
 8. Run `/plan-close`.
 
+## When A Change Needs A Plan
+
+Not every change needs one. With the plan suite enabled, an agent given work that has no plan
+answers three questions before its first edit and tells you in one line which way it went and why:
+
+| Question | Points to a plan when |
+| --- | --- |
+| Decisions | There is an open choice between real alternatives, or an outcome still to work out |
+| Reach | It touches an install, update or uninstall flow, a hook, a permission rule, harness config, a CI workflow, or an interface or schema other code depends on, or leaves state that reverting one pull request does not undo |
+| Independence | It does not fit one session and one pull request, or depends on other work or an open plan |
+
+One answer pointing to a plan is enough. Size does not count: a large mechanical rename can go
+without a plan, and a three-line hook change cannot.
+
+- **No plan, and the agent is sure:** it goes ahead. It creates a new worktree from the remote
+  default branch, makes the change there, and opens a pull request for you to merge. Your main
+  checkout stays on the branch it has checked out. A session that already runs in its own feature worktree,
+  such as one the app made for it, delivers from that worktree instead of making a second one,
+  as long as that worktree holds no other work.
+- **No plan, but unsure of an answer:** it asks you before editing.
+- **A plan:** it stops and offers `/plan-write`.
+
+The choice is made once. A change that takes more files or time than expected stays on its path;
+only an answer that changes (it needs a hook edit after all, say) brings it back to you.
+
+If you tell the agent to do the work in your main checkout, it does: it commits there on the
+branch you have checked out and leaves the push to you. Agents never create a branch in the main
+checkout or move it off `main`; the protected-branch hook refuses both when the command names
+them, though not a move hidden inside a script or alias
+([Branch moves in a protected checkout](../../../reference/claude-hooks.md#branch-moves-in-a-protected-checkout)).
+
 ## What Each Command Reports
 
 Every plan command ends with a report written for you coming back later, without memory of the

@@ -137,7 +137,7 @@ assert(!sections.get("Development Workflows").bulkToggle, "Development Workflows
   }
   const rules = entries.find((entry) => entry.label === "Rules");
   assert(rules.inspect.kind === "rules" && rules.inspect.id === "plan-suite", "rules entry opens the package's rules source");
-  assert(rules.description === "Code Outlives Plans", `rules entry describes the fragment by its heading: ${rules.description}`);
+  assert(rules.description === "Plan or No Plan", `rules entry describes the fragment by its heading: ${rules.description}`);
   assert(rules.contextCost?.rulesTokens > 0, "rules entry carries its own cost");
   const totals = Object.values(snapshot.contextCost.packages["plan-suite"].resources);
   // Each entry shows its own harness maximum, so together they cover the package total and can
