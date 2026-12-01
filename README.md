@@ -216,7 +216,7 @@ roborepo
 
 ![The RoboRepo main menu, grouped into setup, Agent Config, Support, and Navigation](docs/images/cli-menu.png)
 
-The README covers common entry points. See the reference for the full command surface.
+This README covers the common entry points; the reference lists every command.
 
 [Full CLI reference →](docs/user/reference/roborepo-cli.md)
 
