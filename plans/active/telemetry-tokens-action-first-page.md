@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Decide whether Claude Code token totals, which count each model response two or more times, are corrected in this plan or in a follow-up (see Open questions); then run /plan-execute on this plan
+next_action: Run Validation pass 4 on this plan with /plan-execute (the Claude Code double-count fix in ee22c277 is not yet validated), then push the branch once doctor passes
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -334,6 +334,9 @@ second ranking.
 - [x] Phase 5: Explore's token-share lines and the merged package and skill card
 - [x] Phase 5: demo data and seed updated
 - [x] Documentation updated per Documentation impact
+- [x] Claude Code captures count each model response once; older Claude Code sessions are marked
+  overstated, left out of Compare setups, and flagged on spike comparisons (user decision,
+  2026-12-01)
 
 ## Validation
 
@@ -430,6 +433,14 @@ second ranking.
       largest spike 50–80M → 9.2M, no horizontal overflow at 375 pixels wide.
 - [x] `docs/images/tokens.png` shows the new page. — Verified by agent 2026-12-01 at 7b1d0024:
       `node scripts/dev/docs-screenshots.mjs --pages /tokens` → wrote the image; viewed it.
+- [x] A real Claude Code transcript counts each model response once. — Verified by agent
+      2026-12-01 at ee22c277: ran `transcriptStats` on one real Claude Code transcript and summed
+      usage by hand, once per entry and once per message id → parser 34,396,102 equal to the
+      per-id sum; per entry 62,700,123 (1.82 times); 147 model calls; `usage_per_response` true.
+- [x] The Tokens page marks the real spool's older Claude Code sessions. — Verified by agent
+      2026-12-01 at ee22c277: opened `/tokens` on the worktree portal against the real state root →
+      the section 1 line reads 48 Claude Code sessions holding 2.3B tokens, Compare setups shows
+      Claude Code with 0 sessions and "more evidence needed", and its note names the 48.
 - [ ] A live Codex session that starts a subagent records two `counter` values and keeps each
       agent's tool-call count. Steps: after this change is installed, run a Codex session that
       starts a subagent, then run
@@ -462,9 +473,18 @@ second ranking.
 - [x] The total-tokens metric took one maximum per session instead of adding its counters — fixed
       (fbcd819b)
 - [x] The command-line check accepted two actions where the plan asks for three — fixed (fbcd819b)
-- [ ] Claude Code totals add usage once per transcript entry, and one model response spans several
-      entries, so every Claude Code total is about 2 to 2.5 times too high — escalated, see Open
-      questions
+- [x] The dev fixture behind the repo overview check kept non-cumulative totals, so the idle
+      fixture repo gained a spike and CI's parity gate failed at f07f56e5 — fixed (afc25439)
+- [x] The harness's `<synthetic>` placeholder counted as a model, so a session with an error notice
+      became mixed and lost its model; two comments called this the conditions report's rule — fixed
+      (afc25439)
+- [x] The telemetry reference said the midpoint regression shows in the portal as well as the
+      command line — fixed (afc25439)
+- [x] The guide and the reference did not describe that a session naming several models counts
+      under no model — fixed (afc25439)
+- [x] Claude Code totals add usage once per transcript entry, and one model response spans several
+      entries, so every Claude Code total is about 2 to 2.5 times too high — escalated, decided by
+      the user (option A, see the Decision Log) and fixed (ee22c277)
 
 ### Verification
 
@@ -472,9 +492,22 @@ second ranking.
   fix, 1 question
 - Validation pass 2 at f07f56e5 (fresh-context subagent): 4 actionable findings to fix, 1 blocking
   question for the user
+- Validation pass 3 at fbcd819b (fresh-context subagent): 1 blocking and 3 actionable findings to
+  fix
+- CI at f07f56e5: the local CI parity gate failed on ubuntu and macOS, both in
+  `repository-overview-check.mjs` (the fixture finding above); the Windows installer job passed
 - Local failures not caused by this change: 10 tests in `branch-protection.spec.mjs` fail on this
   machine at 7b1d0024 while CI for the base commit 79767325 on `main` is green; the spec covers
   code this plan does not touch
+- Local `node scripts/test/run-checks.mjs --group ci` at afc25439's tree: 105 of 107 suites passed.
+  `package-lifecycle-check.mjs` fails because this machine's package catalog lists
+  `security-audit`, a skill installed outside this branch, and `doctor-protection-check.mjs` gets
+  a real `401 Bad credentials` from GitHub through this shell's environment. Neither suite is
+  touched by this plan, and both passed in CI at f07f56e5. The browser checks for the Tokens page
+  passed (17 of 17)
+- Push blocked: the pre-push hook runs `bash scripts/doctor.sh --quiet`, which fails with "README
+  Automatic Helpers table missing helper-only skill: security-audit" because of that same skill
+  outside the branch; afc25439 and later are not pushed, and CI has not run on them
 
 ## Decision Log
 
@@ -554,6 +587,47 @@ second ranking.
 - 2026-12-01 (execution): "Mark as tried" on "Trim what loads every call" prefills no watched
   problem. No existing problem kind measures startup context, and adding one changes the
   conditions analysis, which is a non-goal. The guide says where its effect shows instead.
+- 2026-12-01 (execution): A session whose captures name more than one model belongs to no model.
+  Compare setups counts it under its harness only. Alternative: the model read last, which put a
+  session that switched model under whichever came second. The harness's `<synthetic>`
+  placeholder, written on messages it generates itself, is not a model and is ignored. The
+  conditions report keeps its own stricter rule, where one capture with no model leaves the session
+  with none. That analysis is a non-goal here.
+- 2026-12-01 (execution): The `tokens.total` metric used by change and cohort comparisons adds
+  each counter's highest total in a session, the same rule as the session total. Alternative: one
+  maximum per session, which counted only the larger of an agent and its subagent.
+- 2026-12-01 (execution): A spike whose result size was not recorded reads `big-prompt` when the
+  prompt itself was 8,000 characters or more, and `unknown` otherwise. The prompt's size is
+  measured, so it can name the cause where the result's size cannot. The reference describes both.
+- 2026-12-01 (execution): With 20 sessions or fewer, the concentration figure shows the median
+  session alone. The 20 largest sessions are then all of them and always hold 100%, the same reason
+  the long-sessions action needs more than 20.
+- 2026-12-01 (user decision): Claude Code token totals are corrected in this plan (option A of the
+  question that was open). The user answered "let's also address this" to "Should the Claude Code
+  double-count be fixed in this plan?". Claude Code writes one model response as several transcript
+  entries repeating its usage, and capture added it per entry, about 2 times too high (1.82 times
+  on one real transcript, 1.95 to 2.49 on others). The alternatives were a follow-up plan with a
+  caveat on the page (B) or without one (C); both ship a page leading with numbers known to be
+  wrong. The answer named the fix but not how older sessions are marked. That marking follows
+  option A as it was written, in the entry below.
+- 2026-12-01 (execution): How option A is built. Capture counts each response once: entries
+  sharing a message id replace rather than add, and the cursor carries the last response's usage
+  so a response split across two captures counts once. Captures record
+  `details.usage_per_response`; a running total carried over from a cursor saved under the old
+  rule records `false`. A Claude Code session with any token capture lacking it is
+  `tokens_overstated`. Those sessions stay in the totals and the actions, with a line under the
+  section 1 figures giving their count and tokens. They are left out of Compare setups, and spike
+  comparisons under "Did your change work" warn that a drop can come from the counting fix.
+  Alternatives: leave them out of every figure, which on the measured spool would hide 48 of 148
+  sessions and 2.3B of 2.84B tokens from section 1 and Do next. Or a stored-data correction factor,
+  which cannot be exact because the ratio differs per session. Spikes are the only watched problem
+  measured in tokens, so loops and reads get no warning. The conditions analysis is not changed (a
+  non-goal); the warning is on the page.
+- 2026-12-01 (execution): A session running across the upgrade from a build without counters
+  opens a second counter. Its transcript is read afresh under the new cursor key, and its
+  corrected total sits below the inflated one, so the session total adds both. Accepted: such a
+  session is already marked overstated and left out of the comparison, and it ages out of the
+  spool. Recorded as a known limit in `docs/internal/telemetry-internals.md`.
 
 ## Related plans
 
@@ -565,32 +639,4 @@ second ranking.
 
 ## Open questions
 
-### Are Claude Code token totals corrected in this plan or in a follow-up?
-
-**What is wrong.** Claude Code writes one model response as several transcript entries that share
-a message id, each carrying the same usage. The transcript parser (`addUsage` in
-`scripts/harnesses/transcript-parse.mjs`) adds usage once per entry, so cumulative totals count each
-response more than once. Measured on local transcripts, counts only: 103 entries for 51 responses;
-1,013 for 418 (total 2.49 times the once-per-response sum); 597 for 306 (1.95 times). No message id
-had differing usage across its entries. The behavior is on `main` and predates this plan. Codex
-totals are unaffected.
-
-**What it does to this plan.** Section 1's total and three-way split, the Claude Code rows in
-Compare setups, the long-sessions tokens at stake and every action's share are too high for Claude
-Code only. The harness comparison is the figure most likely to mislead: Claude Code reads roughly
-twice as expensive as it is. "Trim what loads every call" already counts model calls once per
-response, so its share is understated against the inflated total.
-
-| Option | What it leads to | Cost |
-| --- | --- | --- |
-| A. Correct capture in this plan | New Claude Code captures count each response once. Stored captures stay too high and cannot be repaired exactly, since the ratio varies by session. The page would mark Claude Code sessions captured before the fix as overstated and keep them out of the harness comparison | A session running across the change sees its total stop growing until the new count catches up. "Did your change work" comparisons that span the fix would show a false drop, so they need the same marking |
-| B. Follow-up plan; ship this page with a stated caveat | The page ships now with a line saying Claude Code totals are overstated by about 2 times and the harness comparison is not reliable | The page leads with numbers it says are wrong, against this plan's second goal |
-| C. Follow-up plan; ship without a caveat | Nothing changes for the reader | The page presents the inflated figures as supported |
-
-**Recommendation.** A. The plan's stated goal is that every number the page leads with is one the
-detectors can support, and the harness comparison is new in this plan.
-
-**Why it was not decided.** It changes what every stored and future Claude Code total means, and
-mixes two meanings in one spool: a compatibility change the execution rules reserve for the user.
-
-**Blocks.** Submitting the plan for review. No checklist task is blocked; all are built.
+None.
