@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Start with the detector fixes that correct the Tokens page's loop, spike and Codex subagent numbers; run /plan-execute on this plan
+next_action: Implementation is finished and awaits human review of the rebuilt Tokens page; run /plan-review on this plan
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -317,23 +317,23 @@ second ranking.
 
 ## Implementation checklist
 
-- [ ] Phase 1: loop rule compares command identity, in the detector and the oracle
-- [ ] Phase 1: spike cause `unknown` when no result size was recorded
-- [ ] Phase 1: capture keys its transcript and delta cursors by transcript, and records `counter`
-- [ ] Phase 1: analysis assigns counters and recomputes deltas, in the detectors and the oracle
-- [ ] Phase 1: over-testing panel removed; spike badge counts spikes
-- [ ] Phase 2: composition and concentration block in `/api/data`; tokens per tool call on sessions
-- [ ] Phase 3: context size on captures for Claude Code
-- [ ] Phase 3: context size on captures for Codex, from `last_token_usage`
-- [ ] Phase 3: model-call count for Codex; the new optional fields in the capture schema
-- [ ] Phase 3: startup inventory from the existing Config-page estimate, with MCP server names
-- [ ] Phase 4: action list with lever, tokens at stake, cap and floor, shared by the page and the
+- [x] Phase 1: loop rule compares command identity, in the detector and the oracle
+- [x] Phase 1: spike cause `unknown` when no result size was recorded
+- [x] Phase 1: capture keys its transcript and delta cursors by transcript, and records `counter`
+- [x] Phase 1: analysis assigns counters and recomputes deltas, in the detectors and the oracle
+- [x] Phase 1: over-testing panel removed; spike badge counts spikes
+- [x] Phase 2: composition and concentration block in `/api/data`; tokens per tool call on sessions
+- [x] Phase 3: context size on captures for Claude Code
+- [x] Phase 3: context size on captures for Codex, from `last_token_usage`
+- [x] Phase 3: model-call count for Codex; the new optional fields in the capture schema
+- [x] Phase 3: startup inventory from the existing Config-page estimate, with MCP server names
+- [x] Phase 4: action list with lever, tokens at stake, cap and floor, shared by the page and the
   command-line report
-- [ ] Phase 5: four sections and Explore, without a headline waste percentage; header prompt control
-- [ ] Phase 5: "Mark as tried" prefills the change dialog
-- [ ] Phase 5: Explore's token-share lines and the merged package and skill card
-- [ ] Phase 5: demo data and seed updated
-- [ ] Documentation updated per Documentation impact
+- [x] Phase 5: four sections and Explore, without a headline waste percentage; header prompt control
+- [x] Phase 5: "Mark as tried" prefills the change dialog
+- [x] Phase 5: Explore's token-share lines and the merged package and skill card
+- [x] Phase 5: demo data and seed updated
+- [x] Documentation updated per Documentation impact
 
 ## Validation
 
@@ -381,6 +381,8 @@ second ranking.
 - A portal-ui check at a 1280 by 900 viewport, on the demo report, asserts the "Explore" summary's
   top edge is within 1,800 pixels of the page top, so the four sections fit in two screens, and
   that the "Compare setups" heading's top edge is within 900 pixels, so sections 1 and 2 fit in one.
+  The check serves the demo report with setup complete, so no setup notice sits above the report
+  (see the Decision Log entry of 2026-12-01 on the layout budget).
 - `bash scripts/doctor.sh --quiet` passes.
 
 ## Documentation impact
@@ -416,6 +418,31 @@ second ranking.
   stores one delta the size of its total. Mitigation: analysis does not read stored deltas, and
   the counter assignment joins that capture to the transcript's earlier counter.
 
+## Not tested
+
+- [x] Context size and model calls read correctly from real transcripts, not only fixtures. —
+      Verified by agent 2026-12-01 at 7b1d0024: parsed one real Claude Code and one real Codex
+      transcript with `transcriptStats` → context sizes of 120,653 and 25,681 tokens and 25 and 3
+      model calls, against 56 assistant entries in the Claude Code transcript.
+- [x] The rebuilt page renders the user's real spool without errors. — Verified by agent
+      2026-12-01 at 7b1d0024: opened `/tokens` on a portal started from the worktree against the
+      real state root → four sections and Explore rendered, no console errors, loops 97 → 2,
+      largest spike 50–80M → 9.2M, no horizontal overflow at 375 pixels wide.
+- [x] `docs/images/tokens.png` shows the new page. — Verified by agent 2026-12-01 at 7b1d0024:
+      `node scripts/dev/docs-screenshots.mjs --pages /tokens` → wrote the image; viewed it.
+- [ ] A live Codex session that starts a subagent records two `counter` values and keeps each
+      agent's tool-call count. Steps: after this change is installed, run a Codex session that
+      starts a subagent, then run
+      `node -e 'const fs=require("fs"),os=require("os");const rows=fs.readFileSync(os.homedir()+"/.roborepo/telemetry/spool/codex.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.counter);const by={};for(const r of rows)(by[r.session_id]??=new Set()).add(r.counter);console.log(Object.entries(by).filter(([,c])=>c.size>1).map(([s,c])=>s+": "+c.size+" counters"))'`.
+      Expected: the session is listed with 2 or more counters, and on the Tokens page it shows no
+      spike the size of the parent's whole total. Needs a person: it takes a signed-in Codex
+      account running a real session, which an agent must not use. The check covering this rule
+      (`telemetry-capture-v3-check`) alternates two fixture transcripts under one session id.
+- [ ] The page reads well: the three-way bar, the action cards and the tightened change cards, in
+      light and dark themes, and the wording of each action. Steps: open `/tokens`, switch themes
+      with the control in the footer, open Explore. Expected: nothing clipped or cramped, and each
+      action says plainly what to change. Needs a person: human judgment of look, feel, and wording.
+
 ## Decision Log
 
 - 2026-12-01: The measured context size and the startup inventory both stay in this plan, by the
@@ -435,6 +462,47 @@ second ranking.
   to rank on for sessions captured before Phase 3.
 - 2026-12-01: Codex context size comes from `last_token_usage`, confirmed present on the
   `token_count` event of a current Codex transcript.
+
+- 2026-12-01 (execution): A session's first capture in the spool keeps the smaller of its total and
+  its stored delta. Alternative: the plan's rule as written, where the first capture on every
+  counter has a delta equal to its total. The spool drops its oldest lines at 25 MB, so every
+  session cut by a trim would open with a delta the size of its whole total: the same false spike
+  this plan removes for Codex subagents. The stored delta of that one capture was measured against
+  the capture before it, so it is a bound that can only lower the figure. Every other delta is
+  recomputed and stored deltas are not read. The oracle carries the same rule independently.
+- 2026-12-01 (execution): Model calls are a new capture field, `session.model_calls`, counted by
+  distinct message id for Claude Code and by `token_count` event for Codex. Alternative: reuse
+  `assistant_turns` for Claude Code, as the plan suggested. A Claude Code transcript writes one
+  model response as several entries that share a message id (measured on one transcript: 103
+  entries for 51 responses), so `assistant_turns` would about double the "Trim what loads every
+  call" estimate. Context size is `session.context_tokens`.
+- 2026-12-01 (execution): "The period" in the action rules is the whole report as scoped, not the
+  trailing week. Alternative: the trailing week. Session totals, startup context and the waste
+  ledger are all cumulative per session, and the week is shown as its own figure in section 1.
+- 2026-12-01 (execution): "Split or compact long sessions" also requires more than 20 sessions.
+  With 20 or fewer, the 20 largest sessions are every session and always hold 100%, so the
+  condition would fire on every small report.
+- 2026-12-01 (execution): `report.insights` holds only the ranked actions. The plan names three
+  insights that stop producing actions; two more, the MCP-versus-native cost comparison and the
+  spike tail-risk finding, are dropped from the list as well because neither has tokens at stake
+  to rank by. Their data stays in the report (`package_cost`, `spike_anatomy`) and in Explore.
+- 2026-12-01 (execution): The startup inventory lists the MCP servers the report saw in use
+  (`top_mcp`). The config snapshot the page fetches carries no MCP server names, and the plan
+  rules out a new estimator.
+- 2026-12-01 (execution): The session dialog no longer shows "Testing ate N% of your captured
+  tokens". It applied the same 10% rule as the removed panel, used a report-wide figure inside one
+  session's dialog, and linked to the panel this plan removes.
+- 2026-12-01 (execution): The layout budget is checked with setup complete. In the simulated
+  report's own state the telemetry prompt, harness notice and demo disclaimer take 259 pixels above
+  the report, and no layout of two sections fits the remaining screen without hurting
+  readability. Those notices show only until setup is done. Measured with them gone: "Compare
+  setups" at about 800 pixels, "Explore" at about 1,630.
+- 2026-12-01 (execution): "When did problems happen" renders in Explore. The page had hidden it
+  whenever the conditions report existed, which is always; the plan lists it under Explore, so the
+  line that hid it is removed.
+- 2026-12-01 (execution): To fit the budget, "+ Mark a change" and the section's help line moved
+  into the "Did your change work" heading row and the change cards were tightened in CSS. Their
+  logic and content are unchanged.
 
 ## Related plans
 
