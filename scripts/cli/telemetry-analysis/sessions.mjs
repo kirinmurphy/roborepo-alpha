@@ -28,7 +28,7 @@ export function rollupSessions(captures) {
     // Branch/sha can change mid-session (checkout); keep the most recent non-null.
     if (event.repo?.branch) current.branch = event.repo.branch;
     if (event.repo?.sha) current.sha = event.repo.sha;
-    if (event.session?.model) current.models.add(event.session.model);
+    if (event.session?.model && event.session.model !== PLACEHOLDER_MODEL) current.models.add(event.session.model);
     trackCounter(current.counterStates, event);
     current.captures += 1;
     // Title = the earliest prompt preview seen for the session (the opening ask).
@@ -48,8 +48,8 @@ export function rollupSessions(captures) {
   return [...bySession.values()]
     .map(({ counterStates, models, ...session }) => ({
       ...session,
-      // One model, or none: a session whose captures name several models belongs to no single
-      // one, the same rule the conditions report applies.
+      // The one model its captures name, or none when they name several: such a session belongs
+      // to no single model. Captures that name no model do not count against it.
       model: models.size === 1 ? [...models][0] : null,
       ...counterTotals([...counterStates.values()]),
       // A one-line activity summary derived from the tallies.
@@ -57,6 +57,10 @@ export function rollupSessions(captures) {
     }))
     .sort((a, b) => b.total_tokens - a.total_tokens);
 }
+
+// The harness writes this in place of a model on messages it generates itself, such as an error
+// notice; it is not a model the session ran on.
+const PLACEHOLDER_MODEL = "<synthetic>";
 
 // Where the tokens went: the split between fresh input, cache writes, cache reads and output, for
 // everything in the report and for the trailing week, plus how concentrated usage is in the

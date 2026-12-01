@@ -164,7 +164,8 @@ and a confidence label:
   excluded for spanning the marker.
 
 When no marker is selected, an earlier-vs-later **midpoint regression** is shown instead, labeled
-*exploratory* in both the portal and CLI because it is not tied to any specific change.
+*exploratory* in the CLI report because it is not tied to any specific change. The portal does not
+show it.
 
 Every comparative finding has the same parts:
 
@@ -210,7 +211,7 @@ what to change:
 | `composition.all`, `composition.week` | `input`, `cache_creation`, `cache_read`, `output` and their sum `total`, for the whole report and for the seven days before the latest capture |
 | `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`, `excess_over_median`: how much of all tokens the 20 largest sessions hold |
 | `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
-| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, and `tokens_per_tool_call` (null when it cannot be trusted) |
+| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
 | `insights[]` | The ranked actions: `kind`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change`, `watching_kinds`. At most three, each at least 1% of the report's tokens |
 
 ### Rules behind the figures
@@ -222,7 +223,7 @@ what to change:
 | Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |
 | Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise unknown |
 | Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |
-| Spike cause | Named from the measured size of the tool result. `unknown` when no size was recorded |
+| Spike cause | Named from the measured size of the tool result. When no size was recorded: `big-prompt` if the prompt itself was 8,000 characters or more, otherwise `unknown` |
 
 `--deep` adds an LLM summary of those findings. It selects the first enabled provider in registry order that declares a valid headless argument
 template and has an available runtime, preferring its validated PATH executable over a desktop

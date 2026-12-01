@@ -36,6 +36,11 @@ export function renderWhereTokensGo(data) {
 
 function concentrationFigure(concentration) {
   if (!concentration?.sessions) return figure("Held by the largest sessions", "—", "no sessions with token data");
+  // With no more sessions than the group size, the largest sessions are all of them and the share
+  // is always 100%, so only the median says anything.
+  if (concentration.sessions <= concentration.largest_count) {
+    return figure("Median session", tokShort(concentration.median_session_tokens), `${concentration.sessions} session${concentration.sessions === 1 ? "" : "s"} · too few to single out the largest`);
+  }
   return figure(
     `Held by the ${concentration.largest_count} largest sessions`,
     shareLabel(concentration.largest_share),

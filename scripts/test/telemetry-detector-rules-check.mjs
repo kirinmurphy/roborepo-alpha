@@ -161,13 +161,16 @@ function testCutSessionOpensNoCounterWithItsWholeTotal() {
   }
 }
 
-// A session that changed model belongs to no single model, as in the conditions report.
+// A session whose captures name several models belongs to no single model. A capture that names
+// none, or the harness's own placeholder, does not make it mixed.
 function testMixedModelSessionHasNoModel() {
   const withModel = (session, total, model) => capture(session, total, { session: { model } });
   const report = analyzeTelemetry([
     withModel("steady", 100, "model-a"), withModel("steady", 200, "model-a"),
     withModel("switched", 100, "model-a"), withModel("switched", 200, "model-b"),
+    withModel("with-notice", 100, "model-a"), withModel("with-notice", 200, "<synthetic>"), capture("with-notice", 300),
   ]);
+  assert.equal(sessionOf(report, "with-notice").model, "model-a");
   assert.equal(sessionOf(report, "steady").model, "model-a");
   assert.equal(sessionOf(report, "switched").model, null);
 }

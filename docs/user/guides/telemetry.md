@@ -39,7 +39,7 @@ dominates.
 | Figure | Meaning |
 | --- | --- |
 | **Tokens this week** | Tokens spent in the seven days before the latest capture, with the report's total under it. |
-| **Held by the 20 largest sessions** | The share of all tokens spent in the 20 largest sessions, with the median session's total. A high share means a few long sessions account for most of your use. |
+| **Held by the 20 largest sessions** | The share of all tokens spent in the 20 largest sessions, with the median session's total. A high share means a few long sessions account for most of your use. With 20 sessions or fewer the figure shows the median session alone. |
 | **Median startup context** | The size of a session's first model call: rules, skill listings and tool definitions, before any work. A session is left out when its start was not captured with this measurement (it began before the measurement existed, or its early records are gone), and the figure says how many. |
 
 The page reports tokens, not money: prices differ by provider and plan.
@@ -76,6 +76,9 @@ per tool call.
 | A figure | The setup has at least 10 sessions with token data. |
 | **More evidence needed** and a count | Fewer than 10 sessions. A median over so few would mislead, so only the count is shown. |
 | **Unknown** tokens per tool call | Every session in the row mixed several agents in captures recorded before agents were counted separately, so their tool-call counts cannot be trusted. |
+
+A session that used more than one model is counted under its harness but under no model, so the
+model rows can add up to fewer sessions than their harness row.
 
 Read the table as an association. Setups do different work: a harness used for long refactors will
 show more tokens per session than one used for quick questions, whichever is more efficient.
