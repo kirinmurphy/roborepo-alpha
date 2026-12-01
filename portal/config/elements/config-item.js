@@ -8,7 +8,7 @@
 // its toggle slot when the item is mutable.
 import { portalTpl as tpl, portalFillSlots as fill, portalMiddleEllipsis } from "/portal/shared/api.js";
 import { applyTokenChip, packageDependencies } from "../templates.js";
-import { contextCostChipSpecs, packageNeedsInstall } from "../state.js";
+import { contextCostChipSpecs } from "../state.js";
 
 // Package status strings surfaced as badges (config.mjs packagePresentationItem). "partial" and
 // "pending" mean something needs attention; "configured" means fully installed with a service that
@@ -45,9 +45,10 @@ function rowCostChip(spec) {
 
 // A Local or Remote card's source state, from the package service's view (item.packageState,
 // one `packageView()` row): its source badge, pinned commit, what its source no longer offers, and
-// the Install, Update, and Remove actions. `item.packageNote` is a state the row cannot carry (an
-// unresolved or shadowed package). Returns whether the on/off switch shows: every package but a
-// GitHub one not installed yet.
+// the Update and Remove actions. `item.packageNote` is a state the row cannot carry (an unresolved
+// or shadowed package); `item.packageActions` overrides the actions (Install, for a name clash).
+// Returns whether the on/off switch shows. It does for a GitHub package not installed yet too:
+// switching it on opens the install preview.
 const STATE_NOTES = {
   sourceChanged: "Its source now points at a different repo",
   unavailable: "No longer offered by its source",
@@ -77,9 +78,7 @@ function renderPackageState(row, item, { onPackageAction }) {
     revisionEl.title = state.revision;
     revisionEl.hidden = false;
   }
-  const needsInstall = packageNeedsInstall(state);
   const kinds = item.packageActions || [
-    ...(needsInstall ? ["install"] : []),
     ...(state.updateAvailable && !state.sourceChanged ? ["update"] : []),
     ...(state.removable ? ["remove"] : []),
   ];
@@ -93,7 +92,7 @@ function renderPackageState(row, item, { onPackageAction }) {
     return button;
   }));
   actionsEl.hidden = kinds.length === 0;
-  return !needsInstall;
+  return true;
 }
 
 const ACTION_LABELS = { install: "Install", update: "Update", remove: "Remove" };

@@ -129,12 +129,14 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(sourceRow(page, "uiteam").locator(".item")).toHaveCount(1);
   const tool = card(page, "UI Tool");
   await expect(sourceRow(page, "uiteam")).toContainText("UI Tool");
-  await expect(tool.getByRole("button", { name: "Install UI Tool" })).toBeVisible();
-  await expect(tool.getByRole("checkbox")).toHaveCount(0);
+  // Not installed yet, it has its switch, off, and no Install button: switching it on installs it.
+  await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
+  await expect(tool.getByRole("button", { name: "Install UI Tool" })).toHaveCount(0);
 
   // Portal: the install preview names the first commit. The source moves (CLI) before confirming,
   // so the install is refused and the dialog shows the new commit; confirming again installs it.
-  await tool.getByRole("button", { name: "Install UI Tool" }).click();
+  // The switch's input is visually hidden behind its track, as on every Agents row.
+  await tool.getByRole("checkbox", { name: "UI Tool" }).dispatchEvent("click");
   await expect(dialog(page)).toContainText(`commit ${first.slice(0, 12)}`);
   await expect(dialog(page)).toContainText("This repository is not in RoboRepo's trusted catalog.");
   const second = commit(repo, { "packages/uitool/rules.md": "## UI tool v2\n" });
@@ -180,7 +182,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(dialog(page)).toContainText("Its installed copy is then deleted.");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
-  await expect(tool.getByRole("button", { name: "Install UI Tool" })).toBeVisible();
+  await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
   expect(listed("uitool")).toMatchObject({ installed: false, active: false });
 
   // The folder's package is on Local with its switch: a folder package is used in place, so its
@@ -356,7 +358,7 @@ test("cards show each state the package view reports", async ({ page }) => {
     await page.getByRole("tab", { name: /Remote/ }).click();
     await expect(page.locator(".package-tab-panel")).toContainText("Installed packages show again once the agent config can be read.");
     await expect(card(page, "St Dropped")).toHaveCount(0);
-    await expect(card(page, "St Kept").getByRole("button", { name: "Install St Kept" })).toBeVisible();
+    await expect(card(page, "St Kept").getByRole("checkbox", { name: "St Kept" })).not.toBeChecked();
     await page.getByRole("tab", { name: /Local/ }).click();
     const clashA = card(page, "stclasha/stclash");
     await expect(clashA.locator(".package-state-note")).toHaveText("Shares its id with stclashb/stclash; install the one you want");
@@ -381,10 +383,12 @@ test("cards show each state the package view reports", async ({ page }) => {
       await route.continue();
     });
     const previewResponse = page.waitForResponse("**/api/packages/install-preview**");
-    await card(page, "St Kept").getByRole("button", { name: "Install St Kept" }).click();
+    await card(page, "St Kept").getByRole("checkbox", { name: "St Kept" }).dispatchEvent("click");
     await expect(dialog(page)).toContainText("Reading what it would install");
     await dialog(page).getByRole("button", { name: "Cancel" }).click();
     await expect(dialog(page)).toBeHidden();
+    // Closing the preview without installing leaves the switch off.
+    await expect(card(page, "St Kept").getByRole("checkbox", { name: "St Kept" })).not.toBeChecked();
     release();
     // The late answer has arrived in full, and the page has had a turn to act on it.
     await (await previewResponse).finished();
@@ -410,6 +414,29 @@ test("cards show each state the package view reports", async ({ page }) => {
       packages: ["stdropped", "stmoved", "stshadow", "stgone", "stclash"],
       sources: ["stdrop", "stmove", "stfolder", "stshade", "stclasha", "stclashb"],
     });
+  }
+});
+
+test("adding a repo with one package opens its install preview", async ({ page }) => {
+  const repo = path.join(tmp, "ui-single");
+  fs.mkdirSync(repo, { recursive: true });
+  fixtureGit(repo, "init", "-q");
+  commit(repo, { "packages/uisingle/package.config.json": manifest("uisingle", "UI Single"), "packages/uisingle/rules.md": "## UI single\n" });
+  try {
+    await page.goto("/agents");
+    await page.getByRole("tab", { name: /Remote/ }).click();
+    await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
+    await page.getByLabel("GitHub URL").fill(pathToFileURL(repo).href);
+    await page.getByLabel("Source id").fill("uisingle");
+    await page.getByRole("button", { name: "Add Repo", exact: true }).click();
+    // Nothing to choose between, so the preview opens on its own; confirming installs it and turns it on.
+    await expect(dialog(page)).toContainText("uisingle/uisingle");
+    await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
+    await expect(dialog(page)).toBeHidden();
+    expect(listed("uisingle")).toMatchObject({ installed: true, active: true });
+    await expect(card(page, "UI Single").getByRole("checkbox", { name: "UI Single" })).toBeChecked();
+  } finally {
+    removeOwned({ packages: ["uisingle"], sources: ["uisingle"] });
   }
 });
 

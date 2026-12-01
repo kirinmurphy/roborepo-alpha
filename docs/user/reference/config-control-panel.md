@@ -124,12 +124,14 @@ The usual path:
    starting with `~/`. Each tab takes only its own kind: a repo URL on Local, or a folder on
    Remote, is refused with the tab it belongs on. A GitHub repo is fetched and listed first, which
    can take several minutes; the source shows as "Adding…" and the rest of the page stays usable.
-2. Each repo or folder is one card on its tab, with its packages listed inside it. For a GitHub
-   package, select **Install** on its row, read the preview, and confirm with **Install and Turn
-   On**: it installs and switches on in one step. When a repo has two or more packages left to
+2. Each repo or folder is one card on its tab, with its packages listed inside it. Every package
+   has an on/off switch. Switching on a GitHub package that is not installed opens its install
+   preview; confirm with **Install and Turn On** to install it and switch it on in one step, or
+   close the preview to leave it off. Adding a repo with a single package opens that preview
+   straight away. When a repo has two or more packages left to
    install, its card also offers **Install All**: one preview lists every package not installed
    yet, and one confirmation installs and turns them on, each as its own package. It takes what
-   the repo lists now; a package the repo adds later shows with its own **Install**. A folder
+   the repo lists now; a package the repo adds later shows with its own switch, off. A folder
    package (Local) needs no install: it is used in place, and its switch turns it on.
 3. Later, select **Update** when it appears, read the change, and confirm; or select **Remove**.
 
@@ -137,7 +139,7 @@ What a Local or Remote card shows:
 
 | Package state | Card shows |
 | --- | --- |
-| A GitHub package not installed | **Install**, no switch |
+| A GitHub package not installed | Its switch, off; switching it on opens the install preview |
 | A folder package, or an installed GitHub package | The on/off switch; turning a folder package on installs it, as `roborepo package enable` does |
 | A newer commit is listed | **Update**, with the pinned commit (`@ <commit>`) when it differs from the card's |
 | Its source now points at another repo | "Its source now points at a different repo", and no **Update** |

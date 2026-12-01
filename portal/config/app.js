@@ -19,7 +19,7 @@ import {
   createPackageActionDialog,
   createRecommendationsDialog,
 } from "./panels.js";
-import { snapshotChanged, inspectChipSpecs, contentsEntryChipSpec, setBulkInFlight, isBulkInFlight } from "./state.js";
+import { snapshotChanged, inspectChipSpecs, contentsEntryChipSpec, setBulkInFlight, isBulkInFlight, packageNeedsInstall } from "./state.js";
 import { clearRepositoryScope, currentRepositoryScope } from "/portal/shared/repository-scope.js";
 import { onRepositoryScopeResolved, repositoryScopeUnavailableNotice } from "/portal/shared/repository-scope-selector.js";
 import { onRepositoriesChanged } from "/portal/shared/repository-list-change.js";
@@ -95,6 +95,12 @@ async function applyBucket(payload, errSlot) {
 // `offer: false` is for switches inside the recommendations dialog: a recommendation is offered
 // once, when its parent is turned on, so turning one on there opens no further offer.
 async function handleToggle(item, enabled, { offer = true } = {}) {
+  // A GitHub package not installed yet installs through its preview, which turns it on. Closing the
+  // preview without installing throws with no message, so the switch flips back and says nothing.
+  if (enabled && packageNeedsInstall(item.packageState)) {
+    if (!(await installFlow(item))) throw new Error("");
+    return;
+  }
   let data;
   try {
     data = await api.toggleItem(item.toggle, item.id, enabled);
@@ -452,13 +458,13 @@ function tabSources() {
 }
 
 // Packages a source offers that the config snapshot has no row for: not installed from a GitHub
-// source yet, so their only control is Install. Without a snapshot no row has a match, so only
+// source yet, so switching one on installs it through its preview. Without a snapshot no row has a match, so only
 // packages that are really not installed are listed.
 function availableSection(shown, { withoutSnapshot = false } = {}) {
   const items = packageData.packages
     .filter((row) => row.tab === activeTab && !shown.has(rowKey(row.sourceId, row.id)) && !PACKAGES_CONTROLLED_ELSEWHERE.has(row.id))
     .filter((row) => !withoutSnapshot || (!row.installed && row.sourceType === "git"))
-    .map((row) => ({ id: row.id, label: row.label, description: row.description, sourceId: row.sourceId, active: row.active, toggle: null, packageState: row }));
+    .map((row) => ({ id: row.id, label: row.label, description: row.description, sourceId: row.sourceId, active: row.active, toggle: "package", packageState: row }));
   if (items.length === 0) return null;
   return { categoryId: "available", category: "Available to Install", items };
 }
@@ -517,12 +523,13 @@ async function installFlow(item) {
   const ref = item.installRef || item.packageState.qualifiedName;
   const title = `Install ${item.label}`;
   const flow = packageActionDialog.open({ title, body: tmpl.loadingText("Reading what it would install…"), confirmLabel: "Install", loading: true });
-  let preview;
-  try {
-    preview = await api.fetchInstallPreview(ref);
-  } catch (err) {
-    return flow.fail(err.message);
-  }
+  // Closing the dialog while the preview loads ends the install at once, so a switch that started
+  // it flips back without waiting for the read.
+  const read = api.fetchInstallPreview(ref).then((value) => ({ value }), (error) => ({ error }));
+  const first = await Promise.race([read, flow.closed.then(() => null)]);
+  if (!first) return false;
+  if (first.error) return flow.fail(first.error.message);
+  let preview = first.value;
   const confirm = async () => {
     try {
       await api.installPackage(ref, preview.plan);
@@ -653,6 +660,7 @@ const sourceCallbacks = {
     const request = await addSourceDialog.ask(kind);
     if (!request) return;
     const entry = { location: request.location };
+    let only = null;
     sourcesState.pending.push(entry);
     sourcesState.status = null;
     render(lastSnapshot);
@@ -665,12 +673,16 @@ const sourceCallbacks = {
       sourcesState.status = { text: [`Added ${result.source.id}: ${count} package${count === 1 ? "" : "s"}.`, ...clashes].join(" ") };
       // A folder lands on Local and a GitHub repo on Remote, whichever tab it was added from.
       if (result.source.tab) selectTab(result.source.tab);
+      // A repo with one package has nothing to choose between, so its install preview opens next.
+      if (result.source.type === "git" && result.packages.length === 1) only = { sourceId: result.source.id, id: result.packages[0] };
     } catch (err) {
       sourcesState.status = { text: err.message, error: true };
     } finally {
       sourcesState.pending = sourcesState.pending.filter((pending) => pending !== entry);
     }
     await reloadAll();
+    const row = only && packageData?.packages.find((candidate) => candidate.sourceId === only.sourceId && candidate.id === only.id);
+    if (row && packageNeedsInstall(row)) await installFlow({ id: row.id, label: row.label, packageState: row });
   },
   async onRefresh(source) {
     sourcesState.busy.add(source.id);

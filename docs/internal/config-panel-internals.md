@@ -105,8 +105,11 @@ with no snapshot item (a GitHub package not installed yet), into one card per so
 (`templates.js` `sourceCard`), whose header carries the source's Actions menu and whose rows are the
 ordinary package rows (`item.inSource` drops the repeated source badge and commit). Items whose
 source is gone go under Without a Source. `unresolved` and `shadowed` entries go in Needs Attention
-on their source's tab, as do collisions, each with Install for one candidate. Install, and Install
-All, turn the installed packages on in the same dialog. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
+on their source's tab, as do collisions, each with Install for one candidate. A GitHub package not
+installed yet keeps its switch: `handleToggle` sends switching it on to the install preview, whose
+**Install and Turn On** installs and enables it (Install All does the same for its packages), and
+closing the preview flips the switch back. Adding a GitHub source with one package opens that
+package's preview after the add. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
 are described in [package-sources.md](package-sources.md#the-portal).
 
 ### Repo inspector endpoints
