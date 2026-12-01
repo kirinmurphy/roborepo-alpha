@@ -127,8 +127,10 @@ The capture hooks are package-owned (`globals/packages/telemetry/hooks-{claude,c
 Enabling the telemetry package through the portal or CLI installs the hooks and writes
 `~/.roborepo/telemetry/state.json {enabled:true}` in the same operation.
 Each `<harness>.jsonl` spool is capped at ~25 MB: when exceeded, the oldest records are dropped and
-the newest ~70% kept. Per-session token cursors live under `~/.roborepo/telemetry/collector/` and
-back the `delta_tokens` computation.
+the newest ~70% kept. Per-session cursors live under `~/.roborepo/telemetry/collector/`: transcript
+parse offsets, `delta_tokens` totals, phase-inference activity, the cached config snapshot id, and
+tool-call start stamps. They form the `telemetry-collector` retention store: files untouched for 30
+days are pruned whenever a session starts (`pruneCollector()` in `telemetry-capture.mjs`).
 
 MCP tool attribution (`mcpServerOf()` in `scripts/harnesses/transcript-parse.mjs`) recognizes only
 the prefixed wire name (`mcp__<server>__<tool>`). A bare tool name with no prefix is attributed to
