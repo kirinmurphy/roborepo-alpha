@@ -62,6 +62,8 @@ function comparisonSessions() {
       last_result: { tool: call ? "Edit" : "Read", chars: !call && affected ? 28000 : 600 },
       tokens: unknown ? null : { input: (after ? 15000 : 44000) + call * 1000, output: 4000, total: (after ? 19000 : 48000) + call * 1000 },
       delta_tokens: call ? 1000 : after ? 19000 : 48000,
+      // Counted as current capture counts: each model response once.
+      details: { usage_per_response: true },
     });
   }
   return events;

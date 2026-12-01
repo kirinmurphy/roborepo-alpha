@@ -94,6 +94,26 @@ Known limits:
   counters and cannot be repaired, so `tokens_per_tool_call` is null for a session with several
   counters and any unlabelled row.
 
+### Responses counted once
+
+Claude Code writes one model response as several transcript entries sharing a message id, each
+repeating the response's usage. `transcriptStats` (`scripts/harnesses/transcript-parse.mjs`)
+counts each response once: a later entry of the same id replaces the usage the earlier one added,
+and the cursor carries that usage so a response split across two captures still counts once. The
+cursor also carries `usagePerResponse`, true only for totals built under this rule from the
+transcript's first line, and capture writes it as `details.usage_per_response`.
+
+Claude Code captures without that field counted every entry and run about two times high; the
+ratio differs per session, so they cannot be corrected. `rollupSessions` marks such a session
+`tokens_overstated`, and `composition.overstated` counts them. The page keeps them in the totals,
+states how many there are, leaves them out of Compare setups, and warns on spike comparisons.
+Codex reports its own running total and is unaffected.
+
+Known limit: a session running across the upgrade from a build without counters reads its
+transcript afresh under a new cursor key. Its corrected total is below the inflated one, so the
+counter rule opens a second counter and the session's total adds both. That session is marked
+overstated like any other.
+
 `rollupSessions` and `tokenComposition` (`telemetry-analysis/sessions.mjs`) read each counter's
 peak row: a session's total and token split are sums over its counters, and its startup context is
 the first non-zero context size on the counter that appeared first.

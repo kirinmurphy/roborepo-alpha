@@ -1,7 +1,7 @@
 // Section 1, "Where your tokens go": one bar splitting tokens into re-read context, new context
 // and output, and three figures beside it.
 import { conditionTemplate, setText } from "./conditions-dom.js";
-import { compositionParts } from "./report-model.js";
+import { compositionParts, overstatedNote } from "./report-model.js";
 import { tokShort, shareLabel } from "./token-format.js";
 
 export function renderWhereTokensGo(data) {
@@ -32,6 +32,11 @@ export function renderWhereTokensGo(data) {
     concentrationFigure(composition?.concentration),
     startupFigure(data.startup_context),
   );
+
+  const note = document.getElementById("composition-overstated");
+  const text = overstatedNote(composition);
+  note.hidden = !text;
+  note.textContent = text ?? "";
 }
 
 function concentrationFigure(concentration) {

@@ -1,7 +1,12 @@
 import { conditionTemplate, setText, shortDate } from "./conditions-dom.js";
 import { changePresentation, repositoryLabel, EVENT_NAMES } from "./conditions-format.js";
 
-export function renderConditionChanges(report, form, enabled) {
+// Spikes are the one watched problem measured in tokens. While the report holds Claude Code
+// sessions whose totals counted each response more than once, their token jumps run larger, so a
+// spike comparison across the counting fix can show a drop the change did not cause.
+const COUNTING_CAVEAT = "Some Claude Code sessions were recorded before each model response was counted once, so their token jumps read about twice as large. A drop in spikes across that point can come from the counting fix, not from this change.";
+
+export function renderConditionChanges(report, form, enabled, overstated = null) {
   const container = document.getElementById("condition-changes");
   container.replaceChildren();
   form.setEnabled(enabled);
@@ -19,7 +24,7 @@ export function renderConditionChanges(report, form, enabled) {
       item.classList.add(view.state);
       setText(item, "strong", view.label);
       setText(item, "span", view.detail);
-      setText(item, "p", view.next);
+      setText(item, "p", comparison.event_kind === "spike" && overstated?.sessions ? `${view.next} ${COUNTING_CAVEAT}`.trim() : view.next);
       card.querySelector("[data-change-verdicts]").appendChild(item);
     }
     if (!change.comparisons.length) setText(card, "[data-change-verdicts]", "Recorded · no watched problems selected.");

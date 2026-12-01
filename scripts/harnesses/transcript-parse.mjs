@@ -37,6 +37,10 @@ function emptyCounters() {
     assistantTurns: 0,
     modelCalls: 0,
     lastModelCallId: null,
+    lastResponseUsage: null,
+    // True when this cursor's totals were counted once per model response from the transcript's
+    // first line. A cursor saved before that rule carries totals that counted every entry.
+    usagePerResponse: true,
     contextTokens: null,
     toolCalls: 0,
     mcpCalls: 0,
@@ -107,12 +111,20 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
       if (message.model) counters.model = message.model;
       // One model response is written as several entries that share its message id, so a model
       // call is counted when the id changes.
-      if (typeof message.id !== "string" || message.id !== counters.lastModelCallId) counters.modelCalls += 1;
+      const sameResponse = typeof message.id === "string" && message.id === counters.lastModelCallId;
+      if (!sameResponse) {
+        counters.modelCalls += 1;
+        counters.lastResponseUsage = null;
+      }
       counters.lastModelCallId = typeof message.id === "string" ? message.id : null;
       if (message.usage) {
         counters.tokenSchemaSeen = true;
         counters.contextTokens = contextSize(message.usage);
+        // Every entry of one response repeats that response's usage, so a later entry replaces
+        // what an earlier one added instead of adding again.
+        if (counters.lastResponseUsage) addUsage(counters.tokens, counters.lastResponseUsage, -1);
         addUsage(counters.tokens, message.usage);
+        counters.lastResponseUsage = usageParts(message.usage);
         counters.maxOutputTokens = Math.max(counters.maxOutputTokens, message.usage.output_tokens || 0);
       }
       for (const block of Array.isArray(message.content) ? message.content : []) {
@@ -169,6 +181,9 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
     details: {
       token_schema_seen: counters.tokenSchemaSeen,
       unsupported_usage_seen: counters.unsupportedUsageSeen,
+      // Whether `tokens` counts each model response once. False only for a total carried over
+      // from a cursor saved before that rule, which counted a response once per transcript entry.
+      usage_per_response: counters.usagePerResponse,
       codex_reasoning_output_tokens: counters.codexReasoningOutputTokens,
       codex_rate_limits: counters.codexRateLimits,
     },
@@ -196,6 +211,8 @@ function hydrateCounters(cursor) {
     assistantTurns: cursor.assistantTurns || 0,
     modelCalls: cursor.modelCalls || 0,
     lastModelCallId: cursor.lastModelCallId || null,
+    lastResponseUsage: cursor.lastResponseUsage || null,
+    usagePerResponse: cursor.usagePerResponse === true,
     contextTokens: typeof cursor.contextTokens === "number" ? cursor.contextTokens : null,
     toolCalls: cursor.toolCalls || 0,
     mcpCalls: cursor.mcpCalls || 0,
@@ -366,12 +383,22 @@ function contextSize(usage) {
   return (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
 }
 
-function addUsage(tokens, usage) {
+function addUsage(tokens, usage, sign = 1) {
   if (!usage) return;
-  tokens.input += usage.input_tokens || 0;
-  tokens.output += usage.output_tokens || 0;
-  tokens.cache_creation += usage.cache_creation_input_tokens || 0;
-  tokens.cache_read += usage.cache_read_input_tokens || 0;
+  tokens.input += sign * (usage.input_tokens || 0);
+  tokens.output += sign * (usage.output_tokens || 0);
+  tokens.cache_creation += sign * (usage.cache_creation_input_tokens || 0);
+  tokens.cache_read += sign * (usage.cache_read_input_tokens || 0);
+}
+
+// The four usage numbers alone, so the cursor saves no other part of a message.
+function usageParts(usage) {
+  return {
+    input_tokens: usage.input_tokens || 0,
+    output_tokens: usage.output_tokens || 0,
+    cache_creation_input_tokens: usage.cache_creation_input_tokens || 0,
+    cache_read_input_tokens: usage.cache_read_input_tokens || 0,
+  };
 }
 
 function bump(obj, key) {

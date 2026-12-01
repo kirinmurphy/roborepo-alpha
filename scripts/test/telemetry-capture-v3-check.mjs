@@ -143,6 +143,9 @@ function testCaptureRecordsContextSizeAndModelCalls() {
   const claude = spoolRecords().find((entry) => entry.session_id === "context-claude");
   assert.equal(claude.session.context_tokens, 400 + 50 + 9000, "fresh input plus cache writes and reads of the last call");
   assert.equal(claude.session.model_calls, 2);
+  // msg_1 is written as two entries that repeat its usage; it counts once.
+  assert.equal(claude.tokens.total, (300 + 20 + 8000) + (400 + 30 + 50 + 9000), "each model response counts once");
+  assert.equal(claude.details.usage_per_response, true);
 
   capture({ session_id: "context-codex", cwd: repoRoot, transcript_path: fixture("codex-model-calls.jsonl") }, { harness: "codex", event: "Stop" });
   const codex = spoolRecords("codex").find((entry) => entry.session_id === "context-codex");

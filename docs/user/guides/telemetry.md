@@ -44,6 +44,19 @@ dominates.
 
 The page reports tokens, not money: prices differ by provider and plan.
 
+### Older Claude Code sessions read about twice too high
+
+Claude Code writes one model response as several transcript entries, each repeating the
+response's token usage. Captures recorded before RoboRepo counted each response once added that
+usage for every entry, so those sessions report about twice their real tokens. Their stored
+records cannot be corrected exactly, because the ratio differs from session to session.
+
+While the report holds such sessions, a line under the figures says how many and how many tokens
+they account for. They stay in the totals and the actions, which therefore run high. They are left
+out of [Compare setups](#compare-setups), and a spike comparison under
+[Did your change work](#did-your-change-work) carries a warning. The line goes away once those
+sessions leave the spool. Codex sessions were never affected.
+
 ## Do next
 
 Up to three changes, ranked by **tokens at stake**: the tokens each change could plausibly remove.
@@ -80,6 +93,11 @@ per tool call.
 A session that used more than one model is counted under its harness but under no model, so the
 model rows can add up to fewer sessions than their harness row.
 
+Claude Code sessions recorded before each model response was counted once are left out, and a line
+under the table says how many (see
+[Older Claude Code sessions read about twice too high](#older-claude-code-sessions-read-about-twice-too-high)).
+Until enough new sessions are recorded, a Claude Code row may show **More evidence needed**.
+
 Read the table as an association. Setups do different work: a harness used for long refactors will
 show more tokens per session than one used for quick questions, whichever is more efficient.
 Tokens per tool call narrows that gap but does not close it, so the table never ranks setups.
@@ -91,6 +109,10 @@ Select **+ Mark a change** when you change your setup, record a change you made 
 Sessions that span that time are left out. Redundant full-suite runs can be watched but never
 compared, because their evidence covers the whole report. **Edit change** corrects a record and
 keeps its history.
+
+Spikes are measured in tokens. While the report holds Claude Code sessions recorded before each
+response was counted once, their token jumps read about twice as large, so a spike comparison
+carries a warning: a drop across that point can come from the counting fix rather than your change.
 
 Each watched problem moves through these states:
 

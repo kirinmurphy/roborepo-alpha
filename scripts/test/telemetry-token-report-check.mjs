@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { deriveInsights, rankActions, actionLine } from "../cli/telemetry-insights.mjs";
 import { MAX_ACTIONS, ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
+import { setupRows, overstatedNote } from "../../portal/tokens/report-model.js";
 
 // What the report says about where tokens go and which changes to make first: the token split,
 // how concentrated usage is, startup context, and the ranked action list shared with the CLI.
@@ -38,6 +39,7 @@ testMidSessionContextIsNotStartup();
 testActionsAreRankedCappedAndFloored();
 testRetiredInsightsAreNotActions();
 testCommandLineReportPrintsTheSameActions();
+testOverstatedClaudeSessionsAreMarkedAndLeftOutOfSetups();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -196,4 +198,31 @@ function testCommandLineReportPrintsTheSameActions() {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+// Claude Code captures recorded before each model response was counted once lack
+// `details.usage_per_response`; their sessions are marked overstated and left out of Compare
+// setups. Codex captures without the field are correct and stay in.
+function testOverstatedClaudeSessionsAreMarkedAndLeftOutOfSetups() {
+  const counted = { details: { usage_per_response: true } };
+  const events = [
+    capture("old-claude", { input: 4000 }),
+    capture("spans-fix", { input: 1000 }), capture("spans-fix", { input: 2000 }, counted),
+    capture("new-claude", { input: 1500 }, counted),
+    capture("old-codex", { input: 3000 }, { harness: "codex" }),
+  ];
+  const report = analyzeTelemetry(events);
+  assert.equal(sessionOf(report, "old-claude").tokens_overstated, true);
+  assert.equal(sessionOf(report, "spans-fix").tokens_overstated, true, "one capture counted per entry taints the session's total");
+  assert.equal(sessionOf(report, "new-claude").tokens_overstated, false);
+  assert.equal(sessionOf(report, "old-codex").tokens_overstated, false);
+  assert.deepEqual(report.composition.overstated, { sessions: 2, tokens: 6000 });
+
+  const withSetups = { ...report, conditions: { policy: { minimum_cohort: 1 }, comparisons: [{ dimension: "harness", value: "claude" }, { dimension: "harness", value: "codex" }] } };
+  const rows = Object.fromEntries(setupRows(withSetups).map((row) => [row.value, row]));
+  assert.equal(rows.claude.sessions, 1, "only the Claude Code session counted once per response is compared");
+  assert.equal(rows.claude.median_tokens, 1500);
+  assert.equal(rows.codex.sessions, 1);
+  assert.match(overstatedNote(report.composition), /^2 Claude Code sessions .* about twice/);
+  assert.equal(overstatedNote(analyzeTelemetry([capture("only-new", { input: 10 }, counted)]).composition), null);
 }

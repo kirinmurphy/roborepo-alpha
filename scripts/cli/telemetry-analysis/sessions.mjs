@@ -22,6 +22,7 @@ export function rollupSessions(captures) {
       tool_counts: {},
       ext_counts: {},
       counterStates: new Map(),
+      tokens_overstated: false,
     };
     current.first_ts = minStr(current.first_ts, event.ts);
     current.last_ts = maxStr(current.last_ts, event.ts);
@@ -30,6 +31,7 @@ export function rollupSessions(captures) {
     if (event.repo?.sha) current.sha = event.repo.sha;
     if (event.session?.model && event.session.model !== PLACEHOLDER_MODEL) current.models.add(event.session.model);
     trackCounter(current.counterStates, event);
+    if (countedEveryEntry(event)) current.tokens_overstated = true;
     current.captures += 1;
     // Title = the earliest prompt preview seen for the session (the opening ask).
     const preview = event.prompt?.preview ?? null;
@@ -61,6 +63,23 @@ export function rollupSessions(captures) {
 // The harness writes this in place of a model on messages it generates itself, such as an error
 // notice; it is not a model the session ran on.
 const PLACEHOLDER_MODEL = "<synthetic>";
+
+// Claude Code writes one model response as several transcript entries that repeat its usage.
+// Captures recorded before each response was counted once added that usage per entry, so their
+// totals run about two times too high. They say so by lacking `details.usage_per_response`.
+// Codex reports a running total itself, so its older captures are correct.
+const PER_ENTRY_HARNESSES = new Set(["claude"]);
+export function countedEveryEntry(event) {
+  return PER_ENTRY_HARNESSES.has(event.harness) && typeof event.tokens?.total === "number"
+    && event.details?.usage_per_response !== true;
+}
+
+// The sessions whose totals are overstated, and how many tokens they report, so the page can say
+// how much of a figure rests on them.
+export function overstatedSummary(sessions) {
+  const overstated = sessions.filter((session) => session.tokens_overstated);
+  return { sessions: overstated.length, tokens: overstated.reduce((sum, session) => sum + session.total_tokens, 0) };
+}
 
 // Where the tokens went: the split between fresh input, cache writes, cache reads and output, for
 // everything in the report and for the trailing week, plus how concentrated usage is in the

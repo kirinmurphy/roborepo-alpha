@@ -59,15 +59,17 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 - transcript-derived token counts, prompt size/hash/preview, and the tool result size that most
   recently entered context (size only, never content);
 - which running token total the counts belong to (`counter`), and two measurements of it
-  (`session.context_tokens`, `session.model_calls`). See the table below.
+  (`session.context_tokens`, `session.model_calls`), and whether the counts count each model
+  response once (`details.usage_per_response`). See the table below.
 
 | Field | Meaning | Missing or null |
 | --- | --- | --- |
 | `counter` | A hash of the transcript the token counts were read from, never the path. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
 | `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
 | `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the "Trim what loads every call" estimate |
+| `details.usage_per_response` | `true` when the token counts add each model response once. Claude Code writes one response as several transcript entries that repeat its usage; capture once added it per entry, so those totals ran about two times too high. `false` when a running total started under that rule was carried forward | For a Claude Code capture: its total counted every entry, and its session is marked overstated. For Codex, which reports its own running total: no effect |
 
-All three are optional additions to schema v3. A record written before they existed still validates.
+All four are optional additions to schema v3. A record written before they existed still validates.
 
 Records are appended to per-harness JSONL spools (`telemetry/spool/<harness>.jsonl`), capped at
 ~25MB each (oldest lines trimmed, newest ~70% kept). Readers accept only the current capture schema;
@@ -210,8 +212,9 @@ what to change:
 | --- | --- |
 | `composition.all`, `composition.week` | `input`, `cache_creation`, `cache_read`, `output` and their sum `total`, for the whole report and for the seven days before the latest capture |
 | `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`, `excess_over_median`: how much of all tokens the 20 largest sessions hold |
+| `composition.overstated` | `sessions`, `tokens`: the Claude Code sessions whose totals counted each response more than once, and the tokens they report. Included in every other figure |
 | `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
-| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
+| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), `model`: the one model its captures name, or null when they name several, and `tokens_overstated`: true for a Claude Code session with any capture lacking `details.usage_per_response` |
 | `insights[]` | The ranked actions: `kind`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change`, `watching_kinds`. At most three, each at least 1% of the report's tokens |
 
 ### Rules behind the figures
@@ -220,6 +223,7 @@ what to change:
 | --- | --- |
 | Delta | A capture's token total minus the previous total on the same counter. The report, marker comparisons and cohort comparisons all recompute deltas from the stored totals. The delta stored on a capture is used only to bound the first capture on a counter, whose earlier captures the spool may have trimmed: for the first capture of a session, and for any capture that carries a `counter`. |
 | Session total | The sum of each counter's highest total |
+| Model response | Counted once, however many transcript entries repeat its usage. Entries of one response share a message id; a later entry replaces the usage an earlier one added |
 | Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |
 | Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise unknown |
 | Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |

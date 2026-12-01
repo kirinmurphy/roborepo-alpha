@@ -21,7 +21,7 @@ export function createConditionsReport({ openSession, getData, onSaved }) {
       renderCoverage(report);
       if (!report) return;
       renderConditionCards(report, evidence.show);
-      renderConditionChanges(report, form, enabled);
+      renderConditionChanges(report, form, enabled, data.composition?.overstated);
     },
   };
 }

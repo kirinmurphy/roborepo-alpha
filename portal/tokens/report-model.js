@@ -14,8 +14,18 @@ export function compositionParts(totals) {
   ];
 }
 
+// The line Section 1 and the agent prompt show while the report holds Claude Code sessions
+// recorded before each model response was counted once. Null when there are none.
+export function overstatedNote(composition) {
+  const overstated = composition?.overstated;
+  if (!overstated?.sessions) return null;
+  const count = `${overstated.sessions} Claude Code session${overstated.sessions === 1 ? "" : "s"}`;
+  return `${count} recorded before each model response was counted once report about twice their real tokens (${tokShort(overstated.tokens)} of this total). They are left out of Compare setups.`;
+}
+
 // One row per harness and per model the conditions report knows. A setup below the conditions
-// policy's minimum cohort reports its session count and no figure.
+// policy's minimum cohort reports its session count and no figure. Sessions whose totals are known
+// to be overstated are left out, so a harness is never compared on inflated figures.
 export function setupRows(report) {
   const minimum = report.conditions?.policy?.minimum_cohort ?? 10;
   const setups = new Map();
@@ -23,8 +33,9 @@ export function setupRows(report) {
     if (row.dimension !== "harness" && row.dimension !== "model") continue;
     setups.set(`${row.dimension}\0${row.value}`, { dimension: row.dimension, value: row.value });
   }
+  const comparable = (report.sessions ?? []).filter((session) => !session.tokens_overstated);
   return [...setups.values()].map((setup) => {
-    const sessions = (report.sessions ?? []).filter((session) => session[setup.dimension] === setup.value);
+    const sessions = comparable.filter((session) => session[setup.dimension] === setup.value);
     const enough = sessions.length >= minimum;
     const trusted = sessions.filter((session) => session.tokens_per_tool_call != null);
     const toolCalls = trusted.reduce((sum, session) => sum + session.tool_calls, 0);
@@ -89,6 +100,8 @@ export function buildAgentPrompt(report, harnessNames = []) {
   if (concentration?.sessions) {
     lines.push(`The ${concentration.largest_count} largest sessions hold ${shareLabel(concentration.largest_share)} of all tokens; the median session used ${tokShort(concentration.median_session_tokens)}.`);
   }
+  const overstated = overstatedNote(report.composition);
+  if (overstated) lines.push(overstated);
   const startup = report.startup_context;
   if (startup?.median != null) lines.push(`Median startup context: ${tokShort(startup.median)} tokens (${startup.measured_sessions} sessions measured, ${startup.unknown_sessions} unknown).`);
   lines.push("");

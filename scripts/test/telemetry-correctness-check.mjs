@@ -7,7 +7,9 @@ import { transcriptStats } from "../harnesses/transcript-parse.mjs";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { pruneCollector } from "../cli/telemetry-capture.mjs";
 
-const FIXTURES_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "telemetry");
+const USAGE_A = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000 };
+const USAGE_B = { input_tokens: 20, output_tokens: 7, cache_creation_input_tokens: 0, cache_read_input_tokens: 1200 };
+const FIXTURES_DIR =path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "telemetry");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-correctness-"));
 
 function fixture(name) {
@@ -23,6 +25,8 @@ try {
   testAnalyzerRateLimitPresent();
   testAnalyzerIndexedSummaries();
   testCollectorPrunesStaleSessionCursors();
+  testResponseSplitAcrossCapturesCountsOnce();
+  testCursorFromBeforeTheRuleIsMarked();
   console.log("telemetry correctness checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -39,6 +43,45 @@ function testClaudeTranscript() {
   // A successful result must never populate the bounded failure-text field — only the
   // is_error branch does, and only telemetry-capture.mjs's failureSignature() call consumes it.
   assert.equal(stats.last_result_failure_text, null);
+}
+
+// One model response written as several entries that repeat its usage, as Claude Code writes it.
+function responseEntry(id, usage) {
+  return JSON.stringify({ type: "assistant", message: { id, model: "claude-test", usage, content: [{ type: "text", text: "x" }] } }) + "\n";
+}
+
+// A capture can land between two entries of one response; the next capture must not add the
+// response again.
+function testResponseSplitAcrossCapturesCountsOnce() {
+  const dir = fs.mkdtempSync(path.join(tmp, "split-"));
+  const transcript = path.join(dir, "transcript.jsonl");
+  const options = { sessionId: "split-session", collectorDir: dir };
+  fs.writeFileSync(transcript, responseEntry("msg_a", USAGE_A));
+  assert.equal(transcriptStats(transcript, options).tokens.total, 1115);
+  fs.appendFileSync(transcript, responseEntry("msg_a", USAGE_A) + responseEntry("msg_a", USAGE_A));
+  assert.equal(transcriptStats(transcript, options).tokens.total, 1115, "repeated entries of one response add nothing");
+  fs.appendFileSync(transcript, responseEntry("msg_b", USAGE_B));
+  const stats = transcriptStats(transcript, options);
+  assert.equal(stats.tokens.total, 1115 + 1227);
+  assert.equal(stats.model_calls, 2);
+  assert.equal(stats.details.usage_per_response, true);
+}
+
+// A cursor saved before responses were counted once carries a total that counted every entry, so
+// totals built on it say they are not per response.
+function testCursorFromBeforeTheRuleIsMarked() {
+  const dir = fs.mkdtempSync(path.join(tmp, "old-cursor-"));
+  const transcript = path.join(dir, "transcript.jsonl");
+  const options = { sessionId: "old-cursor-session", collectorDir: dir };
+  fs.writeFileSync(transcript, responseEntry("msg_a", USAGE_A));
+  transcriptStats(transcript, options);
+  const [cursorFile] = fs.readdirSync(dir).filter((name) => name.startsWith("transcript-"));
+  const cursor = JSON.parse(fs.readFileSync(path.join(dir, cursorFile), "utf8"));
+  delete cursor.usagePerResponse;
+  delete cursor.lastResponseUsage;
+  fs.writeFileSync(path.join(dir, cursorFile), JSON.stringify(cursor));
+  fs.appendFileSync(transcript, responseEntry("msg_b", USAGE_B));
+  assert.equal(transcriptStats(transcript, options).details.usage_per_response, false);
 }
 
 function testClaudeTranscriptFailureText() {

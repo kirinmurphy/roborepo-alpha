@@ -24,4 +24,8 @@ export function renderCompareSetups(data) {
     item.classList.toggle("is-thin", !row.enough);
     body.appendChild(item);
   }
+  const leftOut = data.composition?.overstated?.sessions ?? 0;
+  const note = document.getElementById("compare-setups-left-out");
+  note.hidden = !leftOut;
+  note.textContent = leftOut ? `${leftOut} Claude Code session${leftOut === 1 ? " is" : "s are"} left out: recorded before each model response was counted once, their totals run about twice too high.` : "";
 }
