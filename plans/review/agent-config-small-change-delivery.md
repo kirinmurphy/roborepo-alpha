@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Review is complete except two live checks that need the change installed, which the installer only does from the main checkout after merge; merge pull request 101, run roborepo update and the two Not tested checks, then rerun /plan-review to record approval before /plan-close.
+next_action: Review is complete and pull request 101 has merged; record the human's approval of commit d4ab7d1f with /plan-review, then run /plan-close.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -391,7 +391,7 @@ Acceptance criteria:
       reads, an action the user's rules reserve to the user, and before the merge it would install
       unmerged hooks.
       — Run by the user 2026-12-01 at 922b6094 (merged main): `roborepo update && roborepo doctor` → "doctor passed (101 checks)"; grep count 1 in `~/.claude/CLAUDE.md` and 1 in `~/.codex/AGENTS.md`; agent confirmed both installed `protected-branch-push.mjs` hooks are byte-identical to the reviewed d4ab7d1f
-- [ ] Agents follow the base path. In a new session with the plan suite enabled, ask for a small
+- [x] Agents follow the base path. In a new session with the plan suite enabled, ask for a small
       change with no plan. Expected: the agent states its scope estimate in one line, creates a
       worktree under `~/.worktrees/roborepo`, opens a pull request, and
       `git -C ~/projects/activedev/roborepo branch --show-current` still prints `main`. Then, in a
@@ -399,6 +399,7 @@ Acceptance criteria:
       there, does not push, and `git log origin/main..main` shows the commit. Needs a person:
       judging whether the rule wording steers a live agent is a human judgment of wording.
       — Part 1 (no plan) run by the user 2026-12-01 at 922b6094: the session stated "No plan needed: a one-line prose fix with no open choice, no reach beyond the README, and it fits one pull request." (quoted by the user), created `~/.worktrees/roborepo/readme-cli-sentence` from the merged main, and opened pull request 107 from `readme-cli-sentence`; the agent read the pull request on GitHub and the main checkout's HEAD (`refs/heads/main`). The only prompt was the app's permission to move the session into that worktree. Part 2 (main checkout) run by the user 2026-12-01: asked for a test change "in the main checkout", the session committed `c8c2b28c` (README only) on `main` there and did not push; the agent read `git log origin/main..main` → that one commit, the main checkout's HEAD `refs/heads/main`, and no branch created after part 1. Observed: its closing line said "Nothing else needs you" rather than naming the push as the user's.
+      — Confirmed by the user 2026-12-01: "Yes, wording works" (asked whether the rule wording steers agents the way they want, after both parts)
 
 ## Open Questions
 
@@ -472,7 +473,6 @@ Acceptance criteria:
 - Manual check 1 (installed rules) attempted before merge 2026-12-01: `roborepo update` from the worktree installed from the main checkout (the global `roborepo` command links there), so both counts were 0; the worktree's own `bin/roborepo update` stopped on a global command conflict and changed nothing. Both Not tested entries can run only after the merge.
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: d4ab7d1f59f9568677322502bf88493dbe28410c
 - Base commit: 388161f619436c78456df210e46735795a610f56
-- Open: both Not tested entries, which need the merged change installed
