@@ -3,7 +3,7 @@ id: nl40n9vr
 next_action: Add time range, harness, and model controls to the Tokens page, wired to the existing /api/data parameters and serialized into the URL
 blocked_by: []
 depends_on: []
-related: ["k8mngttv", "pljvmyh", "tk6s43x3", "jqi1dof", "n8kw3rp2"]
+related: ["k8mngttv", "pljvmyh", "tk6s43x3", "jqi1dof", "n8kw3rp2", "5c9yallm"]
 reviewed_commit: 57f8f2199b6db87d829af8d41e387800518024c9
 ---
 
@@ -36,8 +36,6 @@ page replaced them with fixed sections.
 
 - Add time-range, harness, and model scope while preserving the shipped shared repository selector from [[tk6s43x3]].
 - Show a change's effect on a headline metric, not only on spikes, loops, and read warnings.
-- Make the page's recommendations a single prioritized list and shorten the path from a finding to
-  a recorded change.
 - Leave no server endpoint without a caller, test, or documented purpose.
 
 ## Non-goals
@@ -46,6 +44,8 @@ page replaced them with fixed sections.
 - Exact file revision tracking; that remains [[f0j4j8y2]].
 - Repository discovery (owned by [[pljvmyh]]), `urlKey`, or the shared selector (owned by [[tk6s43x3]]).
 - Causal claims. Every comparison stays association-only.
+- The single prioritized action list, recording a change from a finding, and collapsing the event
+  ledger. [[5c9yallm]] owns those as part of rebuilding the page around actions.
 
 ## Current state
 
@@ -81,15 +81,11 @@ Within this repository, the only callers of the analysis and experiment endpoint
 - Add task-type and time-window comparison controls before the page suggests switching a model or
   package, because current associations cannot separate a setup effect from different work.
 
-### Phase 3: Decision flow
+### Phase 3: Narrow-screen outcomes
 
-From the review's recommended iteration:
-
-1. Fold condition signals into Action items so there is one prioritized decision list.
-2. Add "Record what I tried" beside an investigated finding, prefilled with its scope and watched
-   problem.
-3. Collapse the event ledger behind a recent-changes summary if the page stays long in normal use.
-4. Present full outcomes as stacked comparisons on narrow screens.
+Present full outcomes as stacked comparisons on narrow screens. The review's other recommended
+items (one prioritized list, "Record what I tried", and the ledger collapse) are owned by
+[[5c9yallm]].
 
 ### Phase 4: Endpoint disposition
 
@@ -124,9 +120,7 @@ From the review's remaining opportunities:
 - [x] Repository scope uses the shared selector and scoped `/api/data` request from [[tk6s43x3]].
 - [ ] Phase 2: headline-metric before/after on marked changes
 - [ ] Phase 2: task-type and time-window comparison controls
-- [ ] Phase 3: single prioritized decision list
-- [ ] Phase 3: "Record what I tried" from a finding
-- [ ] Phase 3: ledger collapse decision and narrow-screen full outcomes
+- [ ] Phase 3: narrow-screen full outcomes
 - [ ] Phase 4: remove or keep each endpoint per the table, with tests updated to match
 - [ ] Phase 5: code-health items
 
