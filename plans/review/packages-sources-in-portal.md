@@ -4,7 +4,7 @@ next_action: The review-time additions (Local and Remote tabs, Install All, agen
 blocked_by: []
 depends_on: ["jdsobwn"]
 related: ["user-managed-packages-and-add-workflows", "4qzo8h0s", "package-cli-test-guide", "f5exs0bd"]
-reviewed_commit: 57511753
+reviewed_commit: 93bcfd37
 worktree: packages-sources-in-portal
 ---
 
@@ -383,6 +383,13 @@ RoboRepo runs no push or sync.
 - [x] Rename Remote's add to **Add Skills from GitHub**, and say in its note, section description,
       and dialog that a repo may hold one skill or many, installed one at a time or with Install
       All (57511753).
+- [x] Group Local and Remote by source: one card per repo or folder holding its package rows, with
+      Refresh, Turn Off/On, and Remove in the card's Actions menu, replacing the Available to
+      Install and Sources sections and Show packages (93bcfd37).
+- [x] Make Install and Install All confirm with "Install and Turn On", and show Install All only
+      with two or more packages left to install (93bcfd37).
+- [x] Cut the tabs' copy to the minimum, and give secondary buttons their own fill and border in
+      both themes (93bcfd37).
 
 ## Validation
 
@@ -423,6 +430,8 @@ alternates which surface performs each step.
 - [x] Each Local source shows its backup status in the portal and in `package source list`.
 - [x] The add dialog shows the source id only after a location is entered, filled with the id the
       add would use.
+- [x] On Local and Remote, each source is one card holding its packages, and Install turns the
+      package on.
 
 ## Risks
 
@@ -504,6 +513,13 @@ alternates which surface performs each step.
 - **Remote's add says what a repo offers:** "Add Skills from GitHub", with one skill per Install
   or Install All. "Add a Repo" did not say that one repo can hold one skill or many. Picking a
   subset in one step is not built; each card has its own Install.
+- **Local and Remote group packages by source,** by the user's choice. Separate Available to
+  Install and Sources sections left two places to look and no clear next step after an add.
+  Alternatives: keep two sections renamed Skills and Repos, or change only the install step.
+  The System tab keeps its categories. Show packages went with it, since the card lists them.
+- **Install turns the package on,** by the user's choice, so one confirmation gets a working
+  package. `roborepo package install` still installs without enabling; the portal adds the
+  enable after the install, and a failed enable says the package is installed and off.
 
 ## Not tested
 
@@ -563,4 +579,5 @@ None.
 - `node scripts/test/portal-package-routes-check.mjs` → pass at 56820e0b
 - package-update-check, package-source-git-check, package-lifecycle-check → pass at b69fd480; package-source-registry-check, write-log-check, orphan-test-check, portal-surface-layers-check, portal-pages-check, harness-portal-api-check, portal-server-code-signature-check → pass at dd46c920 or 1e848a18; docs-reference-check → pass at 56820e0b
 - At 844f2f95/2e39bade: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; `package-source-backup-check`, `package-catalog-check`, `package-source-registry-check`, `package-lifecycle-check`, `package-default-enabled-check`, `package-update-check`, `package-source-git-check`, `portal-package-routes-check`, `skill-structure-check`, `cli-command-catalog-check` → pass; `roborepo skill triggers --check` → ok; `bash scripts/doctor.sh --quiet` → passed (99 checks); docs-reference-check → pass
+- At 93bcfd37: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; docs-reference-check → pass. A full `npm run test:portal-ui` run (before the source-card change) had 302 passed and 10 failed, all in `branch-protection.spec.mjs`, where the GitHub check reports "unavailable" instead of "missing"; not yet checked against main
 - At 57511753: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; `portal-package-routes-check` → pass (source-id route); docs-reference-check → pass
