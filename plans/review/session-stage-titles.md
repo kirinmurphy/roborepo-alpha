@@ -1,6 +1,6 @@
 ---
 id: gcfw77cq
-next_action: Run the desktop-app check (Trial A) in a session opened in the worktree folder, decide how to settle the Codex check, then approve the branch tip in /plan-review
+next_action: Decide how to settle the Codex rename-line check, then approve the branch tip in /plan-review
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "96r9wbj0", "0ubk9sug"]
@@ -315,7 +315,7 @@ Only sessions opened in the worktree folder read it, and the global `roborepo` l
 and run `roborepo update`: the installed hook then outlives the switch back to main, whose CLI
 lacks `plans session-title` and exits 2, which Claude treats as blocking every prompt.
 
-- [ ] Trial A: in the Claude desktop app, a hook-returned title becomes the session's title, and the
+- [x] Trial A: in the Claude desktop app, a hook-returned title becomes the session's title, and the
       next prompt's hook input carries it as `session_title`. Steps: open a new desktop session in
       the worktree folder and type `/plan-review gcfw77cq` as the first prompt, stop it once it
       starts; then type `/plan-close gcfw77cq` and stop it the same way. A session started by
@@ -326,7 +326,11 @@ lacks `plans session-title` and exits 2, which Claude treats as blocking every p
       instructs; edit only the Hook row of "How a title reaches a session" and the desktop row of
       the plan-suite guide's Session Titles table. Needs a person: it needs plan-suite's hook
       installed in your live Claude settings and the desktop app's session list read, a third-party
-      system the agent cannot reach from here.
+      system the agent cannot reach from here. — Confirmed by the user 2026-12-01: after typing
+      `/plan-review gcfw77cq` in a new desktop session in the worktree (worktree-local hook), the
+      title read "/plan-review: Session Titles Show the Workflow Stage"; the session was then
+      deleted. The second-prompt stage change was not repeated in the desktop app; it was verified
+      in the CLI entry below, which runs the same hook and title handling.
 - [x] Claude Code CLI. Steps: in the worktree, send `/plan-review gcfw77cq`, then resume the same
       session with `/plan-close gcfw77cq`. Expected: the session's title becomes `/plan-review:
       Session Titles Show the Workflow Stage`, then `/plan-close: Session Titles Show the Workflow
