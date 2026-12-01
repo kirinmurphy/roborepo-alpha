@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Implementation is finished and awaits human review of the rebuilt Tokens page; run /plan-review on this plan
+next_action: Decide whether Claude Code token totals, which count each model response two or more times, are corrected in this plan or in a follow-up (see Open questions); then run /plan-execute on this plan
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -456,11 +456,25 @@ second ranking.
 - [x] The oracle's counter assignment had no direct check on counter fixtures — fixed (f07f56e5)
 - [x] A loop counted repeated `Edit` and `Write` calls on one file; raised as a question — decided
       and fixed (f07f56e5), see the Decision Log
+- [x] A session that changed model was counted under whichever model was read last in Compare
+      setups — fixed (fbcd819b)
+- [x] No check exercised the recomputed deltas in marker comparisons — added (fbcd819b)
+- [x] The total-tokens metric took one maximum per session instead of adding its counters — fixed
+      (fbcd819b)
+- [x] The command-line check accepted two actions where the plan asks for three — fixed (fbcd819b)
+- [ ] Claude Code totals add usage once per transcript entry, and one model response spans several
+      entries, so every Claude Code total is about 2 to 2.5 times too high — escalated, see Open
+      questions
 
 ### Verification
 
 - Validation pass 1 at 7b1d0024 (fresh-context subagent): 1 blocking and 3 actionable findings to
   fix, 1 question
+- Validation pass 2 at f07f56e5 (fresh-context subagent): 4 actionable findings to fix, 1 blocking
+  question for the user
+- Local failures not caused by this change: 10 tests in `branch-protection.spec.mjs` fail on this
+  machine at 7b1d0024 while CI for the base commit 79767325 on `main` is green; the spec covers
+  code this plan does not touch
 
 ## Decision Log
 
@@ -551,4 +565,32 @@ second ranking.
 
 ## Open questions
 
-None. The four questions this plan carried are settled in the Decision Log.
+### Are Claude Code token totals corrected in this plan or in a follow-up?
+
+**What is wrong.** Claude Code writes one model response as several transcript entries that share
+a message id, each carrying the same usage. The transcript parser (`addUsage` in
+`scripts/harnesses/transcript-parse.mjs`) adds usage once per entry, so cumulative totals count each
+response more than once. Measured on local transcripts, counts only: 103 entries for 51 responses;
+1,013 for 418 (total 2.49 times the once-per-response sum); 597 for 306 (1.95 times). No message id
+had differing usage across its entries. The behavior is on `main` and predates this plan. Codex
+totals are unaffected.
+
+**What it does to this plan.** Section 1's total and three-way split, the Claude Code rows in
+Compare setups, the long-sessions tokens at stake and every action's share are too high for Claude
+Code only. The harness comparison is the figure most likely to mislead: Claude Code reads roughly
+twice as expensive as it is. "Trim what loads every call" already counts model calls once per
+response, so its share is understated against the inflated total.
+
+| Option | What it leads to | Cost |
+| --- | --- | --- |
+| A. Correct capture in this plan | New Claude Code captures count each response once. Stored captures stay too high and cannot be repaired exactly, since the ratio varies by session. The page would mark Claude Code sessions captured before the fix as overstated and keep them out of the harness comparison | A session running across the change sees its total stop growing until the new count catches up. "Did your change work" comparisons that span the fix would show a false drop, so they need the same marking |
+| B. Follow-up plan; ship this page with a stated caveat | The page ships now with a line saying Claude Code totals are overstated by about 2 times and the harness comparison is not reliable | The page leads with numbers it says are wrong, against this plan's second goal |
+| C. Follow-up plan; ship without a caveat | Nothing changes for the reader | The page presents the inflated figures as supported |
+
+**Recommendation.** A. The plan's stated goal is that every number the page leads with is one the
+detectors can support, and the harness comparison is new in this plan.
+
+**Why it was not decided.** It changes what every stored and future Claude Code total means, and
+mixes two meanings in one spool: a compatibility change the execution rules reserve for the user.
+
+**Blocks.** Submitting the plan for review. No checklist task is blocked; all are built.
