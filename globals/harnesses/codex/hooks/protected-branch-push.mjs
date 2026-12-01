@@ -995,10 +995,13 @@ const UNREADABLE_TARGET = /^-$|[$`]|@\{/
 //   { kind: 'unknown' }       a target the hook cannot read
 // A file checkout (`git checkout -- x`, `git checkout <tree-ish> <path>`, a name that is no branch or
 // commit, `--patch`) moves nothing; a `--` with no path after it (`git checkout main --`) still moves.
-// `git switch` takes only branches, so its target is one.
+// `git switch` takes only branches, so its target is one, and a `--` only ends its options.
+// Redirections (`2>&1`, `> out`, a glued `side>/dev/null`) are no operands.
 function branchMove(dir, subcommand, args) {
+  args = withoutRedirects(args).map((arg) => (/^[^<>]+[<>]/.test(arg) ? arg.split(/[<>]/)[0] : arg))
   const separator = args.indexOf('--')
   if (subcommand === 'checkout' && separator !== -1 && separator < args.length - 1) return null
+  const afterSeparator = subcommand === 'switch' && separator !== -1 ? args.slice(separator + 1) : []
   if (separator !== -1) args = args.slice(0, separator)
   if (subcommand === 'checkout' && args.some((arg) => ['-p', '--patch'].includes(arg) || arg.startsWith('--pathspec-from-file'))) return null
   let detach = false
@@ -1022,6 +1025,7 @@ function branchMove(dir, subcommand, args) {
     } else if (args[k] === '--detach') detach = true
     else if (args[k] === '-' || !args[k].startsWith('-')) operands.push(args[k])
   }
+  operands.push(...afterSeparator)
   if (detach) return { kind: 'detached' }
   if (operands.length === 0 || (subcommand === 'checkout' && operands.length > 1)) return null
   const target = operands[0]
@@ -1995,8 +1999,10 @@ function mayPush(words, mentionsOnly = false) {
     let j = g + 1
     while (j < words.length && words[j].startsWith('-')) j += GIT_VALUE_OPTIONS.has(words[j]) ? 2 : 1
     if (mentionsOnly && g === p && INERT_GIT_SUBCOMMANDS.has(words[j])) return false
-    // `git stash push` saves edits to the stash; it pushes nothing to a remote.
-    if (after.some((word, k) => word === 'push' && !(words[j] === 'stash' && g + 1 + k === j + 1))) return true
+    // `git stash push` saves edits to the stash; it pushes nothing to a remote, whatever its
+    // message or paths say.
+    const stashPush = words[j] === 'stash' && words[j + 1] === 'push'
+    if (!stashPush && after.some((word, k) => word === 'push' && !(words[j] === 'stash' && g + 1 + k === j + 1))) return true
     if (after.some((word) => !word.startsWith('-') && word.includes('{') && word.replace(/[{},]/g, '').includes('push'))) return true
     if (/[$`]/.test(words[j] ?? '') || words[j + 1]?.startsWith(JOINED_SUBSTITUTION_PLACEHOLDER)) return true
     if (words.slice(0, g).some((word) => path.basename(word) === 'xargs') && !/^[a-z][a-z0-9-]*$/.test(words[j] ?? '')) return true

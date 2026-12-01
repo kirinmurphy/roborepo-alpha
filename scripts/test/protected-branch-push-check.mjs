@@ -976,6 +976,9 @@ const deleteCases = [
   [onFeature, "git checkout main && rm a.txt", "ask"],
   [onFeature, "git checkout - && rm a.txt", "ask"],
   [onFeature, "git checkout -- a.txt && rm a.txt", "defer"],
+  // A redirection after the target is no file path: the switch still lands on main.
+  [onFeature, "git checkout main 2>&1 && rm a.txt", "ask"],
+  [onFeature, "git checkout main >/dev/null 2>&1 && rm a.txt", "ask"],
   [linkedOnFeature, "git switch -c other && rm a.txt", "defer"],
   // Through a symlink: a trailing slash, a glob, and `..` reach what the link points to.
   [scratch, `rm -rf ${path.join(scratch, "main-link")}/`, "ask"],
@@ -1135,6 +1138,18 @@ const branchMoveCases = [
   // Saving edits to the stash, the way a delivery moves its own edits to a worktree, pushes nothing.
   [onMain, "git stash push --include-untracked -m move-to-worktree -- a.txt", "defer"],
   [onMain, "git stash push -u -- a.txt", "defer"],
+  [onMain, "git stash push -m push -- a.txt", "defer"],
+  // Redirections are no operands, and `git switch --` only ends its options.
+  [onMain, "git checkout side 2>&1", "deny"],
+  [onMain, "git checkout side 2>/dev/null", "deny"],
+  [onMain, "git checkout side > out.txt", "deny"],
+  [onMain, "git checkout -q side >/dev/null 2>&1", "deny"],
+  [onMain, "git checkout side>/dev/null", "deny"],
+  [onMain, "git checkout HEAD~0 2>&1", "deny"],
+  [onMain, "git checkout -- a.txt 2>&1", "defer"],
+  [onMain, "git checkout side a.txt 2>&1", "defer"],
+  [onMain, "git switch -- side", "deny"],
+  [onMain, "git switch -- main", "defer"],
   // Wherever the command runs from, the checkout it lands in decides.
   [scratch, `git -C ${onMain} switch side`, "deny"],
   [scratch, `cd ${onMain} && git switch -c x`, "deny"],
@@ -1211,6 +1226,7 @@ const mergeCases = [
   [onMain, "git fetch origin && git merge origin/feature", "deny"],
   [onFeature, `git -C ${onMain} merge feature`, "deny"],
   [onFeature, `cd ${onMain} && git merge feature`, "deny"],
+  [onFeature, "git checkout main 2>&1 && git merge side", "deny"],
   [onFeature, `(cd ${onMain} && git pull)`, "deny"],
   [onFeature, `sh -c 'cd ${onMain} && git rebase feature'`, "deny"],
   [onMain, "git pull --ff-only", "defer"],
