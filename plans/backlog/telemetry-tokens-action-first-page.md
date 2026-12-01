@@ -1,10 +1,10 @@
 ---
 id: 5c9yallm
-next_action: Run /plan-promote on this plan to settle its open questions (how actions are ranked, where Codex token counters are separated, whether a waste percentage stays) before any code changes
+next_action: Start with the detector fixes that correct the Tokens page's loop, spike and Codex subagent numbers; run /plan-execute on this plan
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
-reviewed_commit: 833377973e728f87e465deadfef8b4125602dc3f
+reviewed_commit: 388161f619436c78456df210e46735795a610f56
 worktree:
 ---
 
@@ -42,13 +42,16 @@ lever, so no section maps to a change the reader can make.
 | Term | Meaning |
 | --- | --- |
 | Capture | One record a harness hook writes to the telemetry spool, carrying the session's cumulative token counters |
-| Delta | The increase in a session's cumulative token total between two consecutive captures |
+| Delta | The increase in a counter's cumulative token total between two consecutive captures on that counter. Capture computes it per session id today, which is the same thing only while a session has one counter |
 | Model call | One request from the harness to the model. A session makes one per step of work |
 | Cache read | Input tokens the provider served from its prompt cache: the conversation so far, re-read on a model call. The page calls this "re-read context" |
 | New context | Input tokens not served from cache: fresh input plus cache writes |
 | Context size | Input tokens of one model call: new context plus cache reads |
 | Startup context | Context size of a session's first model call: system prompt, rules, skill listings and tool definitions, before any work |
-| Counter | One cumulative token total. A session normally has one; a Codex session that spawns a subagent has one per agent |
+| Counter | One cumulative token total, read from one transcript file. A session normally has one; a Codex session that spawns a subagent has one per agent, because each agent writes its own transcript |
+| Transcript cursor | The saved position and running counts the capture step keeps so it reads only the lines a transcript gained since the last capture (`scripts/harnesses/transcript-parse.mjs`) |
+| Delta cursor | The last cumulative total the capture step saved, which it subtracts from the next total to store a delta (`deltaTokens` in `scripts/cli/telemetry-capture.mjs`) |
+| Spool order | The order captures were appended to a harness's spool file. It breaks ties between captures with the same timestamp |
 | Spike | A capture whose delta exceeds the spike threshold in `scripts/cli/telemetry-analysis/policy.mjs` |
 | Loop | A run of consecutive calls the loop detector flags as repeated |
 | Waste ledger | The per-capture tally behind "Identifiable waste" (`scripts/cli/telemetry-waste.mjs`). Each flagged capture counts once, under loops, reads, spikes or testing |
@@ -72,13 +75,14 @@ lever, so no section maps to a change the reader can make.
 - Detecting that a rule or skill file's content changed. That stays in [[f0j4j8y2]].
 - Dollar cost. Prices differ by provider and plan; the page reports tokens and their split.
 - Causal claims. Setup comparisons stay association-only, as [[k8mngttv]] established.
-- Changing the conditions analysis, its evidence floor, or its display band.
+- Changing the conditions analysis: how it compares setups, its minimum sample sizes, or the
+  20% band inside which it reports no difference.
 
 ## Current state
 
 Measured on 2026-12-01 against one machine's spool: 194 sessions, 148 with token data, 2.84B
 tokens, 2026-10-24 to 2026-12-01. The figures illustrate the problems; the plan does not depend on
-their exact values.
+their exact values. Code references were checked at the commit in `reviewed_commit`.
 
 ### What the data shows and the page does not
 
@@ -97,11 +101,25 @@ their exact values.
 | --- | --- | --- |
 | "97 runaway loops", the first action item, and 7% of waste | `detectLoops` (`scripts/cli/telemetry-analysis/loops.mjs`) flags 8 consecutive calls to the same tool name. It never compares the commands | 96 of 97 loops are `Bash`; the median flagged run is 18 calls |
 | "Unbounded Bash output" as a spike cause | `spikeCause` (`scripts/cli/telemetry-analysis/spikes.mjs`) treats a result with no recorded size as heavy | 11,659 of 12,488 tool captures carry no result size |
-| Spike sizes of 50M to 80M on Codex | A Codex subagent's captures arrive under the parent's session id with their own counter starting at zero. `deltaTokens` (`scripts/cli/telemetry-capture.mjs`) keeps one cursor per session id and stores `max(0, total - previous)`, so each switch back to the parent stores a delta the size of the parent's total | Seen in one session's spool rows directly after a `collaborationspawn_agent` tool call: total 50,852,150, then 0, then 25,544 |
+| Spike sizes of 50M to 80M on Codex | A Codex subagent's captures arrive under the parent's session id but read the subagent's own transcript. Capture keeps one transcript cursor and one delta cursor per session id, so every switch back to the parent stores a delta close to the parent's whole total | 32 of 100 Codex sessions contain a drop in the cumulative total, 376 drops in all. The table under this one shows one of them |
+| Tool-call counts on those Codex sessions | The same switch resets the transcript cursor, so the running tool-call count is rebuilt from part of a transcript | The tool-call count dropped on 322 of the 376 drops. In the table under this one, the parent's count reads 65, then 64, then 60 |
 | "Are you over-testing? yes — 14.1%" | `portal/tokens/app.js` flags any testing token share of 10% or more | The same panel reports 346 targeted runs per full-suite run. The waste ledger, which counts only full-suite runs with no edit since the last test, attributes under 1% to testing |
 | "3 spikes" badge | The badge shows `spike_causes.length` (`portal/tokens/app.js`), the number of causes | The same report lists 8 spikes, and 31 across causes |
 | "js is your heaviest call", the second action item | Ranks tools by measured result size | Measured tool results total 1.2M tokens, 0.04% of all tokens; the `js` tool accounts for 80k |
 | Packages card and Skills card | Two condition dimensions over largely the same sets | `implementation-review`, `react` and `session-close` appear in both with the same rates |
+
+Seven consecutive changes of the stored total, from the middle of one measured Codex session
+while its subagent was running:
+
+| Stored total | Stored delta | Stored tool-call count | Agent |
+| --- | --- | --- | --- |
+| 6,492,666 | 144,118 | 65 | Parent |
+| 0 | 0 | 1 | Subagent |
+| 36,527 | 36,527 | 2 | Subagent |
+| 77,788 | 41,261 | 3 | Subagent |
+| 6,636,890 | 6,559,102 | 64 | Parent |
+| 129,411 | 0 | 4 | Subagent |
+| 6,781,802 | 6,652,391 | 60 | Parent |
 
 Loops and spike excess together make up nearly all of the "Identifiable waste" headline (36% this
 week), so that figure inherits the same problems.
@@ -126,7 +144,7 @@ pixels tall, and the ledger alone lists 109 rows, 96 of them "Loop · Bash".
 | 2. Do next | What should I change first? | At most three actions, ranked by tokens at stake. Each names the change, the evidence, and a "Mark as tried" control. The "Trim what loads every call" action expands to show the startup inventory |
 | 3. Compare setups | Does harness or model matter? | One table: setup, sessions, median tokens per session, tokens per tool call, evidence state |
 | 4. Did your change work | Did it help? | The existing Your changes cards, unchanged in logic |
-| Explore (collapsed) | What else is there? | Tool tables, spike and loop detail, ledger, problem sessions, condition cards, the startup inventory, full data |
+| Explore (collapsed) | What else is there? | Tool tables, spike and loop detail, waste totals per category, ledger, problem sessions, condition cards, the startup inventory, full data |
 
 The agent-ready prompt becomes a "Copy agent prompt" control in the page header. Its text is
 rebuilt from sections 1 to 3 so the prompt and the page say the same thing.
@@ -135,7 +153,7 @@ rebuilt from sections 1 to 3 so the prompt and the page say the same thing.
 
 | Current section | Disposition |
 | --- | --- |
-| Identifiable waste | Replaced by section 1; see Open questions for the headline percentage |
+| Identifiable waste | Replaced by section 1. The headline percentage is removed; the per-category waste totals move to Explore |
 | Action items | Rebuilt as section 2 |
 | What made tokens jump | Feeds section 2 once spike sizes are correct; detail moves to Explore |
 | Tools that got stuck | Explore |
@@ -162,7 +180,49 @@ Each fix lands with a failing check written first, then the change.
 - **Spike cause.** A result with no recorded size yields the cause `unknown`, not a tool-specific
   label. The hint for `unknown` says what was not measured.
 - **Codex subagent counters.** A switch between counters inside one session id no longer
-  produces a delta. Where the counters are separated is an open question; see Open questions.
+  produces a delta or resets a count. The fix has two parts, because capture is where the numbers
+  go wrong and stored captures cannot be captured again:
+
+  | Part | Where | Effect |
+  | --- | --- | --- |
+  | Separate counters at capture | `scripts/cli/telemetry-capture.mjs` and `scripts/harnesses/transcript-parse.mjs` | The transcript cursor and the delta cursor are keyed by session id and transcript path. Each capture records a `counter` field: a hash of the transcript path, never the path. New captures carry correct tool-call counts. The per-session record of edits and test runs stays keyed by session id, since that work belongs to the whole session |
+  | Assign counters and recompute deltas in analysis | Capture normalization under `scripts/cli/telemetry-analysis/`, before any detector reads a delta | Every capture is assigned to a counter, and every delta is recomputed from the stored cumulative totals. Stored deltas are no longer read |
+
+  Counter assignment, applied per session in spool order:
+
+  | Capture | Counter it joins |
+  | --- | --- |
+  | Has a `counter` value already seen in this session | That counter |
+  | Has a `counter` value not yet seen | The existing unlabelled counter whose last total is the largest one not above the capture's total, which then takes the label. If none fits, a new counter |
+  | Has no `counter` value | The existing counter whose last total is the largest one not above the capture's total. If none fits, a new counter |
+
+  A capture's delta is its total minus its counter's previous total, and the first capture on a
+  counter has a delta equal to its total. The second row is what keeps one transcript captured
+  before and after this change as one counter.
+
+  The rule applied to the seven rows shown under Current state. They come from the middle of
+  the session, so counter A already exists at 6,348,548 when the first row arrives:
+
+  | Stored total | Counter by the rule | Recomputed delta |
+  | --- | --- | --- |
+  | 6,492,666 | A (parent) | 144,118 |
+  | 0 | B (subagent): no counter is at or below 0 | 0 |
+  | 36,527 | B | 36,527 |
+  | 77,788 | B | 41,261 |
+  | 6,636,890 | A: 6,492,666 is the largest total not above it | 144,224 |
+  | 129,411 | B | 51,623 |
+  | 6,781,802 | A | 144,912 |
+
+  The comparison of totals can pick the wrong counter once a subagent's total passes its
+  parent's. That is accepted for old data. A capture whose `counter` value has been seen before
+  is placed by its label and does not depend on the comparison.
+
+  A session's token total is the sum of each counter's highest total, and its tool-call count is
+  the sum of each counter's highest tool-call count. Tool-call counts cannot be repaired for old
+  captures, so a session with more than one counter and any capture lacking a `counter` value
+  reports tokens per tool call as unknown. The oracle reads stored deltas for its own spike rule
+  (`scripts/cli/telemetry-oracle-findings.mjs`) and gains an independently written copy of the
+  assignment and recomputation.
 - **Over-testing.** The "Are you over-testing?" panel and its yes/no badge are removed. Redundant
   full-suite runs remain visible through the waste ledger's `testing` category, which Phase 4
   turns into an action.
@@ -172,23 +232,33 @@ Each fix lands with a failing check written first, then the change.
 
 - `/api/data` gains a composition block: totals of fresh input, cache write, cache read and
   output, for all time and for the trailing week, taken from the capture that holds each
-  session's highest cumulative total.
+  counter's highest cumulative total and summed across a session's counters.
 - The same block reports session concentration: the share of tokens held by the largest sessions,
   and the median.
-- Sessions in the report carry tokens per tool call.
+- Sessions in the report carry tokens per tool call, or unknown where Phase 1 says the tool-call
+  count cannot be trusted.
 - The rollup lives in `scripts/cli/telemetry-analysis/sessions.mjs` beside `rollupSessions`.
   That function keeps only the highest total as a number today, so it is extended to keep that
-  capture's four parts as well.
+  capture's four parts as well, per counter.
 
 ### Phase 3: Measure context size
 
 - Each capture records the context size of the most recent model call. For Claude Code this is the
   last assistant message's usage in the transcript, which `scripts/harnesses/transcript-parse.mjs`
-  already reads to build cumulative totals. Codex needs a per-call figure from its token events;
-  see Open questions.
-- Startup context for a session is the first non-zero context size captured.
-- The field is optional. Sessions captured before this change report it as unknown and are
-  excluded from the median, with the count shown.
+  already reads to build cumulative totals. For Codex it is `last_token_usage` on the
+  `token_count` event, which sits beside the `total_token_usage` the parser reads today; its
+  `input_tokens` already includes cached input.
+- Startup context for a session is the first non-zero context size captured on its first counter,
+  so a subagent's startup is not mistaken for the session's.
+- Each capture also records the number of model calls so far on its counter, which the "Trim what
+  loads every call" action multiplies by. The parser counts these for Claude Code already
+  (`assistant_turns`); for Codex that count read 0 on every capture sampled, so Codex counts its
+  `token_count` events.
+- Context size, the Codex model-call count and `counter` are optional fields added to
+  `scripts/cli/telemetry-schemas/capture-schema-v3.mjs` without a version bump: a reader treats a
+  missing field as unknown, as it already does for the optional repo fields. Sessions captured
+  before this change report context size as unknown and are excluded from the median, with the
+  count shown.
 - A startup inventory lists what loads at startup, largest first, reusing the estimate the Config
   page already shows. `buildContextCost` (`scripts/cli/context-cost.mjs`) estimates startup tokens
   per harness and per package from rendered rules and skill listings, and `/api/config` returns
@@ -205,8 +275,8 @@ belongs to, the tokens at stake, the evidence, and a suggested change.
 
 | Action | Fires when | Tokens at stake |
 | --- | --- | --- |
-| Split or compact long sessions | A small number of sessions hold most tokens | Tokens spent in those sessions beyond the median session |
-| Trim what loads every call | Startup context is measured | Startup context multiplied by model calls |
+| Split or compact long sessions | The 20 largest sessions hold more than half of the period's tokens | Tokens those sessions spent beyond the median session's total |
+| Trim what loads every call | Startup context is measured | Each session's startup context multiplied by its model calls, summed over the sessions that have both |
 | Bound large tool output | Spikes with a measured oversized result exist | Sum of those spike deltas |
 | Narrow large or repeated reads | The waste ledger attributes tokens to reads | That ledger total |
 | Stop repeated commands | Loops exist under the corrected rule | Deltas of the repeated calls |
@@ -214,8 +284,14 @@ belongs to, the tokens at stake, the evidence, and a suggested change.
 
 The list is sorted by tokens at stake and capped at three. An action below 1% of the period's
 tokens is not shown. The cap and the floor are constants in
-`scripts/cli/telemetry-analysis/policy.mjs`, beside the other finding thresholds. The existing `heaviest_tool`, `dominant_cost` and `midpoint_regression`
-insights stop producing action items; their data remains in Explore.
+`scripts/cli/telemetry-analysis/policy.mjs`, beside the other finding thresholds, together with
+the session count and share that fire the long-sessions action. The existing `heaviest_tool`,
+`dominant_cost` and `midpoint_regression` insights stop producing action items; their data remains
+in Explore.
+
+The command-line report prints the same list. `printInsights` and the deeper-read prompt in
+`scripts/cli/telemetry.mjs` read `report.insights`, so they show the ranked actions without a
+second ranking.
 
 ### Phase 5: Rebuild the page
 
@@ -229,7 +305,13 @@ insights stop producing action items; their data remains in Explore.
 - "Mark as tried" opens the existing change dialog prefilled with the action's title, scope and
   watched problem. This is the "Record what I tried" item from [[nl40n9vr]], which this plan takes
   over together with the single prioritized list and the ledger collapse.
-- Explore is one `<details>` element, closed by default, holding the moved panels unchanged.
+- Explore is one `<details>` element, closed by default. The moved panels keep their content,
+  with two changes: the two tool tables each gain a line stating the share of all tokens their
+  measured results cover, and the package and skill condition cards render as one card listing
+  each package or skill once. The merge is in the page only; the report still returns both
+  dimensions.
+- The header's "Copy agent prompt" text is built from the same report fields as sections 1 to 3:
+  the composition, the ranked actions, and the setup table.
 - The demo data (`portal/tokens/mock-spool.jsonl` and `scripts/cli/telemetry-seed-demo.mjs`) gains
   the new fields so the simulated report shows all four sections.
 
@@ -237,15 +319,19 @@ insights stop producing action items; their data remains in Explore.
 
 - [ ] Phase 1: loop rule compares command identity, in the detector and the oracle
 - [ ] Phase 1: spike cause `unknown` when no result size was recorded
-- [ ] Phase 1: per-counter deltas for Codex subagents
+- [ ] Phase 1: capture keys its transcript and delta cursors by transcript, and records `counter`
+- [ ] Phase 1: analysis assigns counters and recomputes deltas, in the detectors and the oracle
 - [ ] Phase 1: over-testing panel removed; spike badge counts spikes
 - [ ] Phase 2: composition and concentration block in `/api/data`; tokens per tool call on sessions
 - [ ] Phase 3: context size on captures for Claude Code
-- [ ] Phase 3: context size on captures for Codex, or an explicit "not available" state
+- [ ] Phase 3: context size on captures for Codex, from `last_token_usage`
+- [ ] Phase 3: model-call count for Codex; the new optional fields in the capture schema
 - [ ] Phase 3: startup inventory from the existing Config-page estimate, with MCP server names
-- [ ] Phase 4: action list with lever, tokens at stake, cap and floor
-- [ ] Phase 5: four sections and Explore; header prompt control
+- [ ] Phase 4: action list with lever, tokens at stake, cap and floor, shared by the page and the
+  command-line report
+- [ ] Phase 5: four sections and Explore, without a headline waste percentage; header prompt control
 - [ ] Phase 5: "Mark as tried" prefills the change dialog
+- [ ] Phase 5: Explore's token-share lines and the merged package and skill card
 - [ ] Phase 5: demo data and seed updated
 - [ ] Documentation updated per Documentation impact
 
@@ -255,27 +341,46 @@ insights stop producing action items; their data remains in Explore.
   - ten consecutive shell calls with ten different command hashes produce no loop; ten with one
     hash produce one;
   - a spike whose result has no recorded size reports cause `unknown`;
-  - a session with a parent and a subagent counter interleaved produces no spike from the switch;
+  - stored captures of one session whose totals interleave a parent and a subagent, with no
+    `counter` field, produce no spike from the switch, a session total equal to the two counters'
+    highest totals added together, and tokens per tool call reported as unknown;
+  - a session whose early captures lack `counter` and whose later captures of the same transcript
+    carry it reports one counter, and its total counts that transcript once;
+  - two transcripts captured alternately under one session id each keep their own tool-call
+    counts, and every record carries a `counter` value that differs between the two;
+  - a spike with cause `unknown` carries a hint saying the result size was not recorded;
   - a report with three causes over eight spikes shows "8 spikes".
 - `node scripts/test/run-checks.mjs --filter telemetry` passes, including the oracle checks, which
   confirm the detector and the oracle still agree.
 - Report checks on fixtures:
   - the four composition parts sum to the reported total, and tokens per tool call equals a
-    session's total divided by its tool calls;
-  - a capture with a context size reports it, and a session without one is excluded from the
-    median startup context and counted as unknown;
+    session's total divided by its tool calls, both summed across its counters;
+  - with ten sessions of known totals, the reported share held by the largest sessions and the
+    median match the values computed by hand;
+  - a session whose subagent counter appears before its parent's first non-zero context size
+    reports the parent's figure as its startup context;
+  - a Codex transcript with five `token_count` events reports five model calls;
+  - two sessions with a known startup context and model-call count, and one with neither, give a
+    "Trim what loads every call" tokens at stake equal to the two products added together;
+  - a capture with a context size reports it, for a Claude Code transcript and for a Codex one,
+    and a session without one is excluded from the median startup context and counted as unknown;
   - five candidate actions yield the three with the most tokens at stake, in order, and an action
-    below the floor is absent.
+    below the floor is absent;
+  - the command-line report prints those same three actions in the same order.
 - A portal-ui check opens Explore and asserts the startup inventory lists the demo setup's
   packages largest first and that a row's link opens the Config page.
 - `node scripts/test/portal-ui/run.mjs` covers the page by role and name: the four section headings
-  are present, Explore is collapsed on load, at most three actions render, "Mark as tried" opens
+  are present, no "Are you over-testing?" heading and no waste percentage is present, Explore is
+  collapsed on load, at most three actions render, "Mark as tried" opens
   the change dialog with the action's title filled in, and a setup below the minimum cohort shows
-  its count instead of a figure.
+  its count instead of a figure. Opening Explore shows one card for packages and skills and a
+  token-share line on each tool table. The copied agent prompt names the same actions, in the same
+  order, as section 2.
 - `scripts/test/portal-ui/telemetry-documentation.spec.mjs` is updated in the same change: it pins
   the guide anchors `identifiable-waste` and `are-you-over-testing`, which this plan removes.
 - A portal-ui check at a 1280 by 900 viewport, on the demo report, asserts the "Explore" summary's
-  top edge is within 1,800 pixels of the page top, so the four sections fit in two screens.
+  top edge is within 1,800 pixels of the page top, so the four sections fit in two screens, and
+  that the "Compare setups" heading's top edge is within 900 pixels, so sections 1 and 2 fit in one.
 - `bash scripts/doctor.sh --quiet` passes.
 
 ## Documentation impact
@@ -283,8 +388,8 @@ insights stop producing action items; their data remains in Explore.
 | Document | Update |
 | --- | --- |
 | `docs/user/guides/telemetry.md` | Rewrite the section walkthrough for the four sections and Explore. The page's info icons open these sections by anchor, so anchors and `data-doc-anchor` values change together |
-| `docs/user/reference/telemetry.md` | New report fields: composition, concentration, context size. New loop rule and the `unknown` spike cause |
-| `docs/internal/telemetry-internals.md` | Per-counter deltas, the context-size capture field, and the action ranking under analytics correctness |
+| `docs/user/reference/telemetry.md` | New report fields: composition, concentration, context size, tokens per tool call, and each action's lever and tokens at stake. New capture fields: `counter`, context size, model calls. New loop rule and the `unknown` spike cause |
+| `docs/internal/telemetry-internals.md` | Counter assignment and recomputed deltas, the new capture fields, and the action ranking under analytics correctness |
 | `docs/images/tokens.png` | Regenerate |
 | `README.md` | Update the alt text of the embedded Tokens screenshot, which describes identifiable waste |
 | `docs/internal/tokens-portal-review.md` | No change. It is a dated review |
@@ -293,17 +398,23 @@ insights stop producing action items; their data remains in Explore.
 
 - **Loop counts drop sharply and read as lost data.** The corrected rule will flag far fewer runs.
   Mitigation: the guide states the rule, and Explore shows the count under the new rule only.
-- **Existing marked changes watch loops and spikes.** Their before and after rates are recomputed
-  under the corrected rules on both sides of the boundary, so comparisons stay like for like, but
-  a verdict a user already saw may change.
+- **Existing marked changes and condition cards count loops and spikes.** Their rates are
+  recomputed under the corrected rules on both sides of every comparison, so comparisons stay like
+  for like, but a verdict or card a user already saw may change. The conditions analysis itself is
+  not edited. Mitigation: the guide's entries for loops and spikes state the corrected rules and
+  that figures seen before the change were computed under the old ones.
 - **Tokens per session compares different work.** Mitigation: section 3 shows tokens per tool call
   beside it, keeps the association-only wording, and never ranks setups.
 - **Approximate sizes in the startup inventory read as exact.** Mitigation: keep the Config
   page's "~" marking, and show the measured startup context beside them as the total to reconcile
   against.
-- **A context-size field changes the capture shape.** Mitigation: the field is optional, and the
-  schema checks under `scripts/test/telemetry-schemas-check.mjs` decide whether a version bump is
-  needed.
+- **New capture fields change the capture shape.** Mitigation: the fields are optional, readers
+  treat a missing field as unknown, and `scripts/test/telemetry-schemas-check.mjs` confirms that
+  records written before the change still validate.
+- **Re-keyed cursors orphan the cursors of sessions in progress.** A session running across the
+  upgrade starts fresh cursors, so its next capture reads its transcript from the start once and
+  stores one delta the size of its total. Mitigation: analysis does not read stored deltas, and
+  the counter assignment joins that capture to the transcript's earlier counter.
 
 ## Decision Log
 
@@ -313,22 +424,26 @@ insights stop producing action items; their data remains in Explore.
   question the page exists to answer.
 - 2026-12-01: The inventory reuses the Config page's existing startup estimate instead of a new
   per-file measurement. It already covers rules and skill listings per package.
+- 2026-12-01: Codex subagent counters are separated at capture and repaired in analysis, by the
+  user's decision. Analysis alone would correct token deltas but leave tool-call counts wrong, and
+  capture alone would leave five weeks of stored Codex sessions with false spikes. The transcript
+  path identifies the counter, so no new field is needed from the Codex hook payload.
+- 2026-12-01: The page keeps no headline waste percentage, by the user's decision. The ranked
+  actions carry the same information with a change attached; category totals stay in Explore.
+- 2026-12-01: Tokens at stake for long sessions is the tokens the largest sessions spent beyond
+  the median session, by the user's decision. A measure based on context size would have nothing
+  to rank on for sessions captured before Phase 3.
+- 2026-12-01: Codex context size comes from `last_token_usage`, confirmed present on the
+  `token_count` event of a current Codex transcript.
+
+## Related plans
+
+| Plan | State | What this plan means for it |
+| --- | --- | --- |
+| [[k8mngttv]], the conditions report | Completed and in the code | This plan replaces three things it shipped on the page: the waste headline as the first section, "Do problems follow a condition?" as one top-level section, and the over-testing panel. Its analysis rules, minimum sample sizes and per-capture waste ledger are kept |
+| [[nl40n9vr]], scope controls and change comparison | Backlog | Independent, in either order. It already leaves the action list, "Mark as tried" and the ledger collapse to this plan. Both move markup out of `portal/tokens/app.js`; whichever runs second moves only what is left |
+| [[f0j4j8y2]], content fingerprints | Backlog | Independent. It would later let the startup inventory say which file changed |
 
 ## Open questions
 
-- **How is "tokens at stake" defined for long sessions?** Options: tokens beyond the median
-  session, or tokens spent on calls where context size exceeded a threshold. The second is more
-  accurate and depends on Phase 3. Recommendation: ship the first, replace it once context size is
-  captured.
-- **Does the page keep a single waste percentage?** Options: drop it, or keep it in section 1 once
-  Phase 1 lands. Recommendation: drop it from the first screen and keep the category totals in
-  Explore, since the three ranked actions carry the same information with a change attached.
-- **Where are Codex counters separated?** Deltas are computed and stored at capture, with one
-  cursor per session id. Options: key the capture cursor by agent as well, which needs an agent or
-  thread identifier in the Codex hook payload and fixes new captures only; or have analysis
-  recompute deltas from the stored cumulative totals, starting a new counter whenever the total
-  drops, which repairs existing spools and needs no new field. Recommendation: recompute in
-  analysis, and add the capture key later if the payload carries an identifier.
-- **Does Codex expose a per-call token figure?** `transcript-parse.mjs` reads the cumulative
-  `total_token_usage` today. Whether the same event carries the last call's usage was not checked.
-  If it does not, startup context for Codex is the first non-zero cumulative total.
+None. The four questions this plan carried are settled in the Decision Log.
