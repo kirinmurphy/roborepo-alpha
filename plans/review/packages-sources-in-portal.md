@@ -4,7 +4,7 @@ next_action: The review-time additions (Local and Remote tabs, Install All, agen
 blocked_by: []
 depends_on: ["jdsobwn"]
 related: ["user-managed-packages-and-add-workflows", "4qzo8h0s", "package-cli-test-guide", "f5exs0bd"]
-reviewed_commit: 2e39bade
+reviewed_commit: 57511753
 worktree: packages-sources-in-portal
 ---
 
@@ -194,6 +194,7 @@ flowchart LR
 | `GET /api/packages` | `packageView()` | server |
 | `GET /api/packages/sources` | `listSources()` | server |
 | `GET /api/packages/sources/:id` | `sourceInfo(id)`, for the package IDs a source offers | server |
+| `GET /api/packages/source-id?location=&kind=` | `defaultSourceId()`: the id an add would derive, shown in the add dialog | server |
 | `POST /api/packages/sources` `{ location, id? }` | `addSource()` | child for a GitHub URL, server for a folder |
 | `POST /api/packages/sources/:id/refresh` | `refreshSources(id)` | child |
 | `POST /api/packages/sources/:id/enabled` `{ enabled }` | `setSourceEnabled()` | server |
@@ -377,6 +378,11 @@ RoboRepo runs no push or sync.
       folder's backup status with How to back it up (844f2f95).
 - [x] Describe the Local tab and backup status in `docs/user/reference/config-control-panel.md`
       (2e39bade).
+- [x] Hide the add dialog's id field until a location is typed, then fill it with the id the add
+      would derive, from `GET /api/packages/source-id` (`defaultSourceId()`) (57511753).
+- [x] Rename Remote's add to **Add Skills from GitHub**, and say in its note, section description,
+      and dialog that a repo may hold one skill or many, installed one at a time or with Install
+      All (57511753).
 
 ## Validation
 
@@ -415,6 +421,8 @@ alternates which surface performs each step.
 - [x] `roborepo package dev create --workspace` writes a Local package in a development checkout.
 - [x] The Local tab lists Workspace while empty and leads its empty state with asking an agent.
 - [x] Each Local source shows its backup status in the portal and in `package source list`.
+- [x] The add dialog shows the source id only after a location is entered, filled with the id the
+      add would use.
 
 ## Risks
 
@@ -489,6 +497,13 @@ alternates which surface performs each step.
   Agreed with the user. Alternatives: a Publish button that copies a package into a GitHub repo
   (needs Git credentials in the portal, and the copy drifts from the one in use), or status with no
   agent step. The agent offers to commit and push only the saved package, and only with a yes.
+- **The add dialog shows the derived source id once a location is typed,** by the user's choice.
+  An empty optional field gave no hint of what it named or when to use it. The id comes from the
+  service, so the dialog and `package source add` cannot disagree. Alternative: removing the field
+  from the portal and leaving `--id` to the CLI.
+- **Remote's add says what a repo offers:** "Add Skills from GitHub", with one skill per Install
+  or Install All. "Add a Repo" did not say that one repo can hold one skill or many. Picking a
+  subset in one step is not built; each card has its own Install.
 
 ## Not tested
 
@@ -548,3 +563,4 @@ None.
 - `node scripts/test/portal-package-routes-check.mjs` → pass at 56820e0b
 - package-update-check, package-source-git-check, package-lifecycle-check → pass at b69fd480; package-source-registry-check, write-log-check, orphan-test-check, portal-surface-layers-check, portal-pages-check, harness-portal-api-check, portal-server-code-signature-check → pass at dd46c920 or 1e848a18; docs-reference-check → pass at 56820e0b
 - At 844f2f95/2e39bade: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; `package-source-backup-check`, `package-catalog-check`, `package-source-registry-check`, `package-lifecycle-check`, `package-default-enabled-check`, `package-update-check`, `package-source-git-check`, `portal-package-routes-check`, `skill-structure-check`, `cli-command-catalog-check` → pass; `roborepo skill triggers --check` → ok; `bash scripts/doctor.sh --quiet` → passed (99 checks); docs-reference-check → pass
+- At 57511753: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; `portal-package-routes-check` → pass (source-id route); docs-reference-check → pass
