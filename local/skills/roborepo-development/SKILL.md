@@ -209,6 +209,9 @@ Everything else (the two symlink levels, the layer table) lives in
   every `web --detach` SIGTERMed a healthy portal and respawned it. `resolvePortalPort` already
   covers what the early kill was for — it restarts a STALE portal (one running code that changed
   since it started) and waits for the port to free. Keep the two paths in the same order.
+- **A change under `portal/` or to `scripts/cli/portal-server.mjs` is a served change.** A plan
+  whose diff touches either starts the portal for the user and leaves it running, however small
+  the edit; "mostly a CLI change" is not a reason to skip it.
 - **Start a worktree's portal from inside that worktree.** Runtime files a listener under the
   checkout that holds the process's working directory (`resolveIdentity(cwd, ...)` in
   `modules/developer-runtime/discovery.mjs`), so `node <worktree>/scripts/cli/main.mjs web` run

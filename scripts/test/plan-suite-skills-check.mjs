@@ -318,6 +318,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "`Blocked: <exact command> failed with <error>`",
     "`— Verified by agent <date> at <commit>: <command or method> → <result>`",
     "`— Confirmed by the user <date>: <what they reported>`",
+    // A check the user ran clears an entry only when the agent read the result itself.
+    "`— Run by the user <date> at <commit>: <command or action> → <what the agent read>`",
+    "Never for a check of human judgment",
     "\"No time\" and \"no test exists\" are not reasons",
     "An agent never checks off a person-only entry on its own judgment",
     "An agent never clears an entry without a resolution that names the passing evidence",
@@ -437,6 +440,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "the commands to allow",
     "never a request to the human",
     "Check a person-only entry off only from the human's explicit answer, quoting it",
+    // Open checks are walked through one at a time, never handed over as a list.
+    "[references/manual-walkthrough.md](references/manual-walkthrough.md)",
+    "Do not hand the human the open checks as a list to work through alone",
+    "It never clears a check of human judgment",
     "`roborepo plans reopen <plan> --json`",
     "never returns to `ready/`",
     "Do not invoke either command yourself",

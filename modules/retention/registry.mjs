@@ -16,6 +16,7 @@ export const FILE_SET_SHAPE = "file-set";
 export const FOLDER_SET_SHAPE = "folder-set";
 export const SCRATCH_STORE_ID = "scratch";
 export const SIDE_SESSION_NOTES_STORE_ID = "side-session-notes";
+export const TELEMETRY_COLLECTOR_STORE_ID = "telemetry-collector";
 
 const MB = 1024 * 1024;
 
@@ -112,6 +113,27 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
       description: "Live experiment definitions pairing start and end markers.",
     },
     {
+      id: TELEMETRY_COLLECTOR_STORE_ID,
+      label: "Telemetry session cursors",
+      shape: FILE_SET_SHAPE,
+      target: path.join(stateRoot, "telemetry", "collector"),
+      // Per-session working state for telemetry capture: transcript parse offsets, token-delta
+      // totals, phase-inference activity, the cached config snapshot id, tool-call start stamps,
+      // and derived call-id counters. Capture rewrites a session's cursors on every hook event, so
+      // a file's mtime is that session's last activity; a file only goes stale once its session
+      // stops. 30 days matches how long Claude Code keeps a transcript to resume by default
+      // (cleanupPeriodDays). A session resumed after its cursors are gone still captures
+      // correctly: the transcript is re-parsed from the start, and only that session's first
+      // token delta and phase signals restart from zero. Pruned when a session starts, never on
+      // the per-tool-call path. The byte cap is a backstop: two months of use measured about 1.2 MB
+      // of content across 5,700 files (disk use is far higher, since each file fills a block), so
+      // the file count is what the age bound keeps in check.
+      policy: { maxAgeDays: 30, maxBytes: 50 * MB, floorBytes: 0, keepFraction: null },
+      filter: isTelemetryCollectorFile,
+      package: "telemetry",
+      description: "Per-session cursors telemetry capture keeps between hook events.",
+    },
+    {
       id: "capture-dense-bash-claude",
       package: "capture-dense-bash",
       label: "Dense bash capture (claude)",
@@ -178,6 +200,13 @@ export function scratchRoot(stateRoot) {
 // the filter keeps anything else that lands in the directory out of the count.
 export function isBrowserEvidenceFile(name) {
   return /\.(png|webm|zip)$/.test(name);
+}
+
+// The cursor kinds telemetry capture (scripts/cli/telemetry-capture.mjs) and the transcript parser
+// (scripts/harnesses/transcript-parse.mjs) write, each `<kind>-<hash>.json`. Anything else in the
+// directory is left alone.
+export function isTelemetryCollectorFile(name) {
+  return /^(activity|callseq|cursor|snapshot|tool|transcript)-[0-9a-f]+\.json$/.test(name);
 }
 
 export function findRetentionStore(stateRoot, id, options = {}) {
