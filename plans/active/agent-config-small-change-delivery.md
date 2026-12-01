@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Answer the open question in this plan (whether a session already in a linked feature worktree delivers from it or creates a new one), then rerun /plan-execute to apply the answer and submit for /plan-review. PR #101 is a draft with CI green.
+next_action: Wait for CI on PR #101 at the current head, then mark it ready and submit the plan for /plan-review.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -400,12 +400,8 @@ Acceptance criteria:
 
 ## Open Questions
 
-- [ ] **A session already in a linked feature worktree: deliver from there, or create another?**
-  The delivery rule always creates a new worktree. A session the app already started in its own
-  linked worktree on a feature branch (an app-made `claude/*` worktree, say) would make a second
-  worktree for the same work. Options: (a) add a clause that such a session delivers from the
-  worktree it is in, the validator's recommendation; (b) keep the rule as written. It changes the
-  rule's fixed sentence, so it waits for you; it blocks no other task.
+- [x] **A session already in a linked feature worktree: deliver from there, or create another?**
+  Answered 2026-12-01: deliver from it; see the Decision Log.
 
 ## Decision Log
 
@@ -441,14 +437,23 @@ Acceptance criteria:
   unmerged hook and rules into every session's harness. The generated baselines were checked with
   `config rules --check` and `bash scripts/doctor.sh --quiet` instead, and the live update is a
   Not tested entry for after the merge.
+- 2026-12-01 (user decision): a session already running in a linked worktree on a feature branch
+  with no other work, such as one the app made for it, delivers from that worktree and creates no
+  second worktree or branch. Before the first edit it fetches and confirms the branch name is unused
+  on the remote, the branch has no commits ahead of the remote default branch, and the worktree has
+  no edits it did not make; otherwise it creates a new worktree. Chosen over always creating a new
+  worktree, which would leave a duplicate folder and branch for the same work.
 
 ## Review
 
 ### Findings
 - [x] Bundled short create options (`-qb x`) and a trailing `--` (`git checkout side --`) slipped past the branch-move guard — fixed (cb74210e)
 - [x] `git stash push`, the rule's own step for moving edits, was read as a `git push` (ask in Claude, deny in Codex) — fixed (cb74210e)
-- [ ] Sessions already in a linked feature worktree would create a second worktree — escalated, see Open Questions
+- [x] Sessions already in a linked feature worktree would create a second worktree — answered by the user; the rule now delivers from that worktree (ccd83193)
+- [x] The own-worktree check ran only before the first push and without a fetch — fixed: it runs before the first edit, after a fetch (4dd3a62f)
+- [x] The rules test did not pin the check's timing or the clause's guard sentence — fixed (69e08c0e, 8705062e)
 
 ### Verification
 - Validation: clean on pass 2 at cb74210e (fresh-context subagent)
 - CI fix after the last pass, not revalidated: the portal UI test now expects the plan suite rules entry's new label "Plan or No Plan" (195d3505)
+- Validation after the user's answer: clean on pass 4 at 8705062e (fresh-context subagent); passes 1–3 found the three items above
