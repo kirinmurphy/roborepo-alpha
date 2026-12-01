@@ -14,3 +14,9 @@ export const ACTION_MIN_SHARE = 0.01;
 // The long-sessions action fires when this many of the largest sessions hold more than this share.
 export const LONG_SESSION_COUNT = 20;
 export const LONG_SESSION_SHARE = 0.5;
+// A context size counts as a session's startup only when it was captured within this many model
+// calls of the start. Later calls carry the conversation so far, not what loads before any work.
+export const STARTUP_MAX_MODEL_CALLS = 3;
+// Tools whose target file identifies a repeat: reading the same file returns the same content.
+// Editing or searching one file repeatedly is ordinary work, each call asking something different.
+export const REPEATABLE_FILE_TOOLS = new Set(["Read"]);

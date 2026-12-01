@@ -1,6 +1,6 @@
 import { sessionKeyOf } from "./captures.mjs";
 import { sessionContext } from "./sessions.mjs";
-import { LOOP_REPEAT_THRESHOLD } from "./policy.mjs";
+import { LOOP_REPEAT_THRESHOLD, REPEATABLE_FILE_TOOLS } from "./policy.mjs";
 // A loop is one command repeated in a row, found independently within each harness-scoped session.
 export function detectLoops(captures, sessionsById, ledger) {
   const bySession = new Map();
@@ -28,7 +28,7 @@ export function detectLoops(captures, sessionsById, ledger) {
       max_repeat: best.calls.length,
       ts: best.calls[0].ts,
       wasted_tokens: wasted,
-      hint: `${tool} ran the same ${best.calls[0].tool.command_hash ? "command" : "file"} ${best.calls.length}× in a row — reuse the first result, or change the call before repeating it`,
+      hint: `${tool} ${best.calls[0].tool.command_hash ? "ran the same command" : "read the same file"} ${best.calls.length}× in a row — reuse the first result, or change the call before repeating it`,
       context: sessionContext(events[0], sessionsById),
     });
   }
@@ -39,10 +39,12 @@ function toolLabel(event) {
   return event.tool.mcp_tool || event.tool.name;
 }
 
-// What a call ran: the tool plus the hash of its command or target file. A call that recorded
-// neither cannot be shown to repeat anything, so it has no identity and ends the run before it.
+// What a call ran: the tool plus the hash of its command, or of the file it read. A call that
+// recorded neither cannot be shown to repeat anything, so it has no identity and ends the run
+// before it.
 function callIdentity(event) {
-  const target = event.tool.command_hash ?? event.tool.file_path_hash ?? null;
+  const file = REPEATABLE_FILE_TOOLS.has(event.tool.name) ? event.tool.file_path_hash : null;
+  const target = event.tool.command_hash ?? file ?? null;
   return target == null ? null : `${toolLabel(event)}\0${target}`;
 }
 

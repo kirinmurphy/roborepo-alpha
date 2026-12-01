@@ -47,7 +47,8 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-phase4-integration-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
 | The demo must not confound the intervention with repo or model | `telemetry-conditions-demo.mjs` | `telemetry-conditions-presentation-check` |
 | A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts) |
-| A loop repeats one command or one file; a call with no hash never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs` | `telemetry-detector-rules-check` |
+| A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
+| Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
 | A spike cause is named only from a measured result size | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
 | The page and the command-line report show one ranked action list | `deriveInsights` in `telemetry-insights.mjs` | `telemetry-token-report-check` |
 
@@ -59,7 +60,8 @@ its captures arrive under the parent's session id.
 
 Capture keeps its transcript cursor and its delta cursor per session and transcript, and stamps each
 record with `counter`, a hash of the transcript path. Records written before that carry no label, and
-their stored deltas subtract across counters, so analysis never trusts a stored delta. For each
+their stored deltas subtract across counters, so the report and every comparison
+(`compareAcrossMarker`, the two-cohort comparison) recompute deltas before reading one. For each
 session, in timestamp order with spool position breaking ties, `withCounterDeltas` places every
 token-bearing row:
 
@@ -77,10 +79,16 @@ Known limits:
 
 - Placing an unlabelled row by its total can pick the wrong counter once a subagent's total passes
   its parent's. A labelled row does not depend on the comparison.
-- The spool drops its oldest lines when full, so a session's first row in the spool may not be its
-  first capture. Its delta is capped at the delta stored at capture time, which was measured against
-  the capture before it. Without the cap, every session cut by a trim would open with a spike the
-  size of its whole total.
+- The spool drops its oldest lines when full, and a report can cover a time window, so a counter's
+  first row may not be its first capture. That row's delta is capped at the delta stored at capture
+  time, which was measured against the capture before it. The cap applies to a session's first row
+  and to any labelled row that opens a counter. Without it, every session cut by a trim would open
+  with a spike the size of its whole total.
+- An unlabelled row that opens a later counter has no usable stored delta, so its delta is its
+  total. When a cut starts on an unlabelled subagent row, the parent's next row can also join the
+  subagent's counter. Both affect only sessions recorded before counters were labelled.
+- `tokens.total` in the metric registry is still a session's highest single total, not the sum
+  across its counters.
 - Tool-call counts written before counters were labelled were rebuilt at every switch between
   counters and cannot be repaired, so `tokens_per_tool_call` is null for a session with several
   counters and any unlabelled row.

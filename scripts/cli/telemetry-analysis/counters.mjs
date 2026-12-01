@@ -25,11 +25,16 @@ export function withCounterDeltas(rows) {
       const total = row.tokens.total;
       const slot = counterFor(counters, row.counter ?? null, total);
       const counter = counters[slot];
+      const opensCounter = counter.last == null;
       let delta = Math.max(0, total - (counter.last ?? 0));
-      // The session's first capture here may not be its first ever: the spool drops its oldest
-      // lines when it is full. The delta stored at capture time is still measured against the
-      // capture before it, so it bounds a first delta that would otherwise be the whole total.
-      if (position === 0 && Number.isFinite(row.delta_tokens)) delta = Math.min(delta, Math.max(0, row.delta_tokens));
+      // A counter's first capture here may not be its first ever: the spool drops its oldest
+      // lines when it is full, and a report can cover a time window. The delta stored at capture
+      // time was measured against the capture before it, so it bounds a first delta that would
+      // otherwise be the whole total. It is trusted for the session's first capture and for a
+      // labelled one, whose stored delta was taken within its own transcript; an unlabelled
+      // capture that opens a later counter stored a delta across counters.
+      const storedDeltaHolds = position === 0 || row.counter != null;
+      if (opensCounter && storedDeltaHolds && Number.isFinite(row.delta_tokens)) delta = Math.min(delta, Math.max(0, row.delta_tokens));
       counter.last = total;
       result[index] = copyWithDelta(row, delta, slot);
     });

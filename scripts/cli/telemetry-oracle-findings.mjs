@@ -45,9 +45,11 @@ function counterGrowth(captures) {
         if (home && label !== null) home.label = label;
       }
       let growth = home ? Math.max(0, value - home.value) : value;
-      // The spool can have dropped the session's earlier captures; the growth recorded when the
-      // capture was taken caps a first reading that would otherwise equal the whole total.
-      if (first && Number.isFinite(row.delta_tokens)) growth = Math.min(growth, Math.max(0, row.delta_tokens));
+      // The evidence can start partway through a running total (the spool trims, a report can be
+      // windowed). The growth recorded when the capture was taken then caps a first reading that
+      // would otherwise equal the whole total. That record is usable for the session's opening
+      // capture and for any labelled one; unlabelled captures recorded growth across totals.
+      if (!home && (first || label !== null) && Number.isFinite(row.delta_tokens)) growth = Math.min(growth, Math.max(0, row.delta_tokens));
       first = false;
       if (home) home.value = value; else totals.push({ label, value });
       out.push({ row, growth });
@@ -68,8 +70,8 @@ export function loopSessions(operations) {
   for (const [key, rows] of groups) {
     let previous = null, run = 0, best = 0;
     for (const row of rows.sort((a, b) => String(a.ts).localeCompare(String(b.ts)))) {
-      // Only a repeat of the same command or file counts; a call that recorded neither breaks the run.
-      const target = row.tool.command_hash ?? row.tool.file_path_hash;
+      // Only the same command again, or the same file read again, counts; any other call breaks the run.
+      const target = row.tool.command_hash ?? (row.tool.name === "Read" ? row.tool.file_path_hash : null);
       const call = target == null ? null : JSON.stringify([row.tool.mcp_tool || row.tool.name, target]);
       run = call === null ? 0 : call === previous ? run + 1 : 1;
       previous = call;

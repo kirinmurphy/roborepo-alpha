@@ -217,11 +217,11 @@ what to change:
 
 | Finding | Rule |
 | --- | --- |
-| Delta | A capture's token total minus the previous total on the same counter. Deltas are recomputed from the stored totals at analysis time. The delta stored on a capture is used only to bound the first capture of a session, whose earlier captures the spool may have trimmed. |
+| Delta | A capture's token total minus the previous total on the same counter. The report, marker comparisons and cohort comparisons all recompute deltas from the stored totals. The delta stored on a capture is used only to bound the first capture on a counter, whose earlier captures the spool may have trimmed: for the first capture of a session, and for any capture that carries a `counter`. |
 | Session total | The sum of each counter's highest total |
 | Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |
-| Startup context | The first non-zero `context_tokens` on the session's first counter |
-| Loop | The same tool with the same `command_hash` or `file_path_hash`, 8 or more times in a row. A call with neither hash ends the run |
+| Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise unknown |
+| Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |
 | Spike cause | Named from the measured size of the tool result. `unknown` when no size was recorded |
 
 `--deep` adds an LLM summary of those findings. It selects the first enabled provider in registry order that declares a valid headless argument

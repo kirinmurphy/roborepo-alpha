@@ -40,7 +40,7 @@ dominates.
 | --- | --- |
 | **Tokens this week** | Tokens spent in the seven days before the latest capture, with the report's total under it. |
 | **Held by the 20 largest sessions** | The share of all tokens spent in the 20 largest sessions, with the median session's total. A high share means a few long sessions account for most of your use. |
-| **Median startup context** | The size of a session's first model call: rules, skill listings and tool definitions, before any work. Sessions captured before this was recorded are left out, and the figure says how many. |
+| **Median startup context** | The size of a session's first model call: rules, skill listings and tool definitions, before any work. A session is left out when its start was not captured with this measurement (it began before the measurement existed, or its early records are gone), and the figure says how many. |
 
 The page reports tokens, not money: prices differ by provider and plan.
 
@@ -56,14 +56,15 @@ less than 1% of the report's tokens is not shown, so a quiet report can list few
 | **Trim what loads every call** | Startup context has been measured | Each session's startup context multiplied by its model calls |
 | **Bound large tool output** | A spike followed a tool result measured as oversized | The size of those spikes |
 | **Narrow large or repeated reads** | Large or repeated document reads were flagged | The tokens flagged for those reads |
-| **Stop repeated commands** | A session ran the same command, or read the same file, 8 or more times in a row | The tokens spent on every repeat after the first |
+| **Stop repeated commands** | A session ran the same shell command, or read the same file, 8 or more times in a row | The tokens spent on every repeat after the first |
 | **Avoid redundant full-suite runs** | The full test suite ran again with no edit since the run before | The tokens spent on those runs |
 
 **Trim what loads every call** opens to show [what loads at startup](#what-loads-at-startup).
 
 **Mark as tried** opens the change form with the action's title, the repo the page is showing, and
 the problem to watch already filled in. Saving it starts a comparison under
-[Did your change work](#did-your-change-work).
+[Did your change work](#did-your-change-work). **Trim what loads every call** has no problem to
+watch: the change is recorded, and its effect shows in **Median startup context** instead.
 
 ## Compare setups
 
@@ -133,7 +134,7 @@ largest, so the categories add up. Avoidable tokens outside these patterns are n
 
 | Category | Flags |
 | --- | --- |
-| **Repeated commands** | Every repeat of the same command or file read after the first |
+| **Repeated commands** | Every repeat of the same shell command or file read after the first |
 | **Large or repeated reads** | Large or repeated document reads |
 | **Spike excess** | Tokens above the spike threshold in a single turn |
 | **Redundant full-suite runs** | Full-suite runs with no edit since the run before |
@@ -154,8 +155,9 @@ Three rules decide what these panels count:
 - **A spike** is a turn that added far more tokens than your turns usually do. Its cause is named
   only when the tool result's size was recorded. **Cause not measured** means it was not, so the
   page does not guess from which tool happened to run.
-- **A loop** needs the same command or the same file each time. Ten different shell commands in a
-  row are ordinary work, not a loop. A call that recorded neither a command nor a file never counts.
+- **A loop** is the same shell command run again, or the same file read again. Ten different shell
+  commands in a row are ordinary work, not a loop, and so are ten edits to one file: each edit asks
+  for something different. A call that recorded neither a command nor a file never counts.
 - **A session's total** adds up every agent that reported under it. A subagent keeps its own running
   total, and switching between a parent and its subagent is never read as new usage.
 
@@ -177,7 +179,7 @@ usually small: most tokens are re-read context, which no single tool result expl
 
 ## Do problems follow a condition?
 
-A condition is a repository, configured package, or available skill; harnesses and models are
+A condition is a repo, configured package, or available skill; harnesses and models are
 compared under [Compare setups](#compare-setups). A package and a skill it ships usually cover the
 same sessions, so they share one **Packages and skills** card and each name appears once. Each card
 compares the share of sessions with a problem when the condition is present against the share when
@@ -201,8 +203,8 @@ unknown belong to neither side.
 
 Keep in mind when reading cards:
 
-- **Cards overlap.** One session counts toward its repository and every package it had, so do not
-  add cards together.
+- **Cards overlap.** One session counts toward its repo and every package it had, so do not add
+  cards together.
 - **It is an association.** Tasks differ between the two sides, so a card cannot show that the
   condition caused the difference.
 - **Missing history stays missing.** If a condition is unknown for past sessions, more sessions

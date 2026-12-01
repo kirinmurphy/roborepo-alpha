@@ -44,7 +44,7 @@ import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
     totals.set(session, total);
     return {
       schema: 3, harness: "claude", event: "PostToolUse", session_id: session, ts: new Date(base + (n++) * 60000).toISOString(),
-      repo: { label: "demo" }, tool: { name: tool, is_mcp: false, file_path_hash: `${session}-target` },
+      repo: { label: "demo" }, tool: { name: tool, is_mcp: false, command_hash: `${session}-command` },
       tokens: { input: total, output: 0, cache_creation: 0, cache_read: 0, total }, ...extra,
     };
   };

@@ -147,6 +147,10 @@ test("the startup inventory lists packages largest first and links to the Agents
   await expect(rows).toHaveCount(expected.length);
   expect(await rows.locator("a").allTextContents()).toEqual(expected);
   await expect(rows.first()).toContainText("~4,200 tokens");
+  // The same list opens under the action that asks for it.
+  const underAction = page.locator("#do-next-actions article").filter({ hasText: "Trim what loads every call" }).locator("details");
+  await underAction.locator("summary").click();
+  expect(await underAction.locator(".startup-inventory-rows a").allTextContents()).toEqual(expected);
   await rows.first().locator("a").click();
   await expect(page).toHaveURL(/\/agents$/);
 });

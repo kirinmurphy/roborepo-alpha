@@ -28,6 +28,7 @@ testUnmeasuredResultHasNoNamedCause();
 testInterleavedCountersWithoutLabels();
 testLabelJoinsTheCounterItContinues();
 testLabelledCountersIgnoreTotals();
+testCutSessionOpensNoCounterWithItsWholeTotal();
 testSpikeBadgeCountsSpikes();
 console.log("telemetry detector rule checks passed");
 
@@ -48,7 +49,20 @@ function testLoopNeedsTheSameCommand() {
   assert.equal(runTelemetryOracle(unhashed).affected_session_counts.loop, 0);
 
   const sameFile = Array.from({ length: 10 }, (_, i) => capture("reread", (i + 1) * 100, { tool: { name: "Read", is_mcp: false, file_path_hash: "file-a" } }));
-  assert.equal(analyzeTelemetry(sameFile).loops.length, 1, "a file tool repeats when it targets the same file");
+  assert.equal(analyzeTelemetry(sameFile).loops.length, 1, "reading the same file again is a repeat");
+  assert.equal(runTelemetryOracle(sameFile).affected_session_counts.loop, 1);
+
+  // Ten edits to one file are ten different edits, not one call repeated.
+  const sameFileEdits = Array.from({ length: 10 }, (_, i) => capture("editing", (i + 1) * 100, { tool: { name: "Edit", is_mcp: false, file_path_hash: "file-a" } }));
+  assert.equal(analyzeTelemetry(sameFileEdits).loops.length, 0, "editing one file repeatedly is not a loop");
+  assert.equal(runTelemetryOracle(sameFileEdits).affected_session_counts.loop, 0);
+}
+
+// The independent oracle places captures on counters by its own copy of the rule; it must name
+// the same sessions as having a spike.
+function assertOracleAgreesOnSpikes(events, report) {
+  const sessions = new Set(report.spikes.map((spike) => JSON.stringify([spike.harness, spike.session_id])));
+  assert.equal(runTelemetryOracle(events).affected_session_counts.spike, sessions.size, "the oracle finds the same spike sessions");
 }
 
 function testUnmeasuredResultHasNoNamedCause() {
@@ -87,6 +101,7 @@ function testInterleavedCountersWithoutLabels() {
   assert.equal(session.tokens_per_tool_call, null, "tool-call counts of unlabelled counters cannot be trusted");
   const switchSpikes = report.timeline.filter((point) => point.session_id === "fleet" && point.delta > 6_000_000 && point.total !== 6_348_548);
   assert.equal(switchSpikes.length, 0, "switching back to the parent adds no delta the size of its total");
+  assertOracleAgreesOnSpikes([...quiet, ...interleaved], report);
 }
 
 // A transcript captured before counters were labelled and again after is one counter: the first
@@ -104,6 +119,7 @@ function testLabelJoinsTheCounterItContinues() {
   assert.equal(session.total_tokens, 5200, "the transcript counts once");
   assert.equal(session.tokens_per_tool_call, 650);
   assert.deepEqual(report.timeline.map((point) => point.delta), [1000, 1500, 1500, 1200]);
+  assertOracleAgreesOnSpikes(events, report);
 }
 
 // Once a label has been seen, its captures follow the label even when another counter's total
@@ -123,6 +139,25 @@ function testLabelledCountersIgnoreTotals() {
   assert.equal(session.tool_calls, 4 + 5);
   assert.equal(session.tokens_per_tool_call, Math.round(3000 / 9), "fully labelled counters keep a trusted figure");
   assert.deepEqual(report.timeline.map((point) => point.delta), [1000, 300, 1300, 400]);
+  assertOracleAgreesOnSpikes(events, report);
+}
+
+// The spool trims its oldest lines and a report can cover a time window, so a session can be cut
+// mid-way. Each counter's first surviving capture then keeps the delta it stored, which a labelled
+// capture took within its own transcript, instead of reading its whole total as growth.
+function testCutSessionOpensNoCounterWithItsWholeTotal() {
+  const quiet = Array.from({ length: 40 }, (_, i) => capture(`calm-${i}`, 1000));
+  const cut = (total, counter, stored) => capture("cut", total, { counter, delta_tokens: stored });
+  for (const order of [["parent", "child"], ["child", "parent"]]) {
+    const totals = { parent: [6_000_000, 6_020_000], child: [500_000, 505_000] };
+    const stored = { parent: [20_000, 20_000], child: [5000, 5000] };
+    const events = [0, 1].flatMap((step) => order.map((counter) => cut(totals[counter][step], counter, stored[counter][step])));
+    const report = analyzeTelemetry([...quiet, ...events]);
+    const deltas = report.timeline.filter((point) => point.session_id === "cut").map((point) => point.delta);
+    assert.deepEqual([...deltas].sort((a, b) => a - b), [5000, 5000, 20_000, 20_000], `no whole-total delta with ${order[0]} first`);
+    assert.equal(report.spikes.filter((spike) => spike.session_id === "cut").length, 0);
+    assertOracleAgreesOnSpikes([...quiet, ...events], report);
+  }
 }
 
 function testSpikeBadgeCountsSpikes() {

@@ -34,6 +34,7 @@ testConcentrationMatchesHandComputation();
 testStartupContextIsTheFirstCountersFirstMeasurement();
 testStartupMedianExcludesUnmeasuredSessions();
 testTrimActionMultipliesStartupByModelCalls();
+testMidSessionContextIsNotStartup();
 testActionsAreRankedCappedAndFloored();
 testRetiredInsightsAreNotActions();
 testCommandLineReportPrintsTheSameActions();
@@ -110,12 +111,30 @@ function testStartupMedianExcludesUnmeasuredSessions() {
 }
 
 function testTrimActionMultipliesStartupByModelCalls() {
-  const measured = (session, context, modelCalls) => capture(session, { input: 500_000 }, { session: { context_tokens: context, model_calls: modelCalls } });
-  const report = analyzeTelemetry([measured("a", 10_000, 12), measured("b", 4000, 30), capture("unmeasured", { input: 500_000 })]);
+  // Each session is captured at its first model call and again later, with a larger context.
+  const measured = (session, startup, modelCalls) => [
+    capture(session, { input: 20_000 }, { session: { context_tokens: startup, model_calls: 1 } }),
+    capture(session, { input: 500_000 }, { session: { context_tokens: startup * 9, model_calls: modelCalls } }),
+  ];
+  const report = analyzeTelemetry([...measured("a", 10_000, 12), ...measured("b", 4000, 30), capture("unmeasured", { input: 500_000 })]);
   const trim = report.insights.find((action) => action.kind === "startup_context");
   assert.equal(trim.tokens_at_stake, 10_000 * 12 + 4000 * 30);
   assert.equal(trim.lever, "What loads on every model call");
   assert.equal(trim.title, "Trim what loads every call");
+}
+
+// A session first captured mid-way (in flight when context size began to be recorded, or with its
+// early captures trimmed) has a context size but no startup: that figure is the conversation so far.
+function testMidSessionContextIsNotStartup() {
+  const report = analyzeTelemetry([
+    capture("in-flight", { input: 900_000 }),
+    capture("in-flight", { input: 950_000 }, { session: { context_tokens: 150_000, model_calls: 200 } }),
+    capture("fresh", { input: 30_000 }, { session: { context_tokens: 12_000, model_calls: 2 } }),
+  ]);
+  assert.equal(sessionOf(report, "in-flight").startup_context, null);
+  assert.deepEqual(report.startup_context, { median: 12_000, measured_sessions: 1, unknown_sessions: 1 });
+  const trim = report.insights.find((action) => action.kind === "startup_context");
+  assert.equal(trim.tokens_at_stake, 12_000 * 2, "only the session with a real startup figure counts");
 }
 
 function testActionsAreRankedCappedAndFloored() {

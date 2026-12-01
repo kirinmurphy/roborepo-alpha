@@ -5,7 +5,7 @@
 // Each action carries:
 //   kind             stable rule id
 //   lever            which thing the reader can change (what loads every call, session length,
-//                    tool output, or the setup)
+//                    or tool output)
 //   title            the change, as an instruction
 //   tokens_at_stake  tokens the change could plausibly remove; the ranking value
 //   share            tokens_at_stake as a share of the report's tokens

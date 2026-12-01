@@ -1,5 +1,5 @@
 import { sessionKeyOf, minStr, maxStr } from "./captures.mjs";
-import { LONG_SESSION_COUNT } from "./policy.mjs";
+import { LONG_SESSION_COUNT, STARTUP_MAX_MODEL_CALLS } from "./policy.mjs";
 // Session identity, activity summaries, and context shared by every finding.
 export function rollupSessions(captures) {
   const bySession = new Map();
@@ -140,9 +140,12 @@ function trackCounter(states, event) {
   state.mcp_calls = Math.max(state.mcp_calls, event.session?.mcp_calls ?? 0);
   if (Number.isFinite(event.session?.model_calls)) state.model_calls = Math.max(state.model_calls ?? 0, event.session.model_calls);
   if (event.counter == null) state.labelled = false;
-  // Startup context is the earliest non-zero context size the counter reported.
+  // Startup context is the earliest non-zero context size the counter reported, and only one
+  // captured near the start: a counter first seen mid-session (captured before context size was
+  // recorded, or with its early captures trimmed) has no startup figure.
   const context = event.session?.context_tokens;
-  if (context > 0 && (state.startup_ts == null || event.ts < state.startup_ts)) {
+  const nearStart = event.session?.model_calls >= 1 && event.session.model_calls <= STARTUP_MAX_MODEL_CALLS;
+  if (context > 0 && nearStart && (state.startup_ts == null || event.ts < state.startup_ts)) {
     state.startup = context;
     state.startup_ts = event.ts;
   }
