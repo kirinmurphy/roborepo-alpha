@@ -3,7 +3,7 @@
 // writes app state directly, and nothing here imports the modal — app.js wires callbacks in.
 
 import { portalTpl as tpl, portalFillSlots as fill } from "/portal/shared/api.js";
-import { configureProviderLink } from "/portal/shared/repository-components.js";
+import { configureProviderLink, mountActionMenu } from "/portal/shared/repository-components.js";
 import { pageSplash } from "/portal/shared/page-splash.js";
 import { presentedHarnesses } from "/portal/shared/harness-cohort.js";
 import { harnessWarningElement } from "/portal/shared/harness-warning.js";
@@ -892,9 +892,9 @@ export function sourcesToolbar(tab, state, { onAdd }) {
 
 // One Local or Remote source as one card holding its packages as the page's ordinary rows, so each
 // row's switch is its one control. A GitHub repo with one package is just that row, with the repo's
-// link beside its name and Remove for the repo. Otherwise the header names the source (owner/repo,
-// or Workspace and a folder's id), links a repo, and carries Remove and, for two or more packages,
-// the group switch that turns them all on or off. A folder also says where it is and whether it is
+// link beside its name and a menu holding Remove for the repo. Otherwise the header names the source
+// (owner/repo, or Workspace and a folder's id), links a repo, and carries, for two or more packages,
+// the group switch that turns them all on or off, then the menu holding Remove. A folder also says where it is and whether it is
 // backed up. Callbacks: onRemove(source), onGroupToggle(source, items, enabled).
 export function sourceCard(source, items, callbacks, sectionCallbacks) {
   const link = sourceWebUrl(source);
@@ -927,13 +927,8 @@ export function sourceCard(source, items, callbacks, sectionCallbacks) {
   else linkSlot.remove();
   const controls = document.createElement("div");
   controls.className = "source-card-controls";
-  if (source.removable) {
-    const remove = actionButton("Remove", `Remove ${name}`);
-    remove.dataset.btn = "text";
-    remove.addEventListener("click", () => callbacks.onRemove(source));
-    controls.append(remove);
-  }
   if (items.length >= 2) controls.append(groupToggle(source, rows, name, callbacks));
+  if (source.removable) controls.append(sourceMenu(name, () => callbacks.onRemove(source)));
   head.replaceChildren(title, controls);
 
   // A folder's path and backup matter, since it is the copy in use; a repo's link says where it is.
@@ -958,6 +953,45 @@ export function sourceCard(source, items, callbacks, sectionCallbacks) {
   }
   return card;
 }
+
+// The three-dot menu right of a source's switch, holding Remove: removing is rare and destructive,
+// so it stays out of the way of the switch, the card's one obvious action. The shared action menu
+// leaves opening and closing to the page; one menu is open at a time, and a click elsewhere or
+// Escape closes it.
+export function sourceMenu(name, onRemove) {
+  const host = document.createElement("span");
+  host.className = "source-menu";
+  const menu = mountActionMenu(host, [{ key: "remove", label: "Remove", icon: "trash", danger: true }], {
+    ariaLabel: `${name} actions`,
+    onToggle: () => {
+      const open = menu.querySelector("[data-menu]").hidden;
+      closeSourceMenus();
+      if (open) setSourceMenuOpen(menu, true);
+    },
+    onSelect: () => {
+      closeSourceMenus();
+      onRemove();
+    },
+  });
+  return host;
+}
+
+function setSourceMenuOpen(menu, open) {
+  menu.querySelector("[data-menu]").hidden = !open;
+  menu.querySelector("[data-action=menu]").setAttribute("aria-expanded", String(open));
+  // Cards paint in page order, so the card below would cover an open panel; raise its own card.
+  menu.closest(".source-card")?.classList.toggle("has-open-menu", open);
+}
+
+function closeSourceMenus() {
+  for (const menu of document.querySelectorAll(".source-menu .action-menu")) setSourceMenuOpen(menu, false);
+}
+
+// The trigger and panel stop their own clicks, so any click that reaches the document is elsewhere.
+document.addEventListener("click", closeSourceMenus);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeSourceMenus();
+});
 
 // The same Select All / Deselect All switch a System group has. On means every package is on.
 function groupToggle(source, items, name, { onGroupToggle }) {
@@ -1021,13 +1055,6 @@ function sourceBackup(backup) {
   // The how-to is for a folder nothing keeps yet; a Git repo with pending work only needs a push.
   node.querySelector('[data-slot="help"]').hidden = !["local-only", "git-no-remote"].includes(backup.state);
   return node;
-}
-
-function actionButton(text, ariaLabel) {
-  const button = tpl("tpl-package-action");
-  button.textContent = text;
-  button.setAttribute("aria-label", ariaLabel);
-  return button;
 }
 
 // A button whose request is running: disabled and marked busy, with a spinner before its text.

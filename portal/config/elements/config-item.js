@@ -7,7 +7,7 @@
 // conditional listener wiring (inspect-click, toggle-swap) internally, embeds <config-toggle> in
 // its toggle slot when the item is mutable.
 import { portalTpl as tpl, portalFillSlots as fill, portalMiddleEllipsis } from "/portal/shared/api.js";
-import { applyTokenChip, packageDependencies, sourceLink } from "../templates.js";
+import { applyTokenChip, packageDependencies, sourceLink, sourceMenu } from "../templates.js";
 import { contextCostChipSpecs } from "../state.js";
 
 // Package status strings surfaced as badges (config.mjs packagePresentationItem). "partial" and
@@ -80,17 +80,23 @@ function renderPackageState(row, item, { onPackageAction }) {
     revisionEl.title = state.revision;
     revisionEl.hidden = false;
   }
-  const kinds = item.packageActions || [
+  const allKinds = item.packageActions || [
     ...(state.updateAvailable && !state.sourceChanged ? ["update"] : []),
     ...(state.removable ? ["remove"] : []),
   ];
+  // Inside a source's card the switch is the row's control; Remove goes in the menu right of it.
+  const menuRemove = !!item.inSource && allKinds.includes("remove");
+  const kinds = menuRemove ? allKinds.filter((kind) => kind !== "remove") : allKinds;
+  if (menuRemove) {
+    const menu = sourceMenu(item.label, () => onPackageAction?.("remove", item));
+    menu.dataset.slot = "row-menu";
+    row.append(menu);
+  }
   actionsEl.replaceChildren(...kinds.map((kind) => {
     const button = tpl("tpl-package-action");
     button.textContent = ACTION_LABELS[kind];
     button.dataset.action = kind;
     if (kind === "install") button.dataset.btn = "cta";
-    // Inside a source's card the switch is the row's control; Remove stays quiet beside it.
-    if (kind === "remove" && item.inSource) button.dataset.btn = "text";
     button.setAttribute("aria-label", `${ACTION_LABELS[kind]} ${item.label}`);
     button.addEventListener("click", () => onPackageAction?.(kind, item, button));
     return button;

@@ -54,6 +54,11 @@ const listed = (id) => cliJson("package", "list").packages.find((row) => row.id 
 const sourceRow = (page, id) => page.locator(`.source-card[data-source-id="${id}"]`);
 // A source card's group switch, which turns all its packages on or off.
 const groupSwitch = (page, id) => sourceRow(page, id).locator(".panel-head config-toggle").getByRole("checkbox");
+// Remove sits in the three-dot menu right of a source's switch, named "<name> actions".
+const removeFromMenu = async (scope, name) => {
+  await scope.getByRole("button", { name: `${name} actions` }).click();
+  await scope.getByRole("button", { name: "Remove", exact: true }).click();
+};
 const card = (page, label) => page.locator(".item").filter({ has: page.locator(".item-label", { hasText: label }) });
 const dialog = (page) => page.locator("#package-action-modal");
 
@@ -246,7 +251,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect.poll(() => ["uiextra", "uiextratwo", "uiextrathree"].map((id) => listed(id).active)).toEqual([false, false, false]);
   expect(listed("uiextratwo")).toMatchObject({ installed: true });
   // Remove takes the repo and its installed packages.
-  await sourceRow(page, "uiextra").getByRole("button", { name: "Remove uiextra" }).click();
+  await removeFromMenu(sourceRow(page, "uiextra"), "uiextra");
   await expect(dialog(page)).toContainText("are turned off and removed.");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
@@ -254,13 +259,13 @@ test("package sources and installs agree between the portal and the CLI", async 
   for (const id of ["uiextra", "uiextratwo", "uiextrathree"]) expect(listed(id)).toBeUndefined();
 
   // Portal: a one-package repo's Remove takes the repo. CLI: the folder source goes, its files stay.
-  await sourceRow(page, "uiteam").getByRole("button", { name: "Remove UI Tool" }).click();
+  await removeFromMenu(sourceRow(page, "uiteam"), "UI Tool");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);
   expect(cliJson("package", "source", "list").map((source) => source.id)).not.toContain("uiteam");
   await page.getByRole("tab", { name: /Local/ }).click();
-  await sourceRow(page, "uifolder").getByRole("button", { name: "Remove uifolder" }).click();
+  await removeFromMenu(sourceRow(page, "uifolder"), "uifolder");
   await expect(dialog(page)).toContainText("The folder's files stay.");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();

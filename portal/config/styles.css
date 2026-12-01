@@ -75,6 +75,14 @@ main {
   gap: 8px;
   flex-wrap: wrap;
 }
+/* Flex boxes all the way down, so a token chip centers on the row's line like the label beside it.
+ * The <token-chip> host otherwise holds its pill in a full text line, where the pill sat low. */
+.item-row > [data-slot="badges"],
+.item-row > [data-slot="badges"] > token-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .item-label {
   color: var(--ink);
   font-size: var(--text-sm);
@@ -218,9 +226,15 @@ main {
   align-items: center;
   gap: 8px;
 }
+/* The spinner keeps its place while idle (invisible, not removed), so neither the switch nor the
+ * text beside it moves when a change starts or ends. */
 .toggle-spinner {
   flex: none;
   margin-top: 2px;
+  visibility: hidden;
+}
+.toggle-wrap.is-busy .toggle-spinner {
+  visibility: visible;
 }
 .switch {
   flex: none;
@@ -1408,6 +1422,66 @@ dialog#config-modal .modal-path {
 }
 .source-backup-help p {
   margin: 4px 0 0;
+}
+/* The three-dot menu right of a source's switch (the shared action menu from
+ * portal/shared/repository-components.js; base.css styles its panel and items). */
+.source-menu {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+}
+.source-menu .action-menu {
+  position: relative;
+  display: inline-flex;
+}
+.source-menu .menu-trigger {
+  width: 22px;
+  height: 22px;
+  display: inline-grid;
+  place-items: center;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+}
+.source-menu .menu-trigger:hover,
+.source-menu .menu-trigger[aria-expanded="true"] {
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+.source-menu .menu-trigger span {
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.source-menu .menu-panel {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  overflow: hidden;
+  min-width: 160px;
+}
+.source-menu .menu-panel[hidden] {
+  display: none;
+}
+.source-menu .menu-panel button {
+  white-space: nowrap;
+}
+/* Cards paint in page order; the card holding an open menu is raised so the next card can't cover
+ * its panel. */
+.source-card.has-open-menu {
+  position: relative;
+  z-index: 5;
+}
+/* On a row, level with the switch at the top rather than centered on a multi-line description. */
+.item > .source-menu {
+  align-self: flex-start;
+  margin: 1px 0 0 8px;
 }
 .source-card-empty {
   margin: 0;

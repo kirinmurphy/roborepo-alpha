@@ -167,9 +167,10 @@ confirming is refused and the dialog shows the current change, from what is inst
 source's newest commit, to confirm again. An
 active package is re-applied to the harnesses, as `roborepo package update` does.
 
-**Remove** on a card removes its source along with the source's installed packages: each is turned
-off first, a Remote package's installed copy is deleted, and a Local folder's files are never
-touched. A repo with one package has its **Remove** on that package's row.
+**Remove**, in the three-dot menu right of a card's switch, removes its source along with the
+source's installed packages: each is turned off first, a Remote package's installed copy is
+deleted, and a Local folder's files are never touched. A repo with one package has that menu on
+its package's row; any other card has it in its header.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
 GitHub**. An unused Local tab shows a note that leads with asking your agent to "save this as a
