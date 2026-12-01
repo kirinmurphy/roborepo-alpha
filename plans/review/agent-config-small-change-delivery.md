@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Run /plan-review on this plan to review and approve it; PR #101 is ready with CI green at c11d07e3. Merge only after that approval, then run /plan-close.
+next_action: Human review in progress (/plan-review): a review fix to the branch-move guard awaits CI and revalidation, then the human approves the reviewed commit; merge pull request 101 only after that, then run /plan-close.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -452,6 +452,9 @@ Acceptance criteria:
 - [x] Sessions already in a linked feature worktree would create a second worktree — answered by the user; the rule now delivers from that worktree (ccd83193)
 - [x] The own-worktree check ran only before the first push and without a fetch — fixed: it runs before the first edit, after a fetch (4dd3a62f)
 - [x] The rules test did not pin the check's timing or the clause's guard sentence — fixed (69e08c0e, 8705062e)
+- [x] Human review, pass 1 (blocking, fix): a redirect after the target (`git checkout side 2>&1`) read as a file path, so the protected-checkout deny was skipped and the delete and merge guards lost the branch move — fixed in review (d4ab7d1f)
+- [x] Human review, pass 1 (actionable, fix): `git switch -- side` dropped its target after `--` and got no decision — fixed in review (d4ab7d1f)
+- [x] Human review, pass 1 (note, fix): `git stash push -m push` was still read as a push — fixed in review (d4ab7d1f)
 
 ### Verification
 - Validation: clean on pass 2 at cb74210e (fresh-context subagent)
@@ -459,3 +462,6 @@ Acceptance criteria:
 - Validation after the user's answer: clean on pass 4 at 8705062e (fresh-context subagent); passes 1–3 found the three items above
 - CI at c11d07e3: ubuntu and windows-installer passed; macOS cancelled twice because no hosted macOS runner was assigned ("The job was not acquired by Runner of type hosted"), not a test failure
 - CI at c11d07e3 after a later rerun: ubuntu, macOS and windows-installer passed; PR marked ready
+- Human review 2026-12-01: base `main` (388161f6) merged in at 1d542d33; CI at 1d542d33: ubuntu, macOS and windows-installer passed
+- Human review at 1d542d33: `node scripts/test/agent-workflow-rules-check.mjs`, `node scripts/test/protected-branch-push-check.mjs`, `node scripts/test/install-drift-check.mjs`, `node scripts/test/github-agent-identity-render-check.mjs` passed; hook copies identical; `bash scripts/doctor.sh --quiet` passed
+- Human review at d4ab7d1f: `node scripts/test/protected-branch-push-check.mjs` passed with the new redirect and `switch --` cases
