@@ -1,8 +1,7 @@
-import { mcpServerOf } from "../../harnesses/transcript-parse.mjs";
 import { sessionKeyOf } from "./captures.mjs";
 import { sessionContext } from "./sessions.mjs";
 import { LOOP_REPEAT_THRESHOLD } from "./policy.mjs";
-// Consecutive repeated calls are detected independently within each harness-scoped session.
+// A loop is one command repeated in a row, found independently within each harness-scoped session.
 export function detectLoops(captures, sessionsById, ledger) {
   const bySession = new Map();
   for (const event of captures) {
@@ -14,33 +13,47 @@ export function detectLoops(captures, sessionsById, ledger) {
   const loops = [];
   for (const events of bySession.values()) {
     events.sort((a, b) => a.ts.localeCompare(b.ts));
-    let runTool = null, run = 0, bestTool = null, best = 0, bestStartTs = null, runStartTs = null;
-    // Wasted tokens for a run = every repeat turn's delta beyond the first (the first call did
-    // the work; each consecutive repeat re-spent tokens for the same answer).
-    let runWasted = 0, bestWasted = 0;
-    let runRepeats = [], bestRepeats = [];
-    for (const e of events) {
-      const t = e.tool.mcp_tool || e.tool.name;
-      if (t === runTool) { run += 1; runWasted += e.delta_tokens || 0; runRepeats.push(e); }
-      else { runTool = t; run = 1; runStartTs = e.ts; runWasted = 0; runRepeats = []; }
-      if (run > best) { best = run; bestTool = t; bestStartTs = runStartTs; bestWasted = runWasted; bestRepeats = runRepeats.slice(); }
-    }
-    if (best >= LOOP_REPEAT_THRESHOLD) {
-      for (const e of bestRepeats) ledger.add(e, "loops", e.delta_tokens || 0);
-      loops.push({
-        session_id: events[0].session_id || "unknown",
-        repo: events[0].repo?.label ?? "unknown",
-        harness: events[0].harness ?? null,
-        tool: bestTool,
-        max_repeat: best,
-        ts: bestStartTs,
-        wasted_tokens: bestWasted,
-        hint: mcpServerOf(events.find((e) => (e.tool.mcp_tool || e.tool.name) === bestTool)?.tool?.name)
-          ? "MCP tool firing in a tight loop — check the agent/skill that calls it"
-          : bestTool + " repeated " + best + "× in a row — likely a runaway loop",
-        context: sessionContext(events[0], sessionsById),
-      });
-    }
+    const best = longestRun(events);
+    if (best.calls.length < LOOP_REPEAT_THRESHOLD) continue;
+    // The first call did the work; each repeat after it re-spent tokens for the same answer.
+    const repeats = best.calls.slice(1);
+    const wasted = repeats.reduce((sum, event) => sum + (event.delta_tokens || 0), 0);
+    for (const event of repeats) ledger.add(event, "loops", event.delta_tokens || 0);
+    const tool = toolLabel(best.calls[0]);
+    loops.push({
+      session_id: events[0].session_id || "unknown",
+      repo: events[0].repo?.label ?? "unknown",
+      harness: events[0].harness ?? null,
+      tool,
+      max_repeat: best.calls.length,
+      ts: best.calls[0].ts,
+      wasted_tokens: wasted,
+      hint: `${tool} ran the same ${best.calls[0].tool.command_hash ? "command" : "file"} ${best.calls.length}× in a row — reuse the first result, or change the call before repeating it`,
+      context: sessionContext(events[0], sessionsById),
+    });
   }
   return loops.sort((a, b) => b.max_repeat - a.max_repeat);
+}
+
+function toolLabel(event) {
+  return event.tool.mcp_tool || event.tool.name;
+}
+
+// What a call ran: the tool plus the hash of its command or target file. A call that recorded
+// neither cannot be shown to repeat anything, so it has no identity and ends the run before it.
+function callIdentity(event) {
+  const target = event.tool.command_hash ?? event.tool.file_path_hash ?? null;
+  return target == null ? null : `${toolLabel(event)}\0${target}`;
+}
+
+function longestRun(events) {
+  let best = { calls: [] };
+  let run = { identity: null, calls: [] };
+  for (const event of events) {
+    const identity = callIdentity(event);
+    if (identity != null && identity === run.identity) run.calls.push(event);
+    else run = { identity, calls: identity == null ? [] : [event] };
+    if (run.calls.length > best.calls.length) best = { calls: run.calls.slice() };
+  }
+  return best;
 }

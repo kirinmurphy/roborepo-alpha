@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
+import { deriveInsights, rankActions, actionLine } from "../cli/telemetry-insights.mjs";
+import { MAX_ACTIONS, ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
+
+// What the report says about where tokens go and which changes to make first: the token split,
+// how concentrated usage is, startup context, and the ranked action list shared with the CLI.
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const BASE = Date.parse("2026-11-20T00:00:00.000Z");
+let clock = 0;
+function capture(session, tokens, extra = {}) {
+  const parts = { input: 0, cache_creation: 0, cache_read: 0, output: 0, ...tokens };
+  return {
+    schema: 3, harness: "claude", event: "PostToolUse", session_id: session,
+    capture_id: `cap_${String(clock).padStart(16, "0")}`,
+    ts: new Date(BASE + (clock++) * 1000).toISOString(),
+    repo: { label: "demo" }, tool: { name: "Edit", is_mcp: false },
+    tokens: { ...parts, total: parts.input + parts.cache_creation + parts.cache_read + parts.output },
+    ...extra,
+  };
+}
+const sessionOf = (report, id) => report.sessions.find((row) => row.session_id === id);
+
+testCompositionAndTokensPerToolCall();
+testWeekCompositionCountsOnlyTheWeek();
+testConcentrationMatchesHandComputation();
+testStartupContextIsTheFirstCountersFirstMeasurement();
+testStartupMedianExcludesUnmeasuredSessions();
+testTrimActionMultipliesStartupByModelCalls();
+testActionsAreRankedCappedAndFloored();
+testRetiredInsightsAreNotActions();
+testCommandLineReportPrintsTheSameActions();
+console.log("telemetry token report checks passed");
+
+function testCompositionAndTokensPerToolCall() {
+  const parent = (tokens, toolCalls) => capture("two-counters", tokens, { counter: "parent", session: { tool_calls: toolCalls } });
+  const child = (tokens, toolCalls) => capture("two-counters", tokens, { counter: "child", session: { tool_calls: toolCalls } });
+  const report = analyzeTelemetry([
+    parent({ input: 100, cache_creation: 50, cache_read: 0, output: 10 }, 1),
+    child({ input: 40, cache_creation: 0, cache_read: 0, output: 5 }, 1),
+    parent({ input: 300, cache_creation: 80, cache_read: 900, output: 60 }, 6),
+    child({ input: 90, cache_creation: 10, cache_read: 200, output: 20 }, 4),
+    capture("solo", { input: 500, cache_creation: 0, cache_read: 1500, output: 100 }, { session: { tool_calls: 0 } }),
+  ]);
+  const all = report.composition.all;
+  assert.deepEqual(all, { input: 890, cache_creation: 90, cache_read: 2600, output: 180, total: 3760 });
+  assert.equal(all.input + all.cache_creation + all.cache_read + all.output, all.total, "the four parts sum to the total");
+  const session = sessionOf(report, "two-counters");
+  assert.equal(session.total_tokens, 1340 + 320);
+  assert.equal(session.tool_calls, 10);
+  assert.equal(session.tokens_per_tool_call, 166, "the session total over its tool calls, both summed across counters");
+  assert.deepEqual(session.token_parts, { input: 390, cache_creation: 90, cache_read: 1100, output: 80 });
+  assert.equal(sessionOf(report, "solo").tokens_per_tool_call, null, "no tool calls means no figure");
+}
+
+function testWeekCompositionCountsOnlyTheWeek() {
+  const at = (daysAgo, session, tokens) => ({ ...capture(session, tokens), ts: new Date(BASE - daysAgo * 86400000).toISOString() });
+  const report = analyzeTelemetry([
+    at(20, "old-and-new", { input: 1000, cache_read: 4000, output: 100 }),
+    at(1, "old-and-new", { input: 1500, cache_read: 9000, output: 300 }),
+    at(30, "old-only", { input: 700, output: 50 }),
+    at(0, "new-only", { input: 200, cache_read: 800, output: 40 }),
+  ]);
+  assert.deepEqual(report.composition.week, { input: 700, cache_creation: 0, cache_read: 5800, output: 240, total: 6740 },
+    "a counter contributes only what it gained inside the trailing week");
+}
+
+function testConcentrationMatchesHandComputation() {
+  const totals = [1000, 900, 800, 700, 600, 500, 400, 300, 200, 100];
+  const report = analyzeTelemetry(totals.map((total, index) => capture(`s-${index}`, { input: total })));
+  const concentration = report.composition.concentration;
+  assert.equal(concentration.sessions, 10);
+  assert.equal(concentration.median_session_tokens, 550, "the mean of the two middle totals, 600 and 500");
+  assert.equal(concentration.largest_tokens, 5500, "with fewer sessions than the group size, the largest sessions are all of them");
+  assert.equal(concentration.largest_share, 1);
+  assert.equal(concentration.excess_over_median, 450 + 350 + 250 + 150 + 50);
+
+  const many = Array.from({ length: 40 }, (_, index) => capture(`m-${index}`, { input: index < 20 ? 1000 : 100 }));
+  const wide = analyzeTelemetry(many).composition.concentration;
+  assert.equal(wide.largest_count, 20);
+  assert.equal(wide.largest_share, 20_000 / 22_000);
+  assert.equal(wide.median_session_tokens, 550);
+}
+
+// A subagent's counter can report a context size before its parent does. The session's startup is
+// still the parent's: the counter that appeared first.
+function testStartupContextIsTheFirstCountersFirstMeasurement() {
+  const row = (counter, total, context) => capture("with-subagent", { input: total }, { counter, session: { context_tokens: context, model_calls: 1 } });
+  const report = analyzeTelemetry([
+    row("parent", 100, 0),
+    row("child", 50, 7000),
+    row("parent", 400, 21_000),
+    row("parent", 900, 26_000),
+  ]);
+  assert.equal(sessionOf(report, "with-subagent").startup_context, 21_000);
+}
+
+function testStartupMedianExcludesUnmeasuredSessions() {
+  const measured = (session, context) => capture(session, { input: 1000 }, { session: { context_tokens: context, model_calls: 2 } });
+  const report = analyzeTelemetry([measured("a", 10_000), measured("b", 30_000), measured("c", 20_000), capture("before-measurement", { input: 1000 })]);
+  assert.deepEqual(report.startup_context, { median: 20_000, measured_sessions: 3, unknown_sessions: 1 });
+  assert.equal(sessionOf(report, "before-measurement").startup_context, null);
+}
+
+function testTrimActionMultipliesStartupByModelCalls() {
+  const measured = (session, context, modelCalls) => capture(session, { input: 500_000 }, { session: { context_tokens: context, model_calls: modelCalls } });
+  const report = analyzeTelemetry([measured("a", 10_000, 12), measured("b", 4000, 30), capture("unmeasured", { input: 500_000 })]);
+  const trim = report.insights.find((action) => action.kind === "startup_context");
+  assert.equal(trim.tokens_at_stake, 10_000 * 12 + 4000 * 30);
+  assert.equal(trim.lever, "What loads on every model call");
+  assert.equal(trim.title, "Trim what loads every call");
+}
+
+function testActionsAreRankedCappedAndFloored() {
+  const period = 1_000_000;
+  const candidate = (kind, tokens) => ({ kind, lever: "lever", title: kind, tokens_at_stake: tokens, evidence: "", change: "", watching_kinds: [] });
+  const ranked = rankActions([
+    candidate("second", 300_000), candidate("fourth", 50_000), candidate("first", 400_000),
+    candidate("third", 200_000), candidate("too-small", period * ACTION_MIN_SHARE - 1), candidate("fifth", 20_000),
+  ], period);
+  assert.equal(MAX_ACTIONS, 3);
+  assert.deepEqual(ranked.map((action) => action.kind), ["first", "second", "third"], "the three with the most tokens at stake, in order");
+  assert.equal(ranked[0].share, 0.4);
+  const alone = rankActions([candidate("too-small", period * ACTION_MIN_SHARE - 1), candidate("at-floor", period * ACTION_MIN_SHARE)], period);
+  assert.deepEqual(alone.map((action) => action.kind), ["at-floor"], "an action below the floor is absent");
+}
+
+function testRetiredInsightsAreNotActions() {
+  const report = analyzeTelemetry(heavyReadSession());
+  const kinds = new Set(report.insights.map((action) => action.kind));
+  for (const retired of ["heaviest_tool", "dominant_cost", "midpoint_regression"]) assert.ok(!kinds.has(retired), `${retired} is no longer an action`);
+  assert.ok(report.tool_cost.length && report.group_cost.length && report.regression, "their data stays in the report");
+  assert.deepEqual(deriveInsights(report), report.insights);
+}
+
+function heavyReadSession() {
+  let total = 0;
+  return Array.from({ length: 30 }, (_, index) => {
+    total += 20_000;
+    return capture("reader", { input: total }, { tool: { name: "Read", is_mcp: false, file_ext: "js" }, last_result: { tool: "Read", chars: 60_000, is_error: false } });
+  });
+}
+
+// The command-line report reads the same list, so it names the same actions in the same order.
+function testCommandLineReportPrintsTheSameActions() {
+  const events = [];
+  for (let index = 0; index < 30; index++) {
+    events.push(capture(`session-${index}`, { input: index < 20 ? 900_000 : 20_000 }, { session: { context_tokens: 9000, model_calls: 40 } }));
+  }
+  let total = 0;
+  for (let call = 0; call < 12; call++) {
+    total += 150_000;
+    events.push(capture("stuck", { input: total }, { tool: { name: "Bash", is_mcp: false, command_hash: "same" } }));
+  }
+  const expected = analyzeTelemetry(events).insights;
+  assert.ok(expected.length >= 2, "the fixture produces several actions");
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-token-report-"));
+  try {
+    const stateRoot = path.join(tmp, ".roborepo");
+    fs.mkdirSync(path.join(stateRoot, "telemetry/spool"), { recursive: true });
+    fs.writeFileSync(path.join(stateRoot, "telemetry/spool/claude.jsonl"), events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+    const result = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "telemetry", "report"], {
+      env: { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: stateRoot }, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const positions = expected.map((action) => result.stdout.indexOf(actionLine(action)));
+    assert.ok(positions.every((position) => position !== -1), `every action is printed:\n${result.stdout.slice(0, 1200)}`);
+    assert.deepEqual(positions, [...positions].sort((a, b) => a - b), "in the same order");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}

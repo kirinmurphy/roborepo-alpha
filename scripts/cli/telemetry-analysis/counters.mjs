@@ -1,0 +1,76 @@
+import { hasTokens, sessionKeyOf } from "./captures.mjs";
+// A session's captures can report more than one running token total: every transcript that
+// reports under the session id keeps its own (a parent agent and each subagent it starts).
+// Subtracting across two of them reads the gap between the totals as usage, so each capture is
+// first assigned to the counter it continues, and its delta is taken within that counter.
+
+// Returns the rows in their original order. Token-bearing rows are copies whose delta_tokens is
+// recomputed and whose `counter_slot` numbers the counter within the session, in order of first
+// appearance. Input rows are never modified: the spool store hands the same objects to every
+// report.
+export function withCounterDeltas(rows) {
+  const bySession = new Map();
+  rows.forEach((row, index) => {
+    if (!hasTokens(row)) return;
+    const key = sessionKeyOf(row);
+    if (!bySession.has(key)) bySession.set(key, []);
+    bySession.get(key).push(index);
+  });
+  const result = rows.slice();
+  for (const indexes of bySession.values()) {
+    indexes.sort((a, b) => spoolOrder(rows[a], rows[b]) || a - b);
+    const counters = [];
+    indexes.forEach((index, position) => {
+      const row = rows[index];
+      const total = row.tokens.total;
+      const slot = counterFor(counters, row.counter ?? null, total);
+      const counter = counters[slot];
+      let delta = Math.max(0, total - (counter.last ?? 0));
+      // The session's first capture here may not be its first ever: the spool drops its oldest
+      // lines when it is full. The delta stored at capture time is still measured against the
+      // capture before it, so it bounds a first delta that would otherwise be the whole total.
+      if (position === 0 && Number.isFinite(row.delta_tokens)) delta = Math.min(delta, Math.max(0, row.delta_tokens));
+      counter.last = total;
+      result[index] = copyWithDelta(row, delta, slot);
+    });
+  }
+  return result;
+}
+
+// Captures written before counters were labelled carry no `counter`, so their totals place them:
+// a capture continues the counter whose last total is the largest one not above its own. A label
+// seen before wins outright. A new label adopts the unlabelled counter it continues, which keeps
+// one transcript captured before and after labelling as one counter.
+function counterFor(counters, label, total) {
+  if (label != null) {
+    const known = counters.findIndex((counter) => counter.label === label);
+    if (known !== -1) return known;
+  }
+  let fit = -1;
+  counters.forEach((counter, slot) => {
+    if (label != null && counter.label != null) return;
+    if (counter.last > total) return;
+    if (fit === -1 || counter.last > counters[fit].last) fit = slot;
+  });
+  if (fit === -1) {
+    counters.push({ label, last: null });
+    return counters.length - 1;
+  }
+  if (label != null) counters[fit].label = label;
+  return fit;
+}
+
+// Captures are appended as they happen, so a timestamp tie is settled by position in the spool.
+function spoolOrder(a, b) {
+  return String(a.ts).localeCompare(String(b.ts))
+    || String(a.spool_provenance?.source ?? "").localeCompare(String(b.spool_provenance?.source ?? ""))
+    || (a.spool_provenance?.sequence ?? 0) - (b.spool_provenance?.sequence ?? 0);
+}
+
+function copyWithDelta(row, delta, slot) {
+  const copy = { ...row, delta_tokens: delta };
+  Object.defineProperty(copy, "counter_slot", { value: slot, enumerable: false });
+  // The spool position is attached as a hidden property, which a spread does not carry over.
+  if (row.spool_provenance) Object.defineProperty(copy, "spool_provenance", { value: row.spool_provenance, enumerable: false });
+  return copy;
+}

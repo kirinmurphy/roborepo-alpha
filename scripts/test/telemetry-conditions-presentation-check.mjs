@@ -38,7 +38,7 @@ assert.ok(cohortValues(true, (row) => row.repo?.label).length > 1);
 const states = new Set(report.conditions.comparisons.map((row) => comparisonPresentation(row).state));
 assert.ok(states.has("fewer") && states.has("more") && states.has("thin"));
 assert.deepEqual(conditionDemoEvidence(records), evidence);
-const midpoint = report.insights.find((finding) => finding.kind === "midpoint_regression");
-assert.match(midpoint.headline, /heavier: .* → .* tok\/call/);
-assert.doesNotMatch(midpoint.headline, /down from|up from/);
+// The midpoint split is not tied to any change, so it is report data and never a recommended action.
+assert.ok(report.regression.groups.length > 0);
+assert.ok(report.insights.every((action) => action.kind !== "midpoint_regression"));
 console.log("conditions presentation: low samples, equal rates, missing baseline and deterministic active demo passed");

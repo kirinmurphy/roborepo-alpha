@@ -35,7 +35,21 @@ export function validateCaptureV3(record) {
   if (record.phase != null) validatePhase(record.phase);
   if (record.intervening != null) validateIntervening(record.intervening);
   if (record.repo != null) validateRepo(record.repo);
+  if (record.counter != null && (typeof record.counter !== "string" || !record.counter)) throw new Error("capture counter must be a non-empty string");
+  if (record.session != null) validateSessionCounts(record.session);
   return record;
+}
+
+// Optional per-counter measurements. A record written before they existed omits them, and a reader
+// treats a missing or null value as unknown.
+const SESSION_COUNT_FIELDS = ["model_calls", "context_tokens"];
+function validateSessionCounts(session) {
+  if (typeof session !== "object" || Array.isArray(session)) throw new Error("capture session must be an object");
+  for (const field of SESSION_COUNT_FIELDS) {
+    if (session[field] != null && !(Number.isSafeInteger(session[field]) && session[field] >= 0)) {
+      throw new Error(`capture session ${field} must be a non-negative integer`);
+    }
+  }
 }
 
 // Repository-identity sub-object (telemetry-capture.mjs repoMetadata). All fields optional and

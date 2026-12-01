@@ -1,192 +1,177 @@
-// Turns the analyzeTelemetry facts into ranked, plain-English conclusions — the "what this means"
-// headline so the user doesn't scan tables to reach an actionable read. Pure function over the
-// report object (no I/O); shared by the CLI report and the dashboard so both speak the same
-// conclusions. Each rule is independent, fires only when its data supports it, and is deliberately
-// conservative so the headline never cries wolf.
+// Turns the report's facts into the short list of changes worth making, ranked by how many tokens
+// each could plausibly remove. Pure function over the report object (no I/O), shared by the Tokens
+// page and the command-line report so both name the same actions in the same order.
 //
-// Actionable finding contract: every finding below still carries its original severity/headline/detail/metric
-// fields (existing portal/CLI consumers keep working unchanged) PLUS a `confidence` label and a
-// `next_action` string, assembled by attachActionableFields() at the end of deriveInsights(). These
-// deterministic-rule findings are direct observations over the full dataset (not a cohort
-// comparison), so their confidence is derived from sample size alone (MIN_CALLS-scaled), and
-// `next_action` is a short deterministic template per finding shape — never free LLM text.
+// Each action carries:
+//   kind             stable rule id
+//   lever            which thing the reader can change (what loads every call, session length,
+//                    tool output, or the setup)
+//   title            the change, as an instruction
+//   tokens_at_stake  tokens the change could plausibly remove; the ranking value
+//   share            tokens_at_stake as a share of the report's tokens
+//   evidence         the numbers behind it
+//   change           what to do
+//   watching_kinds   the problem kinds a recorded change should watch, for "Mark as tried"
+//
+// An action is a candidate only when its own rule has data; candidates below the floor are dropped
+// and the rest are capped, so a thin report shows fewer actions rather than weak ones.
 
-import { clipText, formatCount } from "./telemetry-format.mjs";
+import { formatCount } from "./telemetry-format.mjs";
+import { OVERSIZED_RESULT_CAUSES } from "./telemetry-analysis/spikes.mjs";
+import { MAX_ACTIONS, ACTION_MIN_SHARE, LONG_SESSION_COUNT, LONG_SESSION_SHARE } from "./telemetry-analysis/policy.mjs";
 
-// Minimum calls before a per-call cost comparison is trustworthy (avoid concluding from 2 samples).
-const MIN_CALLS = 20;
-// A group whose total tokens exceed this share of all attributed tokens is the "dominant cost".
-const DOMINANT_SHARE = 0.4;
-// Spike lift at/above this means a group drives spikes far more than its everyday rate (tail risk).
-const TAIL_RISK_LIFT = 10;
-// Cost-per-call gap that's worth calling out as "cheaper/heavier".
-const COST_GAP = 0.15;
+export const LEVERS = Object.freeze({
+  startup: "What loads on every model call",
+  session: "How long a session runs",
+  output: "What tool output enters context",
+});
 
 export function deriveInsights(report) {
   if (!report || !report.capture_count) return [];
-  const out = [];
-
-  // --- native read/grep vs each MCP package (agnostic to which MCP) ----------------------------
-  // The "is the MCP cheaper than the read/grep it replaces" question, generalized: compare the
-  // native-read group against EVERY MCP package present in the data (keyed by server name, whatever
-  // it is), so this fires for any exploration MCP with no code change.
-  const groups = indexBy(report.group_cost, "group");
-  const nativeRead = groups["native-read"];
-  if (nativeRead && nativeRead.calls >= MIN_CALLS) {
-    for (const pkg of report.package_cost || []) {
-      if (pkg.package === "native" || pkg.calls < MIN_CALLS) continue;
-      const gap = nativeRead.avg_tokens > 0 ? (nativeRead.avg_tokens - pkg.avg_tokens) / nativeRead.avg_tokens : 0;
-      if (Math.abs(gap) < COST_GAP) continue;
-      const cheaper = gap > 0; // MCP cheaper than native
-      out.push({
-        severity: "info",
-        headline: `${pkg.package} (MCP) is ${formatPercent(Math.abs(gap))}% ${cheaper ? "cheaper" : "more expensive"} per call than native read/grep`,
-        detail: `${formatCount(pkg.avg_tokens)} vs ${formatCount(nativeRead.avg_tokens)} tok/call (${formatCount(pkg.calls)} ${pkg.package} · ${formatCount(nativeRead.calls)} native calls)`,
-        metric: Math.abs(gap),
-        kind: "mcp_vs_native",
-        sample_size: pkg.calls + nativeRead.calls,
-        next_action: cheaper
-          ? `Prefer ${pkg.package} over native read/grep for this kind of lookup when available.`
-          : `Investigate why ${pkg.package} costs more per call than native read/grep here — check for oversized result bundles.`,
-      });
-    }
-  }
-
-  // --- spike tail risk: a group that drives spikes far above its baseline rate -----------------
-  for (const g of (report.spike_anatomy?.groups || [])) {
-    if (g.lift != null && g.lift >= TAIL_RISK_LIFT) {
-      out.push({
-        severity: "high",
-        headline: `${g.group} is ${Math.round(g.lift)}× more likely to drive a token spike than normal — tail risk`,
-        detail: `appears in ${formatPercent(g.spike_share)}% of spike turns; rare but blows up context when used`,
-        metric: g.lift,
-        kind: "spike_tail_risk",
-        sample_size: report.spike_anatomy?.spike_count ?? 0,
-        next_action: `Scope ${g.group} calls more narrowly (smaller query, fewer refs) before they land in context.`,
-      });
-    }
-  }
-
-  // --- dominant cost center: the group/package eating most of the tokens -----------------------
-  const totalTokens = (report.group_cost || []).reduce((s, g) => s + (g.total_tokens || 0), 0);
-  const top = (report.group_cost || []).slice().sort((a, b) => b.total_tokens - a.total_tokens)[0];
-  if (top && totalTokens > 0 && top.total_tokens / totalTokens >= DOMINANT_SHARE) {
-    out.push({
-      severity: "info",
-      headline: `${top.group} is your dominant token cost — ${formatPercent(top.total_tokens / totalTokens)}% of all tool tokens`,
-      detail: `${formatCount(top.total_tokens)} tok across ${formatCount(top.calls)} calls (${formatCount(top.avg_tokens)}/call)`,
-      metric: top.total_tokens / totalTokens,
-      kind: "dominant_cost",
-      sample_size: top.calls,
-      next_action: `If ${top.group} usage can be reduced or scoped tighter, that is the highest-leverage place to cut token cost.`,
-    });
-  }
-
-  // --- runaway loops ---------------------------------------------------------------------------
-  if ((report.loops || []).length) {
-    const loops = report.loops;
-    const byTool = {};
-    for (const l of loops) byTool[l.tool] = (byTool[l.tool] || 0) + 1;
-    const topTool = Object.entries(byTool).sort((a, b) => b[1] - a[1])[0]?.[0];
-    const worst = loops[0]; // already sorted by max_repeat desc in analyze
-    out.push({
-      severity: "high",
-      headline: `${loops.length} runaway loop${loops.length > 1 ? "s" : ""} detected — mostly ${topTool}`,
-      detail: `worst: ${worst.tool} ×${worst.max_repeat} in ${worst.repo}${worst.context?.title ? ` ("${clipText(worst.context.title, 50)}")` : ""}`,
-      metric: worst.max_repeat,
-      kind: "runaway_loop",
-      sample_size: loops.length,
-      next_action: `Inspect the ${worst.repo} session that repeated ${worst.tool} ${worst.max_repeat}× — likely a skill or agent stuck in a retry loop.`,
-    });
-  }
-
-  // --- regression: a group that got more expensive over time -----------------------------------
-  // Trigger, worst-pick, headline and detail all speak in per-call cost; mixing in share of tool
-  // tokens could state a direction opposite to the trigger. Share is context only.
-  const reg = (report.regression?.groups || []).filter((g) => g.delta_tokens > 0 && g.after_calls >= MIN_CALLS / 2);
-  const worstReg = reg.sort((a, b) => b.delta_tokens - a.delta_tokens)[0];
-  if (worstReg && worstReg.before_avg_tokens > 0 && worstReg.delta_tokens / worstReg.before_avg_tokens >= 0.5) {
-    const beforeShare = Math.round((worstReg.before_share ?? 0) * 100);
-    const afterShare = Math.round((worstReg.after_share ?? 0) * 100);
-    out.push({
-      severity: "warn",
-      headline: `${worstReg.group} calls got ${formatPercent(worstReg.delta_tokens / worstReg.before_avg_tokens)}% heavier: ${formatCount(worstReg.before_avg_tokens)} → ${formatCount(worstReg.after_avg_tokens)} tok/call`,
-      detail: `${worstReg.group} is ${afterShare}% of tool tokens in the later half vs ${beforeShare}% in the earlier half`,
-      metric: worstReg.delta_tokens,
-      kind: "midpoint_regression",
-      sample_size: worstReg.before_calls + worstReg.after_calls,
-      next_action: `This is an exploratory midpoint split, not tied to a specific change — mark the change you suspect with \`telemetry mark\` and use the marker-relative comparison instead.`,
-    });
-  }
-
-  // --- heaviest single tool (cost-per-call outlier) --------------------------------------------
-  const heaviest = (report.tool_cost || []).filter((t) => t.calls >= MIN_CALLS / 2).slice().sort((a, b) => b.avg_tokens - a.avg_tokens)[0];
-  if (heaviest && heaviest.avg_tokens >= 3000) {
-    out.push({
-      severity: "info",
-      headline: `${heaviest.tool} is your heaviest call at ${formatCount(heaviest.avg_tokens)} tok each`,
-      detail: `${formatCount(heaviest.calls)} calls, up to ${formatCount(heaviest.max_tokens)} tok in one — scope it tighter`,
-      metric: heaviest.avg_tokens,
-      kind: "heaviest_tool",
-      sample_size: heaviest.calls,
-      next_action: `Narrow what ${heaviest.tool} returns into context (line ranges, filters, or a smaller query) before calling it again.`,
-    });
-  }
-
-  const rank = { high: 0, warn: 1, info: 2 };
-  return out
-    .sort((a, b) => (rank[a.severity] - rank[b.severity]) || (b.metric - a.metric))
-    .slice(0, 8)
-    .map(attachActionableFields);
+  const periodTokens = report.composition?.all?.total ?? 0;
+  if (!(periodTokens > 0)) return [];
+  return rankActions(candidateActions(report), periodTokens);
 }
 
-// Below this many contributing calls/sessions, a deterministic finding is still shown (the rule
-// already required MIN_CALLS-scale evidence to fire at all) but labeled "emerging pattern" rather
-// than "strong signal" — matches telemetry-compare.mjs's STRONG_SIGNAL_MIN_SESSIONS threshold
-// philosophy, scaled down since these are per-call rather than per-session findings.
-const STRONG_SIGNAL_MIN_CALLS = MIN_CALLS * 2;
+export function rankActions(candidates, periodTokens) {
+  return candidates
+    .filter((action) => action.tokens_at_stake > 0 && action.tokens_at_stake / periodTokens >= ACTION_MIN_SHARE)
+    .sort((a, b) => b.tokens_at_stake - a.tokens_at_stake || a.kind.localeCompare(b.kind))
+    .slice(0, MAX_ACTIONS)
+    .map((action) => ({ ...action, share: action.tokens_at_stake / periodTokens }));
+}
 
-// Compact text summary of the deterministic findings + key facts, for the optional LLM deeper-read.
-// Only computed facts go out — never raw spool lines, prompts, or tool results.
+function candidateActions(report) {
+  return [
+    longSessions(report),
+    startupContext(report),
+    oversizedToolOutput(report),
+    documentReads(report),
+    repeatedCommands(report),
+    redundantTestRuns(report),
+  ].filter(Boolean);
+}
+
+function longSessions(report) {
+  const concentration = report.composition?.concentration;
+  // With no more sessions than the group size, "the largest sessions" is every session.
+  if (!concentration || concentration.sessions <= LONG_SESSION_COUNT || concentration.largest_share <= LONG_SESSION_SHARE) return null;
+  return {
+    kind: "long_sessions",
+    lever: LEVERS.session,
+    title: "Split or compact long sessions",
+    tokens_at_stake: concentration.excess_over_median,
+    evidence: `The ${concentration.largest_count} largest of ${formatCount(concentration.sessions)} sessions hold ${percent(concentration.largest_share)}% of all tokens; the median session used ${formatCount(concentration.median_session_tokens)}.`,
+    change: "Compact, or start a fresh session for each task, before a session grows far past the typical size.",
+    watching_kinds: ["spike"],
+  };
+}
+
+function startupContext(report) {
+  const measured = (report.sessions || []).filter((session) => session.startup_context > 0 && session.model_calls > 0);
+  if (!measured.length) return null;
+  const median = report.startup_context?.median ?? 0;
+  return {
+    kind: "startup_context",
+    lever: LEVERS.startup,
+    title: "Trim what loads every call",
+    tokens_at_stake: measured.reduce((sum, session) => sum + session.startup_context * session.model_calls, 0),
+    evidence: `A session starts with a median of ${formatCount(median)} tokens of rules, skill listings and tool definitions, re-read on every model call (${formatCount(measured.length)} session${measured.length === 1 ? "" : "s"} measured).`,
+    change: "Shorten rules and turn off packages, skills and MCP servers you do not use; the list under this action shows the largest.",
+    watching_kinds: [],
+  };
+}
+
+function oversizedToolOutput(report) {
+  const causes = (report.spike_causes || []).filter((row) => OVERSIZED_RESULT_CAUSES.has(row.cause));
+  if (!causes.length) return null;
+  const spikes = causes.reduce((sum, row) => sum + row.spikes, 0);
+  return {
+    kind: "oversized_tool_output",
+    lever: LEVERS.output,
+    title: "Bound large tool output",
+    tokens_at_stake: causes.reduce((sum, row) => sum + row.total_delta, 0),
+    evidence: `${formatCount(spikes)} spike${spikes === 1 ? "" : "s"} followed a tool result measured as oversized (${causes.map((row) => `${row.cause} ×${row.spikes}`).join(", ")}).`,
+    change: causes[0].hint,
+    watching_kinds: ["spike"],
+  };
+}
+
+function documentReads(report) {
+  const tokens = report.waste?.all?.categories?.reads ?? 0;
+  if (!(tokens > 0)) return null;
+  const warnings = (report.read_warnings || []).length;
+  return {
+    kind: "document_reads",
+    lever: LEVERS.output,
+    title: "Narrow large or repeated reads",
+    tokens_at_stake: tokens,
+    evidence: `${formatCount(warnings)} large or repeated document read${warnings === 1 ? "" : "s"} entered context.`,
+    change: "Read the section you need instead of the whole document, and reuse a result already in context.",
+    watching_kinds: ["read-warning"],
+  };
+}
+
+function repeatedCommands(report) {
+  const loops = report.loops || [];
+  if (!loops.length) return null;
+  const worst = loops[0]; // sorted by max_repeat, longest first
+  return {
+    kind: "repeated_commands",
+    lever: LEVERS.session,
+    title: "Stop repeated commands",
+    tokens_at_stake: loops.reduce((sum, loop) => sum + (loop.wasted_tokens || 0), 0),
+    evidence: `${formatCount(loops.length)} session${loops.length === 1 ? "" : "s"} ran the same command or read the same file ${worst.max_repeat === loops.at(-1).max_repeat ? "" : "up to "}${worst.max_repeat}× in a row (longest: ${worst.tool} in ${worst.repo}).`,
+    change: "Reuse the first result, or change the call before repeating it; a retry that returns the same answer only re-spends tokens.",
+    watching_kinds: ["loop"],
+  };
+}
+
+function redundantTestRuns(report) {
+  const tokens = report.waste?.all?.categories?.testing ?? 0;
+  if (!(tokens > 0)) return null;
+  return {
+    kind: "redundant_test_runs",
+    lever: LEVERS.output,
+    title: "Avoid redundant full-suite runs",
+    tokens_at_stake: tokens,
+    evidence: "The full test suite ran again with no edit since the run before it.",
+    change: "Run targeted tests between edits and keep the full suite for the end.",
+    watching_kinds: ["over-testing"],
+  };
+}
+
+// Compact text summary of the report's key facts and ranked actions, for the optional LLM
+// deeper-read. Only computed facts go out — never raw spool lines, prompts, or tool results.
 export function insightsSummary(report) {
   const lines = [];
   lines.push(`captures: ${report.capture_count}, sessions: ${report.sessions?.length || 0}`);
+  const all = report.composition?.all;
+  if (all?.total) {
+    lines.push(`tokens: ${all.total} total — re-read context ${all.cache_read}, new context ${all.input + all.cache_creation}, output ${all.output}`);
+  }
   lines.push("cost per call by group (approx tokens):");
   for (const g of report.group_cost || []) lines.push(`  ${g.group}: ${g.avg_tokens}/call, ${g.calls} calls, ${g.total_tokens} total`);
   if (report.spike_anatomy?.groups?.length) {
     lines.push("spike anatomy (lift vs normal):");
-    for (const g of report.spike_anatomy.groups.slice(0, 6)) lines.push(`  ${g.group}: lift ${g.lift ?? "only-in-spikes"}, ${formatPercent(g.spike_share)}% of spikes`);
+    for (const g of report.spike_anatomy.groups.slice(0, 6)) lines.push(`  ${g.group}: lift ${g.lift ?? "only-in-spikes"}, ${percent(g.spike_share)}% of spikes`);
   }
-  if (report.loops?.length) lines.push(`loops: ${report.loops.length} (worst ${report.loops[0].tool} x${report.loops[0].max_repeat} in ${report.loops[0].repo})`);
-  lines.push("deterministic findings:");
-  for (const f of deriveInsights(report)) lines.push(`  [${f.severity}] ${f.headline} — ${f.detail}`);
+  if (report.loops?.length) lines.push(`loops: ${report.loops.length} (longest ${report.loops[0].tool} x${report.loops[0].max_repeat} in ${report.loops[0].repo})`);
+  lines.push("recommended changes, ranked by tokens at stake:");
+  for (const action of report.insights ?? deriveInsights(report)) lines.push(`  ${actionLine(action)} — ${action.evidence}`);
   return lines.join("\n");
 }
 
-function indexBy(arr, key) {
-  const m = {};
-  for (const x of arr || []) m[x[key]] = x;
-  return m;
-}
-function formatPercent(value) {
-  return Math.round(value * 100);
+// One line naming an action and its size, shared by every text rendering of the list.
+export function actionLine(action) {
+  return `${action.title}: ~${formatCount(action.tokens_at_stake)} tokens at stake (${shareLabel(action.share)} of all tokens)`;
 }
 
-// Adds the actionable-finding-contract fields (confidence, analysis_filter_state) to a
-// deterministic finding, on top of its existing severity/headline/detail/metric shape. Every finding
-// that reaches this point already passed its rule's own evidence threshold, so confidence here only
-// distinguishes "solid sample" from "thin but still above the firing threshold" — never
-// "insufficient evidence" (a finding below that bar never fires in the first place, per each rule's
-// own MIN_CALLS gate above).
-function attachActionableFields(finding) {
-  const sampleSize = finding.sample_size ?? null;
-  const confidence = sampleSize != null && sampleSize >= STRONG_SIGNAL_MIN_CALLS ? "strong signal" : "emerging pattern";
-  return {
-    ...finding,
-    confidence,
-    // Reproduces this finding's shape in the Analysis explorer as ready-to-apply filter state.
-    // kind maps 1:1 to the metric/cohort dimension the explorer would pre-select;
-    // portal-side wiring (analysis-explorer.js) reads this to open the explorer pre-filled.
-    analysis_filter_state: { kind: finding.kind ?? null },
-  };
+function shareLabel(share) {
+  const value = share * 100;
+  return `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)}%`;
+}
+
+function percent(value) {
+  return Math.round(value * 100);
 }
