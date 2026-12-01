@@ -384,12 +384,13 @@ Acceptance criteria:
 
 ## Not tested
 
-- [ ] The installed rules and hooks carry the change. After the pull request merges, from the primary
+- [x] The installed rules and hooks carry the change. After the pull request merges, from the primary
       checkout on `main`, run `roborepo update`, then `roborepo doctor`. Expected: doctor passes,
       and `grep -c "Create a new worktree for the work" ~/.claude/CLAUDE.md ~/.codex/AGENTS.md`
       prints 1 for each file. Needs a person: it rewrites the live harness config every session
       reads, an action the user's rules reserve to the user, and before the merge it would install
       unmerged hooks.
+      — Run by the user 2026-12-01 at 922b6094 (merged main): `roborepo update && roborepo doctor` → "doctor passed (101 checks)"; grep count 1 in `~/.claude/CLAUDE.md` and 1 in `~/.codex/AGENTS.md`; agent confirmed both installed `protected-branch-push.mjs` hooks are byte-identical to the reviewed d4ab7d1f
 - [ ] Agents follow the base path. In a new session with the plan suite enabled, ask for a small
       change with no plan. Expected: the agent states its scope estimate in one line, creates a
       worktree under `~/.worktrees/roborepo`, opens a pull request, and
