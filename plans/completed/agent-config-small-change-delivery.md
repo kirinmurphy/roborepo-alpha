@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Approved and merged (pull request 101); run /plan-close to mark the plan finished and remove its worktree.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
