@@ -465,3 +465,5 @@ Acceptance criteria:
 - Human review 2026-12-01: base `main` (388161f6) merged in at 1d542d33; CI at 1d542d33: ubuntu, macOS and windows-installer passed
 - Human review at 1d542d33: `node scripts/test/agent-workflow-rules-check.mjs`, `node scripts/test/protected-branch-push-check.mjs`, `node scripts/test/install-drift-check.mjs`, `node scripts/test/github-agent-identity-render-check.mjs` passed; hook copies identical; `bash scripts/doctor.sh --quiet` passed
 - Human review at d4ab7d1f: `node scripts/test/protected-branch-push-check.mjs` passed with the new redirect and `switch --` cases
+- Validation after the review fix: clean on human-review pass 2 at d4ab7d1f (fresh-context subagent); pass 1 found the three items above
+- CI at d4ab7d1f: ubuntu, macOS and windows-installer passed
