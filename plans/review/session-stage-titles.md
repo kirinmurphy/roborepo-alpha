@@ -1,10 +1,10 @@
 ---
 id: gcfw77cq
-next_action: Merge PR #89 on GitHub, check that Codex prints one /rename line on the first plan command after merge, then run /plan-close on this plan.
+next_action: Approve commit d156998f in /plan-review, merge PR #89, check that Codex prints one /rename line on the first plan command after merge, then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "96r9wbj0", "0ubk9sug"]
-reviewed_commit: 8400ac8ff1176a65e81943eb1d4d22abf6b874b4
+reviewed_commit: d156998fbcb4c576b578d456d5bff6d50fbdc457
 worktree: session-stage-titles
 ---
 # Session Titles Show the Workflow Stage
@@ -495,13 +495,16 @@ title, because nothing reliable signals that the plan work ended.
 - CI at 8400ac8f: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed
 - The first manual attempt tested nothing: `roborepo` still ran the main checkout and no title hook
   was installed, so the Setup line was added to `## Not tested`
+- /plan-review 2026-12-01: after approval of 8400ac8f, base `main` moved to 83337797 (three commits touching none of this branch's files); merged at d156998f with no conflicts. At d156998f `plan-session-title-check`, `plan-suite-check`, `hook-composition-check`, `package-catalog-check`, and `harness-manifest-check` passed
+- Validator pass 9 over the merge (fresh-context subagent): clean; `docs-reference-check`, `plan-suite-skills-check`, `cli-command-catalog-check`, `retention-policy-check`, and `telemetry-capture-v3-check` passed
+- CI at d156998f: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed (macOS needed two reruns: the first two attempts never got a runner and were cancelled after 15 minutes with no steps run)
 
 ### Result
 
 - Status: complete
-- Reviewed implementation commit: 8400ac8ff1176a65e81943eb1d4d22abf6b874b4
-- Base commit: 72e330eef3e2e3bf7e5d606f4f197ad7139e823b
-- Human approval: the user answered "Approve 8400ac8f" to the approval question in /plan-review on 2026-12-01
+- Reviewed implementation commit: d156998fbcb4c576b578d456d5bff6d50fbdc457
+- Base commit: 833377973e728f87e465deadfef8b4125602dc3f
+- Earlier human approval of 8400ac8f (the user answered "Approve 8400ac8f" on 2026-12-01) went stale when base moved
 
 ### Approval
 - Decision: approved
