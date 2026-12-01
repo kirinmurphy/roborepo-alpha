@@ -45,6 +45,9 @@ disk, and record in the plan that the Validator ran in-session.
    off with its commit: `- [x] Missing retry test — fixed (<short commit>)`. Never ask the user whether
    to fix a `fix` finding, however many passes have run. An `escalate` finding stays unchecked and
    gets an Open Questions entry under the Decision Policy.
+   Then repeat the Implementation Workflow's environment step for the files the fixes changed:
+   start the environment when a served file is newly changed and nothing serves it yet, restart
+   one that is running code a fix changed, and report its URL or the failed start.
 4. **Repeat.** The next pass validates the revised work, not the previous report. A fix can
    introduce a new finding, which the next pass catches.
 5. **Stop** when a pass reports no `blocking` or `actionable` `fix` findings. Open `escalate`
