@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Human review in progress (/plan-review): a review fix to the branch-move guard awaits CI and revalidation, then the human approves the reviewed commit; merge pull request 101 only after that, then run /plan-close.
+next_action: Review is complete except two live checks that need the change installed, which the installer only does from the main checkout after merge; merge pull request 101, run roborepo update and the two Not tested checks, then rerun /plan-review to record approval before /plan-close.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -467,3 +467,10 @@ Acceptance criteria:
 - Human review at d4ab7d1f: `node scripts/test/protected-branch-push-check.mjs` passed with the new redirect and `switch --` cases
 - Validation after the review fix: clean on human-review pass 2 at d4ab7d1f (fresh-context subagent); pass 1 found the three items above
 - CI at d4ab7d1f: ubuntu, macOS and windows-installer passed
+- Manual check 1 (installed rules) attempted before merge 2026-12-01: `roborepo update` from the worktree installed from the main checkout (the global `roborepo` command links there), so both counts were 0; the worktree's own `bin/roborepo update` stopped on a global command conflict and changed nothing. Both Not tested entries can run only after the merge.
+
+### Result
+- Status: pending
+- Reviewed implementation commit: d4ab7d1f59f9568677322502bf88493dbe28410c
+- Base commit: 388161f619436c78456df210e46735795a610f56
+- Open: both Not tested entries, which need the merged change installed
