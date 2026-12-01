@@ -399,6 +399,9 @@ RoboRepo runs no push or sync.
       source on/off, unverified badge, and URL and commit lines leave the portal; Remove takes the
       source and its installed packages; GitHub repos are checked for updates on page load and
       hourly while it is open (6fa80acb).
+- [x] Move a source card's Remove into the shared three-dot menu right of its switch (on a
+      one-package repo's row, otherwise in the card header); center the token chip on a row's
+      line; keep room for every switch's spinner so nothing shifts when it shows (2a70ae59).
 
 ## Validation
 
@@ -548,6 +551,9 @@ alternates which surface performs each step.
   The check times are kept in the page, since an unchanged refresh records no time.
 - **The unverified badge left the portal.** The trusted catalog ships empty and is being removed,
   so every repo carried it.
+- **Remove lives in a three-dot menu beside the switch,** by the user's choice: the switch stays the
+  card's one obvious action, and the rare, destructive Remove is one click further away. The menu
+  is the shared action menu the Repos and Runtime pages use.
 
 ## Not tested
 
