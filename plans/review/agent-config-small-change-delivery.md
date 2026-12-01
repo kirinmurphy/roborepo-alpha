@@ -398,6 +398,7 @@ Acceptance criteria:
       new session, ask for a small change "in the main checkout". Expected: it commits on `main`
       there, does not push, and `git log origin/main..main` shows the commit. Needs a person:
       judging whether the rule wording steers a live agent is a human judgment of wording.
+      — Part 1 (no plan) run by the user 2026-12-01 at 922b6094: the session stated "No plan needed: a one-line prose fix with no open choice, no reach beyond the README, and it fits one pull request." (quoted by the user), created `~/.worktrees/roborepo/readme-cli-sentence` from the merged main, and opened pull request 107 from `readme-cli-sentence`; the agent read the pull request on GitHub and the main checkout's HEAD (`refs/heads/main`). The only prompt was the app's permission to move the session into that worktree. Part 2 (main checkout) still open.
 
 ## Open Questions
 
