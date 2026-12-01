@@ -29,6 +29,7 @@ testInterleavedCountersWithoutLabels();
 testLabelJoinsTheCounterItContinues();
 testLabelledCountersIgnoreTotals();
 testCutSessionOpensNoCounterWithItsWholeTotal();
+testMixedModelSessionHasNoModel();
 testSpikeBadgeCountsSpikes();
 console.log("telemetry detector rule checks passed");
 
@@ -158,6 +159,17 @@ function testCutSessionOpensNoCounterWithItsWholeTotal() {
     assert.equal(report.spikes.filter((spike) => spike.session_id === "cut").length, 0);
     assertOracleAgreesOnSpikes([...quiet, ...events], report);
   }
+}
+
+// A session that changed model belongs to no single model, as in the conditions report.
+function testMixedModelSessionHasNoModel() {
+  const withModel = (session, total, model) => capture(session, total, { session: { model } });
+  const report = analyzeTelemetry([
+    withModel("steady", 100, "model-a"), withModel("steady", 200, "model-a"),
+    withModel("switched", 100, "model-a"), withModel("switched", 200, "model-b"),
+  ]);
+  assert.equal(sessionOf(report, "steady").model, "model-a");
+  assert.equal(sessionOf(report, "switched").model, null);
 }
 
 function testSpikeBadgeCountsSpikes() {

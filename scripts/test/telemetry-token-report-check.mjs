@@ -171,7 +171,7 @@ function heavyReadSession() {
 function testCommandLineReportPrintsTheSameActions() {
   const events = [];
   for (let index = 0; index < 30; index++) {
-    events.push(capture(`session-${index}`, { input: index < 20 ? 900_000 : 20_000 }, { session: { context_tokens: 9000, model_calls: 40 } }));
+    events.push(capture(`session-${index}`, { input: index < 20 ? 900_000 : 20_000 }, { session: { context_tokens: 9000, model_calls: 3 } }));
   }
   let total = 0;
   for (let call = 0; call < 12; call++) {
@@ -179,7 +179,7 @@ function testCommandLineReportPrintsTheSameActions() {
     events.push(capture("stuck", { input: total }, { tool: { name: "Bash", is_mcp: false, command_hash: "same" } }));
   }
   const expected = analyzeTelemetry(events).insights;
-  assert.ok(expected.length >= 2, "the fixture produces several actions");
+  assert.deepEqual(expected.map((action) => action.kind).sort(), ["long_sessions", "repeated_commands", "startup_context"], "the fixture produces three actions");
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-token-report-"));
   try {

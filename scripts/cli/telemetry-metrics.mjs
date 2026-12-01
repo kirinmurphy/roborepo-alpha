@@ -114,6 +114,17 @@ function register(metric) {
 
 // --- Tokens ---------------------------------------------------------------------------------
 
+// A session's total is the sum of each counter's highest total: an agent and each subagent it
+// starts keep their own running total. Captures that were never assigned a counter count as one.
+function sessionTotal(events) {
+  const peaks = new Map();
+  for (const event of events) {
+    const slot = event.counter_slot ?? 0;
+    peaks.set(slot, Math.max(peaks.get(slot) ?? 0, event.tokens?.total || 0));
+  }
+  return [...peaks.values()].reduce((sum, peak) => sum + peak, 0);
+}
+
 register({
   id: "tokens.total",
   label: "Total tokens",
@@ -122,7 +133,7 @@ register({
   summary: "trimmed_mean",
   minimum_sample: 5,
   compute(captures) {
-    const totals = [...bySession(captures).values()].map((events) => Math.max(...events.map((e) => e.tokens?.total || 0)));
+    const totals = [...bySession(captures).values()].map(sessionTotal);
     return totals.length ? trimmedMean(totals) : null;
   },
 });
@@ -501,7 +512,7 @@ register({
     if (!successfulSessions.size) return null;
     const totals = [...bySession(captures).values()]
       .filter((events) => successfulSessions.has(events[0].session_id))
-      .map((events) => Math.max(...events.map((e) => e.tokens?.total || 0)));
+      .map(sessionTotal);
     return totals.length ? trimmedMean(totals) : null;
   },
 });

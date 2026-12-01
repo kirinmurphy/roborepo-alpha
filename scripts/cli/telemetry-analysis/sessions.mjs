@@ -9,7 +9,7 @@ export function rollupSessions(captures) {
       session_id: event.session_id || "unknown",
       repo: event.repo?.label ?? "unknown",
       harness: event.harness,
-      model: null,
+      models: new Set(),
       branch: event.repo?.branch ?? null,
       sha: event.repo?.sha ?? null,
       first_ts: event.ts,
@@ -28,7 +28,7 @@ export function rollupSessions(captures) {
     // Branch/sha can change mid-session (checkout); keep the most recent non-null.
     if (event.repo?.branch) current.branch = event.repo.branch;
     if (event.repo?.sha) current.sha = event.repo.sha;
-    if (event.session?.model) current.model = event.session.model;
+    if (event.session?.model) current.models.add(event.session.model);
     trackCounter(current.counterStates, event);
     current.captures += 1;
     // Title = the earliest prompt preview seen for the session (the opening ask).
@@ -46,8 +46,11 @@ export function rollupSessions(captures) {
     bySession.set(id, current);
   }
   return [...bySession.values()]
-    .map(({ counterStates, ...session }) => ({
+    .map(({ counterStates, models, ...session }) => ({
       ...session,
+      // One model, or none: a session whose captures name several models belongs to no single
+      // one, the same rule the conditions report applies.
+      model: models.size === 1 ? [...models][0] : null,
       ...counterTotals([...counterStates.values()]),
       // A one-line activity summary derived from the tallies.
       activity: activitySummary(session.tool_counts, session.ext_counts),

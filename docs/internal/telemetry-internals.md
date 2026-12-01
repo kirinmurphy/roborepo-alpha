@@ -87,8 +87,9 @@ Known limits:
 - An unlabelled row that opens a later counter has no usable stored delta, so its delta is its
   total. When a cut starts on an unlabelled subagent row, the parent's next row can also join the
   subagent's counter. Both affect only sessions recorded before counters were labelled.
-- `tokens.total` in the metric registry is still a session's highest single total, not the sum
-  across its counters.
+- A labelled row whose stored delta is itself its whole total still opens its counter with that
+  delta. This happens to the first capture after counters began to be labelled, when the same
+  transcript's earlier rows are trimmed or outside the report's window.
 - Tool-call counts written before counters were labelled were rebuilt at every switch between
   counters and cannot be repaired, so `tokens_per_tool_call` is null for a session with several
   counters and any unlabelled row.
