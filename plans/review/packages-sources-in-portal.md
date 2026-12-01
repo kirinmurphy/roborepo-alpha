@@ -4,7 +4,7 @@ next_action: The review-time additions (Local and Remote tabs, Install All, agen
 blocked_by: []
 depends_on: ["jdsobwn"]
 related: ["user-managed-packages-and-add-workflows", "4qzo8h0s", "package-cli-test-guide", "f5exs0bd"]
-reviewed_commit: 93bcfd37
+reviewed_commit: 827d8346
 worktree: packages-sources-in-portal
 ---
 
@@ -390,6 +390,9 @@ RoboRepo runs no push or sync.
       with two or more packages left to install (93bcfd37).
 - [x] Cut the tabs' copy to the minimum, and give secondary buttons their own fill and border in
       both themes (93bcfd37).
+- [x] Replace a GitHub package's Install with its switch: switching it on opens the install
+      preview, and closing the preview flips it back; adding a repo with one package opens that
+      preview after the add (827d8346).
 
 ## Validation
 
@@ -520,6 +523,12 @@ alternates which surface performs each step.
 - **Install turns the package on,** by the user's choice, so one confirmation gets a working
   package. `roborepo package install` still installs without enabling; the portal adds the
   enable after the install, and a failed enable says the package is installed and off.
+- **Every package row has the switch; switching on an uninstalled GitHub package installs it
+  through its preview,** by the user's choice. One control per row, the same one folder packages
+  already use. A repo with one package opens its preview right after it is added. The preview is
+  kept rather than installing silently, since a GitHub package is someone else's instructions and
+  the audit of every import will report in that dialog. A link to one skill inside a repo is not
+  supported yet.
 
 ## Not tested
 
@@ -579,5 +588,6 @@ None.
 - `node scripts/test/portal-package-routes-check.mjs` → pass at 56820e0b
 - package-update-check, package-source-git-check, package-lifecycle-check → pass at b69fd480; package-source-registry-check, write-log-check, orphan-test-check, portal-surface-layers-check, portal-pages-check, harness-portal-api-check, portal-server-code-signature-check → pass at dd46c920 or 1e848a18; docs-reference-check → pass at 56820e0b
 - At 844f2f95/2e39bade: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; `package-source-backup-check`, `package-catalog-check`, `package-source-registry-check`, `package-lifecycle-check`, `package-default-enabled-check`, `package-update-check`, `package-source-git-check`, `portal-package-routes-check`, `skill-structure-check`, `cli-command-catalog-check` → pass; `roborepo skill triggers --check` → ok; `bash scripts/doctor.sh --quiet` → passed (99 checks); docs-reference-check → pass
+- At 827d8346: `npm run test:portal-ui -- package-sources.spec.mjs` → 6 passed (switch installs, Cancel flips it back, one-package repo opens its preview); at 827d8346's parent the same spec with `portal-ui.spec.mjs` → 108 passed
 - At 93bcfd37: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; docs-reference-check → pass. A full `npm run test:portal-ui` run (before the source-card change) had 302 passed and 10 failed, all in `branch-protection.spec.mjs`, where the GitHub check reports "unavailable" instead of "missing"; not yet checked against main
 - At 57511753: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; `portal-package-routes-check` → pass (source-id route); docs-reference-check → pass
