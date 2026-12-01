@@ -94,6 +94,13 @@ function parse(transcriptPath, { sessionId, collectorDir, includeHeavyTurns = fa
   };
 }
 
+// Claude Code writes one model response as several transcript entries that repeat its usage.
+// Captures recorded before the parser counted each response once added that usage per entry, so
+// their totals run about two times high. They lack `details.usage_per_response`.
+function overstatedTotal(capture) {
+  return typeof capture?.tokens?.total === "number" && capture.details?.usage_per_response !== true;
+}
+
 const stubGroups = stubAdapterGroups("claude", {
   rules: ["render"],
   skills: ["link"],
@@ -136,6 +143,7 @@ export const claudeProvider = defineHarnessProvider({
     transcripts: {
       locate,
       parse,
+      overstatedTotal,
     },
     // 4th param (target path) is Codex-only (used in an error message). The optional 5th param lets
     // the generated build render a deterministic home while live config renders keep using os.homedir().

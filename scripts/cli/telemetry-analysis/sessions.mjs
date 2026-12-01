@@ -1,3 +1,4 @@
+import { hasHarnessProvider, getHarnessProvider } from "../../harnesses/registry.mjs";
 import { sessionKeyOf, minStr, maxStr } from "./captures.mjs";
 import { LONG_SESSION_COUNT, STARTUP_MAX_MODEL_CALLS } from "./policy.mjs";
 // Session identity, activity summaries, and context shared by every finding.
@@ -64,21 +65,22 @@ export function rollupSessions(captures) {
 // notice; it is not a model the session ran on.
 const PLACEHOLDER_MODEL = "<synthetic>";
 
-// Claude Code writes one model response as several transcript entries that repeat its usage.
-// Captures recorded before each response was counted once added that usage per entry, so their
-// totals run about two times too high. They say so by lacking `details.usage_per_response`.
-// Codex reports a running total itself, so its older captures are correct.
-const PER_ENTRY_HARNESSES = new Set(["claude"]);
-export function countedEveryEntry(event) {
-  return PER_ENTRY_HARNESSES.has(event.harness) && typeof event.tokens?.total === "number"
-    && event.details?.usage_per_response !== true;
+// Whether a capture's stored total is known to run high. The harness's provider answers, since
+// only it knows how its transcripts were once parsed; a harness without the method is never marked.
+function countedEveryEntry(event) {
+  if (!hasHarnessProvider(event.harness)) return false;
+  return getHarnessProvider(event.harness).adapters.transcripts?.overstatedTotal?.(event) === true;
 }
 
-// The sessions whose totals are overstated, and how many tokens they report, so the page can say
-// how much of a figure rests on them.
+// The sessions whose totals are overstated, which harnesses they belong to, and how many tokens they
+// report, so the page can say how much of a figure rests on them.
 export function overstatedSummary(sessions) {
   const overstated = sessions.filter((session) => session.tokens_overstated);
-  return { sessions: overstated.length, tokens: overstated.reduce((sum, session) => sum + session.total_tokens, 0) };
+  return {
+    sessions: overstated.length,
+    tokens: overstated.reduce((sum, session) => sum + session.total_tokens, 0),
+    harnesses: [...new Set(overstated.map((session) => session.harness))].sort(),
+  };
 }
 
 // Where the tokens went: the split between fresh input, cache writes, cache reads and output, for

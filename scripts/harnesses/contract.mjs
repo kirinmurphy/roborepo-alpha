@@ -48,6 +48,9 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   "config-edit": { group: "configEdit", methods: ["get", "set", "delete"] },
   "telemetry-capture": { group: "telemetry", methods: ["wireCaptureHooks"] },
   "telemetry-rate-limits": { group: "telemetry", methods: ["parseRateLimits"] },
+  // The optional overstatedTotal(capture) says whether a stored capture's token total is known to
+  // run high because of how this harness's transcript was once parsed. Analysis marks such sessions
+  // instead of comparing them. A harness whose stored totals were always right omits it.
   "telemetry-transcripts": { group: "transcripts", methods: ["locate", "parse"] },
   "session-launch": { group: "session", methods: ["launch"] },
   "session-resume": { group: "session", methods: ["resume"] },

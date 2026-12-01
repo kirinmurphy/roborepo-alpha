@@ -34,7 +34,7 @@ export function renderWhereTokensGo(data) {
   );
 
   const note = document.getElementById("composition-overstated");
-  const text = overstatedNote(composition);
+  const text = overstatedNote(data);
   note.hidden = !text;
   note.textContent = text ?? "";
 }

@@ -104,10 +104,13 @@ cursor also carries `usagePerResponse`, true only for totals built under this ru
 transcript's first line, and capture writes it as `details.usage_per_response`.
 
 Claude Code captures without that field counted every entry and run about two times high; the
-ratio differs per session, so they cannot be corrected. `rollupSessions` marks such a session
-`tokens_overstated`, and `composition.overstated` counts them. The page keeps them in the totals,
-states how many there are, leaves them out of Compare setups, and warns on spike comparisons.
-Codex reports its own running total and is unaffected.
+ratio differs per session, so they cannot be corrected. The harness's provider says which stored
+captures are affected, through the optional `transcripts.overstatedTotal(capture)` method; analysis
+never names a harness. `rollupSessions` marks a session with any such capture `tokens_overstated`,
+and `composition.overstated` counts them and lists their harnesses. The page names those harnesses
+from the report's display names, keeps the sessions in the totals, states how many there are,
+leaves them out of Compare setups, and warns on spike comparisons. Codex reports its own running
+total, has no such method, and is unaffected.
 
 Known limit: a session running across the upgrade from a build without counters reads its
 transcript afresh under a new cursor key. Its corrected total is below the inflated one, so the

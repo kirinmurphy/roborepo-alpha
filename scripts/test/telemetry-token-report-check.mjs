@@ -216,13 +216,13 @@ function testOverstatedClaudeSessionsAreMarkedAndLeftOutOfSetups() {
   assert.equal(sessionOf(report, "spans-fix").tokens_overstated, true, "one capture counted per entry taints the session's total");
   assert.equal(sessionOf(report, "new-claude").tokens_overstated, false);
   assert.equal(sessionOf(report, "old-codex").tokens_overstated, false);
-  assert.deepEqual(report.composition.overstated, { sessions: 2, tokens: 6000 });
+  assert.deepEqual(report.composition.overstated, { sessions: 2, tokens: 6000, harnesses: ["claude"] });
 
   const withSetups = { ...report, conditions: { policy: { minimum_cohort: 1 }, comparisons: [{ dimension: "harness", value: "claude" }, { dimension: "harness", value: "codex" }] } };
   const rows = Object.fromEntries(setupRows(withSetups).map((row) => [row.value, row]));
   assert.equal(rows.claude.sessions, 1, "only the Claude Code session counted once per response is compared");
   assert.equal(rows.claude.median_tokens, 1500);
   assert.equal(rows.codex.sessions, 1);
-  assert.match(overstatedNote(report.composition), /^2 Claude Code sessions .* about twice/);
-  assert.equal(overstatedNote(analyzeTelemetry([capture("only-new", { input: 10 }, counted)]).composition), null);
+  assert.match(overstatedNote({ ...report, harness_display_names: { claude: "Claude Code" } }), /^2 sessions from Claude Code recorded before .* about twice/, "harnesses are named from the report");
+  assert.equal(overstatedNote(analyzeTelemetry([capture("only-new", { input: 10 }, counted)])), null);
 }

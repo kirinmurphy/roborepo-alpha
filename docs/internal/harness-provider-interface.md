@@ -148,7 +148,7 @@ Each capability maps to a required adapter group and method set, defined in
 | `config-edit` | `configEdit` | `get`, `set`, `delete` (text in, text out, on the root config's own format) |
 | `telemetry-capture` | `telemetry` | `wireCaptureHooks` |
 | `telemetry-rate-limits` | `telemetry` | `parseRateLimits` |
-| `telemetry-transcripts` | `transcripts` | `locate`, `parse` |
+| `telemetry-transcripts` | `transcripts` | `locate`, `parse`; optional `overstatedTotal(capture)`: true when a stored capture's token total is known to run high because of how this harness's transcripts were once parsed (Claude Code before each model response was counted once). Telemetry analysis marks those sessions instead of comparing them |
 | `session-launch` | `session` | `launch` |
 | `session-resume` | `session` | `resume` |
 | `session-title` | `sessionTitle` | `readHookInput(text)` returns `{ prompt, title }` from a prompt hook's input (`title` null when the session has no custom title); `hookOutput({ title })` returns the text a hook prints to set that title |

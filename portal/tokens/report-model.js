@@ -14,13 +14,21 @@ export function compositionParts(totals) {
   ];
 }
 
-// The line Section 1 and the agent prompt show while the report holds Claude Code sessions
-// recorded before each model response was counted once. Null when there are none.
-export function overstatedNote(composition) {
-  const overstated = composition?.overstated;
+// The line Section 1 and the agent prompt show while the report holds sessions whose stored totals
+// are known to run high: recorded before each model response was counted once. Harnesses are named
+// from the report, never from a fixed list. Null when there are none.
+export function overstatedNote(report) {
+  const overstated = report?.composition?.overstated;
   if (!overstated?.sessions) return null;
-  const count = `${overstated.sessions} Claude Code session${overstated.sessions === 1 ? "" : "s"}`;
-  return `${count} recorded before each model response was counted once report about twice their real tokens (${tokShort(overstated.tokens)} of this total). They are left out of Compare setups.`;
+  return `${overstatedCount(report)} recorded before each model response was counted once report about twice their real tokens (${tokShort(overstated.tokens)} of this total). They are left out of Compare setups.`;
+}
+
+// "48 sessions from Claude Code", naming each harness the overstated sessions came from.
+export function overstatedCount(report) {
+  const overstated = report?.composition?.overstated;
+  const names = (overstated?.harnesses ?? []).map((id) => report?.harness_display_names?.[id] ?? id);
+  const sessions = `${overstated?.sessions ?? 0} session${overstated?.sessions === 1 ? "" : "s"}`;
+  return names.length ? `${sessions} from ${names.join(" and ")}` : sessions;
 }
 
 // One row per harness and per model the conditions report knows. A setup below the conditions
@@ -100,7 +108,7 @@ export function buildAgentPrompt(report, harnessNames = []) {
   if (concentration?.sessions) {
     lines.push(`The ${concentration.largest_count} largest sessions hold ${shareLabel(concentration.largest_share)} of all tokens; the median session used ${tokShort(concentration.median_session_tokens)}.`);
   }
-  const overstated = overstatedNote(report.composition);
+  const overstated = overstatedNote(report);
   if (overstated) lines.push(overstated);
   const startup = report.startup_context;
   if (startup?.median != null) lines.push(`Median startup context: ${tokShort(startup.median)} tokens (${startup.measured_sessions} sessions measured, ${startup.unknown_sessions} unknown).`);

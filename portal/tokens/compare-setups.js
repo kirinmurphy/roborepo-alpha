@@ -1,7 +1,7 @@
 // Section 3, "Compare setups": harnesses and models side by side on token use per session and per
 // tool call. Association only: setups do different work, so the table never ranks them.
 import { conditionTemplate, setText } from "./conditions-dom.js";
-import { setupRows } from "./report-model.js";
+import { setupRows, overstatedCount } from "./report-model.js";
 import { tokShort } from "./token-format.js";
 
 const DIMENSION_LABELS = { harness: "Harness", model: "Model" };
@@ -27,5 +27,5 @@ export function renderCompareSetups(data) {
   const leftOut = data.composition?.overstated?.sessions ?? 0;
   const note = document.getElementById("compare-setups-left-out");
   note.hidden = !leftOut;
-  note.textContent = leftOut ? `${leftOut} Claude Code session${leftOut === 1 ? " is" : "s are"} left out: recorded before each model response was counted once, their totals run about twice too high.` : "";
+  note.textContent = leftOut ? `Left out: ${overstatedCount(data)}, recorded before each model response was counted once. Their totals run about twice too high.` : "";
 }
