@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { withIsolatedUninstallSweep } from "../lib/uninstall-process-sweep.mjs";
 
 export function runCommand(binPath, args, cwd, env, { expectFailure = false } = {}) {
   const result = spawnSync(binPath, args, { cwd, env, encoding: "utf8" });
@@ -84,7 +85,8 @@ export function assertPublicLifecycle(binPath, dirs, env) {
 }
 
 export function assertInstalledUninstallRemovesPackage(binPath, dirs, env, packageName) {
-  const result = runCommand(binPath, ["uninstall", "--yes", "--delete-workspace"], dirs.cwd, env);
+  // The env here is built from scratch, so it cannot inherit the sweep isolation; add it directly.
+  const result = runCommand(binPath, ["uninstall", "--yes", "--delete-workspace"], dirs.cwd, withIsolatedUninstallSweep(env));
   assert.match(
     result.stdout,
     /The npm package has been uninstalled/i,
