@@ -482,3 +482,24 @@ Acceptance criteria:
 - Decision: approved
 - Reviewed implementation commit: d4ab7d1f59f9568677322502bf88493dbe28410c
 - Confirmed by: human
+
+## Completion
+
+Agents now deliver work that has no plan from a new worktree and a pull request, and the main
+checkout stays on `main`. The protected-branch hook denies, for Claude and Codex, creating and
+checking out a branch in the primary checkout and moving a checkout off a protected branch. Work
+the user asks for in the main checkout is committed there and left for the user to push. Where the
+plan suite is enabled, an agent first states in one line whether the work needs a plan. Merged as
+pull request 101.
+
+## Verification
+
+- CI at the absorbing commit 922b6094 on `main`: ubuntu, macOS and windows-installer passed
+- `node scripts/test/agent-workflow-rules-check.mjs` passed on merged `main` (922b6094)
+- `node scripts/test/protected-branch-push-check.mjs` passed at the approved commit d4ab7d1f; the hooks, rules, both test files and `agent-permissions.json` on `main` are identical to d4ab7d1f (`git diff --stat d4ab7d1f 922b6094` on those paths is empty), and the Claude and Codex hook copies are byte-identical
+- `roborepo plans validate 0ubk9sug --json`: no findings
+- Docs of record checked against the landed code: `claude-hooks.md` (Branch moves in a protected checkout), `codex-hooks.md`, `hooks-internals.md`, `rules-parity-and-layering.md`, `config-control-panel.md`, `config-panel-internals.md`, `plan-suite.md` (When A Change Needs A Plan)
+- Implementation review over the landed change: no findings
+- Both Not tested entries cleared in review on the merged, installed change
+- Approved commit: d4ab7d1f59f9568677322502bf88493dbe28410c (approval fresh)
+- Absorbing commit: 922b6094d43c7cdf550c980a3e8b0f17b632dac1
