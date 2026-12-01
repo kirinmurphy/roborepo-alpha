@@ -1,6 +1,6 @@
 ---
 id: gcfw77cq
-next_action: Approve commit 2a3f1f4c in /plan-review, merge PR #89, check that Codex prints one /rename line on the first plan command after merge, then run /plan-close on this plan.
+next_action: Merge PR #89 on GitHub, check that Codex prints one /rename line on the first plan command after merge, then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "96r9wbj0", "0ubk9sug"]
@@ -507,6 +507,7 @@ title, because nothing reliable signals that the plan work ended.
 - Reviewed implementation commit: 2a3f1f4c4bb8075101882c57b34f7d1da4d10566
 - Base commit: 388161f619436c78456df210e46735795a610f56
 - Earlier human approval of 8400ac8f (the user answered "Approve 8400ac8f" on 2026-12-01) went stale when base moved
+- Human approval: the user answered "Approve 2a3f1f4c" to the approval question in /plan-review on 2026-12-01
 
 ### Approval
 - Decision: approved
