@@ -448,6 +448,11 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "never returns to `ready/`",
     "Do not invoke either command yourself",
     "`/plan-close` never synchronizes",
+    // A base that moved after review or approval is synced and re-reviewed without a merge question.
+    "Never ask the human whether to merge the base branch in",
+    "#### When only the base moved",
+    "This holds after the human approved, too. Renew the review without asking first",
+    "The only question this path asks is the approval itself",
     "A complete review awaiting approval must include step 6's exact-commit approval question",
   ]);
   const resume = readPackageFile("plan-suite/skills/plan-review/references/resume-review.md");

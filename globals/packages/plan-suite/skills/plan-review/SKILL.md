@@ -119,7 +119,8 @@ local base, and merges the base into the feature branch, or does nothing when th
 so every review round runs it. It also merges nothing once the base has absorbed the branch (state
 `landed`): after the pull request merged, a merge-back would only make the approval stale. `/plan-execute` runs the same command when it hands the plan off, so
 this step merges only what the base gained since then. Invoking `/plan-review` authorizes this
-merge into the plan's own feature branch, as it does for `/plan-execute`.
+merge into the plan's own feature branch, as it does for `/plan-execute`, so the general rule to ask
+before a merge does not apply to it. Never ask the human whether to merge the base branch in.
 
 - It refuses a dirty worktree and a run outside the plan's worktree. It also refuses a stale base it
   cannot fast-forward: one with commits of its own, or one whose checkout has uncommitted changes.
@@ -136,6 +137,28 @@ expected: the review then covers the merged result.
 
 When the merge committed, push it (see Push the feature branch), opening the pull request as a draft
 when the branch has none, so CI starts on the merged result while the review checks the work.
+
+#### When only the base moved
+
+A review or approval can go stale only because the base branch gained commits: `roborepo plans
+merge-readiness <plan> --json` fails its "reviewed base implementation is current" check, or
+`roborepo plans approval <plan> --json` reports `review.baseChangedPaths`. This holds after the
+human approved, too. Renew the review without asking first:
+
+1. Run `roborepo plans sync-base --base <base> --json` from the plan's worktree, and resolve any
+   conflict as above.
+2. Rerun the plan's own tests and the tests that cover the files the branch changes
+   (`git diff <base>...HEAD --name-only`). A conflict resolution that changed the branch's code is a
+   step 5 fix: run a Validator pass over it.
+3. Push the feature branch and wait for CI at the new head, by the shared reference's Watch CI
+   procedure.
+4. Record the renewed review with `roborepo plans save`: `### Result` with the new full reviewed
+   commit and base commit, and a `### Verification` line naming the sync, the tests rerun, and CI's
+   result at that commit.
+5. Ask the human to approve the new commit through step 6, naming what the base merge brought in. An
+   earlier approval stays as history; it does not carry over.
+
+The only question this path asks is the approval itself.
 
 ### 3. Check the work
 
@@ -336,7 +359,8 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    Require a clean worktree and committed fresh Result/Approval against the current reviewed base.
    It also refuses a branch tip that differs from its upstream, so a fix that was never pushed
    cannot pass readiness as if the pull request showed it.
-   Report actionable failures and the assessed tips; a pass does not authorize a merge.
+   Report actionable failures and the assessed tips; a pass does not authorize a merge. When it
+   fails only because the base moved, follow When only the base moved in step 2 instead.
 4. Mark the pull request ready with `roborepo delivery pr-ready` when it is still a draft and all of
    these hold: merge readiness passed, CI is green at the reviewed commit, and step 5's Validator
    loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at its cap. Otherwise leave it a draft and
