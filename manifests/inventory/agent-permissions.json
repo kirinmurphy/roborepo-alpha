@@ -217,7 +217,7 @@
     {
       "id": "switch-branches",
       "label": "Switch branches",
-      "description": "Change the checked-out branch (git checkout, git switch). Prompts because it moves the working tree out from under in-flight work. Under Claude these commands run outside the shell sandbox so the prompt also appears in the desktop app; chained after another command (make x && git switch y) they stay sandboxed and may skip it.",
+      "description": "Change the checked-out branch (git checkout, git switch). Prompts because it moves the working tree out from under in-flight work. The protected-branch hook denies, rather than asks, moving a checkout that has a protected branch checked out, and creating and checking out a branch in the primary checkout. Under Claude these commands run outside the shell sandbox so the prompt also appears in the desktop app; chained after another command (make x && git switch y) they stay sandboxed and may skip it.",
       "kind": "commands",
       "commands": [
         [
