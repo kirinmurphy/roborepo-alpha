@@ -95,12 +95,8 @@ async function applyBucket(payload, errSlot) {
 // `offer: false` is for switches inside the recommendations dialog: a recommendation is offered
 // once, when its parent is turned on, so turning one on there opens no further offer.
 async function handleToggle(item, enabled, { offer = true } = {}) {
-  // A GitHub package not installed yet installs through its preview, which turns it on. Closing the
-  // preview without installing throws with no message, so the switch flips back and says nothing.
-  if (enabled && packageNeedsInstall(item.packageState)) {
-    if (!(await installFlow(item))) throw new Error("");
-    return;
-  }
+  // Switching on a GitHub package not installed yet installs it, then turns it on.
+  if (enabled && packageNeedsInstall(item.packageState)) return installAndTurnOn([item.packageState.qualifiedName]);
   let data;
   try {
     data = await api.toggleItem(item.toggle, item.id, enabled);
@@ -326,7 +322,7 @@ let packageData = null; // packageView()
 let sourcesData = null; // listSources()
 let packageLoadError = null;
 let activeTab = readStoredTab();
-const sourcesState = { pending: [], status: null, busy: new Set() };
+const sourcesState = { pending: [], status: null };
 
 function readStoredTab() {
   try {
@@ -428,7 +424,7 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
     if (!bySource.has(item.sourceId)) bySource.set(item.sourceId, []);
     bySource.get(item.sourceId).push(item);
   }
-  const cards = sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourcesState, sourceCallbacks, sectionCallbacks));
+  const cards = sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourceCallbacks, sectionCallbacks));
   const orphans = [...bySource].filter(([id]) => !sources.some((source) => source.id === id)).flatMap(([, items]) => items);
   const rendered = [
     ...attention.map((section) => renderSection(section, contextCost)),
@@ -595,6 +591,21 @@ async function updateFlow(item) {
   return flow.closed;
 }
 
+// Installs packages by reference (`source/id`) without showing a preview: switching one on, or
+// adding a repo with one package, is the choice to use it. The preview is still read, so what
+// installs is exactly what it listed.
+async function installPackages(refs) {
+  for (const ref of refs) {
+    const preview = await api.fetchInstallPreview(ref);
+    await api.installPackage(ref, preview.plan);
+  }
+}
+
+async function installAndTurnOn(refs) {
+  await installPackages(refs);
+  await turnOnInstalled(refs.map((ref) => ref.split("/").pop()));
+}
+
 // After an install: turn the installed packages on, then re-read everything. The install already
 // happened, so a failed turn-on says so and leaves the packages installed and off.
 async function turnOnInstalled(ids) {
@@ -609,6 +620,8 @@ async function turnOnInstalled(ids) {
 }
 
 function removeFlow(item) {
+  // A one-package repo's row removes the repo with its package.
+  if (item.removeSource) return sourceCallbacks.onRemove(item.removeSource);
   const ref = item.removeRef || item.packageState.qualifiedName;
   return packageActionDialog.open({
     title: `Remove ${item.label}`,
@@ -626,7 +639,7 @@ function removeFlow(item) {
 // Install All is bound to the preview it showed, as a single install is: if the source moved in
 // between, the refusal carries the new set, which replaces the dialog's contents and asks again.
 async function installAllFlow(source) {
-  const title = `Install all from ${source.id}`;
+  const title = `Install all from ${tmpl.sourceName(source)}`;
   const flow = packageActionDialog.open({ title, body: tmpl.loadingText("Reading what it would install…"), confirmLabel: "Install All", loading: true });
   let preview;
   try {
@@ -660,7 +673,6 @@ const sourceCallbacks = {
     const request = await addSourceDialog.ask(kind);
     if (!request) return;
     const entry = { location: request.location };
-    let only = null;
     sourcesState.pending.push(entry);
     sourcesState.status = null;
     render(lastSnapshot);
@@ -669,52 +681,54 @@ const sourceCallbacks = {
       const count = result.packages.length;
       // As `package source add` prints: a new name clash needs a choice before either package loads.
       const clashes = (result.collisions || []).map((collision) => `${collision.candidates.join(" and ")} share a name; install the one you want under Needs Attention.`);
-      // The unverified-source warning waits for the install preview, where the choice is made.
-      sourcesState.status = { text: [`Added ${result.source.id}: ${count} package${count === 1 ? "" : "s"}.`, ...clashes].join(" ") };
+      let added = `Added ${tmpl.sourceName(result.source)}: ${count} package${count === 1 ? "" : "s"}.`;
+      // Adding a repo with one package is asking to use it: it installs and turns on at once.
+      if (result.source.type === "git" && count === 1 && !clashes.length) {
+        const ref = `${result.source.id}/${result.packages[0]}`;
+        try {
+          await installAndTurnOn([ref]);
+          const label = packageData?.packages.find((row) => row.qualifiedName === ref)?.label || result.packages[0];
+          added = `Added ${label} and turned it on.`;
+        } catch (err) {
+          added = `Added ${tmpl.sourceName(result.source)}. ${err.message}`;
+        }
+      }
+      sourcesState.status = { text: [added, ...clashes].join(" ") };
       // A folder lands on Local and a GitHub repo on Remote, whichever tab it was added from.
       if (result.source.tab) selectTab(result.source.tab);
-      // A repo with one package has nothing to choose between, so its install preview opens next.
-      if (result.source.type === "git" && result.packages.length === 1) only = { sourceId: result.source.id, id: result.packages[0] };
     } catch (err) {
       sourcesState.status = { text: err.message, error: true };
     } finally {
       sourcesState.pending = sourcesState.pending.filter((pending) => pending !== entry);
     }
     await reloadAll();
-    const row = only && packageData?.packages.find((candidate) => candidate.sourceId === only.sourceId && candidate.id === only.id);
-    if (row && packageNeedsInstall(row)) await installFlow({ id: row.id, label: row.label, packageState: row });
   },
-  async onRefresh(source) {
-    sourcesState.busy.add(source.id);
-    render(lastSnapshot);
-    try {
-      const [result] = await api.refreshPackageSource(source.id);
-      sourcesState.status = { text: result.changed ? `${source.id} is now at ${result.revision.slice(0, 12)}.` : `${source.id} is up to date.` };
-    } catch (err) {
-      sourcesState.status = { text: err.message, error: true };
-    } finally {
-      sourcesState.busy.delete(source.id);
+  // A source's switch: on installs whatever is not installed yet and turns every package on; two or
+  // more new installs are shown first, as Install All. Off turns every package off.
+  async onGroupToggle(source, items, enabled) {
+    if (!enabled) {
+      const ids = items.filter((item) => item.active).map((item) => item.id);
+      if (ids.length) await api.bulkTogglePackages(ids, false);
+      await reloadAll();
+      return;
     }
-    await reloadAll();
+    const toInstall = items.filter((item) => packageNeedsInstall(item.packageState));
+    if (toInstall.length >= 2 && !(await installAllFlow(source))) throw new Error("");
+    if (toInstall.length === 1) await installPackages([toInstall[0].packageState.qualifiedName]);
+    await turnOnInstalled(items.map((item) => item.id));
   },
-  async onToggle(source, enabled) {
-    try {
-      await api.setPackageSourceEnabled(source.id, enabled);
-      sourcesState.status = null;
-    } catch (err) {
-      sourcesState.status = { text: err.message, error: true };
-    }
-    await reloadAll();
-  },
+  // Removing a source takes its installed packages with it: each is turned off and removed (a
+  // GitHub copy deleted, a folder's files left), then the source is forgotten.
   onRemove(source) {
-    const { node, keepInstalled } = tmpl.removeSourceBody(source);
+    const name = tmpl.sourceName(source);
     return packageActionDialog.open({
-      title: `Remove ${source.id}`,
-      body: node,
-      confirmLabel: "Remove Source",
+      title: `Remove ${name}`,
+      body: tmpl.removeSourceBody(source, name),
+      confirmLabel: "Remove",
       danger: true,
       onConfirm: async () => {
-        await api.removePackageSource(source.id, { keepInstalled: keepInstalled() });
+        for (const id of source.installed) await api.removePackage(`${source.id}/${id}`);
+        await api.removePackageSource(source.id);
         await reloadAll();
         return true;
       },
@@ -734,9 +748,40 @@ async function loadPackageState() {
     if (seq !== packageReadSeq) return;
     [packageData, sourcesData] = [view, sources];
     packageLoadError = null;
+    void checkForUpdates();
   } catch (err) {
     if (seq === packageReadSeq) packageLoadError = err;
   }
+}
+
+// While the page is open, each GitHub source is checked for a newer commit when the page loads and
+// then at most once an hour, so Update shows on the packages that changed without a Refresh button.
+// Nothing runs while the portal is closed. One check at a time; a failed one waits for the next.
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+const lastUpdateCheck = new Map();
+let updateCheckRunning = false;
+
+async function checkForUpdates() {
+  if (updateCheckRunning) return;
+  const due = (sourcesData || []).filter((source) => source.type === "git" && source.enabled
+    && Date.now() - (lastUpdateCheck.get(source.id) || 0) >= UPDATE_CHECK_INTERVAL_MS);
+  if (!due.length) return;
+  updateCheckRunning = true;
+  let changed = false;
+  try {
+    for (const source of due) {
+      lastUpdateCheck.set(source.id, Date.now());
+      try {
+        const [result] = await api.refreshPackageSource(source.id);
+        changed ||= Boolean(result?.changed);
+      } catch (err) {
+        console.warn(`update check for ${source.id} failed:`, err.message);
+      }
+    }
+  } finally {
+    updateCheckRunning = false;
+  }
+  if (changed) await reloadAll();
 }
 
 // After any package or source action: the snapshot, the package view, and the sources, together.

@@ -102,14 +102,18 @@ each Local and Remote item to its view row by `sourceId/id` and passes the row a
 `item.packageState`, which `config-item.js` renders as the badge, pinned commit, state notes, and
 Install / Update / Remove. On Local and Remote, `renderSourceTab` groups those items, plus view rows
 with no snapshot item (a GitHub package not installed yet), into one card per source
-(`templates.js` `sourceCard`), whose header carries the source's Actions menu and whose rows are the
-ordinary package rows (`item.inSource` drops the repeated source badge and commit). Items whose
+(`templates.js` `sourceCard`), whose header carries the source's name and link, Remove, and (for
+two or more packages) a group switch, and whose rows are the ordinary package rows (`item.inSource`
+drops the repeated source badge and commit). A GitHub source with one package is only that row,
+with the repo link beside its name and Remove for the source. Items whose
 source is gone go under Without a Source. `unresolved` and `shadowed` entries go in Needs Attention
 on their source's tab, as do collisions, each with Install for one candidate. A GitHub package not
-installed yet keeps its switch: `handleToggle` sends switching it on to the install preview, whose
-**Install and Turn On** installs and enables it (Install All does the same for its packages), and
-closing the preview flips the switch back. Adding a GitHub source with one package opens that
-package's preview after the add. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
+installed yet keeps its switch: `handleToggle` installs it (reading the preview and installing its
+plan, without showing it) and enables it. Adding a GitHub source with one package does the same.
+The group switch (`onGroupToggle`) installs what is missing, through the Install All dialog when
+that is two or more, then enables every package; off disables them all. `checkForUpdates` refreshes
+each enabled GitHub source when the page loads and then at most hourly while it is open, and
+re-reads everything when one changed. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
 are described in [package-sources.md](package-sources.md#the-portal).
 
 ### Repo inspector endpoints

@@ -70,10 +70,6 @@ export function refreshPackageSource(id) {
   return resultOf(portalPostJson(`/api/packages/sources/${segment(id)}/refresh`, {}));
 }
 
-export function setPackageSourceEnabled(id, enabled) {
-  return resultOf(portalPostJson(`/api/packages/sources/${segment(id)}/enabled`, { enabled }));
-}
-
 export function removePackageSource(id, { keepInstalled = false } = {}) {
   return resultOf(portalSendJson("DELETE", `/api/packages/sources/${segment(id)}${keepInstalled ? "?keepInstalled=1" : ""}`));
 }

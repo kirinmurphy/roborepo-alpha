@@ -7,7 +7,7 @@
 // conditional listener wiring (inspect-click, toggle-swap) internally, embeds <config-toggle> in
 // its toggle slot when the item is mutable.
 import { portalTpl as tpl, portalFillSlots as fill, portalMiddleEllipsis } from "/portal/shared/api.js";
-import { applyTokenChip, packageDependencies } from "../templates.js";
+import { applyTokenChip, packageDependencies, sourceLink } from "../templates.js";
 import { contextCostChipSpecs } from "../state.js";
 
 // Package status strings surfaced as badges (config.mjs packagePresentationItem). "partial" and
@@ -67,13 +67,15 @@ function renderPackageState(row, item, { onPackageAction }) {
   noteEl.textContent = notes.join(". ");
   noteEl.hidden = notes.length === 0;
   // A GitHub badge is owner/repo; a local repo's is its whole path, so long names keep both ends.
-  // A row inside its source's card (`item.inSource`) leaves the badge out: the card names it.
+  // A row inside its source's card (`item.inSource`) leaves the badge out: the card names it. A
+  // one-package repo's card is only its row, so the row carries the repo's link.
+  if (item.inSource?.link) row.querySelector('[data-slot="label"]').after(sourceLink(item.inSource.link, item.inSource.linkLabel));
   if (state?.sourceBadge && !item.inSource) {
     row.querySelector('[data-slot="badges"]').prepend(badge({ text: portalMiddleEllipsis(state.sourceBadge, 40), status: "inactive", title: `Source: ${state.sourceBadge}` }));
   }
   if (!state && !item.packageActions?.length) return true;
-  // Inside its source's card, a pin shows only when it is not the commit the card shows.
-  if (state?.sourceType === "git" && state.revision && state.revision !== item.inSource?.revision) {
+  // Inside its source's card the commit stays out of the way; Update shows when there is a newer one.
+  if (state?.sourceType === "git" && state.revision && !item.inSource) {
     revisionEl.textContent = `@ ${state.revision.slice(0, 12)}`;
     revisionEl.title = state.revision;
     revisionEl.hidden = false;
@@ -87,6 +89,8 @@ function renderPackageState(row, item, { onPackageAction }) {
     button.textContent = ACTION_LABELS[kind];
     button.dataset.action = kind;
     if (kind === "install") button.dataset.btn = "cta";
+    // Inside a source's card the switch is the row's control; Remove stays quiet beside it.
+    if (kind === "remove" && item.inSource) button.dataset.btn = "text";
     button.setAttribute("aria-label", `${ACTION_LABELS[kind]} ${item.label}`);
     button.addEventListener("click", () => onPackageAction?.(kind, item, button));
     return button;

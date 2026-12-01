@@ -52,11 +52,8 @@ function commit(dir, files) {
 
 const listed = (id) => cliJson("package", "list").packages.find((row) => row.id === id);
 const sourceRow = (page, id) => page.locator(`.source-card[data-source-id="${id}"]`);
-// A source's own actions sit in its card's Actions menu.
-async function sourceAction(page, id, action) {
-  await sourceRow(page, id).getByRole("button", { name: `${id} actions` }).click();
-  await page.locator(".menu-button-panel").getByRole("button", { name: action, exact: true }).click();
-}
+// A source card's group switch, which turns all its packages on or off.
+const groupSwitch = (page, id) => sourceRow(page, id).locator(".panel-head config-toggle").getByRole("checkbox");
 const card = (page, label) => page.locator(".item").filter({ has: page.locator(".item-label", { hasText: label }) });
 const dialog = (page) => page.locator("#package-action-modal");
 
@@ -124,35 +121,28 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByRole("tab", { name: /Remote/ }).click();
   await expect(sourceRow(page, "uiteam")).toBeVisible();
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
-  // A repo with one package: its package is the card's one row, and its Install the only one.
-  await expect(sourceRow(page, "uiteam").getByRole("button", { name: "Install all from uiteam" })).toHaveCount(0);
+  // A repo with one package: its card is that one row, with no header or group switch.
   await expect(sourceRow(page, "uiteam").locator(".item")).toHaveCount(1);
+  await expect(sourceRow(page, "uiteam").locator(".panel-head")).toHaveCount(0);
   const tool = card(page, "UI Tool");
   await expect(sourceRow(page, "uiteam")).toContainText("UI Tool");
   // Not installed yet, it has its switch, off, and no Install button: switching it on installs it.
   await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
   await expect(tool.getByRole("button", { name: "Install UI Tool" })).toHaveCount(0);
 
-  // Portal: the install preview names the first commit. The source moves (CLI) before confirming,
-  // so the install is refused and the dialog shows the new commit; confirming again installs it.
-  // The switch's input is visually hidden behind its track, as on every Agents row.
-  await tool.getByRole("checkbox", { name: "UI Tool" }).dispatchEvent("click");
-  await expect(dialog(page)).toContainText(`commit ${first.slice(0, 12)}`);
-  await expect(dialog(page)).toContainText("This repository is not in RoboRepo's trusted catalog.");
+  // Portal: switching it on installs it at the source's current commit and turns it on, with no
+  // dialog. The hermetic machine has no harness installed, so nothing reaches harness files here;
+  // portal-package-routes-check.mjs asserts the re-apply.
   const second = commit(repo, { "packages/uitool/rules.md": "## UI tool v2\n" });
   expect(cli("package", "source", "refresh", "uiteam").status).toBe(0);
-  await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
-  await expect(dialog(page)).toContainText("changed since it was shown");
-  await expect(dialog(page)).toContainText(`commit ${second.slice(0, 12)}`);
-  await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
-  await expect(dialog(page)).toBeHidden();
-  // Installing turns it on: the CLI sees it active, and the row now has its switch. The hermetic
-  // machine has no harness installed, so nothing reaches harness files here;
-  // portal-package-routes-check.mjs asserts the re-apply.
-  expect(listed("uitool")).toMatchObject({ installed: true, active: true, revision: second });
+  await page.reload();
+  // The switch's input is visually hidden behind its track, as on every Agents row.
+  await tool.getByRole("checkbox", { name: "UI Tool" }).dispatchEvent("click");
+  await expect.poll(() => listed("uitool")?.active).toBe(true);
+  expect(listed("uitool")).toMatchObject({ installed: true, revision: second });
   await expect(tool.getByRole("checkbox", { name: "UI Tool" })).toBeChecked();
-  // The card shows the commit; a row repeats it only when its pin differs.
-  await expect(sourceRow(page, "uiteam").locator(".source-revision")).toHaveText(`at ${second.slice(0, 12)}`);
+  expect(first).not.toBe(second);
+  // The card keeps the commit out of the way.
   await expect(tool.locator(".item-revision")).toBeHidden();
 
   // CLI: a new upstream commit and a refresh. The portal offers Update; confirming re-applies it.
@@ -177,11 +167,9 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(dialog(page)).toBeHidden();
   expect(listed("uitool")).toMatchObject({ revision: fifth, active: true });
 
-  // Portal: remove it. The CLI sees it gone; the source still offers it, so the card offers Install.
-  await tool.getByRole("button", { name: "Remove UI Tool" }).click();
-  await expect(dialog(page)).toContainText("Its installed copy is then deleted.");
-  await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(dialog(page)).toBeHidden();
+  // CLI: remove it. The source still offers it, so the portal shows its switch, off.
+  expect(cli("package", "remove", "uitool").status).toBe(0);
+  await page.reload();
   await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
   expect(listed("uitool")).toMatchObject({ installed: false, active: false });
 
@@ -192,19 +180,13 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(folderCard.getByRole("checkbox", { name: "UI Folder Pkg" })).toHaveCount(1);
   await expect(folderCard.getByRole("button", { name: "Install UI Folder Pkg" })).toHaveCount(0);
 
-  // Portal: turn the folder package on, then remove it from its card. It is turned off first and
-  // its folder stays.
+  // Portal: turn the folder package on. Inside a source's card its switch is its one control.
   await folderCard.getByRole("checkbox", { name: "UI Folder Pkg" }).dispatchEvent("click");
   await expect.poll(() => listed("uifolderpkg")?.active).toBe(true);
-  await folderCard.getByRole("button", { name: "Remove UI Folder Pkg" }).click();
-  await expect(dialog(page)).toContainText("Its folder is left as it is");
-  await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(dialog(page)).toBeHidden();
-  expect(listed("uifolderpkg")).toMatchObject({ installed: false, active: false });
-  expect(fs.existsSync(path.join(folder, "uifolderpkg", "package.config.json"))).toBe(true);
+  await expect(folderCard.getByRole("button", { name: "Remove UI Folder Pkg" })).toHaveCount(0);
 
-  // Portal: add a second GitHub source, refresh it after a new commit, and remove it keeping the
-  // package the CLI installed from it.
+  // Portal: add a second GitHub source, follow a new commit, turn all its packages on with its group
+  // switch, and remove it with its packages.
   const extra = path.join(tmp, "ui-extra");
   fs.mkdirSync(extra, { recursive: true });
   fixtureGit(extra, "init", "-q");
@@ -232,8 +214,9 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByLabel("Source id").fill("uiextra");
   await page.getByRole("button", { name: "Add Repo", exact: true }).click();
   await expect(page.getByRole("tab", { name: /Remote/ })).toHaveAttribute("aria-selected", "true");
-  // The unverified-source warning waits for the install preview, where the choice is made.
+  // Two packages leave a choice, so nothing installs on its own.
   await expect(page.locator(".sources-status")).toHaveText("Added uiextra: 2 packages.");
+  expect(listed("uiextra")).toMatchObject({ installed: false });
   expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uiextra");
   // The card lists the repo's packages, and follows a refresh.
   await expect(sourceRow(page, "uiextra").locator(".item-label")).toHaveText(["UI Extra", "UI Extra Two"]);
@@ -242,39 +225,44 @@ test("package sources and installs agree between the portal and the CLI", async 
     "packages/uiextrathree/package.config.json": manifest("uiextrathree", "UI Extra Three"),
     "packages/uiextrathree/rules.md": "## UI extra three\n",
   });
-  await sourceAction(page, "uiextra", "Refresh");
-  await expect(page.locator(".sources-status")).toHaveText(`uiextra is now at ${extraSecond.slice(0, 12)}.`);
+  expect(cli("package", "source", "refresh", "uiextra").status).toBe(0);
+  await page.reload();
   await expect(sourceRow(page, "uiextra").locator(".item-label")).toHaveCount(3);
   await expect(sourceRow(page, "uiextra")).toContainText("UI Extra Three");
   expect(cliJson("package", "source", "list").find((source) => source.id === "uiextra").revision).toBe(extraSecond);
-  // Install All: one preview of every package, confirmed once; each is then its own install.
-  await sourceRow(page, "uiextra").getByRole("button", { name: "Install all from uiextra" }).click();
+  // The group switch: with two or more to install it shows them first, as Install All, then
+  // installs and turns them all on; each is then its own install.
+  await expect(groupSwitch(page, "uiextra")).not.toBeChecked();
+  await groupSwitch(page, "uiextra").dispatchEvent("click");
   await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(3);
   await expect(dialog(page)).toContainText("uiextra/uiextra");
   await expect(dialog(page)).toContainText("uiextra/uiextratwo");
   await dialog(page).getByRole("button", { name: "Install and Turn On 3", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
   for (const id of ["uiextra", "uiextratwo", "uiextrathree"]) expect(listed(id)).toMatchObject({ installed: true, active: true, revision: extraSecond });
-  // Nothing left to install, so the button goes.
-  await expect(sourceRow(page, "uiextra").getByRole("button", { name: "Install all from uiextra" })).toHaveCount(0);
-  expect(cli("package", "remove", "uiextratwo").status).toBe(0);
-  expect(cli("package", "remove", "uiextrathree").status).toBe(0);
-  await page.reload();
-  await sourceAction(page, "uiextra", "Remove");
-  await dialog(page).getByLabel("Keep its installed packages, usable without a source").check();
-  await dialog(page).getByRole("button", { name: "Remove Source" }).click();
+  await expect(groupSwitch(page, "uiextra")).toBeChecked();
+  // Off turns every package off and leaves them installed.
+  await groupSwitch(page, "uiextra").dispatchEvent("click");
+  await expect.poll(() => ["uiextra", "uiextratwo", "uiextrathree"].map((id) => listed(id).active)).toEqual([false, false, false]);
+  expect(listed("uiextratwo")).toMatchObject({ installed: true });
+  // Remove takes the repo and its installed packages.
+  await sourceRow(page, "uiextra").getByRole("button", { name: "Remove uiextra" }).click();
+  await expect(dialog(page)).toContainText("are turned off and removed.");
+  await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
   await expect(sourceRow(page, "uiextra")).toHaveCount(0);
-  expect(listed("uiextra")).toMatchObject({ installed: true, available: false });
-  expect(cli("package", "remove", "uiextra").status).toBe(0);
+  for (const id of ["uiextra", "uiextratwo", "uiextrathree"]) expect(listed(id)).toBeUndefined();
 
-  // CLI: remove the GitHub source. Portal: remove the folder source. Each shows in the other.
-  expect(cli("package", "source", "remove", "uiteam").status).toBe(0);
-  await page.reload();
+  // Portal: a one-package repo's Remove takes the repo. CLI: the folder source goes, its files stay.
+  await sourceRow(page, "uiteam").getByRole("button", { name: "Remove UI Tool" }).click();
+  await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(dialog(page)).toBeHidden();
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);
+  expect(cliJson("package", "source", "list").map((source) => source.id)).not.toContain("uiteam");
   await page.getByRole("tab", { name: /Local/ }).click();
-  await sourceAction(page, "uifolder", "Remove");
-  await dialog(page).getByRole("button", { name: "Remove Source" }).click();
+  await sourceRow(page, "uifolder").getByRole("button", { name: "Remove uifolder" }).click();
+  await expect(dialog(page)).toContainText("The folder's files stay.");
+  await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
   expect(cliJson("package", "source", "list").map((source) => source.id).sort()).toEqual(["builtin", "local"]);
@@ -363,6 +351,24 @@ test("cards show each state the package view reports", async ({ page }) => {
     const clashA = card(page, "stclasha/stclash");
     await expect(clashA.locator(".package-state-note")).toHaveText("Shares its id with stclashb/stclash; install the one you want");
     await expect(card(page, "stclashb/stclash")).toBeVisible();
+    // A preview that returns after Cancel does not reopen the dialog.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route("**/api/packages/install-preview**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const previewResponse = page.waitForResponse("**/api/packages/install-preview**");
+    await clashA.getByRole("button", { name: "Install stclasha/stclash" }).click();
+    await expect(dialog(page)).toContainText("Reading what it would install");
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog(page)).toBeHidden();
+    release();
+    // The late answer has arrived in full, and the page has had a turn to act on it.
+    await (await previewResponse).finished();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await expect(dialog(page)).toBeHidden();
+    await page.unroute("**/api/packages/install-preview**");
     await clashA.getByRole("button", { name: "Install stclasha/stclash" }).click();
     await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
     await expect(dialog(page)).toBeHidden();
@@ -375,26 +381,6 @@ test("cards show each state the package view reports", async ({ page }) => {
     await expect(card(page, "St Moved").locator(".package-state-note")).toHaveText("Its source now points at a different repo");
     await expect(card(page, "St Moved").getByRole("button", { name: "Update St Moved" })).toHaveCount(0);
 
-    // A preview that returns after Cancel does not reopen the dialog.
-    let release;
-    const held = new Promise((resolve) => { release = resolve; });
-    await page.route("**/api/packages/install-preview**", async (route) => {
-      await held;
-      await route.continue();
-    });
-    const previewResponse = page.waitForResponse("**/api/packages/install-preview**");
-    await card(page, "St Kept").getByRole("checkbox", { name: "St Kept" }).dispatchEvent("click");
-    await expect(dialog(page)).toContainText("Reading what it would install");
-    await dialog(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(dialog(page)).toBeHidden();
-    // Closing the preview without installing leaves the switch off.
-    await expect(card(page, "St Kept").getByRole("checkbox", { name: "St Kept" })).not.toBeChecked();
-    release();
-    // The late answer has arrived in full, and the page has had a turn to act on it.
-    await (await previewResponse).finished();
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    await expect(dialog(page)).toBeHidden();
-    await page.unroute("**/api/packages/install-preview**");
 
     await page.getByRole("tab", { name: /Local/ }).click();
     await expect(card(page, "local/stshadow").locator(".package-state-note")).toHaveText("Hidden by stshade/stshadow");
@@ -417,7 +403,7 @@ test("cards show each state the package view reports", async ({ page }) => {
   }
 });
 
-test("adding a repo with one package opens its install preview", async ({ page }) => {
+test("adding a repo with one package installs it and turns it on", async ({ page }) => {
   const repo = path.join(tmp, "ui-single");
   fs.mkdirSync(repo, { recursive: true });
   fixtureGit(repo, "init", "-q");
@@ -429,9 +415,8 @@ test("adding a repo with one package opens its install preview", async ({ page }
     await page.getByLabel("GitHub URL").fill(pathToFileURL(repo).href);
     await page.getByLabel("Source id").fill("uisingle");
     await page.getByRole("button", { name: "Add Repo", exact: true }).click();
-    // Nothing to choose between, so the preview opens on its own; confirming installs it and turns it on.
-    await expect(dialog(page)).toContainText("uisingle/uisingle");
-    await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
+    // Nothing to choose between, so adding it is the choice to use it: no dialog.
+    await expect(page.locator(".sources-status")).toHaveText("Added UI Single and turned it on.");
     await expect(dialog(page)).toBeHidden();
     expect(listed("uisingle")).toMatchObject({ installed: true, active: true });
     await expect(card(page, "UI Single").getByRole("checkbox", { name: "UI Single" })).toBeChecked();

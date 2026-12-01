@@ -3,6 +3,7 @@
 // writes app state directly, and nothing here imports the modal — app.js wires callbacks in.
 
 import { portalTpl as tpl, portalFillSlots as fill } from "/portal/shared/api.js";
+import { configureProviderLink } from "/portal/shared/repository-components.js";
 import { pageSplash } from "/portal/shared/page-splash.js";
 import { presentedHarnesses } from "/portal/shared/harness-cohort.js";
 import { harnessWarningElement } from "/portal/shared/harness-warning.js";
@@ -843,16 +844,12 @@ export function removePackageBody(sourceType) {
 
 // The remove-a-source confirmation. Only a GitHub source can keep its installed packages
 // (`--keep-installed`); a folder's packages are used in place.
-export function removeSourceBody(source) {
+export function removeSourceBody(source, name) {
   const node = tpl("tpl-source-remove");
-  const name = source.id;
-  node.querySelector('[data-slot="lead"]').textContent = source.installed.length
-    ? `${name} has installed packages: ${source.installed.join(", ")}.`
-    : `RoboRepo stops listing packages from ${name}. No files are deleted.`;
-  const keep = node.querySelector('[data-slot="keep"]');
-  keep.hidden = !(source.type === "git" && source.installed.length);
-  const input = node.querySelector('[data-slot="keep-input"]');
-  return { node, keepInstalled: () => !keep.hidden && input.checked };
+  const installed = source.installed.length ? ` Its installed packages (${source.installed.join(", ")}) are turned off and removed.` : "";
+  const files = source.type === "git" ? "" : " The folder's files stay.";
+  node.querySelector('[data-slot="lead"]').textContent = `RoboRepo stops using ${name}.${installed}${files}`;
+  return node;
 }
 
 
@@ -865,7 +862,7 @@ export function sourcesOnboarding(tab, { onAdd }) {
 
 // What sits above a used Local or Remote tab's sources: what the tab holds, the add, the result of
 // the last add or refresh, and any add still running. `state`: { pending: [{ location }],
-// status: { text, error } | null, busy: Set<id> }.
+// status: { text, error } | null }.
 export function sourcesToolbar(tab, state, { onAdd }) {
   const node = tpl("tpl-sources-toolbar");
   node.querySelector('[data-slot="desc"]').textContent = tab === "local"
@@ -893,42 +890,65 @@ export function sourcesToolbar(tab, state, { onAdd }) {
   return node;
 }
 
-// One Local or Remote source as one card: its header (name, where it is, its state, and a menu of
-// the source's own actions), then its packages as the page's ordinary rows, so Install or the
-// on/off switch is each row's one control. Install All follows when two or more are left to install.
-// Named by its id, as `roborepo package source list` names it; the workspace folder is named for
-// what it is. A trust badge shows only on a repo, where it tells something.
-export function sourceCard(source, items, state, callbacks, sectionCallbacks) {
-  const name = source.id === "local" ? "Workspace" : source.id;
-  const rows = items.map((item) => ({ ...item, inSource: { revision: source.revision } }));
+// One Local or Remote source as one card holding its packages as the page's ordinary rows, so each
+// row's switch is its one control. A GitHub repo with one package is just that row, with the repo's
+// link beside its name and Remove for the repo. Otherwise the header names the source (owner/repo,
+// or Workspace and a folder's id), links a repo, and carries Remove and, for two or more packages,
+// the group switch that turns them all on or off. A folder also says where it is and whether it is
+// backed up. Callbacks: onRemove(source), onGroupToggle(source, items, enabled).
+export function sourceCard(source, items, callbacks, sectionCallbacks) {
+  const link = sourceWebUrl(source);
+  const single = source.type === "git" && items.length === 1;
+  const rows = items.map((item) => ({
+    ...item,
+    inSource: { link: single ? link : null, linkLabel: sourceName(source) },
+    // In a one-package card the row's Remove takes the repo with it; elsewhere a row has no Remove,
+    // since its switch turns it off and the header removes the source.
+    packageActions: item.packageActions || [
+      ...(item.packageState?.updateAvailable && !item.packageState.sourceChanged ? ["update"] : []),
+      ...(single ? ["remove"] : []),
+    ],
+    removeSource: single ? source : null,
+  }));
+  const name = sourceName(source);
   const card = standardSection({ categoryId: `source-${source.id}`, category: name, items: rows }, sectionCallbacks);
   card.classList.add("source-card");
   card.dataset.sourceId = source.id;
-
-  const head = fill(tpl("tpl-source-card-head"), { name, trust: source.trust });
-  head.querySelector('[data-slot="trust"]').hidden = source.type !== "git";
-  head.querySelector('[data-slot="disabled"]').hidden = source.enabled;
-  head.querySelector('[data-slot="menu"]').replaceWith(sourceMenu(source, name, state, callbacks));
-  card.querySelector(".panel-head").replaceChildren(...head.childNodes);
-
-  const meta = fill(tpl("tpl-source-card-meta"), {
-    location: source.location,
-    revision: source.revision ? `at ${short(source.revision)}` : "",
-    error: source.error || "",
-  });
-  meta.querySelector('[data-slot="revision"]').hidden = !source.revision;
-  meta.querySelector('[data-slot="error"]').hidden = !source.error;
-  const backup = sourceBackup(source.backup);
-  if (backup) meta.querySelector('[data-slot="location"]').after(backup);
-  const status = meta.querySelector('[data-slot="status"]');
-  if (state.busy.has(source.id)) {
-    const spinner = document.createElement("span");
-    spinner.className = "spinner";
-    spinner.setAttribute("aria-hidden", "true");
-    status.append(spinner, document.createTextNode("Refreshing…"));
+  const head = card.querySelector(".panel-head");
+  if (single) {
+    head.remove();
+    return card;
   }
-  status.hidden = !state.busy.has(source.id);
-  card.querySelector(".panel-head").after(meta);
+
+  const title = fill(tpl("tpl-source-card-head"), { name });
+  title.querySelector('[data-slot="disabled"]').hidden = source.enabled;
+  const linkSlot = title.querySelector('[data-slot="link"]');
+  if (link) linkSlot.replaceWith(sourceLink(link, name));
+  else linkSlot.remove();
+  const controls = document.createElement("div");
+  controls.className = "source-card-controls";
+  if (source.removable) {
+    const remove = actionButton("Remove", `Remove ${name}`);
+    remove.dataset.btn = "text";
+    remove.addEventListener("click", () => callbacks.onRemove(source));
+    controls.append(remove);
+  }
+  if (items.length >= 2) controls.append(groupToggle(source, rows, name, callbacks));
+  head.replaceChildren(title, controls);
+
+  // A folder's path and backup matter, since it is the copy in use; a repo's link says where it is.
+  if (source.type !== "git") {
+    const meta = fill(tpl("tpl-source-card-meta"), { location: source.location, error: source.error || "" });
+    meta.querySelector('[data-slot="error"]').hidden = !source.error;
+    const backup = sourceBackup(source.backup);
+    if (backup) meta.querySelector('[data-slot="location"]').after(backup);
+    head.after(meta);
+  } else if (source.error) {
+    const error = document.createElement("div");
+    error.className = "item-status error";
+    error.textContent = source.error;
+    head.after(error);
+  }
 
   if (items.length === 0) {
     const empty = document.createElement("p");
@@ -936,42 +956,47 @@ export function sourceCard(source, items, state, callbacks, sectionCallbacks) {
     empty.textContent = source.id === "local" ? "Nothing saved yet." : "No packages.";
     card.querySelector('[data-slot="items"]').replaceChildren(empty);
   }
-
-  // Install All takes every package the repo lists now that is not installed yet, in one preview.
-  // With one left, that package's own Install says the same, so the card leaves it out.
-  if (source.type === "git" && source.enabled && source.available - source.installed.length >= 2) {
-    const footer = document.createElement("div");
-    footer.className = "source-card-footer";
-    const all = actionButton("Install All", `Install all from ${name}`);
-    all.addEventListener("click", () => callbacks.onInstallAll(source));
-    footer.append(all);
-    card.append(footer);
-  }
   return card;
 }
 
-// The source's own actions, kept out of the way of each row's Install or switch.
-function sourceMenu(source, name, state, { onRefresh, onToggle, onRemove }) {
-  const menu = document.createElement("portal-menu-button");
-  menu.className = "source-menu";
-  menu.label = "Actions";
-  menu.setAttribute("aria-label", `${name} actions`);
-  const items = document.createElement("div");
-  const add = (text, handler, { disabled = false } = {}) => {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = "menu-button-item";
-    item.textContent = text;
-    item.disabled = disabled;
-    item.addEventListener("click", handler);
-    items.append(item);
-  };
-  if (source.type === "git") add("Refresh", () => onRefresh(source), { disabled: state.busy.has(source.id) });
-  // The built-in library cannot be turned off; it is the System tab, never a card.
-  add(source.enabled ? "Turn Off" : "Turn On", () => onToggle(source, !source.enabled));
-  if (source.removable) add("Remove", () => onRemove(source));
-  menu.panelContent = items;
-  return menu;
+// The same Select All / Deselect All switch a System group has. On means every package is on.
+function groupToggle(source, items, name, { onGroupToggle }) {
+  const wrap = document.createElement("span");
+  wrap.className = "bulk-toggle-wrap";
+  const status = document.createElement("span");
+  status.className = "bulk-toggle-status";
+  const label = document.createElement("span");
+  label.className = "bulk-toggle-label";
+  const allOn = items.every((item) => item.active);
+  label.textContent = allOn ? "Deselect All" : "Select All";
+  // createElement, not a template clone: the element must upgrade before its properties are set.
+  const toggle = document.createElement("config-toggle");
+  toggle.item = { active: allOn, label: `${name}: ${label.textContent}` };
+  toggle.statusSlot = status;
+  toggle.onToggle = (item, enabled) => onGroupToggle(source, items, enabled);
+  wrap.append(status, label, toggle);
+  return wrap;
+}
+
+// What a source is called: Workspace for the workspace folder, owner/repo for a repo on the web, and
+// the source's id otherwise (a folder, or a `file://` repo whose display is a path).
+export function sourceName(source) {
+  if (source.id === "local") return "Workspace";
+  return sourceWebUrl(source) && source.display ? source.display : source.id;
+}
+
+// A repo's web page: its https URL without `.git`. Null for a `file://` repo or a folder.
+function sourceWebUrl(source) {
+  if (source.type !== "git" || !/^https?:\/\//.test(source.location || "")) return null;
+  return source.location.replace(/\.git$/, "");
+}
+
+// The repo link the Repos page uses: the GitHub mark (its arrow on hover), or the host's name and
+// an arrow for any other host.
+export function sourceLink(url, label) {
+  const node = tpl("tpl-source-link");
+  configureProviderLink(node, url, label);
+  return node;
 }
 
 // Where a Local folder is kept besides this computer. The folder stays the copy in use; backing it

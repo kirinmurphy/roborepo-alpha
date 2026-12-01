@@ -1365,9 +1365,35 @@ dialog#config-modal .modal-path {
   color: var(--dim);
   overflow-wrap: anywhere;
 }
-.source-revision {
-  font-size: var(--text-2xs);
-  color: var(--desc-dim);
+.source-card-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+/* A repo's link beside its name: the GitHub mark, its arrow shown on hover, as on the Repos page;
+ * another host keeps its name and the arrow. */
+.source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: var(--dim);
+  font-size: var(--text-xs);
+}
+.source-link:hover,
+.source-link:focus-visible {
+  color: var(--accent);
+}
+.source-link.is-provider-glyph portal-icon[name="external-link"] {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.source-link.is-provider-glyph:hover portal-icon[name="external-link"],
+.source-link.is-provider-glyph:focus-visible portal-icon[name="external-link"] {
+  opacity: 1;
+}
+.item-label + span > .source-link {
+  margin-left: 6px;
 }
 .source-backup {
   font-size: var(--text-2xs);
@@ -1387,15 +1413,4 @@ dialog#config-modal .modal-path {
   margin: 0;
   font-size: var(--text-xs);
   color: var(--dim);
-}
-.source-card-footer {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
-}
-.source-keep {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: var(--text-xs);
 }

@@ -194,21 +194,20 @@
     </template>
     <!-- A source card's header and the lines under it; its rows are the page's own package rows. -->
     <template id="tpl-source-card-head">
-      <div>
-        <div class="source-title">
-          <h2 data-slot="name"></h2>
-          <span class="badge badge-info" data-slot="trust"></span>
-          <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
-        </div>
-        <span data-slot="menu"></span>
+      <div class="source-title">
+        <h2 data-slot="name"></h2>
+        <span data-slot="link"></span>
+        <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
       </div>
+    </template>
+    <!-- A source's repo link, filled by configureProviderLink as on the Repos page. -->
+    <template id="tpl-source-link">
+      <span><a class="source-link" data-slot="provider-link" target="_blank" rel="noreferrer" hidden><span data-slot="provider-link-label"></span><portal-icon name="external-link" size="sm"></portal-icon></a></span>
     </template>
     <template id="tpl-source-card-meta">
       <div class="source-card-meta">
         <div class="source-location" data-slot="location"></div>
-        <div class="source-revision" data-slot="revision"></div>
         <div class="item-status error" data-slot="error"></div>
-        <div class="item-status" data-slot="status"></div>
       </div>
     </template>
     <template id="tpl-sources-onboarding-local">
@@ -239,10 +238,6 @@
     <template id="tpl-source-remove">
       <div class="source-remove">
         <p data-slot="lead"></p>
-        <label class="source-keep" data-slot="keep" hidden>
-          <input type="checkbox" data-slot="keep-input" />
-          <span>Keep its installed packages, usable without a source</span>
-        </label>
       </div>
     </template>
     <template id="tpl-required-reference">

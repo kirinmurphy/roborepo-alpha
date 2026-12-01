@@ -124,24 +124,25 @@ The usual path:
    starting with `~/`. Each tab takes only its own kind: a repo URL on Local, or a folder on
    Remote, is refused with the tab it belongs on. A GitHub repo is fetched and listed first, which
    can take several minutes; the source shows as "Adding…" and the rest of the page stays usable.
-2. Each repo or folder is one card on its tab, with its packages listed inside it. Every package
-   has an on/off switch. Switching on a GitHub package that is not installed opens its install
-   preview; confirm with **Install and Turn On** to install it and switch it on in one step, or
-   close the preview to leave it off. Adding a repo with a single package opens that preview
-   straight away. When a repo has two or more packages left to
-   install, its card also offers **Install All**: one preview lists every package not installed
-   yet, and one confirmation installs and turns them on, each as its own package. It takes what
-   the repo lists now; a package the repo adds later shows with its own switch, off. A folder
-   package (Local) needs no install: it is used in place, and its switch turns it on.
-3. Later, select **Update** when it appears, read the change, and confirm; or select **Remove**.
+2. Each repo or folder is one card on its tab, with its packages listed inside it, and every
+   package has an on/off switch. Adding a repo with a single package installs it and turns it on
+   at once. Switching on a GitHub package that is not installed does the same for that package.
+   A card with two or more packages has a group switch (Select All / Deselect All), as a System
+   group does: on installs every package not installed yet and turns them all on, showing them
+   first when that installs two or more; off turns them all off and leaves them installed. A
+   package the repo adds later shows with its own switch, off. A folder package (Local) needs no
+   install: it is used in place, and its switch turns it on.
+3. Later, select **Update** when it appears, read the change, and confirm. While the Agents page is
+   open, each GitHub repo is checked for a newer commit when the page loads and then at most once an
+   hour, so **Update** appears on its own; nothing runs while the portal is closed.
 
 What a Local or Remote card shows:
 
 | Package state | Card shows |
 | --- | --- |
-| A GitHub package not installed | Its switch, off; switching it on opens the install preview |
+| A GitHub package not installed | Its switch, off; switching it on installs it and turns it on |
 | A folder package, or an installed GitHub package | The on/off switch; turning a folder package on installs it, as `roborepo package enable` does |
-| A newer commit is listed | **Update**, with the pinned commit (`@ <commit>`) when it differs from the card's |
+| A newer commit is listed | **Update** |
 | Its source now points at another repo | "Its source now points at a different repo", and no **Update** |
 | Its source no longer offers it | "No longer offered by its source"; the installed copy keeps working |
 | Installed but can't be found | Under Needs Attention: "Can't be found", the reason, and **Remove** |
@@ -154,11 +155,10 @@ A name clash stops RoboRepo's package catalog from loading until one of the pack
 so the rest of the Agents page cannot be shown either. The page then says why and still shows the
 tabs and source cards, so the clash can be settled there.
 
-**Install** shows every package the install brings, dependencies included: the source, the commit,
-and the contents by kind. For an unverified source it names the packages that come from it and
-gives the advice `roborepo package source add` prints. Confirming installs
-exactly what was shown. If the source was refreshed in between, the install is refused and the
-dialog shows the new preview to confirm again.
+Installing several packages at once with the group switch, or choosing between two sources under
+Needs Attention, first shows every package the install brings, dependencies included: the source,
+the commit, and the contents by kind. Confirming installs exactly what was shown. If the source was
+refreshed in between, the install is refused and the dialog shows the new preview to confirm again.
 
 **Update** fetches the source and shows the change: the current and new commit, the files added,
 removed, and changed, and the contents. Confirming moves to exactly that commit, even if the source
@@ -167,14 +167,16 @@ confirming is refused and the dialog shows the current change, from what is inst
 source's newest commit, to confirm again. An
 active package is re-applied to the harnesses, as `roborepo package update` does.
 
-**Remove** turns the package off first if it is on. A Remote package's installed copy is
-deleted; a Local package's folder is never touched.
+**Remove** on a card removes its source along with the source's installed packages: each is turned
+off first, a Remote package's installed copy is deleted, and a Local folder's files are never
+touched. A repo with one package has its **Remove** on that package's row.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
 GitHub**. An unused Local tab shows a note that leads with asking your agent to "save this as a
 skill", with **Add a Folder** second, above the empty Workspace card. Once a tab is in use, its add
-sits at the top, and each source is a card: its name (plus trust for a GitHub repo), its location,
-the commit it is at, and its packages. The built-in library is the System tab itself, so it has no
+sits at the top, and each source is a card. A GitHub repo shows its owner/repo name with a link to
+the repo (the GitHub mark), or, with one package, just that package with the link beside its name.
+A folder shows its name and location. The built-in library is the System tab itself, so it has no
 card. The workspace folder (`local`, shown as **Workspace**) always has a card on Local, even while
 empty, because that is where an agent saves a skill you ask for.
 
@@ -184,11 +186,10 @@ branch, or **Synced by** a sync service such as iCloud Drive or Dropbox. A folde
 else offers **How to back it up**: keep it in a Git repo you push, or in a synced folder. The
 folder stays the copy in use either way; on another computer, clone the repo and add it as a
 folder to keep editing it, or add it on Remote for pinned copies. `roborepo package source list`
-prints the same status on a `backup:` line. A card's **Actions** menu holds the source's own
-actions: **Refresh** for a GitHub repo, **Turn Off** or **Turn On**, and **Remove** for every source
-but the workspace. Removing a GitHub source with installed packages can keep
-them installed without a source; a folder source's packages must be removed first. The trusted
-catalog listing stays CLI-only (`roborepo package source trusted`).
+prints the same status on a `backup:` line. Every source but the workspace has **Remove**. Turning
+a whole source off, refreshing it by hand, keeping its packages installed after removing it, and
+the trusted catalog listing are CLI-only (`roborepo package source disable|refresh|remove
+--keep-installed|trusted`).
 
 ### Package composition
 
