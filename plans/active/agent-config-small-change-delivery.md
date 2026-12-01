@@ -1,6 +1,6 @@
 ---
 id: 0ubk9sug
-next_action: Run the Validation Loop on the feature branch small-change-delivery, fix what it finds, then hand off the pull request and submit for /plan-review.
+next_action: Answer the open question in this plan (whether a session already in a linked feature worktree delivers from it or creates a new one), then rerun /plan-execute to apply the answer and submit for /plan-review. PR #101 is a draft with CI green.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "i5mnkm7z", "w7vls1yk"]
@@ -449,3 +449,6 @@ Acceptance criteria:
 - [x] `git stash push`, the rule's own step for moving edits, was read as a `git push` (ask in Claude, deny in Codex) — fixed (cb74210e)
 - [ ] Sessions already in a linked feature worktree would create a second worktree — escalated, see Open Questions
 
+### Verification
+- Validation: clean on pass 2 at cb74210e (fresh-context subagent)
+- CI fix after the last pass, not revalidated: the portal UI test now expects the plan suite rules entry's new label "Plan or No Plan" (195d3505)
