@@ -1,6 +1,6 @@
 ---
 id: gcfw77cq
-next_action: Decide how to settle the Codex rename-line check, then approve the branch tip in /plan-review
+next_action: Approve commit 8400ac8f in /plan-review, merge PR #89, then check the Codex rename line on the first plan command in Codex and run /plan-close
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "96r9wbj0", "0ubk9sug"]
@@ -339,10 +339,12 @@ lacks `plans session-title` and exits 2, which Claude treats as blocking every p
       `/plan-close gcfw77cq` → the session transcript's `custom-title` records read `/plan-review:
       Session Titles Show the Workflow Stage`, then `/plan-close: Session Titles Show the Workflow
       Stage`. The `claude --resume` picker itself was not opened; it lists sessions by that title.
-- [ ] Codex. Steps: in this repo run `codex` and send `/plan-review gcfw77cq`. Expected: the agent
+- [x] Codex. Steps: in this repo run `codex` and send `/plan-review gcfw77cq`. Expected: the agent
       prints exactly one `/rename /plan-review: Session Titles Show the Workflow Stage` line near
       the start and keeps working without waiting for you. Needs a person: it needs a live Codex
-      session on your account, which an agent must not use.
+      session on your account, which an agent must not use. — Deferred to after merge by the user
+      2026-12-01 ("Check it after merge"): Codex reads only the globally installed rules, which
+      stay on main until the merge; see the Decision Log. Not yet observed.
 - [x] The title hook prints the Claude title output for a typed plan command, a copied prompt's
       title line, and a stage change, and prints nothing for ordinary prompts, hand-written titles,
       malformed input, and Codex. — Verified by agent 2026-11-25 at 4d600210:
@@ -430,6 +432,11 @@ title, because nothing reliable signals that the plan work ended.
 - The title formatter takes the plan commands from the lifecycle model rather than its own list, and
   the copied-prompt title line applies in portable mode as well as repository-aware mode
   (2026-11-25).
+- The Codex rename-line check moves to after merge, by the user's decision during /plan-review
+  (2026-12-01). Codex reads only the globally installed rules, and installing this branch globally
+  before merge left a hook pointing at a CLI that lacked its command, which blocked prompts.
+  Alternative: hold approval until Codex can be tested. The Codex path is rule text only, and
+  "Stage Titles for Codex and Gemini Sessions" (`96r9wbj0`) follows up on Codex titles.
 
 ## Review
 
@@ -485,13 +492,12 @@ title, because nothing reliable signals that the plan work ended.
   `cli-command-catalog-check`, `docs-reference-check`, and the portal "several skills" spec passed
 - Validator pass 8 over the merge (fresh-context subagent): no code findings; the `## Not tested`
   entries now give exact steps and expected results
-- CI at 8400ac8f: not yet reported
+- CI at 8400ac8f: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed
 - The first manual attempt tested nothing: `roborepo` still ran the main checkout and no title hook
   was installed, so the Setup line was added to `## Not tested`
 
 ### Result
 
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: 8400ac8ff1176a65e81943eb1d4d22abf6b874b4
 - Base commit: 72e330eef3e2e3bf7e5d606f4f197ad7139e823b
-- Pending: three person-only `## Not tested` checks and CI on the pushed head
