@@ -1,6 +1,6 @@
 ---
 id: m7gjz0p6
-next_action: Review is complete and CI is green on PR kirinmurphy/roborepo-alpha#96; the plan waits for the owner's approval of commit ba0bcae6. Rerun /plan-review to record it.
+next_action: Approved on December 2, 2026. The owner merges PR kirinmurphy/roborepo-alpha#96, then runs /plan-close on this plan; if main moves before the merge, rerun /plan-review first.
 blocked_by: []
 depends_on: ["w7vls1yk"]
 related: ["f0jwe76j", "developer-runtime-remote-branch-status", "3xh2sq32"]
@@ -644,6 +644,7 @@ None. The decisions made while writing this plan are in the Decision log.
 - Validation pass 6 at 0a065c5a (fresh-context subagent, review, over the review's own changes): clean, two notes on the checklist's wording, corrected in ba0bcae6 (prose only, not revalidated)
 - CI passed at ba0bcae6 (ubuntu, macos, windows-installer), the head of PR 96
 - Both setup runs ended "The package did not install completely" on the user's machine: its harness settings hold the Git include as the home-relative path older releases wrote, which the package step will not overwrite. The code that decides this (`scripts/cli/package-config-patches.mjs`, `package-runtime-assets.mjs`) is identical on `main`, and `main`'s own `github setup`, run by the user the same day from the `main` checkout, printed the same two `GIT_CONFIG_VALUE_1 is unmanaged` conflicts and the same ending, so this plan did not cause it
+- Approval answer: on 2026-12-02 the user chose "Approve" when asked in the review session whether they approve the reviewed implementation at commit ba0bcae6777f9b40ec37200a258f5112d9a295a9 (PR 96)
 
 ### Result
 - Status: complete
