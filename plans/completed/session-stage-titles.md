@@ -1,6 +1,6 @@
 ---
 id: gcfw77cq
-next_action: Merge PR #89 on GitHub, check that Codex prints one /rename line on the first plan command after merge, then run /plan-close on this plan.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "96r9wbj0", "0ubk9sug"]
