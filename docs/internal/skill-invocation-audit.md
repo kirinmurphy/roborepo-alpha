@@ -4,9 +4,9 @@
 
 ## Summary
 
-- Shared skills: 18
-- Package skill resources: 18
-- Static findings: 5
+- Shared skills: 19
+- Package skill resources: 19
+- Static findings: 6
 - Unknown manifest entries: none
 
 ## Compatibility Result
@@ -41,6 +41,7 @@ Keep shared `SKILL.md` frontmatter portable; use package-backed checks before ad
 | `plan-archive` | manual | high | true | none | Keep manual-only or command-gated. |
 | `case-study` | auto | medium | true | side-effect keyword | Keep trigger narrow; add near-miss tests. |
 | `technical-writing` | manual | low | true | none | Keep manual-only or command-gated. |
+| `skill-write` | auto | medium | true | side-effect keyword | Keep trigger narrow; add near-miss tests. |
 
 ## Static Checks
 
