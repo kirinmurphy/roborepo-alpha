@@ -1408,16 +1408,7 @@ dialog#config-modal .modal-path {
 }
 .item-label + span > .source-link {
   margin-left: 6px;
-}
-.source-link [data-slot="provider-link-label"] {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.source-link-name {
-  font-size: var(--text-xs);
-}
-.source-backup {
+}.source-backup {
   font-size: var(--text-2xs);
   color: var(--desc-dim);
 }
