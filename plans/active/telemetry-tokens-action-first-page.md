@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Run Validation pass 4 on this plan with /plan-execute (the Claude Code double-count fix in ee22c277 is not yet validated), then push the branch once doctor passes
+next_action: Run Validation pass 5 with /plan-execute over 3fd8c708, then push the branch once doctor passes (the security-audit skill installed outside the branch blocks the pre-push check)
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -419,7 +419,9 @@ second ranking.
 - **Re-keyed cursors orphan the cursors of sessions in progress.** A session running across the
   upgrade starts fresh cursors, so its next capture reads its transcript from the start once and
   stores one delta the size of its total. Mitigation: analysis does not read stored deltas, and
-  the counter assignment joins that capture to the transcript's earlier counter.
+  the counter assignment joins that capture to the transcript's earlier counter. For Claude Code
+  the re-read total is lower, because each response is now counted once, so it opens a second
+  counter instead; that capture gets a delta of 0 (see the Decision Log).
 
 ## Not tested
 
@@ -485,6 +487,12 @@ second ranking.
 - [x] Claude Code totals add usage once per transcript entry, and one model response spans several
       entries, so every Claude Code total is about 2 to 2.5 times too high — escalated, decided by
       the user (option A, see the Decision Log) and fixed (ee22c277)
+- [x] A Claude Code session in flight at the counting fix read its transcript again under the new
+      count, opened a second counter, and showed one spike the size of its whole total — fixed
+      (3fd8c708)
+- [x] Analysis and page copy named the Claude Code harness directly; raised by the parent session
+      against the rule that platform code takes harnesses from the provider registry — fixed
+      (46efa2a8, 1bbfa52c)
 
 ### Verification
 
@@ -494,6 +502,7 @@ second ranking.
   question for the user
 - Validation pass 3 at fbcd819b (fresh-context subagent): 1 blocking and 3 actionable findings to
   fix
+- Validation pass 4 at ee22c277 (fresh-context subagent): 1 actionable finding to fix
 - CI at f07f56e5: the local CI parity gate failed on ubuntu and macOS, both in
   `repository-overview-check.mjs` (the fixture finding above); the Windows installer job passed
 - Local failures not caused by this change: 10 tests in `branch-protection.spec.mjs` fail on this
@@ -507,7 +516,7 @@ second ranking.
   passed (17 of 17)
 - Push blocked: the pre-push hook runs `bash scripts/doctor.sh --quiet`, which fails with "README
   Automatic Helpers table missing helper-only skill: security-audit" because of that same skill
-  outside the branch; afc25439 and later are not pushed, and CI has not run on them
+  outside the branch; afc25439 and later (through 3fd8c708) are not pushed, and CI has not run on them
 
 ## Decision Log
 
@@ -628,6 +637,18 @@ second ranking.
   corrected total sits below the inflated one, so the session total adds both. Accepted: such a
   session is already marked overstated and left out of the comparison, and it ages out of the
   spool. Recorded as a known limit in `docs/internal/telemetry-internals.md`.
+- 2026-12-01 (execution): That second counter's first capture gets a delta of 0, in the report and
+  in the oracle. The rule reads only the capture: a labelled capture with
+  `details.usage_per_response` opening a counter while the session has an unlabelled counter whose
+  last capture lacks it. Alternatives: ask the harness provider which captures run high, which the
+  oracle's independence check forbids it to import, so the two would disagree; or keep the stored
+  delta, which is that whole total. Cost: a subagent that starts in such a session after the
+  upgrade has its first capture's delta counted as 0.
+- 2026-12-01 (execution): Which stored totals run high is answered by the harness provider, through
+  an optional `transcripts.overstatedTotal(capture)` that only the Claude Code provider implements,
+  and the page names harnesses from the report's display names. Alternative: a fixed harness id in
+  analysis and "Claude Code" in page copy, which the repo's rule forbids, since the harnesses a
+  user runs come from the registry.
 
 ## Related plans
 
