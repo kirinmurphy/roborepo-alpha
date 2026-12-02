@@ -1,6 +1,6 @@
 ---
 id: m7gjz0p6
-next_action: Approved on December 2, 2026. The owner merges PR kirinmurphy/roborepo-alpha#96, then runs /plan-close on this plan; if main moves before the merge, rerun /plan-review first.
+next_action:
 blocked_by: []
 depends_on: ["w7vls1yk"]
 related: ["f0jwe76j", "developer-runtime-remote-branch-status", "3xh2sq32"]
