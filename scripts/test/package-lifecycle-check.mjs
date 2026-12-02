@@ -16,6 +16,11 @@ import { loadBundledPackageCatalog } from "../cli/package-catalog.mjs";
 import { makeAppRoot } from "./app-root-fixture.mjs";
 import { liveClaudeRules, makeSourceRoots, runCli, writeRulesPackage } from "./fixtures/package-sources.mjs";
 import { MULTI_SKILL_COMMAND, MULTI_SKILL_IDS, MULTI_SKILL_PACKAGE_ID, writeMultiSkillPackage } from "./fixtures/multi-skill-package.mjs";
+import { isolateUninstallProcessSweep } from "./lib/uninstall-process-sweep.mjs";
+
+// One case runs the real uninstall, whose process sweep would otherwise stop live portals started
+// from this checkout.
+isolateUninstallProcessSweep();
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cli = path.join(repoRoot, "scripts/cli/main.mjs");
