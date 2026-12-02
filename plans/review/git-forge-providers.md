@@ -617,6 +617,55 @@ None. The decisions made while writing this plan are in the Decision log.
       The one differing line is `permissions: ~/.codex/rules/roborepo.rules` in the first run only:
       that run rewrote the file (its modification time matches), so the second had nothing to write.
 
+## Completion
+
+Closed 2026-12-02. RoboRepo's GitHub agent account now runs through a **forge provider** layer:
+one contract and registry in `modules/forge/`, with GitHub as the first provider under
+`modules/forge/providers/github/`. Code outside the provider asks the registry for a repo's provider
+instead of naming GitHub, so a later plan can add GitLab or another host with its own agent account.
+Each provider's account is held to its own hosts by a test. The setup and status commands now live
+at `roborepo git github setup` and `roborepo git github status`; the old `roborepo github …` forms
+still work unchanged as aliases, and nothing a user installed needs re-setup. Merged to `main`
+through kirinmurphy/roborepo-alpha#96.
+
+## Verification
+
+- Completion gate: CI on `main` at the merge commit 1cbfdd3f (push run 46930457579) passed
+  `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer`. The merge commit's tree (dace00c2) is identical to the reviewed and approved tip ba0bcae6, whose pull
+  request CI run 46901220064 passed `check (ubuntu-latest)`, `check (macos-latest)`, and
+  `windows-installer`.
+- Focused tests on `main` at 1cbfdd3f, each `node scripts/test/<name>.mjs`, all pass:
+  `forge-provider-contract-check`, `forge-provider-parity-check`, `forge-host-scoping-check`,
+  `github-identity-status-check`, `github-setup-check`, `repository-agent-identity-check`,
+  `protect-check`, `protected-branch-push-check`, `github-agent-identity-package-check`,
+  `github-agent-identity-render-check`, `git-exec-identity-check`,
+  `permissions-render-live-characterization-check`, `local-config-repair-render-check`,
+  `claude-sandbox-projection-check`. Three (`forge-host-scoping-check`,
+  `github-identity-status-check`, `github-setup-check`) pass only outside the Claude sandbox: inside
+  it their temp-folder cleanup fails with `ENOTEMPTY` after the assertions. Portal UI specs were not
+  rerun locally; CI covers them at the identical tree.
+- `rg "roborepo github (setup|status)" modules scripts/cli portal` on `main` finds nothing; the old
+  form remains only in the alias definitions and the alias note in the CLI reference, as intended.
+- Docs of record checked against the landed code: `docs/internal/cli-internals.md` (`## Git host
+  calls` describes the contract, registry, manifests, and provider folders), `docs/internal/docs-map.md`
+  (forge providers row; branch protection and agent identity rows point at
+  `modules/forge/providers/github/`), `docs/user/reference/roborepo-cli.md` (new commands and the
+  alias note), the seven user and internal docs that name the setup and status commands, the
+  package `rules.md` and `package.config.json`, `plan-suite-init/SKILL.md`, the uninstall comment,
+  and the repo-local `roborepo-development` skill with `references/forge-providers.md`. No drift
+  found.
+- Plan validator: `roborepo plans validate m7gjz0p6 --json` reported no findings before closure.
+- Approval: fresh. The human approved reviewed commit ba0bcae6777f9b40ec37200a258f5112d9a295a9 on
+  2026-12-02, and it equals the branch tip.
+- Landing: newly scanned (no earlier record). Base `main`, fork a496fccf, branch tip ba0bcae6.
+- Absorbing commit: 1cbfdd3f11866e74cf09948cd5b7165ac619455c
+- Implementation review at close: no new findings. The plan's Review findings are all resolved, no
+  task or `## Not tested` entry is open, and the six validation passes plus the human review ran at
+  this same tree.
+- Not verified at close: `scripts/test/doctor-protection-check.mjs` was last seen failing on the
+  base doctor failure recorded under Review, which `main` fixed in a496fccf; it was not rerun
+  separately; CI's full gate passed at 1cbfdd3f.
+
 ## Review
 
 ### Findings
@@ -655,3 +704,4 @@ None. The decisions made while writing this plan are in the Decision log.
 - Decision: approved
 - Reviewed implementation commit: ba0bcae6777f9b40ec37200a258f5112d9a295a9
 - Confirmed by: human
+
