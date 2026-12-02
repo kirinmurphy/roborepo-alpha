@@ -314,7 +314,10 @@ export function isPackageAvailable(pkg, env = process.env) {
 }
 
 export function loadPackageCatalog({ includeUnavailable = false, env = process.env } = {}) {
-  const { packages, collisions, unresolved } = composePackageCatalog();
+  return checkedCatalog(composePackageCatalog(), { includeUnavailable, env });
+}
+
+function checkedCatalog({ packages, collisions, unresolved }, { includeUnavailable, env }) {
   if (collisions.length > 0) throw new Error(collisions.map(collisionMessage).join("\n"));
   validatePackageCatalog(packages, { unresolvedIds: new Set(unresolved.map((entry) => entry.id)) });
   const available = includeUnavailable ? packages : packages.filter((pkg) => isPackageAvailable(pkg, env));
@@ -325,8 +328,17 @@ export function loadPackageCatalog({ includeUnavailable = false, env = process.e
 // sources and their local workspace). Checks of what RoboRepo itself ships (its README, generated
 // docs, catalog-wide tests) read this, so a package someone installs on their own machine never
 // has to be listed in this repo.
-export function loadBundledPackageCatalog(options) {
-  return loadPackageCatalog(options).filter((pkg) => pkg.sourceId === BUILTIN_SOURCE_ID);
+// Composed from the built-in source alone, with no lock and no overrides: filtering the full
+// catalog afterwards would still fail on a same-ID collision with, or an invalid package in, a
+// source the user added, and a recorded choice of another source would hide the built-in package.
+export function loadBundledPackageCatalog({ includeUnavailable = false, env = process.env } = {}) {
+  const builtin = readSourceConfig().sources.find((record) => record.id === BUILTIN_SOURCE_ID);
+  const composed = composePackageCatalog({
+    sources: [{ ...builtin, enabled: true }],
+    lock: { packages: {} },
+    overrides: [],
+  });
+  return checkedCatalog(composed, { includeUnavailable, env });
 }
 
 export function findPackageInManifest(pkgId) {
