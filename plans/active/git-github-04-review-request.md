@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: Implementation passed validation; the run hands off draft pull request kirinmurphy/roborepo-alpha#111 (base merge, review request, CI watch) and then submits the plan to review.
+next_action: Run /plan-review on this plan. Pull request kirinmurphy/roborepo-alpha#111 passed CI at e6c10ffe; the two Not tested checks (a real review request, and one on a draft) each spend a CodeRabbit review, so the user picks when to run them.
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
