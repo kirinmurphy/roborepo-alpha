@@ -258,7 +258,11 @@ dialog#skill-modal::backdrop {
 .toast-message {
   margin: 0;
 }
-/* Width comes from data-dialog-size="xl" (portal/shared/base.css). */
+/* Wider than the xl size: a plan body is long-form reading, so it gets more room than a table
+ * or source view. Still clamps to the viewport like the named sizes. */
+dialog#drawer[data-dialog-size] {
+  max-width: min(1240px, 100vw);
+}
 dialog#drawer {
   max-height: 85vh;
   overflow: auto;
@@ -281,10 +285,10 @@ dialog#drawer::backdrop {
   align-items: start;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
-  padding: 18px 18px 12px;
+  padding: 20px 28px 14px;
 }
 .drawer-body {
-  padding: 0 18px 18px;
+  padding: 0 28px 28px;
 }
 .drawer-head h2 {
   margin: 0;
@@ -310,16 +314,16 @@ dialog#drawer::backdrop {
 .drawer-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 12px;
+  gap: 18px;
 }
 .drawer-grid section {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
-  padding: 12px;
+  padding: 18px 22px;
 }
 .drawer-grid h3 {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
   color: var(--ink);
   font-size: var(--text-xs);
   text-transform: uppercase;
@@ -429,8 +433,8 @@ dialog#drawer::backdrop {
 /* Layout only — the drawer's measure and offset. All element chrome (headings, code, tables,
  * mermaid, task checkboxes) comes from the shared portal/shared/markdown.css. */
 .markdown {
-  margin-top: 14px;
-  max-width: 860px;
+  margin-top: 22px;
+  max-width: 1020px;
 }
 
 /* CTA row: primary action left (visually first), details link secondary beside it. */
