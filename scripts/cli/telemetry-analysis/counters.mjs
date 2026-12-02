@@ -35,7 +35,14 @@ export function withCounterDeltas(rows) {
       // capture that opens a later counter stored a delta across counters.
       const storedDeltaHolds = position === 0 || row.counter != null;
       if (opensCounter && storedDeltaHolds && Number.isFinite(row.delta_tokens)) delta = Math.min(delta, Math.max(0, row.delta_tokens));
+      // A session in flight when capture began to count each model response once reads its
+      // transcript again under the new count, labelled and marked counted once. Where the old
+      // count ran high, that total sits below the old one and opens a counter, and both its delta
+      // and the one stored at capture are the whole total. It is the same transcript, not usage.
+      if (opensCounter && row.counter != null && countedOnce(row)
+        && counters.some((other) => other !== counter && other.label == null && !other.countedOnce)) delta = 0;
       counter.last = total;
+      counter.countedOnce = countedOnce(row);
       result[index] = copyWithDelta(row, delta, slot);
     });
   }
@@ -79,3 +86,5 @@ function copyWithDelta(row, delta, slot) {
   if (row.spool_provenance) Object.defineProperty(copy, "spool_provenance", { value: row.spool_provenance, enumerable: false });
   return copy;
 }
+
+const countedOnce = (row) => row.details?.usage_per_response === true;

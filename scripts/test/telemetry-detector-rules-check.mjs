@@ -31,6 +31,7 @@ testLabelledCountersIgnoreTotals();
 testCutSessionOpensNoCounterWithItsWholeTotal();
 testMixedModelSessionHasNoModel();
 testSpikeBadgeCountsSpikes();
+testUpgradeCrossingIsNotASpike();
 console.log("telemetry detector rule checks passed");
 
 function testLoopNeedsTheSameCommand() {
@@ -179,4 +180,20 @@ function testSpikeBadgeCountsSpikes() {
   const causes = [{ cause: "unknown", spikes: 5 }, { cause: "big-prompt", spikes: 2 }, { cause: "mcp-bundle", spikes: 1 }];
   assert.equal(spikeCountLabel(causes), "8 spikes");
   assert.equal(spikeCountLabel([{ cause: "unknown", spikes: 1 }]), "1 spike");
+}
+
+// A Claude Code session in flight when each model response began to be counted once: its
+// transcript is read again under the corrected count, so the next capture's total drops to about
+// half and opens a counter. That reading is the same transcript, not a spike.
+function testUpgradeCrossingIsNotASpike() {
+  const claude = (session, total, extra = {}) => capture(session, total, { harness: "claude", ...extra });
+  const events = [];
+  for (let i = 1; i <= 40; i++) events.push(claude("crossing", i * 400_000, { delta_tokens: 400_000 }));
+  const counted = { counter: "transcript-a", details: { usage_per_response: true } };
+  for (let i = 0; i < 5; i++) events.push(claude("crossing", 8_000_000 + i * 200_000, { ...counted, delta_tokens: i ? 200_000 : 8_000_000 }));
+  for (let s = 0; s < 5; s++) for (let i = 1; i <= 10; i++) events.push(claude(`normal-${s}`, i * 300_000, { counter: `n-${s}`, details: { usage_per_response: true }, delta_tokens: 300_000 }));
+  const report = analyzeTelemetry(events);
+  assert.equal(report.spikes.filter((row) => row.session_id === "crossing").length, 0, "re-reading the transcript under the corrected count is not a spike");
+  assert.equal(sessionOf(report, "crossing").tokens_overstated, true);
+  assert.equal(runTelemetryOracle(events).affected_session_counts.spike, report.spikes.length, "the oracle agrees");
 }

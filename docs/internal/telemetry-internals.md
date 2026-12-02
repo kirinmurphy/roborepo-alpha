@@ -112,10 +112,14 @@ from the report's display names, keeps the sessions in the totals, states how ma
 leaves them out of Compare setups, and warns on spike comparisons. Codex reports its own running
 total, has no such method, and is unaffected.
 
-Known limit: a session running across the upgrade from a build without counters reads its
-transcript afresh under a new cursor key. Its corrected total is below the inflated one, so the
-counter rule opens a second counter and the session's total adds both. That session is marked
-overstated like any other.
+A session running across the upgrade from a build without counters reads its transcript afresh
+under a new cursor key. Its corrected total is below the inflated one, so the counter rule opens a
+second counter, and the delta stored at capture is that whole total too. `withCounterDeltas` and
+the oracle give such a capture a delta of 0: a labelled capture with `details.usage_per_response`,
+opening a counter while the session has an unlabelled counter whose last capture lacks it. The rule
+reads only the capture data, so the oracle can carry its own copy. Known limits: the
+session's total still adds both counters (it is marked overstated like any other), and a subagent
+that starts in that session after the upgrade has its first capture's delta counted as 0.
 
 `rollupSessions` and `tokenComposition` (`telemetry-analysis/sessions.mjs`) read each counter's
 peak row: a session's total and token split are sums over its counters, and its startup context is
