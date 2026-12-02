@@ -81,19 +81,6 @@ export const repositoriesRegistryPath = path.join(stateDir, "repositories", "reg
 // which resolves this same path independently because it also runs as a copied package-runtime asset.
 export const usageDir = path.join(stateDir, "usage");
 export const usageLatestDir = path.join(usageDir, "latest");
-// Observation logs written by capture packages — shell commands, and whatever later packages
-// record. Segmented by harness because each record already carries a harness dimension and one
-// harness's corpus should be resettable on its own.
-//
-// Machine-local, and classified Sensitive machine history / Exclude for profile backup:
-// these logs hold real paths, hostnames,
-// and arguments, so they sit under STATE_ROOT rather than the portable profile boundary. They are
-// deliberately NOT under a harness's own directory (~/.claude/logs and the like) — that is a
-// container the user may disable or remove, and it cannot be sandboxed by ROBOREPO_STATE_ROOT.
-export const captureDir = path.join(stateDir, "capture");
-export function denseBashLogPath(harness) {
-  return path.join(captureDir, harness, "dense-bash.jsonl");
-}
 export const telemetryDir = path.join(stateDir, "telemetry");
 export const telemetrySpoolDir = path.join(telemetryDir, "spool");
 export const telemetryCollectorDir = path.join(telemetryDir, "collector");

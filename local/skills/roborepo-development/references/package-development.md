@@ -48,7 +48,7 @@ Four ways skills relate, by what the user controls:
 | --- | --- | --- | --- |
 | **Package** | One switch. Every resource in it turns on and off together. | `plan-suite`, `usage-statusline` | `package.config.json` |
 | **Collection** | Each member has its own switch, plus Select All / Deselect All for the group | None built in today; the portal still renders the switch for any such category | A category with `bulkToggle: true` in `manifests/inventory/package-categories.json` |
-| **Category** | Each member has its own switch, with no group switch | Code Conventions; Monitoring (`usage-statusline` and `capture-dense-bash`) | A category without `bulkToggle` |
+| **Category** | Each member has its own switch, with no group switch | Code Conventions; Monitoring (`usage-statusline`) | A category without `bulkToggle` |
 | **Dependency** | Nothing directly. It turns on because a selected package `requires` it, and off with the last one. A `selectable: false` package is only ever a dependency. | A package named in another's `requires` | `requires` in the parent manifest |
 
 **A package holds skills that are only correct together; a collection holds skills that are useful

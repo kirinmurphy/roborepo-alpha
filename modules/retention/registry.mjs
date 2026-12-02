@@ -126,16 +126,6 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
       description: "Per-session cursors telemetry capture keeps between hook events.",
     },
     {
-      id: "capture-dense-bash-claude",
-      label: "Dense bash capture (claude)",
-      shape: LOG_SHAPE,
-      target: path.join(stateRoot, "capture", "claude", "dense-bash.jsonl"),
-      // Highest-volume writer here: fires on a large share of Bash calls, not only on state change.
-      // At ~604 bytes/record, 10MB is roughly 17,000 commands.
-      policy: { maxAgeDays: 30, maxBytes: 10 * MB, floorBytes: 64 * 1024, keepFraction: null },
-      description: "Shell commands that are hard to read or impossible to allowlist.",
-    },
-    {
       id: "browser-evidence",
       label: "Browser evidence",
       shape: FILE_SET_SHAPE,

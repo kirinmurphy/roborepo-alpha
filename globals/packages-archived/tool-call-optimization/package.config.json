@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "tool-call-optimization",
   "label": "Tool call optimization",
-  "description": "Shell-command rules for small, stable, allowlistable agent calls; pairs with Capture Dense Bash.",
+  "description": "Shell-command rules for small, stable, allowlistable agent calls.",
   "lifecycle": "optional",
   "presentation": {
     "category": "token-optimization",

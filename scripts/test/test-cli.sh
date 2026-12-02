@@ -1217,7 +1217,7 @@ globals_unchanged_since_fixture() {
 mkdir -p "${update_home}/.claude" "${update_home}/.codex"
 cp "${repo_root}/generated/claude/settings.json" "${update_home}/.claude/settings.json"
 cp "${repo_root}/generated/codex/config.toml" "${update_home}/.codex/config.toml"
-node -e "const fs=require('fs');const p='${update_home}/.claude/settings.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.hooks=j.hooks||{};j.hooks.PreToolUse=[...(j.hooks.PreToolUse||[]),{matcher:'Bash',hooks:[{type:'command',command:'node \"$HOME/.claude/hooks/capture-dense-bash.mjs\"'}]}];fs.writeFileSync(p,JSON.stringify(j,null,2)+'\\n')"
+node -e "const fs=require('fs');const p='${update_home}/.claude/settings.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.hooks=j.hooks||{};j.hooks.PreToolUse=[...(j.hooks.PreToolUse||[]),{matcher:'Bash',hooks:[{type:'command',command:'node \"$HOME/.claude/hooks/my-local-hook.mjs\"'}]}];fs.writeFileSync(p,JSON.stringify(j,null,2)+'\\n')"
 printf '\n[projects.\"/Users/kirinmurphy/projects/activedev/roborepo\"]\ntrust_level = \"trusted\"\n' >> "${update_home}/.codex/config.toml"
 ln -s "${repo_root}/generated/claude/CLAUDE.md" "${update_home}/.claude/CLAUDE.md"
 ln -s "${repo_root}/globals/harnesses/claude/MANAGED_BY_ROBOREPO.md" "${update_home}/.claude/MANAGED_BY_ROBOREPO.md"
@@ -1279,7 +1279,7 @@ assert "lifecycle: roborepo update --dry-run dispatches and reports changes" \
 assert "lifecycle: roborepo update --verbose reports unchanged detail" \
   bash -c "HOME='${update_home}' node '${cli}' update --dry-run --verbose >'${update_out}.verbose' 2>&1 && grep -q '━━━ Shell & PATH' '${update_out}.verbose' && grep -q 'unchanged: .*package registry' '${update_out}.verbose'"
 assert "lifecycle: roborepo update preserves local hooks, trust, and enabled skills" \
-  bash -c "HOME='${update_home}' ROBOREPO_STATE_ROOT='${update_home}/.roborepo' node '${cli}' update >/dev/null 2>&1 && node -e \"const fs=require('fs');const s=JSON.parse(fs.readFileSync('${update_home}/.claude/settings.json','utf8'));process.exit((s.hooks?.PreToolUse||[]).some(e=>(e.hooks||[]).some(h=>h.command.includes('capture-dense-bash.mjs')))?0:1)\" && grep -q '\\[projects\\.\"/Users/kirinmurphy/projects/activedev/roborepo\"\\]' '${update_home}/.codex/config.toml' && test -L '${update_home}/.claude/skills/case-study' && test -L '${update_home}/.codex/skills/case-study'"
+  bash -c "HOME='${update_home}' ROBOREPO_STATE_ROOT='${update_home}/.roborepo' node '${cli}' update >/dev/null 2>&1 && node -e \"const fs=require('fs');const s=JSON.parse(fs.readFileSync('${update_home}/.claude/settings.json','utf8'));process.exit((s.hooks?.PreToolUse||[]).some(e=>(e.hooks||[]).some(h=>h.command.includes('my-local-hook.mjs')))?0:1)\" && grep -q '\\[projects\\.\"/Users/kirinmurphy/projects/activedev/roborepo\"\\]' '${update_home}/.codex/config.toml' && test -L '${update_home}/.claude/skills/case-study' && test -L '${update_home}/.codex/skills/case-study'"
 assert "lifecycle: update writes nothing into the source tree" globals_unchanged_since_fixture
 assert "lifecycle: package enable and update leave the tracked Codex hooks baseline unchanged" \
   bash -c "[[ \"\$(shasum '${repo_root}/generated/codex/hooks.json')\" == '${codex_hooks_baseline_before}' ]]"
@@ -2096,11 +2096,6 @@ assert "skill-visibility: count-file tracks reference reads" \
 
 # The following had package.json test:* scripts but nothing called them, surfaced by tightening
 # orphan-test-check.mjs to require an actual caller rather than mere package.json registration.
-
-# The capture-dense-bash hook: drives the real hook as a subprocess under a sandboxed
-# ROBOREPO_STATE_ROOT, asserting its write path agrees with the CLI's own path constant.
-assert "capture-dense-bash: hook write path agreement" \
-  node "${repo_root}/scripts/test/capture-dense-bash-check.mjs"
 
 # Unit checks for scripts/cli/context-cost.mjs: estimator determinism, level thresholds,
 # active/potential separation, cache behavior. Runs against injected in-memory deps only.

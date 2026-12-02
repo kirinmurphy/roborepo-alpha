@@ -195,8 +195,7 @@ The panel renders these sections:
 - **Writing Assistants** — long-form writing workflows and structured documentation.
 - **Integrations** — optional connections between RoboRepo and supported tools.
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
-  **Usage Statusline** and **Capture Dense Bash**. Manage Telemetry from **Settings** or
-  **Tokens**.
+  **Usage Statusline**. Manage Telemetry from **Settings** or **Tokens**.
 - **Permissions** — flat behavior and command buckets. Named behaviors and arbitrary commands can
   be set to `allow`, `ask`, `deny`, or reset to the manifest default. They render as one merged
   list split by authorship rather than by kind: entries the user customized appear first, each
