@@ -661,8 +661,14 @@ async function installAllFlow(source) {
   return flow.closed;
 }
 
+// Repos whose skills that are off the user has opened, so the list stays open across re-renders.
+// Closed by default, and for the page's life only.
+const expandedSources = new Set();
+
 const sourceCallbacks = {
   onInstallAll: (source) => installAllFlow(source),
+  isExpanded: (id) => expandedSources.has(id),
+  setExpanded: (id, open) => (open ? expandedSources.add(id) : expandedSources.delete(id)),
   // The dialog closes on submit and the add shows as a pending row, so the page stays usable while
   // a GitHub repo is fetched.
   async onAdd() {

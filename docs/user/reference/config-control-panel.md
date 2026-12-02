@@ -176,7 +176,10 @@ GitHub**. An unused Local tab shows a note that leads with asking your agent to 
 skill", with **Add a Folder** second, above the empty Workspace card. Once a tab is in use, its add
 sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with
 a link to the repo (the GitHub mark), with its packages listed below, even when it has only one.
-A source with two or more packages also has a switch that turns them all on or off.
+A source with two or more packages also has a switch that turns them all on or off. In a GitHub
+repo with two or more, the skills that are on are listed first; the rest fold behind a row that
+counts them ("12 skills not turned on") with **Show** and **Hide**, closed by default. Turning one
+on moves it above that row, and turning it off counts it back without opening the list.
 A folder shows its name and location. The built-in library is the System tab itself, so it has no
 card. The workspace folder (`local`, shown as **Workspace**) always has a card on Local, even while
 empty, because that is where an agent saves a skill you ask for.

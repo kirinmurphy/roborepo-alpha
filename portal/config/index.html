@@ -200,6 +200,13 @@
         <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
       </div>
     </template>
+    <!-- Below a repo's skills that are on: how many are off, and Show/Hide for their list. -->
+    <template id="tpl-source-more">
+      <div class="source-more">
+        <span class="source-more-count" data-slot="count"></span>
+        <button type="button" data-btn="text" class="source-more-toggle" aria-expanded="false" data-slot="toggle"></button>
+      </div>
+    </template>
     <!-- A source's repo link, filled by configureProviderLink as on the Repos page. -->
     <template id="tpl-source-link">
       <span><a class="source-link" data-slot="provider-link" target="_blank" rel="noreferrer" hidden><span data-slot="provider-link-label"></span><portal-icon name="external-link" size="sm"></portal-icon></a></span>

@@ -942,7 +942,40 @@ export function sourceCard(source, items, callbacks, sectionCallbacks) {
     empty.textContent = source.id === "local" ? "Nothing saved yet." : "No packages.";
     card.querySelector('[data-slot="items"]').replaceChildren(empty);
   }
+  if (source.type === "git" && items.length >= 2) foldOffPackages(card, source, callbacks);
   return card;
+}
+
+// A repo can offer many skills, most of which the user never turns on. The ones on always show, at
+// the top; the rest fold behind a row that counts them, closed by default. Whether a repo's list is
+// open is kept by the page (callbacks.isExpanded / setExpanded), so it survives the re-render after
+// a switch: turning one off while the list is closed counts it there and leaves the list closed.
+function foldOffPackages(card, source, { isExpanded, setExpanded }) {
+  const slot = card.querySelector('[data-slot="items"]');
+  const rows = [...slot.children];
+  const off = rows.filter((row) => !row.item?.active);
+  if (!off.length) return;
+  const summary = tpl("tpl-source-more");
+  const list = document.createElement("div");
+  list.className = "source-more-list";
+  list.id = `source-more-${source.id}`;
+  list.append(...off);
+  const count = summary.querySelector('[data-slot="count"]');
+  count.textContent = `${off.length} skill${off.length === 1 ? "" : "s"} not turned on`;
+  const toggle = summary.querySelector('[data-slot="toggle"]');
+  toggle.setAttribute("aria-controls", list.id);
+  const show = (open) => {
+    list.hidden = !open;
+    toggle.textContent = open ? "Hide" : "Show";
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  show(!!isExpanded?.(source.id));
+  toggle.addEventListener("click", () => {
+    const open = list.hidden;
+    setExpanded?.(source.id, open);
+    show(open);
+  });
+  slot.replaceChildren(...rows.filter((row) => row.item?.active), summary, list);
 }
 
 // The three-dot menu right of a source's switch, holding Remove: removing is rare and destructive,

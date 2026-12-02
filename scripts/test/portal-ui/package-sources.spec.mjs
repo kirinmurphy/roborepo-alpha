@@ -54,6 +54,11 @@ const listed = (id) => cliJson("package", "list").packages.find((row) => row.id 
 const sourceRow = (page, id) => page.locator(`.source-card[data-source-id="${id}"]`);
 // A source card's group switch, which turns all its packages on or off.
 const groupSwitch = (page, id) => sourceRow(page, id).locator(".panel-head config-toggle").getByRole("checkbox");
+// A repo's skills that are on, listed above the row counting the ones that are off, and that
+// row's folded list.
+const onRows = (page, id) => sourceRow(page, id).locator('[data-slot="items"] > config-item');
+const offSummary = (page, id) => sourceRow(page, id).locator(".source-more");
+const offList = (page, id) => sourceRow(page, id).locator(".source-more-list");
 // Remove sits in the three-dot menu right of a source's switch, named "<name> actions".
 const removeFromMenu = async (scope, name) => {
   await scope.getByRole("button", { name: `${name} actions` }).click();
@@ -224,6 +229,9 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(page.locator(".sources-status")).toHaveText("Added uiextra: 2 packages.");
   expect(listed("uiextra")).toMatchObject({ installed: false });
   expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uiextra");
+  // Skills that are off fold behind a row that counts them, closed by default.
+  await expect(offSummary(page, "uiextra")).toContainText("2 skills not turned on");
+  await expect(offList(page, "uiextra")).toBeHidden();
   // The card lists the repo's packages, and follows a refresh.
   await expect(sourceRow(page, "uiextra").locator(".item-label")).toHaveText(["UI Extra", "UI Extra Two"]);
   const extraSecond = commit(extra, {
@@ -251,6 +259,24 @@ test("package sources and installs agree between the portal and the CLI", async 
   await groupSwitch(page, "uiextra").dispatchEvent("click");
   await expect.poll(() => ["uiextra", "uiextratwo", "uiextrathree"].map((id) => listed(id).active)).toEqual([false, false, false]);
   expect(listed("uiextratwo")).toMatchObject({ installed: true });
+  // Opened, the list shows the skills that are off. One turned on moves above the count, which
+  // drops, and the list stays open.
+  await expect(offSummary(page, "uiextra")).toContainText("3 skills not turned on");
+  await offSummary(page, "uiextra").getByRole("button", { name: "Show" }).click();
+  await expect(offList(page, "uiextra")).toBeVisible();
+  await offList(page, "uiextra").getByRole("checkbox", { name: "UI Extra Two" }).dispatchEvent("click");
+  await expect.poll(() => listed("uiextratwo").active).toBe(true);
+  await expect(onRows(page, "uiextra").locator(".item-label")).toHaveText(["UI Extra Two"]);
+  await expect(offSummary(page, "uiextra")).toContainText("2 skills not turned on");
+  await expect(offList(page, "uiextra")).toBeVisible();
+  await expect(offSummary(page, "uiextra").getByRole("button", { name: "Hide" })).toBeVisible();
+  // Closed, turning it off counts it back and leaves the list closed.
+  await offSummary(page, "uiextra").getByRole("button", { name: "Hide" }).click();
+  await onRows(page, "uiextra").getByRole("checkbox", { name: "UI Extra Two" }).dispatchEvent("click");
+  await expect.poll(() => listed("uiextratwo").active).toBe(false);
+  await expect(offSummary(page, "uiextra")).toContainText("3 skills not turned on");
+  await expect(onRows(page, "uiextra")).toHaveCount(0);
+  await expect(offList(page, "uiextra")).toBeHidden();
   // Remove takes the repo and its installed packages.
   await removeFromMenu(sourceRow(page, "uiextra"), "uiextra");
   await expect(dialog(page)).toContainText("are turned off and removed.");
