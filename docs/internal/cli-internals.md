@@ -169,8 +169,10 @@ calls its `pull-requests` methods. Two of those methods exist for review request
 its conversation comments (author, body, time, and whether the calling identity wrote it), and
 `comment` posts a conversation comment. `modules/delivery/review-requests.mjs`
 (`roborepo delivery request-review`) calls both and hands the comments to each reviewer provider
-under `modules/delivery/reviewers/` (CodeRabbit today). A reviewer provider is pure: `assess` says
-whether its reviewer is installed and already asked at this head, `classifyReply` reads its answer,
+under `modules/delivery/reviewers/` (CodeRabbit today). A reviewer provider is pure: `assess(comments, headCommittedAt, now)` says
+whether its reviewer is installed and has been asked since the head commit, returning `retry` when
+that request was rate-limited, refused, or unanswered for 60 seconds, so the command asks again;
+`classifyReply` reads its answer,
 and `requestText` is the fixed comment posted. Adding a reviewer adds one module to the `PROVIDERS`
 list; adding a Git host gives it the two forge methods. The `roborepo protect` command, doctor, and the portal's
 `/api/repositories/:id/protection` routes all call `readProtection` and `applyProtection` in
