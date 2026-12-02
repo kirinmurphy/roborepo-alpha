@@ -202,6 +202,17 @@ try {
     assert.ok(report.problems.some((entry) => entry.id === "protection" && /roborepo protect/.test(entry.fix)), `${label}: status names roborepo protect`);
   }
   console.log("✓ Missing or weakened protection names roborepo protect for an admin.");
+  // GitHub offers no rulesets for this repo (a private repo on a free plan): roborepo protect
+  // refuses it too, so the fix is GitHub's own settings, never a command that cannot help.
+  start({ failure: "rulesets-refused" });
+  {
+    const unsupported = jsonReport().problems.find((entry) => entry.id === "protection");
+    assert.ok(unsupported, "a repo without rulesets reports unprotected branches");
+    assert.match(unsupported.message, /^Branch protection for this repo is unsupported \(GitHub does not offer rulesets for this repo: .*\), so GitHub does not stop the bot from merging unreviewed work\.$/);
+    assert.match(unsupported.fix, /^RoboRepo cannot set these rules here; set them in the repo's settings on GitHub: \S/);
+    assert.doesNotMatch(unsupported.fix, /roborepo protect/, "the fix does not name a command that refuses this repo");
+  }
+  console.log("✓ A repo GitHub offers no rulesets for is sent to GitHub's settings, not roborepo protect.");
 
   // A repo someone else administers: you cannot see who may bypass the rules or invite the bot, so
   // the owner gets a message, and rules that apply are "unverified", never healthy.
