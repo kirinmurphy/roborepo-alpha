@@ -391,6 +391,19 @@ Tests, each written to fail before the change:
   `agent-permission-defaults-check.mjs`, `cli-surface-integration-check.mjs`,
   `docs-reference-check.mjs`, `render-agent-permissions.mjs --check`, and
   `bash scripts/doctor.sh --quiet` (99 checks) passed; `git diff --check` clean.
+- Plan review 2026-12-02: base `main` had nothing new; no merge.
+- CI on pull request 111 green at e6c10ffe: `check (ubuntu-latest)`, `check (macos-latest)`,
+  `windows-installer`.
+- Plan tests at e6c10ffe passed: `coderabbit-reviewer-check.mjs`,
+  `delivery-operations-check.mjs`, `forge-provider-contract-check.mjs`,
+  `plan-suite-skills-check.mjs`.
+- Review Validator pass 1 at e6c10ffe (fresh-context subagent): clean, no blocking or actionable
+  findings.
+
+### Result
+- Status: pending — the two `## Not tested` checks are open
+- Reviewed implementation commit: e6c10ffeff26e7fb85c2b4934aaf962db18e402d
+- Base commit: b7a67f1abf35a9118748ee4ed067999c167cb3d0
 
 ## Decision Log
 
