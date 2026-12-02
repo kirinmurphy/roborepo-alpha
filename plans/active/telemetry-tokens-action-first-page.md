@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Run Validation pass 6 with /plan-execute over 4cee092c, then push the branch once doctor passes (the security-audit skill installed outside the branch blocks the pre-push check)
+next_action: Push the branch once `bash scripts/doctor.sh --quiet` passes (it fails on a security-audit skill installed on this machine outside the branch), read CI on pull request 106, then run /plan-execute to submit this plan for review
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -506,6 +506,8 @@ second ranking.
   fix
 - Validation pass 4 at ee22c277 (fresh-context subagent): 1 actionable finding to fix
 - Validation pass 5 at 3fd8c708 (fresh-context subagent): 1 actionable finding to fix
+- Validation: clean on pass 6 at 4cee092c (fresh-context subagent). Its one doc note (the in-flight
+  delta rule also covers Codex) was fixed in c70e618b, a docs-only change not revalidated
 - CI at f07f56e5: the local CI parity gate failed on ubuntu and macOS, both in
   `repository-overview-check.mjs` (the fixture finding above); the Windows installer job passed
 - Local failures not caused by this change: 10 tests in `branch-protection.spec.mjs` fail on this
@@ -519,7 +521,7 @@ second ranking.
   passed (17 of 17)
 - Push blocked: the pre-push hook runs `bash scripts/doctor.sh --quiet`, which fails with "README
   Automatic Helpers table missing helper-only skill: security-audit" because of that same skill
-  outside the branch; afc25439 and later (through 4cee092c) are not pushed, and CI has not run on them
+  outside the branch; afc25439 and later (through c70e618b) are not pushed, and CI has not run on them
 
 ## Decision Log
 
