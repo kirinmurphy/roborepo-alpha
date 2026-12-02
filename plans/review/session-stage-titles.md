@@ -513,3 +513,26 @@ title, because nothing reliable signals that the plan work ended.
 - Decision: approved
 - Reviewed implementation commit: 2a3f1f4c4bb8075101882c57b34f7d1da4d10566
 - Confirmed by: human
+
+## Completion
+
+A Claude session that runs a plan command is now titled with the stage and the plan, such as
+`/plan-review: Session Titles Show the Workflow Stage`, and the title follows the session to its
+next stage. A hook that ships with the plan-suite package sets it in the Claude Code CLI and the
+desktop app; a name a person wrote is never replaced. Prompts copied from the Plans page carry the
+same title on a `Session title:` line, and the package's rule tells agents to title sub-task and
+no-plan sessions and, in Codex, to print a `/rename` line the person can paste. Merged as pull
+request 89.
+
+## Verification
+
+- CI at the absorbing commit 79767325 on `main` (run 46716820486): passed
+- On `main` at 2214d9e2: `node scripts/test/plan-session-title-check.mjs`, `plan-suite-check.mjs`, `harness-manifest-check.mjs`, and `hook-composition-check.mjs` passed (the first two outside the command sandbox, which blocks creating worktrees in their temporary fixture repos)
+- `roborepo plans validate gcfw77cq --json`: no findings
+- Plan claims checked against the landed code: the title formatter, the `session-title` capability (declared by Claude only), `roborepo plans session-title`, the plan-suite hook resource, the rule section, and the title line in copied prompts are all present on `main`
+- Docs of record checked against the landed code: `plan-suite.md` (Session Titles), `claude-hooks.md`, `plans-portal.md`, `roborepo-cli.md`, `supported-harnesses.md`, `harness-provider-interface.md`. Pull request 105 later reworded the desktop-app row of `plan-suite.md` to say the hook works there; that docs-only commit landed after the approved commit
+- Implementation review over the landed change: no findings
+- Observed, not asserted: the installed hook titled the desktop session that ran this closure `/plan-close: Session Titles Show the Workflow Stage` from the copied prompt's title line
+- Not verified: the Codex check deferred to after merge in `## Not tested` (one `/rename` line on the first plan command) was not run; the user chose on 2026-12-01 to close without it. The rule text it depends on is on `main` and its prefixes are covered by `plan-session-title-check`
+- Approved commit: 2a3f1f4c4bb8075101882c57b34f7d1da4d10566 (approval fresh)
+- Absorbing commit: 79767325f74287b6426dc70ee6bf5da583c1aca9
