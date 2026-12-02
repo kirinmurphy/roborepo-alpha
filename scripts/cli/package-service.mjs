@@ -609,12 +609,16 @@ function planChangedError(name, plan) {
   );
 }
 
-// What an install preview says before installing anything from an unverified source: which
-// packages, then the same advice `source add` prints.
+// What an install preview says before installing anything from an unverified source, then the same
+// advice `source add` prints. The preview lists every package right below it, so the warning names
+// packages only when it covers some of them, not all.
 function unverifiedWarning(plan) {
   const names = plan.filter((entry) => entry.trust === "unverified").map((entry) => entry.qualifiedName);
   if (names.length === 0) return null;
-  return `${names.join(", ")} ${names.length === 1 ? "comes" : "come"} from an unverified source. ${UNVERIFIED_SOURCE_WARNING}`;
+  const which = names.length === plan.length
+    ? (plan.length === 1 ? "This package comes" : "These packages come")
+    : `${names.join(", ")} ${names.length === 1 ? "comes" : "come"}`;
+  return `${which} from an unverified source. ${UNVERIFIED_SOURCE_WARNING}`;
 }
 
 // The package and every package it requires that is not already resolvable. A requirement is

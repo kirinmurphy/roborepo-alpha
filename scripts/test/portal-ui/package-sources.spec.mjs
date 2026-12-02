@@ -251,6 +251,10 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(3);
   await expect(dialog(page)).toContainText("uiextra/uiextra");
   await expect(dialog(page)).toContainText("uiextra/uiextratwo");
+  // Every package below is from an unverified source, so the warning says so once instead of
+  // naming them all again.
+  await expect(dialog(page)).toContainText("These packages come from an unverified source.");
+  await expect(dialog(page)).not.toContainText("uiextra/uiextra, ");
   await dialog(page).getByRole("button", { name: "Install and Turn On 3", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
   for (const id of ["uiextra", "uiextratwo", "uiextrathree"]) expect(listed(id)).toMatchObject({ installed: true, active: true, revision: extraSecond });
