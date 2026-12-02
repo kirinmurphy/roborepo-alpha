@@ -736,7 +736,7 @@ function contentsSummary(resourceTypes) {
   return parts.join(" · ");
 }
 
-// The first heading of a package's rules fragment ("Code Outlives Plans"), read only for packages
+// The first heading of a package's rules fragment ("Plan or No Plan"), read only for packages
 // with several skills, whose contents view describes the rules entry by it.
 function packageRulesTitle(pkg) {
   if (pkg.resources.filter((r) => r.type === "skill").length < CONTENTS_VIEW_MIN_SKILLS) return null;

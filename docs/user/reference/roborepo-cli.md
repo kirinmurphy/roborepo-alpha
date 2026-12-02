@@ -167,6 +167,11 @@ restarts it when the code has changed since it started.
 See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md),
 [Telemetry Walkthrough](../guides/telemetry.md), and [Runtime](runtime.md) for the pages.
 
+The `roborepo plans` commands the plan suite runs are listed in the
+[Plans page reference](plans-portal.md#cli). One of them, `roborepo plans session-title --harness
+<id>`, is a hook rather than a command you type: with plan-suite on, Claude runs it on each prompt
+to title the session after its plan stage.
+
 ## Telemetry
 
 Telemetry is local and opt-in. See [Telemetry](telemetry.md) for what is captured.
@@ -416,8 +421,12 @@ for the walkthrough and [Claude Hooks](claude-hooks.md#acting-as-a-github-bot) f
 
 | Command | What it does |
 | --- | --- |
-| `roborepo github setup` | Guided, interactive setup: create the bot account, invite it as a collaborator, create a classic token (`repo` and `read:org`, with an expiry), paste it at a hidden prompt, accept the invite, run `roborepo protect` if needed (it asks), check everything, then enable the package. Reruns skip finished steps, and re-apply the package if one of its files is missing. A failed check does not turn the package on; a package that is already on stays on. A new token is checked before it replaces the saved one, so a rejected token never reaches agents. When GitHub no longer accepts the saved token (expired or revoked), a rerun renews it for the same bot and asks only for the new token; when the token still works but expires soon, never expires, or has the wrong scopes, a rerun offers to replace it ([Renew the bot's token](../guides/setup-and-daily-use.md#renew-the-bots-token)). Run it in your own terminal: agents are denied it so the token never enters a transcript. |
-| `roborepo github status [--json]` | Read-only report on whether the identity is set up and healthy, including a note when the token has 14 days or fewer left or has no expiry date. When it cannot read your own account or the branch protection, it reports "could not be fully checked" rather than healthy, and setup does not turn the package on until every check runs. Agents may run it. |
+| `roborepo git github setup` | Guided, interactive setup: create the bot account, invite it as a collaborator, create a classic token (`repo` and `read:org`, with an expiry), paste it at a hidden prompt, accept the invite, run `roborepo protect` if needed (it asks), check everything, then enable the package. Reruns skip finished steps, and re-apply the package if one of its files is missing. A failed check does not turn the package on; a package that is already on stays on. A new token is checked before it replaces the saved one, so a rejected token never reaches agents. When GitHub no longer accepts the saved token (expired or revoked), a rerun renews it for the same bot and asks only for the new token; when the token still works but expires soon, never expires, or has the wrong scopes, a rerun offers to replace it ([Renew the bot's token](../guides/setup-and-daily-use.md#renew-the-bots-token)). Run it in your own terminal: agents are denied it so the token never enters a transcript. |
+| `roborepo git github status [--json]` | Read-only report on whether the identity is set up and healthy, including a note when the token has 14 days or fewer left or has no expiry date. When it cannot read your own account or the branch protection, it reports "could not be fully checked" rather than healthy, and setup does not turn the package on until every check runs. Agents may run it. |
+
+Each Git host RoboRepo supports has its commands under `roborepo git <host>`; GitHub is the only one
+today. `roborepo github setup` and `roborepo github status` are aliases: the same commands, with the
+same flags and output.
 
 `roborepo doctor` adds a line for the same check; set `ROBOREPO_SKIP_AGENT_IDENTITY_CHECK=1` to skip
 it.

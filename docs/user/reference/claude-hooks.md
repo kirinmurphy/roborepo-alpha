@@ -18,6 +18,7 @@ them. Turn a package's hooks off by disabling the package in `/agents` or with
 | PreToolUse `Write`, `Edit` | Write guard | When Claude edits under `~/.claude` or `~/.codex`, adds a reminder about which files RoboRepo manages. `settings.local.json` is exempt | always |
 | PostToolUse `Read` | Skill reference observer | Tells Claude which skill reference files it just read, for the skills-loaded line | `skill-visibility` |
 | SessionStart, PreToolUse, PostToolUse, UserPromptSubmit, Stop | Telemetry capture | Records token and tool usage locally | `telemetry`, once token tracking is enabled in the portal or CLI |
+| UserPromptSubmit | Session stage title (`roborepo plans session-title --harness claude`) | When a prompt opens with a plan command for a plan it can find (or `/plan-write` for a new one) or carries a `Session title:` line, sets the session title to the stage and plan, such as `/plan-review: <plan title>`. Leaves a title you wrote yourself alone, prints nothing for other prompts, and never blocks a prompt | `plan-suite` |
 
 ## Protected Branches
 
@@ -133,6 +134,29 @@ The agents' git hooks back this up, however the command reached git, such as thr
 `cherry-pick`, `am`, and `merge --squash` make ordinary commits, so only the shell hook sees those.
 Your own terminal is unaffected.
 
+### Branch moves in a protected checkout
+
+Agents leave the checkouts other sessions read and branch from where they are. The same hook denies
+(Claude and Codex alike) two kinds of `git switch` and `git checkout`, following `cd`, `git -C`,
+subshells, and `sh -c` as for deletes:
+
+| Agent command | Where | Result |
+| --- | --- | --- |
+| Create and check out a branch: `switch -c`/`-C`, `checkout -b`/`-B`, `--orphan` | The primary checkout, on any branch | Denied |
+| The same | A checkout on a protected branch, primary or linked | Denied |
+| Move to another branch, a detached commit (`--detach`, `checkout <commit>`), or a target the hook cannot read (`-`, `@{-1}`, a variable) | A checkout on a protected branch | Denied |
+| A file checkout (`checkout -- <file>`, `checkout <tree-ish> <file>`), a switch to the branch already checked out | Anywhere | Not affected |
+| `git worktree add -b`, `git branch <name>` | Anywhere | Not affected: neither moves a checkout |
+| Any branch move | A linked worktree on a feature branch | Not affected |
+
+The denial names the way forward: create a worktree with `git worktree add -b <branch> <folder>
+<base>`. The primary checkout is the folder whose git directory is the repository's common one;
+a linked worktree's lives under `.git/worktrees/`. A deny outranks the `switch-branches` ask rule,
+so you are not prompted to approve the move.
+
+This reads the command text only. No git hook can refuse a checkout (`post-checkout` runs after the
+move), so a script or alias passes; the delivery rule covers intent there.
+
 ### Deletes on a protected branch
 
 Deleting files is allowed by default (`delete-files`), because Claude's shell sandbox keeps shell
@@ -167,7 +191,7 @@ A few more rules keep a temp-looking path from reaching a protected checkout:
 - Operands written after `find … -exec rm` or `xargs rm` count, not only where the command runs.
 - A `git switch` or `git checkout` earlier in the command counts alongside the branch already
   checked out, since the switch may fail. `-b main` (or `-bmain`, `--create=main`), `--track origin/main`, and a name the hook
-  cannot read (`-`, `@{-1}`, a variable) count as protected.
+  cannot read (`-`, `@{-1}`, a variable) count as protected. A detached HEAD counts as no branch.
 - When Claude runs a command outside its sandbox (`dangerouslyDisableSandbox`), nothing limits a
   delete to the checkout, so any delete outside the temp folders asks.
 
@@ -203,7 +227,7 @@ all three hold: the agent identity is installed (its Git config file
 `~/.roborepo/package-runtime/github-agent-identity/gitconfig` exists); the hook's own
 `GH_CONFIG_DIR` is exactly the agent identity's folder, `~/.roborepo/github-agent/gh` (or, under
 Codex only, unset); and the command does not change who `gh` acts as. Under Claude the variable must be set: a session started
-before you ran `roborepo github setup` has none, so its `gh` acts as you and `gh api` stays denied
+before you ran `roborepo git github setup` has none, so its `gh` acts as you and `gh api` stays denied
 until you start a new session. Codex starts its hooks without its shells' variables, so under Codex
 an unset `GH_CONFIG_DIR` is accepted. If the hook inherits `GH_TOKEN`, `GITHUB_TOKEN`,
 `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, or `GH_HOST`, `gh` acts as that token's owner rather
@@ -270,7 +294,7 @@ the working directory before `~/.gemini/.env`, so a repo's own `.env` would hide
 settings. The bot is a plain collaborator with write access, not an
 administrator, and is not on a ruleset's bypass list, so GitHub itself rejects an agent push to
 `main` and an agent merge without a person's approval. Your own terminal, `gh`, and SSH pushes keep
-your identity and your bypass. `roborepo github setup` creates it
+your identity and your bypass. `roborepo git github setup` creates it
 ([Setup And Daily Use](../guides/setup-and-daily-use.md#let-agents-act-as-a-github-bot)).
 
 The package works through these settings in agent shells only:
@@ -284,10 +308,10 @@ The package works through these settings in agent shells only:
   through a second pair of agents' `GIT_CONFIG_*` variables that the package adds (and removes
   when it is turned off), replaces inherited credential helpers for github.com with
   `gh auth git-credential` (other hosts keep yours), and rewrites SSH remotes to HTTPS. It also makes the bot the author of agents'
-  commits in repos with a github.com remote, once `roborepo github setup` has run (Git 2.36 or later).
+  commits in repos with a github.com remote, once `roborepo git github setup` has run (Git 2.36 or later).
 
 It also adds a short rule to the agents' instructions: when `git` or `gh` fails authentication, the
-bot's token has likely expired, so the agent stops and asks you to rerun `roborepo github setup`.
+bot's token has likely expired, so the agent stops and asks you to rerun `roborepo git github setup`.
 
 ## When Installed Hooks Run
 

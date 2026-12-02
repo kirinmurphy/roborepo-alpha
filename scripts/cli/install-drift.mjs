@@ -17,9 +17,14 @@
 //     packages add beside these are never listed by the manifest, so they are never compared.
 //   - A permissions file update would create because it is missing.
 //
-// Not compared: a provider whose permission render depends on the folder update ran from (Codex
-// widens its sandbox for that repo's workspace roots), and rendered rules files (rules-render.mjs
-// --check owns those).
+//   - A second file the permission render writes beside the root config (Codex's
+//     rules/roborepo.rules), compared with what the render writes for this machine's GitHub agent
+//     identity state. The copy in the checkout is rendered with the identity off, so it is not the
+//     reference for an installed one.
+//
+// Not compared: a provider's root config when its permission render depends on the folder update
+// ran from (Codex widens its sandbox for that repo's workspace roots), and rendered rules files
+// (rules-render.mjs --check owns those).
 
 import fs from "node:fs";
 import os from "node:os";
@@ -177,7 +182,8 @@ function fileDrift(root, rows, installed, renderedFiles) {
     const kind = /(^|\/)(git-)?hooks(\/|$)/.test(row.homeSub) ? "hook-file" : "file";
     if (row.kind === "managed_copy" || row.kind === "managed_files") {
       for (const { source, target } of sourceFiles(root, row)) {
-        // The permission render writes after install and wins (Gemini's policy file); compared above.
+        // The permission render writes after install and wins (Gemini's policy file, Codex's
+        // rules file); compared above.
         if (renderedFiles.has(target)) continue;
         if (!isRegularFile(target)) {
           // A link or directory in the way is install's conflict to report, not a stale copy.

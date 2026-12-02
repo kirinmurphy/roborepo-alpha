@@ -2,7 +2,10 @@
 // Rule text that plan-suite skills depend on. Generated-output checks only prove the renders are
 // current, so this pins the clauses themselves:
 //
-// - The shared delivery rule renders for every rules-capable harness and keeps its stop conditions.
+// - The shared delivery rule renders for every rules-capable harness, keeps its stop conditions,
+//   and delivers from a new worktree rather than a branch in the primary checkout, or from the
+//   session's own feature worktree when it already has one.
+// - The plan suite's Plan or No Plan section renders only where that package is enabled.
 // - The always-on branch-safety fragment states the workflow worktree exception.
 // - The Claude rule enters a linked worktree with `EnterWorktree`, not `change_directory`.
 // - The Temporary Files rule, which plan edits rely on for their working copy, renders for every
@@ -23,15 +26,40 @@ for (const clause of [
   "## Deliver Finished Work",
   "Skip this workflow for unfinished experiments, when the user asks to keep work local, or when the repository has no remote.",
   "Follow the active skill's delivery rules when it defines its own.",
-  "If unrelated unpublished base commits would enter the pull request, report the mismatch and pause delivery.",
-  "Request approval to run `git switch -c <branch>` in the primary checkout.",
+  "Starting from the remote default branch keeps unpublished local commits out of the pull request.",
   "Stage only the paths or hunks from the requested work.",
   "Report the CI result and leave the merge to the user.",
 ]) {
   assert.ok(shared.includes(clause), `shared rules keep the delivery clause: "${clause}"`);
 }
+// Work is delivered from a new worktree, or the session's own feature worktree; the primary checkout
+// never gets a new or different branch, and work the user asks for there is committed locally and pushed by the user.
+const worktreeClauses = [
+  "Create a new worktree for the work; never check out a new or different branch in the primary checkout.",
+  "When the user explicitly asks for the work in the primary checkout, edit and commit there on the branch it has checked out, and leave the push to the user.",
+  "A session that already runs in a linked worktree on a feature branch holding no other work, such as one the app made for the session, delivers from that worktree: create no second worktree or branch.",
+  "Check before the first edit: run `roborepo delivery fetch <remote>`, then confirm the branch name is unused on the remote, the branch has no commits ahead of `<remote>/<default branch>`, and the worktree has no edits you did not make. If any of these fails, create a new worktree as above instead.",
+];
+const deliveryRule = (rendered) => rendered.match(/## Deliver Finished Work[^]*?(?=\n## |$)/)?.[0] ?? "";
 for (const harness of harnessIdsWithCapability("rules")) {
-  assert.ok(renderRulesPreview(harness, []).includes("## Deliver Finished Work"), `${harness} renders the delivery rule`);
+  const delivery = deliveryRule(renderRulesPreview(harness, []));
+  assert.ok(delivery, `${harness} renders the delivery rule`);
+  for (const clause of worktreeClauses) {
+    assert.ok(normalize(delivery).includes(clause), `${harness} delivery rule states: "${clause}"`);
+  }
+  for (const command of ["git switch -c", "git checkout -b"]) {
+    assert.ok(!delivery.includes(command), `${harness} delivery rule never mentions \`${command}\``);
+  }
+}
+
+// ---- Plan or No Plan, from the plan suite package ----
+for (const harness of harnessIdsWithCapability("rules")) {
+  const withSuite = normalize(renderRulesPreview(harness, ["plan-suite"]));
+  assert.ok(withSuite.includes("## Plan or No Plan"), `${harness} renders Plan or No Plan with the plan suite enabled`);
+  for (const clause of ["**Decisions.**", "**Reach.**", "**Independence.**", "Proceed on the Deliver Finished Work path without waiting", "Ask the user before the first edit", "Stop and offer `/plan-write`"]) {
+    assert.ok(withSuite.includes(clause), `${harness} Plan or No Plan states: "${clause}"`);
+  }
+  assert.ok(!renderRulesPreview(harness, []).includes("## Plan or No Plan"), `${harness} omits Plan or No Plan without the plan suite`);
 }
 
 // ---- Worktree exception in the branch-safety fragment ----

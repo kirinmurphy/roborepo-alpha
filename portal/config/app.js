@@ -8,7 +8,7 @@
 // state.js (constants/pure lookups), and templates.js (markup). No markup construction should
 // live in this file — add a template in templates.js instead.
 
-import { portalSetUpdatedAt, portalHideLoading } from "/portal/shared/api.js";
+import { portalGetJson, portalSetUpdatedAt, portalHideLoading } from "/portal/shared/api.js";
 import { offerHookReview } from "/portal/shared/hook-review-offer.js";
 import * as api from "./api.js";
 import * as tmpl from "./templates.js";
@@ -29,15 +29,22 @@ const recommendationsDialog = createRecommendationsDialog();
 const disableDependentsDialog = createDisableDependentsDialog();
 const packageActionDialog = createPackageActionDialog();
 const addSourceDialog = createAddSourceDialog();
-// Packages whose on/off control lives on another page. Settings owns token telemetry and the agent
-// GitHub account, so a second toggle here would only duplicate them (and this one could switch
-// agents to a bot that is not set up yet); the terminal `roborepo config` view still lists them.
-const PACKAGES_CONTROLLED_ELSEWHERE = new Set(["telemetry", "github-agent-identity"]);
+// Packages whose on/off control lives on another page. Settings owns token telemetry and each Git
+// host's agent account (its package id comes from the server's provider list), so a second toggle
+// here would only duplicate them (and this one could switch agents to a bot that is not set up
+// yet); the terminal `roborepo config` view still lists them. When the provider list cannot be read,
+// every package named like an agent account (`<provider>-agent-identity`) stays hidden instead.
+const agentAccountPackages = await portalGetJson("/api/forge-providers")
+  .then((providers) => providers.map((provider) => provider.packageId).filter(Boolean))
+  .catch(() => null);
+const PACKAGES_CONTROLLED_ELSEWHERE = new Set(["telemetry", ...(agentAccountPackages ?? [])]);
+const controlledElsewhere = (id) => PACKAGES_CONTROLLED_ELSEWHERE.has(id)
+  || (agentAccountPackages === null && String(id).endsWith("-agent-identity"));
 
 function withoutPackagesControlledElsewhere(view) {
   return view
     .map((section) => (section.categoryId
-      ? { ...section, items: section.items.filter((item) => !PACKAGES_CONTROLLED_ELSEWHERE.has(item.id)) }
+      ? { ...section, items: section.items.filter((item) => !controlledElsewhere(item.id)) }
       : section))
     .filter((section) => !section.categoryId || section.items.length > 0);
 }
@@ -360,7 +367,7 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
   // the cards under it.
   const tabs = packageData.tabs.map((tab) => ({
     ...tab,
-    count: tab.count - packageData.packages.filter((row) => row.tab === tab.id && PACKAGES_CONTROLLED_ELSEWHERE.has(row.id)).length,
+    count: tab.count - packageData.packages.filter((row) => row.tab === tab.id && controlledElsewhere(row.id)).length,
   }));
   // Permissions has no package count; its tab is there whenever the snapshot carries the section.
   if (permissions) tabs.push({ id: "permissions", label: "Permissions", count: null });
@@ -458,7 +465,7 @@ function tabSources() {
 // packages that are really not installed are listed.
 function availableSection(shown, { withoutSnapshot = false } = {}) {
   const items = packageData.packages
-    .filter((row) => row.tab === activeTab && !shown.has(rowKey(row.sourceId, row.id)) && !PACKAGES_CONTROLLED_ELSEWHERE.has(row.id))
+    .filter((row) => row.tab === activeTab && !shown.has(rowKey(row.sourceId, row.id)) && !controlledElsewhere(row.id))
     .filter((row) => !withoutSnapshot || (!row.installed && row.sourceType === "git"))
     .map((row) => ({ id: row.id, label: row.label, description: row.description, sourceId: row.sourceId, active: row.active, toggle: "package", packageState: row }));
   if (items.length === 0) return null;

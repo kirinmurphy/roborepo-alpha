@@ -68,6 +68,9 @@ try {
   run(`s.writeSourceConfig([...s.readSourceConfig().sources, { id: "team", type: "path", path: ${JSON.stringify(extra)}, trust: "local" }]); return true;`);
   const withTeam = run(`return c.loadPackageCatalog({ includeUnavailable: true }).map((p) => [p.id, p.sourceId, p.tab]);`);
   assert.deepEqual(withTeam.find(([id]) => id === "gamma"), ["gamma", "team", "local"]);
+  // The bundled view leaves out the workspace and every added source, so the repo's own docs
+  // checks never require a package someone installed on their machine.
+  assert.deepEqual(run(`return c.loadBundledPackageCatalog({ includeUnavailable: true }).map((p) => p.id);`), ["alpha"]);
   // A disabled source contributes nothing.
   run(`s.writeSourceConfig(s.readSourceConfig().sources.map((r) => r.id === "team" ? { ...r, enabled: false } : r)); return true;`);
   assert.ok(!run(`return c.loadPackageCatalog({ includeUnavailable: true }).map((p) => p.id);`).includes("gamma"));
@@ -93,6 +96,8 @@ try {
   const composed = run(`const r = c.composePackageCatalog(); return { collisions: r.collisions, ids: r.packages.map((p) => p.id) };`);
   assert.deepEqual(composed.collisions, [{ id: "alpha", candidates: ["builtin/alpha", "local/alpha"] }]);
   assert.ok(!composed.ids.includes("alpha"), "a collision is never resolved by picking one");
+  // The bundled view never reads the workspace, so a collision there cannot fail it.
+  assert.deepEqual(run(`return c.loadBundledPackageCatalog({ includeUnavailable: true }).map((p) => p.qualifiedName);`), ["builtin/alpha"]);
 
   // A lock record is a persisted choice.
   run(`l.writeLockRecord({ sourceId: "builtin", packageId: "alpha", kind: "live", resolved: "x" }); return true;`);
@@ -100,6 +105,8 @@ try {
   // A replace override picks local, even over a record naming builtin.
   writeReplaceOverride(roots.workspace, ["alpha"]);
   assert.deepEqual(run(`return c.loadPackageCatalog().filter((p) => p.id === "alpha").map((p) => p.qualifiedName);`), ["local/alpha"]);
+  // The bundled view still names the built-in package the workspace replaced.
+  assert.deepEqual(run(`return c.loadBundledPackageCatalog({ includeUnavailable: true }).map((p) => p.qualifiedName);`), ["builtin/alpha"]);
   fs.rmSync(path.join(roots.workspace, "overrides"), { recursive: true, force: true });
 
   // The recorded source stops offering the package: unresolved, and the other source's package is
