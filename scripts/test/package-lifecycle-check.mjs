@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { loadPackageCatalog } from "../cli/package-catalog.mjs";
+import { loadBundledPackageCatalog } from "../cli/package-catalog.mjs";
 import { makeAppRoot } from "./app-root-fixture.mjs";
 import { liveClaudeRules, makeSourceRoots, runCli, writeRulesPackage } from "./fixtures/package-sources.mjs";
 import { MULTI_SKILL_COMMAND, MULTI_SKILL_IDS, MULTI_SKILL_PACKAGE_ID, writeMultiSkillPackage } from "./fixtures/multi-skill-package.mjs";
@@ -54,7 +54,9 @@ function writeOwnedCommand(home, harness, name, packageId) {
 
 // A dependency-only package (`selectable: false`) cannot be enabled on its own; it is applied and
 // removed through the packages that require it, which this loop covers.
-const packageIds = loadPackageCatalog().filter((pkg) => pkg.selectable).map((pkg) => pkg.id);
+// Bundled only: the catalog is read from the real state root, but each package is enabled in a
+// sandboxed home that has none of the sources the user added.
+const packageIds = loadBundledPackageCatalog().filter((pkg) => pkg.selectable).map((pkg) => pkg.id);
 assert.ok(packageIds.length > 0, "expected at least one package in the catalog");
 
 for (const pkgId of packageIds) {

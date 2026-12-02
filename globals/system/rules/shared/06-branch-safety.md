@@ -3,12 +3,15 @@
 Ask before moving a checkout: `checkout`, `switch`, `reset --hard`, `rebase`, `merge`, or stashing
 edits you did not make. A branch that looks wrong for the task is still the one the user chose.
 
-Ask before creating a branch or worktree, even to isolate work or to commit. Invoking a workflow
-that explicitly creates its own worktree, such as `/plan-execute`, authorizes that worktree under
-the workflow's directory policy. Follow the selected delivery procedure for other work and retain
-the harness approval for worktree creation or checkout changes.
+Never check out a new branch in the primary checkout, and never move a checkout that has `main` or
+another protected branch checked out; a hook refuses both. Isolate work in a worktree instead:
+`git worktree add -b <name> <path> <base>` makes the branch without touching any checkout.
 
-Need a different base (once the user agrees)? `git worktree add -b <name> <path> <base>` — isolated tree, checkout untouched.
+Ask before creating a branch or worktree, even to isolate work or to commit. Delivering finished
+work (Deliver Finished Work) authorizes exactly one new worktree and its branch, without asking.
+Invoking a workflow that explicitly creates its own worktree, such as `/plan-execute`, authorizes
+that worktree under the workflow's directory policy. Follow the selected delivery procedure for
+other work and retain the harness approval for any other worktree creation or checkout changes.
 
 Once work belongs in a worktree, whether you created it or the user named it, move the session into
 it before the first edit, so the user approves the folder once rather than every file in it.

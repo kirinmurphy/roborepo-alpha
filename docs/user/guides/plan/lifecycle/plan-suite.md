@@ -62,6 +62,37 @@ flowchart LR
 7. Merge the reviewed branch yourself through a pull request.
 8. Run `/plan-close`.
 
+## When A Change Needs A Plan
+
+Not every change needs one. With the plan suite enabled, an agent given work that has no plan
+answers three questions before its first edit and tells you in one line which way it went and why:
+
+| Question | Points to a plan when |
+| --- | --- |
+| Decisions | There is an open choice between real alternatives, or an outcome still to work out |
+| Reach | It touches an install, update or uninstall flow, a hook, a permission rule, harness config, a CI workflow, or an interface or schema other code depends on, or leaves state that reverting one pull request does not undo |
+| Independence | It does not fit one session and one pull request, or depends on other work or an open plan |
+
+One answer pointing to a plan is enough. Size does not count: a large mechanical rename can go
+without a plan, and a three-line hook change cannot.
+
+- **No plan, and the agent is sure:** it goes ahead. It creates a new worktree from the remote
+  default branch, makes the change there, and opens a pull request for you to merge. Your main
+  checkout stays on the branch it has checked out. A session that already runs in its own feature worktree,
+  such as one the app made for it, delivers from that worktree instead of making a second one,
+  as long as that worktree holds no other work.
+- **No plan, but unsure of an answer:** it asks you before editing.
+- **A plan:** it stops and offers `/plan-write`.
+
+The choice is made once. A change that takes more files or time than expected stays on its path;
+only an answer that changes (it needs a hook edit after all, say) brings it back to you.
+
+If you tell the agent to do the work in your main checkout, it does: it commits there on the
+branch you have checked out and leaves the push to you. Agents never create a branch in the main
+checkout or move it off `main`; the protected-branch hook refuses both when the command names
+them, though not a move hidden inside a script or alias
+([Branch moves in a protected checkout](../../../reference/claude-hooks.md#branch-moves-in-a-protected-checkout)).
+
 ## What Each Command Reports
 
 Every plan command ends with a report written for you coming back later, without memory of the
@@ -85,6 +116,30 @@ and what you must do, and flags any term it leaves unexplained. `/plan-write` an
 write shorter reports and run the same check themselves. A plan's next action, shown on the Plans
 page, follows the same standard: one sentence you can act on without the chat.
 
+## Session Titles
+
+With the suite on, a session's title starts with the stage it is in, so parallel sessions are easy
+to tell apart in the sidebar or session picker. Titles are at most 59 characters; a longer plan
+title is cut at a word and ends with `…`.
+
+| Session | Title |
+| --- | --- |
+| Running a plan command | `/plan-execute: <plan title>`, and the same for the other five commands |
+| Started by a plan session for part of its work | `/plan sub-task: <task>` |
+| Work with no plan | `Quick Change: <description>` |
+
+How the title gets set depends on the harness:
+
+| Harness | What sets it |
+| --- | --- |
+| Claude Code CLI | A hook sets the stage title when a prompt opens with a plan command for a plan it can find, or carries a `Session title:` line. `/plan-write` for a new plan takes the words after the command instead; any other command with an unknown plan sets no title. The title follows the session to its next plan command |
+| Claude desktop app | The same hook sets the stage title, as in the Claude Code CLI |
+| Codex | The agent prints a `/rename <title>` line for you to paste when a plan command starts |
+| Gemini | Not yet supported |
+
+A title you set yourself is never replaced, unless it starts with one of the stage prefixes above.
+A copied Plans page prompt for one plan includes a `Session title:` line with the title to use.
+
 ## Enable The Plan Suite
 
 The seven plan commands ship as one package, `plan-suite`, and turn on and off together.
@@ -94,8 +149,9 @@ The Plans page shows an onboarding banner until the suite is enabled. Its button
 and each command in the list has a **Details** button that shows that command's
 skill. The Agents page shows them under **Development Workflows** as the **Development Planning
 Lifecycle** card, with its own toggle.
-Click the Development Planning Lifecycle card's name to list its seven skills and its rules
-fragment, each of which opens its source.
+Click the Development Planning Lifecycle card's name to list its seven skills, its rules
+fragment, and its hooks file (the Claude session-title hook; see Session Titles), each of which
+opens its source.
 
 From the CLI:
 
@@ -610,6 +666,9 @@ With the suite enabled, the Copy menu offers these commands.
 | Active | **Continue** (`/plan-execute`), **Review** (`/plan-review`), **Archive** (`/plan-archive`) |
 | Review | **Review** (`/plan-review`), **Fix findings** (`/plan-execute`), **Close** (`/plan-close`), **Archive** (`/plan-archive`) |
 | Completed, Archived, or Unclassified | — |
+
+A copied prompt for one plan includes a `Session title:` line, such as
+`Session title: /plan-execute: <plan title>`, right after the command (see Session Titles).
 
 Use `/plan-write` in an agent chat to update an existing plan. **Copy file path** is
 available in every Copy menu. With the suite disabled, the menu offers a **Repo-aware prompt**
