@@ -258,10 +258,10 @@ dialog#skill-modal::backdrop {
 .toast-message {
   margin: 0;
 }
-/* Wider than the xl size: a plan body is long-form reading, so it gets more room than a table
- * or source view. Still clamps to the viewport like the named sizes. */
+/* Narrower than the xl size: a plan body is long-form reading, and a shorter line reads more
+ * easily than a table or source view needs. Still clamps to the viewport like the named sizes. */
 dialog#drawer[data-dialog-size] {
-  max-width: min(1240px, 100vw);
+  max-width: min(1024px, 100vw);
 }
 dialog#drawer {
   max-height: 85vh;
@@ -430,11 +430,11 @@ dialog#drawer::backdrop {
 .task-open {
   color: var(--ink);
 }
-/* Layout only — the drawer's measure and offset. All element chrome (headings, code, tables,
- * mermaid, task checkboxes) comes from the shared portal/shared/markdown.css. */
+/* Layout only — the drawer's offset; the dialog's own width sets the line length. All element
+ * chrome (headings, code, tables, mermaid, task checkboxes) comes from the shared
+ * portal/shared/markdown.css. */
 .markdown {
   margin-top: 36px;
-  max-width: 1020px;
 }
 
 /* CTA row: primary action left (visually first), details link secondary beside it. */
