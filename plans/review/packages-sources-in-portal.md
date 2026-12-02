@@ -409,6 +409,9 @@ RoboRepo runs no push or sync.
 - [x] Make the Show/Hide row a full-width band with a bold count and a caret; count each tab's
       packages that are turned on among the rows it shows; name packages in the unverified-source
       warning only when it covers some of a preview, not all (3a3d4524, dd5eb2d2).
+- [x] Choose a folder by browsing instead of typing a path, in Local's Add a Folder and in Manage
+      Repos' "Find more repos in": a shared folder picker backed by a read-only `GET /api/folders`
+      (c4f25535).
 
 ## Validation
 
@@ -570,6 +573,18 @@ alternates which surface performs each step.
 - **A tab's number is how many of its packages are on,** by the user's choice: what is in use
   matters more than what a source offers, and it counts only rows the tab shows, so a package that
   appears only as another's dependency never makes the number disagree with the page.
+- **Folders are chosen with a portal folder picker, not typed,** by the user's choice: a browser's
+  own picker never gives a page a full path, so the portal server lists folders. The same picker
+  serves Local's Add a Folder and Manage Repos' "Find more repos in", on every OS.
+- **Saving a skill gets one `/skill-write` command,** by the user's choice, modeled on
+  `/plan-write`: talk the skill through, then run it. It replaces the bare "save this as a skill"
+  phrase the Local tab led with.
+- **Local onboarding starts with a folder for your skills, then the prompt to write one,** by the
+  user's choice; when `/skill-write` runs before a folder is chosen, the agent asks for one.
+- **Skills for one repo get their own plan,** by the user's choice. They lean on the repo's
+  existing harness folders, so a repo's own conventions stay and nothing locks it to RoboRepo;
+  whether they get on/off (for example, switched-off skills kept in a gitignored folder) is that
+  plan's question.
 
 ## Not tested
 
