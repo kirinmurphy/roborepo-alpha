@@ -79,16 +79,17 @@ pass it to every command below.
    `roborepo delivery request-review` and keep each line it prints for the report. It asks every
    automated reviewer installed on the pull request for a review of the new commits, at most once
    per head commit, and prints how each answered: started, rate-limited, not completed, or no
-   answer. No line means no reviewer is installed. Every one of those outcomes exits 0 and none
-   holds up the handoff; a rate limit or refusal is not retried, and the report tells the user to
+   answer. No line means no automated reviewer has commented on the pull request. Every one of
+   those outcomes exits 0 and none holds up the handoff; a rate limit or refusal is not retried, and the report tells the user to
    re-request it. Skip this step when step 6 did not update the pull request.
 8. **Watch CI** at the pushed head (Watch CI, below), fixing what it finds. The requested review
    usually finishes during the watch.
 9. **Report its state:** read
    `gh pr view --json url,isDraft,headRefOid,mergeable,mergeStateStatus,statusCheckRollup` and give
    the pull request link, whether it is a draft or ready, whether it merges cleanly, the result
-   the watch reached, and step 7's review lines, naming `headRefOid` as the commit they describe
-   when it differs from `HEAD`.
+   the watch reached, and step 7's review lines as describing the commit step 6 pushed. When a
+   CI fix in step 8 moved the head, name `headRefOid` separately as the current head, which that
+   review did not cover.
 
 With no remote, or when GitHub is unreachable or refuses, the plan's lifecycle stands: report the
 exact command that did not run under Needs you.
