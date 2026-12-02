@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: The user added a second review request to this plan, made by /plan-review before it asks for approval; run /plan-execute on this plan to build the unchecked tasks, then /plan-review again.
+next_action: Validation and the pull request hand-off for the re-request and pre-approval review request are in progress in /plan-execute; once it submits, run /plan-review on this plan.
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
@@ -343,21 +343,21 @@ None of them names CodeRabbit.
 - [x] Update the handoff, plan-review, final-report, and delivery rule text, and their pins in
       `scripts/test/plan-suite-skills-check.mjs`.
 - [x] Update the docs under Documentation impact.
-- [ ] Make `assess` in `modules/delivery/reviewers/coderabbit.mjs` return `retry` when the newest
+- [x] Make `assess` in `modules/delivery/reviewers/coderabbit.mjs` return `retry` when the newest
       request after the head commit was rate-limited, refused, or unanswered for 60 seconds, judged
       with `classifyReply`; keep `requested` for a started review or a reply still within the wait.
       Pass the current time in from `review-requests.mjs`, which posts on `retry` as on `needed`.
       After posting, `review-requests.mjs` reads the new request's time from `assess` whether it
       returns `requested` or `retry`, so a rate-limited or refused reply to the request just posted
       prints its own line, not "no answer".
-- [ ] Add the request before approval to `plan-review/SKILL.md` step 6, as "The request before
+- [x] Add the request before approval to `plan-review/SKILL.md` step 6, as "The request before
       approval" describes, and pin it in `scripts/test/plan-suite-skills-check.mjs`.
-- [ ] Reword "When a requested review has not arrived" in
+- [x] Reword "When a requested review has not arrived" in
       `plan-execute/references/pr-feedback.md` to cover any `request-review` run, the hand-off or
       `/plan-review`, judged from the newest request comment on the pull request, including a run
       whose line was `already requested: … review started` and posted nothing itself. Pin the
       change in `scripts/test/plan-suite-skills-check.mjs`.
-- [ ] Update the `request-review` description in `docs/user/reference/roborepo-cli.md` (a second run
+- [x] Update the `request-review` description in `docs/user/reference/roborepo-cli.md` (a second run
       asks again after a rate limit, refusal, or no answer) and the review step in
       `docs/user/guides/plan/lifecycle/plan-suite.md`.
 
@@ -454,6 +454,8 @@ Tests, each written to fail before the change:
 ## Review
 
 ### Findings
+- [x] `docs/internal/friction-reduction-ledger.md` still said a rate limit or refusal is not retried — fixed (7def41de)
+- [x] `docs/internal/cli-internals.md` described `assess` without `now` or the `retry` state — fixed (7def41de)
 
 ### Verification
 - Validation: clean on pass 1 at 697f4c3b (fresh-context subagent). Its two notes were not
@@ -484,6 +486,13 @@ Tests, each written to fail before the change:
   1 failed (`cli-surface-integration-check.mjs`, the remote-sync menu assertion). That check passed
   alone on rerun, and Ubuntu CI passed it at the same commit. This branch does not touch remote
   sync, so the failure is a flaky test, not this plan's.
+
+- Re-request work at 7586e214: `coderabbit-reviewer-check.mjs`, `plan-suite-skills-check.mjs`,
+  `forge-provider-contract-check.mjs`, `docs-reference-check.mjs`, `cli-command-catalog-check.mjs`,
+  `delivery-operations-check.mjs` (outside the sandbox; inside it an unrelated temp-folder cleanup
+  fails), and `bash scripts/doctor.sh --quiet` (100 checks) passed.
+- Validation: pass 1 at 7586e214 found two stale doc lines, fixed in 7def41de; clean on pass 2 at
+  7def41de (fresh-context subagents).
 
 ### Result
 - Status: pending — reopened 2026-12-02 to add the review request before approval; the review recorded
@@ -544,3 +553,20 @@ Tests, each written to fail before the change:
   (rate-limited, refused, or no answer). Built in this plan, not a follow-up, so the plan returns
   to active. This replaces the Non-goal that ruled out any second request; timer-based retry stays
   out.
+- 2026-12-02, agent: after a `retry` posts, only a request newer than the one being retried
+  answers the run; until it is visible the outcome is pending. Reading the newest request alone
+  was rejected: the retried request, with its rate-limited or refused reply, stays visible and
+  would be reported as this run's answer.
+- 2026-12-02, agent: the 60-second "unanswered" threshold lives in the CodeRabbit provider, beside
+  the reply phrases it judges, and `assess` takes `now` as a third argument defaulting to
+  `Date.now()`, so tests pass a fixed time. Taking the threshold from the command's `replyWaitMs`
+  was rejected: tests shorten that wait to milliseconds, which would make a fresh request read as
+  unanswered.
+- 2026-12-02, agent: handoff step 7's "a rate limit or refusal is not retried" was reworded to "not
+  retried on a timer", with the next run asking again; it contradicted the new behavior. The fake
+  `gh` now places a request after the newest comment, because its reviewer reply is stamped a
+  second ahead and a quick rerun would otherwise read the previous reply as the new answer.
+- 2026-12-02, agent: known limit, unverified: when CodeRabbit answers an earlier request more than
+  60 seconds late, after a retry has posted, the late answer is read as the retry's answer. It needs
+  a reviewer silent for a minute and then answering, never seen on this repo; the cost is one
+  mislabelled outcome line, so the pairing was kept simple.
