@@ -1027,9 +1027,17 @@ function sourceWebUrl(source) {
 
 // The repo link the Repos page uses: the GitHub mark (its arrow on hover), or the host's name and
 // an arrow for any other host.
-export function sourceLink(url, label) {
+export function sourceLink(url, label, { showName = false } = {}) {
   const node = tpl("tpl-source-link");
   configureProviderLink(node, url, label);
+  // A one-package repo has no card header, so its row names the repo beside the mark: without it
+  // the row gives no hint of whose skill it is.
+  if (showName) {
+    const name = document.createElement("span");
+    name.className = "source-link-name";
+    name.textContent = label;
+    node.querySelector("[data-slot=provider-link-label]")?.append(name);
+  }
   return node;
 }
 

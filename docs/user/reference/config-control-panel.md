@@ -176,7 +176,7 @@ A Remote tab with no packages and no sources shows only a short note and **Add S
 GitHub**. An unused Local tab shows a note that leads with asking your agent to "save this as a
 skill", with **Add a Folder** second, above the empty Workspace card. Once a tab is in use, its add
 sits at the top, and each source is a card. A GitHub repo shows its owner/repo name with a link to
-the repo (the GitHub mark), or, with one package, just that package with the link beside its name.
+the repo (the GitHub mark), or, with one package, just that package with the repo's owner/repo name and link beside its name.
 A folder shows its name and location. The built-in library is the System tab itself, so it has no
 card. The workspace folder (`local`, shown as **Workspace**) always has a card on Local, even while
 empty, because that is where an agent saves a skill you ask for.

@@ -69,7 +69,7 @@ function renderPackageState(row, item, { onPackageAction }) {
   // A GitHub badge is owner/repo; a local repo's is its whole path, so long names keep both ends.
   // A row inside its source's card (`item.inSource`) leaves the badge out: the card names it. A
   // one-package repo's card is only its row, so the row carries the repo's link.
-  if (item.inSource?.link) row.querySelector('[data-slot="label"]').after(sourceLink(item.inSource.link, item.inSource.linkLabel));
+  if (item.inSource?.link) row.querySelector('[data-slot="label"]').after(sourceLink(item.inSource.link, item.inSource.linkLabel, { showName: true }));
   if (state?.sourceBadge && !item.inSource) {
     row.querySelector('[data-slot="badges"]').prepend(badge({ text: portalMiddleEllipsis(state.sourceBadge, 40), status: "inactive", title: `Source: ${state.sourceBadge}` }));
   }
