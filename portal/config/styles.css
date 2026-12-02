@@ -1494,8 +1494,8 @@ dialog#config-modal .modal-path {
 .source-more {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
+  cursor: pointer;
   margin: 0 -16px;
   padding: 8px 16px;
   background: var(--surface-band);
@@ -1522,6 +1522,10 @@ dialog#config-modal .modal-path {
   align-items: center;
   gap: 4px;
   font-size: var(--text-xs);
+}
+/* The whole bar is the control, so hovering anywhere on it lights up Show or Hide. */
+.source-more:hover .source-more-toggle {
+  color: var(--accent);
 }
 /* The chevron points down to open the list and up to close it. */
 .source-more.is-open .source-more-caret {

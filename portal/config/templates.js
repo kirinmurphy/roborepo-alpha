@@ -972,7 +972,9 @@ function foldOffPackages(card, source, { isExpanded, setExpanded }) {
     toggle.setAttribute("aria-expanded", String(open));
   };
   show(!!isExpanded?.(source.id));
-  toggle.addEventListener("click", () => {
+  // The whole bar opens and closes the list; the button inside stays the keyboard and screen
+  // reader control, and its click reaches this listener the same way.
+  summary.addEventListener("click", () => {
     const open = list.hidden;
     setExpanded?.(source.id, open);
     show(open);
