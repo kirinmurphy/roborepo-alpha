@@ -3,9 +3,8 @@ name: roborepo-support
 description: >
   Work with builtin-managed global agent config from any repo. Use when adding or editing
   shared/exportable skills, skill-backed slash commands, global rules, hooks, settings,
-  package-enabled behaviors, MCP entries, or cross-harness parity, and when the user asks to
-  save something from the session as a skill. Triggers: "add a skill", "save this as a skill",
-  "make this a skill", "turn this into a skill", "edit global rules", "roborepo support", "harness config", "skill authoring",
+  package-enabled behaviors, MCP entries, or cross-harness parity. Triggers: "add a skill",
+  "edit global rules", "roborepo support", "harness config", "skill authoring",
   "skill triggers", "roborepo update", "roborepo doctor". SKIP for changing roborepo's
   own installer, CLI internals, package/apply engine, portal, telemetry, or local/skills/;
   use the repo-local roborepo-development skill for that.
@@ -52,11 +51,11 @@ entry carries a `.builtin-managed` marker.
 
 ## Saving a skill from a session
 
-When the user asks to save a workflow from the session as a skill ("save this as a skill"), follow
-[references/save-skill.md](references/save-skill.md). It saves a package into the user's Local
-workspace with `roborepo package dev create <id> --kind=auto-skill --workspace`, validates it, and
-asks before turning it on. That is the user's own skill, not a shared one, so the next section does
-not apply.
+When the user asks to save a workflow from the session as their own skill ("save this as a skill"),
+use the `skill-write` skill (`/skill-write`, from the Skill Writing package). It saves
+a package into the user's workspace and asks before turning it on. That is the user's own skill,
+not a shared one, so the next section does not apply. If Skill Writing is off, say so and that it
+turns on from the Agents page's System tab or with `roborepo package enable skill-write`.
 
 ## Adding a shared skill
 

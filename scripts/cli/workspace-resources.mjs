@@ -35,7 +35,8 @@ function providersWith(capability, pathKey) {
   return targets;
 }
 
-const OVERRIDES_FILE = path.join(workspaceOverridesDir, "resources.json");
+// Read where it is used: the workspace can move while a process runs (roots.mjs useWorkspaceRoot).
+const overridesFile = () => path.join(workspaceOverridesDir, "resources.json");
 const WORKSPACE_COMMAND_MARKER = "<!-- managed-workspace-command -->";
 const MANAGED_MARKER = ".builtin-managed";
 const SUPPORTED_REPLACE_TYPES = new Set(["package", "mcp-server"]);
@@ -43,10 +44,10 @@ const SUPPORTED_REPLACE_TYPES = new Set(["package", "mcp-server"]);
 export function readWorkspaceOverrides() {
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(OVERRIDES_FILE, "utf8"));
+    data = JSON.parse(fs.readFileSync(overridesFile(), "utf8"));
   } catch (err) {
     if (err?.code === "ENOENT") return [];
-    throw new Error(`invalid workspace override file: ${OVERRIDES_FILE}: ${err.message}`);
+    throw new Error(`invalid workspace override file: ${overridesFile()}: ${err.message}`);
   }
   if (data.schemaVersion !== 1 || !Array.isArray(data.overrides)) {
     throw new Error("overrides/resources.json must contain { schemaVersion: 1, overrides: [...] }");

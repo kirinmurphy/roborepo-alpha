@@ -853,10 +853,41 @@ export function removeSourceBody(source, name) {
 }
 
 
-// What a Local or Remote tab shows before it has any source: what goes there, and the add.
-export function sourcesOnboarding(tab, { onAdd }) {
+// What a Local or Remote tab shows before it has any source: what goes there, and the add. Local
+// leads with two steps: where your skills will live (the workspace), then writing one. Once a folder
+// is chosen, the first step says where, and only the second is left. `workspace`: GET
+// /api/workspace, or null when it could not be read.
+export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace, onEnableSkillWrite }, workspace = null, { skillWriteOn = true } = {}) {
   const node = tpl(`tpl-sources-onboarding-${tab}`);
   node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
+  if (tab !== "local") return node;
+  const chosen = workspace && workspace.origin !== "default";
+  const step = node.querySelector('[data-slot="step-folder"]');
+  step.classList.toggle("is-done", Boolean(chosen));
+  if (chosen) {
+    node.querySelector('[data-slot="folder-body"]').textContent = `Kept in ${workspace.display}.`;
+    node.querySelector('[data-slot="folder-actions"]').remove();
+  } else {
+    node.querySelector('[data-slot="choose"]').addEventListener("click", () => onMoveWorkspace());
+    node.querySelector('[data-slot="keep"]').addEventListener("click", () => onKeepWorkspace());
+  }
+  // /skill-write ships off, like every built-in package; until it is on, the step turns it on.
+  const writeActions = node.querySelector('[data-slot="write-actions"]');
+  writeActions.hidden = skillWriteOn;
+  writeActions.querySelector('[data-slot="enable-write"]').addEventListener("click", (event) => {
+    busy(event.currentTarget);
+    onEnableSkillWrite();
+  });
+  return node;
+}
+
+// The last add's or move's message, on its own, above a tab's onboarding.
+export function sourcesStatus(status) {
+  const node = document.createElement("p");
+  node.className = "sources-status";
+  node.setAttribute("role", "status");
+  node.classList.toggle("error", Boolean(status.error));
+  node.textContent = status.text;
   return node;
 }
 
@@ -883,7 +914,7 @@ export function sourcesToolbar(tab, state, { onAdd }) {
     spinner.setAttribute("aria-hidden", "true");
     const text = document.createElement("span");
     text.setAttribute("role", "status");
-    text.textContent = `Adding ${entry.location}…`;
+    text.textContent = `${entry.verb || "Adding"} ${entry.location}…`;
     row.append(spinner, text);
     return row;
   }));
@@ -919,7 +950,12 @@ export function sourceCard(source, items, callbacks, sectionCallbacks) {
   const controls = document.createElement("div");
   controls.className = "source-card-controls";
   if (items.length >= 2) controls.append(groupToggle(source, rows, name, callbacks));
-  if (source.removable) controls.append(sourceMenu(name, () => callbacks.onRemove(source)));
+  // Workspace can't be removed, but it can move to a synced folder or a Git clone.
+  if (source.id === "local") {
+    controls.append(sourceMenu(name, [{ key: "move", label: "Move to Another Folder", icon: "folder" }], () => callbacks.onMoveWorkspace()));
+  } else if (source.removable) {
+    controls.append(sourceMenu(name, [{ key: "remove", label: "Remove", icon: "trash", danger: true }], () => callbacks.onRemove(source)));
+  }
   head.replaceChildren(title, controls);
 
   // A folder's path and backup matter, since it is the copy in use; a repo's link says where it is.
@@ -927,6 +963,13 @@ export function sourceCard(source, items, callbacks, sectionCallbacks) {
     const meta = fill(tpl("tpl-source-card-meta"), { location: source.location, error: source.error || "" });
     meta.querySelector('[data-slot="error"]').hidden = !source.error;
     const backup = sourceBackup(source.backup);
+    // Workspace backs up by moving into a synced folder or a Git clone, from its own menu.
+    if (backup && source.id === "local") {
+      backup.querySelector('[data-slot="help"]').replaceChildren(
+        ...backup.querySelector('[data-slot="help"]').querySelectorAll("summary"),
+        Object.assign(document.createElement("p"), { textContent: "Move it into a synced folder (Dropbox, iCloud Drive) or a Git repo you push: Move to Another Folder, in this card's menu." }),
+      );
+    }
     if (backup) meta.querySelector('[data-slot="location"]').after(backup);
     head.after(meta);
   } else if (source.error) {
@@ -939,7 +982,7 @@ export function sourceCard(source, items, callbacks, sectionCallbacks) {
   if (items.length === 0) {
     const empty = document.createElement("p");
     empty.className = "source-card-empty";
-    empty.textContent = source.id === "local" ? "Nothing saved yet." : "No packages.";
+    empty.textContent = source.id === "local" ? "No skills yet. Run /skill-write in a session to save one." : "No packages.";
     card.querySelector('[data-slot="items"]').replaceChildren(empty);
   }
   if (source.type === "git" && items.length >= 2) foldOffPackages(card, source, callbacks);
@@ -982,23 +1025,23 @@ function foldOffPackages(card, source, { isExpanded, setExpanded }) {
   slot.replaceChildren(...rows.filter((row) => row.item?.active), summary, list);
 }
 
-// The three-dot menu right of a source's switch, holding Remove: removing is rare and destructive,
-// so it stays out of the way of the switch, the card's one obvious action. The shared action menu
-// leaves opening and closing to the page; one menu is open at a time, and a click elsewhere or
-// Escape closes it.
-export function sourceMenu(name, onRemove) {
+// The three-dot menu right of a source's switch, holding its one rare action (Remove, or Move for
+// Workspace), so it stays out of the way of the switch, the card's one obvious action. The shared
+// action menu leaves opening and closing to the page; one menu is open at a time, and a click
+// elsewhere or Escape closes it.
+export function sourceMenu(name, items, onChoose) {
   const host = document.createElement("span");
   host.className = "source-menu";
-  const menu = mountActionMenu(host, [{ key: "remove", label: "Remove", icon: "trash", danger: true }], {
+  const menu = mountActionMenu(host, items, {
     ariaLabel: `${name} actions`,
     onToggle: () => {
       const open = menu.querySelector("[data-menu]").hidden;
       closeSourceMenus();
       if (open) setSourceMenuOpen(menu, true);
     },
-    onSelect: () => {
+    onSelect: (key) => {
       closeSourceMenus();
-      onRemove();
+      onChoose(key);
     },
   });
   return host;

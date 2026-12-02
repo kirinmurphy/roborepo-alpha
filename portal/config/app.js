@@ -14,6 +14,7 @@ import * as api from "./api.js";
 import * as tmpl from "./templates.js";
 import {
   createAddSourceDialog,
+  createWorkspaceMoveDialog,
   createConfigModal,
   createDisableDependentsDialog,
   createPackageActionDialog,
@@ -29,6 +30,7 @@ const recommendationsDialog = createRecommendationsDialog();
 const disableDependentsDialog = createDisableDependentsDialog();
 const packageActionDialog = createPackageActionDialog();
 const addSourceDialog = createAddSourceDialog();
+const workspaceMoveDialog = createWorkspaceMoveDialog();
 // Packages whose on/off control lives on another page. Settings owns token telemetry and each Git
 // host's agent account (its package id comes from the server's provider list), so a second toggle
 // here would only duplicate them (and this one could switch agents to a bot that is not set up
@@ -327,6 +329,7 @@ function render(snap) {
 const TAB_STORAGE_KEY = "roborepo.agents.packageTab";
 let packageData = null; // packageView()
 let sourcesData = null; // listSources()
+let workspaceData = null; // GET /api/workspace: where the user's own skills live
 let packageLoadError = null;
 let activeTab = readStoredTab();
 const sourcesState = { pending: [], status: null };
@@ -444,8 +447,16 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
   // how to start. Local still shows the empty Workspace card, since that is where an agent saves a
   // skill; the note carries the add.
   const used = sources.some((source) => source.id !== "local" || source.available > 0 || source.installed.length > 0);
-  const untouched = !rendered.length && !bySource.size && !used && !sourcesState.pending.length && !sourcesState.status;
-  if (untouched && !withoutSnapshot) return [tmpl.sourcesOnboarding(activeTab, sourceCallbacks), ...cards];
+  // The last action's message (a move, a refused add) shows above the steps, which stay.
+  const untouched = !rendered.length && !bySource.size && !used && !sourcesState.pending.length;
+  if (untouched && !withoutSnapshot) {
+    const skillWriteOn = Boolean(packageData?.packages?.find((row) => row.id === "skill-write")?.active);
+    return [
+      ...(sourcesState.status ? [tmpl.sourcesStatus(sourcesState.status)] : []),
+      tmpl.sourcesOnboarding(activeTab, sourceCallbacks, workspaceData, { skillWriteOn }),
+      ...cards,
+    ];
+  }
   return [
     // Without the snapshot, installed packages have no switches to show them with, so the tab says
     // they are held back.
@@ -677,6 +688,43 @@ const expandedSources = new Set();
 
 const sourceCallbacks = {
   onInstallAll: (source) => installAllFlow(source),
+  // Moving the workspace copies it, repoints RoboRepo, and re-applies it to the harnesses; the page
+  // says where it went and that the old folder is untouched.
+  async onMoveWorkspace() {
+    const folder = await workspaceMoveDialog.ask();
+    if (!folder) return;
+    sourcesState.pending.push({ location: "your skills", verb: "Moving" });
+    sourcesState.status = null;
+    render(lastSnapshot);
+    try {
+      const moved = await api.moveWorkspace(folder);
+      const where = moved.mode === "adopt" ? `Using ${moved.display}.` : `Moved your skills to ${moved.display}. ${moved.fromDisplay} is unchanged; delete it once you've checked the new one.`;
+      sourcesState.status = moved.applied
+        ? { text: where }
+        : { text: `${where} Re-applying them to your harnesses failed: ${moved.applyError}. Run roborepo workspace apply.`, error: true };
+    } catch (err) {
+      sourcesState.status = { text: err.message, error: true };
+    } finally {
+      sourcesState.pending = sourcesState.pending.filter((entry) => entry.verb !== "Moving");
+    }
+    await reloadAll();
+  },
+  async onEnableSkillWrite() {
+    try {
+      await handleToggle({ toggle: "package", id: "skill-write", label: "Skill Writing" }, true);
+    } catch (err) {
+      sourcesState.status = { text: err.message, error: true };
+    }
+    await reloadAll();
+  },
+  async onKeepWorkspace() {
+    try {
+      await api.keepWorkspace();
+    } catch (err) {
+      sourcesState.status = { text: err.message, error: true };
+    }
+    await reloadAll();
+  },
   isExpanded: (id) => expandedSources.has(id),
   setExpanded: (id, open) => (open ? expandedSources.add(id) : expandedSources.delete(id)),
   // The dialog closes on submit and the add shows as a pending row, so the page stays usable while
@@ -758,9 +806,14 @@ async function loadPackageState() {
   if (currentRepositoryScope()) return;
   const seq = ++packageReadSeq;
   try {
-    const [view, sources] = await Promise.all([api.fetchPackages(), api.fetchSources()]);
+    const [view, sources, workspace] = await Promise.all([
+      api.fetchPackages(),
+      api.fetchSources(),
+      // The onboarding can do without it, so a failed read leaves it null instead of failing the tab.
+      api.fetchWorkspace().catch(() => null),
+    ]);
     if (seq !== packageReadSeq) return;
-    [packageData, sourcesData] = [view, sources];
+    [packageData, sourcesData, workspaceData] = [view, sources, workspace];
     packageLoadError = null;
     void checkForUpdates();
   } catch (err) {

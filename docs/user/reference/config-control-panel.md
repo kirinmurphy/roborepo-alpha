@@ -174,8 +174,17 @@ the source's installed packages: each is turned off first, a Remote package's in
 deleted, and a Local folder's files are never touched.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
-GitHub**. An unused Local tab shows a note that leads with asking your agent to "save this as a
-skill", with **Add a Folder** second, above the empty Workspace card. Once a tab is in use, its add
+GitHub**. An unused Local tab shows two steps above the empty Workspace card, with **Add a Folder**
+below them for a folder of skills you already have:
+
+1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
+   (see [Moving the workspace](#moving-the-workspace)); **Keep them on this computer** records that
+   the workspace stays where it is. Once either is done, the step says where your skills are kept.
+2. **Write one with your agent.** Talk through what the skill should do, then run `/skill-write`
+   (the Skill Writing package). It saves the skill into the workspace, off until you turn it on.
+   Skill Writing ships off like every built-in package, so until it is on the step offers
+   **Turn On Skill Writing**.
+ Once a tab is in use, its add
 sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with
 a link to the repo (the GitHub mark), with its packages listed below, even when it has only one.
 A source with two or more packages also has a switch that turns them all on or off. In a GitHub
@@ -184,7 +193,26 @@ counts them ("12 skills not turned on") with **Show** and **Hide**, closed by de
 on moves it above that row, and turning it off counts it back without opening the list.
 A folder shows its name and location. The built-in library is the System tab itself, so it has no
 card. The workspace folder (`local`, shown as **Workspace**) always has a card on Local, even while
-empty, because that is where an agent saves a skill you ask for.
+empty, because that is where `/skill-write` saves a skill. Its three-dot menu holds **Move to
+Another Folder** instead of Remove.
+
+#### Moving the workspace
+
+The workspace is RoboRepo's folder for what you make: your skills (`packages/`), your edits to
+built-in packages (`overrides/`), and your MCP list. It starts at `~/.roborepo/workspace`, only on
+this computer. Moving it into a synced folder (Dropbox, iCloud Drive) or a Git repo you push backs
+it up. The move dialog browses folders and, before you confirm, says where the workspace will land:
+
+- An empty or new folder becomes the workspace.
+- A folder holding other things gets a `roborepo-workspace` folder inside it.
+- A folder that already is a workspace, such as a clone of yours on another computer, is used as it
+  is. RoboRepo never merges two workspaces, so this is refused while the current one holds files
+  of your own.
+
+The move copies the workspace there, points RoboRepo at it, and re-applies it to every harness.
+The page picks up the new location without restarting. The old folder is left as it was; delete
+it once you have checked the new one. `roborepo workspace move <folder>` does the same from the
+CLI. A workspace set by `ROBOREPO_WORKSPACE_ROOT` can't be moved from here.
 
 Each Local source also says where its folder is kept besides this computer: **Only on this
 computer**, a Git repo's uncommitted changes or unpushed commits, **Backed up to** its upstream
@@ -192,7 +220,8 @@ branch, or **Synced by** a sync service such as iCloud Drive or Dropbox. A folde
 else offers **How to back it up**: keep it in a Git repo you push, or in a synced folder. The
 folder stays the copy in use either way; on another computer, clone the repo and add it as a
 folder to keep editing it, or add it on Remote for pinned copies. `roborepo package source list`
-prints the same status on a `backup:` line. Every source but the workspace has **Remove**. Turning
+prints the same status on a `backup:` line. For the workspace, **How to back it up** points to
+**Move to Another Folder**. Every source but the workspace has **Remove**. Turning
 a whole source off, refreshing it by hand, keeping its packages installed after removing it, and
 the trusted catalog listing are CLI-only (`roborepo package source disable|refresh|remove
 --keep-installed|trusted`).

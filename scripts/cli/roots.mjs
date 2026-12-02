@@ -51,19 +51,46 @@ function selectedWorkspaceRoot() {
     return null;
   }
 }
-export const workspaceRoot =
+// Where the workspace location came from: "env" (ROBOREPO_WORKSPACE_ROOT, which nothing can
+// override), "chosen" (the workspace-root.json pointer, written when the user picks or keeps a
+// folder), or "default" (no choice made yet, so ~/.roborepo/workspace).
+export function workspaceRootOrigin() {
+  if (envPath("ROBOREPO_WORKSPACE_ROOT")) return "env";
+  return selectedWorkspaceRoot() ? "chosen" : "default";
+}
+export const defaultWorkspaceRoot = path.join(STATE_ROOT, "workspace");
+
+// `let`, not `const`: moving the workspace (workspace-move.mjs) repoints a running process, such as
+// the portal server, through useWorkspaceRoot(). Importers see the new paths through ES module live
+// bindings, so read these where they are used rather than copying them into a module constant.
+export let workspaceRoot =
   envPath("ROBOREPO_WORKSPACE_ROOT") ||
   selectedWorkspaceRoot() ||
-  path.join(STATE_ROOT, "workspace");
+  defaultWorkspaceRoot;
 
 // Backward-compatible names for modules that still operate on release/built-in files.
 export const repoRoot = appRoot;
 export const sharedSkillsDir = path.join(appRoot, "globals", "system", "skills");
-export const workspaceSkillsDir = path.join(workspaceRoot, "skills");
-export const workspaceCommandsDir = path.join(workspaceRoot, "commands");
-export const workspaceMcpServersPath = path.join(workspaceRoot, "mcp", "servers.json");
-export const workspacePackagesDir = path.join(workspaceRoot, "packages");
-export const workspaceOverridesDir = path.join(workspaceRoot, "overrides");
+export let workspaceSkillsDir;
+export let workspaceCommandsDir;
+export let workspaceMcpServersPath;
+export let workspacePackagesDir;
+export let workspaceOverridesDir;
+setWorkspacePaths(workspaceRoot);
+
+function setWorkspacePaths(root) {
+  workspaceRoot = root;
+  workspaceSkillsDir = path.join(root, "skills");
+  workspaceCommandsDir = path.join(root, "commands");
+  workspaceMcpServersPath = path.join(root, "mcp", "servers.json");
+  workspacePackagesDir = path.join(root, "packages");
+  workspaceOverridesDir = path.join(root, "overrides");
+}
+
+// Points this process at `root` after the pointer on disk changed. Only the workspace move calls it.
+export function useWorkspaceRoot(root) {
+  setWorkspacePaths(path.resolve(root));
+}
 
 export function requireDevelopmentCheckout(action) {
   if (!packageMode) return;

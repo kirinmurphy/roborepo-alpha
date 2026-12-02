@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, expect } from "@playwright/test";
-import { pickFolder } from "./helpers.mjs";
+import { pickFolder, portalToken } from "./helpers.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const cliEnv = JSON.parse(process.env.PORTAL_UI_CLI_ENV || "null");
@@ -65,6 +65,11 @@ const removeFromMenu = async (scope, name) => {
   await scope.getByRole("button", { name: `${name} actions` }).click();
   await scope.getByRole("button", { name: "Remove", exact: true }).click();
 };
+// Workspace's menu holds Move instead of Remove.
+const chooseFromMenu = async (scope, name, item) => {
+  await scope.getByRole("button", { name: `${name} actions` }).click();
+  await scope.getByRole("button", { name: item, exact: true }).click();
+};
 const card = (page, label) => page.locator(".item").filter({ has: page.locator(".item-label", { hasText: label }) });
 const dialog = (page) => page.locator("#package-action-modal");
 
@@ -101,14 +106,17 @@ test("package sources and installs agree between the portal and the CLI", async 
 
   // Portal: add the folder source. The CLI lists it.
   // System is the built-in library itself, so it lists no sources. A Local tab not used yet leads
-  // with asking an agent to save a skill, and still lists the empty Workspace that skill goes to,
-  // with the one Add a Folder in the note.
+  // with two steps (choose where your skills live, then write one with /skill-write, which ships
+  // off and is offered on), and still lists the empty Workspace a skill goes to, with the one Add a
+  // Folder in the note.
   await page.goto("/agents");
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
   await page.getByRole("tab", { name: /Local/ }).click();
-  await expect(page.getByText("No local packages yet")).toBeVisible();
-  await expect(page.locator(".sources-onboarding")).toContainText("save this as a skill");
+  await expect(page.getByText("Create your own skills")).toBeVisible();
+  await expect(page.locator(".sources-onboarding")).toContainText("/skill-write");
+  await expect(page.getByRole("button", { name: "Choose a Folder" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn On Skill Writing" })).toBeVisible();
   await expect(sourceRow(page, "local")).toContainText("Workspace");
   await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
   await page.getByRole("button", { name: "Add a Folder" }).click();
@@ -516,4 +524,32 @@ test("uninstall is a Settings action that lists what goes before it runs", async
   await expect(page.getByText("RoboRepo is uninstalled. Your workspace was kept.")).toBeVisible();
   await expect(page.locator(".uninstall-done code")).toHaveText("npm uninstall -g roborepo");
   expect(posts).toEqual([{ confirm: true }]);
+});
+
+// Moving the workspace from its card's menu: the dialog says where it will land (its own folder
+// inside one that holds other things), the move copies it there, and the tab says so and that the
+// old folder is unchanged. The workspace is moved back and the choice forgotten afterwards, so the
+// other tests keep a never-chosen workspace.
+test("the Workspace card moves the workspace to a chosen folder", async ({ page }) => {
+  const picked = path.join(cliEnv.HOME, "ui-synced");
+  fs.mkdirSync(path.join(picked, "Photos"), { recursive: true });
+  const original = cliJson("package", "source", "list").find((source) => source.id === "local").location.replace(/[\\/]packages$/, "");
+  try {
+    await page.goto("/agents");
+    await page.getByRole("tab", { name: /Local/ }).click();
+    await chooseFromMenu(sourceRow(page, "local"), "Workspace", "Move to Another Folder");
+    const dialog = page.locator("#workspace-move-modal");
+    await pickFolder(dialog.locator("folder-picker"), picked);
+    await expect(dialog.locator("#workspace-move-preview")).toHaveText("Your skills will be kept in ~/ui-synced/roborepo-workspace.");
+    await dialog.getByRole("button", { name: "Keep Skills Here" }).click();
+    await expect(page.locator(".sources-status")).toContainText("Moved your skills to ~/ui-synced/roborepo-workspace.");
+    await expect(sourceRow(page, "local")).toContainText(path.join(picked, "roborepo-workspace", "packages"));
+    expect(cli("workspace", "status").stdout).toContain("location: chosen");
+    expect(fs.existsSync(path.join(picked, "Photos"))).toBe(true);
+  } finally {
+    const token = await portalToken(page);
+    await page.request.post("/api/workspace/move", { data: { path: original }, headers: { "X-Cli-Portal-Token": token } });
+    fs.rmSync(path.join(cliEnv.ROBOREPO_STATE_ROOT, "workspace-root.json"), { force: true });
+    fs.rmSync(picked, { recursive: true, force: true });
+  }
 });

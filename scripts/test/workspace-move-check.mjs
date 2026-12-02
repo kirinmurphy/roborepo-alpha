@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+// Moving the workspace (workspace-move.mjs), each case in a child process with its own HOME and
+// state root, since the workspace location is read once per process:
+// - never chosen: origin "default"; keeping it records the choice;
+// - an empty or new folder takes the workspace as is; one with other things in it gets a
+//   roborepo-workspace folder; the old folder is left as it was;
+// - the moved-to location is live in the same process (the portal never restarts);
+// - a folder that already is a workspace is adopted, unless the current one holds the user's
+//   files; the current workspace, a folder inside it, a relative path, a file, and
+//   ROBOREPO_WORKSPACE_ROOT are refused.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const moveModule = path.join(here, "..", "cli", "workspace-move.mjs");
+const rootsModule = path.join(here, "..", "cli", "roots.mjs");
+
+// Runs `body` (an async function's source, given `m` and `roots`) in a fresh process; returns its
+// JSON result, or { error, code } when it threw a WorkspaceMoveError.
+function run(home, body, env = {}) {
+  const script = `
+    const m = await import(${JSON.stringify(moveModule)});
+    const roots = await import(${JSON.stringify(rootsModule)});
+    try {
+      const out = await (${body})(m, roots);
+      process.stdout.write(JSON.stringify(out ?? null));
+    } catch (error) {
+      if (!(error instanceof m.WorkspaceMoveError)) throw error;
+      process.stdout.write(JSON.stringify({ error: error.message, code: error.code }));
+    }`;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, HOME: home, ROBOREPO_STATE_ROOT: path.join(home, ".roborepo"), ROBOREPO_WORKSPACE_ROOT: "", ...env },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-workspace-move-")));
+try {
+  const home = path.join(tmp, "home");
+  fs.mkdirSync(path.join(home, "Dropbox", "Photos"), { recursive: true });
+  fs.mkdirSync(path.join(home, "empty"), { recursive: true });
+  const defaultRoot = path.join(home, ".roborepo", "workspace");
+
+  // Never chosen, and nothing of the user's yet.
+  const fresh = run(home, "async (m) => m.workspaceInfo()");
+  assert.deepEqual(fresh, { root: defaultRoot, display: "~/.roborepo/workspace", origin: "default", userFiles: 0 });
+
+  // Refusals, before anything moves.
+  assert.equal(run(home, "async (m) => m.planWorkspaceMove('relative/folder')").code, "usage");
+  fs.writeFileSync(path.join(home, "a-file"), "x");
+  assert.equal(run(home, "async (m) => m.planWorkspaceMove('~/a-file')").code, "usage");
+  assert.match(run(home, `async (m) => m.planWorkspaceMove(${JSON.stringify(path.join(defaultRoot, "inner"))})`).error, /inside the current one/);
+  assert.match(run(home, "async (m) => m.planWorkspaceMove('~/empty')", { ROBOREPO_WORKSPACE_ROOT: path.join(tmp, "pinned") }).error, /ROBOREPO_WORKSPACE_ROOT/);
+
+  // A folder holding other things gets its own roborepo-workspace folder; an empty one is used as is.
+  assert.deepEqual(run(home, "async (m) => m.planWorkspaceMove('~/Dropbox')"), { destination: path.join(home, "Dropbox", "roborepo-workspace"), display: "~/Dropbox/roborepo-workspace", mode: "copy" });
+  assert.equal(run(home, "async (m) => m.planWorkspaceMove('~/empty')").destination, path.join(home, "empty"));
+
+  // The user's skill moves with the workspace; the old folder keeps its copy; the same process sees
+  // the new location through the live bindings.
+  fs.mkdirSync(path.join(defaultRoot, "packages", "mine", "skills", "mine"), { recursive: true });
+  fs.writeFileSync(path.join(defaultRoot, "workspace.json"), "{}\n");
+  fs.writeFileSync(path.join(defaultRoot, "packages", "mine", "skills", "mine", "SKILL.md"), "# mine\n");
+  const moved = run(home, `async (m, roots) => {
+    const result = m.moveWorkspace('~/Dropbox');
+    return { result, live: roots.workspacePackagesDir, info: m.workspaceInfo() };
+  }`);
+  const destination = path.join(home, "Dropbox", "roborepo-workspace");
+  assert.equal(moved.result.mode, "copy");
+  assert.equal(moved.result.fromDisplay, "~/.roborepo/workspace");
+  assert.equal(moved.live, path.join(destination, "packages"));
+  assert.deepEqual({ origin: moved.info.origin, userFiles: moved.info.userFiles }, { origin: "chosen", userFiles: 1 });
+  assert.ok(fs.existsSync(path.join(destination, "packages", "mine", "skills", "mine", "SKILL.md")), "the skill was copied");
+  assert.ok(fs.existsSync(path.join(defaultRoot, "packages", "mine", "skills", "mine", "SKILL.md")), "the old folder is untouched");
+  assert.ok(fs.existsSync(path.join(home, "Dropbox", "Photos")), "the picked folder's own files are untouched");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, ".roborepo", "workspace-root.json"), "utf8")), { workspaceRoot: destination });
+
+  // A new process reads the pointer; moving onto where it already is, is refused.
+  assert.equal(run(home, "async (m) => m.workspaceInfo().root"), destination);
+  assert.match(run(home, "async (m) => m.planWorkspaceMove('~/Dropbox')").error, /already your workspace/);
+
+  // Adopting an existing workspace is refused while the current one holds the user's files ...
+  assert.match(run(home, `async (m) => m.planWorkspaceMove(${JSON.stringify(defaultRoot)})`).error, /can't merge two workspaces/);
+  // ... and allowed from an empty one, using that workspace as it is.
+  const other = path.join(tmp, "home2");
+  fs.mkdirSync(other, { recursive: true });
+  const adopted = run(other, `async (m) => m.moveWorkspace(${JSON.stringify(destination)})`);
+  assert.equal(adopted.mode, "adopt");
+  assert.equal(run(other, "async (m) => m.workspaceInfo().userFiles"), 1);
+
+  // Keeping the workspace where it is records the choice.
+  const third = path.join(tmp, "home3");
+  fs.mkdirSync(third, { recursive: true });
+  assert.equal(run(third, "async (m) => m.keepWorkspace().origin"), "chosen");
+  console.log("workspace-move-check: ok");
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

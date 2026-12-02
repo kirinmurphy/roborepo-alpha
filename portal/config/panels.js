@@ -382,6 +382,70 @@ const ADD_SOURCE_TEXT = {
   },
 };
 
+// Choosing where the user's own skills live. The picker browses; under it, the service says where
+// the workspace would land for the folder in view (a `roborepo-workspace` folder inside one that
+// holds other things) or why it can't, and the submit waits for that answer. Resolves with the
+// chosen folder, or null when closed.
+export function createWorkspaceMoveDialog() {
+  const dialogEl = document.getElementById("workspace-move-modal");
+  const formEl = document.getElementById("workspace-move-form");
+  const pickerEl = document.getElementById("workspace-move-picker");
+  const previewEl = document.getElementById("workspace-move-preview");
+  const submitEl = document.getElementById("workspace-move-submit");
+  let settle = null;
+  let preview = 0;
+
+  function finish(value) {
+    const resolve = settle;
+    settle = null;
+    if (dialogEl.open) dialogEl.close();
+    resolve?.(value);
+  }
+
+  async function describe() {
+    const current = ++preview;
+    submitEl.disabled = true;
+    previewEl.classList.remove("error");
+    previewEl.textContent = "";
+    try {
+      const plan = await api.previewWorkspaceMove(pickerEl.value);
+      if (current !== preview) return;
+      previewEl.textContent = plan.mode === "adopt"
+        ? `${plan.display} is already a RoboRepo workspace; RoboRepo will use it as it is.`
+        : `Your skills will be kept in ${plan.display}.`;
+      submitEl.disabled = false;
+    } catch (error) {
+      if (current !== preview) return;
+      previewEl.textContent = error.message;
+      previewEl.classList.add("error");
+    }
+  }
+
+  pickerEl.addEventListener("change", describe);
+  document.getElementById("workspace-move-close").addEventListener("click", () => finish(null));
+  document.getElementById("workspace-move-cancel").addEventListener("click", () => finish(null));
+  dialogEl.addEventListener("cancel", () => finish(null));
+  portalWireBackdropClose(dialogEl, () => finish(null));
+  formEl.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!submitEl.disabled) finish(pickerEl.value);
+  });
+
+  function ask() {
+    finish(null);
+    previewEl.textContent = "";
+    submitEl.disabled = true;
+    return new Promise((resolve) => {
+      settle = resolve;
+      dialogEl.showModal();
+      // The picker keeps its folder between opens, so describe it again even when it doesn't move.
+      pickerEl.open(pickerEl.value || "~").then(describe);
+    });
+  }
+
+  return { ask };
+}
+
 export function createAddSourceDialog() {
   const dialogEl = document.getElementById("add-source-modal");
   const formEl = document.getElementById("add-source-form");

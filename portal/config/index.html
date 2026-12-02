@@ -151,6 +151,29 @@
         </div>
       </form>
     </dialog>
+    <!-- Where the user's own skills live: browse to a folder, see where the workspace would land. -->
+    <dialog id="workspace-move-modal" class="portal-dialog" aria-labelledby="workspace-move-title" data-dialog-size="md">
+      <form method="dialog" id="workspace-move-form">
+        <div class="modal-head">
+          <div class="modal-head-main">
+            <span class="modal-title" id="workspace-move-title">Choose Where to Keep Your Skills</span>
+            <portal-close-button id="workspace-move-close"></portal-close-button>
+          </div>
+        </div>
+        <div class="modal-body add-source-body">
+          <p class="add-source-note">A synced folder (Dropbox, iCloud Drive) or a Git repo you push keeps them backed up.</p>
+          <div class="add-source-field">
+            <span id="workspace-move-picker-label">Folder</span>
+            <folder-picker id="workspace-move-picker" aria-labelledby="workspace-move-picker-label"></folder-picker>
+          </div>
+          <p class="workspace-move-preview" id="workspace-move-preview" role="status"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-btn="secondary" id="workspace-move-cancel">Cancel</button>
+          <button type="submit" data-btn="cta" id="workspace-move-submit">Keep Skills Here</button>
+        </div>
+      </form>
+    </dialog>
     <!-- System / Local / Remote: where a package comes from, with the service's counts. -->
     <template id="tpl-package-tabs">
       <div class="package-tabs" role="tablist" aria-label="Package tabs"></div>
@@ -224,12 +247,29 @@
         <div class="item-status error" data-slot="error"></div>
       </div>
     </template>
+    <!-- Local before any skill: where they will live, then how to write one. -->
     <template id="tpl-sources-onboarding-local">
-      <div class="sources-onboarding">
-        <strong>No local packages yet</strong>
-        <p>Ask your agent to “save this as a skill”. It lands in Workspace below, used in place.</p>
-        <p>Or add a folder of packages you already have.</p>
-        <button type="button" data-btn="secondary" data-slot="add">Add a Folder</button>
+      <div class="sources-onboarding sources-steps">
+        <strong>Create your own skills</strong>
+        <ol>
+          <li data-slot="step-folder">
+            <span class="sources-step-title">Choose where to keep them</span>
+            <span class="sources-step-body" data-slot="folder-body">A synced folder (Dropbox, iCloud Drive) or a Git repo keeps them backed up.</span>
+            <span class="sources-step-actions" data-slot="folder-actions">
+              <button type="button" data-btn="cta" data-slot="choose">Choose a Folder</button>
+              <button type="button" data-btn="text" data-slot="keep">Keep them on this computer</button>
+            </span>
+          </li>
+          <li data-slot="step-write">
+            <span class="sources-step-title">Write one with your agent</span>
+            <span class="sources-step-body">Talk through what the skill should do, then run <code>/skill-write</code>. It saves the skill here, off until you turn it on.</span>
+            <span class="sources-step-actions" data-slot="write-actions" hidden>
+              <button type="button" data-btn="secondary" data-slot="enable-write">Turn On Skill Writing</button>
+              <span class="sources-step-hint">Adds <code>/skill-write</code> to your harnesses.</span>
+            </span>
+          </li>
+        </ol>
+        <p class="sources-step-aside">Already have a folder of skills? <button type="button" data-btn="text" data-slot="add">Add a Folder</button></p>
       </div>
     </template>
     <template id="tpl-sources-onboarding-remote">

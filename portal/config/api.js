@@ -102,3 +102,22 @@ export function updatePackage(ref, change = null) {
 export function removePackage(ref) {
   return resultOf(portalSendJson("DELETE", `/api/packages/installed/${segment(ref)}`));
 }
+
+// The workspace (/api/workspace): where the user's own skills live. These answer plain JSON, and a
+// refusal throws with its message and `code`.
+export function fetchWorkspace() {
+  return portalGetJson("/api/workspace");
+}
+
+// Where moving the workspace to `path` would put it: { destination, display, mode }.
+export function previewWorkspaceMove(path) {
+  return portalGetJson(`/api/workspace/move?${new URLSearchParams({ path })}`);
+}
+
+export function moveWorkspace(path) {
+  return portalPostJson("/api/workspace/move", { path });
+}
+
+export function keepWorkspace() {
+  return portalPostJson("/api/workspace/keep", {});
+}

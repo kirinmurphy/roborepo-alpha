@@ -71,6 +71,18 @@ From a development checkout, two more commands render generated files after you 
 | `roborepo config rules --check` | Verifies generated Claude/Codex global instruction files. |
 | `roborepo config permissions [--render\|--check]` | Applies permissions to live harness config; `--render` / `--check` render or verify the generated outputs from `manifests/inventory/agent-permissions.json` (development checkout). |
 
+## Workspace
+
+The workspace is RoboRepo's folder for what you make: your own skills, overrides, and MCP list.
+
+| Command | What it does |
+| --- | --- |
+| `roborepo workspace status` | Prints where the workspace is, and on its `location:` line whether you chose that (`chosen`), never chose (`default`), or `ROBOREPO_WORKSPACE_ROOT` sets it (`env`). |
+| `roborepo workspace move <folder>` | Copies the workspace into `<folder>` (into `<folder>/roborepo-workspace` when the folder holds other things), points RoboRepo at it, and re-applies it to every harness. A folder that already is a workspace is used as it is, unless the current one holds your files. The old folder is left as it was. |
+| `roborepo workspace use <path>` | Points RoboRepo at `<path>`, creating a workspace there if needed, without copying anything. |
+| `roborepo workspace apply` | Re-applies the workspace's packages that are on, and its skills and commands, to every harness. |
+| `roborepo workspace validate` | Checks the workspace's files. |
+
 ## Uninstall
 
 | Command | What it does |

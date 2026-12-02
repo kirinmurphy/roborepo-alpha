@@ -17,6 +17,7 @@ import { repositoriesRoutes } from "./portal-routes-repositories.mjs";
 import { usageRoutes } from "./portal-routes-usage.mjs";
 import { settingsRoutes } from "./portal-routes-settings.mjs";
 import { foldersRoutes } from "./portal-routes-folders.mjs";
+import { workspaceRoutes } from "./portal-routes-workspace.mjs";
 import { handleMetadataAsset } from "./portal-routes-metadata.mjs";
 
 // Every domain's route table, concatenated once — the single enumerable list of this portal's
@@ -32,6 +33,7 @@ const API_ROUTE_TABLES = [
   usageRoutes,
   settingsRoutes,
   foldersRoutes,
+  workspaceRoutes,
   telemetryRoutes,
 ];
 validateRouteTables(API_ROUTE_TABLES);
