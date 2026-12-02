@@ -15,8 +15,10 @@ export ROBOREPO_SKIP_NODE_RELEASE_CHECK=1
 export ROBOREPO_SKIP_PROTECTION_CHECK=1
 export ROBOREPO_SKIP_AGENT_IDENTITY_CHECK=1
 # A real uninstall stops every process started from its checkout, including a live portal the user
-# runs from this one; a root nothing runs from leaves the sweep nothing to signal.
+# runs from this one; a root nothing runs from leaves the sweep nothing to signal. It also signals the
+# PID in ROBOREPO_PORTAL_PID_PATH, so an inherited value naming a live portal is replaced too.
 export ROBOREPO_UNINSTALL_PROCESS_ROOT="${TMPDIR:-/tmp}/roborepo-test-process-root-never-match-$$"
+export ROBOREPO_PORTAL_PID_PATH="${TMPDIR:-/tmp}/roborepo-test-portal-pid-never-exists-$$.pid"
 # Run fixture git as a human would, without the agent hooks an agent shell carries (see ci.sh).
 while IFS='=' read -r name _; do
   [[ "${name}" =~ ^GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+)$ ]] && unset "${name}"

@@ -4,8 +4,9 @@
 // uninstall.sh stops every process started from its own checkout, and a sandboxed HOME does not
 // narrow that: a test that runs it from the developer's checkout stops the portal they have open
 // from that same checkout. lib/uninstall-process-sweep.mjs explains the mechanism. This check fails
-// when a test file reaches uninstall without ROBOREPO_UNINSTALL_PROCESS_ROOT or the helper that sets
-// it, so the next uninstall test cannot quietly bring the problem back.
+// when a test file reaches uninstall without the helper, or (in a shell test) without both
+// ROBOREPO_UNINSTALL_PROCESS_ROOT and ROBOREPO_PORTAL_PID_PATH, so the next uninstall test cannot
+// quietly bring the problem back.
 //
 // It reads source text, so it sees direct calls: uninstall.sh by name, `roborepo uninstall`, or the
 // CLI invoked with an "uninstall" argument. Comment lines are skipped so a file that only mentions
@@ -26,7 +27,9 @@ const EXEMPT = new Map([
 ]);
 
 const RUNS_UNINSTALL = /uninstall\.sh\b|roborepo uninstall\b|\[\s*["'`]uninstall["'`]/;
-const ISOLATES = /ROBOREPO_UNINSTALL_PROCESS_ROOT|isolateUninstallProcessSweep|withIsolatedUninstallSweep/;
+// The helper covers both variables the sweep reads; a shell test sets both itself.
+const USES_HELPER = /isolateUninstallProcessSweep|withIsolatedUninstallSweep/;
+const SETS_BOTH = (code) => /ROBOREPO_UNINSTALL_PROCESS_ROOT/.test(code) && /ROBOREPO_PORTAL_PID_PATH/.test(code);
 const COMMENT = /^\s*(\/\/|#|\*|\/\*)/;
 
 function walk(dir) {
@@ -47,7 +50,7 @@ for (const file of walk(testDir)) {
   if (!RUNS_UNINSTALL.test(code)) continue;
   runners.push(relative);
   if (EXEMPT.has(relative)) continue;
-  if (!ISOLATES.test(code)) missing.push(relative);
+  if (!USES_HELPER.test(code) && !SETS_BOTH(code)) missing.push(relative);
 }
 
 // Known runners: if the pattern stops seeing these, it has stopped seeing anything.
@@ -58,7 +61,7 @@ for (const known of ["managed-uninstall-check.mjs", "package-lifecycle-check.mjs
 assert.deepEqual(
   missing,
   [],
-  `these test files run a real uninstall without isolating its process sweep, so running them stops live portals started from this checkout. Call isolateUninstallProcessSweep() from scripts/test/lib/uninstall-process-sweep.mjs (or export ROBOREPO_UNINSTALL_PROCESS_ROOT in a shell test):\n  ${missing.join("\n  ")}`,
+  `these test files run a real uninstall without isolating its process sweep, so running them stops live portals started from this checkout. Call isolateUninstallProcessSweep() from scripts/test/lib/uninstall-process-sweep.mjs (or export ROBOREPO_UNINSTALL_PROCESS_ROOT and ROBOREPO_PORTAL_PID_PATH in a shell test):\n  ${missing.join("\n  ")}`,
 );
 
 console.log(`uninstall process isolation checks passed (${runners.length} files run uninstall)`);
