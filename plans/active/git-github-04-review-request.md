@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: Wait for the "Git Hosts as Providers" pull request (kirinmurphy/roborepo-alpha#96) to merge, then run /plan-execute on this plan; it is written for that pull request's module layout.
+next_action: Implementation is committed and pushed as draft pull request kirinmurphy/roborepo-alpha#111; the run continues with its validator passes, then the hand-off (base merge, review request, CI watch) and the submit to review.
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
@@ -286,29 +286,29 @@ None of them names CodeRabbit.
 
 ## Implementation plan
 
-- [ ] Confirm pull request 96 has merged and that the paths in "The forge provider layer this plan
+- [x] Confirm pull request 96 has merged and that the paths in "The forge provider layer this plan
       builds on" exist on `main`. If a path or method name there changed in review, correct this
       plan's touchpoints before writing code.
-- [ ] Add the two forge methods, reading a pull request's comments, head commit time, and opened
+- [x] Add the two forge methods, reading a pull request's comments, head commit time, and opened
       time, and `comment`, to the `pull-requests` required methods in `modules/forge/contract.mjs` and to
       `modules/forge/providers/github/pull-requests.mjs`.
-- [ ] Write `modules/delivery/reviewers/coderabbit.mjs` with `assess`, `requestText`, and
+- [x] Write `modules/delivery/reviewers/coderabbit.mjs` with `assess`, `requestText`, and
       `classifyReply`, matching the markers and phrases in Context.
-- [ ] Write `modules/delivery/review-requests.mjs`: the registry, the 20-second wait for reviewer
+- [x] Write `modules/delivery/review-requests.mjs`: the registry, the 20-second wait for reviewer
       comments, the post, the 60-second reply wait, and the output
       lines.
-- [ ] Add `request-review` to `scripts/cli/delivery.mjs` and its usage line, with a command
+- [x] Add `request-review` to `scripts/cli/delivery.mjs` and its usage line, with a command
       definition beside the others in `manifests/platform/cli/command-definitions/delivery/`.
-- [ ] Add `roborepo delivery request-review` to the `guarded-delivery` rule in
+- [x] Add `roborepo delivery request-review` to the `guarded-delivery` rule in
       `manifests/inventory/agent-permissions.json`, name the review request in that rule's
       description, and regenerate the rendered permissions under `generated/`.
-- [ ] Register `coderabbit-reviewer-check.mjs` in `scripts/test/check-groups.json`, beside
+- [x] Register `coderabbit-reviewer-check.mjs` in `scripts/test/check-groups.json`, beside
       `delivery-operations-check.mjs`.
-- [ ] Move the pull request feedback rule into `plan-execute/references/pr-feedback.md` and link
+- [x] Move the pull request feedback rule into `plan-execute/references/pr-feedback.md` and link
       it from both skills.
-- [ ] Update the handoff, plan-review, final-report, and delivery rule text, and their pins in
+- [x] Update the handoff, plan-review, final-report, and delivery rule text, and their pins in
       `scripts/test/plan-suite-skills-check.mjs`.
-- [ ] Update the docs under Documentation impact.
+- [x] Update the docs under Documentation impact.
 
 ## Validation
 
@@ -342,10 +342,17 @@ Tests, each written to fail before the change:
 ## Not tested
 
 - [ ] A real plan run requests a review at its hand-off push, handles the feedback before marking
-      the pull request ready, and the report shows CodeRabbit's answer. Needs a person: it spends a
-      review from the repo's hourly allowance, and the user decides when.
-- [ ] CodeRabbit honors `@coderabbitai review` on a draft pull request. If it refuses, the request
-      moves to Mark ready or a retry is added there. Needs a person: same reason.
+      the pull request ready, and the report shows CodeRabbit's answer. Steps: let `/plan-execute`
+      hand off a plan whose pull request CodeRabbit has commented on. Expected: the hand-off prints
+      `CodeRabbit: review started` (or a rate-limited line), the pull request carries one
+      `@coderabbitai review` comment for that head, and the report's Review line shows the same
+      line and whether the feedback was handled. Needs a person: it spends a review from the repo's
+      hourly allowance, and the user decides when.
+- [ ] CodeRabbit honors `@coderabbitai review` on a draft pull request. Steps: on a draft pull
+      request CodeRabbit has commented on, run `roborepo delivery request-review` from its branch's
+      checkout. Expected: `CodeRabbit: review started`. If it prints `request not completed`
+      instead, the request moves to Mark ready or a retry is added there. Needs a person: it spends
+      a review from the repo's hourly allowance, and the user decides when.
 
 ## Documentation impact
 
@@ -388,3 +395,30 @@ Tests, each written to fail before the change:
 - 2026-12-01, agent: no automatic second request at Mark ready after a refusal. Whether CodeRabbit
   refuses requests on drafts is unverified, so a refusal is reported for the user to re-request,
   like a rate limit, until the draft check in Not tested settles it.
+- 2026-12-02, agent: the forge read method is `readConversation(cwd, repo, number)`, returning
+  `{ createdAt, commits: [{ oid, committedAt }], comments: [{ author, body, createdAt,
+  viewerDidAuthor }] }`. The head commit time is taken from the commit whose `oid` is the pushed
+  head, not the last list entry, and the command refuses (exit 1) when the list lacks it. Returning
+  only the last commit's time was rejected: it trusts the list's order.
+- 2026-12-02, agent: after posting, the request's time is read back from the host (the newest
+  request by this identity after the head commit) rather than taken from the local clock, so a
+  clock skew cannot pair the request with an older reply. Until the posted comment is visible the
+  outcome counts as pending.
+- 2026-12-02, agent: an earlier request still waiting for its reply (`already requested:` with no
+  reply yet) gets the same 60-second reply wait as a new one, so a rerun right after a request
+  reports the answer instead of "no answer".
+- 2026-12-02, agent: the fake `gh` keeps the conversation in a state file that `pr view` reads and
+  `pr comment` appends to (with the reviewer's configured reply), and can add the reviewer's
+  summary after a set number of reads. The plan described a fixed sequence of `pr view`
+  responses; the state file covers the same cases and also proves the second run sees the first
+  run's comment.
+- 2026-12-02, agent: the "no answer" line states the wait it used (`no answer within <n> s`), which
+  is 60 s from the CLI; tests with millisecond waits print 0 s.
+- 2026-12-02, agent: known limit, unverified: `gh pr view --json comments` may return only a
+  bounded number of conversation comments on a very long thread. On such a pull request an earlier
+  request or a reply could be missed, which would post one extra request or print "no answer"; no
+  pull request on this repo has come near that size.
+- 2026-12-02, agent: the comment fixtures in `scripts/test/fixtures/coderabbit-comments.json` keep
+  each body's first 20 lines and replace CodeRabbit's dashboard and image links with
+  `https://example.invalid/link`, so the fixture carries the markers and phrases without account
+  links.
