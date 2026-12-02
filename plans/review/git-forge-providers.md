@@ -1,6 +1,6 @@
 ---
 id: m7gjz0p6
-next_action: Review pending on PR kirinmurphy/roborepo-alpha#96 - decide the open finding (keep or restore the changed branch-protection fix text for GitHub repos without rulesets), get the branch pushed (the pre-push health check fails on main too until PR 108 merges), then walk through the open Not tested entry (both setup forms in a real terminal) and rerun /plan-review.
+next_action: Review pending on PR kirinmurphy/roborepo-alpha#96 - walk through the open Not tested entry with the user (both setup forms in a real terminal with the bot set up), confirm CI and the Validator pass at the branch tip, then ask for approval. Rerun /plan-review to resume.
 blocked_by: []
 depends_on: ["w7vls1yk"]
 related: ["f0jwe76j", "developer-runtime-remote-branch-status", "3xh2sq32"]
@@ -571,6 +571,13 @@ None. The decisions made while writing this plan are in the Decision log.
   Settings shows an error instead of the row, where before both decided from the repo id alone.
   Accepted as a degraded read: the same server answers every other portal request. The same failure
   on the Agents page leaves identity packages in its package list, so they get a toggle there.
+- December 2, 2026 (user decision, in review): a third deliberate exception to the
+  no-changed-expectations rule. On a GitHub repo for which GitHub offers no rulesets, the
+  `protection` finding in status, doctor, and the portal card says RoboRepo cannot set the rules
+  there and lists the manual steps in the repo's GitHub settings, where `main` says "A repo admin
+  should run roborepo protect". Kept because `roborepo protect` refuses that repo, so the old fix
+  could not help. Alternative: restore `main`'s text for GitHub and use the new wording only for a
+  host without `branch-protection`. `github-identity-status-check.mjs` holds the wording.
 
 ## Documentation impact
 
@@ -616,7 +623,7 @@ None. The decisions made while writing this plan are in the Decision log.
 - [x] Doctor's crash line lost "GitHub" from its wording — fixed (8d448421)
 - [x] The second-provider checklist missed uninstall's fixed `github-agent` state folder (`scripts/install/uninstall-lib.sh`) and the Plans page's `git:github.com/` protection-notice filter (`portal/plans/app.js`) — fixed in review (3326319a)
 - [x] The before/after comparison's evidence predated four code commits on the compared paths — rerun in review at 9f488bcd; see Not tested
-- [ ] On a GitHub repo whose plan offers no rulesets, the `protection` finding's message and fix text changed (`checkProtection`, `modules/forge/agent-identity.mjs`, commit 87d2873f): the fix now gives manual steps in the repo's GitHub settings instead of pointing at `roborepo protect`. Validation allows only two changed strings, the Decision log does not record this one, and no test covers the GitHub path — escalated to the human: keep it as a third recorded exception with a test, or restore `main`'s text for GitHub
+- [x] On a GitHub repo for which GitHub offers no rulesets, the `protection` finding's fix text changed without a Decision log entry or a test (`checkProtection`, `modules/forge/agent-identity.mjs`, commit 87d2873f) — the user chose to keep the new text (Decision log, December 2); test added in review (50e87a8e)
 
 ### Verification
 - Validation pass 1 at d5ec928b (fresh-context subagent): 4 actionable fix findings, all fixed in d5de920d
@@ -624,13 +631,13 @@ None. The decisions made while writing this plan are in the Decision log.
 - Validation pass 3 at 2d3005b4 (fresh-context subagent): 1 actionable fix finding, fixed in 8d448421; Home's one-account read added to the second-provider checklist
 - Validation pass 4 at 8d448421 (fresh-context subagent): clean, notes only (Settings heading flashes "Agent Accounts" before the provider list loads; design rules 3 and 6 have no dedicated test, which the Validation list does not require)
 - Review 2026-12-01: `main` (2214d9e2) merged into the branch as 9f488bcd, no conflicts; it brought only plan-suite skill text, one doc line, and `plan-suite-skills-check.mjs`, which passed
-- CI passed at 2d415979, the commit before that merge (ubuntu, macos, windows-installer). No CI result exists for 9f488bcd or 3326319a: the push was refused by the pre-push check (base failure below), and the full gate was not run locally
-- Base failure: `bash scripts/doctor.sh --quiet` fails with "README Automatic Helpers table missing helper-only skill: security-audit" from the `main` checkout too
+- CI passed at 2d415979, the commit before that merge (ubuntu, macos, windows-installer)
+- The first push was refused by the pre-push check: `bash scripts/doctor.sh --quiet` failed with "README Automatic Helpers table missing helper-only skill: security-audit", from the `main` checkout too. `main` fixed it (a496fccf); merged into the branch as 0a065c5a on 2026-12-02, no conflicts, after which `doctor passed (101 checks)` and the push went through
 - Plan checks at 9f488bcd, each `node scripts/test/<name>.mjs`, all passed: `forge-provider-contract-check`, `forge-provider-parity-check`, `forge-host-scoping-check`, `github-identity-status-check`, `github-setup-check`, `repository-agent-identity-check`, `protect-check`, `protected-branch-push-check`, `github-agent-identity-package-check`, `github-agent-identity-render-check`, `git-exec-identity-check`, `permissions-render-live-characterization-check`, `local-config-repair-render-check`, `claude-sandbox-projection-check`; portal UI specs `agent-identity-settings` (2 passed) and `agent-identity` (28 passed)
 - `scripts/test/doctor-protection-check.mjs` (not changed by this plan) did not pass locally: it stops on the base doctor failure above
 - Validation pass 5 at 9f488bcd (fresh-context subagent, review): 2 actionable fix findings, both resolved (3326319a, and the rerun comparison); 1 actionable escalate finding, open. The checklist fix is prose only and was not revalidated
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: 3326319a (not pushed; full id recorded when the review completes)
-- Base commit: 2214d9e266c6aa56fd31ef2e636e9515b08882c0
+- Reviewed implementation commit: 0a065c5a98d63d19b2b8913834884470764df1c4 (CI and the Validator pass over the review's fixes still running)
+- Base commit: a496fccfef423e137a1bc7b1b9da87dc435b0463
