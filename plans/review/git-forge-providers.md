@@ -1,6 +1,6 @@
 ---
 id: m7gjz0p6
-next_action: Review pending on PR kirinmurphy/roborepo-alpha#96 - walk through the open Not tested entry with the user (both setup forms in a real terminal with the bot set up), confirm CI and the Validator pass at the branch tip, then ask for approval. Rerun /plan-review to resume.
+next_action: Review is complete and CI is green on PR kirinmurphy/roborepo-alpha#96; the plan waits for the owner's approval of commit ba0bcae6. Rerun /plan-review to record it.
 blocked_by: []
 depends_on: ["w7vls1yk"]
 related: ["f0jwe76j", "developer-runtime-remote-branch-status", "3xh2sq32"]
@@ -608,9 +608,14 @@ None. The decisions made while writing this plan are in the Decision log.
       "Agent GitHub account" card. — Verified by agent 2026-11-28 at d5ec928b: portal started from
       the worktree on port 4871 with the user's state, read in the browser pane → Settings row with
       the bot and token expiry; Home card titled "Agent GitHub account" with all five items done.
-- [ ] `roborepo git github setup` and `roborepo github setup` behave the same on the interactive
+- [x] `roborepo git github setup` and `roborepo github setup` behave the same on the interactive
       already-done path with the real bot. Needs a person: setup needs a real terminal and agents
-      are denied it; the check covers both forms only on the no-terminal refusal path.
+      are denied it; the check covers both forms only on the no-terminal refusal path. — Run by the
+      user 2026-12-02 at ba0bcae6: `node scripts/cli/main.mjs git github setup`, then
+      `node scripts/cli/main.mjs github setup`, from the worktree → both printed the same eight
+      "already done" step lines and the same package step, asked nothing, and ended the same way.
+      The one differing line is `permissions: ~/.codex/rules/roborepo.rules` in the first run only:
+      that run rewrote the file (its modification time matches), so the second had nothing to write.
 
 ## Review
 
@@ -637,8 +642,10 @@ None. The decisions made while writing this plan are in the Decision log.
 - `scripts/test/doctor-protection-check.mjs` (not changed by this plan) did not pass locally: it stops on the base doctor failure above
 - Validation pass 5 at 9f488bcd (fresh-context subagent, review): 2 actionable fix findings, both resolved (3326319a, and the rerun comparison); 1 actionable escalate finding, open. The checklist fix is prose only and was not revalidated
 - Validation pass 6 at 0a065c5a (fresh-context subagent, review, over the review's own changes): clean, two notes on the checklist's wording, corrected in ba0bcae6 (prose only, not revalidated)
+- CI passed at ba0bcae6 (ubuntu, macos, windows-installer), the head of PR 96
+- Both setup runs ended "The package did not install completely" on the user's machine: its harness settings hold the Git include as the home-relative path older releases wrote, which the package step will not overwrite. The code that decides this (`scripts/cli/package-config-patches.mjs`, `package-runtime-assets.mjs`) is identical on `main`, and the branch's change to `agent-identity-package.mjs` only passes the provider through; not run on `main` to confirm
 
 ### Result
-- Status: pending
-- Reviewed implementation commit: ba0bcae6 (pushed; CI still running, full id recorded when the review completes)
+- Status: complete
+- Reviewed implementation commit: ba0bcae6777f9b40ec37200a258f5112d9a295a9
 - Base commit: a496fccfef423e137a1bc7b1b9da87dc435b0463
