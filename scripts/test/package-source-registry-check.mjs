@@ -68,6 +68,9 @@ try {
   run(`s.writeSourceConfig([...s.readSourceConfig().sources, { id: "team", type: "path", path: ${JSON.stringify(extra)}, trust: "local" }]); return true;`);
   const withTeam = run(`return c.loadPackageCatalog({ includeUnavailable: true }).map((p) => [p.id, p.sourceId, p.tab]);`);
   assert.deepEqual(withTeam.find(([id]) => id === "gamma"), ["gamma", "team", "custom"]);
+  // The bundled view leaves out the workspace and every added source, so the repo's own docs
+  // checks never require a package someone installed on their machine.
+  assert.deepEqual(run(`return c.loadBundledPackageCatalog({ includeUnavailable: true }).map((p) => p.id);`), ["alpha"]);
   // A disabled source contributes nothing.
   run(`s.writeSourceConfig(s.readSourceConfig().sources.map((r) => r.id === "team" ? { ...r, enabled: false } : r)); return true;`);
   assert.ok(!run(`return c.loadPackageCatalog({ includeUnavailable: true }).map((p) => p.id);`).includes("gamma"));

@@ -321,6 +321,14 @@ export function loadPackageCatalog({ includeUnavailable = false, env = process.e
   return available.sort(packageSort);
 }
 
+// Only the packages that ship with the application, leaving out every source the user added (git
+// sources and their local workspace). Checks of what RoboRepo itself ships (its README, generated
+// docs, catalog-wide tests) read this, so a package someone installs on their own machine never
+// has to be listed in this repo.
+export function loadBundledPackageCatalog(options) {
+  return loadPackageCatalog(options).filter((pkg) => pkg.sourceId === BUILTIN_SOURCE_ID);
+}
+
 export function findPackageInManifest(pkgId) {
   return loadPackageCatalog({ includeUnavailable: true }).find((pkg) => pkg.id === pkgId) || null;
 }
