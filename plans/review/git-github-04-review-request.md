@@ -348,11 +348,15 @@ Tests, each written to fail before the change:
       `@coderabbitai review` comment for that head, and the report's Review line shows the same
       line and whether the feedback was handled. Needs a person: it spends a review from the repo's
       hourly allowance, and the user decides when.
-- [ ] CodeRabbit honors `@coderabbitai review` on a draft pull request. Steps: on a draft pull
+- [x] CodeRabbit honors `@coderabbitai review` on a draft pull request. Steps: on a draft pull
       request CodeRabbit has commented on, run `roborepo delivery request-review` from its branch's
       checkout. Expected: `CodeRabbit: review started`. If it prints `request not completed`
       instead, the request moves to Mark ready or a retry is added there. Needs a person: it spends
       a review from the repo's hourly allowance, and the user decides when.
+      — Run by the user 2026-12-02 at e6c10ffe: on draft pull request 111,
+      `node scripts/cli/main.mjs delivery request-review` → printed `CodeRabbit: review started`;
+      one `@coderabbitai review` comment at 20:29:24Z, CodeRabbit replied "Action performed",
+      "Review triggered." at 20:29:33Z.
 
 ## Documentation impact
 
