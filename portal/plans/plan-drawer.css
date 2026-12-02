@@ -314,7 +314,7 @@ dialog#drawer::backdrop {
 .drawer-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 26px;
+  gap: 12px;
 }
 .drawer-grid section {
   border: 1px solid var(--line);
