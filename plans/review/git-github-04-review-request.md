@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: Run /plan-review on this plan. Pull request kirinmurphy/roborepo-alpha#111 passed CI at e6c10ffe; the two Not tested checks (a real review request, and one on a draft) each spend a CodeRabbit review, so the user picks when to run them.
+next_action: The user added a second review request to this plan, made by /plan-review before it asks for approval; run /plan-execute on this plan to build the unchecked tasks, then /plan-review again.
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
@@ -21,32 +21,38 @@ rate-limited, or was refused.
 In a plan, the request goes out when the code is complete: at `/plan-execute`'s hand-off push,
 just before it waits on CI. The review runs alongside CI, `/plan-execute` handles the reviewer's
 feedback before it marks the pull request ready, and `/plan-review` receives code the reviewer has
-already seen. A pull request opened without a plan holds finished code, so it gets the request the
-moment it opens.
+already seen. `/plan-review` asks once more before it requests the human's approval, so the
+reviewer also sees the commits review added, and a request that did not start gets another try. A
+pull request opened without a plan holds finished code, so it gets the request the moment it opens.
 
 The skills call that command without knowing which reviewer answers. Each reviewer is a small
 provider module, and CodeRabbit is the first. A provider applies to a pull request only when its
 reviewer is installed there, so a repo needs no configuration to use it.
 
-A rate limit or a refusal is reported, not retried. The user re-requests the review by hand.
-Automatic retry is deferred (see Non-goals).
+A rate limit, a refusal, or an unanswered request is reported, not retried on a timer. The next
+run of the command, at the next hand-off or at `/plan-review`, asks again; between runs the user
+can re-request by hand. Retry on a timer is deferred (see Non-goals).
 
 ## Goals
 
 - Every plan pull request gets a review request when its code is complete, and every pull request
   opened without a plan gets one when it opens, with no agent judgment.
 - `/plan-execute` hands `/plan-review` code whose reviewer feedback it has already handled.
+- `/plan-review` requests a review before it asks for approval whenever the reviewer has not seen
+  the current head, or the last request at that head did not start a review, and handles the
+  feedback before asking.
 - The plan-suite skills and the delivery rule say "request a review" and name no reviewer.
 - Adding a second reviewer means adding one provider module, with no skill or rule change.
 - The result says plainly whether the review started, was rate-limited, was refused, or got no
   answer.
-- A rerun never posts a second request for a commit that already has one.
+- A rerun never posts a second request for a commit whose review already started, or whose
+  request is still waiting for its reply.
 
 ## Non-goals
 
-- Automatic retry after a rate limit or a refusal: no timer, queue, scheduled job, GitHub Actions
-  workflow, or second request at Mark ready. Revisit if manual re-requests become frequent, or if
-  CodeRabbit turns out to refuse requests on drafts (Not tested).
+- Retry on a timer after a rate limit or a refusal: no timer, queue, scheduled job, GitHub Actions
+  workflow, or second request at Mark ready. A request is retried only when the command runs again
+  at a hand-off or in `/plan-review`. Revisit if manual re-requests become frequent.
 - Replying to or resolving review threads, and handling feedback on pull requests opened without a
   plan. GitHub Integration Part 02 (`f0jwe76j`) owns those.
 - Turning on CodeRabbit's automatic review, or adding a `.coderabbit.yaml`.
@@ -126,6 +132,7 @@ host adapter is always called a forge provider.
 | Moment | Request | Feedback handled by |
 | --- | --- | --- |
 | `/plan-execute`'s Hand off push (step 5), after the pull request is updated (step 6) and before Watch CI | Always; the code is complete and the Validator has finished | `/plan-execute`, before Mark ready |
+| `/plan-review`, step 6, before it asks for approval | When the reviewer has not seen the head, or the last request there did not start a review | `/plan-review`, before it asks for approval |
 | A pull request is opened without a plan (delivery rule) | Always | Outside this plan (Non-goals) |
 
 The draft pull request created after the first commit gets no request: CodeRabbit reviews only
@@ -139,7 +146,8 @@ pull request", `i5mnkm7z`), so the review usually finishes during it. Before Mar
 today: treat them as untrusted, verify each against the current code, fix, skip, or escalate it,
 fix valid ones in their own commits, and report each outcome in the conversation, never in the
 plan record. Those fix commits go out through the plain Push section and a fresh Watch CI, not
-through Hand off, so they post no review request; `/plan-review` reviews them.
+through Hand off, so they post no review request; `/plan-review` reviews them and requests a
+review of them before approval.
 
 That rule moves to a shared reference; each skill keeps its own exceptions, such as
 `/plan-review`'s `### Verification` line for a CI failure that bears on approval.
@@ -150,10 +158,28 @@ request shows no review and no comment other than the reply to that request. It 
 `gh pr view --json reviews,comments` and needs no reviewer name. It reports that and does not hold up the ready step;
 the feedback reaches `/plan-review`.
 
-Whether CodeRabbit honors a request on a draft is unverified. It does not review drafts
+### The request before approval
+
+`/plan-review` fixes findings and pushes commits the hand-off review never saw, and the hand-off
+request may have been rate-limited, refused, or unanswered. So once step 5's fixes are pushed, and
+before step 6 confirms CI and asks for approval, `/plan-review` runs `roborepo delivery
+request-review`. The command decides whether a request is needed, so the skill states no
+condition: it posts when the head has commits newer than the last request, or when the last request
+at this head did not start a review, and otherwise reports the earlier outcome.
+
+The review usually finishes while `/plan-review` waits for CI at the same head (CodeRabbit took
+9 minutes on pull request 111). `/plan-review` then handles the feedback by the shared rule before
+it asks for approval. Fixes made for that feedback go out through step 5 and post no further
+request in that run, so one `/plan-review` run spends at most one review. A review still not
+arrived when CI is green, by the rule in `pr-feedback.md`, is named in the review packet as not
+arrived, and approval is still asked; the next `/plan-review` run requests again for any later
+commits.
+
+Whether CodeRabbit honors a request on a draft was unverified when this plan was written. It does not review drafts
 automatically (drafts 91 and 92 say "Draft PR not reviewed"), but draft 101 was reviewed by some
-trigger. A refusal is reported like any other, and the user re-requests once the pull request
-is ready.
+trigger. A refusal is reported like any other. The next run of the command, at a hand-off or in
+`/plan-review`, asks again, or the user re-requests. On pull request 111, CodeRabbit honored a
+request on a draft (Not tested, settled).
 
 ### The flow
 
@@ -161,12 +187,14 @@ is ready.
 flowchart TD
   R[Plan hand-off: final push, PR updated] -- runs --> Q[roborepo delivery request-review]
   U[Delivery rule: PR opened] -- runs --> Q
+  RV[Plan review: before asking approval] -- runs --> Q
   Q -- starts by --> T[Check the PR matches the pushed head]
   T -- finds the PR under a minute old --> V[Wait up to 20 s for reviewer comments]
   T -- finds an older PR --> P
   V -- hands the comments to --> P{Each registered provider: assess}
   P -- returns absent --> N[Skip, say nothing]
   P -- returns requested --> D[Report the earlier outcome, post nothing]
+  P -- returns retry --> C
   P -- returns needed --> C[Post the provider's fixed request comment]
   C -- is followed by --> W[Wait up to 60 s for the reviewer's reply]
   W -- classifies into --> S[Report started, rate-limited, refused, or no answer]
@@ -185,7 +213,8 @@ prints one line per provider that applies. Each line is built from the provider'
 | Rate-limited | `CodeRabbit: rate-limited. Re-request it later with "@coderabbitai review"` |
 | Refused for another reason | `CodeRabbit: request not completed. Check the pull request` |
 | No reply within 60 seconds | `CodeRabbit: no answer within 60 s. Check the pull request` |
-| Already requested at this head | The line for the earlier request's outcome, prefixed `already requested:` |
+| Already requested at this head, and the review started or the reply is still within the 60-second wait | The line for the earlier request's outcome, prefixed `already requested:` |
+| Requested at this head before, but rate-limited, refused, or unanswered after 60 seconds | Posts a new request and prints its outcome line, as for a first request |
 
 No wait time is reported. The reply to a rate-limited request states none (pull request 94), and
 the summary comment's "available in N minutes" (pull request 83) may be days old by the time a
@@ -206,12 +235,15 @@ A provider is a module that exports an object with these fields:
 | Field | Purpose |
 | --- | --- |
 | `id`, `label` | Name used in output, for example `CodeRabbit` |
-| `assess(comments, headCommittedAt)` | Pure. Returns `absent` (the reviewer has not commented), `requested` with that request's time (a request posted by the current identity is newer than the head commit), or `needed` |
+| `assess(comments, headCommittedAt, now)` | Pure. Returns `absent` (the reviewer has not commented); `requested` with that request's time, when the newest request the current identity posted after the head commit got a `started` reply, or has no reply yet and is under 60 seconds old; `retry` with that request's time, when it was rate-limited, refused, or unanswered for 60 seconds; or `needed`, when there is no request after the head commit |
 | `requestText` | The fixed comment the command posts, `@coderabbitai review` for CodeRabbit |
 | `classifyReply(comments, requestedAt)` | Pure. Finds the reviewer's reply, a comment of its own after the request that carries its command-reply marker, and returns `started` or `rate-limited` for the phrases it knows, `refused` for any other reply, and `pending` when there is no reply |
 
 For a `requested` result, the command calls `classifyReply` with that request's time to report
-the earlier outcome.
+the earlier outcome. A `retry` result posts as `needed` does. `assess` uses `classifyReply` to judge
+the earlier request, so the two always agree on what a reply means. `now` is `Date.now()`, read on
+each `assess` call; a request's age is `now` minus its `createdAt` from the host, and an unanswered
+request becomes `retry` once that age is at least 60 seconds.
 
 Providers never call `gh`. The command reaches the pull request through two new methods of the
 forge `pull-requests` capability, so a reviewer that also works on another Git host needs no change
@@ -252,13 +284,14 @@ Detection replaces per-repo configuration: a repo turns a reviewer on by install
 
 ### What stops repeated requests
 
-- `assess` returns `requested` when a request comment the current identity posted is newer than the
-  head commit. The command then reports the earlier outcome and posts nothing.
-- The command runs only at a hand-off push and when a pull request opens without a plan. Pushes
-  during implementation, validation, and feedback fixes post nothing, so a plan spends one review
-  per hand-off.
-- There is no automatic retry. A rate-limited or refused request stays as it is until a person
-  re-requests.
+- `assess` returns `requested` when the newest request the current identity posted after the head
+  commit started a review, or is still within its 60-second reply wait. The command then reports
+  the earlier outcome and posts nothing.
+- The command runs only at a hand-off push, once per `/plan-review` run before approval, and when a
+  pull request opens without a plan. Pushes during implementation, validation, and feedback fixes
+  post nothing, so a plan spends at most one review per hand-off and one per `/plan-review` run.
+- There is no timer. A rate-limited, refused, or unanswered request is asked again only at the next
+  run of the command, or when a person re-requests.
 
 ### Trust
 
@@ -279,6 +312,7 @@ December 1: the text is fixed, and `pr-body` already edits pull requests as the 
 | `plan-execute/references/handoff.md`, Mark ready | Before `pr-ready`, handle reviewer feedback by the shared rule, pushing fixes through Push and Watch CI. The step runs whether or not the pull request is then marked ready, so a capped Validator still hands over handled feedback |
 | `plan-execute/references/pr-feedback.md` (new) | The verify, classify, fix, and report steps of the feedback rule, moved out of `plan-review/SKILL.md` so both skills link one copy. It says "automated reviewers" and drops the CodeRabbit name the rule carries today |
 | `plan-review/SKILL.md` | Link the shared rule, keeping its own record exceptions |
+| `plan-review/SKILL.md`, step 6 | After step 5's fixes are pushed and before CI is confirmed, run `roborepo delivery request-review` once per run; handle its feedback by the shared rule before asking for approval, and name the command's line, and whether the feedback was handled or has not arrived, in the review packet |
 | `globals/system/rules/shared/09-deliver-finished-work.md` | After opening a pull request, run `roborepo delivery request-review` |
 | `plan-execute/references/final-report.md` | A Review line carrying the command's output |
 
@@ -309,6 +343,23 @@ None of them names CodeRabbit.
 - [x] Update the handoff, plan-review, final-report, and delivery rule text, and their pins in
       `scripts/test/plan-suite-skills-check.mjs`.
 - [x] Update the docs under Documentation impact.
+- [ ] Make `assess` in `modules/delivery/reviewers/coderabbit.mjs` return `retry` when the newest
+      request after the head commit was rate-limited, refused, or unanswered for 60 seconds, judged
+      with `classifyReply`; keep `requested` for a started review or a reply still within the wait.
+      Pass the current time in from `review-requests.mjs`, which posts on `retry` as on `needed`.
+      After posting, `review-requests.mjs` reads the new request's time from `assess` whether it
+      returns `requested` or `retry`, so a rate-limited or refused reply to the request just posted
+      prints its own line, not "no answer".
+- [ ] Add the request before approval to `plan-review/SKILL.md` step 6, as "The request before
+      approval" describes, and pin it in `scripts/test/plan-suite-skills-check.mjs`.
+- [ ] Reword "When a requested review has not arrived" in
+      `plan-execute/references/pr-feedback.md` to cover any `request-review` run, the hand-off or
+      `/plan-review`, judged from the newest request comment on the pull request, including a run
+      whose line was `already requested: … review started` and posted nothing itself. Pin the
+      change in `scripts/test/plan-suite-skills-check.mjs`.
+- [ ] Update the `request-review` description in `docs/user/reference/roborepo-cli.md` (a second run
+      asks again after a rate limit, refusal, or no answer) and the review step in
+      `docs/user/guides/plan/lifecycle/plan-suite.md`.
 
 ## Validation
 
@@ -318,6 +369,9 @@ Tests, each written to fail before the change:
   fixtures copied from pull requests 83, 84, 91, 94, 95, 97, and 101. Cover no CodeRabbit comment, a
   summary comment without the stars sentence, a draft's summary comment, a request already made at this head, a request older
   than the head, accepted, rate-limited, an unknown "Action not completed" reply, and no reply.
+  `assess` returns `retry` for a request after the head that was rate-limited, refused, or
+  unanswered for 60 seconds, and `requested` for one that started or is under 60 seconds old: an
+  unanswered request 59 seconds old is `requested`, and one 60 seconds old is `retry`.
 - `scripts/test/delivery-operations-check.mjs`: `request-review` with a fake `gh` on `PATH` posts
   exactly one comment, prints the classified line, posts nothing on a second run at the same head,
   exits 0 when rate-limited, and refuses a pull request whose head differs from the pushed commit.
@@ -328,14 +382,18 @@ Tests, each written to fail before the change:
   the first wait it posts nothing and prints nothing. The cases
   that wait call the function in `review-requests.mjs` directly, with the fake `gh` on `PATH` and
   millisecond waits; the others run the CLI. The fake `gh` returns a sequence of `pr view`
-  responses, so a comment can appear on a later read.
+  responses, so a comment can appear on a later read. A second run at the same head after a
+  rate-limited reply posts exactly one new request and prints its outcome without the
+  `already requested:` prefix; with the fake reviewer replying "Action performed", that line is
+  `CodeRabbit: review started`. A rate-limited reply to the request posted in the same run prints
+  the rate-limited line, not the "no answer" line.
 - A provider that only a test passes in proves the command runs whatever provider list it is given
   and names none.
 - `node scripts/test/forge-provider-contract-check.mjs` passes with the two new methods required,
   which proves the GitHub forge provider supplies them. The check arrives with pull request 96.
 - `node scripts/test/plan-suite-skills-check.mjs` passes with pins for: `request-review` in Hand
-  off, the feedback step before Mark ready, both skills linking `pr-feedback.md`, and the
-  delivery rule's new line.
+  off, the feedback step before Mark ready, both skills linking `pr-feedback.md`, the
+  delivery rule's new line, and `request-review` in `/plan-review` step 6 before approval.
 - `bash scripts/doctor.sh --quiet` passes. CI runs the full gate, because skills, rules, and rendered
   permissions are generated outputs.
 
@@ -361,12 +419,19 @@ Tests, each written to fail before the change:
       one `@coderabbitai review` comment at 20:29:24Z, CodeRabbit replied "Action performed",
       "Review triggered." at 20:29:33Z.
 
+- [ ] A real `/plan-review` run requests a second review before asking for approval and handles
+      its feedback. Steps: run `/plan-review` on a plan whose review added commits after the
+      hand-off request. Expected: step 6 prints `CodeRabbit: review started` (or a rate-limited
+      line), the pull request carries one new `@coderabbitai review` comment at the new head, and
+      the review packet names that line and whether the feedback was handled. Needs a person: it
+      spends a review from the repo's hourly allowance, and the user decides when.
+
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/guides/plan/lifecycle/plan-suite.md` | The hand-off requests a review once the code is complete; `/plan-execute` handles reviewer feedback before marking the pull request ready |
-| `docs/user/reference/roborepo-cli.md` | The `delivery request-review` row |
+| `docs/user/guides/plan/lifecycle/plan-suite.md` | The hand-off requests a review once the code is complete; `/plan-execute` handles reviewer feedback before marking the pull request ready; `/plan-review` requests again before asking for approval when the reviewer has not seen the head or the last request did not start |
+| `docs/user/reference/roborepo-cli.md` | The `delivery request-review` row; a second run asks again after a rate limit, refusal, or no answer |
 | `docs/user/reference/config-control-panel.md` | Add `delivery request-review` to the `guarded-delivery` row |
 | `docs/internal/cli-internals.md`, "Git host calls" | The two new `pull-requests` methods, and review requests as their caller. The section arrives with pull request 96 |
 | `docs/internal/friction-reduction-ledger.md` | Reword the review-request row (it still says request at open, with retry) and mark it planned, with this plan |
@@ -376,12 +441,14 @@ Tests, each written to fail before the change:
 | Risk | Mitigation |
 | --- | --- |
 | CodeRabbit changes its reply wording or markers | A reply with new wording classifies as `refused`, and one whose marker changed as `pending`; both lines say "check the pull request", and fixtures make the change visible in one test |
-| Parallel plans handing off at once exhaust the hourly allowance | Each is reported as rate-limited; the user re-requests. Automatic retry is the revisit condition |
+| Parallel plans handing off at once exhaust the hourly allowance | Each is reported as rate-limited; `/plan-review` asks again before approval, and the user can re-request sooner. Timer-based retry is the revisit condition |
+| The review requested in `/plan-review` sends feedback whose fixes add commits | Those fixes go out without a further request in that run; a later `/plan-review` run asks again for them |
 | The review outlasts Watch CI | Mark ready reports that no review has arrived and proceeds; `/plan-review` handles the late feedback |
-| Fix commits made for the reviewer's feedback go unreviewed by it | `/plan-review` reviews them; a sent-back run requests again at its next hand-off |
+| Fix commits made for the reviewer's feedback go unreviewed by it | `/plan-review` reviews them and requests a review of them before approval |
 | Pull request 96 changes its module layout before it merges | The first implementation task rechecks the touchpoints against `main` |
 | A commit made before an earlier request but pushed after it is taken as already requested, because `assess` compares commit time with request time | Hand-off commits are made after the previous request in every flow this plan adds; the user can re-request by hand |
 | `plans-review-server` (`kqgr1d65`, backlog) adds its own hand-off step after the same "Open or update the pull request" step | The two steps are independent; whichever plan lands second places its step after the other's |
+| The local clock runs behind or ahead of GitHub, so an unanswered request's 60-second age is off | The error is the size of the skew, seconds on a synced machine; a too-early `retry` posts one extra request, and a too-late one reports the earlier outcome |
 | The 60-second wait slows the handoff | Replies have arrived within 10 seconds on every observed request; the wait ends as soon as a reply appears |
 
 ## Review
@@ -419,7 +486,8 @@ Tests, each written to fail before the change:
   sync, so the failure is a flaky test, not this plan's.
 
 ### Result
-- Status: complete
+- Status: pending — reopened 2026-12-02 to add the review request before approval; the review recorded
+  under Verification covered 125fdece and is history
 - Reviewed implementation commit: 125fdece3d4c7d7542034028fa54f6fa08bd50b7
 - Base commit: b7a67f1abf35a9118748ee4ed067999c167cb3d0
 
@@ -471,3 +539,8 @@ Tests, each written to fail before the change:
   links.
 - 2026-12-02, the user: the real hand-off check is settled at the first plan hand-off after this
   plan merges, not before approval, because no other plan can hand off with this code until then.
+- 2026-12-02, the user: `/plan-review` also requests a review before it asks for approval, both when
+  the reviewer has not seen the current head and when the last request did not start a review
+  (rate-limited, refused, or no answer). Built in this plan, not a follow-up, so the plan returns
+  to active. This replaces the Non-goal that ruled out any second request; timer-based retry stays
+  out.
