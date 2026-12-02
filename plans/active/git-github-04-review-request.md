@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
 reviewed_commit: 2214d9e266c6aa56fd31ef2e636e9515b08882c0
-worktree:
+worktree: git-github-04-review-request
 ---
 
 # Pull requests ask their automated reviewer for a review without a person typing it
