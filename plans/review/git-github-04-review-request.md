@@ -407,9 +407,20 @@ Tests, each written to fail before the change:
 - Review Validator pass 1 at e6c10ffe (fresh-context subagent): clean, no blocking or actionable
   findings.
 
+- Fixes after review at 125fdece (instructions and docs only, no code): `plan-suite-skills-check.mjs`,
+  `docs-reference-check.mjs`, and `bash scripts/doctor.sh --quiet` (99 checks) passed. No second
+  Validator pass: the fixes changed no code.
+- CI at 125fdece: `check (ubuntu-latest)` and `windows-installer` passed; `check (macos-latest)` was
+  cancelled twice because GitHub had no macOS runner ("not acquired by Runner"), so the code never
+  ran there.
+- In place of the macOS CI job, `npm run check` ran locally on macOS at 125fdece: 428 passed,
+  1 failed (`cli-surface-integration-check.mjs`, the remote-sync menu assertion). That check passed
+  alone on rerun, and Ubuntu CI passed it at the same commit. This branch does not touch remote
+  sync, so the failure is a flaky test, not this plan's.
+
 ### Result
-- Status: pending — the two `## Not tested` checks are open
-- Reviewed implementation commit: e6c10ffeff26e7fb85c2b4934aaf962db18e402d
+- Status: complete
+- Reviewed implementation commit: 125fdece3d4c7d7542034028fa54f6fa08bd50b7
 - Base commit: b7a67f1abf35a9118748ee4ed067999c167cb3d0
 
 ## Decision Log
