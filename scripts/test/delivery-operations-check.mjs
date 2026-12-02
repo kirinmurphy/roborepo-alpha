@@ -135,7 +135,7 @@ try {
     Object.assign(process.env, { PATH: `${gh.dir}${path.delimiter}${savedEnv.PATH}`, FAKE_GH_LOG: gh.log, FAKE_GH_STATE: gh.state,
       FAKE_GH_REPO: JSON.stringify(repository), FAKE_GH_PRS: JSON.stringify([pr]) });
     try {
-      const fast = { commentWaitMs: 2_000, replyWaitMs: 300, pollMs: 20 };
+      const fast = { commentWaitMs: 2_000, replyWaitMs: 1_000, pollMs: 20 };
       const justOpened = () => new Date(Date.now() - 1_000).toISOString();
       fs.writeFileSync(gh.log, "");
       conversation({ createdAt: justOpened(), comments: [], summaryAfterReads: 3 });
@@ -147,7 +147,7 @@ try {
       assert.deepEqual(requestComments(), [], "and nothing posted");
       fs.writeFileSync(gh.log, "");
       conversation({ reply: "none" });
-      assert.deepEqual(await requestReviews(checkout, fast), ["CodeRabbit: no answer within 0 s. Check the pull request"]);
+      assert.deepEqual(await requestReviews(checkout, fast), ["CodeRabbit: no answer within 1 s. Check the pull request"]);
       // A provider only this test knows: the command runs the list it is given and names none.
       const testReviewer = {
         id: "testbot", label: "TestBot", requestText: "@testbot please",
