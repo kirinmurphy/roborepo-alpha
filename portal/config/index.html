@@ -128,10 +128,15 @@
           </div>
         </div>
         <div class="modal-body add-source-body">
-          <label class="add-source-field">
+          <!-- Remote takes a typed URL; Local picks a folder, which fills the same location field. -->
+          <label class="add-source-field" id="add-source-location-field">
             <span id="add-source-location-label"></span>
             <input type="text" id="add-source-location" name="location" required autocomplete="off" spellcheck="false" />
           </label>
+          <div class="add-source-field" id="add-source-picker-field" hidden>
+            <span id="add-source-picker-label">Choose the folder that holds your packages</span>
+            <folder-picker id="add-source-picker" aria-labelledby="add-source-picker-label"></folder-picker>
+          </div>
           <!-- Shown once a location is typed, filled with the id the add would derive. -->
           <label class="add-source-field" id="add-source-id-field" hidden>
             <span>Source id</span>

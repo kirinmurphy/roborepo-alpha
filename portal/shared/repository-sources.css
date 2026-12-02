@@ -262,9 +262,6 @@
   align-items: center;
   gap: 8px;
 }
-.sources-add-row input {
-  flex: 1;
-}
 .sources-path-error {
   margin: 0;
   color: var(--danger);

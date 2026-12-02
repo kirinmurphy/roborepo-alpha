@@ -64,7 +64,8 @@ The same repository found by several sources is one repository: identity comes f
    repository**, whatever found it. A quiet `Found by:` line explains the sources, for example
    `Found by: auto-discovery, ~/projects`. Ignored repositories sit in a collapsed **Ignored** group,
    each with **Restore**.
-3. **Add a folder to find more repos** — then each added folder with its state, kind, repository
+3. **Add a folder to find more repos** — a folder picker that opens at your home folder; the
+   folder in view is the one added. Then each added folder with its state, kind, repository
    count, and **Refresh**, **Disable**, and **Remove**. **How folder scanning works** explains the
    walk.
 

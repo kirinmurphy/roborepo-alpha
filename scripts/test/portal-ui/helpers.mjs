@@ -102,3 +102,10 @@ export function roboRepoCard(page) {
 export function planRowOf(card, title) {
   return card.locator(".repository-root").filter({ has: card.page().getByRole("button", { name: title, exact: true }) });
 }
+
+// Chooses `target` in a <folder-picker> the way a person ends up there, by opening that folder, and
+// waits until the picker shows it.
+export async function pickFolder(picker, target) {
+  await picker.evaluate((el, folder) => el.open(folder), target);
+  await expect(picker.locator("[aria-current=location]")).toHaveText(path.basename(target));
+}

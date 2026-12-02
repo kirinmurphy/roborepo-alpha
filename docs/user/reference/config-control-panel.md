@@ -119,11 +119,12 @@ CLI shows without a restart.
 
 The usual path:
 
-1. On the Local tab, select **Add a Folder** and enter a folder path; on the Remote tab, select
-   **Add Skills from GitHub** and enter a GitHub URL. Once you enter it, the dialog shows the
-   source id the add will use (the folder's name, or `<owner>-<repo>`), which you can change. Use a full path or one
-   starting with `~/`. Each tab takes only its own kind: a repo URL on Local, or a folder on
-   Remote, is refused with the tab it belongs on. A GitHub repo is fetched and listed first, which
+1. On the Local tab, select **Add a Folder** and browse to the folder: the picker opens at your
+   home folder, you open a folder to go into it, and the folder in view is the one added (**Show
+   hidden folders** lists folders whose names start with `.`). On the Remote tab, select
+   **Add Skills from GitHub** and enter a GitHub URL. The dialog shows the source id the add will
+   use (the folder's name, or `<owner>-<repo>`), which you can change. A folder on Remote is
+   refused with the tab it belongs on. A GitHub repo is fetched and listed first, which
    can take several minutes; the source shows as "Adding…" and the rest of the page stays usable.
 2. Each repo or folder is one card on its tab, with its packages listed inside it, and every
    package has an on/off switch. Adding a repo with a single package installs it and turns it on

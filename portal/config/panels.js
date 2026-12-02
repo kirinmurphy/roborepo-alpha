@@ -4,6 +4,7 @@
 // panel-factory (like createInfoModal in plans/panels.js), not a custom element: the modal is a
 // page singleton referenced by id, never declaratively instantiated or cloned.
 
+import "/portal/shared/folder-picker.js";
 import { portalWireBackdropClose } from "/portal/shared/api.js";
 import { renderMermaidBlocks } from "/portal/shared/markdown-mermaid.js";
 import * as api from "./api.js";
@@ -368,8 +369,7 @@ export function createPackageActionDialog() {
 const ADD_SOURCE_TEXT = {
   local: {
     title: "Add a Local Folder",
-    label: "Folder path",
-    placeholder: "~/my-packages or /path/to/packages",
+    picker: true,
     note: "Each subfolder with a package.config.json is a package, used in place.",
     submit: "Add Folder",
   },
@@ -392,6 +392,9 @@ export function createAddSourceDialog() {
   const noteEl = document.getElementById("add-source-note");
   const submitEl = document.getElementById("add-source-submit");
   const idFieldEl = document.getElementById("add-source-id-field");
+  const locationFieldEl = document.getElementById("add-source-location-field");
+  const pickerFieldEl = document.getElementById("add-source-picker-field");
+  const pickerEl = document.getElementById("add-source-picker");
   let settle = null;
   let kind = null;
   // Set once the person types their own id; clearing the field hands it back to the derived one.
@@ -419,6 +422,11 @@ export function createAddSourceDialog() {
   }
 
   locationEl.addEventListener("input", deriveId);
+  // A folder is chosen by browsing, never typed: the folder in view fills the location.
+  pickerEl.addEventListener("change", () => {
+    locationEl.value = pickerEl.value;
+    deriveId();
+  });
   idEl.addEventListener("input", () => {
     idEdited = Boolean(idEl.value.trim());
     if (!idEdited) deriveId();
@@ -453,14 +461,25 @@ export function createAddSourceDialog() {
     idFieldEl.hidden = true;
     const text = ADD_SOURCE_TEXT[tab];
     titleEl.textContent = text.title;
-    labelEl.textContent = text.label;
-    locationEl.placeholder = text.placeholder;
+    labelEl.textContent = text.label || "";
+    locationEl.placeholder = text.placeholder || "";
+    locationFieldEl.hidden = Boolean(text.picker);
+    locationEl.required = !text.picker;
+    pickerFieldEl.hidden = !text.picker;
+    // Reopens where the last pick left off; the reset above emptied the location, so fill it again.
+    if (text.picker) {
+      pickerEl.open(pickerEl.value || "~").then(() => {
+        if (kind !== tab) return;
+        locationEl.value = pickerEl.value;
+        deriveId();
+      });
+    }
     noteEl.textContent = text.note;
     submitEl.textContent = text.submit;
     return new Promise((resolve) => {
       settle = resolve;
       dialogEl.showModal();
-      locationEl.focus();
+      if (!text.picker) locationEl.focus();
     });
   }
 

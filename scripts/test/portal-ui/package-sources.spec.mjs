@@ -9,6 +9,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, expect } from "@playwright/test";
+import { pickFolder } from "./helpers.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const cliEnv = JSON.parse(process.env.PORTAL_UI_CLI_ENV || "null");
@@ -113,7 +114,9 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByRole("button", { name: "Add a Folder" }).click();
   // The id field waits for a location, then shows the id the add would give it.
   await expect(page.getByLabel("Source id")).toBeHidden();
-  await page.getByLabel("Folder path").fill(folder);
+  // A folder is browsed to, not typed: the picker opens at home, and the folder in view is the one added.
+  await expect(page.locator("#add-source-picker [aria-current=location]")).toHaveText("~");
+  await pickFolder(page.locator("#add-source-picker"), folder);
   await expect(page.getByLabel("Source id")).toHaveValue("ui-folder");
   await page.getByLabel("Source id").fill("uifolder");
   await page.getByRole("button", { name: "Add Folder", exact: true }).click();
@@ -207,12 +210,6 @@ test("package sources and installs agree between the portal and the CLI", async 
     "packages/uiextratwo/package.config.json": manifest("uiextratwo", "UI Extra Two"),
     "packages/uiextratwo/rules.md": "## UI extra two\n",
   });
-  // Local takes only folders: a repo URL there is refused with where it belongs, and nothing is added.
-  await page.getByRole("button", { name: "Add a Folder" }).click();
-  await page.getByLabel("Folder path").fill(pathToFileURL(extra).href);
-  await page.getByRole("button", { name: "Add Folder", exact: true }).click();
-  await expect(page.locator(".sources-status")).toHaveText(`${pathToFileURL(extra).href} is a repo URL; add it on the Remote tab`);
-  expect(cliJson("package", "source", "list").map((source) => source.id)).not.toContain("uiextra");
   // Remote takes only repos: the folder source's own folder is refused there.
   await page.getByRole("tab", { name: /Remote/ }).click();
   await page.getByRole("button", { name: "Add Skills from GitHub" }).click();

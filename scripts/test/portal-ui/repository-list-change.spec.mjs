@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { createPlanFixture } from "../lib/plan-git-fixture.mjs";
-import { addRepositorySource, enablePlanBoard, portalToken, removeFixtureContents, removeRepositorySources } from "./helpers.mjs";
+import { addRepositorySource, enablePlanBoard, pickFolder, portalToken, removeFixtureContents, removeRepositorySources } from "./helpers.mjs";
 
 let fx;
 let names;
@@ -100,7 +100,7 @@ test("a repo added in Manage Repos shows in the selector and on the board withou
 
   await openManageRepos(page, { menuOpen: true });
   await dialog(page).getByRole("button", { name: "Find more repos" }).click();
-  await dialog(page).getByLabel("Find more repos in").fill(path.join(fx.tmp, names.gamma));
+  await pickFolder(dialog(page).locator("folder-picker"), path.join(fx.tmp, names.gamma));
   await dialog(page).getByRole("button", { name: "Add folder" }).click();
   await expect(dialog(page).locator("[data-slot=repositories] li", { hasText: names.gamma })).toBeVisible();
   await page.keyboard.press("Escape");

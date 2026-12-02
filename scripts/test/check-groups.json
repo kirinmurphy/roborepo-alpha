@@ -11,6 +11,7 @@
     "package-resolution-check.mjs",
     "package-source-git-check.mjs",
     "package-update-check.mjs",
+    "portal-folders-route-check.mjs",
     "portal-package-routes-check.mjs",
     "wizard-recommendations-check.mjs",
     "package-relationships-check.mjs",

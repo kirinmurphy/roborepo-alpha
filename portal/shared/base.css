@@ -1742,3 +1742,105 @@ option-dropdown {
 .server-restart-notice code {
   font-size: inherit;
 }
+
+/* Folder picker (folder-picker.js): the path as segments with Up, the folders inside as rows, and
+ * a hidden-folders switch. The folder being viewed is the one chosen. */
+.folder-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.folder-picker-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.folder-picker-up {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid var(--btn-secondary-line);
+  border-radius: 6px;
+  background: var(--btn-secondary-bg);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.folder-picker-up:hover:not(:disabled) { background: var(--btn-secondary-hover-bg); }
+.folder-picker-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+.folder-picker-crumb {
+  border: none;
+  background: none;
+  color: var(--accent);
+  padding: 2px 3px;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.folder-picker-crumb:hover { text-decoration: underline; }
+.folder-picker-crumb[aria-current] { color: var(--ink); font-weight: 600; }
+.folder-picker-sep { color: var(--dim); }
+.folder-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.folder-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.folder-picker-row::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 11px;
+  border: 1.5px solid var(--dim);
+  border-radius: 2px 2px 3px 3px;
+  border-top-width: 3px;
+}
+.folder-picker-row:hover,
+.folder-picker-row:focus-visible { background: var(--raised); }
+.folder-picker-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folder-picker-badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--dim);
+  font-size: var(--text-xs);
+}
+.folder-picker-status { margin: 0; color: var(--dim); font-size: var(--text-xs); }
+.folder-picker-status:empty { display: none; }
+.folder-picker-status.error { color: var(--danger); }
+.folder-picker-hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
