@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: Implementation is committed and pushed as draft pull request kirinmurphy/roborepo-alpha#111; the run continues with its validator passes, then the hand-off (base merge, review request, CI watch) and the submit to review.
+next_action: Implementation passed validation; the run hands off draft pull request kirinmurphy/roborepo-alpha#111 (base merge, review request, CI watch) and then submits the plan to review.
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
@@ -377,6 +377,21 @@ Tests, each written to fail before the change:
 | `plans-review-server` (`kqgr1d65`, backlog) adds its own hand-off step after the same "Open or update the pull request" step | The two steps are independent; whichever plan lands second places its step after the other's |
 | The 60-second wait slows the handoff | Replies have arrived within 10 seconds on every observed request; the wait ends as soon as a reply appears |
 
+## Review
+
+### Findings
+
+### Verification
+- Validation: clean on pass 1 at 697f4c3b (fresh-context subagent). Its two notes were not
+  findings: the test's "no answer" wait now reads 1 s (fixed in the next commit), and the
+  `gh pr view --json commits` paging limit is recorded in the Decision Log.
+- Checks at 697f4c3b: `coderabbit-reviewer-check.mjs`, `delivery-operations-check.mjs`,
+  `forge-provider-contract-check.mjs`, `forge-provider-parity-check.mjs`,
+  `plan-suite-skills-check.mjs`, `cli-command-catalog-check.mjs`,
+  `agent-permission-defaults-check.mjs`, `cli-surface-integration-check.mjs`,
+  `docs-reference-check.mjs`, `render-agent-permissions.mjs --check`, and
+  `bash scripts/doctor.sh --quiet` (99 checks) passed; `git diff --check` clean.
+
 ## Decision Log
 
 - 2026-12-01, the user: request the review when the code is complete, at the hand-off push, so
@@ -414,10 +429,11 @@ Tests, each written to fail before the change:
   run's comment.
 - 2026-12-02, agent: the "no answer" line states the wait it used (`no answer within <n> s`), which
   is 60 s from the CLI; tests with millisecond waits print 0 s.
-- 2026-12-02, agent: known limit, unverified: `gh pr view --json comments` may return only a
-  bounded number of conversation comments on a very long thread. On such a pull request an earlier
-  request or a reply could be missed, which would post one extra request or print "no answer"; no
-  pull request on this repo has come near that size.
+- 2026-12-02, agent: known limit, unverified: `gh pr view --json comments,commits` may return only
+  a bounded page of conversation comments or commits on a very long pull request. A missed
+  comment could post one extra request or print "no answer"; a head commit missing from the list
+  makes the command exit 1 without requesting, visibly. No pull request on this repo has come near
+  that size, so the read was kept simple rather than paged.
 - 2026-12-02, agent: the comment fixtures in `scripts/test/fixtures/coderabbit-comments.json` keep
   each body's first 20 lines and replace CodeRabbit's dashboard and image links with
   `https://example.invalid/link`, so the fixture carries the markers and phrases without account
