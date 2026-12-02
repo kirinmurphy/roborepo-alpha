@@ -643,7 +643,7 @@ None. The decisions made while writing this plan are in the Decision log.
 - Validation pass 5 at 9f488bcd (fresh-context subagent, review): 2 actionable fix findings, both resolved (3326319a, and the rerun comparison); 1 actionable escalate finding, open. The checklist fix is prose only and was not revalidated
 - Validation pass 6 at 0a065c5a (fresh-context subagent, review, over the review's own changes): clean, two notes on the checklist's wording, corrected in ba0bcae6 (prose only, not revalidated)
 - CI passed at ba0bcae6 (ubuntu, macos, windows-installer), the head of PR 96
-- Both setup runs ended "The package did not install completely" on the user's machine: its harness settings hold the Git include as the home-relative path older releases wrote, which the package step will not overwrite. The code that decides this (`scripts/cli/package-config-patches.mjs`, `package-runtime-assets.mjs`) is identical on `main`, and the branch's change to `agent-identity-package.mjs` only passes the provider through; not run on `main` to confirm
+- Both setup runs ended "The package did not install completely" on the user's machine: its harness settings hold the Git include as the home-relative path older releases wrote, which the package step will not overwrite. The code that decides this (`scripts/cli/package-config-patches.mjs`, `package-runtime-assets.mjs`) is identical on `main`, and `main`'s own `github setup`, run by the user the same day from the `main` checkout, printed the same two `GIT_CONFIG_VALUE_1 is unmanaged` conflicts and the same ending, so this plan did not cause it
 
 ### Result
 - Status: complete
