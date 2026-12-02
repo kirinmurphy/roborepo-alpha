@@ -339,7 +339,9 @@ package costs before and after enabling it. Two kinds of cost are tracked and ne
 
 - On-demand costs are never summed, because skill bodies do not load together.
 - Settings files, hook scripts, and MCP schemas are not prompt text, so they get no token number.
-- Disabled packages show their potential cost but add nothing to the totals.
+- Disabled packages show their potential cost but add nothing to the totals. In a Local or Remote
+  card the chip shows only while a package is on: a package not installed yet has no size to show,
+  so showing it on the turned-off ones that do would warn about some and not others.
 - Anything rated medium or high is listed, highest first, in a warning panel above the grid.
 - All counts are estimates at about 4 characters per token.
 

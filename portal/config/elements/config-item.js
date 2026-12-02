@@ -156,9 +156,13 @@ class ConfigItemElement extends HTMLElement {
     row.querySelector('[data-slot="note"]').hidden = !item.note;
     row.querySelector('[data-slot="hint"]').hidden = !item.hint;
 
+    // In a Local or Remote card the token warning shows only while the package is on: that is when
+    // it adds to the context, and a size is known only for an installed package, so off rows would
+    // otherwise warn for some (installed, turned off) and not others (never installed).
+    const costChips = item.inSource && !item.active ? [] : contextCostChipSpecs(item, contextCost);
     row.querySelector('[data-slot="badges"]').replaceChildren(
       ...(item.badges || []).map((b) => badge(b)),
-      ...contextCostChipSpecs(item, contextCost).map(({ spec }) => rowCostChip(spec)),
+      ...costChips.map(({ spec }) => rowCostChip(spec)),
     );
 
     const dependenciesSlot = row.querySelector('[data-slot="dependencies"]');
