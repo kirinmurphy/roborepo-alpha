@@ -23,6 +23,12 @@
   color: var(--ink);
   scroll-margin-top: 12px;
 }
+/* h1/h2 open a new section of the document, so they get a larger break above them than the
+ * h3–h6 subheadings inside a section. */
+.markdown h1,
+.markdown h2 {
+  margin-top: 2.2em;
+}
 .markdown h1:first-child,
 .markdown h2:first-child {
   margin-top: 0;

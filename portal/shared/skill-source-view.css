@@ -9,7 +9,7 @@
 .skill-source-view {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: 28px;
 }
 /* Section fill uses a real lightening mix toward --ink (not just var(--panel)/var(--bg), which
  * sit only ~1 step apart from each other in dark mode) so sections read as visibly distinct
