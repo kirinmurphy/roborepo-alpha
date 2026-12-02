@@ -406,6 +406,9 @@ RoboRepo runs no push or sync.
       and a subtle rule above its list; in a repo with two or more skills, list the ones that
       are on first and fold the rest behind a "N skills not turned on" row with Show and Hide,
       closed by default (16134684, 64dd7b88, 7f25c1f0, 7d1eacbe).
+- [x] Make the Show/Hide row a full-width band with a bold count and a caret; count each tab's
+      packages that are turned on among the rows it shows; name packages in the unverified-source
+      warning only when it covers some of a preview, not all (3a3d4524, dd5eb2d2).
 
 ## Validation
 
@@ -564,6 +567,9 @@ alternates which surface performs each step.
   that waits until one shows up.
 - **A link to one skill's folder stays unsupported for now,** by the user's choice: adding the
   whole repo, then turning that skill on, covers it.
+- **A tab's number is how many of its packages are on,** by the user's choice: what is in use
+  matters more than what a source offers, and it counts only rows the tab shows, so a package that
+  appears only as another's dependency never makes the number disagree with the page.
 
 ## Not tested
 
