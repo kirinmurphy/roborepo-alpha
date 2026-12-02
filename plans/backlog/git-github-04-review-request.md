@@ -1,10 +1,10 @@
 ---
 id: cl5aiypu
-next_action: Run /plan-promote on this plan; its design decisions are settled.
+next_action: Wait for the "Git Hosts as Providers" pull request (kirinmurphy/roborepo-alpha#96) to merge, then run /plan-execute on this plan; it is written for that pull request's module layout.
 blocked_by: []
-depends_on: []
-related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug"]
-reviewed_commit: ee7de424414abbd4711bb78d667f93d401f2a456
+depends_on: ["m7gjz0p6"]
+related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
+reviewed_commit: 2214d9e266c6aa56fd31ef2e636e9515b08882c0
 worktree:
 ---
 
@@ -98,6 +98,27 @@ All four are in the `guarded-delivery` allow rule in `manifests/inventory/agent-
 Agents can already post a comment as the bot: the `post-to-github` rule is allowed when the GitHub
 agent identity is on. Without the identity, `gh pr comment` prompts, because it speaks as the user.
 
+### The forge provider layer this plan builds on
+
+"Git Hosts as Providers, Each With Its Own Agent Account" (`m7gjz0p6`) is in review as pull request
+kirinmurphy/roborepo-alpha#96 and has not merged. It puts each Git host behind a **forge provider**
+and changes the code this plan extends:
+
+| On `main` today | After pull request 96 |
+| --- | --- |
+| `modules/forge/github.mjs` holds the `gh` runner | `modules/forge/providers/github/client.mjs` holds it; only a forge provider's own folder runs its CLI |
+| `modules/delivery/operations.mjs` calls `gh` through `forgeClient("github.com")` | It finds the remote's forge provider and calls that provider's `pull-requests` methods |
+| No list of pull request operations | `modules/forge/contract.mjs` lists the methods the `pull-requests` capability requires and refuses, at load, a provider that lacks one |
+| No check of a forge provider's methods | `scripts/test/forge-provider-contract-check.mjs` fails when the GitHub forge provider lacks a required method |
+
+That plan left posting a comment out of the `pull-requests` capability for this plan to add, and
+says this plan should depend on it. This plan therefore starts after pull request 96 merges, and
+its touchpoints below name that layout. Its first task rechecks them against `main`, since the pull
+request can still change in review.
+
+From here on, "provider" alone means a reviewer provider, the adapter for one review bot. The Git
+host adapter is always called a forge provider.
+
 ## Proposed design
 
 ### When the request is posted, and who handles the feedback
@@ -121,9 +142,13 @@ plan record. Those fix commits go out through the plain Push section and a fresh
 through Hand off, so they post no review request; `/plan-review` reviews them.
 
 That rule moves to a shared reference; each skill keeps its own exceptions, such as
-`/plan-review`'s `### Verification` line for a CI failure that bears on approval. A review still
-running at Mark ready is reported and does not hold up the ready step; its feedback reaches
-`/plan-review`.
+`/plan-review`'s `### Verification` line for a CI failure that bears on approval.
+
+A review may not have arrived by Mark ready. `/plan-execute` treats it as not arrived when the
+request's line was `review started` and, after the request comment this hand-off posted, the pull
+request shows no review and no comment other than the reply to that request. It reads both with
+`gh pr view --json reviews,comments` and needs no reviewer name. It reports that and does not hold up the ready step;
+the feedback reaches `/plan-review`.
 
 Whether CodeRabbit honors a request on a draft is unverified. It does not review drafts
 automatically (drafts 91 and 92 say "Draft PR not reviewed"), but draft 101 was reviewed by some
@@ -136,22 +161,23 @@ is ready.
 flowchart TD
   R[Plan hand-off: final push, PR updated] -- runs --> Q[roborepo delivery request-review]
   U[Delivery rule: PR opened] -- runs --> Q
-  Q -- first --> T[Check the PR matches the pushed head]
-  T -- PR under a minute old --> V[Wait up to 20 s for reviewer comments]
-  T -- otherwise --> P
-  V -- then --> P{Each registered provider: assess}
-  P -- absent --> N[Skip, say nothing]
-  P -- requested at this head --> D[Report the earlier outcome, post nothing]
-  P -- needed --> C[Post the provider's fixed request comment]
-  C -- then --> W[Wait up to 60 s for the reviewer's reply]
-  W -- classify --> S[Report started, rate-limited, refused, or no answer]
+  Q -- starts by --> T[Check the PR matches the pushed head]
+  T -- finds the PR under a minute old --> V[Wait up to 20 s for reviewer comments]
+  T -- finds an older PR --> P
+  V -- hands the comments to --> P{Each registered provider: assess}
+  P -- returns absent --> N[Skip, say nothing]
+  P -- returns requested --> D[Report the earlier outcome, post nothing]
+  P -- returns needed --> C[Post the provider's fixed request comment]
+  C -- is followed by --> W[Wait up to 60 s for the reviewer's reply]
+  W -- classifies into --> S[Report started, rate-limited, refused, or no answer]
 ```
 
 ### The command
 
 `roborepo delivery request-review` takes no arguments. It resolves the pull request through
 `currentPullRequest`, as the other operations do, then runs every registered provider in turn and
-prints one line per provider that applies:
+prints one line per provider that applies. Each line is built from the provider's `label` and
+`requestText`; the table shows CodeRabbit's:
 
 | Outcome | Line printed |
 | --- | --- |
@@ -166,8 +192,12 @@ the summary comment's "available in N minutes" (pull request 83) may be days old
 pull request is ready.
 
 It exits 0 for every outcome in the table, because a review that could not start does not make
-delivery fail. It exits 1 when `currentPullRequest` refuses the pull request, or when GitHub cannot
-be reached.
+delivery fail. It exits 1 when `currentPullRequest` refuses the pull request, or when the Git host
+cannot be reached.
+
+The function behind the command, in `review-requests.mjs`, takes the provider list, both waits, and
+the poll interval as parameters. The CLI passes none, so it gets `PROVIDERS`, 20 and 60 seconds,
+and a 2-second poll. Tests pass their own provider and millisecond waits.
 
 ### The provider interface
 
@@ -178,16 +208,24 @@ A provider is a module that exports an object with these fields:
 | `id`, `label` | Name used in output, for example `CodeRabbit` |
 | `assess(comments, headCommittedAt)` | Pure. Returns `absent` (the reviewer has not commented), `requested` with that request's time (a request posted by the current identity is newer than the head commit), or `needed` |
 | `requestText` | The fixed comment the command posts, `@coderabbitai review` for CodeRabbit |
-| `classifyReply(comments, requestedAt)` | Pure. Finds the reviewer's reply after the request and returns `started`, `rate-limited`, `refused`, or `pending` |
+| `classifyReply(comments, requestedAt)` | Pure. Finds the reviewer's reply, a comment of its own after the request that carries its command-reply marker, and returns `started` or `rate-limited` for the phrases it knows, `refused` for any other reply, and `pending` when there is no reply |
 
 For a `requested` result, the command calls `classifyReply` with that request's time to report
 the earlier outcome.
 
-Providers never call `gh`. The command reads the pull request through new functions in
-`modules/forge/github.mjs`, `gh pr view --json comments,commits`, and posts through
-`gh pr comment --body-file -`. Each comment from `gh pr view` carries `viewerDidAuthor`, which marks
-the current identity's comments, and `commits` gives the head commit's `committedDate`. Keeping
-providers pure makes each one testable with recorded comments and keeps `gh` in one module.
+Providers never call `gh`. The command reaches the pull request through two new methods of the
+forge `pull-requests` capability, so a reviewer that also works on another Git host needs no change
+here:
+
+| New forge method | GitHub implementation | Returns |
+| --- | --- | --- |
+| Read the conversation | `gh pr view <number> --repo <repo> --json comments,commits,createdAt` | Each comment's author login, body, creation time, and whether the current identity wrote it (`viewerDidAuthor`); the head commit's `committedDate`; when the pull request was opened |
+| `comment` | `gh pr comment <number> --repo <repo> --body-file -` | Nothing |
+
+`comment` is the name the forge provider plan reserved; the read method's name is the implementer's
+choice. Both join the capability's required methods in `modules/forge/contract.mjs`, so a later
+forge provider that offers pull requests must supply them. Keeping reviewer providers pure makes each one testable with
+recorded comments and keeps `gh` inside the GitHub forge provider.
 
 ### Where providers live
 
@@ -195,20 +233,22 @@ providers pure makes each one testable with recorded comments and keeps `gh` in 
 | --- | --- | --- |
 | Registry and command flow | `modules/delivery/review-requests.mjs` | A `PROVIDERS` list, the per-provider loop, the 20- and 60-second waits, the output lines |
 | CodeRabbit provider | `modules/delivery/reviewers/coderabbit.mjs` | The request text and the markers and phrases it matches |
-| GitHub calls | `modules/forge/github.mjs` | Reading a pull request's comments and head commit time, posting a comment |
+| Forge methods | `modules/forge/contract.mjs`, `modules/forge/providers/github/pull-requests.mjs` | Reading a pull request's comments, head commit time, and opened time; posting a comment |
 | CLI entry | `scripts/cli/delivery.mjs` | Accepting `request-review` and printing the result |
+
+### When a provider applies
 
 A provider applies only when its reviewer has commented on the pull request. CodeRabbit applies
 when `coderabbitai` has posted its summary comment, recognized by its hidden
 `summarize by coderabbit.ai` marker rather than its wording, which varies: pull requests 83 and 94
-lack the "fewer than 10 stars" sentence. A repo without CodeRabbit gets no request. On the
+lack the "fewer than 10 stars" sentence. Draft pull requests 91, 92, and 101 carry the marker too,
+which matters because the hand-off request lands on a draft. A repo without CodeRabbit gets no
+request. On the
 no-plan path the pull request is seconds old and CodeRabbit's summary comment may not exist yet, so
-the command waits up to 20 seconds for reviewer comments when the pull request is under a minute
-old.
+the command waits up to 20 seconds for reviewer comments when the pull request was opened under a
+minute ago.
 
-Detection replaces per-repo configuration: a repo turns a reviewer on by installing it. A config
-file listing reviewers was rejected because it adds a setting that can disagree with what is
-actually installed.
+Detection replaces per-repo configuration: a repo turns a reviewer on by installing it.
 
 ### What stops repeated requests
 
@@ -237,7 +277,7 @@ December 1: the text is fixed, and `pr-body` already edits pull requests as the 
 | --- | --- |
 | `plan-execute/references/handoff.md`, Hand off | After step 6 updates the pull request, run `roborepo delivery request-review` and keep its line for the report |
 | `plan-execute/references/handoff.md`, Mark ready | Before `pr-ready`, handle reviewer feedback by the shared rule, pushing fixes through Push and Watch CI. The step runs whether or not the pull request is then marked ready, so a capped Validator still hands over handled feedback |
-| `plan-execute/references/pr-feedback.md` (new) | The verify, classify, fix, and report steps of the feedback rule, moved out of `plan-review/SKILL.md` so both skills link one copy |
+| `plan-execute/references/pr-feedback.md` (new) | The verify, classify, fix, and report steps of the feedback rule, moved out of `plan-review/SKILL.md` so both skills link one copy. It says "automated reviewers" and drops the CodeRabbit name the rule carries today |
 | `plan-review/SKILL.md` | Link the shared rule, keeping its own record exceptions |
 | `globals/system/rules/shared/09-deliver-finished-work.md` | After opening a pull request, run `roborepo delivery request-review` |
 | `plan-execute/references/final-report.md` | A Review line carrying the command's output |
@@ -246,8 +286,12 @@ None of them names CodeRabbit.
 
 ## Implementation plan
 
-- [ ] Add reading a pull request's comments and head commit time, and posting a comment, to
-      `modules/forge/github.mjs`.
+- [ ] Confirm pull request 96 has merged and that the paths in "The forge provider layer this plan
+      builds on" exist on `main`. If a path or method name there changed in review, correct this
+      plan's touchpoints before writing code.
+- [ ] Add the two forge methods, reading a pull request's comments, head commit time, and opened
+      time, and `comment`, to the `pull-requests` required methods in `modules/forge/contract.mjs` and to
+      `modules/forge/providers/github/pull-requests.mjs`.
 - [ ] Write `modules/delivery/reviewers/coderabbit.mjs` with `assess`, `requestText`, and
       `classifyReply`, matching the markers and phrases in Context.
 - [ ] Write `modules/delivery/review-requests.mjs`: the registry, the 20-second wait for reviewer
@@ -255,8 +299,11 @@ None of them names CodeRabbit.
       lines.
 - [ ] Add `request-review` to `scripts/cli/delivery.mjs` and its usage line, with a command
       definition beside the others in `manifests/platform/cli/command-definitions/delivery/`.
-- [ ] Add `roborepo delivery request-review` to the `guarded-delivery` rule and regenerate the
-      rendered permissions.
+- [ ] Add `roborepo delivery request-review` to the `guarded-delivery` rule in
+      `manifests/inventory/agent-permissions.json`, name the review request in that rule's
+      description, and regenerate the rendered permissions under `generated/`.
+- [ ] Register `coderabbit-reviewer-check.mjs` in `scripts/test/check-groups.json`, beside
+      `delivery-operations-check.mjs`.
 - [ ] Move the pull request feedback rule into `plan-execute/references/pr-feedback.md` and link
       it from both skills.
 - [ ] Update the handoff, plan-review, final-report, and delivery rule text, and their pins in
@@ -268,20 +315,24 @@ None of them names CodeRabbit.
 Tests, each written to fail before the change:
 
 - `scripts/test/coderabbit-reviewer-check.mjs` (new): `assess` and `classifyReply` on comment
-  fixtures copied from pull requests 83, 84, 94, 95, and 97. Cover no CodeRabbit comment, a
-  summary comment without the stars sentence, a request already made at this head, a request older
+  fixtures copied from pull requests 83, 84, 91, 94, 95, 97, and 101. Cover no CodeRabbit comment, a
+  summary comment without the stars sentence, a draft's summary comment, a request already made at this head, a request older
   than the head, accepted, rate-limited, an unknown "Action not completed" reply, and no reply.
 - `scripts/test/delivery-operations-check.mjs`: `request-review` with a fake `gh` on `PATH` posts
   exactly one comment, prints the classified line, posts nothing on a second run at the same head,
   exits 0 when rate-limited, and refuses a pull request whose head differs from the pushed commit.
   It also covers: the second run's line carries the `already requested:` prefix; on a pull request
   under a minute old with no reviewer comment yet, it waits and then posts once the comment
-  appears; and it exits 1 when the fake `gh` fails as if GitHub were unreachable. Both waits and
-  their poll interval are passed into `review-requests.mjs`, so the test shortens them to
-  milliseconds, and the fake `gh` returns a sequence of `pr view` responses, so a comment can
-  appear on a later read.
-- A provider registered only in a test proves the command runs any provider in `PROVIDERS` and
-  names none.
+  appears; and it exits 1 when the fake `gh` fails as if GitHub were unreachable. With no reply by the end of
+  the reply wait it prints the "no answer" line and exits 0; with no reviewer comment by the end of
+  the first wait it posts nothing and prints nothing. The cases
+  that wait call the function in `review-requests.mjs` directly, with the fake `gh` on `PATH` and
+  millisecond waits; the others run the CLI. The fake `gh` returns a sequence of `pr view`
+  responses, so a comment can appear on a later read.
+- A provider that only a test passes in proves the command runs whatever provider list it is given
+  and names none.
+- `node scripts/test/forge-provider-contract-check.mjs` passes with the two new methods required,
+  which proves the GitHub forge provider supplies them. The check arrives with pull request 96.
 - `node scripts/test/plan-suite-skills-check.mjs` passes with pins for: `request-review` in Hand
   off, the feedback step before Mark ready, both skills linking `pr-feedback.md`, and the
   delivery rule's new line.
@@ -302,16 +353,21 @@ Tests, each written to fail before the change:
 | --- | --- |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | The hand-off requests a review once the code is complete; `/plan-execute` handles reviewer feedback before marking the pull request ready |
 | `docs/user/reference/roborepo-cli.md` | The `delivery request-review` row |
+| `docs/user/reference/config-control-panel.md` | Add `delivery request-review` to the `guarded-delivery` row |
+| `docs/internal/cli-internals.md`, "Git host calls" | The two new `pull-requests` methods, and review requests as their caller. The section arrives with pull request 96 |
 | `docs/internal/friction-reduction-ledger.md` | Reword the review-request row (it still says request at open, with retry) and mark it planned, with this plan |
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| CodeRabbit changes its reply wording or markers | Unknown replies classify as `refused` or `pending` and say "check the pull request"; fixtures make the change visible in one test |
+| CodeRabbit changes its reply wording or markers | A reply with new wording classifies as `refused`, and one whose marker changed as `pending`; both lines say "check the pull request", and fixtures make the change visible in one test |
 | Parallel plans handing off at once exhaust the hourly allowance | Each is reported as rate-limited; the user re-requests. Automatic retry is the revisit condition |
-| The review outlasts Watch CI | Mark ready reports it as running and proceeds; `/plan-review` handles the late feedback |
+| The review outlasts Watch CI | Mark ready reports that no review has arrived and proceeds; `/plan-review` handles the late feedback |
 | Fix commits made for the reviewer's feedback go unreviewed by it | `/plan-review` reviews them; a sent-back run requests again at its next hand-off |
+| Pull request 96 changes its module layout before it merges | The first implementation task rechecks the touchpoints against `main` |
+| A commit made before an earlier request but pushed after it is taken as already requested, because `assess` compares commit time with request time | Hand-off commits are made after the previous request in every flow this plan adds; the user can re-request by hand |
+| `plans-review-server` (`kqgr1d65`, backlog) adds its own hand-off step after the same "Open or update the pull request" step | The two steps are independent; whichever plan lands second places its step after the other's |
 | The 60-second wait slows the handoff | Replies have arrived within 10 seconds on every observed request; the wait ends as soon as a reply appears |
 
 ## Decision Log
@@ -320,8 +376,15 @@ Tests, each written to fail before the change:
   `/plan-execute` delivers code to `/plan-review` with the reviewer's feedback already handled.
   Requesting at draft creation was rejected: it reviews only the first commit. Requesting only at
   ready was rejected: its feedback would land on `/plan-review`.
+- Before 2026-12-01, original design: a reviewer is detected from its comments on the pull
+  request. A config file listing reviewers was rejected because it adds a setting that can disagree
+  with what is installed.
 - 2026-12-01, the user: without the bot identity, the command may comment as the user without a
   prompt.
+- 2026-12-01, the user: build after "Git Hosts as Providers" (`m7gjz0p6`, pull request 96) merges,
+  with the GitHub calls as methods of its `pull-requests` capability. Building on `main` as it was
+  on that date was rejected: both pull requests rewrite the delivery and GitHub modules, and the
+  second to merge would have to absorb the other.
 - 2026-12-01, agent: no automatic second request at Mark ready after a refusal. Whether CodeRabbit
   refuses requests on drafts is unverified, so a refusal is reported for the user to re-request,
   like a rate limit, until the draft check in Not tested settles it.
