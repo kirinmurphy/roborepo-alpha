@@ -1,6 +1,7 @@
 // `roborepo delivery request-review`: asks each automated reviewer installed on the current pull
-// request for a review, once per head commit, and reports how the reviewer answered. Reviewer
-// providers (modules/delivery/reviewers/) are pure readers of the conversation; every host call
+// request for a review once per head commit, asking again when the last request did not start one,
+// and reports how the reviewer answered. Reviewer providers (modules/delivery/reviewers/) are pure
+// readers of the conversation; every host call
 // goes through the forge provider's `pull-requests` capability, so nothing here names a reviewer
 // or a Git host.
 import { setTimeout as sleep } from "node:timers/promises";
@@ -49,7 +50,7 @@ export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs
   const read = () => host.readConversation(cwd, target.repo, pr.number);
   let conversation = await read();
   const committedAt = headCommittedAt(conversation, target.head);
-  const assess = (provider, current) => provider.assess(current.comments, committedAt);
+  const assess = (provider, current) => provider.assess(current.comments, committedAt, Date.now());
   if (Date.now() - Date.parse(conversation.createdAt) < RECENT_PULL_REQUEST_MS) {
     conversation = await readUntil(read, conversation,
       (current) => providers.every((provider) => assess(provider, current).state !== "absent"), commentWaitMs, pollMs);
@@ -59,7 +60,11 @@ export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs
   for (const provider of providers) {
     const assessment = assess(provider, conversation);
     if (assessment.state === "absent") continue;
+    // `needed` and `retry` both post; `requested` reports the earlier request's outcome.
     const already = assessment.state === "requested";
+    // A retry's earlier request stays visible after the new one posts, so only a newer request
+    // answers this run, and until it shows the outcome is pending.
+    const earlierAt = assessment.state === "retry" ? Date.parse(assessment.requestedAt) : -Infinity;
     if (!already) {
       await requireUnchangedTarget(cwd, target);
       await host.comment(cwd, target.repo, pr.number, provider.requestText);
@@ -68,7 +73,8 @@ export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs
     // The request's own time, as the host recorded it, bounds which reply answers it.
     const requestedAt = (current) => {
       const now = assess(provider, current);
-      return now.state === "requested" ? now.requestedAt : null;
+      const at = now.state === "requested" || now.state === "retry" ? now.requestedAt : null;
+      return at && Date.parse(at) > earlierAt ? at : null;
     };
     const outcome = (current) => {
       const at = requestedAt(current);

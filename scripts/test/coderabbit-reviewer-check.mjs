@@ -22,15 +22,24 @@ const impostor = [{ ...pr(97).comments[0], author: "someone-else" }];
 assert.deepEqual(reviewer.assess(impostor, pr(97).headCommittedAt), { state: "absent" }, "the marker counts only from CodeRabbit");
 console.log("✓ CodeRabbit applies once its summary comment is present, drafts and short summaries included.");
 
-// A request by this identity after the head commit is already made; an older one, or one by
-// someone else, is not.
-assert.deepEqual(reviewer.assess(pr(94).comments, pr(94).headCommittedAt), { state: "requested", requestedAt: "2026-11-27T20:08:29Z" });
+// A request by this identity after the head commit counts; an older one, or one by someone else,
+// does not. It is `requested` when it started a review or is still inside its 60-second reply wait,
+// and `retry` when it was rate-limited, refused, or went unanswered for the whole wait.
+assert.deepEqual(reviewer.assess(pr(94).comments, pr(94).headCommittedAt), { state: "retry", requestedAt: "2026-11-27T20:08:29Z" }, "a rate-limited request");
 assert.ok(Date.parse(pr(95).headCommittedAt) > Date.parse("2026-11-27T19:25:50Z"), "PR 95's last commit followed its request");
 assert.deepEqual(reviewer.assess(pr(95).comments, pr(95).headCommittedAt), { state: "needed" }, "a request older than the head");
 assert.deepEqual(reviewer.assess(pr(84).comments, "2026-11-24T00:00:00Z"), { state: "needed" }, "the person's own request, read as the bot");
 const asPerson = pr(84).comments.map((comment) => ({ ...comment, viewerDidAuthor: comment.author === "kirinmurphy" }));
 assert.deepEqual(reviewer.assess(asPerson, "2026-11-24T00:00:00Z"), { state: "requested", requestedAt: "2026-11-24T05:33:29Z" });
-console.log("✓ A request is already made only when this identity posted it after the head commit.");
+const refusedReply = pr(94).comments.map((comment) => ({ ...comment, body: comment.body.replace("Review rate limited.", "Reviews are paused for this branch.") }));
+assert.deepEqual(reviewer.assess(refusedReply, pr(94).headCommittedAt), { state: "retry", requestedAt: "2026-11-27T20:08:29Z" }, "a refused request");
+const askedAt = "2026-11-29T14:30:00Z";
+const unanswered = [...pr(97).comments, { author: "codethings-agents", viewerDidAuthor: true, createdAt: askedAt, body: "@coderabbitai review" }];
+const after = (ms) => Date.parse(askedAt) + ms;
+assert.deepEqual(reviewer.assess(unanswered, pr(97).headCommittedAt, after(59_000)), { state: "requested", requestedAt: askedAt }, "unanswered at 59 s: still waiting");
+assert.deepEqual(reviewer.assess(unanswered, pr(97).headCommittedAt, after(60_000)), { state: "retry", requestedAt: askedAt }, "unanswered at 60 s: ask again");
+assert.deepEqual(reviewer.assess(asPerson, "2026-11-24T00:00:00Z", Date.parse("2027-01-01T00:00:00Z")), { state: "requested", requestedAt: "2026-11-24T05:33:29Z" }, "a started review stays requested");
+console.log("✓ A request counts only when this identity posted it after the head commit, and is retried unless it started or is still waiting.");
 
 // Replies.
 assert.equal(reviewer.classifyReply(pr(95).comments, "2026-11-27T19:25:50Z"), "started", "Action performed");

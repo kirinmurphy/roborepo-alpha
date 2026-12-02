@@ -77,11 +77,13 @@ pass it to every command below.
    merge it, enable auto-merge, or approve it.
 7. **Request a review** once the pull request holds the pushed commit: run
    `roborepo delivery request-review` and keep each line it prints for the report. It asks every
-   automated reviewer installed on the pull request for a review of the new commits, at most once
-   per head commit, and prints how each answered: started, rate-limited, not completed, or no
-   answer. No line means no automated reviewer has commented on the pull request. Every one of
-   those outcomes exits 0 and none holds up the handoff; a rate limit or refusal is not retried, and the report tells the user to
-   re-request it. Skip this step when step 6 did not update the pull request.
+   automated reviewer installed on the pull request for a review of the new commits, and prints how
+   each answered: started, rate-limited, not completed, or no answer. It asks once per head commit,
+   and again only when the last request there did not start a review. No line means no automated
+   reviewer has commented on the pull request. Every one of those outcomes exits 0 and none holds up
+   the handoff; a rate limit or refusal is not retried on a timer: the next run of the command, at a
+   later handoff or in `/plan-review`, asks again, and the report tells the user they can re-request
+   it sooner. Skip this step when step 6 did not update the pull request.
 8. **Watch CI** at the pushed head (Watch CI, below), fixing what it finds. The requested review
    usually finishes during the watch.
 9. **Report its state:** read

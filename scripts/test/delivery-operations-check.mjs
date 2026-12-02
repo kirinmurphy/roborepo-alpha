@@ -120,6 +120,17 @@ try {
     result = runDelivery(["request-review"]);
     assert.equal(passed(result), "CodeRabbit: rate-limited. Re-request it later with \"@coderabbitai review\"\n", "a rate limit exits 0");
     assert.equal(requestComments().length, 1);
+    // A rerun at the same head asks again after a rate limit, and reports the new answer unprefixed.
+    const setReply = (reply) => fs.writeFileSync(gh.state, JSON.stringify({ ...JSON.parse(fs.readFileSync(gh.state, "utf8")), reply }));
+    setReply("started");
+    result = runDelivery(["request-review"]);
+    assert.equal(passed(result), "CodeRabbit: review started\n", "a rerun after a rate limit asks again");
+    assert.equal(requestComments().length, 1, "exactly one new request");
+    // So does a rerun after a request that went unanswered for the whole reply wait.
+    conversation({ comments: [summary, { author: "codethings-agents", viewerDidAuthor: true, createdAt: "2026-01-01T00:02:00Z", body: "@coderabbitai review" }] });
+    result = runDelivery(["request-review"]);
+    assert.equal(passed(result), "CodeRabbit: review started\n", "a rerun after no answer asks again");
+    assert.equal(requestComments().length, 1);
     conversation();
     refused(runDelivery(["request-review"], [{ ...pr, headRefOid: latest }]), /head commit is/);
     assert.deepEqual(requestComments(), [], "a pull request at another head gets no request");
@@ -435,7 +446,9 @@ if (args[0] === "pr" && args[1] === "view") {
 }
 if (args[0] === "pr" && args[1] === "comment") {
   const state = readState();
-  const at = Date.now();
+  // The fake reviewer replies a second after a request, so a new request posted sooner is placed
+  // after the last comment, as the host's real order would have it.
+  const at = Math.max(Date.now(), ...state.comments.map((comment) => Date.parse(comment.createdAt) + 1000));
   state.comments.push({ author: "codethings-agents", viewerDidAuthor: true, createdAt: new Date(at).toISOString(), body: input });
   const summaries = { started: "Action performed", "rate-limited": "Action not completed</summary>Review rate limited.<summary>" };
   if (summaries[state.reply]) {

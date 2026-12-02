@@ -12,16 +12,26 @@ const REQUEST_TEXT = "@coderabbitai review";
 const time = (value) => Date.parse(value);
 const byReviewer = (comment) => comment.author === LOGIN;
 
-// `absent` when CodeRabbit has not commented; `requested` with the newest request time when the
-// current identity asked for a review after the head commit; otherwise `needed`.
-function assess(comments, headCommittedAt) {
+// A request with no reply after this long is unanswered, and a later run asks again. It matches the
+// command's reply wait, so a request is never re-asked while that wait could still see its answer.
+const UNANSWERED_MS = 60_000;
+
+// `absent` when CodeRabbit has not commented; `needed` when the current identity has not asked
+// since the head commit. Otherwise the newest such request decides: `requested` when it started a
+// review or is still inside its reply wait, `retry` when it was rate-limited, refused, or got no
+// reply within the wait. Both carry the request's time as the host recorded it.
+function assess(comments, headCommittedAt, now = Date.now()) {
   if (!comments.some((comment) => byReviewer(comment) && comment.body.includes(SUMMARY_MARKER))) return { state: "absent" };
   const head = time(headCommittedAt);
-  const requests = comments
+  const requestedAt = comments
     .filter((comment) => comment.viewerDidAuthor && comment.body.trim() === REQUEST_TEXT && time(comment.createdAt) > head)
     .map((comment) => comment.createdAt)
-    .sort((a, b) => time(a) - time(b));
-  return requests.length > 0 ? { state: "requested", requestedAt: requests.at(-1) } : { state: "needed" };
+    .sort((a, b) => time(a) - time(b))
+    .at(-1);
+  if (!requestedAt) return { state: "needed" };
+  const reply = classifyReply(comments, requestedAt);
+  const waiting = reply === "pending" && now - time(requestedAt) < UNANSWERED_MS;
+  return { state: reply === "started" || waiting ? "requested" : "retry", requestedAt };
 }
 
 // The first CodeRabbit command reply at or after the request decides the outcome. "Action

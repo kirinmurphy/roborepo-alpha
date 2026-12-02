@@ -305,8 +305,8 @@ feature branch with `roborepo plans sync-base`, resolves conflicts within the pl
 reruns the checks the merge touched, pushes, and updates the pull request with a written
 description. Because the code is now complete, it asks the pull request's automated reviewer
 (CodeRabbit, when it is installed on the repo) for a review with `roborepo delivery
-request-review`, once per head commit; a rate limit or refusal is reported for you to re-request,
-not retried. It then waits for CI on that commit in the background, which is usually long enough
+request-review`, once per head commit; a rate limit or refusal is reported, not retried on a
+timer, and the next run of the command asks again. It then waits for CI on that commit in the background, which is usually long enough
 for the review to finish. Before deciding whether the pull request leaves draft, `/plan-execute`
 handles the reviewer's comments the way `/plan-review` does: it verifies each against the code,
 fixes the valid ones in their own commits, and reports every outcome in the conversation, so
@@ -352,10 +352,14 @@ A new review runs these steps:
    finds nothing to fix, for at most eight passes. A fixed finding reads
    `- [x] … — fixed in review (<short commit>)`;
 6. records the Result as complete once findings and required manual checks are resolved, or pending
-   while they remain open, confirms the pull request on GitHub shows the reviewed commit and that CI
-   passed there (or names why not), then shows you the review in plain language, with the pull
+   while they remain open, confirms the pull request on GitHub shows the reviewed commit, asks its
+   automated reviewer for a review once more with `roborepo delivery request-review` (the command
+   asks only when the reviewer has not seen that commit or the last request did not start a review),
+   handles the reviewer's feedback while CI runs, and confirms that CI passed there (or names why
+   not). It then shows you the review in plain language, with the pull
    request linked: what the plan is for, what
-   changed for a person using it, each acceptance criterion as met or not, base failures, the checks
+   changed for a person using it, the review request's outcome and whether its feedback was handled
+   or has not arrived yet, each acceptance criterion as met or not, base failures, the checks
    only you can make (each with its steps, the expected result, and why an agent could not make
    it), any command a tool blocked for you to allow, and each escalated finding as a decision with
    options and a recommendation. A check an agent could run has already been run, here or in

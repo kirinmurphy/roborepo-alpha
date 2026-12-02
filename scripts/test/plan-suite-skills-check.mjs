@@ -234,7 +234,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   // ready by one shared rule that names no reviewer.
   includesAll("plan-execute review request", handoff, [
     "run `roborepo delivery request-review`",
-    "a rate limit or refusal is not retried",
+    "a rate limit or refusal is not retried on a timer",
+    "later handoff or in `/plan-review`, asks again",
     "and step 7's review lines",
   ]);
   const markReady = handoffReference.slice(handoffReference.indexOf("## Mark ready"));
@@ -252,6 +253,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "`gh pr view <number> --json reviews,comments`",
     "Do not write them into `## Review` → `### Findings`",
     "## When a requested review has not arrived",
+    "any `roborepo delivery request-review` run, at a handoff or in `/plan-review`",
+    "Judge it from the newest request comment on the pull request",
+    "`already requested: … review started`",
   ]);
   assert.ok(!/coderabbit/i.test(`${feedbackRule}\n${handoffReference}`), "the feedback rule and the handoff name no reviewer");
   assert.ok(!handoff.includes("CI's result so far"), "plan-execute: the handoff waits for CI instead of reporting it as running");
@@ -394,6 +398,17 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "[`../plan-execute/references/pr-feedback.md`](../plan-execute/references/pr-feedback.md)",
     "a pull request CI failure that bears on approval gets one `### Verification` line",
   ]);
+  // Before asking for approval, the review asks the reviewer about commits it has not seen, or
+  // again when the last request did not start, and handles that feedback first.
+  includesAll("plan-review requests a review before approval", review, [
+    "**Request a review before approval.**",
+    "run `roborepo delivery request-review` once in this run",
+    "post no further request in this run",
+    "the review request's line from step 6, and whether its feedback was handled or has not arrived",
+  ]);
+  const step6 = review.slice(review.indexOf("### 6. Present the review"));
+  assert.ok(step6.indexOf("**Request a review before approval.**") < step6.indexOf("Require CI green at that commit"), "plan-review requests the review before confirming CI");
+  assert.ok(step6.indexOf("**Request a review before approval.**") < step6.indexOf("Then ask the human directly for approval"), "plan-review requests the review before asking for approval");
   assert.ok(!/coderabbit/i.test(review), "plan-review names no reviewer");
   // Work delivered without a plan asks for its review the moment the pull request opens.
   const deliveryRule = normalize(fs.readFileSync(path.join(repoRoot, "globals/system/rules/shared/09-deliver-finished-work.md"), "utf8"));

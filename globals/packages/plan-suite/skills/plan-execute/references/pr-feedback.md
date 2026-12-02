@@ -22,7 +22,10 @@ it checks the work; both follow this rule, and each skill names its own exceptio
 
 ## When a requested review has not arrived
 
-A review requested at the handoff may still be running. It has not arrived when the request's line
-was `review started` and, after the request comment that handoff posted, the pull request shows no
-review and no comment other than the reviewer's reply to that request. Say so in the report and
-continue; the feedback reaches `/plan-review`.
+A review requested by any `roborepo delivery request-review` run, at a handoff or in `/plan-review`,
+may still be running. Judge it from the newest request comment on the pull request, whether this
+run posted it or found it already there (a line of `already requested: … review started` posts
+nothing). The review has not arrived when the line reports `review started` and, after that request
+comment, the pull request shows no review and no comment other than the reviewer's reply to it. Say
+so and continue: from `/plan-execute`, the feedback reaches `/plan-review`; from `/plan-review`, the
+review packet names it as not arrived, and the next `/plan-review` run handles it.
