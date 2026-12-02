@@ -589,7 +589,8 @@ check_orphan_tests() {
   fi
 }
 
-# Helper-only shared skills must be documented in the README's Automatic Helpers table(s).
+# Helper-only shared skills must be documented in the README's Automatic Helpers table(s). Only the
+# bundled packages: a package from a source the user added is theirs, not this repo's to document.
 # Skills with explicit slash commands are documented through the Commands table and
 # package-backed slash command rendering validates them.
 check_readme_skill_coverage() {
@@ -606,7 +607,7 @@ check_readme_skill_coverage() {
     fi
   done < <(node -e '
     import(process.argv[1]).then((m) => {
-      for (const pkg of m.loadPackageCatalog({ includeUnavailable: true })) {
+      for (const pkg of m.loadBundledPackageCatalog({ includeUnavailable: true })) {
         for (const resource of pkg.resources || []) {
           if (resource.type !== "skill") continue;
           const explicit = (resource.entrypoints || []).some((entrypoint) => entrypoint.type === "slash-command");

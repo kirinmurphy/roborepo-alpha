@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { repoRoot } from "./paths.mjs";
-import { loadPackageCatalog } from "./package-catalog.mjs";
+import { loadBundledPackageCatalog } from "./package-catalog.mjs";
 import { packageBoundaryFindings, pairedSkillRows, pairedSkillSection } from "./skill-package-boundaries.mjs";
 
 const AUDIT_REL = "docs/internal/skill-invocation-audit.md";
@@ -47,7 +47,7 @@ function manifestPolicies() {
 }
 
 function packageSkillEntries() {
-  return loadPackageCatalog({ includeUnavailable: true }).flatMap((pkg) =>
+  return loadBundledPackageCatalog({ includeUnavailable: true }).flatMap((pkg) =>
     (pkg.resources || [])
       .filter((resource) => resource.type === "skill")
       .map((resource) => ({
@@ -202,7 +202,7 @@ function recommendation(policy, skillFindings) {
 // Skills grouped by package, as packageBoundaryFindings reads them.
 function packageSkillGroups(skills) {
   const byName = new Map(skills.map((skill) => [skill.name, skill]));
-  return loadPackageCatalog({ includeUnavailable: true }).map((pkg) => ({
+  return loadBundledPackageCatalog({ includeUnavailable: true }).map((pkg) => ({
     id: pkg.id,
     requires: pkg.requires || [],
     recommends: pkg.recommends || [],
@@ -212,7 +212,7 @@ function packageSkillGroups(skills) {
   }));
 }
 
-// Package-boundary warnings over the live catalog.
+// Package-boundary warnings over the bundled catalog.
 export function catalogBoundaryFindings() {
   return packageBoundaryFindings(packageSkillGroups(packageSkillEntries().map(readSkill)));
 }
