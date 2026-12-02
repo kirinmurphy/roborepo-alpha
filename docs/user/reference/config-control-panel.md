@@ -167,16 +167,16 @@ confirming is refused and the dialog shows the current change, from what is inst
 source's newest commit, to confirm again. An
 active package is re-applied to the harnesses, as `roborepo package update` does.
 
-**Remove**, in the three-dot menu right of a card's switch, removes its source along with the
-source's installed packages: each is turned off first, a Remote package's installed copy is
-deleted, and a Local folder's files are never touched. A repo with one package has that menu on
-its package's row; any other card has it in its header.
+**Remove**, in the three-dot menu at the right of a card's header, removes its source along with
+the source's installed packages: each is turned off first, a Remote package's installed copy is
+deleted, and a Local folder's files are never touched.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
 GitHub**. An unused Local tab shows a note that leads with asking your agent to "save this as a
 skill", with **Add a Folder** second, above the empty Workspace card. Once a tab is in use, its add
-sits at the top, and each source is a card. A GitHub repo shows its owner/repo name with a link to
-the repo (the GitHub mark), or, with one package, just that package, titled "owner/repo - Skill Name" with the link beside it.
+sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with
+a link to the repo (the GitHub mark), with its packages listed below, even when it has only one.
+A source with two or more packages also has a switch that turns them all on or off.
 A folder shows its name and location. The built-in library is the System tab itself, so it has no
 card. The workspace folder (`local`, shown as **Workspace**) always has a card on Local, even while
 empty, because that is where an agent saves a skill you ask for.

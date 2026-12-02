@@ -1350,10 +1350,23 @@ dialog#config-modal .modal-path {
   font-size: var(--text-xs);
 }
 
-/* One repo or folder: its name and Actions menu, where it is, then its packages as ordinary rows. */
+/* One repo or folder: its name and menu, where it is, then its packages as ordinary rows. */
 .source-card .panel-head {
   justify-content: space-between;
+  align-items: center;
   gap: 8px;
+}
+/* Centered on the title's line, so the group switch needs no baseline nudge here. */
+.source-card .bulk-toggle-wrap {
+  align-items: center;
+}
+.source-card .bulk-toggle-wrap config-toggle {
+  top: 0;
+}
+/* A subtle rule between the source's title and its packages; the rows' own rules stay as they are. */
+.source-card [data-slot="items"] {
+  margin-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
 }
 .source-title {
   display: flex;
@@ -1406,9 +1419,7 @@ dialog#config-modal .modal-path {
 .source-link.is-provider-glyph:focus-visible portal-icon[name="external-link"] {
   opacity: 1;
 }
-.item-label + span > .source-link {
-  margin-left: 6px;
-}.source-backup {
+.source-backup {
   font-size: var(--text-2xs);
   color: var(--desc-dim);
 }
@@ -1476,11 +1487,6 @@ dialog#config-modal .modal-path {
 .source-card.has-open-menu {
   position: relative;
   z-index: 5;
-}
-/* On a row, level with the switch at the top rather than centered on a multi-line description. */
-.item > .source-menu {
-  align-self: flex-start;
-  margin: 1px 0 0 8px;
 }
 .source-card-empty {
   margin: 0;

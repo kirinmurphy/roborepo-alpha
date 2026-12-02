@@ -7,7 +7,7 @@
 // conditional listener wiring (inspect-click, toggle-swap) internally, embeds <config-toggle> in
 // its toggle slot when the item is mutable.
 import { portalTpl as tpl, portalFillSlots as fill, portalMiddleEllipsis } from "/portal/shared/api.js";
-import { applyTokenChip, packageDependencies, sourceLink, sourceMenu } from "../templates.js";
+import { applyTokenChip, packageDependencies } from "../templates.js";
 import { contextCostChipSpecs } from "../state.js";
 
 // Package status strings surfaced as badges (config.mjs packagePresentationItem). "partial" and
@@ -67,15 +67,7 @@ function renderPackageState(row, item, { onPackageAction }) {
   noteEl.textContent = notes.join(". ");
   noteEl.hidden = notes.length === 0;
   // A GitHub badge is owner/repo; a local repo's is its whole path, so long names keep both ends.
-  // A row inside its source's card (`item.inSource`) leaves the badge out: the card names it. A
-  // one-package repo's card is only its row, so the row carries the repo's link.
-  // It has no card header to name the repo, so its title does: "owner/repo - Skill Name". Only the
-  // shown text changes; the item's label still names its switch and menu.
-  if (item.inSource?.link) {
-    const label = row.querySelector('[data-slot="label"]');
-    label.textContent = `${item.inSource.linkLabel} - ${item.label}`;
-    label.after(sourceLink(item.inSource.link, item.inSource.linkLabel));
-  }
+  // A row inside its source's card (`item.inSource`) leaves the badge out: the card names it.
   if (state?.sourceBadge && !item.inSource) {
     row.querySelector('[data-slot="badges"]').prepend(badge({ text: portalMiddleEllipsis(state.sourceBadge, 40), status: "inactive", title: `Source: ${state.sourceBadge}` }));
   }
@@ -86,18 +78,10 @@ function renderPackageState(row, item, { onPackageAction }) {
     revisionEl.title = state.revision;
     revisionEl.hidden = false;
   }
-  const allKinds = item.packageActions || [
+  const kinds = item.packageActions || [
     ...(state.updateAvailable && !state.sourceChanged ? ["update"] : []),
     ...(state.removable ? ["remove"] : []),
   ];
-  // Inside a source's card the switch is the row's control; Remove goes in the menu right of it.
-  const menuRemove = !!item.inSource && allKinds.includes("remove");
-  const kinds = menuRemove ? allKinds.filter((kind) => kind !== "remove") : allKinds;
-  if (menuRemove) {
-    const menu = sourceMenu(item.label, () => onPackageAction?.("remove", item));
-    menu.dataset.slot = "row-menu";
-    row.append(menu);
-  }
   actionsEl.replaceChildren(...kinds.map((kind) => {
     const button = tpl("tpl-package-action");
     button.textContent = ACTION_LABELS[kind];

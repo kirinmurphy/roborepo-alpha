@@ -126,9 +126,10 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByRole("tab", { name: /Remote/ }).click();
   await expect(sourceRow(page, "uiteam")).toBeVisible();
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
-  // A repo with one package: its card is that one row, with no header or group switch.
+  // A repo with one package: a header names the repo, with no group switch for its one row.
   await expect(sourceRow(page, "uiteam").locator(".item")).toHaveCount(1);
-  await expect(sourceRow(page, "uiteam").locator(".panel-head")).toHaveCount(0);
+  await expect(sourceRow(page, "uiteam").locator(".panel-head h2")).toHaveText("uiteam");
+  await expect(sourceRow(page, "uiteam").locator(".panel-head config-toggle")).toHaveCount(0);
   const tool = card(page, "UI Tool");
   await expect(sourceRow(page, "uiteam")).toContainText("UI Tool");
   // Not installed yet, it has its switch, off, and no Install button: switching it on installs it.
@@ -259,7 +260,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   for (const id of ["uiextra", "uiextratwo", "uiextrathree"]) expect(listed(id)).toBeUndefined();
 
   // Portal: a one-package repo's Remove takes the repo. CLI: the folder source goes, its files stay.
-  await removeFromMenu(sourceRow(page, "uiteam"), "UI Tool");
+  await removeFromMenu(sourceRow(page, "uiteam"), "uiteam");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);

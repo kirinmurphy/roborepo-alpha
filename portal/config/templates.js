@@ -891,34 +891,25 @@ export function sourcesToolbar(tab, state, { onAdd }) {
 }
 
 // One Local or Remote source as one card holding its packages as the page's ordinary rows, so each
-// row's switch is its one control. A GitHub repo with one package is just that row, with the repo's
-// link beside its name and a menu holding Remove for the repo. Otherwise the header names the source
-// (owner/repo, or Workspace and a folder's id), links a repo, and carries, for two or more packages,
-// the group switch that turns them all on or off, then the menu holding Remove. A folder also says where it is and whether it is
-// backed up. Callbacks: onRemove(source), onGroupToggle(source, items, enabled).
+// row's switch is its one control. The header names the source (owner/repo, or Workspace and a
+// folder's id), links a repo, and carries, for two or more packages, the group switch that turns
+// them all on or off, then the menu holding Remove. A row has no Remove: its switch turns it off,
+// and the header removes the source. A folder also says where it is and whether it is backed up.
+// Callbacks: onRemove(source), onGroupToggle(source, items, enabled).
 export function sourceCard(source, items, callbacks, sectionCallbacks) {
   const link = sourceWebUrl(source);
-  const single = source.type === "git" && items.length === 1;
   const rows = items.map((item) => ({
     ...item,
-    inSource: { link: single ? link : null, linkLabel: sourceName(source) },
-    // In a one-package card the row's Remove takes the repo with it; elsewhere a row has no Remove,
-    // since its switch turns it off and the header removes the source.
+    inSource: true,
     packageActions: item.packageActions || [
       ...(item.packageState?.updateAvailable && !item.packageState.sourceChanged ? ["update"] : []),
-      ...(single ? ["remove"] : []),
     ],
-    removeSource: single ? source : null,
   }));
   const name = sourceName(source);
   const card = standardSection({ categoryId: `source-${source.id}`, category: name, items: rows }, sectionCallbacks);
   card.classList.add("source-card");
   card.dataset.sourceId = source.id;
   const head = card.querySelector(".panel-head");
-  if (single) {
-    head.remove();
-    return card;
-  }
 
   const title = fill(tpl("tpl-source-card-head"), { name });
   title.querySelector('[data-slot="disabled"]').hidden = source.enabled;

@@ -620,8 +620,6 @@ async function turnOnInstalled(ids) {
 }
 
 function removeFlow(item) {
-  // A one-package repo's row removes the repo with its package.
-  if (item.removeSource) return sourceCallbacks.onRemove(item.removeSource);
   const ref = item.removeRef || item.packageState.qualifiedName;
   return packageActionDialog.open({
     title: `Remove ${item.label}`,
