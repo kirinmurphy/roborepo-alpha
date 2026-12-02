@@ -402,6 +402,10 @@ RoboRepo runs no push or sync.
 - [x] Move a source card's Remove into the shared three-dot menu right of its switch (on a
       one-package repo's row, otherwise in the card header); center the token chip on a row's
       line; keep room for every switch's spinner so nothing shifts when it shows (2a70ae59).
+- [x] Give every GitHub repo a header card, even with one skill, with Remove in the header menu
+      and a subtle rule above its list; in a repo with two or more skills, list the ones that
+      are on first and fold the rest behind a "N skills not turned on" row with Show and Hide,
+      closed by default (16134684, 64dd7b88, 7f25c1f0, 7d1eacbe).
 
 ## Validation
 
@@ -554,6 +558,12 @@ alternates which surface performs each step.
 - **Remove lives in a three-dot menu beside the switch,** by the user's choice: the switch stays the
   card's one obvious action, and the rare, destructive Remove is one click further away. The menu
   is the shared action menu the Repos and Runtime pages use.
+- **Every repo has a header card, and a big repo folds its skills that are off,** by the user's
+  choice: a header always says whose skills these are, and a repo such as anthropics/skills lists
+  only what is in use until opened. A repo of a hundred skills may need more (search, paging), but
+  that waits until one shows up.
+- **A link to one skill's folder stays unsupported for now,** by the user's choice: adding the
+  whole repo, then turning that skill on, covers it.
 
 ## Not tested
 
