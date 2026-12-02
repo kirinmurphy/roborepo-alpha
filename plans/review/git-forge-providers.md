@@ -636,8 +636,9 @@ None. The decisions made while writing this plan are in the Decision log.
 - Plan checks at 9f488bcd, each `node scripts/test/<name>.mjs`, all passed: `forge-provider-contract-check`, `forge-provider-parity-check`, `forge-host-scoping-check`, `github-identity-status-check`, `github-setup-check`, `repository-agent-identity-check`, `protect-check`, `protected-branch-push-check`, `github-agent-identity-package-check`, `github-agent-identity-render-check`, `git-exec-identity-check`, `permissions-render-live-characterization-check`, `local-config-repair-render-check`, `claude-sandbox-projection-check`; portal UI specs `agent-identity-settings` (2 passed) and `agent-identity` (28 passed)
 - `scripts/test/doctor-protection-check.mjs` (not changed by this plan) did not pass locally: it stops on the base doctor failure above
 - Validation pass 5 at 9f488bcd (fresh-context subagent, review): 2 actionable fix findings, both resolved (3326319a, and the rerun comparison); 1 actionable escalate finding, open. The checklist fix is prose only and was not revalidated
+- Validation pass 6 at 0a065c5a (fresh-context subagent, review, over the review's own changes): clean, two notes on the checklist's wording, corrected in ba0bcae6 (prose only, not revalidated)
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: 0a065c5a98d63d19b2b8913834884470764df1c4 (CI and the Validator pass over the review's fixes still running)
+- Reviewed implementation commit: ba0bcae6 (pushed; CI still running, full id recorded when the review completes)
 - Base commit: a496fccfef423e137a1bc7b1b9da87dc435b0463
