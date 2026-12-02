@@ -57,12 +57,6 @@ Bash chain:
   `cd <cwd> &&`, auto-allows a short list of known-safe read-only / repo-maintenance
   commands, denies `--watch`/`--verbose`/`--debug` flags, and tail-pipes noisy
   `lint`/`typecheck`/`build` output) so results stay small and don't flood context.
-- `capture-dense-bash.mjs` (package `capture-dense-bash`) — silent observer that logs multi-line
-  (3+ line) Bash commands to `<stateRoot>/capture/claude/dense-bash.jsonl` for later pattern analysis. It never
-  blocks or rewrites. The log is a single persistent file that all sessions append
-  to and that survives reboots; each record carries its own `session_id`. Mine it to
-  find recurring dense commands worth turning into scripts, CLI subcommands, or
-  allowlist entries.
 
 #### Write guard — PreToolUse: Write|Edit
 

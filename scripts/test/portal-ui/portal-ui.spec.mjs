@@ -135,7 +135,7 @@ test.describe("Agents page", () => {
     await expect(page.getByText("GitHub Agent Identity", { exact: true })).toHaveCount(0);
     // Monitoring shows its other packages, never the telemetry row.
     const monitoring = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Monitoring" }) });
-    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline", "Capture Dense Bash"]);
+    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline"]);
     await expect(page.getByText("The following elements have a high token use:", { exact: true })).toHaveCount(0);
     await expect(page.locator("#main [data-slot=supported]")).toHaveText("Supported Harnesses: Claude Code, Codex");
     await expect(page.getByRole("button", { name: "Check for harnesses" })).toHaveAttribute("data-btn", "cta");

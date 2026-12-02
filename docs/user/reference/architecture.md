@@ -193,7 +193,6 @@ of it part of the portable profile.
 | Telemetry markers | `telemetry/events/markers.jsonl` | append-only JSONL | 5MB |
 | Telemetry snapshots | `telemetry/snapshots/` | one file per id | 5MB total |
 | Telemetry experiments | `telemetry/experiments/` | one file per id | 5MB total |
-| Dense bash capture | `capture/<harness>/dense-bash.jsonl` | append-only JSONL | 30 days, 10MB |
 | Browser evidence | `browser/evidence/` | one file per screenshot, video, or trace | 14 days, 250MB |
 | Agent scratch | `scratch/` | one folder per plan or topic, from `roborepo scratch <name>` | 14 days since the last change inside a folder, 500MB (folders changed in the last hour, and the newest folder, are kept) |
 | Worktree removal log | `worktree-cleanup/removals.jsonl` | append/compact JSONL | 30 days, 2 MiB |
