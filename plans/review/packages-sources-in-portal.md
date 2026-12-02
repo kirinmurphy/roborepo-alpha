@@ -412,6 +412,14 @@ RoboRepo runs no push or sync.
 - [x] Choose a folder by browsing instead of typing a path, in Local's Add a Folder and in Manage
       Repos' "Find more repos in": a shared folder picker backed by a read-only `GET /api/folders`
       (c4f25535).
+- [x] Move the workspace to a folder the user picks: `roborepo workspace move` and the Local tab's
+      Choose a Folder and the Workspace card's Move to Another Folder copy it there (into a
+      `roborepo-workspace` folder when it holds other things), or adopt a folder that already is a
+      workspace, point RoboRepo at it, and re-apply; the portal follows without a restart; the old
+      folder is left as it was.
+- [x] Lead an unused Local tab with two steps, choose where to keep your skills and write one with
+      `/skill-write`, and ship `/skill-write` as the Skill Writing package (off, like every
+      built-in package, with Turn On Skill Writing in the step).
 
 ## Validation
 
@@ -585,6 +593,12 @@ alternates which surface performs each step.
   existing harness folders, so a repo's own conventions stay and nothing locks it to RoboRepo;
   whether they get on/off (for example, switched-off skills kept in a gitignored folder) is that
   plan's question.
+- **Choosing a folder for your skills moves the workspace there,** by the user's choice: one
+  concept, the workspace, rather than a second "save here" folder beside it. A move copies, never
+  merges, and leaves the old folder in place; a folder that already is a workspace is adopted only
+  while the current one holds nothing of the user's.
+- **Skill Writing ships off,** as every built-in package does; the Local tab's second step offers to
+  turn it on.
 
 ## Not tested
 
