@@ -33,9 +33,10 @@ fails, leave the stash in place and report it.
 Stage only the paths or hunks from the requested work. Check what the commit will include so any
 unrelated staged edits stay out of it. Commit on the feature branch. Confirm the target repository,
 base, and outgoing commits before pushing. Push the feature branch, open or update its pull
-request with a written body, and follow CI at the pushed head. Fix failures attributable
-to the change or report the blocker. Report the CI result and leave the merge to the user. If
-the push is refused, report the exact command and reason.
+request with a written body, and follow CI at the pushed head. After opening a pull request, run
+`roborepo delivery request-review` to request a review from its automated reviewers, and report the
+lines it prints. Fix failures attributable to the change or report the blocker. Report the CI
+result and leave the merge to the user. If the push is refused, report the exact command and reason.
 
 When the user explicitly asks for the work in the primary checkout, edit and commit there on the
 branch it has checked out, and leave the push to the user. Create no branch and push nothing; report

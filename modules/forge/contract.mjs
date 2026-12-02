@@ -30,9 +30,15 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // Pull request calls take `repo` as `<host>/<owner>/<name>`. Pull requests and check runs keep
   // gh's field names as the shared shape: { number, headRefName, headRefOid, baseRefName,
   // isCrossRepository, state ("OPEN"), url } and { id, headBranch, headSha, status, conclusion, url }.
+  // readConversation(cwd, repo, number) -> { createdAt, commits: [{ oid, committedAt }], comments:
+  // [{ author, body, createdAt, viewerDidAuthor }] }, where `viewerDidAuthor` says the identity the
+  // call ran as wrote the comment. comment(cwd, repo, number, body) posts a conversation comment.
   "pull-requests": {
     group: "pullRequests",
-    methods: ["repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady", "rerunFailedChecks"],
+    methods: [
+      "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
+      "rerunFailedChecks", "readConversation", "comment",
+    ],
   },
 });
 

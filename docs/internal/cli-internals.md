@@ -164,7 +164,15 @@ and the error mapping live in one place per provider.
 | `modules/forge/providers/github/` | The GitHub provider: `client.mjs` (the `gh` runner and REST calls, mapping a failed call to an HTTP answer or `unavailable`), `agent-identity.mjs` and `agent-identity-guide.mjs` (token, scopes, `hosts.yml`, collaborator access, CA bundle, author file, setup pages), `protection.mjs` and `protection-policy.mjs` (rulesets, classic protection, Actions-derived required checks), `pull-requests.mjs` (the calls `roborepo delivery` makes) |
 
 `modules/delivery/operations.mjs` finds the remote's provider with `repository.parseRemote` and
-calls its `pull-requests` methods. The `roborepo protect` command, doctor, and the portal's
+calls its `pull-requests` methods. Two of those methods exist for review requests:
+`readConversation` returns a pull request's opened time, its commits with their commit times, and
+its conversation comments (author, body, time, and whether the calling identity wrote it), and
+`comment` posts a conversation comment. `modules/delivery/review-requests.mjs`
+(`roborepo delivery request-review`) calls both and hands the comments to each reviewer provider
+under `modules/delivery/reviewers/` (CodeRabbit today). A reviewer provider is pure: `assess` says
+whether its reviewer is installed and already asked at this head, `classifyReply` reads its answer,
+and `requestText` is the fixed comment posted. Adding a reviewer adds one module to the `PROVIDERS`
+list; adding a Git host gives it the two forge methods. The `roborepo protect` command, doctor, and the portal's
 `/api/repositories/:id/protection` routes all call `readProtection` and `applyProtection` in
 `protection.mjs`, so the three report the same state. The shared commands
 `scripts/cli/forge-identity.mjs` (status, doctor) and `scripts/cli/forge-setup.mjs` (guided setup)

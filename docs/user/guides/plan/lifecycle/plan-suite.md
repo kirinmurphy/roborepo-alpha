@@ -303,14 +303,22 @@ Before `/plan-execute` moves a finished plan to `review/`, and after it fixes fi
 back, it hands the branch off without asking: it merges the base branch, freshly fetched, into the
 feature branch with `roborepo plans sync-base`, resolves conflicts within the plan's scope and
 reruns the checks the merge touched, pushes, and updates the pull request with a written
-description. It then waits for CI on that commit in the background. A failing check it can fix is
+description. Because the code is now complete, it asks the pull request's automated reviewer
+(CodeRabbit, when it is installed on the repo) for a review with `roborepo delivery
+request-review`, once per head commit; a rate limit or refusal is reported for you to re-request,
+not retried. It then waits for CI on that commit in the background, which is usually long enough
+for the review to finish. Before deciding whether the pull request leaves draft, `/plan-execute`
+handles the reviewer's comments the way `/plan-review` does: it verifies each against the code,
+fixes the valid ones in their own commits, and reports every outcome in the conversation, so
+`/plan-review` receives code whose review feedback is already handled. A review still running at
+that point is reported and reaches `/plan-review` instead. A failing check it can fix is
 fixed and pushed again, up to three times per check; a check still failing after that keeps a
 finished plan in `active/` instead of moving it to review, with the failure recorded as a blocker.
 When fixing review findings, the plan stays in `review/` and the blocker is reported. A failure the base branch has too, or a
 repository with no CI checks, is named in the report and never counted as passing. The pull request
 leaves draft only when CI passed at its head commit and the validator ended clean rather than at
 its pass limit. The report gives the pull request link, whether it is a draft or ready, whether it
-merges cleanly, and the CI result the wait reached. An unfinished plan never waits for CI: it stays
+merges cleanly, the CI result the wait reached, and how the reviewer answered the review request. An unfinished plan never waits for CI: it stays
 in `active/` and its branch is pushed. The merge
 only ever goes from the base into the plan's branch; merging the pull request stays yours. A
 conflict that needs a decision outside the plan, or a base it cannot fast-forward, is reported

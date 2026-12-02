@@ -271,10 +271,10 @@ reason. It does not block completion; the user settles it in `/plan-review`, bef
 
 Push and hand off as [references/handoff.md](references/handoff.md) describes, from the worktree and
 without asking: push only the feature branch, never with force; the first push opens a draft pull
-request; the handoff merges the base in, pushes, updates the body, and watches CI to a result.
-Invoking `/plan-execute` authorizes this merge of the base into the plan's own feature branch.
+request; the handoff merges the base in, pushes, updates the body, requests a review, and watches
+CI. Invoking `/plan-execute` authorizes this merge of the base into the plan's own feature branch.
 Merging the feature branch into the base stays forbidden. The pull request leaves draft only by the
-reference's Mark ready rule.
+Mark ready rule, after [references/pr-feedback.md](references/pr-feedback.md) handles reviews.
 
 ## Review Findings
 
