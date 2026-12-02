@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Run Validation pass 5 with /plan-execute over 3fd8c708, then push the branch once doctor passes (the security-audit skill installed outside the branch blocks the pre-push check)
+next_action: Run Validation pass 6 with /plan-execute over 4cee092c, then push the branch once doctor passes (the security-audit skill installed outside the branch blocks the pre-push check)
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -493,6 +493,8 @@ second ranking.
 - [x] Analysis and page copy named the Claude Code harness directly; raised by the parent session
       against the rule that platform code takes harnesses from the provider registry — fixed
       (46efa2a8, 1bbfa52c)
+- [x] No check asserted the overstated-session notes and the spike warning as the page renders them
+      — added (4cee092c)
 
 ### Verification
 
@@ -503,6 +505,7 @@ second ranking.
 - Validation pass 3 at fbcd819b (fresh-context subagent): 1 blocking and 3 actionable findings to
   fix
 - Validation pass 4 at ee22c277 (fresh-context subagent): 1 actionable finding to fix
+- Validation pass 5 at 3fd8c708 (fresh-context subagent): 1 actionable finding to fix
 - CI at f07f56e5: the local CI parity gate failed on ubuntu and macOS, both in
   `repository-overview-check.mjs` (the fixture finding above); the Windows installer job passed
 - Local failures not caused by this change: 10 tests in `branch-protection.spec.mjs` fail on this
@@ -516,7 +519,7 @@ second ranking.
   passed (17 of 17)
 - Push blocked: the pre-push hook runs `bash scripts/doctor.sh --quiet`, which fails with "README
   Automatic Helpers table missing helper-only skill: security-audit" because of that same skill
-  outside the branch; afc25439 and later (through 3fd8c708) are not pushed, and CI has not run on them
+  outside the branch; afc25439 and later (through 4cee092c) are not pushed, and CI has not run on them
 
 ## Decision Log
 
