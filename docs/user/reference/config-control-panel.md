@@ -104,7 +104,8 @@ groups several skills. Categories and collections still apply inside each tab. C
 ### Managing sources and installs on the Agents page
 
 In the All repos view, Agent Config has four tabs: **System**, **Local**, and
-**Remote** hold packages, each with its count, and **Permissions** holds the permission list.
+**Remote** hold packages, each with the number of its packages turned on, and **Permissions**
+holds the permission list.
 Scoped to one repo, the page shows that repo's files instead, with no tabs or sources: sources and
 installs are machine-wide. What RoboRepo keeps on disk (the local stores) shows under **Storage** on
 the Settings page, collapsed to a total. A store that only a package fills (telemetry, dense bash

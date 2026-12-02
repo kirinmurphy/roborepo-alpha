@@ -964,9 +964,11 @@ function foldOffPackages(card, source, { isExpanded, setExpanded }) {
   count.textContent = `${off.length} skill${off.length === 1 ? "" : "s"} not turned on`;
   const toggle = summary.querySelector('[data-slot="toggle"]');
   toggle.setAttribute("aria-controls", list.id);
+  const toggleLabel = toggle.querySelector('[data-slot="label"]');
   const show = (open) => {
     list.hidden = !open;
-    toggle.textContent = open ? "Hide" : "Show";
+    summary.classList.toggle("is-open", open);
+    toggleLabel.textContent = open ? "Hide" : "Show";
     toggle.setAttribute("aria-expanded", String(open));
   };
   show(!!isExpanded?.(source.id));

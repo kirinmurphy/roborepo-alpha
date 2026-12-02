@@ -363,12 +363,15 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
     const sections = [...packageSections, permissions].filter(Boolean).map((section) => renderSection(section, contextCost)).filter(Boolean);
     return packageLoadError ? [tmpl.packageLoadFailed(packageLoadError.message), ...sections] : sections;
   }
-  // The service's counts, less the packages this page leaves to another page, so a count matches
-  // the cards under it.
-  const tabs = packageData.tabs.map((tab) => ({
-    ...tab,
-    count: tab.count - packageData.packages.filter((row) => row.tab === tab.id && controlledElsewhere(row.id)).length,
-  }));
+  // Each tab counts its packages that are on, among the rows the tab shows: not the service's count
+  // of everything offered, which also holds packages left to another page and ones shown only as
+  // another package's dependency. Without the snapshot there are no rows, so the package view's
+  // own on/off state counts instead.
+  const shownItems = packageSections.flatMap((section) => section.items);
+  const activeCount = (tabId) => (shownItems.length
+    ? shownItems.filter((item) => (item.tab || "system") === tabId && item.active).length
+    : packageData.packages.filter((row) => row.tab === tabId && row.active && !controlledElsewhere(row.id)).length);
+  const tabs = packageData.tabs.map((tab) => ({ ...tab, count: activeCount(tab.id) }));
   // Permissions has no package count; its tab is there whenever the snapshot carries the section.
   if (permissions) tabs.push({ id: "permissions", label: "Permissions", count: null });
   if (!tabs.some((tab) => tab.id === activeTab)) activeTab = tabs[0]?.id || "system";

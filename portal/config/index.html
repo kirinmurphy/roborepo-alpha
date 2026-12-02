@@ -204,7 +204,9 @@
     <template id="tpl-source-more">
       <div class="source-more">
         <span class="source-more-count" data-slot="count"></span>
-        <button type="button" data-btn="text" class="source-more-toggle" aria-expanded="false" data-slot="toggle"></button>
+        <button type="button" data-btn="text" class="source-more-toggle" aria-expanded="false" data-slot="toggle">
+          <span data-slot="label"></span><portal-icon class="source-more-caret" name="chevron" size="sm" aria-hidden="true"></portal-icon>
+        </button>
       </div>
     </template>
     <!-- A source's repo link, filled by configureProviderLink as on the Repos page. -->
