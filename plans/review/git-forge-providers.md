@@ -1,6 +1,6 @@
 ---
 id: m7gjz0p6
-next_action: Run /plan-review on PR kirinmurphy/roborepo-alpha#96 - check the open Not tested entry (both setup forms in a real terminal with the bot set up) and decide whether untagged identity buckets should lift only when every provider's bot is on.
+next_action: Review pending on PR kirinmurphy/roborepo-alpha#96 - decide the open finding (keep or restore the changed branch-protection fix text for GitHub repos without rulesets), get the branch pushed (the pre-push health check fails on main too until PR 108 merges), then walk through the open Not tested entry (both setup forms in a real terminal) and rerun /plan-review.
 blocked_by: []
 depends_on: ["w7vls1yk"]
 related: ["f0jwe76j", "developer-runtime-remote-branch-status", "3xh2sq32"]
@@ -591,7 +591,12 @@ None. The decisions made while writing this plan are in the Decision log.
       at d5ec928b: `capture.sh before` at ee7de424 and `capture.sh after`, then `diff` → status and
       protect identical; doctor differs only by a "1 skill in this checkout differs from its
       installed copy … expected until merged" hint (this branch edits a shared skill), which
-      replaces one `ok` line, so the count reads 99 instead of 100.
+      replaces one `ok` line, so the count reads 99 instead of 100. Verified again by agent
+      2026-12-01 at 9f488bcd (after four later code commits touched the compared paths):
+      `capture.sh after`, then `diff` → status and protect identical to the before captures, same
+      exit codes. Doctor no longer matches its November 28 capture because the machine changed (it
+      now fails on `main` too, see Verification), so it was compared with `roborepo doctor` run
+      from the `main` checkout the same day → identical apart from the same skill hint line.
 - [x] On the live portal, Settings shows one "Agent GitHub account" row and Home's badge opens the
       "Agent GitHub account" card. — Verified by agent 2026-11-28 at d5ec928b: portal started from
       the worktree on port 4871 with the user's state, read in the browser pane → Settings row with
@@ -609,9 +614,23 @@ None. The decisions made while writing this plan are in the Decision log.
 - [x] A render check's message read "identity on" for an empty provider list — fixed (d5de920d)
 - [x] git-exec importing the forge registry made a cycle, so a GitHub provider module loaded first threw at load — fixed (3135d77d)
 - [x] Doctor's crash line lost "GitHub" from its wording — fixed (8d448421)
+- [x] The second-provider checklist missed uninstall's fixed `github-agent` state folder (`scripts/install/uninstall-lib.sh`) and the Plans page's `git:github.com/` protection-notice filter (`portal/plans/app.js`) — fixed in review (3326319a)
+- [x] The before/after comparison's evidence predated four code commits on the compared paths — rerun in review at 9f488bcd; see Not tested
+- [ ] On a GitHub repo whose plan offers no rulesets, the `protection` finding's message and fix text changed (`checkProtection`, `modules/forge/agent-identity.mjs`, commit 87d2873f): the fix now gives manual steps in the repo's GitHub settings instead of pointing at `roborepo protect`. Validation allows only two changed strings, the Decision log does not record this one, and no test covers the GitHub path — escalated to the human: keep it as a third recorded exception with a test, or restore `main`'s text for GitHub
 
 ### Verification
 - Validation pass 1 at d5ec928b (fresh-context subagent): 4 actionable fix findings, all fixed in d5de920d
 - Validation pass 2 at d5de920d (fresh-context subagent): 1 blocking fix finding, fixed in 3135d77d; the Agents page's degraded read went to the Decision Log
 - Validation pass 3 at 2d3005b4 (fresh-context subagent): 1 actionable fix finding, fixed in 8d448421; Home's one-account read added to the second-provider checklist
 - Validation pass 4 at 8d448421 (fresh-context subagent): clean, notes only (Settings heading flashes "Agent Accounts" before the provider list loads; design rules 3 and 6 have no dedicated test, which the Validation list does not require)
+- Review 2026-12-01: `main` (2214d9e2) merged into the branch as 9f488bcd, no conflicts; it brought only plan-suite skill text, one doc line, and `plan-suite-skills-check.mjs`, which passed
+- CI passed at 2d415979, the commit before that merge (ubuntu, macos, windows-installer). No CI result exists for 9f488bcd or 3326319a: the push was refused by the pre-push check (base failure below), and the full gate was not run locally
+- Base failure: `bash scripts/doctor.sh --quiet` fails with "README Automatic Helpers table missing helper-only skill: security-audit" from the `main` checkout too
+- Plan checks at 9f488bcd, each `node scripts/test/<name>.mjs`, all passed: `forge-provider-contract-check`, `forge-provider-parity-check`, `forge-host-scoping-check`, `github-identity-status-check`, `github-setup-check`, `repository-agent-identity-check`, `protect-check`, `protected-branch-push-check`, `github-agent-identity-package-check`, `github-agent-identity-render-check`, `git-exec-identity-check`, `permissions-render-live-characterization-check`, `local-config-repair-render-check`, `claude-sandbox-projection-check`; portal UI specs `agent-identity-settings` (2 passed) and `agent-identity` (28 passed)
+- `scripts/test/doctor-protection-check.mjs` (not changed by this plan) did not pass locally: it stops on the base doctor failure above
+- Validation pass 5 at 9f488bcd (fresh-context subagent, review): 2 actionable fix findings, both resolved (3326319a, and the rerun comparison); 1 actionable escalate finding, open. The checklist fix is prose only and was not revalidated
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 3326319a (not pushed; full id recorded when the review completes)
+- Base commit: 2214d9e266c6aa56fd31ef2e636e9515b08882c0
