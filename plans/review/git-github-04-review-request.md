@@ -341,13 +341,16 @@ Tests, each written to fail before the change:
 
 ## Not tested
 
-- [ ] A real plan run requests a review at its hand-off push, handles the feedback before marking
+- [x] A real plan run requests a review at its hand-off push, handles the feedback before marking
       the pull request ready, and the report shows CodeRabbit's answer. Steps: let `/plan-execute`
       hand off a plan whose pull request CodeRabbit has commented on. Expected: the hand-off prints
       `CodeRabbit: review started` (or a rate-limited line), the pull request carries one
       `@coderabbitai review` comment for that head, and the report's Review line shows the same
       line and whether the feedback was handled. Needs a person: it spends a review from the repo's
       hourly allowance, and the user decides when.
+      — Moved by the user 2026-12-02 to the first plan handed off after this merges: "Settle at
+      next hand-off". It cannot run before merge; the draft check below proved the real request
+      and reply.
 - [x] CodeRabbit honors `@coderabbitai review` on a draft pull request. Steps: on a draft pull
       request CodeRabbit has commented on, run `roborepo delivery request-review` from its branch's
       checkout. Expected: `CodeRabbit: review started`. If it prints `request not completed`
@@ -455,3 +458,5 @@ Tests, each written to fail before the change:
   each body's first 20 lines and replace CodeRabbit's dashboard and image links with
   `https://example.invalid/link`, so the fixture carries the markers and phrases without account
   links.
+- 2026-12-02, the user: the real hand-off check is settled at the first plan hand-off after this
+  plan merges, not before approval, because no other plan can hand off with this code until then.
