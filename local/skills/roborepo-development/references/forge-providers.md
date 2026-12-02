@@ -63,14 +63,14 @@ provider is its own plan.
    account card, and setup note (`portal/home/agent-identity.js`). Key them by provider so a repo
    on the new host shows its own account and setup command. The Plans page shows branch-protection
    notices only for repo ids starting `git:github.com/` (`portal/plans/app.js`), the one place
-   outside a provider that still names a host; ask the server's provider list instead. Doctor's
+   outside a provider that filters repos by a host; ask the server's provider list instead. Doctor's
    crash line in `scripts/doctor.sh` names GitHub; make it name the provider or none.
 9. **Browser links.** `KNOWN_PROVIDER_HOSTS` in `modules/repositories/config.mjs` is a separate list
    of hosts the portal builds web links for (it already names `gitlab.com`, `bitbucket.org`, and
    `codeberg.org`). Add the new host there if it is missing, or derive the list from the registry.
-10. **Uninstall.** `scripts/install/uninstall-lib.sh` removes only `<stateRoot>/github-agent`, in two
-   places. Add the new provider's `agent.stateFolder` to both, or its token stays on disk after
-   uninstall.
+10. **Uninstall.** `scripts/install/uninstall-lib.sh` names only `<stateRoot>/github-agent`, in two
+   places: the removal and the leftover check. Add the new provider's `agent.stateFolder` to both,
+   or its token stays on disk after uninstall.
 11. **Checks.** The contract, parity, and host-scoping checks pick up the new provider from the
    registry, as does the Agents page's list of packages Settings controls. RoboRepo's own Git calls
    (`agentGitConfigPaths` in `modules/repositories/git-exec.mjs`) read `SHIPPED_FORGE_MANIFESTS`
