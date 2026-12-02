@@ -449,7 +449,8 @@ comment. It posts the reviewer's fixed request comment, waits up to 60 seconds f
 prints one line per reviewer: `review started`, `rate-limited`, `request not completed`, or `no
 answer`. A second run at the same head posts nothing and prints the earlier outcome prefixed
 `already requested:`. Every outcome exits 0; a rate limit or refusal is not retried, so re-request
-it by hand later. It exits 1 only when the PR fails the target checks or GitHub cannot be reached.
+it by hand later. It exits 1 only when the PR fails the target checks, or GitHub cannot be reached or refuses a
+call, such as for missing permission.
 With the GitHub agent identity on, the request comes from the bot account; without it, from you.
 
 A normal workflow refreshes the configured remote, pushes the feature branch with its upstream,
