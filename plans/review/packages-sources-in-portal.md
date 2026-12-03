@@ -434,6 +434,11 @@ RoboRepo runs no push or sync.
       its backup state, and Change; Add a Folder waits for a used tab. A chosen folder of skills
       becomes the workspace in place (`workspace.json` records its packages folder). Label the
       Skill Writing package `/skill-write`; fix skill-write's trigger fixture (3b669998).
+- [x] Explain Local's first step (backup by sync or GitHub, skills added to every harness, an
+      existing skills folder used in place) and offer only Choose a Folder, removing the
+      keep-where-it-is action and its route; retitle step 2 "Add /skill-write to your harness";
+      reword step 3; split steps with rules and put actions in a right column; make /skill-write
+      turn the new skill on (2a8c0f16).
 
 ## Validation
 
@@ -632,6 +637,12 @@ alternates which surface performs each step.
 - **Add a Folder stays after setup,** by the user's choice, for more folders of skills; it is not in
   the setup steps, where step 1 takes a folder you already have.
 - **The `skill-write` package is labeled `/skill-write`,** by the user's choice.
+- **The default workspace is never offered as a choice,** by the user's choice: step 1 asks for a
+  folder and explains why (backup, every harness, an existing skills folder used in place). The
+  default location stays underneath, so overrides, the MCP list, and the CLI work before anyone
+  picks; `roborepo workspace use` still records it from the CLI.
+- **`/skill-write` turns a new skill on,** by the user's choice: trying it right away is the common
+  case, and its switch turns it off.
 
 ## Not tested
 
@@ -694,6 +705,7 @@ None.
 - At 6fa80acb: `npm run test:portal-ui -- package-sources.spec.mjs` → 6 passed; `-- portal-ui.spec.mjs` → 103 passed; docs-reference-check → pass
 - At 827d8346: `npm run test:portal-ui -- package-sources.spec.mjs` → 6 passed (switch installs, Cancel flips it back, one-package repo opens its preview); at 827d8346's parent the same spec with `portal-ui.spec.mjs` → 108 passed
 - At 93bcfd37: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; docs-reference-check → pass. A full `npm run test:portal-ui` run (before the source-card change) had 302 passed and 10 failed, all in `branch-protection.spec.mjs`, where the GitHub check reports "unavailable" instead of "missing"; not yet checked against main
+- At 2a8c0f16: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; `workspace-move-check` → ok; `roborepo skill triggers --check` → ok; skill audit unchanged; docs-reference-check → pass; phone width (375px) seen with no sideways scroll
 - At 3b669998: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; `workspace-move-check`, `portal-package-routes-check`, `portal-folders-route-check`, `workspace-resources-check`, `package-catalog-check`, `package-source-registry-check`, `package-default-enabled-check`, `skill-structure-check`, `cli-command-catalog-check` → pass; `roborepo skill triggers --check` → ok (skill-write's fixture failed before this commit too, fixed here); skill audit unchanged; docs-reference-check → pass
 - At 3601c252: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; docs-reference-check → pass
 - At 3879e14a: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; `portal-package-routes-check` → ok; docs-reference-check → pass
