@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: The review is done and CI passed on pull request 111; the owner approves it in /plan-review, then merges the pull request and runs /plan-close.
+next_action: Approved at 43c3e935; the owner merges pull request 111, then runs /plan-close on this plan.
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
@@ -524,6 +524,8 @@ Tests, each written to fail before the change:
   `windows-installer`.
 - Review Validator pass 3 at 43c3e935 (fresh-context subagent): clean, no blocking or actionable
   findings.
+
+- Approval 2026-12-03: the user chose "Approve 43c3e935" in the /plan-review session, asked to approve this plan at commit 43c3e935 with CI green.
 
 ### Result
 - Status: complete
