@@ -37,8 +37,13 @@ not a reason to rewrite unrelated layouts.
 
 Every font size and every padding, margin, and gap in portal CSS comes from the tokens in
 `portal/shared/base.css`, never a bare px value. `scripts/test/portal-style-scale-check.mjs`
-fails the test run on a raw value. A size the scale deliberately doesn't cover gets an entry in that
-script's `ALLOWED` list, with its reason. 1px hairlines and layout sizes above 48px stay raw.
+fails the test run on a raw **px** value in those properties. A size the scale deliberately doesn't
+cover gets an entry in that script's `ALLOWED` list: one property and value, with its reason.
+1px hairlines and layout sizes above 48px stay raw.
+
+The check reads px only. Spacing written in `em` in `portal/shared/markdown.css` scales with the
+text it surrounds and stays as is. The remaining `rem` and `em` spacing elsewhere predates the scale:
+move it to a token when you next touch that rule.
 
 ### Type
 

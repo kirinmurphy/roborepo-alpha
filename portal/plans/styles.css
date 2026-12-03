@@ -75,7 +75,7 @@ main {
 .filter-chip-label {
   color: var(--dim);
   text-transform: uppercase;
-  font-size: var(--text-3xs);
+  font-size: var(--text-2xs);
   letter-spacing: 0.04em;
 }
 .filter-chip-value {

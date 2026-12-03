@@ -14,11 +14,12 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const portalDir = path.resolve(process.argv[2] || path.join(here, "..", "..", "portal"));
 
-// "file:selector-or-property" → reason. Keep this short: each entry is a size the scale
+// "file|selector|property|px" → reason. Each entry exempts one value of one property, so other
+// declarations in the same rule are still checked. Keep this short: each entry is a size the scale
 // deliberately does not cover.
 const ALLOWED = new Map([
-  ["shared/base.css:.page-splash-title", "display headline on the first-run splash"],
-  ["tokens/styles.css:.waste-pct", "display number, the page's headline figure"],
+  ["shared/base.css|.page-splash-title|font-size|34", "display headline on the first-run splash"],
+  ["tokens/styles.css|.waste-pct|font-size|44", "display number, the page's headline figure"],
 ]);
 
 const SPACING = /(^|[;{\s])((?:padding|margin)(?:-[a-z-]+)?|gap|row-gap|column-gap)\s*:\s*([^;{}]+)/g;
@@ -54,10 +55,14 @@ for (const file of cssFiles(portalDir)) {
     for (const match of source.matchAll(pattern)) {
       const [, lead, prop, value] = match;
       const at = match.index + lead.length;
-      const bad = [...value.matchAll(PX)].map((m) => Number(m[1])).filter(isBad);
-      if (!bad.length) continue;
       const selector = selectorAt(source, at);
-      if (ALLOWED.has(`${rel}:${selector}`)) continue;
+      // In the `font` shorthand, a value after "/" is the line height, not the font size.
+      const sized = prop === "font" ? value.replace(/\/\s*\S+/g, "") : value;
+      const bad = [...sized.matchAll(PX)]
+        .map((m) => Number(m[1]))
+        .filter(isBad)
+        .filter((px) => !ALLOWED.has(`${rel}|${selector}|${prop}|${px}`));
+      if (!bad.length) continue;
       problems.push(`${rel}:${lineAt(source, at)}  ${selector} { ${prop}: ${value.trim()} }  → use a --${kind}-* token`);
     }
   };
