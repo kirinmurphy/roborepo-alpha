@@ -442,6 +442,8 @@ RoboRepo runs no push or sync.
 - [x] Let the workspace change to a folder inside the current one, or one that holds it, while the
       current one holds none of the user's files, and clear the scaffold an empty old workspace
       leaves (61f7c06b).
+- [x] Title folder cards by their path, mark the workspace "New skills go here", drop "How to back
+      it up", and show backup only where Git can tell (no sync guess, nothing outside Git).
 
 ## Validation
 
@@ -651,6 +653,12 @@ alternates which surface performs each step.
   holds it, is refused only while the current one holds the user's files, which would be copied
   into themselves or left inside the new workspace. An old workspace with none of the user's files
   is cleared of the files and empty folders RoboRepo made; the folder itself stays.
+- **Folder cards are titled by their path; the workspace is marked "New skills go here",** by the
+  user's choice: "Workspace" said nothing a reader could use, and the one real difference between
+  folders is where `/skill-write` saves.
+- **Backup shows only what Git says,** by the user's choice: a folder's path can't tell a synced
+  folder from one kept only here, so "Synced by" and "Only on this computer" were guesses. A folder
+  outside Git shows no backup line (the CLI says "not in a Git repo"), and "How to back it up" is gone.
 
 ## Not tested
 
