@@ -496,11 +496,21 @@ Tests, each written to fail before the change:
 
 - Hand-off 2026-12-02: merged `main` at 6ca880fb (one ledger conflict resolved), `bash scripts/doctor.sh --quiet` (99 checks) passed, CI green at 6ca880fb: `check (ubuntu-latest)`, `check (macos-latest)`, `windows-installer`. Pull request 111 marked ready.
 
+- Plan review 2026-12-03 at 6ca880fb: base `main` (6c5ed6fa) had nothing new; no merge. CI green
+  at 6ca880fb on pull request 111: `check (ubuntu-latest)`, `check (macos-latest)`,
+  `windows-installer`. Plan tests passed: `coderabbit-reviewer-check.mjs`,
+  `delivery-operations-check.mjs` (outside the sandbox), `forge-provider-contract-check.mjs`,
+  `plan-suite-skills-check.mjs`, `docs-reference-check.mjs`.
+- Review Validator pass 1 at 6ca880fb (fresh-context subagent): clean, no blocking or actionable
+  findings.
+- The automated reviewer last reviewed e6c10ffe; no request was posted for 7586e214, 7def41de, or
+  6ca880fb, because the hand-off ran with the installed skills, which gain the request step only
+  after merge.
+
 ### Result
-- Status: pending — reopened 2026-12-02 to add the review request before approval; the review recorded
-  under Verification covered 125fdece and is history
-- Reviewed implementation commit: 125fdece3d4c7d7542034028fa54f6fa08bd50b7
-- Base commit: b7a67f1abf35a9118748ee4ed067999c167cb3d0
+- Status: pending — the `/plan-review` request-before-approval check in Not tested is open
+- Reviewed implementation commit: 6ca880fbf495e53434050b8d7e5741de769a6753
+- Base commit: 6c5ed6fa9a2ee712ced8c138c0e7b7d2c5d5c7a3
 
 ## Decision Log
 
