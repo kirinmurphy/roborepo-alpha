@@ -855,8 +855,8 @@ export function removeSourceBody(source, name) {
 
 // What a Local or Remote tab shows before it has any source: what goes there, and the add. Local
 // leads with two steps: where your skills will live (the workspace), then writing one. Once a folder
-// is chosen, the first step says where, and only the second is left. `workspace`: GET
-// /api/workspace, or null when it could not be read.
+// is chosen, the first step is ticked off (the Workspace card below says where), and only the second
+// is left. `workspace`: GET /api/workspace, or null when it could not be read.
 export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace, onEnableSkillWrite }, workspace = null, { skillWriteOn = true } = {}) {
   const node = tpl(`tpl-sources-onboarding-${tab}`);
   node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
@@ -865,7 +865,7 @@ export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace
   const step = node.querySelector('[data-slot="step-folder"]');
   step.classList.toggle("is-done", Boolean(chosen));
   if (chosen) {
-    node.querySelector('[data-slot="folder-body"]').textContent = `Kept in ${workspace.display}.`;
+    node.querySelector('[data-slot="folder-body"]').remove();
     node.querySelector('[data-slot="folder-actions"]').remove();
   } else {
     node.querySelector('[data-slot="choose"]').addEventListener("click", () => onMoveWorkspace());
@@ -926,8 +926,9 @@ export function sourcesToolbar(tab, state, { onAdd }) {
 // folder's id), links a repo, and carries, for two or more packages, the group switch that turns
 // them all on or off, then the menu holding Remove. A row has no Remove: its switch turns it off,
 // and the header removes the source. A folder also says where it is and whether it is backed up.
-// Callbacks: onRemove(source), onGroupToggle(source, items, enabled).
-export function sourceCard(source, items, callbacks, sectionCallbacks) {
+// Callbacks: onRemove(source), onGroupToggle(source, items, enabled). `inSetup`: Local's steps sit
+// above, and they already say how to save a skill.
+export function sourceCard(source, items, callbacks, sectionCallbacks, { inSetup = false } = {}) {
   const link = sourceWebUrl(source);
   const rows = items.map((item) => ({
     ...item,
@@ -982,7 +983,8 @@ export function sourceCard(source, items, callbacks, sectionCallbacks) {
   if (items.length === 0) {
     const empty = document.createElement("p");
     empty.className = "source-card-empty";
-    empty.textContent = source.id === "local" ? "No skills yet. Run /skill-write in a session to save one." : "No packages.";
+    empty.textContent = source.id !== "local" ? "No packages."
+      : inSetup ? "No skills yet." : "No skills yet. Run /skill-write in a session to save one.";
     card.querySelector('[data-slot="items"]').replaceChildren(empty);
   }
   if (source.type === "git" && items.length >= 2) foldOffPackages(card, source, callbacks);

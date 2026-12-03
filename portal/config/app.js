@@ -437,7 +437,7 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
     if (!bySource.has(item.sourceId)) bySource.set(item.sourceId, []);
     bySource.get(item.sourceId).push(item);
   }
-  const cards = sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourceCallbacks, sectionCallbacks));
+  const cards = (options) => sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourceCallbacks, sectionCallbacks, options));
   const orphans = [...bySource].filter(([id]) => !sources.some((source) => source.id === id)).flatMap(([, items]) => items);
   const rendered = [
     ...attention.map((section) => renderSection(section, contextCost)),
@@ -445,16 +445,18 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
   ];
   // A tab not used yet (no packages, no source but an empty Workspace, no add under way) leads with
   // how to start. Local still shows the empty Workspace card, since that is where an agent saves a
-  // skill; the note carries the add.
+  // skill; the note carries the add. Local's steps go once both are done (a folder chosen, skill
+  // writing on): the Workspace card then says where skills live and how to save one, on its own.
   const used = sources.some((source) => source.id !== "local" || source.available > 0 || source.installed.length > 0);
+  const skillWriteOn = Boolean(packageData?.packages?.find((row) => row.id === "skill-write")?.active);
+  const setUp = activeTab === "local" && workspaceData?.origin && workspaceData.origin !== "default" && skillWriteOn;
   // The last action's message (a move, a refused add) shows above the steps, which stay.
   const untouched = !rendered.length && !bySource.size && !used && !sourcesState.pending.length;
-  if (untouched && !withoutSnapshot) {
-    const skillWriteOn = Boolean(packageData?.packages?.find((row) => row.id === "skill-write")?.active);
+  if (untouched && !setUp && !withoutSnapshot) {
     return [
       ...(sourcesState.status ? [tmpl.sourcesStatus(sourcesState.status)] : []),
       tmpl.sourcesOnboarding(activeTab, sourceCallbacks, workspaceData, { skillWriteOn }),
-      ...cards,
+      ...cards({ inSetup: true }),
     ];
   }
   return [
@@ -463,7 +465,7 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
     ...(withoutSnapshot ? [tmpl.packagesHeldBack()] : []),
     ...(sourcesData ? [tmpl.sourcesToolbar(activeTab, sourcesState, sourceCallbacks)] : []),
     ...rendered,
-    ...cards,
+    ...cards(),
   ];
 }
 

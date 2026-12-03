@@ -477,6 +477,44 @@ test("a refused source action shows the package service's message", async ({ pag
   await expect(page.locator(".sources-status")).toHaveText(expected);
 });
 
+// Local's steps say each thing once: while they show, the Workspace card leaves how to save a skill
+// to them; once a folder is chosen and skill writing is on, they go, and the card says it alone.
+test("Local's setup steps go once a folder is chosen and skill writing is on", async ({ page }) => {
+  let chosen = false;
+  let writeOn = false;
+  await page.route("**/api/workspace", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: chosen ? { ...json, origin: "chosen", display: "~/Dropbox/roborepo-workspace" } : json });
+  });
+  await page.route("**/api/packages", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const packages = json.result.packages.map((row) => (row.id === "skill-write" ? { ...row, active: writeOn } : row));
+    await route.fulfill({ response, json: { ...json, result: { ...json.result, packages } } });
+  });
+  const local = async () => {
+    await page.goto("/agents");
+    await page.getByRole("tab", { name: /Local/ }).click();
+  };
+
+  await local();
+  await expect(page.locator(".sources-onboarding")).toContainText("/skill-write");
+  await expect(sourceRow(page, "local").locator(".source-card-empty")).toHaveText("No skills yet.");
+
+  chosen = true;
+  await local();
+  await expect(page.locator('[data-slot="step-folder"]')).toHaveClass(/is-done/);
+  await expect(page.locator(".sources-onboarding")).not.toContainText("roborepo-workspace");
+  await expect(page.getByRole("button", { name: "Turn On Skill Writing" })).toBeVisible();
+
+  writeOn = true;
+  await local();
+  await expect(sourceRow(page, "local").locator(".source-card-empty")).toHaveText("No skills yet. Run /skill-write in a session to save one.");
+  await expect(page.locator(".sources-onboarding")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
+});
+
 test("package tabs and sources stay out of a single-repo scope", async ({ page }) => {
   await page.goto("/agents");
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
