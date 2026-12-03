@@ -707,7 +707,7 @@ main {
 /* modal — the box, head, title, close, body, and footer come from base.css's .portal-dialog,
  * shared by both Config dialogs. Only the source popup's own width lives here. */
 dialog#config-modal {
-  max-width: 900px;
+  max-width: min(1024px, 100vw);
 }
 /* Config modal header: "title [token chip]" on the first line, file path underneath. The shared
  * .modal-head base (base.css) is a single flex row for other pages' modals. */

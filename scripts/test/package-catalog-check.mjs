@@ -34,7 +34,7 @@ assert(
   !catalog.some((pkg) => pkg.origin === "built-in" && pkg.defaultEnabled),
   "built-in packages should all be off by default",
 );
-for (const id of ["telemetry", "plan-suite", "usage-statusline", "capture-dense-bash"]) {
+for (const id of ["telemetry", "plan-suite", "usage-statusline"]) {
   assert(packageIds.has(id), `missing package: ${id}`);
 }
 // Archived packages live under globals/packages-archived/ and stay out of the catalog.
@@ -107,8 +107,8 @@ assert(sections.get("Code Conventions").items.findIndex((item) => item.id === "t
   < sections.get("Code Conventions").items.findIndex((item) => item.id === "supabase-integration-testing"),
 "Test Harness should precede Supabase Integration Testing");
 // Telemetry is controlled from Settings, so the Config page hides its row; the view still lists it.
-assert(sections.get("Monitoring").items.map((item) => item.id).filter((id) => id !== "telemetry").join(",") === "usage-statusline,capture-dense-bash",
-  "Monitoring should contain Usage Statusline and Capture Dense Bash in order");
+assert(sections.get("Monitoring").items.map((item) => item.id).filter((id) => id !== "telemetry").join(",") === "usage-statusline",
+  "Monitoring should contain Usage Statusline");
 assert(snapshot.behaviorView.filter((section) => section.categoryId).at(-1)?.category === "Monitoring",
   "Monitoring should be the final package section");
 assert(sections.get("Development Workflows").items.map((item) => item.id).join(",") === "plan-suite",

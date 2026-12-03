@@ -127,7 +127,7 @@ function assertTelemetryMenuSections() {
 }
 
 // The telemetry package presents under Monitoring: the catalog
-// reorganization that split rules from diagnostics moved it there alongside Capture Dense Bash,
+// reorganization that split rules from diagnostics moved it there alongside Usage Statusline,
 // and renamed its label to "Token Telemetry". Both are asserted here so a future move breaks this
 // check rather than silently showing the package under a stale heading.
 function assertPackageLibraryLabels() {

@@ -97,11 +97,11 @@ test.describe("Agents page", () => {
   });
 
   test("Settings Storage totals the stores and marks only a real over-cap one", async ({ page }) => {
-    // The real read: on this hermetic machine dense bash capture is off and has written nothing, so
-    // its store is not relevant; RoboRepo's own scratch store always is.
+    // The real read: on this hermetic machine Feature Verification is off and its browser evidence
+    // store is empty, so that store is not relevant; RoboRepo's own scratch store always is.
     const real = await (await page.request.get("/api/maintenance/stores")).json();
     const realStore = (id) => real.items.find((item) => item.id === id);
-    expect(realStore("capture-dense-bash-claude")).toMatchObject({ package: "capture-dense-bash", bytes: 0, relevant: false });
+    expect(realStore("browser-evidence")).toMatchObject({ package: "feature-verification", bytes: 0, relevant: false });
     expect(realStore("scratch")).toMatchObject({ package: null, relevant: true });
     const MB = 1024 * 1024;
     const base = { kind: "store", path: "scratch", maxBytes: 500 * MB };
@@ -109,7 +109,7 @@ test.describe("Agents page", () => {
       { ...base, id: "scratch", label: "scratch", bytes: 600 * MB, over: false, spared: true },
       { ...base, id: "scratch-quiet", label: "scratch-quiet", bytes: 700 * MB, over: true, spared: false },
       // A package's empty store while the package is off: left out.
-      { ...base, id: "dense-off", label: "dense-off", bytes: 0, over: false, spared: false, package: "capture-dense-bash", relevant: false },
+      { ...base, id: "dense-off", label: "dense-off", bytes: 0, over: false, spared: false, package: "feature-verification", relevant: false },
     ] } }));
     // Local Stores is RoboRepo's data on disk, not agent config, so Agents no longer shows it.
     await page.goto("/agents");
@@ -153,7 +153,7 @@ test.describe("Agents page", () => {
     await expect(page.getByText("GitHub Agent Identity", { exact: true })).toHaveCount(0);
     // Monitoring shows its other packages, never the telemetry row.
     const monitoring = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Monitoring" }) });
-    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline", "Capture Dense Bash"]);
+    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline"]);
     await expect(page.getByText("The following elements have a high token use:", { exact: true })).toHaveCount(0);
     await expect(page.locator("#main [data-slot=supported]")).toHaveText("Supported Harnesses: Claude Code, Codex");
     await expect(page.getByRole("button", { name: "Check for harnesses" })).toHaveAttribute("data-btn", "cta");

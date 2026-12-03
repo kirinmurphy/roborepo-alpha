@@ -6,6 +6,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { fakeResponse } from "./lib/fake-response.mjs";
+import { isolateUninstallProcessSweep } from "./lib/uninstall-process-sweep.mjs";
+
+// These run the real uninstall, whose process sweep would otherwise stop live portals started from
+// this checkout.
+isolateUninstallProcessSweep();
 
 // Managed uninstall workspace policy.
 //

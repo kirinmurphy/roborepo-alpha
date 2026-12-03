@@ -503,8 +503,8 @@ remove_runtime_state() {
   remove_path "${state_dir}/harnesses" "remove"
   remove_path "${state_dir}/repositories" "remove"
   remove_path "${state_dir}/usage" "remove"
-  # Observation logs written by capture packages (see state-paths.mjs captureDir). Agent-generated
-  # records of what ran, not user content, so uninstall owns them exactly as it owns telemetry.
+  # Shell-command logs a removed observation package wrote here. Agent-generated records of what
+  # ran, not user content, so uninstall still clears any that an older install left behind.
   remove_path "${state_dir}/capture" "remove"
   # roborepo's own log of the config writes it made (scripts/cli/write-log.mjs).
   remove_path "${state_dir}/logs" "remove"

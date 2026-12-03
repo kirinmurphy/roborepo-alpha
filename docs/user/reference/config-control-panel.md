@@ -108,8 +108,8 @@ In the All repos view, Agent Config has four tabs: **System**, **Local**, and
 holds the permission list.
 Scoped to one repo, the page shows that repo's files instead, with no tabs or sources: sources and
 installs are machine-wide. What RoboRepo keeps on disk (the local stores) shows under **Storage** on
-the Settings page, collapsed to a total. A store that only a package fills (telemetry, dense bash
-capture, browser evidence) is listed only while that package is on or the store holds data;
+the Settings page, collapsed to a total. A store that only a package fills (telemetry, browser
+evidence) is listed only while that package is on or the store holds data;
 `roborepo maintenance stores` always lists every store.
 
 Everything here calls the same package service the CLI calls, so the page and
@@ -319,8 +319,7 @@ The panel renders these sections:
 - **Writing Assistants** — long-form writing workflows and structured documentation.
 - **Integrations** — optional connections between RoboRepo and supported tools.
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
-  **Usage Statusline** and **Capture Dense Bash**. Manage Telemetry from **Settings** or
-  **Tokens**.
+  **Usage Statusline**. Manage Telemetry from **Settings** or **Tokens**.
 - **Permissions** — its own tab, after the three package tabs: flat behavior and command
   buckets. Named behaviors and arbitrary commands can be set to `allow`, `ask`, `deny`, or reset to
   the manifest default. They render as one merged list split by authorship rather than by kind:

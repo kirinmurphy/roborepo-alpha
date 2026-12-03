@@ -17,7 +17,7 @@
 .source-section {
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 12px;
+  padding: 18px 22px;
   background: color-mix(in srgb, var(--ink) 5%, var(--panel));
   /* Install paths and package sources are single unbreakable tokens; wrap them at the edge
    * rather than overflow. pre keeps white-space: pre, so code blocks still scroll instead. */
@@ -30,7 +30,7 @@
   margin-bottom: 0;
 }
 .source-section-label {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
   color: var(--ink);
   font-size: var(--text-2xs);
   font-weight: 600;
@@ -76,7 +76,7 @@
   border-bottom: 1px solid var(--line);
 }
 .reference-file {
-  padding: 14px 16px;
+  padding: 18px 22px;
   border-top: 1px solid var(--line);
 }
 .reference-file:first-of-type {
@@ -149,6 +149,6 @@
   transform: rotate(180deg);
 }
 .source-collapsible-body {
-  padding: 12px;
+  padding: 18px 22px;
   border-top: 1px solid var(--line);
 }

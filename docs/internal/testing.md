@@ -140,7 +140,6 @@ node scripts/test/harness-cohort-presentation-check.mjs
 node scripts/test/config-source-harness-check.mjs
 node scripts/test/retention-policy-check.mjs
 node scripts/test/telemetry-store-bounds-check.mjs
-node scripts/test/capture-dense-bash-check.mjs
 node scripts/test/maintenance-stores-check.mjs
 node scripts/test/package-catalog-check.mjs
 node scripts/test/package-lifecycle-check.mjs

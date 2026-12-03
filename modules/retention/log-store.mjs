@@ -1,5 +1,5 @@
 // Retention measurement for append-only JSONL logs: developer-runtime history, the telemetry spool,
-// telemetry markers, and the dense-bash capture log.
+// and telemetry markers.
 //
 // Measures and returns a verdict. Never writes — see policy.mjs for why the commit stays with each
 // store.
@@ -12,9 +12,8 @@
 import fs from "node:fs";
 import { cutoffMillis, dropCountForBytes, dropVerdict, keepVerdict, normalizePolicy } from "./policy.mjs";
 
-// Enough bytes to hold the first record of any store here. The largest measured record is the
-// dense-bash log at ~604 bytes average, but a single long command can exceed that, so this is
-// sized to read a generous first line rather than to a measured average.
+// Enough bytes to hold the first record of any store here. A single record can carry a long command
+// or payload, so this is sized to read a generous first line rather than to a measured average.
 const HEAD_PROBE_BYTES = 4096;
 
 // Decide whether a log needs trimming, without reading it whole unless it does.

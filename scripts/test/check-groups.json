@@ -21,6 +21,7 @@
     "harness-desktop-runtime-check.mjs",
     "harness-install-desktop-check.mjs",
     "managed-uninstall-check.mjs",
+    "uninstall-process-isolation-check.mjs",
     "plan-suite-skills-check.mjs",
     "skill-package-boundaries-check.mjs",
     "backlog-order-check.mjs",
