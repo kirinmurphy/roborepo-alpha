@@ -153,10 +153,11 @@ That rule moves to a shared reference; each skill keeps its own exceptions, such
 `/plan-review`'s `### Verification` line for a CI failure that bears on approval.
 
 A review may not have arrived by Mark ready. `/plan-execute` treats it as not arrived when the
-request's line was `review started` and, after the request comment this hand-off posted, the pull
-request shows no review and no comment other than the reply to that request. It reads both with
-`gh pr view --json reviews,comments` and needs no reviewer name. It reports that and does not hold up the ready step;
-the feedback reaches `/plan-review`.
+line was `review started` and, after the newest request comment on the pull request, the account
+that replied to it has posted no review and no comment other than that reply. Anyone else's
+activity, such as a CI bot's comment or a reply on a review thread, does not count. It reads both
+with `gh pr view --json reviews,comments` and needs no reviewer name. It reports that and does not
+hold up the ready step; the feedback reaches `/plan-review`.
 
 ### The request before approval
 
@@ -456,6 +457,7 @@ Tests, each written to fail before the change:
 ### Findings
 - [x] `docs/internal/friction-reduction-ledger.md` still said a rate limit or refusal is not retried — fixed (7def41de)
 - [x] `docs/internal/cli-internals.md` described `assess` without `now` or the `retry` state — fixed (7def41de)
+- [x] Proposed design's "not arrived" paragraph disagreed with `pr-feedback.md` after 43c3e935 — fixed in the plan record
 
 ### Verification
 - Validation: clean on pass 1 at 697f4c3b (fresh-context subagent). Its two notes were not
@@ -506,6 +508,12 @@ Tests, each written to fail before the change:
 - The automated reviewer last reviewed e6c10ffe; no request was posted for 7586e214, 7def41de, or
   6ca880fb, because the hand-off ran with the installed skills, which gain the request step only
   after merge.
+
+- Pull request feedback 2026-12-03 at 6ca880fb: `roborepo delivery request-review` printed
+  `CodeRabbit: review started` (one new request comment). One comment was valid and fixed in
+  43c3e935 (`plan-suite-skills-check.mjs` and `bash scripts/doctor.sh --quiet`, 99 checks, passed).
+- Review Validator pass 2 at 43c3e935 (fresh-context subagent): one actionable finding, this
+  plan's "not arrived" design paragraph still described the old rule; fixed in the plan record.
 
 ### Result
 - Status: pending — the `/plan-review` request-before-approval check in Not tested is open
@@ -582,3 +590,6 @@ Tests, each written to fail before the change:
   60 seconds late, after a retry has posted, the late answer is read as the retry's answer. It needs
   a reviewer silent for a minute and then answering, never seen on this repo; the cost is one
   mislabelled outcome line, so the pairing was kept simple.
+- 2026-12-03, agent: a requested review counts as arrived only on activity from the account that
+  replied to the request. Counting any comment or review was rejected: a CI bot's comment or a
+  reply on a review thread made a running review look arrived.
