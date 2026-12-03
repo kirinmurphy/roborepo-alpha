@@ -429,6 +429,11 @@ RoboRepo runs no push or sync.
 - [x] Trim the Local setup box's links: Add a Folder moves to the tab's toolbar above the steps,
       where it stays once they are done; Keep them on this computer stays as step 1's alternative
       (3601c252).
+- [x] Walk Local setup in three steps (choose where to keep skills, turn on `/skill-write`, write
+      one) that stand in for the Workspace card until it holds a skill; step 1 shows the folder,
+      its backup state, and Change; Add a Folder waits for a used tab. A chosen folder of skills
+      becomes the workspace in place (`workspace.json` records its packages folder). Label the
+      Skill Writing package `/skill-write`; fix skill-write's trigger fixture (3b669998).
 
 ## Validation
 
@@ -616,6 +621,17 @@ alternates which surface performs each step.
 - **Local's Add a Folder lives in the toolbar in every state,** by the user's choice (trim the setup
   links): the setup box holds only its steps. Keep them on this computer stays, since it is the one
   way to finish step 1 without moving the workspace.
+- **Local setup is three steps, and they replace the Workspace card until it holds a skill,** by the
+  user's choice: choose where to keep skills, turn on `/skill-write`, write one. The card had no
+  context on first run; step 1 carries its location, backup state, and Change instead.
+- **A chosen folder of skills becomes the workspace in place,** by the user's choice over copying
+  its skills in: edits there stay live and nothing is duplicated. RoboRepo adds its own files
+  beside the skills, and `workspace.json` names the packages folder (the folder itself or its
+  `packages`). Still refused while the current workspace holds the user's files (never merge), and
+  while the folder is already a folder source.
+- **Add a Folder stays after setup,** by the user's choice, for more folders of skills; it is not in
+  the setup steps, where step 1 takes a folder you already have.
+- **The `skill-write` package is labeled `/skill-write`,** by the user's choice.
 
 ## Not tested
 
@@ -678,6 +694,7 @@ None.
 - At 6fa80acb: `npm run test:portal-ui -- package-sources.spec.mjs` → 6 passed; `-- portal-ui.spec.mjs` → 103 passed; docs-reference-check → pass
 - At 827d8346: `npm run test:portal-ui -- package-sources.spec.mjs` → 6 passed (switch installs, Cancel flips it back, one-package repo opens its preview); at 827d8346's parent the same spec with `portal-ui.spec.mjs` → 108 passed
 - At 93bcfd37: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; docs-reference-check → pass. A full `npm run test:portal-ui` run (before the source-card change) had 302 passed and 10 failed, all in `branch-protection.spec.mjs`, where the GitHub check reports "unavailable" instead of "missing"; not yet checked against main
+- At 3b669998: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; `workspace-move-check`, `portal-package-routes-check`, `portal-folders-route-check`, `workspace-resources-check`, `package-catalog-check`, `package-source-registry-check`, `package-default-enabled-check`, `skill-structure-check`, `cli-command-catalog-check` → pass; `roborepo skill triggers --check` → ok (skill-write's fixture failed before this commit too, fixed here); skill audit unchanged; docs-reference-check → pass
 - At 3601c252: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; docs-reference-check → pass
 - At 3879e14a: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; `portal-package-routes-check` → ok; docs-reference-check → pass
 - At fa8eb873: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; docs-reference-check → pass; pre-push doctor → passed (101 checks)
