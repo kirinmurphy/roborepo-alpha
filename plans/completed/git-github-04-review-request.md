@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: Approved at 43c3e935; the owner merges pull request 111, then runs /plan-close on this plan.
+next_action:
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
