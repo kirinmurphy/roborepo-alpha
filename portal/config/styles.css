@@ -1580,7 +1580,6 @@ dialog#config-modal .modal-path {
   gap: 12px;
   margin-top: 4px;
 }
-.sources-step-aside { color: var(--dim); font-size: var(--text-xs); }
 .workspace-move-preview { margin: 0; color: var(--ink); font-size: var(--text-xs); }
 .workspace-move-preview.error { color: var(--danger); }
 .sources-step-hint { color: var(--dim); font-size: var(--text-xs); }

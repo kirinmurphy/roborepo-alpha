@@ -853,14 +853,17 @@ export function removeSourceBody(source, name) {
 }
 
 
-// What a Local or Remote tab shows before it has any source: what goes there, and the add. Local
-// leads with two steps: where your skills will live (the workspace), then writing one. Once a folder
-// is chosen, the first step is ticked off (the Workspace card below says where), and only the second
-// is left. `workspace`: GET /api/workspace, or null when it could not be read.
+// What a Local or Remote tab shows before it has any source: what goes there (and, on Remote, the
+// add). Local leads with two steps: where your skills will live (the workspace), then writing one.
+// Once a folder is chosen, the first step is ticked off (the Workspace card below says where), and
+// only the second is left. `workspace`: GET /api/workspace, or null when it could not be read.
 export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace, onEnableSkillWrite }, workspace = null, { skillWriteOn = true } = {}) {
   const node = tpl(`tpl-sources-onboarding-${tab}`);
-  node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
-  if (tab !== "local") return node;
+  // Local's Add a Folder sits in the tab's toolbar, where it stays once the steps are done.
+  if (tab !== "local") {
+    node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
+    return node;
+  }
   const chosen = workspace && workspace.origin !== "default";
   const step = node.querySelector('[data-slot="step-folder"]');
   step.classList.toggle("is-done", Boolean(chosen));

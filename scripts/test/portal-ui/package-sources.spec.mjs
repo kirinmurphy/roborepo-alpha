@@ -107,8 +107,8 @@ test("package sources and installs agree between the portal and the CLI", async 
   // Portal: add the folder source. The CLI lists it.
   // System is the built-in library itself, so it lists no sources. A Local tab not used yet leads
   // with two steps (choose where your skills live, then write one with /skill-write, which ships
-  // off and is offered on), and still lists the empty Workspace a skill goes to, with the one Add a
-  // Folder in the note.
+  // off and is offered on), and still lists the empty Workspace a skill goes to. The one Add a
+  // Folder sits in the toolbar above the steps, where it stays once they are done.
   await page.goto("/agents");
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
@@ -119,6 +119,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(page.getByRole("button", { name: "Turn On Skill Writing" })).toBeVisible();
   await expect(sourceRow(page, "local")).toContainText("Workspace");
   await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
+  await expect(page.locator(".sources-toolbar").getByRole("button", { name: "Add a Folder" })).toBeVisible();
   await page.getByRole("button", { name: "Add a Folder" }).click();
   // The id field waits for a location, then shows the id the add would give it.
   await expect(page.getByLabel("Source id")).toBeHidden();

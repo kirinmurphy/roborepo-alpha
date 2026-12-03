@@ -175,7 +175,7 @@ deleted, and a Local folder's files are never touched.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
 GitHub**. An unused Local tab shows two steps above the empty Workspace card, with **Add a Folder**
-below them for a folder of skills you already have:
+at the top for a folder of skills you already have:
 
 1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
    (see [Moving the workspace](#moving-the-workspace)); **Keep them on this computer** records that
@@ -186,7 +186,7 @@ below them for a folder of skills you already have:
    Skill Writing ships off like every built-in package, so until it is on the step offers
    **Turn On Skill Writing**.
 
-The steps go once both are done, leaving **Add a Folder** at the top and the Workspace card, which
+The steps go once both are done, leaving **Add a Folder** and the Workspace card, which
 then says to run `/skill-write` to save a skill. Once a tab is in use, its add sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with
 a link to the repo (the GitHub mark), with its packages listed below, even when it has only one.
 A source with two or more packages also has a switch that turns them all on or off. In a GitHub

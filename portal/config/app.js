@@ -445,7 +445,7 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
   ];
   // A tab not used yet (no packages, no source but an empty Workspace, no add under way) leads with
   // how to start. Local still shows the empty Workspace card, since that is where an agent saves a
-  // skill; the note carries the add. Local's steps go once both are done (a folder chosen, skill
+  // skill; its toolbar carries the add. Local's steps go once both are done (a folder chosen, skill
   // writing on): the Workspace card then says where skills live and how to save one, on its own.
   const used = sources.some((source) => source.id !== "local" || source.available > 0 || source.installed.length > 0);
   const skillWriteOn = Boolean(packageData?.packages?.find((row) => row.id === "skill-write")?.active);
@@ -453,8 +453,13 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
   // The last action's message (a move, a refused add) shows above the steps, which stay.
   const untouched = !rendered.length && !bySource.size && !used && !sourcesState.pending.length;
   if (untouched && !setUp && !withoutSnapshot) {
+    // Local keeps its toolbar above the steps, so Add a Folder (and the last action's message) sit
+    // where they stay once the steps are done.
+    const lead = activeTab === "local" && sourcesData
+      ? [tmpl.sourcesToolbar(activeTab, sourcesState, sourceCallbacks)]
+      : sourcesState.status ? [tmpl.sourcesStatus(sourcesState.status)] : [];
     return [
-      ...(sourcesState.status ? [tmpl.sourcesStatus(sourcesState.status)] : []),
+      ...lead,
       tmpl.sourcesOnboarding(activeTab, sourceCallbacks, workspaceData, { skillWriteOn }),
       ...cards({ inSetup: true }),
     ];
