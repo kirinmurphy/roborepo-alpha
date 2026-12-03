@@ -26,6 +26,7 @@ A review requested by any `roborepo delivery request-review` run, at a handoff o
 may still be running. Judge it from the newest request comment on the pull request, whether this
 run posted it or found it already there (a line of `already requested: … review started` posts
 nothing). The review has not arrived when the line reports `review started` and, after that request
-comment, the pull request shows no review and no comment other than the reviewer's reply to it. Say
-so and continue: from `/plan-execute`, the feedback reaches `/plan-review`; from `/plan-review`, the
+comment, the account that replied to it has posted no review and no comment other than that reply.
+Anyone else's activity, such as a CI bot's comment or a reply on a review thread, is not the review.
+Say so and continue: from `/plan-execute`, the feedback reaches `/plan-review`; from `/plan-review`, the
 review packet names it as not arrived, and the next `/plan-review` run handles it.

@@ -256,6 +256,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "any `roborepo delivery request-review` run, at a handoff or in `/plan-review`",
     "Judge it from the newest request comment on the pull request",
     "`already requested: … review started`",
+    // Only the replying reviewer's activity counts; a CI bot's comment or a thread reply is not the review.
+    "the account that replied to it has posted no review and no comment other than that reply",
+    "Anyone else's activity, such as a CI bot's comment or a reply on a review thread, is not the review",
   ]);
   assert.ok(!/coderabbit/i.test(`${feedbackRule}\n${handoffReference}`), "the feedback rule and the handoff name no reviewer");
   assert.ok(!handoff.includes("CI's result so far"), "plan-execute: the handoff waits for CI instead of reporting it as running");
