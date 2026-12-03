@@ -90,7 +90,7 @@ function setWorkspacePaths(root) {
 // The folder, relative to the workspace, that holds its packages: `packages` unless workspace.json
 // says otherwise. A folder of skills taken on as the workspace keeps them where they are, which may
 // be the workspace folder itself ("."). A value that leaves the workspace is ignored.
-function workspacePackagesFolder(root) {
+export function workspacePackagesFolder(root) {
   let folder;
   try {
     folder = JSON.parse(fs.readFileSync(workspaceManifestPath(root), "utf8")).directories?.packages;

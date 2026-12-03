@@ -221,12 +221,14 @@ it up. The move dialog browses folders and, before you confirm, says where the w
   remove it, so its skills aren't listed twice.
 
 RoboRepo never merges two workspaces, so using an existing workspace or folder of skills is refused
-while the current workspace holds files of your own.
+while the current workspace holds files of your own. For the same reason, the new folder can be
+inside the current workspace, or hold it, only while the current one holds none of your files.
 
 The move copies the workspace there (or, for an existing workspace or folder of skills, uses it as
 it is), points RoboRepo at it, and re-applies it to every harness.
-The page picks up the new location without restarting. The old folder is left as it was; delete
-it once you have checked the new one. `roborepo workspace move <folder>` does the same from the
+The page picks up the new location without restarting. An old folder holding files of your own is
+left as it was; delete it once you have checked the new one. One holding none is cleared of the
+files and empty folders RoboRepo made there, and the folder itself stays. `roborepo workspace move <folder>` does the same from the
 CLI. A workspace set by `ROBOREPO_WORKSPACE_ROOT` can't be moved from here.
 
 Each Local source also says where its folder is kept besides this computer: **Only on this
