@@ -48,12 +48,12 @@ function withoutLineHeight(value) {
   const slash = value.indexOf("/");
   if (slash === -1) return value;
   let i = slash + 1;
-  while (value[i] === " ") i += 1;
+  while (/\s/.test(value[i] || "")) i += 1;
   let depth = 0;
   for (; i < value.length; i += 1) {
     if (value[i] === "(") depth += 1;
     else if (value[i] === ")") depth -= 1;
-    else if (value[i] === " " && depth === 0) break;
+    else if (/\s/.test(value[i]) && depth === 0) break;
   }
   return value.slice(0, slash) + value.slice(i);
 }
