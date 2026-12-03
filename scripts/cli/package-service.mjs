@@ -147,7 +147,7 @@ export function addSource({ location, id = null }) {
   const sources = readSourceConfig().sources;
   if (id !== null && !SLUG_RE.test(id)) throw new PackageServiceError(`invalid package source id: ${id}`, { code: "usage" });
   if (isFolderLocation(text)) {
-    throw new PackageServiceError(`${text} is a folder, not a GitHub repo. To use a folder of skills, choose it as your workspace: Choose a Folder on the Local tab, or roborepo workspace move <folder>`, { code: "usage" });
+    throw new PackageServiceError(`${text} is a folder, not a GitHub repo. To use a folder of skills, choose it as your workspace on the Local tab (Choose a Folder, or Move to Another Folder), or run roborepo workspace move <folder>`, { code: "usage" });
   }
   let normalized;
   try {
@@ -187,7 +187,6 @@ export function addSource({ location, id = null }) {
     packages: catalog.packages.map((item) => item.packageId),
     trusted: Boolean(trusted),
     warning: record.trust === "unverified" ? UNVERIFIED_SOURCE_WARNING : null,
-    collisions: [],
   };
 }
 

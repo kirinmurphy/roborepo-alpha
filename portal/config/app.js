@@ -736,11 +736,9 @@ const sourceCallbacks = {
     try {
       const result = await api.addPackageSource(request.location, request.id);
       const count = result.packages.length;
-      // As `package source add` prints: a new name clash needs a choice before either package loads.
-      const clashes = (result.collisions || []).map((collision) => `${collision.candidates.join(" and ")} share a name; install the one you want under Needs Attention.`);
       let added = `Added ${tmpl.sourceName(result.source)}: ${count} package${count === 1 ? "" : "s"}.`;
       // Adding a repo with one package is asking to use it: it installs and turns on at once.
-      if (result.source.type === "git" && count === 1 && !clashes.length) {
+      if (count === 1) {
         const ref = `${result.source.id}/${result.packages[0]}`;
         try {
           await installAndTurnOn([ref]);
@@ -750,9 +748,7 @@ const sourceCallbacks = {
           added = `Added ${tmpl.sourceName(result.source)}. ${err.message}`;
         }
       }
-      sourcesState.status = { text: [added, ...clashes].join(" ") };
-      // A folder lands on Local and a GitHub repo on Remote, whichever tab it was added from.
-      if (result.source.tab) selectTab(result.source.tab);
+      sourcesState.status = { text: added };
     } catch (err) {
       sourcesState.status = { text: err.message, error: true };
     } finally {

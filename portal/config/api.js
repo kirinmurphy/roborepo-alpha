@@ -56,7 +56,6 @@ export function fetchSources() {
   return resultOf(portalGetJson("/api/packages/sources"));
 }
 
-// `kind` is the tab the add came from ("local" or "remote"); the service refuses the other kind.
 // The id adding the repo at `location` would give the source; `{ id }`, null when none.
 export function fetchDefaultSourceId(location) {
   return resultOf(portalGetJson(`/api/packages/source-id?${new URLSearchParams({ location })}`));
