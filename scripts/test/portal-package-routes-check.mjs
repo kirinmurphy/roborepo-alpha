@@ -12,7 +12,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
-import { liveClaudeRules, makeSourceRoots, repoRoot, runCli } from "./fixtures/package-sources.mjs";
+import { addFolderSource, liveClaudeRules, makeSourceRoots, repoRoot, runCli } from "./fixtures/package-sources.mjs";
 import { PackageServiceError } from "../cli/package-service.mjs";
 import { statusForServiceError } from "../cli/portal-routes-packages.mjs";
 import { runPackageServiceInChild } from "../cli/package-service-runner.mjs";
@@ -113,25 +113,25 @@ try {
     return result.body.result;
   };
 
-  // The id an add would derive, for the add dialog: a folder's name (a typed `~/` is the home
-  // folder), `<owner>-<repo>` for GitHub, and none for a location no add would take.
-  const sourceIdFor = (location, kind) => ok("GET", `/api/packages/source-id?${new URLSearchParams({ location, kind })}`);
-  assert.deepEqual(await sourceIdFor("~/My Packages", "local"), { id: "my-packages" });
-  assert.deepEqual(await sourceIdFor("https://github.com/Acme/Agent.Skills", "remote"), { id: "acme-agent-skills" });
-  assert.deepEqual(await sourceIdFor("not a url", "remote"), { id: null });
-  assert.equal((await call("GET", "/api/packages/source-id?location=x&kind=other")).status, 400);
+  // The id an add would derive, for the add dialog: `<owner>-<repo>` for GitHub, and none for a
+  // folder or anything else no add would take.
+  const sourceIdFor = (location) => ok("GET", `/api/packages/source-id?${new URLSearchParams({ location })}`);
+  assert.deepEqual(await sourceIdFor("https://github.com/Acme/Agent.Skills"), { id: "acme-agent-skills" });
+  assert.deepEqual(await sourceIdFor("not a url"), { id: null });
+  assert.deepEqual(await sourceIdFor(folder), { id: null });
 
-  // Sources: a folder is added in process, a git URL in a child; both return the service result.
-  const addedFolder = await ok("POST", "/api/packages/sources", { location: folder, id: "routefolders" });
-  assert.equal(addedFolder.source.id, "routefolders");
-  assert.deepEqual(addedFolder.packages, ["routefolder"]);
-  // A typed `~/` path is the home folder, as in the shell the CLI runs in.
+  // A folder is refused at once, without Git, with the message the CLI prints; a typed `~/` path
+  // is the home folder, as in the shell.
   const homeFolder = path.join(roots.home, "tilde-packages", "routetilde");
   fs.mkdirSync(homeFolder, { recursive: true });
   fs.writeFileSync(path.join(homeFolder, "package.config.json"), manifest("routetilde"));
   fs.writeFileSync(path.join(homeFolder, "rules.md"), "## Route tilde\n");
-  const addedTilde = await ok("POST", "/api/packages/sources", { location: "~/tilde-packages", id: "routetilde" });
-  assert.equal(addedTilde.source.location, path.join(roots.home, "tilde-packages"));
+  const refusedFolder = await call("POST", "/api/packages/sources", { location: "~/tilde-packages" });
+  assert.equal(refusedFolder.status, 400);
+  assert.match(refusedFolder.body.error.message, /tilde-packages is a folder, not a GitHub repo/);
+  // Folder sources recorded before that still load: the routes list and serve them.
+  addFolderSource(roots.env, "routefolders", folder);
+  addFolderSource(roots.env, "routetilde", path.join(roots.home, "tilde-packages"));
   // A folder is listed by its `~/…` path for the card; a repo has no folder to show.
   const listedTilde = (await ok("GET", "/api/packages/sources")).find((source) => source.id === "routetilde");
   assert.equal(listedTilde.displayLocation, "~/tilde-packages");

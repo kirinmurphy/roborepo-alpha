@@ -199,8 +199,8 @@ A folder's card is titled by its path, starting with `~` when it is under your h
 full path shows on hover); the workspace's card shows the folder you chose for it. The built-in
 library is the System tab itself, so it has no card. On a used Local tab the workspace (`local`)
 always has a card, even while empty, because that is where `/skill-write` saves a skill; its
-three-dot menu holds **Move to Another Folder** instead of Remove. A second folder added with
-`roborepo package source add` also shows as a card, with **Remove**.
+three-dot menu holds **Move to Another Folder** instead of Remove. A folder source added before
+folders became workspace-only also shows as a card, with **Remove**; no new one can be added.
 
 #### Moving the workspace
 
@@ -215,8 +215,8 @@ it up. The move dialog browses folders and, before you confirm, says where the w
   is.
 - A folder of skills (package folders at its top, or in its own `packages` folder) becomes the
   workspace in place: RoboRepo adds its own files beside the skills and uses them where they are,
-  so edits there stay live. A folder already added as a source (`roborepo package source add`) is
-  refused until you remove it, so its skills aren't listed twice.
+  so edits there stay live. A folder that is still an older folder source is refused until you
+  remove that source, so its skills aren't listed twice.
 
 RoboRepo never merges two workspaces, so using an existing workspace or folder of skills is refused
 while the current workspace holds files of your own. For the same reason, the new folder can be

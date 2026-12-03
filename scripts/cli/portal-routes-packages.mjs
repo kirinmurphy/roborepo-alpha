@@ -7,7 +7,6 @@
 // (package-service-runner.mjs): Git runs synchronously, so in this process it would stop every
 // page from answering for as long as the remote takes.
 import os from "node:os";
-import path from "node:path";
 import { send, readJsonBody } from "./portal-routes-http.mjs";
 import { displayPath } from "./portal-routes-folders.mjs";
 import { defineRoutes } from "./portal-router.mjs";
@@ -110,31 +109,23 @@ export const packagesRoutes = defineRoutes([
   {
     method: "POST",
     path: "/api/packages/sources",
-    handler: withBody(({ location, id = null, kind = null }, { actor }) => {
-      const shape = "expected { location: string, id?: string, kind?: \"local\" | \"remote\" }";
+    handler: withBody(({ location, id = null }, { actor }) => {
+      const shape = "expected { location: string, id?: string }";
       if (typeof location !== "string" || !location.trim()) throw usage(shape);
       if (id !== null && typeof id !== "string") throw usage(shape);
-      if (kind !== null && kind !== "local" && kind !== "remote") throw usage(shape);
-      // A folder is read from disk, resolved here so it names the folder the server sees; only a
-      // git source runs Git. A Local add that names no folder is refused here, without starting Git.
+      // A folder is refused at once, here, without starting Git; a repo URL runs Git in a child.
       const typed = typedLocation(location);
-      const folder = isFolderLocation(typed);
-      if (folder || kind === "local") return addSource({ location: folder ? path.resolve(typed) : typed, id: id?.trim() || null, kind });
-      return runPackageServiceInChild("addSource", [{ location: typed, id: id?.trim() || null, kind }], { actor });
+      if (isFolderLocation(typed)) return addSource({ location: typed, id: id?.trim() || null });
+      return runPackageServiceInChild("addSource", [{ location: typed, id: id?.trim() || null }], { actor });
     }),
   },
   {
-    // The id an add would give this location, shown in the add dialog before the add. Runs no Git.
+    // The id an add would give this repo URL, shown in the add dialog before the add. Runs no Git.
     method: "GET",
     path: "/api/packages/source-id",
     handler: (req, res, { qs }) => {
-      const query = new URLSearchParams(qs);
-      const location = query.get("location") || "";
-      const kind = query.get("kind");
-      answer(res, () => {
-        if (kind !== null && kind !== "local" && kind !== "remote") throw usage("kind must be local or remote");
-        return { id: defaultSourceId(typedLocation(location), kind) };
-      });
+      const location = new URLSearchParams(qs).get("location") || "";
+      answer(res, () => ({ id: defaultSourceId(typedLocation(location)) }));
       return true;
     },
   },

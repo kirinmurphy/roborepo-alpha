@@ -93,6 +93,16 @@ export function runModules(env, modules, body) {
   return { ok: true, value: JSON.parse(lines.at(-1)), stdout: result.stdout };
 }
 
+// Records `dir` as a folder (`path`) source. `source add` no longer takes folders, but sources
+// recorded earlier still load, and these tests use a folder as the cheapest live source.
+export function addFolderSource(env, id, dir) {
+  const result = runModules(env, { sources: "scripts/cli/package-sources.mjs" }, `
+    const { sources: current } = sources.readSourceConfig();
+    sources.writeSourceConfig([...current, { id: ${JSON.stringify(id)}, type: "path", path: ${JSON.stringify(path.resolve(dir))}, trust: "local", enabled: true }]);
+    return true;`);
+  if (!result.ok) throw new Error(`adding folder source ${id} failed: ${result.error}`);
+}
+
 export function runCli(env, args, { input = "" } = {}) {
   const cli = path.join(env.ROBOREPO_APP_ROOT || repoRoot, "scripts/cli/main.mjs");
   const result = spawnSync(process.execPath, [cli, ...args], { env, encoding: "utf8", input });

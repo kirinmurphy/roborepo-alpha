@@ -10,9 +10,13 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, expect } from "@playwright/test";
 import { pickFolder, portalToken } from "./helpers.mjs";
+import { addFolderSource } from "../fixtures/package-sources.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const cliEnv = JSON.parse(process.env.PORTAL_UI_CLI_ENV || "null");
+// Records an older-style folder source on the hermetic server's state, which `source add` no
+// longer creates.
+const folderSourceEnv = { ...process.env, ...cliEnv };
 let tmp;
 
 function cli(...args) {
@@ -122,9 +126,12 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(sourceRow(page, "local").getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  // A second folder can still come from the CLI; the portal lists it so it can be removed. It is
-  // titled by its path and, being outside Git, shows no backup line.
-  expect(cli("package", "source", "add", folder, "--id", "uifolder").status).toBe(0);
+  // No new folder source can be added, from the CLI or the portal. One recorded earlier is listed
+  // so it can be removed: titled by its path and, being outside Git, with no backup line.
+  const refusedFolder = cli("package", "source", "add", folder, "--id", "uifolder");
+  expect(refusedFolder.status).toBe(2);
+  expect(refusedFolder.stderr).toContain("is a folder, not a GitHub repo");
+  addFolderSource(folderSourceEnv, "uifolder", folder);
   await page.reload();
   await page.getByRole("tab", { name: /Local/ }).click();
   await expect(sourceRow(page, "uifolder").locator(".source-title h2")).toHaveText(/ui-folder$/);
@@ -221,12 +228,12 @@ test("package sources and installs agree between the portal and the CLI", async 
     "packages/uiextratwo/package.config.json": manifest("uiextratwo", "UI Extra Two"),
     "packages/uiextratwo/rules.md": "## UI extra two\n",
   });
-  // Remote takes only repos: the folder source's own folder is refused there.
+  // Remote's add refuses a folder with the CLI's message.
   await page.getByRole("tab", { name: /Remote/ }).click();
   await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill(folder);
   await page.getByRole("button", { name: "Add Repo", exact: true }).click();
-  await expect(page.locator(".sources-status")).toHaveText(`${folder} is a folder on this computer, not a GitHub repo`);
+  await expect(page.locator(".sources-status")).toHaveText(cli("package", "source", "add", folder).stderr.trim());
   await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill(pathToFileURL(extra).href);
   await expect(page.getByLabel("Source id")).toHaveValue("ui-extra");
@@ -361,7 +368,7 @@ test("cards show each state the package view reports", async ({ page }) => {
     fs.mkdirSync(path.join(folder, "stgone"), { recursive: true });
     fs.writeFileSync(path.join(folder, "stgone", "package.config.json"), manifest("stgone", "St Gone"));
     fs.writeFileSync(path.join(folder, "stgone", "rules.md"), "## St gone\n");
-    ok("package", "source", "add", folder, "--id", "stfolder");
+    addFolderSource(folderSourceEnv, "stfolder", folder);
     ok("package", "install", "stfolder/stgone", "--yes");
     fs.rmSync(path.join(folder, "stgone"), { recursive: true });
 
@@ -381,7 +388,7 @@ test("cards show each state the package view reports", async ({ page }) => {
       fs.mkdirSync(path.join(root, "stclash"), { recursive: true });
       fs.writeFileSync(path.join(root, "stclash", "package.config.json"), manifest("stclash", "St Clash"));
       fs.writeFileSync(path.join(root, "stclash", "rules.md"), "## St clash\n");
-      ok("package", "source", "add", root, "--id", id);
+      addFolderSource(folderSourceEnv, id, root);
     }
 
     await page.goto("/agents");

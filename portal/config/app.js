@@ -734,7 +734,7 @@ const sourceCallbacks = {
     sourcesState.status = null;
     render(lastSnapshot);
     try {
-      const result = await api.addPackageSource(request.location, request.id, "remote");
+      const result = await api.addPackageSource(request.location, request.id);
       const count = result.packages.length;
       // As `package source add` prints: a new name clash needs a choice before either package loads.
       const clashes = (result.collisions || []).map((collision) => `${collision.candidates.join(" and ")} share a name; install the one you want under Needs Attention.`);

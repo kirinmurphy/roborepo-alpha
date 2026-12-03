@@ -111,15 +111,15 @@ Most users only need `list`, `inspect`, `enable`, and `disable`.
 ### Package sources and installing
 
 Packages come from **sources**. Two always exist: `builtin`, the library that ships with RoboRepo,
-and `local`, your workspace `packages/` folder. You can add another local folder or a public
-GitHub repository. A package is **available** when a source offers it, **installed** when RoboRepo
+and `local`, your workspace's packages folder. You can add a public GitHub repository; a folder of
+your own skills becomes the workspace instead (`roborepo workspace move`). A package is **available** when a source offers it, **installed** when RoboRepo
 has it, and **active** when it is enabled. Installing never enables, and refreshing a source never
 installs.
 
 | Command | What it does |
 | --- | --- |
 | `roborepo package source list [--json]` | Lists sources with their tab, trust, and how many packages each offers and has installed. |
-| `roborepo package source add <github-url\|folder> [--id <id>]` | Adds a GitHub repo (`https://github.com/<owner>/<repo>`, or a `file://` URL for a local clone or mirror) or a local folder. It warns when the new source offers a name another source already offers. A repo is fetched at one commit and listed; nothing is installed. A repo in RoboRepo's trusted catalog is added as **trusted** and pinned to its reviewed commit; any other repo is **unverified**. |
+| `roborepo package source add <github-url> [--id <id>]` | Adds a GitHub repo (`https://github.com/<owner>/<repo>`, or a `file://` URL for a local clone or mirror). A folder is refused: to use a folder of skills, make it the workspace with `roborepo workspace move <folder>`; a folder source added earlier stays listed until removed. It warns when the new source offers a name another source already offers. A repo is fetched at one commit and listed; nothing is installed. A repo in RoboRepo's trusted catalog is added as **trusted** and pinned to its reviewed commit; any other repo is **unverified**. |
 | `roborepo package source refresh [source]` | Fetches the newest listing of one or every Git source. Installed packages keep their commit until you update them. Offline, it fails and keeps the last listing. |
 | `roborepo package source info <source>` | Shows one source and the packages it offers. |
 | `roborepo package source enable\|disable <source>` | Turns a source on or off. Packages installed from a Git source stay usable, because RoboRepo keeps a copy. Packages from a disabled folder source become **unresolved**: they stay selected but are not applied, and `doctor` reports them until the source is enabled again. `builtin` cannot be disabled. |

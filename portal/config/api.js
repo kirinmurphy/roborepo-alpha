@@ -57,13 +57,13 @@ export function fetchSources() {
 }
 
 // `kind` is the tab the add came from ("local" or "remote"); the service refuses the other kind.
-// The id adding `location` from the `kind` tab would give the source; `{ id }`, null when none.
-export function fetchDefaultSourceId(location, kind) {
-  return resultOf(portalGetJson(`/api/packages/source-id?${new URLSearchParams({ location, kind })}`));
+// The id adding the repo at `location` would give the source; `{ id }`, null when none.
+export function fetchDefaultSourceId(location) {
+  return resultOf(portalGetJson(`/api/packages/source-id?${new URLSearchParams({ location })}`));
 }
 
-export function addPackageSource(location, id = null, kind = null) {
-  return resultOf(portalPostJson("/api/packages/sources", { location, ...(id ? { id } : {}), ...(kind ? { kind } : {}) }));
+export function addPackageSource(location, id = null) {
+  return resultOf(portalPostJson("/api/packages/sources", { location, ...(id ? { id } : {}) }));
 }
 
 export function refreshPackageSource(id) {

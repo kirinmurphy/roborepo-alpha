@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { makeSourceRoots, runCli, runModules, writeRulesPackage } from "./fixtures/package-sources.mjs";
+import { addFolderSource, makeSourceRoots, runCli, runModules, writeRulesPackage } from "./fixtures/package-sources.mjs";
 
 const roots = makeSourceRoots("roborepo-package-resolution-");
 const cli = (...args) => runCli(roots.env, args);
@@ -33,9 +33,8 @@ try {
   writeRulesPackage(roots.workspaceDir, "my-pkg");
   const team = path.join(roots.tmp, "team");
   writeRulesPackage(team, "team-pkg");
-  const added = json("package", "source", "add", team);
-  assert.equal(added.source.id, "team");
-  assert.equal(added.source.tab, "local", "a local folder source is Local");
+  addFolderSource(roots.env, "team", team);
+  assert.equal(json("package", "source", "list").find((source) => source.id === "team")?.tab, "local", "a folder source recorded earlier is Local");
 
   // Every package maps to exactly one tab, in the CLI view and the Config page view alike.
   const view = json("package", "list");
@@ -87,7 +86,7 @@ try {
   const crew = path.join(roots.tmp, "crew");
   writeRulesPackage(crew, "crew-pkg");
   writeRulesPackage(roots.builtInDir, "crew-pkg");
-  ok("package", "source", "add", crew);
+  addFolderSource(roots.env, "crew", crew);
   ok("package", "install", "crew/crew-pkg");
   ok("package", "source", "disable", "crew");
   const retarget = cli("package", "install", "crew-pkg");
@@ -122,7 +121,7 @@ try {
   const libs = path.join(roots.tmp, "libs");
   writeRulesPackage(libs, "lib-a");
   writeRulesPackage(roots.workspaceDir, "uses-lib", { requires: ["lib-a"] });
-  ok("package", "source", "add", libs);
+  addFolderSource(roots.env, "libs", libs);
   for (const verb of ["disable", "remove"]) {
     const refusedSource = cli("package", "source", verb, "libs");
     assert.equal(refusedSource.status, 6, `${verb}: ${refusedSource.output}`);

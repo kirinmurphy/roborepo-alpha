@@ -451,7 +451,7 @@ export function createAddSourceDialog() {
     if (!location || idEdited) return;
     const current = ++lookup;
     lookupTimer = setTimeout(() => {
-      api.fetchDefaultSourceId(location, "remote")
+      api.fetchDefaultSourceId(location)
         .then((result) => {
           if (current === lookup && !idEdited) idEl.value = result?.id || "";
         })
