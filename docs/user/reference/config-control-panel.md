@@ -119,13 +119,11 @@ CLI shows without a restart.
 
 The usual path:
 
-1. On the Local tab, select **Add a Folder** and browse to the folder: the picker opens at your
-   home folder, you open a folder to go into it, and the folder in view is the one added (**Show
-   hidden folders** lists folders whose names start with `.`). On the Remote tab, select
-   **Add Skills from GitHub** and enter a GitHub URL. The dialog shows the source id the add will
-   use (the folder's name, or `<owner>-<repo>`), which you can change. A folder on Remote is
-   refused with the tab it belongs on. A GitHub repo is fetched and listed first, which
-   can take several minutes; the source shows as "Adding…" and the rest of the page stays usable.
+1. On the Remote tab, select **Add Skills from GitHub** and enter a GitHub URL. The dialog shows
+   the source id the add will use (`<owner>-<repo>`), which you can change. A folder is refused
+   with the tab it belongs on. A GitHub repo is fetched and listed first, which can take several
+   minutes; the source shows as "Adding…" and the rest of the page stays usable. Local has no add:
+   it is the one workspace folder, chosen in its setup and moved from its card's menu.
 2. Each repo or folder is one card on its tab, with its packages listed inside it, and every
    package has an on/off switch. Adding a repo with a single package installs it and turns it on
    at once. Switching on a GitHub package that is not installed does the same for that package.
@@ -190,9 +188,8 @@ Workspace card, each ticked off once done:
    It saves the skill into the workspace and turns it on, so you can try it right away; its switch
    on the Local tab turns it off.
 
-Once the workspace holds a skill, or another folder is added, the steps give way to the tab's
-sources. Once a tab is in use, its add sits at the top (**Add a Folder** on Local, for more
-folders of skills), and each source is a card. A GitHub repo's header shows its owner/repo name with
+Once the workspace holds a skill, the steps give way to the workspace's card. On Remote, once in
+use, **Add Skills from GitHub** sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with
 a link to the repo (the GitHub mark), with its packages listed below, even when it has only one.
 A source with two or more packages also has a switch that turns them all on or off. In a GitHub
 repo with two or more, the skills that are on are listed first; the rest fold behind a row that
@@ -201,8 +198,8 @@ on moves it above that row, and turning it off counts it back without opening th
 A folder's card is titled by its path, starting with `~` when it is under your home folder (the
 full path shows on hover); the workspace's card shows the folder you chose for it. The built-in
 library is the System tab itself, so it has no card. On a used Local tab the workspace (`local`)
-always has a card, even while empty, marked **New skills go here**, because that is where
-`/skill-write` saves a skill. Its three-dot menu holds **Move to Another Folder** instead of Remove.
+always has a card, even while empty, because that is where `/skill-write` saves a skill. A
+second folder added with `roborepo package source add` also shows as a card, with **Remove**. Its three-dot menu holds **Move to Another Folder** instead of Remove.
 
 #### Moving the workspace
 
@@ -217,8 +214,8 @@ it up. The move dialog browses folders and, before you confirm, says where the w
   is.
 - A folder of skills (package folders at its top, or in its own `packages` folder) becomes the
   workspace in place: RoboRepo adds its own files beside the skills and uses them where they are,
-  so edits there stay live. A folder already added with **Add a Folder** is refused until you
-  remove it, so its skills aren't listed twice.
+  so edits there stay live. A folder already added as a source (`roborepo package source add`) is
+  refused until you remove it, so its skills aren't listed twice.
 
 RoboRepo never merges two workspaces, so using an existing workspace or folder of skills is refused
 while the current workspace holds files of your own. For the same reason, the new folder can be

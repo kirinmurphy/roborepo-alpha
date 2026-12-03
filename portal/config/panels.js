@@ -364,23 +364,6 @@ export function createPackageActionDialog() {
   return { open };
 }
 
-// The add-a-source dialog. `ask()` resolves to { location, id } on submit, or null.
-// What the dialog asks for on each tab: a Local add takes a folder, a Remote add a repo URL.
-const ADD_SOURCE_TEXT = {
-  local: {
-    title: "Add a Local Folder",
-    picker: true,
-    note: "Each subfolder with a package.config.json is a package, used in place.",
-    submit: "Add Folder",
-  },
-  remote: {
-    title: "Add Skills from GitHub",
-    label: "GitHub URL",
-    placeholder: "https://github.com/owner/repo",
-    note: "Listing a repo can take a few minutes. Nothing installs yet.",
-    submit: "Add Repo",
-  },
-};
 
 // Choosing where the user's own skills live. The picker browses; under it, the service says where
 // the workspace would land for the folder in view (a `roborepo-workspace` folder inside one that
@@ -452,16 +435,8 @@ export function createAddSourceDialog() {
   const formEl = document.getElementById("add-source-form");
   const locationEl = document.getElementById("add-source-location");
   const idEl = document.getElementById("add-source-id");
-  const titleEl = document.getElementById("add-source-title");
-  const labelEl = document.getElementById("add-source-location-label");
-  const noteEl = document.getElementById("add-source-note");
-  const submitEl = document.getElementById("add-source-submit");
   const idFieldEl = document.getElementById("add-source-id-field");
-  const locationFieldEl = document.getElementById("add-source-location-field");
-  const pickerFieldEl = document.getElementById("add-source-picker-field");
-  const pickerEl = document.getElementById("add-source-picker");
   let settle = null;
-  let kind = null;
   // Set once the person types their own id; clearing the field hands it back to the derived one.
   let idEdited = false;
   let lookup = 0;
@@ -476,7 +451,7 @@ export function createAddSourceDialog() {
     if (!location || idEdited) return;
     const current = ++lookup;
     lookupTimer = setTimeout(() => {
-      api.fetchDefaultSourceId(location, kind)
+      api.fetchDefaultSourceId(location, "remote")
         .then((result) => {
           if (current === lookup && !idEdited) idEl.value = result?.id || "";
         })
@@ -487,11 +462,6 @@ export function createAddSourceDialog() {
   }
 
   locationEl.addEventListener("input", deriveId);
-  // A folder is chosen by browsing, never typed: the folder in view fills the location.
-  pickerEl.addEventListener("change", () => {
-    locationEl.value = pickerEl.value;
-    deriveId();
-  });
   idEl.addEventListener("input", () => {
     idEdited = Boolean(idEl.value.trim());
     if (!idEdited) deriveId();
@@ -515,36 +485,17 @@ export function createAddSourceDialog() {
     finish({ location, id: idEl.value.trim() || null });
   });
 
-  // `kind`: "local" or "remote", the tab the add was started from.
-  function ask(tab) {
+  function ask() {
     finish(null);
     formEl.reset();
-    kind = tab;
     idEdited = false;
     lookup++;
     clearTimeout(lookupTimer);
     idFieldEl.hidden = true;
-    const text = ADD_SOURCE_TEXT[tab];
-    titleEl.textContent = text.title;
-    labelEl.textContent = text.label || "";
-    locationEl.placeholder = text.placeholder || "";
-    locationFieldEl.hidden = Boolean(text.picker);
-    locationEl.required = !text.picker;
-    pickerFieldEl.hidden = !text.picker;
-    // Reopens where the last pick left off; the reset above emptied the location, so fill it again.
-    if (text.picker) {
-      pickerEl.open(pickerEl.value || "~").then(() => {
-        if (kind !== tab) return;
-        locationEl.value = pickerEl.value;
-        deriveId();
-      });
-    }
-    noteEl.textContent = text.note;
-    submitEl.textContent = text.submit;
     return new Promise((resolve) => {
       settle = resolve;
       dialogEl.showModal();
-      if (!text.picker) locationEl.focus();
+      locationEl.focus();
     });
   }
 

@@ -914,14 +914,12 @@ export function sourcesStatus(status) {
 // What sits above a used Local or Remote tab's sources: what the tab holds, the add, the result of
 // the last add or refresh, and any add still running. `state`: { pending: [{ location }],
 // status: { text, error } | null }.
+// Local holds the one workspace folder, so it has no add and no description, only the last action's
+// message.
 export function sourcesToolbar(tab, state, { onAdd }) {
   const node = tpl("tpl-sources-toolbar");
-  node.querySelector('[data-slot="desc"]').textContent = tab === "local"
-    ? "Folders on this computer, used in place."
-    : "GitHub repos. Each install is pinned to a commit.";
-  const add = node.querySelector('[data-slot="add"]');
-  add.textContent = tab === "local" ? "Add a Folder" : "Add Skills from GitHub";
-  add.addEventListener("click", () => onAdd());
+  if (tab === "local") node.querySelector(".sources-toolbar-row").remove();
+  else node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
   const status = node.querySelector('[data-slot="status"]');
   status.textContent = state.status?.text || "";
   status.classList.toggle("error", Boolean(state.status?.error));
@@ -968,8 +966,6 @@ export function sourceCard(source, items, callbacks, sectionCallbacks, { workspa
 
   const title = fill(tpl("tpl-source-card-head"), { name });
   if (path) title.querySelector('[data-slot="name"]').title = source.id === "local" ? workspace?.root || source.location : source.location;
-  // /skill-write saves into the workspace; every other folder is only read.
-  title.querySelector('[data-slot="new-skills"]').hidden = source.id !== "local";
   title.querySelector('[data-slot="disabled"]').hidden = source.enabled;
   const linkSlot = title.querySelector('[data-slot="link"]');
   if (link) linkSlot.replaceWith(sourceLink(link, name));

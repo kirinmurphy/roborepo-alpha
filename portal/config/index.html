@@ -123,31 +123,27 @@
       <form method="dialog" id="add-source-form">
         <div class="modal-head">
           <div class="modal-head-main">
-            <span class="modal-title" id="add-source-title">Add a Source</span>
+            <span class="modal-title" id="add-source-title">Add Skills from GitHub</span>
             <portal-close-button id="add-source-close"></portal-close-button>
           </div>
         </div>
         <div class="modal-body add-source-body">
           <!-- Remote takes a typed URL; Local picks a folder, which fills the same location field. -->
           <label class="add-source-field" id="add-source-location-field">
-            <span id="add-source-location-label"></span>
-            <input type="text" id="add-source-location" name="location" required autocomplete="off" spellcheck="false" />
+            <span id="add-source-location-label">GitHub URL</span>
+            <input type="text" id="add-source-location" name="location" required autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo" />
           </label>
-          <div class="add-source-field" id="add-source-picker-field" hidden>
-            <span id="add-source-picker-label">Choose the folder that holds your packages</span>
-            <folder-picker id="add-source-picker" aria-labelledby="add-source-picker-label"></folder-picker>
-          </div>
           <!-- Shown once a location is typed, filled with the id the add would derive. -->
           <label class="add-source-field" id="add-source-id-field" hidden>
             <span>Source id</span>
             <input type="text" id="add-source-id" name="id" autocomplete="off" spellcheck="false" aria-describedby="add-source-id-hint" />
             <span class="add-source-hint" id="add-source-id-hint">Names this source in commands: <code>&lt;id&gt;/&lt;package&gt;</code>.</span>
           </label>
-          <p class="add-source-note" id="add-source-note"></p>
+          <p class="add-source-note" id="add-source-note">Listing a repo can take a few minutes. Nothing installs yet.</p>
         </div>
         <div class="modal-footer">
           <button type="button" data-btn="secondary" id="add-source-cancel">Cancel</button>
-          <button type="submit" data-btn="cta" id="add-source-submit">Add Source</button>
+          <button type="submit" data-btn="cta" id="add-source-submit">Add Repo</button>
         </div>
       </form>
     </dialog>
@@ -208,13 +204,13 @@
         <dd data-slot="items"></dd>
       </div>
     </template>
-    <!-- Above a used Local or Remote tab's source cards: what the tab holds, the add, and adds
-         under way. -->
+    <!-- Above a used Local or Remote tab's source cards: on Remote what the tab holds and its add,
+         then the last action's message and adds under way. -->
     <template id="tpl-sources-toolbar">
       <div class="sources-toolbar">
         <div class="sources-toolbar-row">
-          <p class="panel-desc" data-slot="desc"></p>
-          <button type="button" data-btn="secondary" class="sources-add" data-slot="add"></button>
+          <p class="panel-desc">GitHub repos. Each install is pinned to a commit.</p>
+          <button type="button" data-btn="secondary" class="sources-add" data-slot="add">Add Skills from GitHub</button>
         </div>
         <p class="sources-status" data-slot="status" role="status" hidden></p>
         <div class="sources-pending" data-slot="pending"></div>
@@ -225,7 +221,6 @@
       <div class="source-title">
         <h2 data-slot="name"></h2>
         <span data-slot="link"></span>
-        <span class="badge badge-info" data-slot="new-skills" hidden>New skills go here</span>
         <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
       </div>
     </template>

@@ -100,9 +100,8 @@ test("package sources and installs agree between the portal and the CLI", async 
   fixtureGit(repo, "init", "-q");
   const first = commit(repo, { "packages/uitool/package.config.json": manifest("uitool", "UI Tool"), "packages/uitool/rules.md": "## UI tool v1\n" });
 
-  // Portal: add the folder source. The CLI lists it.
   // System is the built-in library itself, so it lists no sources. Once the workspace holds a
-  // skill, Local lists it on the Workspace card, with Add a Folder in the toolbar for more folders.
+  // skill, Local lists it on the workspace card, with no add and no toolbar: Local is one folder.
   const workspacePackages = cliJson("package", "source", "info", "local").location;
   fs.mkdirSync(path.join(workspacePackages, "uiownpkg"), { recursive: true });
   fs.writeFileSync(path.join(workspacePackages, "uiownpkg", "package.config.json"), manifest("uiownpkg", "UI Own Pkg"));
@@ -113,34 +112,23 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByRole("tab", { name: /Local/ }).click();
   await expect(page.locator(".sources-onboarding")).toHaveCount(0);
   await expect(sourceRow(page, "local")).toContainText("UI Own Pkg");
-  // The workspace card is titled by its folder and marked as where new skills go; its menu holds
-  // Move instead of Remove.
+  await expect(page.locator(".sources-toolbar")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(0);
+  // The workspace card is titled by its folder; its menu holds Move instead of Remove.
   const workspaceTitle = sourceRow(page, "local").locator(".source-title h2");
   await expect(workspaceTitle).toHaveText(/^(~|\/)/);
-  await expect(sourceRow(page, "local").getByText("New skills go here")).toBeVisible();
   await sourceRow(page, "local").getByRole("button", { name: `${await workspaceTitle.textContent()} actions` }).click();
   await expect(sourceRow(page, "local").getByRole("button", { name: "Move to Another Folder" })).toBeVisible();
   await expect(sourceRow(page, "local").getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
-  await expect(page.locator(".sources-toolbar").getByRole("button", { name: "Add a Folder" })).toBeVisible();
-  await page.getByRole("button", { name: "Add a Folder" }).click();
-  // The id field waits for a location, then shows the id the add would give it.
-  await expect(page.getByLabel("Source id")).toBeHidden();
-  // A folder is browsed to, not typed: the picker opens at home, and the folder in view is the one added.
-  await expect(page.locator("#add-source-picker [aria-current=location]")).toHaveText("~");
-  await pickFolder(page.locator("#add-source-picker"), folder);
-  await expect(page.getByLabel("Source id")).toHaveValue("ui-folder");
-  await page.getByLabel("Source id").fill("uifolder");
-  await page.getByRole("button", { name: "Add Folder", exact: true }).click();
-  await expect(sourceRow(page, "uifolder")).toBeVisible();
-  await expect(page.locator(".sources-status")).toContainText(/Added .*ui-folder: 1 package\./);
-  // A folder is titled by its path, has no new-skills tag, and, being outside Git, shows no backup
-  // line: its path can't tell a synced folder from one kept only here.
+
+  // A second folder can still come from the CLI; the portal lists it so it can be removed. It is
+  // titled by its path and, being outside Git, shows no backup line.
+  expect(cli("package", "source", "add", folder, "--id", "uifolder").status).toBe(0);
+  await page.reload();
+  await page.getByRole("tab", { name: /Local/ }).click();
   await expect(sourceRow(page, "uifolder").locator(".source-title h2")).toHaveText(/ui-folder$/);
-  await expect(sourceRow(page, "uifolder").getByText("New skills go here")).toBeHidden();
   await expect(sourceRow(page, "uifolder").locator(".source-backup")).toHaveCount(0);
-  expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uifolder");
 
   // CLI: add the GitHub source. The portal shows it after a reload, with its package on Remote.
   expect(cli("package", "source", "add", pathToFileURL(repo).href, "--id", "uiteam").status).toBe(0);
@@ -488,8 +476,8 @@ test("a refused source action shows the package service's message", async ({ pag
 
 // An unused Local tab walks through three steps (choose where your skills live, add /skill-write,
 // write one), each checked once done. The steps stand in for the empty Workspace
-// card, so the first one, once done, says where the folder is and offers to change it; Add a Folder
-// waits for a used tab, since a folder of skills you have is chosen in the first step.
+// card, so the first one, once done, says where the folder is and offers to change it. Local has no
+// Add a Folder: a folder of skills you have is chosen in the first step.
 test("Local's setup walks through three steps until the workspace holds a skill", async ({ page }) => {
   let chosen = false;
   let writeOn = false;

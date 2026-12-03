@@ -1321,7 +1321,10 @@ dialog#config-modal .modal-path {
 .sources-toolbar {
   display: grid;
   gap: 8px;
-  margin-bottom: 16px;
+}
+/* The tab panel's own gap already separates the toolbar from the cards; an empty slot adds none. */
+.sources-pending:empty {
+  display: none;
 }
 .sources-toolbar-row {
   display: flex;

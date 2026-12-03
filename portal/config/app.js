@@ -444,8 +444,8 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
     ...(orphans.length ? [renderSection({ categoryId: "no-source", category: "Without a Source", items: orphans }, contextCost)] : []),
   ];
   // A tab not used yet (no packages, no source but an empty Workspace, no add under way) leads with
-  // how to start. On Local the steps stand in for the empty Workspace card, and Add a Folder waits
-  // for a used tab: a folder of skills you already have is chosen in the first step.
+  // how to start. On Local the steps stand in for the empty workspace card: a folder of skills you
+  // already have is chosen in the first step.
   const used = sources.some((source) => source.id !== "local" || source.available > 0 || source.installed.length > 0);
   // The last action's message (a move, a refused add) shows above the steps, which stay.
   const untouched = !rendered.length && !bySource.size && !used && !sourcesState.pending.length;
@@ -462,7 +462,8 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
     // Without the snapshot, installed packages have no switches to show them with, so the tab says
     // they are held back.
     ...(withoutSnapshot ? [tmpl.packagesHeldBack()] : []),
-    ...(sourcesData ? [tmpl.sourcesToolbar(activeTab, sourcesState, sourceCallbacks)] : []),
+    // Local's toolbar only carries a message or an add under way, so it shows only for one.
+    ...(sourcesData && (activeTab !== "local" || sourcesState.status || sourcesState.pending.length) ? [tmpl.sourcesToolbar(activeTab, sourcesState, sourceCallbacks)] : []),
     ...rendered,
     ...cards(),
   ];
@@ -722,17 +723,16 @@ const sourceCallbacks = {
   setExpanded: (id, open) => (open ? expandedSources.add(id) : expandedSources.delete(id)),
   // The dialog closes on submit and the add shows as a pending row, so the page stays usable while
   // a GitHub repo is fetched.
+  // Only Remote adds: Local is the one workspace folder, moved from its own menu.
   async onAdd() {
-    // The tab decides what kind of source this is: a folder on Local, a repo on Remote.
-    const kind = activeTab === "remote" ? "remote" : "local";
-    const request = await addSourceDialog.ask(kind);
+    const request = await addSourceDialog.ask();
     if (!request) return;
     const entry = { location: request.location };
     sourcesState.pending.push(entry);
     sourcesState.status = null;
     render(lastSnapshot);
     try {
-      const result = await api.addPackageSource(request.location, request.id, kind);
+      const result = await api.addPackageSource(request.location, request.id, "remote");
       const count = result.packages.length;
       // As `package source add` prints: a new name clash needs a choice before either package loads.
       const clashes = (result.collisions || []).map((collision) => `${collision.candidates.join(" and ")} share a name; install the one you want under Needs Attention.`);
