@@ -8,7 +8,7 @@ import { composePackageCatalog, loadPackageCatalog, shadowedMessage, unavailable
 import { buildPackageLiveState } from "./package-probes.mjs";
 import { recordLiveInstall } from "./package-install-store.mjs";
 import { removeLockRecord } from "./package-lock.mjs";
-import { REGISTERED_COMPONENT_TYPES, forgetPackageRegistrations, recordPackageRegistrations, registrationsForRetiredPackage } from "./package-registrations.mjs";
+import { REGISTERED_COMPONENT_TYPES, forgetPackageRegistrations, readPackageRegistrations, recordPackageRegistrations, registrationsForRetiredPackage } from "./package-registrations.mjs";
 import { migrateBareIdPackageStateWithReport } from "./package-provenance-migration.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
 import { ensureClaudeMcpPermission } from "./mcp-claude.mjs";
@@ -633,6 +633,11 @@ export function disabledRecommendations(pkg, catalog, effectiveIds) {
 // Apply one package's resources to every harness. Used by enable and by reconcile, which
 // re-applies effective packages without touching the registry.
 async function applyPackageComponents(pkg, { dryRun = false } = {}) {
+  // What the last apply registered that this definition no longer declares (a package edited in
+  // place) comes out first. The record is replaced only after that removal returns, so a removal
+  // that throws leaves those registrations recorded for the next run to retry.
+  const dropped = droppedComponents(readPackageRegistrations(pkg.id), pkg);
+  if (dropped.length) await removePackageComponents({ ...pkg, components: dropped }, { dryRun, partial: true });
   if (!dryRun) {
     setPackageApplied(pkg.id, true, pkg);
     recordLiveInstall(pkg);
@@ -779,9 +784,11 @@ function componentKey(component) {
     case "mcp":
       return `mcp:${component.preset}`;
     case "hooks": {
+      // A recorded component carries its fragment inline; a catalog one names its file. Both are
+      // compared as parsed JSON so formatting differences do not read as a change.
       let fragment = "";
       try {
-        fragment = fs.readFileSync(path.join(repoRoot, component.source), "utf8");
+        fragment = JSON.stringify(component.fragment || JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8")));
       } catch {
         fragment = `missing:${component.source}`;
       }
@@ -972,8 +979,9 @@ export async function disablePackage(rest, changed = new Set()) {
   return { ok: blocked.size === 0, outcomes, keptOnBy, changedPackageIds: [...changed] };
 }
 
-// Remove one package's resources from every harness.
-async function removePackageComponents(pkg, { dryRun = false } = {}) {
+// Remove one package's resources from every harness. `partial` removes only the components given
+// and leaves the package applied, for a package that stays on but dropped some of them.
+async function removePackageComponents(pkg, { dryRun = false, partial = false } = {}) {
   const servicePromises = [];
   for (const component of pkg.components) {
     switch (component.type) {
@@ -1029,7 +1037,7 @@ async function removePackageComponents(pkg, { dryRun = false } = {}) {
     }
   }
   if (servicePromises.length) await Promise.all(servicePromises);
-  if (!dryRun) {
+  if (!dryRun && !partial) {
     setPackageApplied(pkg.id, false);
     forgetPackageRegistrations(pkg.id);
     await renderPermissionsAfterPackageChange(pkg);

@@ -107,6 +107,21 @@ for (const pkgId of packageIds) {
     assert.match(read(".claude", "CLAUDE.md"), /Fixture rule fragment/, "enable renders the package rules for Claude");
     assert.match(read(".codex", "AGENTS.md"), /Fixture rule fragment/, "enable renders the package rules for Codex");
 
+    // The package edited in place (its Claude hook moves to another matcher): reconcile takes the
+    // old entry out, using the registrations recorded at enable, before writing the new one.
+    const hooksSource = path.join(appRoot, "globals", "packages", "fixture-tool", "hooks-claude.json");
+    const editedHooks = JSON.parse(fs.readFileSync(hooksSource, "utf8"));
+    editedHooks.SessionStart[0].matcher = "startup";
+    fs.writeFileSync(hooksSource, `${JSON.stringify(editedHooks, null, 2)}\n`);
+    const reconcileEdited = spawnSync(process.execPath, [fixtureCli, "package", "reconcile"], { env, encoding: "utf8" });
+    assert.equal(reconcileEdited.status, 0, `fixture-tool: reconcile after an edit should succeed\n${reconcileEdited.stdout}${reconcileEdited.stderr}`);
+    const sessionEntries = JSON.parse(read(".claude", "settings.json")).hooks.SessionStart
+      .filter((entry) => entry.hooks.some((hook) => hook.command.includes("fixture-session.mjs")));
+    assert.deepEqual(sessionEntries.map((entry) => entry.matcher), ["startup"], "reconcile replaces the hook entry the edit dropped instead of keeping both");
+    assert.ok(exists(".claude", "hooks", "fixture-session.mjs"), "the hook script the package still declares stays installed");
+    const recorded = JSON.parse(read(".roborepo", "packages", "registrations", "fixture-tool.json"));
+    assert.match(JSON.stringify(recorded), /"matcher":"startup"/, "the record follows the edited hook");
+
     const disable = spawnSync(process.execPath, [fixtureCli, "package", "disable", "fixture-tool"], { env, encoding: "utf8" });
     assert.equal(disable.status, 0, `fixture-tool: disable should succeed\n${disable.stdout}${disable.stderr}`);
     const settingsAfter = JSON.parse(read(".claude", "settings.json"));

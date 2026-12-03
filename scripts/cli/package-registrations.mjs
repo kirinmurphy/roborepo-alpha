@@ -62,11 +62,17 @@ export function forgetPackageRegistrations(id) {
   fs.rmSync(registrationPath(id), { force: true });
 }
 
+// This machine's record of what the package registered when last applied, or null.
+export function readPackageRegistrations(id) {
+  const recorded = readJsonState(registrationPath(id), null);
+  return isRegistration(recorded, id) ? recorded : null;
+}
+
 // A package-shaped `{ id, label, components }` for a package no longer in the catalog: this
 // machine's own record first, then the repo's retired-packages list. Null when neither knows it.
 export function registrationsForRetiredPackage(id) {
-  const recorded = readJsonState(registrationPath(id), null);
-  if (isRegistration(recorded, id)) return recorded;
+  const recorded = readPackageRegistrations(id);
+  if (recorded) return recorded;
   const retired = readJsonState(RETIRED_PACKAGES_PATH, { packages: [] });
   const entry = (Array.isArray(retired.packages) ? retired.packages : []).find((pkg) => pkg?.id === id);
   return isRegistration(entry, id) ? entry : null;

@@ -308,7 +308,9 @@ Each apply also records what the package registered outside its folder (hook fra
 scripts, MCP presets, config patches with values expanded) in
 `~/.roborepo/packages/registrations/<id>.json` (`package-registrations.mjs`). When an applied
 package leaves the catalog with its files deleted, reconcile retires it from that copy through
-`retireStrandedPackage`, so `roborepo update` takes its hooks out. Installs that applied it before
+`retireStrandedPackage`, so `roborepo update` takes its hooks out. An apply first removes what the
+record holds that the current definition no longer declares (a package edited in place), and only
+then replaces the record, so a removal that fails stays recorded for the next run. Installs that applied it before
 the record existed have no copy: **removing a built-in package with `hooks`, `mcp`, or
 `config-patch` resources also needs an entry in `manifests/inventory/retired-packages.json`**
 carrying the same shape, which reconcile reads when the state copy is missing.
