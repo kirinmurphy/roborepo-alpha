@@ -46,11 +46,15 @@ function registeredComponent(pkg, component) {
 }
 
 // Record (or clear) what `pkg` registered. Called on every apply, so the copy follows the package's
-// current revision.
-export function recordPackageRegistrations(pkg) {
-  const components = pkg.components
-    .filter((component) => REGISTERED_COMPONENT_TYPES.has(component.type))
-    .map((component) => registeredComponent(pkg, component));
+// current revision. `keep` holds recorded components a removal had to leave in place; they stay
+// recorded so a later run can still take them out.
+export function recordPackageRegistrations(pkg, { keep = [] } = {}) {
+  const components = [
+    ...pkg.components
+      .filter((component) => REGISTERED_COMPONENT_TYPES.has(component.type))
+      .map((component) => registeredComponent(pkg, component)),
+    ...keep,
+  ];
   if (!components.length) {
     forgetPackageRegistrations(pkg.id);
     return;

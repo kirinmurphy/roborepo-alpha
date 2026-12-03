@@ -122,6 +122,30 @@ for (const pkgId of packageIds) {
     const recorded = JSON.parse(read(".roborepo", "packages", "registrations", "fixture-tool.json"));
     assert.match(JSON.stringify(recorded), /"matcher":"startup"/, "the record follows the edited hook");
 
+    // The edit drops the Claude permissions patch while that list holds a value RoboRepo cannot
+    // read: the patch is left in place, so it stays recorded until a later reconcile removes it.
+    const configSource = path.join(appRoot, "globals", "packages", "fixture-tool", "package.config.json");
+    const editedConfig = JSON.parse(fs.readFileSync(configSource, "utf8"));
+    editedConfig.resources = editedConfig.resources.filter((resource) => !(resource.type === "config-patch" && resource.harness === "claude"));
+    fs.writeFileSync(configSource, `${JSON.stringify(editedConfig, null, 2)}\n`);
+    const settingsPath = path.join(tmp, ".claude", "settings.json");
+    const writeAllow = (value) => {
+      const current = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+      current.permissions = { ...current.permissions, allow: value };
+      fs.writeFileSync(settingsPath, `${JSON.stringify(current, null, 2)}\n`);
+    };
+    const recordsClaudePatch = () => JSON.parse(read(".roborepo", "packages", "registrations", "fixture-tool.json"))
+      .components.some((component) => component.type === "config-patch" && component.harness === "claude");
+    writeAllow("not a list");
+    const reconcileUnreadable = spawnSync(process.execPath, [fixtureCli, "package", "reconcile"], { env, encoding: "utf8" });
+    assert.equal(reconcileUnreadable.status, 0, `fixture-tool: reconcile with an unreadable list should succeed\n${reconcileUnreadable.stdout}${reconcileUnreadable.stderr}`);
+    assert.ok(recordsClaudePatch(), "a dropped patch that could not be removed stays recorded");
+    writeAllow(["mcp__fixture-tool__lookup", "mcp__fixture-tool__register_edit", "Bash(ls:*)"]);
+    const reconcileRepaired = spawnSync(process.execPath, [fixtureCli, "package", "reconcile"], { env, encoding: "utf8" });
+    assert.equal(reconcileRepaired.status, 0, `fixture-tool: reconcile after the repair should succeed\n${reconcileRepaired.stdout}${reconcileRepaired.stderr}`);
+    assert.deepEqual(JSON.parse(read(".claude", "settings.json")).permissions.allow, ["Bash(ls:*)"], "once readable, the recorded patch's items are removed and the user's stay");
+    assert.ok(!recordsClaudePatch(), "and the patch leaves the record");
+
     const disable = spawnSync(process.execPath, [fixtureCli, "package", "disable", "fixture-tool"], { env, encoding: "utf8" });
     assert.equal(disable.status, 0, `fixture-tool: disable should succeed\n${disable.stdout}${disable.stderr}`);
     const settingsAfter = JSON.parse(read(".claude", "settings.json"));

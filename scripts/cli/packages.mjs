@@ -636,12 +636,13 @@ async function applyPackageComponents(pkg, { dryRun = false } = {}) {
   // What the last apply registered that this definition no longer declares (a package edited in
   // place) comes out first. The record is replaced only after that removal returns, so a removal
   // that throws leaves those registrations recorded for the next run to retry.
+  // One it had to leave in place (a config value it could not read) stays recorded beside the new ones.
   const dropped = droppedComponents(readPackageRegistrations(pkg.id), pkg);
-  if (dropped.length) await removePackageComponents({ ...pkg, components: dropped }, { dryRun, partial: true });
+  const leftInPlace = dropped.length ? await removePackageComponents({ ...pkg, components: dropped }, { dryRun, partial: true }) : [];
   if (!dryRun) {
     setPackageApplied(pkg.id, true, pkg);
     recordLiveInstall(pkg);
-    recordPackageRegistrations(pkg);
+    recordPackageRegistrations(pkg, { keep: leftInPlace });
   }
   const servicePromises = [];
   for (const component of pkg.components) {
@@ -980,9 +981,11 @@ export async function disablePackage(rest, changed = new Set()) {
 }
 
 // Remove one package's resources from every harness. `partial` removes only the components given
-// and leaves the package applied, for a package that stays on but dropped some of them.
+// and leaves the package applied, for a package that stays on but dropped some of them. Returns
+// the components it had to leave in place.
 async function removePackageComponents(pkg, { dryRun = false, partial = false } = {}) {
   const servicePromises = [];
+  const leftInPlace = [];
   for (const component of pkg.components) {
     switch (component.type) {
       case "mcp":
@@ -1014,7 +1017,7 @@ async function removePackageComponents(pkg, { dryRun = false, partial = false } 
         servicePromises.push(setService(component.id, false));
         break;
       case "config-patch":
-        removeConfigPatches(pkg, component, { dryRun });
+        if (removeConfigPatches(pkg, component, { dryRun }).incomplete) leftInPlace.push(component);
         break;
       case "package-runtime-asset":
         removePackageRuntimeAsset(pkg, component, { dryRun });
@@ -1042,6 +1045,7 @@ async function removePackageComponents(pkg, { dryRun = false, partial = false } 
     forgetPackageRegistrations(pkg.id);
     await renderPermissionsAfterPackageChange(pkg);
   }
+  return leftInPlace;
 }
 
 // --------------------------------------------------------------------------- service component
