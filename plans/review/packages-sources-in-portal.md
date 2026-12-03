@@ -130,8 +130,8 @@ The portal side:
 - Adding a GitHub repo, installing and updating a package, and removing a repo (with the packages
   it installed) or a package that can't be found, can be done on the Agents page. Removing one
   installed package, turning a source off, refreshing it by hand, keeping packages after removing
-  their repo, adding a second folder, and the trusted-catalog listing stay CLI-only; on the page, a
-  package's switch turns it off.
+  their repo, and the trusted-catalog listing stay CLI-only; on the page, a package's switch turns
+  it off. No surface adds a folder as a source: a folder of skills becomes the workspace.
 - The portal shows the same state the CLI reports: which source a package came from, whether it is
   installed or on, whether an update exists, and whether its source still offers it. The pinned
   commit shows in the install and update dialogs.
@@ -153,8 +153,9 @@ The portal side:
   tier. `roborepo package source trusted` stays CLI-only until then.
 - A native operating-system folder dialog. Folders are browsed with the portal's own picker, which
   a page can use to get a full path; a native dialog is weighed separately.
-- More than one Local folder in the portal. Local is the workspace alone; `roborepo package source
-  add <folder>` still adds a folder from the CLI, and the portal lists it so it can be removed.
+- More than one Local folder. Local is the workspace alone; `roborepo package source add` refuses a
+  folder and says to choose it as the workspace. Folder sources recorded earlier keep loading, and
+  the portal lists them so they can be removed.
 - Package actions in a single-repo scope. Sources and installs are machine-wide, so they appear
   only in the All repos scope, where package rows already live.
 - New service behavior. A gap the screens expose is fixed in the service, shared with the CLI.
@@ -481,6 +482,8 @@ ignored folder inside a repo is not kept by it. Git runs with no prompt, no opti
       (4f186580).
 - [x] Reword Remote's refusal of a folder path, which pointed at Local's removed add, and drop the
       last "Workspace" naming from `/skill-write` (ef69f1d4).
+- [x] Refuse folders in `package source add`, in the CLI and the portal, keeping folder sources
+      recorded earlier (c227edaf).
 
 ## Validation
 
@@ -489,7 +492,7 @@ ignored folder inside a repo is not kept by it. Git runs with no prompt, no opti
 | Check | Proves |
 | --- | --- |
 | `node scripts/test/portal-package-routes-check.mjs` (new, run by `npm test`) | Each route returns the service's result; each service code maps to its HTTP status, message, and details; a confirmed update re-applies an active package; and another route answers while a GitHub refresh is running. Runs against a temp state root with a `file://` Git fixture, as `package-source-git-check.mjs` does. |
-| `npm run test:portal-ui -- package-sources.spec.mjs` (new spec `scripts/test/portal-ui/package-sources.spec.mjs`) | A person can add a GitHub source, install by switching a package on (a group switch through the preview), update after a new commit, remove a package and a repo, and remove a folder source the CLI added, found by role and visible text. |
+| `npm run test:portal-ui -- package-sources.spec.mjs` (new spec `scripts/test/portal-ui/package-sources.spec.mjs`) | A person can add a GitHub source, install by switching a package on (a group switch through the preview), update after a new commit, remove a package and a repo, and remove a folder source recorded earlier; the CLI and the portal refuse a new folder with one message; found by role and visible text. |
 | The same spec, interleaved with CLI calls | The two surfaces agree on one state root: a step done with `roborepo package ...` shows on the page after reload, and a step done on the page shows in `roborepo package list --json`. |
 | `node scripts/test/package-update-check.mjs`, `package-source-git-check.mjs`, `package-source-registry-check.mjs`, `package-lifecycle-check.mjs` | The service the routes call is unchanged in behavior. |
 | `node scripts/test/package-source-backup-check.mjs` (new, `ci` group) | Each backup state from real Git repos in a temp folder: missing, not in Git (including a folder named like a sync client's), uncommitted, no remote, no upstream, unpushed, backed up, changes elsewhere in the repo ignored, and an ignored folder. |
@@ -497,8 +500,8 @@ ignored folder inside a repo is not kept by it. Git runs with no prompt, no opti
 | `package-sources.spec.mjs`, Local | An unused Local tab walks the three steps; Choose a Folder moves the workspace and step 1 shows the folder; once it holds a skill, the workspace card is titled by its folder with Move to Another Folder, and Local has no toolbar or Add a Folder; a folder added from the CLI is titled by its path and, outside Git, shows no backup line. |
 | `roborepo skill triggers --check`, `package-catalog-check.mjs`, `skill-structure-check.mjs`, `config-bulk-toggle-check.mjs` | `/skill-write`'s triggers match, every built-in package stays off by default, and its package sits in the Writing Assistants section. |
 
-The parity scenario runs one package lifecycle: add a folder source and a GitHub source (a
-`file://` fixture repo) from the CLI, a confirmed install, enable, a new upstream commit, refresh,
+The parity scenario runs one package lifecycle: record a folder source directly (as one from
+before folders were refused) and add a GitHub source (a `file://` fixture repo) from the CLI, a confirmed install, enable, a new upstream commit, refresh,
 update, remove, and removing both sources. It alternates which surface performs each step. An
 install refused because its plan changed after the preview is covered by
 `portal-package-routes-check.mjs`.
@@ -518,7 +521,8 @@ install refused because its plan changed after the preview is covered by
 - [x] The interleaved CLI and portal scenario passes.
 - [x] A refusal in the portal shows the same message the CLI prints for the same case.
 - [x] Packages are split into Local and Remote tabs: Remote adds GitHub repos, and Local is the one
-      workspace folder, with no add.
+      workspace folder, with no add. `package source add` refuses a folder in the CLI and the
+      portal with one message that points to the workspace.
 - [x] A group switch on a source with two or more packages installs, after one preview, every
       package it lists that is not installed yet, and turns them on.
 - [x] `roborepo package dev create --workspace` writes a Local package in a development checkout.
@@ -712,6 +716,11 @@ install refused because its plan changed after the preview is covered by
   setup" and the "New skills go here" badge. A second folder of skills only helps someone editing a
   shared repo in place, and the workspace already takes an existing folder of skills in place. The
   CLI still adds folder sources, and the portal lists one so it can be removed.
+- **No surface adds a folder as a source; a folder of skills becomes the workspace,** by the user's
+  choice in review, answering the plan's open question. `roborepo package source add` and the
+  portal's add take a GitHub repo only, and refuse a folder with how to use it instead. Folder
+  sources recorded earlier keep loading and stay removable, so no existing setup breaks.
+  Alternative: keep a CLI-only folder add for someone editing a shared skills repo in place.
 
 ## Not tested
 
@@ -738,11 +747,7 @@ install refused because its plan changed after the preview is covered by
 
 ## Open Questions
 
-- **Should `roborepo package source add <folder>` still add a second Local folder?** The portal no
-  longer offers one, but the CLI does, and the portal lists such a folder so it can be removed.
-  Options: keep it as a CLI-only path for someone editing a shared skills repo in place; or refuse
-  folders in `package source add` and drop folder sources. Recommendation: keep it for now; removing
-  it changes a CLI contract and the package service, and nothing on the page invites it.
+None.
 
 ## Documentation impact
 
@@ -780,6 +785,8 @@ install refused because its plan changed after the preview is covered by
 - [x] The user doc says to add a clone on another computer as a folder, which Local no longer offers (`docs/user/reference/config-control-panel.md`) — fixed in review (ddc77211)
 - [x] Comments in the add dialog's markup still describe its removed folder mode (`portal/config/index.html`) — fixed in review (ddc77211)
 - [x] `sourceCard`'s comment says cards are named Workspace or by folder id (`portal/config/templates.js`) — fixed in review (ddc77211)
+- [x] Decided in review: no surface adds a folder as a source — done (c227edaf); recorded in the Decision Log
+- [x] The CLI said a move "copied" the old workspace when it held nothing to copy — fixed in review (32b1b965)
 
 ### Verification
 - Validation: clean on pass 7 at 56820e0b (fresh-context subagent each pass)
