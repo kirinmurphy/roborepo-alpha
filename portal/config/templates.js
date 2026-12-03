@@ -857,7 +857,7 @@ export function removeSourceBody(source, name) {
 // Local walks through three steps, each checked once done: where your skills live (the workspace,
 // which a chosen folder of skills becomes in place), adding /skill-write, then writing one. Until a
 // folder is chosen the workspace sits at its default, which the step leaves unmentioned. The
-// steps stand in for the Workspace card until it holds a skill, so the first one, once done, says
+// steps stand in for the workspace card until it holds a skill, so the first one, once done, says
 // where the folder is and whether it is backed up, and offers to change it. `workspace`: GET
 // /api/workspace, or null when it could not be read; `backup`: the workspace source's backup.
 export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onEnableSkillWrite }, workspace = null, { skillWriteOn = true, backup = null } = {}) {

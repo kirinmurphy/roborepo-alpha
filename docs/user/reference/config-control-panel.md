@@ -173,7 +173,7 @@ deleted, and a Local folder's files are never touched.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
 GitHub**. Until the workspace holds a skill, the Local tab shows three steps in place of the empty
-Workspace card, each ticked off once done:
+workspace card, each ticked off once done:
 
 1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
    (see [Moving the workspace](#moving-the-workspace)). A folder you sync or push to GitHub keeps
