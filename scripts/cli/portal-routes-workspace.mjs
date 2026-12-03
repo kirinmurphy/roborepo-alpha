@@ -1,12 +1,11 @@
 // /api/workspace routes: where the user's own skills live (the workspace), for the Agents page's
-// Local tab. Read where it is, preview a move, move it, or keep it where it is. Each call is the one
+// Local tab. Read where it is, preview a move, or move it. Each call is the one
 // workspace-move.mjs call `roborepo workspace move` makes.
 import { send, readJsonBody } from "./portal-routes-http.mjs";
 import { defineRoutes } from "./portal-router.mjs";
 import {
   WorkspaceMoveError,
   applyWorkspaceInChild,
-  keepWorkspace,
   moveWorkspace,
   planWorkspaceMove,
   workspaceInfo,
@@ -73,10 +72,5 @@ export const workspaceRoutes = defineRoutes([
       }
       sendJson(res, 200, { ...moved, applied: applyError === null, applyError, output: applied, workspace: workspaceInfo() });
     }),
-  },
-  {
-    method: "POST",
-    path: "/api/workspace/keep",
-    handler: (req, res) => withBody(req, res, async () => sendJson(res, 200, keepWorkspace())),
   },
 ]);

@@ -480,8 +480,8 @@ test("a refused source action shows the package service's message", async ({ pag
   await expect(page.locator(".sources-status")).toHaveText(expected);
 });
 
-// An unused Local tab walks through three steps (choose where your skills live, turn on
-// /skill-write, write one), each checked once done. The steps stand in for the empty Workspace
+// An unused Local tab walks through three steps (choose where your skills live, add /skill-write,
+// write one), each checked once done. The steps stand in for the empty Workspace
 // card, so the first one, once done, says where the folder is and offers to change it; Add a Folder
 // waits for a used tab, since a folder of skills you have is chosen in the first step.
 test("Local's setup walks through three steps until the workspace holds a skill", async ({ page }) => {
@@ -502,15 +502,17 @@ test("Local's setup walks through three steps until the workspace holds a skill"
     await page.goto("/agents");
     await page.getByRole("tab", { name: /Local/ }).click();
   };
-  const steps = page.locator(".sources-onboarding li");
+  const steps = page.locator(".sources-onboarding > ol > li");
 
   await local();
   await expect(page.getByText("Create your own skills")).toBeVisible();
   await expect(steps).toHaveCount(3);
-  await expect(steps.nth(1)).toContainText("Turn on /skill-write");
+  await expect(steps.nth(1).locator(".sources-step-title")).toHaveText("Add /skill-write to your harness");
   await expect(page.getByRole("button", { name: "Choose a Folder" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Turn On /skill-write" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add /skill-write" })).toBeVisible();
   await expect(page.locator(".sources-onboarding")).toContainText("Already have a folder of skills?");
+  // The default workspace is never offered as a choice: the step asks for a folder.
+  await expect(page.getByRole("button", { name: "Keep them on this computer" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(0);
   await expect(sourceRow(page, "local")).toHaveCount(0);
 
@@ -525,7 +527,7 @@ test("Local's setup walks through three steps until the workspace holds a skill"
   writeOn = true;
   await local();
   await expect(steps.nth(1)).toHaveClass(/is-done/);
-  await expect(page.getByRole("button", { name: "Turn On /skill-write" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add /skill-write" })).toHaveCount(0);
   await expect(steps.nth(2)).not.toHaveClass(/is-done/);
   await expect(sourceRow(page, "local")).toHaveCount(0);
 });

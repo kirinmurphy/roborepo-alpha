@@ -117,7 +117,3 @@ export function previewWorkspaceMove(path) {
 export function moveWorkspace(path) {
   return portalPostJson("/api/workspace/move", { path });
 }
-
-export function keepWorkspace() {
-  return portalPostJson("/api/workspace/keep", {});
-}

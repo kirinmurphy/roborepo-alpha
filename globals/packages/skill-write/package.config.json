@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "skill-write",
   "label": "/skill-write",
-  "description": "Save what you worked out in a session as your own skill with /skill-write. It lands in your workspace, off until you turn it on.",
+  "description": "Save what you worked out in a session as your own skill with /skill-write. It lands in your workspace, turned on so you can try it right away.",
   "lifecycle": "optional",
   "presentation": {
     "category": "skills-writing",

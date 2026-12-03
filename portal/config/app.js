@@ -718,14 +718,6 @@ const sourceCallbacks = {
     }
     await reloadAll();
   },
-  async onKeepWorkspace() {
-    try {
-      await api.keepWorkspace();
-    } catch (err) {
-      sourcesState.status = { text: err.message, error: true };
-    }
-    await reloadAll();
-  },
   isExpanded: (id) => expandedSources.has(id),
   setExpanded: (id, open) => (open ? expandedSources.add(id) : expandedSources.delete(id)),
   // The dialog closes on submit and the add shows as a pending row, so the page stays usable while

@@ -855,11 +855,12 @@ export function removeSourceBody(source, name) {
 
 // What a Local or Remote tab shows before it has any source: what goes there. Remote offers the add.
 // Local walks through three steps, each checked once done: where your skills live (the workspace,
-// which a chosen folder of skills becomes in place), turning on /skill-write, then writing one. The
+// which a chosen folder of skills becomes in place), adding /skill-write, then writing one. Until a
+// folder is chosen the workspace sits at its default, which the step leaves unmentioned. The
 // steps stand in for the Workspace card until it holds a skill, so the first one, once done, says
 // where the folder is and whether it is backed up, and offers to change it. `workspace`: GET
 // /api/workspace, or null when it could not be read; `backup`: the workspace source's backup.
-export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace, onEnableSkillWrite }, workspace = null, { skillWriteOn = true, backup = null } = {}) {
+export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onEnableSkillWrite }, workspace = null, { skillWriteOn = true, backup = null } = {}) {
   const node = tpl(`tpl-sources-onboarding-${tab}`);
   if (tab !== "local") {
     node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
@@ -869,7 +870,10 @@ export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace
   node.querySelector('[data-slot="step-folder"]').classList.toggle("is-done", Boolean(chosen));
   if (chosen) {
     node.querySelector('[data-slot="folder-body"]').remove();
-    node.querySelector('[data-slot="folder-actions"]').remove();
+    node.querySelector('[data-slot="choose"]').remove();
+    const change = node.querySelector('[data-slot="change"]');
+    change.hidden = false;
+    change.addEventListener("click", () => onMoveWorkspace());
     const kept = node.querySelector('[data-slot="folder-kept"]');
     kept.hidden = false;
     kept.querySelector('[data-slot="folder-location"]').textContent = workspace.display;
@@ -880,12 +884,11 @@ export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace
       backupSlot.textContent = text(backup);
       backupSlot.classList.toggle("at-risk", BACKUP_AT_RISK.has(backup.state));
     } else backupSlot.remove();
-    kept.querySelector('[data-slot="change"]').addEventListener("click", () => onMoveWorkspace());
   } else {
+    node.querySelector('[data-slot="change"]').remove();
     node.querySelector('[data-slot="choose"]').addEventListener("click", () => onMoveWorkspace());
-    node.querySelector('[data-slot="keep"]').addEventListener("click", () => onKeepWorkspace());
   }
-  // /skill-write ships off, like every built-in package; until it is on, the step turns it on.
+  // /skill-write ships off, like every built-in package; until it is on, the step adds it.
   node.querySelector('[data-slot="step-enable"]').classList.toggle("is-done", skillWriteOn);
   const enable = node.querySelector('[data-slot="enable-actions"]');
   if (skillWriteOn) enable.remove();

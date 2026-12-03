@@ -178,14 +178,17 @@ GitHub**. Until the workspace holds a skill, the Local tab shows three steps in 
 Workspace card, each ticked off once done:
 
 1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
-   (see [Moving the workspace](#moving-the-workspace)); a folder of skills you already have becomes
-   the workspace with its skills left where they are. **Keep them on this computer** records that
-   the workspace stays where it is. Once done, the step shows where the folder is (the full path on
-   hover), whether it is backed up, and **Change** to move it.
-2. **Turn on `/skill-write`.** The `/skill-write` package ships off like every built-in package, so
-   until it is on the step offers **Turn On /skill-write**.
+   (see [Moving the workspace](#moving-the-workspace)). A folder you sync or push to GitHub keeps
+   your skills backed up, RoboRepo adds the skills in it to every harness you have installed, and
+   a folder of skills you already have becomes the workspace with its skills left where they are.
+   Until you choose, the workspace sits at its default, `~/.roborepo/workspace`. Once done, the
+   step shows where the folder is (the full path on hover), whether it is backed up, and
+   **Change** to move it.
+2. **Add `/skill-write` to your harness.** The `/skill-write` package ships off like every
+   built-in package, so until it is on the step offers **Add /skill-write**.
 3. **Write one with your agent.** Talk through what the skill should do, then run `/skill-write`.
-   It saves the skill into the workspace, off until you turn it on.
+   It saves the skill into the workspace and turns it on, so you can try it right away; its switch
+   on the Local tab turns it off.
 
 Once the workspace holds a skill, or another folder is added, the steps give way to the tab's
 sources. Once a tab is in use, its add sits at the top (**Add a Folder** on Local, for more

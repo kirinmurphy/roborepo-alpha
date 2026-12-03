@@ -28,7 +28,7 @@ use, and later edits take effect without installing or updating anything.
    - `chosen` or `env`: go on.
    - `default`: no folder was chosen yet, so the workspace is only on this computer. Ask once:
      keep it here, or move it to a folder that backs it up (a synced folder such as Dropbox or
-     iCloud Drive, or a Git repo they push)? To keep it, run
+     iCloud Drive, or a Git repo they push, or a folder of skills they already have)? To keep it, run
      `roborepo workspace use <the workspaceRoot path status printed>`. To move it, run
      `roborepo workspace move <folder>` with the folder they name; it copies the workspace there
      (into a `roborepo-workspace` folder when theirs holds other things), points RoboRepo at it,
@@ -55,9 +55,15 @@ use, and later edits take effect without installing or updating anything.
    Fix what it reports. If the id collides with another package or skill, remove only the folder
    you created in step 3 and start again with a new id.
 
-6. **Ask before turning it on.** It is saved but off. With the user's yes, run
-   `roborepo package enable <id>`; it applies to the user's harnesses at once. The user can also
-   turn it on with its switch on the Local tab.
+6. **Turn it on,** so the user can try it right away:
+
+   ```bash
+   roborepo package enable <id>
+   ```
+
+   It applies to the user's harnesses at once. Tell the user it is on, and that its switch on the
+   Agents page's Local tab (or `roborepo package disable <id>`) turns it off. Skip this only when
+   the user asked to keep it off.
 
 7. **Mention backup once.** Run `roborepo package source list` and read the `local` source's
    `backup:` line.

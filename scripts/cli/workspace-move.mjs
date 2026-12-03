@@ -106,16 +106,6 @@ export function moveWorkspace(input) {
   return { ...plan, from, fromDisplay: displayPath(from) };
 }
 
-// Records the current location as chosen, so the portal stops asking where the workspace should be.
-export function keepWorkspace() {
-  if (workspaceRootOrigin() === "env") {
-    throw new WorkspaceMoveError("ROBOREPO_WORKSPACE_ROOT sets the workspace for this shell; nothing to record");
-  }
-  initializeWorkspace({ root: workspaceRoot });
-  writeJsonStateAtomic(workspacePointerPath(), { workspaceRoot: path.resolve(workspaceRoot) });
-  return workspaceInfo();
-}
-
 // `roborepo workspace apply` in a child process: a process that imported the old location keeps
 // module state from it, so the re-apply starts clean. Resolves with its output; rejects on failure.
 export function applyWorkspaceInChild() {

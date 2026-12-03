@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Moving the workspace (workspace-move.mjs), each case in a child process with its own HOME and
 // state root, since the workspace location is read once per process:
-// - never chosen: origin "default"; keeping it records the choice;
+// - never chosen: origin "default";
 // - an empty or new folder takes the workspace as is; one with other things in it gets a
 //   roborepo-workspace folder; the old folder is left as it was;
 // - the moved-to location is live in the same process (the portal never restarts);
@@ -97,10 +97,6 @@ try {
   assert.equal(adopted.mode, "adopt");
   assert.equal(run(other, "async (m) => m.workspaceInfo().userFiles"), 1);
 
-  // Keeping the workspace where it is records the choice.
-  const third = path.join(tmp, "home3");
-  fs.mkdirSync(third, { recursive: true });
-  assert.equal(run(third, "async (m) => m.keepWorkspace().origin"), "chosen");
   // A folder of skills becomes the workspace in place: its skills stay where they are, top-level
   // ones included, and RoboRepo's own files go beside them.
   const skillsHome = path.join(tmp, "home4");

@@ -247,34 +247,37 @@
         <div class="item-status error" data-slot="error"></div>
       </div>
     </template>
-    <!-- Local before any skill: where they will live, turning on /skill-write, then writing one. -->
+    <!-- Local before any skill: where they will live, adding /skill-write, then writing one. Each
+         step's action sits in a column on its right. -->
     <template id="tpl-sources-onboarding-local">
       <div class="sources-onboarding sources-steps">
         <strong>Create your own skills</strong>
         <ol>
           <li data-slot="step-folder">
             <span class="sources-step-title">Choose where to keep them</span>
-            <span class="sources-step-body" data-slot="folder-body">A synced folder (Dropbox, iCloud Drive) or a Git repo keeps them backed up. Already have a folder of skills? Choose it, and RoboRepo uses them where they are.</span>
-            <span class="sources-step-actions" data-slot="folder-actions">
-              <button type="button" data-btn="cta" data-slot="choose">Choose a Folder</button>
-              <button type="button" data-btn="text" data-slot="keep">Keep them on this computer</button>
-            </span>
-            <span class="sources-step-actions sources-step-kept" data-slot="folder-kept" hidden>
+            <ul class="sources-step-body sources-step-points" data-slot="folder-body">
+              <li>A folder you sync (Dropbox, iCloud Drive) or push to GitHub keeps them backed up.</li>
+              <li>RoboRepo adds the skills in it to every harness you have installed.</li>
+              <li>Already have a folder of skills? Choose it, and they're used where they are.</li>
+            </ul>
+            <span class="sources-step-body sources-step-kept" data-slot="folder-kept" hidden>
               <code data-slot="folder-location"></code>
               <span class="sources-step-backup" data-slot="folder-backup"></span>
-              <button type="button" data-btn="text" data-slot="change">Change</button>
+            </span>
+            <span class="sources-step-actions">
+              <button type="button" data-btn="cta" data-slot="choose">Choose a Folder</button>
+              <button type="button" data-btn="text" data-slot="change" hidden>Change</button>
             </span>
           </li>
           <li data-slot="step-enable">
-            <span class="sources-step-title">Turn on <code>/skill-write</code></span>
+            <span class="sources-step-title">Add <code>/skill-write</code> to your harness</span>
             <span class="sources-step-actions" data-slot="enable-actions">
-              <button type="button" data-btn="secondary" data-slot="enable-write">Turn On /skill-write</button>
-              <span class="sources-step-hint">Adds it to your harnesses.</span>
+              <button type="button" data-btn="secondary" data-slot="enable-write">Add /skill-write</button>
             </span>
           </li>
           <li data-slot="step-write">
             <span class="sources-step-title">Write one with your agent</span>
-            <span class="sources-step-body">Talk through what the skill should do, then run <code>/skill-write</code>. It saves the skill in your folder, off until you turn it on here.</span>
+            <span class="sources-step-body">Talk through what the skill should do, then run <code>/skill-write</code> to install it in your harness(es).</span>
           </li>
         </ol>
       </div>
