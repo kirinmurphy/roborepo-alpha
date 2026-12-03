@@ -304,6 +304,17 @@ name. The guarantee is per package, not per entry: removal takes out every entry
 manifest lists, the same as `package disable`. Packages installed before the record existed and
 already out of the effective set were never recorded, so reconcile leaves them alone.
 
+Each apply also records what the package registered outside its folder (hook fragments and
+scripts, MCP presets, config patches with values expanded) in
+`~/.roborepo/packages/registrations/<id>.json` (`package-registrations.mjs`). When an applied
+package leaves the catalog with its files deleted, reconcile retires it from that copy through
+`retireStrandedPackage`, so `roborepo update` takes its hooks out. An apply first removes what the
+record holds that the current definition no longer declares (a package edited in place), and only
+then replaces the record, so a removal that fails stays recorded for the next run. Installs that applied it before
+the record existed have no copy: **removing a built-in package with `hooks`, `mcp`, or
+`config-patch` resources also needs an entry in `manifests/inventory/retired-packages.json`**
+carrying the same shape, which reconcile reads when the state copy is missing.
+
 The registry tracks two lists:
 
 ```json
@@ -411,7 +422,7 @@ The portal's package toggle (`portal/config/elements/config-toggle.js` →
 
 `roborepo package reconcile` (→ `reconcileEnabledPackages()`) is the full-reconciliation entry
 point: re-applies every enabled package, removes installed packages that left the effective set,
-and forgets no-longer-in-catalog stale entries. Machine-local `applied-packages.json` tracks which
+and forgets no-longer-in-catalog stale entries after removing what they registered. Machine-local `applied-packages.json` tracks which
 packages RoboRepo applied, so cleanup never removes a package RoboRepo did not install. This is the
 command to reach for if "apply everything currently selected" is needed —
 don't invent a new name for it.

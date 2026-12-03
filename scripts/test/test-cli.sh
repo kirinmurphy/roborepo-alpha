@@ -1237,6 +1237,10 @@ ln -s "${repo_root}/generated/codex/rules" "${update_home}/.codex/rules"
 # dir-level links (commands no longer use the old whole-directory copy).
 assert "lifecycle: setup package skills before update" \
   bash -c "HOME='${update_home}' ROBOREPO_STATE_ROOT='${update_home}/.roborepo' SKIP_MCP=1 node '${cli}' package enable case-study-pack >/dev/null 2>&1 && test -L '${update_home}/.claude/skills/case-study' && test -L '${update_home}/.codex/skills/case-study'"
+# What an install left behind after applying Capture Dense Bash, a package since removed from the
+# catalog: its hook entry, its hook script, and its applied record. Update must take all three out.
+node -e "const fs=require('fs');const p='${update_home}/.claude/settings.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.hooks.PreToolUse=[...(j.hooks.PreToolUse||[]),{matcher:'Bash',hooks:[{type:'command',command:'node \"\$HOME/.claude/hooks/capture-dense-bash.mjs\"'}]}];fs.writeFileSync(p,JSON.stringify(j,null,2)+'\\n');const a='${update_home}/.roborepo/applied-packages.json';const r=JSON.parse(fs.readFileSync(a,'utf8'));r.packages.push('capture-dense-bash');fs.writeFileSync(a,JSON.stringify(r,null,2)+'\\n')"
+printf '// stranded\n' > "${work}/legacy-claude-hooks/capture-dense-bash.mjs"
 
 # The mcp-add tests above intentionally exercise source mutation for Claude permissions. Normalize
 # generated permission output before lifecycle doctor, which checks generated source drift.
@@ -1280,6 +1284,8 @@ assert "lifecycle: roborepo update --verbose reports unchanged detail" \
   bash -c "HOME='${update_home}' node '${cli}' update --dry-run --verbose >'${update_out}.verbose' 2>&1 && grep -q '━━━ Shell & PATH' '${update_out}.verbose' && grep -q 'unchanged: .*package registry' '${update_out}.verbose'"
 assert "lifecycle: roborepo update preserves local hooks, trust, and enabled skills" \
   bash -c "HOME='${update_home}' ROBOREPO_STATE_ROOT='${update_home}/.roborepo' node '${cli}' update >/dev/null 2>&1 && node -e \"const fs=require('fs');const s=JSON.parse(fs.readFileSync('${update_home}/.claude/settings.json','utf8'));process.exit((s.hooks?.PreToolUse||[]).some(e=>(e.hooks||[]).some(h=>h.command.includes('my-local-hook.mjs')))?0:1)\" && grep -q '\\[projects\\.\"/Users/kirinmurphy/projects/activedev/roborepo\"\\]' '${update_home}/.codex/config.toml' && test -L '${update_home}/.claude/skills/case-study' && test -L '${update_home}/.codex/skills/case-study'"
+assert "lifecycle: update removes the hook of a package retired from the catalog and keeps local hooks" \
+  bash -c "node -e \"const fs=require('fs');const s=JSON.parse(fs.readFileSync('${update_home}/.claude/settings.json','utf8'));const cmds=Object.values(s.hooks||{}).flat().flatMap(e=>(e.hooks||[]).map(h=>h.command));process.exit(!cmds.some(c=>c.includes('capture-dense-bash.mjs'))&&cmds.some(c=>c.includes('my-local-hook.mjs'))?0:1)\" && test ! -e '${work}/legacy-claude-hooks/capture-dense-bash.mjs' && ! grep -q 'capture-dense-bash' '${update_home}/.roborepo/applied-packages.json'"
 assert "lifecycle: update writes nothing into the source tree" globals_unchanged_since_fixture
 assert "lifecycle: package enable and update leave the tracked Codex hooks baseline unchanged" \
   bash -c "[[ \"\$(shasum '${repo_root}/generated/codex/hooks.json')\" == '${codex_hooks_baseline_before}' ]]"

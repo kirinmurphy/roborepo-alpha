@@ -139,10 +139,11 @@ function applySet(edit, text, harness, patch, log) {
   return edit.set(text, patch.path, patch.value);
 }
 
-function removeSet(edit, text, harness, patch, log) {
+function removeSet(edit, text, harness, patch, log, outcome) {
   const current = readValue(edit, text, patch);
   if (current.unreadable) {
     warnUnreadable(harness, patch);
+    outcome.incomplete = true;
     return text;
   }
   const ours = current.found && isDeepStrictEqual(current.value, patch.value);
@@ -176,10 +177,11 @@ function applyUnion(edit, text, harness, patch, log) {
   return edit.set(text, patch.path, listValue([...items, ...missing], patch));
 }
 
-function removeUnion(edit, text, harness, patch, log) {
+function removeUnion(edit, text, harness, patch, log, outcome) {
   const items = readList(edit, text, patch);
   if (!items) {
     warnUnreadable(harness, patch);
+    outcome.incomplete = true;
     return text;
   }
   const owned = new Set(patch.value);
@@ -253,22 +255,27 @@ function run(pkg, component, handlers, { configPath = rootConfigActive[component
   }
   const before = readText(configPath);
   let text = before;
+  // A removal handler marks `incomplete` when it had to leave a value it could not read.
+  const outcome = { incomplete: false };
   for (const patch of component.patches) {
     const resolved = resolvePatch(pkg, patch);
-    text = handlers[resolved.op](edit, text, component.harness, resolved, log);
+    text = handlers[resolved.op](edit, text, component.harness, resolved, log, outcome);
   }
   text = reconcileGitConfigCounts(edit, text, component.harness, component.patches);
-  if (text === before) return;
-  if (write) write(text);
-  else writeRootConfig(component.harness, configPath, text);
+  if (text !== before) {
+    if (write) write(text);
+    else writeRootConfig(component.harness, configPath, text);
+  }
+  return outcome;
 }
 
 export function applyConfigPatches(pkg, component, options) {
   run(pkg, component, APPLY, options);
 }
 
+// Returns { incomplete: true } when a patch's value could not be read and was left in place.
 export function removeConfigPatches(pkg, component, options) {
-  run(pkg, component, REMOVE, options);
+  return run(pkg, component, REMOVE, options) || { incomplete: false };
 }
 
 // { observed, owner, detail } for package status. A `set` patch whose key holds a different value
