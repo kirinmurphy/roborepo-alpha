@@ -286,12 +286,13 @@ at most hourly while the page is open. An unused Remote tab shows a short note a
 | Listed in `unresolved` | "Can't be found", with the reason the service gives, and **Remove** |
 | Listed in `shadowed` | "Hidden by `<source>/<id>`" |
 
-**Install preview.** An install of two or more packages (a group switch) or a choice between
-sources opens the preview: the source, the commit, and the contents grouped by kind for every
+**Install preview.** An install of two or more packages (a group switch), or an install from Needs
+Attention where two folder sources offer one id, opens the preview: the source, the commit, and the contents grouped by kind for every
 GitHub package the install brings, dependencies included, from `previewInstall()`, with the
 unverified-source warning the CLI prints. Confirming sends the preview's plan; a changed plan
-replaces the dialog's contents and asks again. A single install reads the same preview and installs
-exactly its plan, with no dialog.
+replaces the dialog's contents and asks again. A single install, from a row's switch or from adding
+a one-package repo, reads the same preview and installs exactly its plan, with no dialog: it is the
+choice of that copy, so a package of the same id from another source shows as "Hidden by" it.
 
 **Update dialog.** Opens from **Update** with the change from the unconfirmed call: the current and
 new commit, the changed files, and the contents. Confirming sends that change's `to` and `from`. If
@@ -791,6 +792,7 @@ None.
 - [x] The CLI doc promised a name-clash warning on source add that no add can raise now — removed with its dead CLI and portal code (e6102ebc)
 - [x] The folder refusal named only Choose a Folder, which shows only during setup — fixed in review (e6102ebc)
 - [x] Comments still described folder adds and the add's tab kind (`portal/config/api.js`, `scripts/cli/package-sources.mjs`) — fixed in review (e6102ebc)
+- [x] Screens said "a choice between sources opens the preview", which a one-package repo add or row switch does not do by design — plan text made precise in review
 
 ### Verification
 - Validation: clean on pass 7 at 56820e0b (fresh-context subagent each pass)
@@ -813,4 +815,7 @@ None.
 - At 4f186580: `config-bulk-toggle-check.mjs` → ok locally; CI rerunning
 - At ef69f1d4: `package-source-git-check` → ok; `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed
 - Plan revised to match the built Local tab: technical-writing validation clean on pass 3 (fresh-context subagent)
+- Review: sync-base merged origin/main at 1aa3da5e into 40ff2a18. Validator (implementation-review, fresh-context subagent): pass 1 at 40ff2a18 → 1 blocking, 6 actionable; pass 2 at ddc77211 → 1 note; pass 3 at 32b1b965 (after the folder-add decision) → 3 actionable, 1 note; pass 4 at e6102ebc → 1 actionable (plan text). All fixed
+- At e6102ebc: `package-source-git-check`, `portal-package-routes-check`, `package-resolution-check`, `docs-reference-check` → pass; `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed. At c227edaf: `package-provenance-check`, `package-update-check`, `cli-command-catalog-check` → pass; `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed
+- Base failure check: `package-catalog-check` fails locally ("tighten should be last in Code Conventions") on this branch and on a copy of origin/main at 1aa3da5e alike, and passes in CI; a local-environment difference, not this plan
 - 2026-12-03: `portal-sandbox`, made with `/skill-write`'s commands in the real workspace, was called by a fresh Claude session for a matching question (Skill call in its transcript)
