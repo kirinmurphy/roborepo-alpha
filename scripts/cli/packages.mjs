@@ -8,6 +8,7 @@ import { composePackageCatalog, loadPackageCatalog, shadowedMessage, unavailable
 import { buildPackageLiveState } from "./package-probes.mjs";
 import { recordLiveInstall } from "./package-install-store.mjs";
 import { removeLockRecord } from "./package-lock.mjs";
+import { REGISTERED_COMPONENT_TYPES, forgetPackageRegistrations, recordPackageRegistrations, registrationsForRetiredPackage } from "./package-registrations.mjs";
 import { migrateBareIdPackageStateWithReport } from "./package-provenance-migration.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
 import { ensureClaudeMcpPermission } from "./mcp-claude.mjs";
@@ -635,6 +636,7 @@ async function applyPackageComponents(pkg, { dryRun = false } = {}) {
   if (!dryRun) {
     setPackageApplied(pkg.id, true, pkg);
     recordLiveInstall(pkg);
+    recordPackageRegistrations(pkg);
   }
   const servicePromises = [];
   for (const component of pkg.components) {
@@ -751,15 +753,18 @@ export async function reapplyPackage(pkgId, { previous = null } = {}) {
 export async function retireStrandedPackage(pkg) {
   assertHarnessWriteAllowed();
   console.log(`disabling: ${pkg.label} (no longer resolvable)`);
-  await removePackageComponents(pkg);
+  // With its files gone, what it registered comes from the copy recorded when it was applied.
+  const registered = pkg.components.length ? null : registrationsForRetiredPackage(pkg.id);
+  await removePackageComponents(registered ? { ...pkg, components: registered.components } : pkg);
   forgetPackageIds([pkg.id]);
+  forgetPackageRegistrations(pkg.id);
   renderHomeRules();
   cleanupPackageProjections();
 }
 
 // Component types whose registration lives outside the package folder and is not swept by
 // projection cleanup, so an update has to remove them itself.
-const UPDATE_REMOVED_TYPES = new Set(["mcp", "hooks", "config-patch"]);
+const UPDATE_REMOVED_TYPES = REGISTERED_COMPONENT_TYPES;
 
 // Components of `previous` that `next` no longer declares in the same form. A hooks fragment is
 // compared by content, since each revision's copy has its own path.
@@ -812,6 +817,13 @@ export async function reconcileEnabledPackages(rest = []) {
   const stale = listed.filter((id) => !unresolved.has(id));
   for (const id of stale) {
     console.warn(`${dryRun ? "  [dry-run] would remove" : "  remove"} stale package not in catalog: ${id}`);
+    // Its files are gone, so what it registered (hooks, MCP servers, config patches) comes from the
+    // copy recorded when it was applied, or the repo's retired-packages list. An id only ever
+    // selected, never applied here, registered nothing.
+    const registrations = readAppliedPackageIds().includes(id) ? registrationsForRetiredPackage(id) : null;
+    if (!registrations) continue;
+    if (dryRun) console.log(`  [dry-run] would remove what ${registrations.label || id} registered`);
+    else await retireStrandedPackage(registrations);
   }
   let reconciled = 0;
   const changedPackageIds = new Set();
@@ -982,7 +994,8 @@ async function removePackageComponents(pkg, { dryRun = false } = {}) {
           if (component.scripts?.length) removeHookScripts(component.harness, component.scripts, repoRoot, { dryRun: true });
           break;
         }
-        const hooksFragment = JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8"));
+        // A package retired from the catalog carries its fragment inline (package-registrations.mjs).
+        const hooksFragment = component.fragment || JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8"));
         const targetPath = hookFilePath(component.harness, { rootConfigPath: rootConfigActive[component.harness] });
         if (targetPath) unmergeHooksFrom(component.harness, targetPath, hooksFragment);
         if (component.scripts?.length) removeHookScripts(component.harness, component.scripts, repoRoot);
@@ -1018,6 +1031,7 @@ async function removePackageComponents(pkg, { dryRun = false } = {}) {
   if (servicePromises.length) await Promise.all(servicePromises);
   if (!dryRun) {
     setPackageApplied(pkg.id, false);
+    forgetPackageRegistrations(pkg.id);
     await renderPermissionsAfterPackageChange(pkg);
   }
 }
