@@ -10,21 +10,21 @@ main.settings-main {
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  padding: 8px 12px;
+  padding: var(--space-xs) var(--space-sm);
   border: 0;
   border-radius: 6px;
   background: var(--panel);
 }
 .settings-hook-readiness { display: grid; gap: var(--space-sm); margin-bottom: var(--space-sm); }
 .settings-hook-readiness[hidden] { display: none; }
-.settings-token-active { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
+.settings-token-active { display: inline-flex; align-items: center; gap: var(--space-xs); color: var(--ink); font-weight: 600; }
 .settings-token-active-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .settings-control-copy, .settings-list-copy { display: grid; gap: var(--space-xs); flex: 1; min-width: 0; }
 .settings-control-copy span { color: var(--dim); font-size: var(--text-xs); }
 .settings-control-copy strong { color: var(--ink); }
 .settings-inline-copy { display: block; }
-.settings-list { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }
-.settings-list-row { display: flex; align-items: center; gap: var(--space-md); padding: 8px 12px; border-radius: 6px; background: var(--panel); }
+.settings-list { display: grid; gap: var(--space-2xs); list-style: none; padding: 0; margin: 0; }
+.settings-list-row { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-sm); border-radius: 6px; background: var(--panel); }
 .settings-list-actions { display: flex; align-items: center; gap: var(--space-md); flex-shrink: 0; }
 .settings-list-status { color: var(--dim); font-size: var(--text-xs); }
 .settings-empty { padding: var(--space-sm) 0; color: var(--dim); font-size: var(--text-xs); }

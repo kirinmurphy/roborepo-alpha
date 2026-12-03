@@ -1004,6 +1004,8 @@ assert "telemetry perf: incremental spool store equals a full re-read" \
   node "${repo_root}/scripts/test/telemetry-spool-store-check.mjs"
 assert "telemetry perf: analyzer output unchanged (report correctness)" \
   node "${repo_root}/scripts/test/telemetry-correctness-check.mjs"
+assert "portal: CSS sizes use the shared type and spacing scale" \
+  node "${repo_root}/scripts/test/portal-style-scale-check.mjs"
 assert "web: rejects invalid port" \
   bash -c "! env ${tele_env[*]} node '${cli}' web --port 0 >/dev/null 2>&1"
 assert "telemetry start: removed" \
