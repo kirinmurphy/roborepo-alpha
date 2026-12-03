@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: Implementation of the re-request and the review request before approval is finished, merged with main, and CI is green at 6ca880fb on pull request 111; run /plan-review on this plan.
+next_action: The review is done and CI passed on pull request 111; the owner approves it in /plan-review, then merges the pull request and runs /plan-close.
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
@@ -420,12 +420,17 @@ Tests, each written to fail before the change:
       one `@coderabbitai review` comment at 20:29:24Z, CodeRabbit replied "Action performed",
       "Review triggered." at 20:29:33Z.
 
-- [ ] A real `/plan-review` run requests a second review before asking for approval and handles
+- [x] A real `/plan-review` run requests a second review before asking for approval and handles
       its feedback. Steps: run `/plan-review` on a plan whose review added commits after the
       hand-off request. Expected: step 6 prints `CodeRabbit: review started` (or a rate-limited
       line), the pull request carries one new `@coderabbitai review` comment at the new head, and
       the review packet names that line and whether the feedback was handled. Needs a person: it
       spends a review from the repo's hourly allowance, and the user decides when.
+      — Run with the user's go-ahead 2026-12-03 ("Post it now") at 6ca880fb: `node
+      scripts/cli/main.mjs delivery request-review` → printed `CodeRabbit: review started`; one new
+      `@coderabbitai review` comment at 16:24:15Z, reply "Action performed" at 16:24:22Z, review
+      with 5 comments at 16:33:16Z. Feedback handled: 1 fixed (43c3e935), 4 skipped with reasons
+      on the threads; the review packet in the session named the line and the outcome.
 
 ## Documentation impact
 
@@ -515,9 +520,14 @@ Tests, each written to fail before the change:
 - Review Validator pass 2 at 43c3e935 (fresh-context subagent): one actionable finding, this
   plan's "not arrived" design paragraph still described the old rule; fixed in the plan record.
 
+- CI green at 43c3e935 on pull request 111: `check (ubuntu-latest)`, `check (macos-latest)`,
+  `windows-installer`.
+- Review Validator pass 3 at 43c3e935 (fresh-context subagent): clean, no blocking or actionable
+  findings.
+
 ### Result
-- Status: pending — the `/plan-review` request-before-approval check in Not tested is open
-- Reviewed implementation commit: 6ca880fbf495e53434050b8d7e5741de769a6753
+- Status: complete
+- Reviewed implementation commit: 43c3e935d4999538dfd81cc6e70d9250d55b240a
 - Base commit: 6c5ed6fa9a2ee712ced8c138c0e7b7d2c5d5c7a3
 
 ## Decision Log
