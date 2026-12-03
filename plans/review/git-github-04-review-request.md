@@ -1,6 +1,6 @@
 ---
 id: cl5aiypu
-next_action: Validation and the pull request hand-off for the re-request and pre-approval review request are in progress in /plan-execute; once it submits, run /plan-review on this plan.
+next_action: Implementation of the re-request and the review request before approval is finished, merged with main, and CI is green at 6ca880fb on pull request 111; run /plan-review on this plan.
 blocked_by: []
 depends_on: ["m7gjz0p6"]
 related: ["i5mnkm7z", "f0jwe76j", "w7vls1yk", "0ubk9sug", "kqgr1d65"]
@@ -493,6 +493,8 @@ Tests, each written to fail before the change:
   fails), and `bash scripts/doctor.sh --quiet` (100 checks) passed.
 - Validation: pass 1 at 7586e214 found two stale doc lines, fixed in 7def41de; clean on pass 2 at
   7def41de (fresh-context subagents).
+
+- Hand-off 2026-12-02: merged `main` at 6ca880fb (one ledger conflict resolved), `bash scripts/doctor.sh --quiet` (99 checks) passed, CI green at 6ca880fb: `check (ubuntu-latest)`, `check (macos-latest)`, `windows-installer`. Pull request 111 marked ready.
 
 ### Result
 - Status: pending — reopened 2026-12-02 to add the review request before approval; the review recorded
