@@ -116,9 +116,9 @@
         <button type="button" data-btn="cta" id="package-action-confirm"></button>
       </div>
     </dialog>
-    <!-- Add a source: a folder on the Local tab, a GitHub URL on the Remote tab (panels.js fills in
-         the wording), and an optional id. Submitting closes the dialog; the Sources section shows
-         the add in progress, so the page stays usable while a GitHub repo is fetched. -->
+    <!-- Add Skills from GitHub, on the Remote tab: a GitHub URL and an optional id. Submitting
+         closes the dialog; the tab shows the add in progress, so the page stays usable while the
+         repo is fetched. -->
     <dialog id="add-source-modal" class="portal-dialog" aria-labelledby="add-source-title" data-dialog-size="md">
       <form method="dialog" id="add-source-form">
         <div class="modal-head">
@@ -128,7 +128,6 @@
           </div>
         </div>
         <div class="modal-body add-source-body">
-          <!-- Remote takes a typed URL; Local picks a folder, which fills the same location field. -->
           <label class="add-source-field" id="add-source-location-field">
             <span id="add-source-location-label">GitHub URL</span>
             <input type="text" id="add-source-location" name="location" required autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo" />

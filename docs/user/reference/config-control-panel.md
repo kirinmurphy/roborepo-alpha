@@ -198,8 +198,9 @@ on moves it above that row, and turning it off counts it back without opening th
 A folder's card is titled by its path, starting with `~` when it is under your home folder (the
 full path shows on hover); the workspace's card shows the folder you chose for it. The built-in
 library is the System tab itself, so it has no card. On a used Local tab the workspace (`local`)
-always has a card, even while empty, because that is where `/skill-write` saves a skill. A
-second folder added with `roborepo package source add` also shows as a card, with **Remove**. Its three-dot menu holds **Move to Another Folder** instead of Remove.
+always has a card, even while empty, because that is where `/skill-write` saves a skill; its
+three-dot menu holds **Move to Another Folder** instead of Remove. A second folder added with
+`roborepo package source add` also shows as a card, with **Remove**.
 
 #### Moving the workspace
 
@@ -232,8 +233,8 @@ A Local folder in a Git repo also shows its backup state, read from Git: **Git r
 remote**, its uncommitted changes or unpushed commits, or **Backed up to** its upstream branch. A
 folder outside Git shows none, since its path can't tell a synced folder (iCloud Drive, Dropbox,
 Syncthing) from one kept only here. The folder stays the copy in use either way; on another
-computer, clone the repo and add it as a folder to keep editing it, or add it on Remote for pinned
-copies. `roborepo package source list` prints the same status on a `backup:` line, with `not in a
+computer, clone the repo and choose the clone with **Choose a Folder** (or `roborepo workspace
+move`) to keep editing it, or add it on Remote for pinned copies. `roborepo package source list` prints the same status on a `backup:` line, with `not in a
 Git repo` for a folder outside Git. Every source but the workspace has **Remove**. Turning
 a whole source off, refreshing it by hand, keeping its packages installed after removing it, and
 the trusted catalog listing are CLI-only (`roborepo package source disable|refresh|remove

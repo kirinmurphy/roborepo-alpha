@@ -129,6 +129,14 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByRole("tab", { name: /Local/ }).click();
   await expect(sourceRow(page, "uifolder").locator(".source-title h2")).toHaveText(/ui-folder$/);
   await expect(sourceRow(page, "uifolder").locator(".source-backup")).toHaveCount(0);
+  // Once the folder is a Git repo, its card shows what Git says: one untracked package folder is one
+  // uncommitted change, a risk the line marks.
+  fixtureGit(folder, "init", "-q");
+  await page.reload();
+  await page.getByRole("tab", { name: /Local/ }).click();
+  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toHaveText("1 uncommitted change");
+  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toHaveClass(/at-risk/);
+  fs.rmSync(path.join(folder, ".git"), { recursive: true, force: true });
 
   // CLI: add the GitHub source. The portal shows it after a reload, with its package on Remote.
   expect(cli("package", "source", "add", pathToFileURL(repo).href, "--id", "uiteam").status).toBe(0);

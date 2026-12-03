@@ -940,8 +940,8 @@ export function sourcesToolbar(tab, state, { onAdd }) {
 }
 
 // One Local or Remote source as one card holding its packages as the page's ordinary rows, so each
-// row's switch is its one control. The header names the source (owner/repo, or Workspace and a
-// folder's id), links a repo, and carries, for two or more packages, the group switch that turns
+// row's switch is its one control. The header names the source (a repo's owner/repo, a folder's
+// `~/…` path, or the folder chosen for the workspace), links a repo, and carries, for two or more packages, the group switch that turns
 // them all on or off, then the menu holding Remove. A row has no Remove: its switch turns it off,
 // and the header removes the source. A folder also says where it is and whether it is backed up.
 // Callbacks: onRemove(source), onGroupToggle(source, items, enabled). `workspace`: GET
