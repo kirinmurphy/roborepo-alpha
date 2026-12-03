@@ -64,7 +64,9 @@ async function workspaceMove(args) {
     console.error(`error: ${error.message}`);
     process.exit(error.code === "usage" ? 2 : 1);
   }
-  console.log(moved.mode !== "copy" ? `workspace: using ${moved.display}` : `workspace: copied ${moved.fromDisplay} to ${moved.display}`);
+  console.log(moved.mode !== "copy" ? `workspace: using ${moved.display}`
+    : moved.kept ? `workspace: copied ${moved.fromDisplay} to ${moved.display}`
+    : `workspace: now in ${moved.display}`);
   process.stdout.write(await applyWorkspaceInChild());
   console.log(moved.kept
     ? `The old folder ${moved.fromDisplay} is unchanged; delete it once you have checked the new one.`
