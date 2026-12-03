@@ -11,8 +11,8 @@ description: >
 # Skill Write
 
 Turn something the user and agent worked out in this session into a skill the user owns. The skill
-is saved as a package in the user's workspace: the folder RoboRepo lists as **Workspace** on the
-Agents page's Local tab. Workspace packages are used in place: the saved files are the version in
+is saved as a package in the user's workspace: the folder whose card the Agents page's Local tab
+shows, titled by its path. Workspace packages are used in place: the saved files are the version in
 use, and later edits take effect without installing or updating anything.
 
 ## Steps

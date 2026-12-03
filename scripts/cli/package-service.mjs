@@ -156,7 +156,7 @@ export function addSource({ location, id = null, kind = null }) {
   if (id !== null && !SLUG_RE.test(id)) throw new PackageServiceError(`invalid package source id: ${id}`, { code: "usage" });
   const folder = isFolderLocation(text);
   if (kind === "remote" && folder) {
-    throw new PackageServiceError(`${text} is a folder on this computer; add it on the Local tab`, { code: "usage" });
+    throw new PackageServiceError(`${text} is a folder on this computer, not a GitHub repo`, { code: "usage" });
   }
   if (kind === "local" && !folder) {
     throw new PackageServiceError(/^(https?:|file:|github\.com\/)/.test(text)

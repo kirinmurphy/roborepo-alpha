@@ -508,7 +508,7 @@ exec "${realGit}" "$@"
   `);
   assert.ok(kinds.ok, kinds.error);
   assert.equal(kinds.value.repoOnLocal, `${bulkRepo.url} is a repo URL; add it on the Remote tab`);
-  assert.equal(kinds.value.folderOnRemote, `${roots.tmp} is a folder on this computer; add it on the Local tab`);
+  assert.equal(kinds.value.folderOnRemote, `${roots.tmp} is a folder on this computer, not a GitHub repo`);
   assert.equal(kinds.value.missingOnLocal, "no folder at /no/such/folder");
 
   // The adapter contract holds for a git source too.

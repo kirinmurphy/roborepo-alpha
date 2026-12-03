@@ -1,8 +1,8 @@
 // Package sources and installs on the Agents page, against the real hermetic server, alternating
 // with `roborepo package ...` on the same state root: each step one surface takes shows in the
-// other. One lifecycle: add a folder source (portal) and a GitHub source (CLI, a file:// fixture),
-// an install refused because its plan changed after the preview, a confirmed install, enable, a new
-// upstream commit, refresh, update, remove, and removing both sources.
+// other. One lifecycle: add a folder source and a GitHub source (CLI, a file:// fixture), a
+// confirmed install, enable, a new upstream commit, refresh, update, remove, and removing both
+// sources. A plan that changed after its preview is refused in portal-package-routes-check.mjs.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -218,7 +218,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill(folder);
   await page.getByRole("button", { name: "Add Repo", exact: true }).click();
-  await expect(page.locator(".sources-status")).toHaveText(`${folder} is a folder on this computer; add it on the Local tab`);
+  await expect(page.locator(".sources-status")).toHaveText(`${folder} is a folder on this computer, not a GitHub repo`);
   await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill(pathToFileURL(extra).href);
   await expect(page.getByLabel("Source id")).toHaveValue("ui-extra");
