@@ -121,7 +121,10 @@ The usual path:
 
 1. On the Local tab, select **Add a Folder** and browse to the folder: the picker opens at your
    home folder, you open a folder to go into it, and the folder in view is the one added (**Show
-   hidden folders** lists folders whose names start with `.`). On the Remote tab, select
+   hidden folders** lists folders whose names start with `.`). **Browse…** opens your computer's
+   own folder window instead and moves the picker to the folder you choose there; it is hidden when
+   the portal can't show one (over SSH, or on Linux with no display or without zenity or kdialog).
+   On the Remote tab, select
    **Add Skills from GitHub** and enter a GitHub URL. The dialog shows the source id the add will
    use (the folder's name, or `<owner>-<repo>`), which you can change. A folder on Remote is
    refused with the tab it belongs on. A GitHub repo is fetched and listed first, which

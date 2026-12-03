@@ -3,7 +3,18 @@
 // element shows them. The folder being viewed is the choice: open a folder to go into it, use the
 // path's segments or Up to go back. `value` is the chosen folder's full path; a "change" event
 // fires each time it moves. Styles live in base.css under "Folder picker".
-import { portalGetJson } from "/portal/shared/api.js";
+//
+// Where the portal's machine can show one, Browse… opens the operating system's own folder window
+// (POST /api/folders/native) and moves the picker to the folder chosen there. Where it can't (over
+// SSH, or with no desktop), the button stays hidden and the in-page browsing is the whole picker.
+import { portalGetJson, portalPostJson } from "/portal/shared/api.js";
+
+// Asked once per page: whether this machine can open a folder window doesn't change while it runs.
+let nativeAvailable = null;
+function nativeDialogAvailable() {
+  nativeAvailable ??= portalGetJson("/api/folders/native").then((data) => data.available, () => false);
+  return nativeAvailable;
+}
 
 class FolderPicker extends HTMLElement {
   #value = "";
@@ -15,6 +26,7 @@ class FolderPicker extends HTMLElement {
   #list;
   #status;
   #hiddenToggle;
+  #browse;
 
   connectedCallback() {
     if (this.#list) return;
@@ -26,7 +38,12 @@ class FolderPicker extends HTMLElement {
     this.#up.addEventListener("click", () => this.#parent && this.open(this.#parent));
     this.#crumbs = document.createElement("div");
     this.#crumbs.className = "folder-picker-crumbs";
-    nav.append(this.#up, this.#crumbs);
+    this.#browse = button("Browse…", "folder-picker-browse");
+    this.#browse.title = "Choose in your computer's own folder window";
+    this.#browse.hidden = true;
+    this.#browse.addEventListener("click", () => this.#browseNatively());
+    nav.append(this.#up, this.#crumbs, this.#browse);
+    nativeDialogAvailable().then((available) => { this.#browse.hidden = !available; });
 
     this.#list = document.createElement("ul");
     this.#list.className = "folder-picker-list";
@@ -78,6 +95,25 @@ class FolderPicker extends HTMLElement {
     const changed = this.#value !== data.path;
     this.#value = data.path;
     if (changed) this.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // The window opens on the portal's machine, usually in front of this browser. A cancel leaves the
+  // picker where it was; a failure says why and leaves the in-page browsing to finish the job.
+  async #browseNatively() {
+    this.#browse.disabled = true;
+    this.#status.classList.remove("error");
+    this.#status.textContent = "Choose a folder in the window that opened.";
+    try {
+      const data = await portalPostJson("/api/folders/native", { start: this.#value });
+      if (!this.isConnected) return;
+      this.#status.textContent = "";
+      if (data.path) await this.open(data.path);
+    } catch (error) {
+      this.#status.textContent = error.message;
+      this.#status.classList.add("error");
+    } finally {
+      this.#browse.disabled = false;
+    }
   }
 
   // Each segment of the path (from the server, so Windows drives split right) opens that folder.

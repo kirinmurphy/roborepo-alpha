@@ -1,10 +1,15 @@
 // GET /api/folders: the portal's folder picker. A page can't read a full path from the browser's
 // own picker, so the portal lists folders through this server instead. Read-only and folders only:
 // it never returns a file name or a file's contents.
+//
+// /api/folders/native: the operating system's own folder window, opened by this server on its own
+// screen (native-folder-dialog.mjs). GET says whether one can open here; POST opens it and answers
+// with the chosen path once the person closes it. The in-page listing above stays the fallback.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { send } from "./portal-routes-http.mjs";
+import { readJsonBody, send } from "./portal-routes-http.mjs";
+import { nativeDialogCommand, runNativeDialog } from "./native-folder-dialog.mjs";
 import { defineRoutes } from "./portal-router.mjs";
 
 // A folder with more children than this lists the first ones, alphabetically, and says it stopped.
@@ -89,7 +94,63 @@ function isFolder(parent, entry) {
   }
 }
 
+// One window at a time: a second click while one is open would stack windows behind each other.
+let nativeDialogOpen = false;
+
+// Opens the folder window at `start` (home when it isn't an existing folder) and waits for it.
+export async function openNativeFolderDialog(start, {
+  home = os.homedir(), command = nativeDialogCommand, run = runNativeDialog,
+} = {}) {
+  const target = resolvePickerPath(start, home);
+  const from = target && isExistingFolder(target) ? target : home;
+  const spec = command({ start: from });
+  if (!spec.available) return { status: 409, body: { error: spec.reason } };
+  if (nativeDialogOpen) return { status: 409, body: { error: "A folder window is already open." } };
+  nativeDialogOpen = true;
+  try {
+    const result = await run(spec);
+    if (result.status === "chosen") return { status: 200, body: { path: result.path } };
+    if (result.status === "cancelled") return { status: 200, body: { cancelled: true } };
+    return { status: 500, body: { error: `The folder window didn't open: ${result.error}` } };
+  } finally {
+    nativeDialogOpen = false;
+  }
+}
+
+function isExistingFolder(target) {
+  try {
+    return fs.statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 export const foldersRoutes = defineRoutes([
+  {
+    method: "GET",
+    path: "/api/folders/native",
+    handler: (req, res) => {
+      const spec = nativeDialogCommand({ start: os.homedir() });
+      const body = spec.available ? { available: true } : { available: false, reason: spec.reason };
+      send(res, 200, "application/json", JSON.stringify(body));
+      return true;
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/folders/native",
+    handler: (req, res) => {
+      readJsonBody(req, async (body, error) => {
+        if (error) {
+          send(res, 400, "application/json", JSON.stringify({ error: error.message }));
+          return;
+        }
+        const result = await openNativeFolderDialog(body?.start);
+        send(res, result.status, "application/json", JSON.stringify(result.body));
+      });
+      return true;
+    },
+  },
   {
     method: "GET",
     path: "/api/folders",

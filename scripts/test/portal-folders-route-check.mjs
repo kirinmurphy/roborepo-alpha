@@ -2,11 +2,34 @@
 // The folder picker's listing (GET /api/folders): folders only, sorted, hidden ones on request, Git
 // folders marked; `~` and `..` resolve to one real folder; a relative path or a missing folder is
 // refused with a reason; and the path's segments start at `~` under home.
+//
+// The operating system's folder window (/api/folders/native): which command each OS runs, that it
+// is unavailable over SSH or with no Linux display, that a chosen path, a cancel, and a failure each
+// come back as themselves, and that only one window opens at a time. No real window opens here.
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { listFolders, pathCrumbs } from "../cli/portal-routes-folders.mjs";
+import { listFolders, openNativeFolderDialog, pathCrumbs } from "../cli/portal-routes-folders.mjs";
+import { nativeDialogCommand, runNativeDialog } from "../cli/native-folder-dialog.mjs";
+
+// A spawned dialog that prints `stdout`, then exits with `code`, after `delayMs`.
+function fakeSpawn({ stdout = "", stderr = "", code = 0, delayMs = 0 } = {}) {
+  const spawnProcess = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => child.emit("close", null);
+    setTimeout(() => {
+      if (stdout) child.stdout.emit("data", stdout);
+      if (stderr) child.stderr.emit("data", stderr);
+      child.emit("close", code);
+    }, delayMs);
+    return child;
+  };
+  return { spawnProcess };
+}
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-folders-route-"));
 try {
@@ -37,6 +60,49 @@ try {
   // Outside home, the segments start at the root.
   const outside = path.join(path.parse(home).root, "x", "y");
   assert.deepEqual(pathCrumbs(outside, home).map((crumb) => crumb.name), [path.parse(home).root, "x", "y"]);
+  // Which window each OS opens, and when there is none.
+  const has = (...names) => (name) => (names.includes(name) ? `/bin/${name}` : null);
+  const mac = nativeDialogCommand({ start: projects, platform: "darwin", env: {}, which: has("osascript") });
+  assert.equal(mac.command, "/bin/osascript");
+  assert.deepEqual(mac.args.slice(-2), [projects, "Choose a folder"], "the folder is an argument, not script text");
+  assert.ok(!mac.args.slice(0, -2).some((arg) => arg.includes(projects)));
+  const win = nativeDialogCommand({ start: projects, platform: "win32", env: {}, which: has("powershell") });
+  assert.equal(win.env.ROBOREPO_DIALOG_START, projects, "Windows gets the folder through the environment");
+  assert.ok(win.args.includes("-STA"));
+  const linuxEnv = { DISPLAY: ":0" };
+  assert.ok(nativeDialogCommand({ start: projects, platform: "linux", env: linuxEnv, which: has("zenity", "kdialog") }).args.includes("--directory"), "zenity first");
+  assert.equal(nativeDialogCommand({ start: projects, platform: "linux", env: linuxEnv, which: has("kdialog") }).command, "/bin/kdialog");
+  assert.match(nativeDialogCommand({ start: projects, platform: "linux", env: linuxEnv, which: has() }).reason, /zenity nor kdialog/);
+  assert.match(nativeDialogCommand({ start: projects, platform: "linux", env: {}, which: has("zenity") }).reason, /no desktop display/);
+  assert.match(nativeDialogCommand({ start: projects, platform: "darwin", env: { SSH_CONNECTION: "1 2 3 4" }, which: has("osascript") }).reason, /SSH/);
+
+  // What a finished window answers.
+  const spec = { command: "dialog", args: [] };
+  assert.deepEqual(await runNativeDialog(spec, fakeSpawn({ stdout: `${projects}/\n` })), { status: "chosen", path: projects }, "the trailing separator is dropped");
+  assert.deepEqual(await runNativeDialog(spec, fakeSpawn({ code: 1 })), { status: "cancelled" });
+  assert.deepEqual(await runNativeDialog(spec, fakeSpawn({ code: 0 })), { status: "cancelled" }, "an empty answer is a cancel");
+  const macFailure = await runNativeDialog({ ...spec, cancelCodes: [] }, fakeSpawn({ code: 1, stderr: "execution error\n" }));
+  assert.deepEqual(macFailure, { status: "failed", error: "execution error" }, "on macOS exit 1 is a failure, not a cancel");
+  const slow = await runNativeDialog(spec, { ...fakeSpawn({ delayMs: 50 }), timeoutMs: 5 });
+  assert.equal(slow.status, "failed");
+
+  // The route: a missing start opens at home, one window at a time, unavailable says why.
+  const opened = [];
+  const command = ({ start }) => ({ available: true, command: "dialog", args: [start] });
+  const run = (dialog) => {
+    opened.push(dialog.args[0]);
+    return new Promise((resolve) => setTimeout(() => resolve({ status: "chosen", path: projects }), 20));
+  };
+  const first = openNativeFolderDialog(path.join(projects, "not-there"), { home, command, run });
+  const second = await openNativeFolderDialog("~", { home, command, run });
+  assert.deepEqual(second, { status: 409, body: { error: "A folder window is already open." } });
+  assert.deepEqual(await first, { status: 200, body: { path: projects } });
+  assert.deepEqual(opened, [home], "a folder that doesn't exist opens the window at home");
+  const cancelled = await openNativeFolderDialog("~/projects", { home, command, run: async () => ({ status: "cancelled" }) });
+  assert.deepEqual(cancelled, { status: 200, body: { cancelled: true } });
+  const unavailable = await openNativeFolderDialog("~", { home, command: () => ({ available: false, reason: "No display." }) });
+  assert.deepEqual(unavailable, { status: 409, body: { error: "No display." } });
+
   console.log("portal-folders-route-check: ok");
 } finally {
   fs.rmSync(home, { recursive: true, force: true });
