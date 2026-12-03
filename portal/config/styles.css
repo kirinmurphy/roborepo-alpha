@@ -1537,7 +1537,8 @@ dialog#config-modal .modal-path {
   color: var(--dim);
 }
 
-/* Local's first-run steps: where your skills live, then writing one. A finished step is checked. */
+/* Local's first-run steps: where your skills live, turning on /skill-write, then writing one. A
+   finished step is checked. */
 .sources-steps ol {
   margin: 0;
   padding: 0;
@@ -1583,3 +1584,6 @@ dialog#config-modal .modal-path {
 .workspace-move-preview { margin: 0; color: var(--ink); font-size: var(--text-xs); }
 .workspace-move-preview.error { color: var(--danger); }
 .sources-step-hint { color: var(--dim); font-size: var(--text-xs); }
+.sources-step-kept { margin-top: 0; gap: 10px; }
+.sources-step-backup { color: var(--dim); font-size: var(--text-xs); }
+.sources-step-backup.at-risk { color: var(--warn); }

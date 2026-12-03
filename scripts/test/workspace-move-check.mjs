@@ -7,7 +7,10 @@
 // - the moved-to location is live in the same process (the portal never restarts);
 // - a folder that already is a workspace is adopted, unless the current one holds the user's
 //   files; the current workspace, a folder inside it, a relative path, a file, and
-//   ROBOREPO_WORKSPACE_ROOT are refused.
+//   ROBOREPO_WORKSPACE_ROOT are refused;
+// - a folder of skills (at its top or in `packages`) becomes the workspace in place, its skills
+//   used where they are, unless the current one holds the user's files or the folder is already
+//   added as a folder source.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -98,6 +101,32 @@ try {
   const third = path.join(tmp, "home3");
   fs.mkdirSync(third, { recursive: true });
   assert.equal(run(third, "async (m) => m.keepWorkspace().origin"), "chosen");
+  // A folder of skills becomes the workspace in place: its skills stay where they are, top-level
+  // ones included, and RoboRepo's own files go beside them.
+  const skillsHome = path.join(tmp, "home4");
+  const team = path.join(skillsHome, "team-skills");
+  fs.mkdirSync(path.join(team, "review", "skills", "review"), { recursive: true });
+  fs.writeFileSync(path.join(team, "review", "package.config.json"), "{}\n");
+  fs.writeFileSync(path.join(team, "README.md"), "team\n");
+  assert.deepEqual(run(skillsHome, "async (m) => m.planWorkspaceMove('~/team-skills')"), { destination: team, display: "~/team-skills", mode: "use", skills: 1, packages: "." });
+  const used = run(skillsHome, `async (m, roots) => ({ result: m.moveWorkspace('~/team-skills'), live: roots.workspacePackagesDir })`);
+  assert.equal(used.result.mode, "use");
+  assert.equal(used.live, team);
+  assert.equal(run(skillsHome, "async (m, roots) => roots.workspacePackagesDir"), team, "a new process keeps the skills where they are");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(team, "workspace.json"), "utf8")).directories.packages, ".");
+  assert.ok(fs.existsSync(path.join(team, "review", "package.config.json")) && fs.existsSync(path.join(team, "README.md")), "the folder's own files stay");
+  // Skills kept in a packages folder are found there too.
+  const nestedHome = path.join(tmp, "home5");
+  fs.mkdirSync(path.join(nestedHome, "kit", "packages", "one"), { recursive: true });
+  fs.writeFileSync(path.join(nestedHome, "kit", "packages", "one", "package.config.json"), "{}\n");
+  assert.equal(run(nestedHome, "async (m) => m.planWorkspaceMove('~/kit')").packages, "packages");
+  // Refused while the current workspace holds the user's files (home has its moved skill) ...
+  assert.match(run(home, `async (m) => m.planWorkspaceMove(${JSON.stringify(path.join(nestedHome, "kit"))})`).error, /already holds skills.*can't merge/);
+  // ... and while the folder is already added as a folder source.
+  const sources = path.join(nestedHome, ".roborepo", "package-sources.json");
+  fs.mkdirSync(path.dirname(sources), { recursive: true });
+  fs.writeFileSync(sources, JSON.stringify({ schemaVersion: 1, sources: [{ id: "kit", type: "path", path: path.join(nestedHome, "kit", "packages"), trust: "local", enabled: true }] }));
+  assert.match(run(nestedHome, "async (m) => m.planWorkspaceMove('~/kit')").error, /already added as the folder kit/);
   console.log("workspace-move-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

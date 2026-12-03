@@ -410,9 +410,10 @@ export function createWorkspaceMoveDialog() {
     try {
       const plan = await api.previewWorkspaceMove(pickerEl.value);
       if (current !== preview) return;
-      previewEl.textContent = plan.mode === "adopt"
-        ? `${plan.display} is already a RoboRepo workspace; RoboRepo will use it as it is.`
-        : `Your skills will be kept in ${plan.display}.`;
+      previewEl.textContent = {
+        adopt: `${plan.display} is already a RoboRepo workspace; RoboRepo will use it as it is.`,
+        use: `RoboRepo will use ${plan.skills === 1 ? "the skill" : `the ${plan.skills} skills`} in ${plan.display} where ${plan.skills === 1 ? "it is" : "they are"}, and keep new ones there.`,
+      }[plan.mode] || `Your skills will be kept in ${plan.display}.`;
       submitEl.disabled = false;
     } catch (error) {
       if (current !== preview) return;

@@ -437,31 +437,25 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
     if (!bySource.has(item.sourceId)) bySource.set(item.sourceId, []);
     bySource.get(item.sourceId).push(item);
   }
-  const cards = (options) => sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourceCallbacks, sectionCallbacks, { ...options, workspace: workspaceData }));
+  const cards = () => sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourceCallbacks, sectionCallbacks, { workspace: workspaceData }));
   const orphans = [...bySource].filter(([id]) => !sources.some((source) => source.id === id)).flatMap(([, items]) => items);
   const rendered = [
     ...attention.map((section) => renderSection(section, contextCost)),
     ...(orphans.length ? [renderSection({ categoryId: "no-source", category: "Without a Source", items: orphans }, contextCost)] : []),
   ];
   // A tab not used yet (no packages, no source but an empty Workspace, no add under way) leads with
-  // how to start. Local still shows the empty Workspace card, since that is where an agent saves a
-  // skill; its toolbar carries the add. Local's steps go once both are done (a folder chosen, skill
-  // writing on): the Workspace card then says where skills live and how to save one, on its own.
+  // how to start. On Local the steps stand in for the empty Workspace card, and Add a Folder waits
+  // for a used tab: a folder of skills you already have is chosen in the first step.
   const used = sources.some((source) => source.id !== "local" || source.available > 0 || source.installed.length > 0);
-  const skillWriteOn = Boolean(packageData?.packages?.find((row) => row.id === "skill-write")?.active);
-  const setUp = activeTab === "local" && workspaceData?.origin && workspaceData.origin !== "default" && skillWriteOn;
   // The last action's message (a move, a refused add) shows above the steps, which stay.
   const untouched = !rendered.length && !bySource.size && !used && !sourcesState.pending.length;
-  if (untouched && !setUp && !withoutSnapshot) {
-    // Local keeps its toolbar above the steps, so Add a Folder (and the last action's message) sit
-    // where they stay once the steps are done.
-    const lead = activeTab === "local" && sourcesData
-      ? [tmpl.sourcesToolbar(activeTab, sourcesState, sourceCallbacks)]
-      : sourcesState.status ? [tmpl.sourcesStatus(sourcesState.status)] : [];
+  if (untouched && !withoutSnapshot) {
+    const skillWriteOn = Boolean(packageData?.packages?.find((row) => row.id === "skill-write")?.active);
+    const backup = sources.find((source) => source.id === "local")?.backup || null;
     return [
-      ...lead,
-      tmpl.sourcesOnboarding(activeTab, sourceCallbacks, workspaceData, { skillWriteOn }),
-      ...cards({ inSetup: true }),
+      ...(sourcesState.status ? [tmpl.sourcesStatus(sourcesState.status)] : []),
+      tmpl.sourcesOnboarding(activeTab, sourceCallbacks, workspaceData, { skillWriteOn, backup }),
+      ...(activeTab === "local" ? [] : cards()),
     ];
   }
   return [
@@ -705,7 +699,7 @@ const sourceCallbacks = {
     render(lastSnapshot);
     try {
       const moved = await api.moveWorkspace(folder);
-      const where = moved.mode === "adopt" ? `Using ${moved.display}.` : `Moved your skills to ${moved.display}. ${moved.fromDisplay} is unchanged; delete it once you've checked the new one.`;
+      const where = moved.mode === "adopt" || moved.mode === "use" ? `Using ${moved.display}.` : `Moved your skills to ${moved.display}. ${moved.fromDisplay} is unchanged; delete it once you've checked the new one.`;
       sourcesState.status = moved.applied
         ? { text: where }
         : { text: `${where} Re-applying them to your harnesses failed: ${moved.applyError}. Run roborepo workspace apply.`, error: true };
@@ -718,7 +712,7 @@ const sourceCallbacks = {
   },
   async onEnableSkillWrite() {
     try {
-      await handleToggle({ toggle: "package", id: "skill-write", label: "Skill Writing" }, true);
+      await handleToggle({ toggle: "package", id: "skill-write", label: "/skill-write" }, true);
     } catch (err) {
       sourcesState.status = { text: err.message, error: true };
     }

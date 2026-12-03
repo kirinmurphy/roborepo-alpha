@@ -2,7 +2,7 @@
 name: skill-write
 description: >
   Save what the user and agent worked out in this session as the user's own skill, in their
-  RoboRepo workspace (the Local tab's Workspace card). Use on /skill-write or when the user asks
+  RoboRepo workspace (listed on the Agents page's Local tab). Use on /skill-write or when the user asks
   to "save this as a skill", "make this a skill", or "turn this into a skill". Do not use for
   editing built-in or shared RoboRepo skills (roborepo-support covers those), installing skills
   from GitHub, or skills for one repo only.

@@ -853,34 +853,48 @@ export function removeSourceBody(source, name) {
 }
 
 
-// What a Local or Remote tab shows before it has any source: what goes there (and, on Remote, the
-// add). Local leads with two steps: where your skills will live (the workspace), then writing one.
-// Once a folder is chosen, the first step is ticked off (the Workspace card below says where), and
-// only the second is left. `workspace`: GET /api/workspace, or null when it could not be read.
-export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace, onEnableSkillWrite }, workspace = null, { skillWriteOn = true } = {}) {
+// What a Local or Remote tab shows before it has any source: what goes there. Remote offers the add.
+// Local walks through three steps, each checked once done: where your skills live (the workspace,
+// which a chosen folder of skills becomes in place), turning on /skill-write, then writing one. The
+// steps stand in for the Workspace card until it holds a skill, so the first one, once done, says
+// where the folder is and whether it is backed up, and offers to change it. `workspace`: GET
+// /api/workspace, or null when it could not be read; `backup`: the workspace source's backup.
+export function sourcesOnboarding(tab, { onAdd, onMoveWorkspace, onKeepWorkspace, onEnableSkillWrite }, workspace = null, { skillWriteOn = true, backup = null } = {}) {
   const node = tpl(`tpl-sources-onboarding-${tab}`);
-  // Local's Add a Folder sits in the tab's toolbar, where it stays once the steps are done.
   if (tab !== "local") {
     node.querySelector('[data-slot="add"]').addEventListener("click", () => onAdd());
     return node;
   }
   const chosen = workspace && workspace.origin !== "default";
-  const step = node.querySelector('[data-slot="step-folder"]');
-  step.classList.toggle("is-done", Boolean(chosen));
+  node.querySelector('[data-slot="step-folder"]').classList.toggle("is-done", Boolean(chosen));
   if (chosen) {
     node.querySelector('[data-slot="folder-body"]').remove();
     node.querySelector('[data-slot="folder-actions"]').remove();
+    const kept = node.querySelector('[data-slot="folder-kept"]');
+    kept.hidden = false;
+    kept.querySelector('[data-slot="folder-location"]').textContent = workspace.display;
+    kept.querySelector('[data-slot="folder-location"]').title = workspace.root;
+    const backupSlot = kept.querySelector('[data-slot="folder-backup"]');
+    const text = BACKUP_TEXT[backup?.state];
+    if (text) {
+      backupSlot.textContent = text(backup);
+      backupSlot.classList.toggle("at-risk", BACKUP_AT_RISK.has(backup.state));
+    } else backupSlot.remove();
+    kept.querySelector('[data-slot="change"]').addEventListener("click", () => onMoveWorkspace());
   } else {
     node.querySelector('[data-slot="choose"]').addEventListener("click", () => onMoveWorkspace());
     node.querySelector('[data-slot="keep"]').addEventListener("click", () => onKeepWorkspace());
   }
   // /skill-write ships off, like every built-in package; until it is on, the step turns it on.
-  const writeActions = node.querySelector('[data-slot="write-actions"]');
-  writeActions.hidden = skillWriteOn;
-  writeActions.querySelector('[data-slot="enable-write"]').addEventListener("click", (event) => {
-    busy(event.currentTarget);
-    onEnableSkillWrite();
-  });
+  node.querySelector('[data-slot="step-enable"]').classList.toggle("is-done", skillWriteOn);
+  const enable = node.querySelector('[data-slot="enable-actions"]');
+  if (skillWriteOn) enable.remove();
+  else {
+    enable.querySelector('[data-slot="enable-write"]').addEventListener("click", (event) => {
+      busy(event.currentTarget);
+      onEnableSkillWrite();
+    });
+  }
   return node;
 }
 
@@ -929,9 +943,9 @@ export function sourcesToolbar(tab, state, { onAdd }) {
 // folder's id), links a repo, and carries, for two or more packages, the group switch that turns
 // them all on or off, then the menu holding Remove. A row has no Remove: its switch turns it off,
 // and the header removes the source. A folder also says where it is and whether it is backed up.
-// Callbacks: onRemove(source), onGroupToggle(source, items, enabled). `inSetup`: Local's steps sit
-// above, and they already say how to save a skill. `workspace`: GET /api/workspace, or null.
-export function sourceCard(source, items, callbacks, sectionCallbacks, { inSetup = false, workspace = null } = {}) {
+// Callbacks: onRemove(source), onGroupToggle(source, items, enabled). `workspace`: GET
+// /api/workspace, or null.
+export function sourceCard(source, items, callbacks, sectionCallbacks, { workspace = null } = {}) {
   const link = sourceWebUrl(source);
   const rows = items.map((item) => ({
     ...item,
@@ -990,8 +1004,7 @@ export function sourceCard(source, items, callbacks, sectionCallbacks, { inSetup
   if (items.length === 0) {
     const empty = document.createElement("p");
     empty.className = "source-card-empty";
-    empty.textContent = source.id !== "local" ? "No packages."
-      : inSetup ? "No skills yet." : "No skills yet. Run /skill-write in a session to save one.";
+    empty.textContent = source.id === "local" ? "No skills yet. Run /skill-write in a session to save one." : "No packages.";
     card.querySelector('[data-slot="items"]').replaceChildren(empty);
   }
   if (source.type === "git" && items.length >= 2) foldOffPackages(card, source, callbacks);

@@ -65,11 +65,6 @@ const removeFromMenu = async (scope, name) => {
   await scope.getByRole("button", { name: `${name} actions` }).click();
   await scope.getByRole("button", { name: "Remove", exact: true }).click();
 };
-// Workspace's menu holds Move instead of Remove.
-const chooseFromMenu = async (scope, name, item) => {
-  await scope.getByRole("button", { name: `${name} actions` }).click();
-  await scope.getByRole("button", { name: item, exact: true }).click();
-};
 const card = (page, label) => page.locator(".item").filter({ has: page.locator(".item-label", { hasText: label }) });
 const dialog = (page) => page.locator("#package-action-modal");
 
@@ -89,6 +84,7 @@ function removeOwned({ packages = [], sources = [] }) {
 // where adding them again would be refused. So they go before the fixture files they point at.
 test.afterAll(() => {
   if (!cliEnv) return;
+  fs.rmSync(path.join(cliJson("package", "source", "info", "local").location, "uiownpkg"), { recursive: true, force: true });
   removeOwned({ packages: ["uitool", "uifolderpkg", "uiextra", "uiextratwo", "uiextrathree"], sources: ["uiteam", "uifolder", "uiextra"] });
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -105,19 +101,24 @@ test("package sources and installs agree between the portal and the CLI", async 
   const first = commit(repo, { "packages/uitool/package.config.json": manifest("uitool", "UI Tool"), "packages/uitool/rules.md": "## UI tool v1\n" });
 
   // Portal: add the folder source. The CLI lists it.
-  // System is the built-in library itself, so it lists no sources. A Local tab not used yet leads
-  // with two steps (choose where your skills live, then write one with /skill-write, which ships
-  // off and is offered on), and still lists the empty Workspace a skill goes to. The one Add a
-  // Folder sits in the toolbar above the steps, where it stays once they are done.
+  // System is the built-in library itself, so it lists no sources. Once the workspace holds a
+  // skill, Local lists it on the Workspace card, with Add a Folder in the toolbar for more folders.
+  const workspacePackages = cliJson("package", "source", "info", "local").location;
+  fs.mkdirSync(path.join(workspacePackages, "uiownpkg"), { recursive: true });
+  fs.writeFileSync(path.join(workspacePackages, "uiownpkg", "package.config.json"), manifest("uiownpkg", "UI Own Pkg"));
+  fs.writeFileSync(path.join(workspacePackages, "uiownpkg", "rules.md"), "## UI own\n");
   await page.goto("/agents");
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
   await page.getByRole("tab", { name: /Local/ }).click();
-  await expect(page.getByText("Create your own skills")).toBeVisible();
-  await expect(page.locator(".sources-onboarding")).toContainText("/skill-write");
-  await expect(page.getByRole("button", { name: "Choose a Folder" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Turn On Skill Writing" })).toBeVisible();
-  await expect(sourceRow(page, "local")).toContainText("Workspace");
+  await expect(page.locator(".sources-onboarding")).toHaveCount(0);
+  await expect(sourceRow(page, "local")).toContainText("UI Own Pkg");
+  await expect(sourceRow(page, "local").locator(".source-location")).toHaveAttribute("title", workspacePackages);
+  // Workspace's menu holds Move instead of Remove.
+  await sourceRow(page, "local").getByRole("button", { name: "Workspace actions" }).click();
+  await expect(sourceRow(page, "local").getByRole("button", { name: "Move to Another Folder" })).toBeVisible();
+  await expect(sourceRow(page, "local").getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
   await expect(page.locator(".sources-toolbar").getByRole("button", { name: "Add a Folder" })).toBeVisible();
   await page.getByRole("button", { name: "Add a Folder" }).click();
@@ -309,6 +310,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
   expect(cliJson("package", "source", "list").map((source) => source.id).sort()).toEqual(["builtin", "local"]);
   expect(fs.existsSync(path.join(folder, "uifolderpkg", "package.config.json"))).toBe(true);
+  fs.rmSync(path.join(workspacePackages, "uiownpkg"), { recursive: true, force: true });
 });
 
 // Each card state from the package view, seeded through the CLI: no longer offered, its source
@@ -478,9 +480,11 @@ test("a refused source action shows the package service's message", async ({ pag
   await expect(page.locator(".sources-status")).toHaveText(expected);
 });
 
-// Local's steps say each thing once: while they show, the Workspace card leaves how to save a skill
-// to them; once a folder is chosen and skill writing is on, they go, and the card says it alone.
-test("Local's setup steps go once a folder is chosen and skill writing is on", async ({ page }) => {
+// An unused Local tab walks through three steps (choose where your skills live, turn on
+// /skill-write, write one), each checked once done. The steps stand in for the empty Workspace
+// card, so the first one, once done, says where the folder is and offers to change it; Add a Folder
+// waits for a used tab, since a folder of skills you have is chosen in the first step.
+test("Local's setup walks through three steps until the workspace holds a skill", async ({ page }) => {
   let chosen = false;
   let writeOn = false;
   await page.route("**/api/workspace", async (route) => {
@@ -498,22 +502,32 @@ test("Local's setup steps go once a folder is chosen and skill writing is on", a
     await page.goto("/agents");
     await page.getByRole("tab", { name: /Local/ }).click();
   };
+  const steps = page.locator(".sources-onboarding li");
 
   await local();
-  await expect(page.locator(".sources-onboarding")).toContainText("/skill-write");
-  await expect(sourceRow(page, "local").locator(".source-card-empty")).toHaveText("No skills yet.");
+  await expect(page.getByText("Create your own skills")).toBeVisible();
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(1)).toContainText("Turn on /skill-write");
+  await expect(page.getByRole("button", { name: "Choose a Folder" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn On /skill-write" })).toBeVisible();
+  await expect(page.locator(".sources-onboarding")).toContainText("Already have a folder of skills?");
+  await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(0);
+  await expect(sourceRow(page, "local")).toHaveCount(0);
 
   chosen = true;
   await local();
-  await expect(page.locator('[data-slot="step-folder"]')).toHaveClass(/is-done/);
-  await expect(page.locator(".sources-onboarding")).not.toContainText("roborepo-workspace");
-  await expect(page.getByRole("button", { name: "Turn On Skill Writing" })).toBeVisible();
+  await expect(steps.nth(0)).toHaveClass(/is-done/);
+  await expect(steps.nth(0).locator('[data-slot="folder-location"]')).toHaveText("~/Dropbox/roborepo-workspace");
+  await expect(steps.nth(0).getByRole("button", { name: "Change" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose a Folder" })).toHaveCount(0);
+  await expect(steps.nth(1)).not.toHaveClass(/is-done/);
 
   writeOn = true;
   await local();
-  await expect(sourceRow(page, "local").locator(".source-card-empty")).toHaveText("No skills yet. Run /skill-write in a session to save one.");
-  await expect(page.locator(".sources-onboarding")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
+  await expect(steps.nth(1)).toHaveClass(/is-done/);
+  await expect(page.getByRole("button", { name: "Turn On /skill-write" })).toHaveCount(0);
+  await expect(steps.nth(2)).not.toHaveClass(/is-done/);
+  await expect(sourceRow(page, "local")).toHaveCount(0);
 });
 
 test("package tabs and sources stay out of a single-repo scope", async ({ page }) => {
@@ -532,7 +546,7 @@ test("package tabs and sources stay out of a single-repo scope", async ({ page }
   await page.getByRole("option", { name: "All repos", exact: true }).click();
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible({ timeout: 3_000 });
   await page.getByRole("tab", { name: /Local/ }).click();
-  await expect(page.getByRole("button", { name: "Add a Folder" })).toBeVisible();
+  await expect(page.getByText("Create your own skills")).toBeVisible();
 });
 
 // The uninstall lives on Settings, not Agents. Its routes are stubbed: the first click only lists
@@ -569,23 +583,29 @@ test("uninstall is a Settings action that lists what goes before it runs", async
 // inside one that holds other things), the move copies it there, and the tab says so and that the
 // old folder is unchanged. The workspace is moved back and the choice forgotten afterwards, so the
 // other tests keep a never-chosen workspace.
-test("the Workspace card moves the workspace to a chosen folder", async ({ page }) => {
+test("the first step moves the workspace to a chosen folder", async ({ page }) => {
   const picked = path.join(cliEnv.HOME, "ui-synced");
   fs.mkdirSync(path.join(picked, "Photos"), { recursive: true });
+  const skills = path.join(cliEnv.HOME, "ui-skills");
+  fs.mkdirSync(path.join(skills, "uiskillpkg"), { recursive: true });
+  fs.writeFileSync(path.join(skills, "uiskillpkg", "package.config.json"), manifest("uiskillpkg", "UI Skill Pkg"));
   const original = cliJson("package", "source", "list").find((source) => source.id === "local").location.replace(/[\\/]packages$/, "");
   try {
     await page.goto("/agents");
     await page.getByRole("tab", { name: /Local/ }).click();
-    await chooseFromMenu(sourceRow(page, "local"), "Workspace", "Move to Another Folder");
+    await page.getByRole("button", { name: "Choose a Folder" }).click();
     const dialog = page.locator("#workspace-move-modal");
+    // A folder of skills would be used in place, its skills where they are.
+    await pickFolder(dialog.locator("folder-picker"), skills);
+    await expect(dialog.locator("#workspace-move-preview")).toHaveText("RoboRepo will use the skill in ~/ui-skills where it is, and keep new ones there.");
     await pickFolder(dialog.locator("folder-picker"), picked);
     await expect(dialog.locator("#workspace-move-preview")).toHaveText("Your skills will be kept in ~/ui-synced/roborepo-workspace.");
     await dialog.getByRole("button", { name: "Keep Skills Here" }).click();
     await expect(page.locator(".sources-status")).toContainText("Moved your skills to ~/ui-synced/roborepo-workspace.");
-    // The card names the chosen folder as a person reads it; the full path is on hover.
-    const location = sourceRow(page, "local").locator(".source-location");
+    // The first step names the chosen folder as a person reads it; the full path is on hover.
+    const location = page.locator('.sources-onboarding [data-slot="folder-location"]');
     await expect(location).toHaveText("~/ui-synced/roborepo-workspace");
-    await expect(location).toHaveAttribute("title", path.join(picked, "roborepo-workspace", "packages"));
+    await expect(location).toHaveAttribute("title", path.join(picked, "roborepo-workspace"));
     expect(cli("workspace", "status").stdout).toContain("location: chosen");
     expect(fs.existsSync(path.join(picked, "Photos"))).toBe(true);
   } finally {
@@ -593,5 +613,6 @@ test("the Workspace card moves the workspace to a chosen folder", async ({ page 
     await page.request.post("/api/workspace/move", { data: { path: original }, headers: { "X-Cli-Portal-Token": token } });
     fs.rmSync(path.join(cliEnv.ROBOREPO_STATE_ROOT, "workspace-root.json"), { force: true });
     fs.rmSync(picked, { recursive: true, force: true });
+    fs.rmSync(skills, { recursive: true, force: true });
   }
 });

@@ -3,8 +3,10 @@
 // copies the workspace there, points at it, and re-applies what it provides to every harness. The
 // old folder is never touched, so nothing is lost if the copy needs checking.
 //
-// Picking a folder that already is a workspace adopts it as it is (a clone on another computer), as
-// long as the current one holds nothing of the user's: two workspaces are never merged. Picking a
+// Picking a folder that already is a workspace adopts it as it is (a clone on another computer), and
+// picking a folder of skills (package folders at its top or in its `packages` folder) makes it the
+// workspace in place: RoboRepo adds its own files beside the skills and uses them where they are.
+// Either needs the current workspace to hold nothing of the user's: two are never merged. Picking a
 // folder with other things in it keeps the workspace in a `roborepo-workspace` folder inside it.
 import fs from "node:fs";
 import os from "node:os";
@@ -19,6 +21,7 @@ import {
   workspaceRoot,
   workspaceRootOrigin,
 } from "./paths.mjs";
+import { readSourceConfig, sourceDirectory } from "./package-sources.mjs";
 import { writeJsonStateAtomic } from "./state-paths.mjs";
 
 export const WORKSPACE_FOLDER_NAME = "roborepo-workspace";
@@ -48,8 +51,9 @@ export function workspaceInfo() {
 }
 
 // Where a move to `input` would put the workspace, and how, without changing anything.
-// `mode`: "copy" (the workspace is copied into an empty or new folder) or "adopt" (the folder
-// already is a workspace and is used as it is).
+// `mode`: "copy" (the workspace is copied into an empty or new folder), "adopt" (the folder
+// already is a workspace and is used as it is), or "use" (a folder of skills becomes the workspace
+// and its skills are used where they are; `skills` counts them, `packages` names their folder).
 export function planWorkspaceMove(input) {
   if (workspaceRootOrigin() === "env") {
     throw new WorkspaceMoveError("ROBOREPO_WORKSPACE_ROOT sets the workspace for this shell; unset it to move the workspace");
@@ -59,19 +63,27 @@ export function planWorkspaceMove(input) {
   if (fs.existsSync(picked) && !fs.statSync(picked).isDirectory()) {
     throw new WorkspaceMoveError(`${displayPath(picked)} is a file, not a folder`, { code: "usage" });
   }
+  const skills = isWorkspace(picked) ? null : skillsIn(picked);
   // A folder with other things in it keeps the workspace in its own folder inside it.
-  const destination = isWorkspace(picked) || isEmptyOrMissing(picked) ? picked : path.join(picked, WORKSPACE_FOLDER_NAME);
+  const destination = isWorkspace(picked) || isEmptyOrMissing(picked) || skills ? picked : path.join(picked, WORKSPACE_FOLDER_NAME);
   const current = path.resolve(workspaceRoot);
   if (samePath(destination, current)) throw new WorkspaceMoveError(`${displayPath(destination)} is already your workspace`);
   if (isInside(destination, current) || isInside(current, destination)) {
     throw new WorkspaceMoveError("The new workspace can't be inside the current one, or hold it");
   }
-  if (isWorkspace(destination)) {
+  if (isWorkspace(destination) || skills) {
     const own = userFiles(current);
     if (own.length) {
-      throw new WorkspaceMoveError(`${displayPath(destination)} is already a workspace, and your current one holds ${own.length} file${own.length === 1 ? "" : "s"} of your own; RoboRepo can't merge two workspaces. Pick an empty folder to move yours there.`);
+      const what = skills ? "already holds skills" : "is already a workspace";
+      throw new WorkspaceMoveError(`${displayPath(destination)} ${what}, and your current workspace holds ${own.length} file${own.length === 1 ? "" : "s"} of your own; RoboRepo can't merge two workspaces. Pick an empty folder to move yours there.`);
     }
-    return { destination, display: displayPath(destination), mode: "adopt" };
+    if (!skills) return { destination, display: displayPath(destination), mode: "adopt" };
+    const packagesDir = path.join(destination, skills.folder);
+    const added = readSourceConfig().sources.find((record) => record.type === "path" && !record.workspace && samePath(sourceDirectory(record), packagesDir));
+    if (added) {
+      throw new WorkspaceMoveError(`${displayPath(packagesDir)} is already added as the folder ${added.id}; remove it on the Local tab first, so its skills aren't listed twice`);
+    }
+    return { destination, display: displayPath(destination), mode: "use", skills: skills.count, packages: skills.folder };
   }
   if (!isEmptyOrMissing(destination)) {
     throw new WorkspaceMoveError(`${displayPath(destination)} already has files that aren't a workspace; pick another folder`);
@@ -88,7 +100,7 @@ export function moveWorkspace(input) {
     fs.mkdirSync(plan.destination, { recursive: true });
     if (fs.existsSync(from)) fs.cpSync(from, plan.destination, { recursive: true, force: false, errorOnExist: false });
   }
-  initializeWorkspace({ root: plan.destination });
+  initializeWorkspace({ root: plan.destination, packages: plan.packages });
   writeJsonStateAtomic(workspacePointerPath(), { workspaceRoot: plan.destination });
   useWorkspaceRoot(plan.destination);
   return { ...plan, from, fromDisplay: displayPath(from) };
@@ -155,6 +167,26 @@ function isScaffold(file) {
 
 function isWorkspace(dir) {
   return fs.existsSync(workspaceManifestPath(dir));
+}
+
+// A folder of skills: package folders (each with a package.config.json) at its top, or in its own
+// `packages` folder, as a workspace keeps them. Null when it holds none.
+function skillsIn(dir) {
+  for (const folder of ["packages", "."]) {
+    const count = packageFolders(path.join(dir, folder));
+    if (count) return { folder, count };
+  }
+  return null;
+}
+
+function packageFolders(dir) {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && fs.existsSync(path.join(dir, entry.name, "package.config.json")))
+      .length;
+  } catch {
+    return 0;
+  }
 }
 
 function isEmptyOrMissing(dir) {

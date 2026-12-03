@@ -16,10 +16,11 @@
         "/skill-write",
         "save this as a skill",
         "make this a skill",
-        "turn this into a skill"
+        "turn this into a skill",
+        "into a skill"
       ],
       "skipPhrases": [
-        "built-in or shared skills",
+        "built-in or shared RoboRepo skills",
         "installing skills from GitHub",
         "skills for one repo"
       ]

@@ -83,8 +83,23 @@ function setWorkspacePaths(root) {
   workspaceSkillsDir = path.join(root, "skills");
   workspaceCommandsDir = path.join(root, "commands");
   workspaceMcpServersPath = path.join(root, "mcp", "servers.json");
-  workspacePackagesDir = path.join(root, "packages");
+  workspacePackagesDir = path.join(root, workspacePackagesFolder(root));
   workspaceOverridesDir = path.join(root, "overrides");
+}
+
+// The folder, relative to the workspace, that holds its packages: `packages` unless workspace.json
+// says otherwise. A folder of skills taken on as the workspace keeps them where they are, which may
+// be the workspace folder itself ("."). A value that leaves the workspace is ignored.
+function workspacePackagesFolder(root) {
+  let folder;
+  try {
+    folder = JSON.parse(fs.readFileSync(workspaceManifestPath(root), "utf8")).directories?.packages;
+  } catch {
+    return "packages";
+  }
+  if (typeof folder !== "string" || !folder) return "packages";
+  const rel = path.relative(root, path.resolve(root, folder));
+  return rel.startsWith("..") || path.isAbsolute(rel) ? "packages" : rel || ".";
 }
 
 // Points this process at `root` after the pointer on disk changed. Only the workspace move calls it.
@@ -105,16 +120,19 @@ export function workspaceManifestPath(root = workspaceRoot) {
   return path.join(root, "workspace.json");
 }
 
-export function initializeWorkspace({ root = workspaceRoot, dryRun = false } = {}) {
+// `packages`: where a new manifest says the packages are (see workspacePackagesFolder); an existing
+// manifest keeps its own.
+export function initializeWorkspace({ root = workspaceRoot, dryRun = false, packages = "packages" } = {}) {
+  const manifestPath = workspaceManifestPath(root);
+  if (fs.existsSync(manifestPath)) packages = workspacePackagesFolder(root);
   const dirs = [
     root,
     path.join(root, "skills"),
     path.join(root, "commands"),
     path.join(root, "mcp"),
-    path.join(root, "packages"),
+    path.join(root, packages),
     path.join(root, "overrides"),
   ];
-  const manifestPath = workspaceManifestPath(root);
   const manifest = {
     schemaVersion: 1,
     kind: "managed-workspace",
@@ -122,7 +140,7 @@ export function initializeWorkspace({ root = workspaceRoot, dryRun = false } = {
       skills: "skills",
       commands: "commands",
       mcp: "mcp",
-      packages: "packages",
+      packages,
       overrides: "overrides",
     },
   };

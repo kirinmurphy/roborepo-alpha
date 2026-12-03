@@ -174,30 +174,32 @@ the source's installed packages: each is turned off first, a Remote package's in
 deleted, and a Local folder's files are never touched.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
-GitHub**. An unused Local tab shows two steps above the empty Workspace card, with **Add a Folder**
-at the top for a folder of skills you already have:
+GitHub**. Until the workspace holds a skill, the Local tab shows three steps in place of the empty
+Workspace card, each ticked off once done:
 
 1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
-   (see [Moving the workspace](#moving-the-workspace)); **Keep them on this computer** records that
-   the workspace stays where it is. Once either is done, the step is ticked off; the Workspace card
-   says where your skills are kept.
-2. **Write one with your agent.** Talk through what the skill should do, then run `/skill-write`
-   (the Skill Writing package). It saves the skill into the workspace, off until you turn it on.
-   Skill Writing ships off like every built-in package, so until it is on the step offers
-   **Turn On Skill Writing**.
+   (see [Moving the workspace](#moving-the-workspace)); a folder of skills you already have becomes
+   the workspace with its skills left where they are. **Keep them on this computer** records that
+   the workspace stays where it is. Once done, the step shows where the folder is (the full path on
+   hover), whether it is backed up, and **Change** to move it.
+2. **Turn on `/skill-write`.** The `/skill-write` package ships off like every built-in package, so
+   until it is on the step offers **Turn On /skill-write**.
+3. **Write one with your agent.** Talk through what the skill should do, then run `/skill-write`.
+   It saves the skill into the workspace, off until you turn it on.
 
-The steps go once both are done, leaving **Add a Folder** and the Workspace card, which
-then says to run `/skill-write` to save a skill. Once a tab is in use, its add sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with
+Once the workspace holds a skill, or another folder is added, the steps give way to the tab's
+sources. Once a tab is in use, its add sits at the top (**Add a Folder** on Local, for more
+folders of skills), and each source is a card. A GitHub repo's header shows its owner/repo name with
 a link to the repo (the GitHub mark), with its packages listed below, even when it has only one.
 A source with two or more packages also has a switch that turns them all on or off. In a GitHub
 repo with two or more, the skills that are on are listed first; the rest fold behind a row that
 counts them ("12 skills not turned on") with **Show** and **Hide**, closed by default. Turning one
 on moves it above that row, and turning it off counts it back without opening the list.
 A folder shows its name and location, starting with `~` when it is under your home folder (the
-full path shows on hover); the Workspace card names the folder you chose for it. The built-in library is the System tab itself, so it has no
-card. The workspace folder (`local`, shown as **Workspace**) always has a card on Local, even while
-empty, because that is where `/skill-write` saves a skill. Its three-dot menu holds **Move to
-Another Folder** instead of Remove.
+full path shows on hover); the Workspace card names the folder you chose for it. The built-in
+library is the System tab itself, so it has no card. On a used Local tab the workspace folder
+(`local`, shown as **Workspace**) always has a card, even while empty, because that is where
+`/skill-write` saves a skill. Its three-dot menu holds **Move to Another Folder** instead of Remove.
 
 #### Moving the workspace
 
@@ -209,10 +211,17 @@ it up. The move dialog browses folders and, before you confirm, says where the w
 - An empty or new folder becomes the workspace.
 - A folder holding other things gets a `roborepo-workspace` folder inside it.
 - A folder that already is a workspace, such as a clone of yours on another computer, is used as it
-  is. RoboRepo never merges two workspaces, so this is refused while the current one holds files
-  of your own.
+  is.
+- A folder of skills (package folders at its top, or in its own `packages` folder) becomes the
+  workspace in place: RoboRepo adds its own files beside the skills and uses them where they are,
+  so edits there stay live. A folder already added with **Add a Folder** is refused until you
+  remove it, so its skills aren't listed twice.
 
-The move copies the workspace there, points RoboRepo at it, and re-applies it to every harness.
+RoboRepo never merges two workspaces, so using an existing workspace or folder of skills is refused
+while the current workspace holds files of your own.
+
+The move copies the workspace there (or, for an existing workspace or folder of skills, uses it as
+it is), points RoboRepo at it, and re-applies it to every harness.
 The page picks up the new location without restarting. The old folder is left as it was; delete
 it once you have checked the new one. `roborepo workspace move <folder>` does the same from the
 CLI. A workspace set by `ROBOREPO_WORKSPACE_ROOT` can't be moved from here.
