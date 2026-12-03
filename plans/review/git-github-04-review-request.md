@@ -530,6 +530,11 @@ Tests, each written to fail before the change:
 - Reviewed implementation commit: 43c3e935d4999538dfd81cc6e70d9250d55b240a
 - Base commit: 6c5ed6fa9a2ee712ced8c138c0e7b7d2c5d5c7a3
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: 43c3e935d4999538dfd81cc6e70d9250d55b240a
+- Confirmed by: human
+
 ## Decision Log
 
 - 2026-12-01, the user: request the review when the code is complete, at the hand-off push, so
