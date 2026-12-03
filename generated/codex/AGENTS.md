@@ -182,6 +182,15 @@ Write temporary files in one of two places, never in the checkout or straight in
 Reach the scratch folder through the shell, where the sandbox allows it. Screenshots go through
 `roborepo browser`; anything that must outlive the work belongs in the plan or the repo.
 
+A script longer than a line or two (an edit script, a probe) goes in a file in one of these places,
+run by its path. Do not feed it to `python3 -` or `node -` through a heredoc: the push guard cannot
+read the heredoc's body, so it asks the user to confirm a command that never pushes.
+
+When a skill writes its output to a default folder in the home directory (a security audit's
+`~/security-audit-skill/<repo>/run-<N>`, say), give it a `roborepo scratch <name>` folder instead,
+unless the user names one. A folder outside the repo and the temporary locations prompts on every
+read and write, and subagents that skill starts prompt too.
+
 
 ## Codex Specifics
 
