@@ -184,7 +184,9 @@ Reach the scratch folder through the shell, where the sandbox allows it. Screens
 
 A script longer than a line or two (an edit script, a probe) goes in a file in one of these places,
 run by its path. Do not feed it to `python3 -` or `node -` through a heredoc: the push guard cannot
-read the heredoc's body, so it asks the user to confirm a command that never pushes.
+read the heredoc's body, so it asks the user to confirm a command that never pushes. A script never
+pushes: the guard does not read script files, so every push stays a plain `git push` command where
+it can check it.
 
 When a skill writes its output to a default folder in the home directory (a security audit's
 `~/security-audit-skill/<repo>/run-<N>`, say), give it a `roborepo scratch <name>` folder instead,
