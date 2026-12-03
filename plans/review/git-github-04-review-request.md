@@ -457,6 +457,50 @@ Tests, each written to fail before the change:
 | The local clock runs behind or ahead of GitHub, so an unanswered request's 60-second age is off | The error is the size of the skew, seconds on a synced machine; a too-early `retry` posts one extra request, and a too-late one reports the earlier outcome |
 | The 60-second wait slows the handoff | Replies have arrived within 10 seconds on every observed request; the wait ends as soon as a reply appears |
 
+## Completion
+
+Closed 2026-12-03. Pull requests now ask their automated reviewer for a review without anyone
+typing it. `roborepo delivery request-review` posts the request, waits briefly for the reviewer's
+reply, and prints whether the review started, was rate-limited, was refused, or got no answer; a
+later run asks again only when the last request did not start a review or the head has new commits.
+`/plan-execute` runs it at the hand-off push and handles the feedback before marking the pull
+request ready, `/plan-review` runs it once more before asking for approval, and the delivery rule
+runs it when a pull request opens without a plan. CodeRabbit is the first reviewer provider, used
+only on pull requests it has already commented on. Merged to `main` through
+kirinmurphy/roborepo-alpha#111.
+
+## Verification
+
+- Completion gate: CI on `main` at the merge commit 2e7e2596 (push run 47160183269) did not
+  finish: `check (ubuntu-latest)` and `check (macos-latest)` were cancelled during the parity gate
+  when pull request 113 merged two minutes later; `windows-installer` passed. The merge commit's
+  tree is identical to the reviewed and approved tip 43c3e935, whose pull request CI passed
+  `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer`; that result stands for
+  the landed content.
+- Focused tests on `main` at 2e7e2596, each `node scripts/test/<name>.mjs`, all pass:
+  `coderabbit-reviewer-check`, `delivery-operations-check` (outside the Claude sandbox, as in
+  review), `forge-provider-contract-check`, `plan-suite-skills-check`, `docs-reference-check`,
+  `cli-command-catalog-check`.
+- Plan claims checked against the code on `main`: `readConversation` and `comment` are required
+  `pull-requests` methods in `modules/forge/contract.mjs`; `modules/delivery/reviewers/coderabbit.mjs`
+  and `modules/delivery/review-requests.mjs` implement `assess` (with `retry`), `classifyReply`, the
+  20- and 60-second waits, and the output lines as designed; `request-review` is in the
+  `guarded-delivery` rule, the handoff, `/plan-review` step 6, and the delivery rule;
+  `coderabbit-reviewer-check.mjs` is registered in `scripts/test/check-groups.json`.
+- Implementation review over the landed change: no findings. Risk checkpoint touched: external
+  integrations (GitHub comments); the posted text is fixed and reviewer replies are matched only
+  against fixed markers and phrases.
+- Docs of record checked against the landed code: `docs/user/guides/plan/lifecycle/plan-suite.md`,
+  `docs/user/reference/roborepo-cli.md`, `docs/user/reference/config-control-panel.md`,
+  `docs/internal/cli-internals.md` ("Git host calls"), and `docs/internal/friction-reduction-ledger.md`.
+  No drift.
+- Not tested: all three entries settled; the first was moved by the user to the first plan handed
+  off after this merge.
+- Approval: fresh, approved at 43c3e935d4999538dfd81cc6e70d9250d55b240a.
+- Absorbing commit: 2e7e2596bfcd7e1a587c653236ee9e1252b14395
+- Landing newly scanned with `roborepo plans landed cl5aiypu --json`: fork 6c5ed6fa, branch carried
+  its own work.
+
 ## Review
 
 ### Findings
