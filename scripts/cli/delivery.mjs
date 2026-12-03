@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fetchTrackingRefs, updatePullRequest } from "../../modules/delivery/operations.mjs";
+import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 
 const permissionsManifest = new URL("../../manifests/inventory/agent-permissions.json", import.meta.url);
 
@@ -149,8 +150,15 @@ export async function deliveryCommand(argv) {
       || (operation === "pr-body" && typeof value === "string")
       || (operation === "pr-ready" && value === undefined)
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
+      || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | pr-body <body-file> | pr-ready | retry-ci <run-id>");
+    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review");
+    if (operation === "request-review") {
+      // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
+      // does not make delivery fail.
+      for (const line of await requestReviews(process.cwd())) console.log(line);
+      return;
+    }
     const body = operation === "pr-body" ? readBodyFile(value) : value;
     const message = operation === "fetch"
       ? await fetchTrackingRefs(process.cwd(), value)

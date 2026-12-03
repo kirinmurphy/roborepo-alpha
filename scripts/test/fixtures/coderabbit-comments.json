@@ -1,0 +1,148 @@
+{
+  "_note": "Conversation comments copied from kirinmurphy/roborepo-alpha pull requests (gh pr view --json comments,commits,createdAt), with each body cut after its leading markers and status lines. viewerDidAuthor is as the bot account codethings-agents read it.",
+  "pr83": {
+    "createdAt": "2026-11-23T18:16:17Z",
+    "isDraft": false,
+    "headCommittedAt": "2026-11-23T18:15:59Z",
+    "comments": [
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-23T18:16:27Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n\n> [!WARNING]\n> ## Review limit reached\n> \n> You've used all free OSS reviews for now. Wait for the free limit to reset to keep reviewing this public repository.\n> \n> **Next included review available in 44 minutes.**\n> \n> [Check out review usage here](https://example.invalid/link).\n> \n> <details>\n> <summary><strong>View limit details</strong></summary>\n> <dl>\n> <dd>\n> <br>\n> "
+      }
+    ]
+  },
+  "pr84": {
+    "createdAt": "2026-11-23T18:18:40Z",
+    "isDraft": false,
+    "headCommittedAt": "2026-11-25T01:46:21Z",
+    "comments": [
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-23T18:18:47Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- review_stack_entry_start -->\n\n<a href=\"https://example.invalid/link\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.invalid/link\"><source media=\"(prefers-color-scheme: light)\" srcset=\"https://example.invalid/link\"><img src=\"https://example.invalid/link\" alt=\"Explain Change →\" height=\"32\"></picture></a>\n\n<!-- review_stack_entry_end -->\n<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n\n> [!IMPORTANT]\n> - [ ] <!-- {\"checkboxId\":\"e9bb8d72-00e8-4f67-9cb2-caf3b22574fe\"} --> Trigger review\n> \n> This repository does not receive automatic reviews because it has fewer than 10 stars.\n> \n> <details>\n> <summary><strong><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.invalid/link\"><img src=\"https://example.invalid/link\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Run configuration</strong></summary>\n> <dl>\n> <dd>\n> <br>"
+      },
+      {
+        "author": "kirinmurphy",
+        "createdAt": "2026-11-24T05:33:29Z",
+        "viewerDidAuthor": false,
+        "body": "@coderabbitai review"
+      },
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-24T05:33:38Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\n<!-- CodeRabbit review command invocation: v2:0b7208637a2611922bcb3727cddf582e633e7975d3aaca05efebb2d4858b4acd -->\n<details>\n<summary>Action performed</summary>\n<dl>\n<dd>\n<br>\n\nReview finished.\n\n> Note: CodeRabbit is an incremental review system and does not re-review already reviewed commits. This command is applicable only when automatic reviews are paused.\n\n</dd>\n</dl>\n</details>"
+      }
+    ]
+  },
+  "pr91": {
+    "createdAt": "2026-11-25T19:38:32Z",
+    "isDraft": true,
+    "headCommittedAt": "2026-11-25T19:38:17Z",
+    "comments": [
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-25T19:38:41Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n\n> [!IMPORTANT]\n> ## Draft PR not reviewed\n> \n> Draft PRs are not automatically reviewed by default.\n> \n> - [ ] <!-- {\"checkboxId\":\"e9bb8d72-00e8-4f67-9cb2-caf3b22574fe\"} --> Trigger a manual review\n> \n> To automatically review draft PRs, update your CodeRabbit configuration:\n> \n> ```yaml\n> reviews:\n>   auto_review:\n>     drafts: true\n> ```\n"
+      },
+      {
+        "author": "codethings-agents",
+        "createdAt": "2026-11-25T22:14:48Z",
+        "viewerDidAuthor": true,
+        "body": "Closing: throwaway PR from the GitHub bot-identity manual checks."
+      }
+    ]
+  },
+  "pr94": {
+    "createdAt": "2026-11-27T19:00:02Z",
+    "isDraft": false,
+    "headCommittedAt": "2026-11-27T18:58:55Z",
+    "comments": [
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-27T19:00:11Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- review_stack_entry_start -->\n\n<a href=\"https://example.invalid/link\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.invalid/link\"><source media=\"(prefers-color-scheme: light)\" srcset=\"https://example.invalid/link\"><img src=\"https://example.invalid/link\" alt=\"Explain Change →\" height=\"32\"></picture></a>\n\n<!-- review_stack_entry_end -->\n<!-- recent_review_status_start -->\n\nNo actionable comments were generated in the recent review.\n\n<!-- recent_review_status_end -->\n<!-- walkthrough_start -->\n\n<details>\n<summary><strong>Walkthrough</strong></summary>\n<dl>\n<dd>\n<br>"
+      },
+      {
+        "author": "codethings-agents",
+        "createdAt": "2026-11-27T20:08:29Z",
+        "viewerDidAuthor": true,
+        "body": "@coderabbitai review"
+      },
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-27T20:08:35Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\n<!-- CodeRabbit review command invocation: v2:07547d968b40d8b721820a663923133fa669b0e70c09d9af25b4b9dd07aab46c -->\n<details>\n<summary>Action not completed</summary>\n<dl>\n<dd>\n<br>\n\nReview rate limited.\n\n> Note: CodeRabbit is an incremental review system and does not re-review already reviewed commits. This command is applicable only when automatic reviews are paused.\n\n</dd>\n</dl>\n</details>"
+      },
+      {
+        "author": "kirinmurphy",
+        "createdAt": "2026-11-27T20:39:43Z",
+        "viewerDidAuthor": false,
+        "body": "@coderabbitai full review"
+      },
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-27T20:39:49Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\n<!-- CodeRabbit review command invocation: v2:969602999f6bfb3a987e58f1c97296074fbc8cfeff06e39c451cf90dcbd3becf -->\n<details>\n<summary>Action performed</summary>\n<dl>\n<dd>\n<br>\n\nFull review finished.\n\n</dd>\n</dl>\n</details>"
+      }
+    ]
+  },
+  "pr95": {
+    "createdAt": "2026-11-27T19:11:09Z",
+    "isDraft": false,
+    "headCommittedAt": "2026-11-27T19:55:27Z",
+    "comments": [
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-27T19:11:16Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- review_stack_entry_start -->\n\n<a href=\"https://example.invalid/link\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.invalid/link\"><source media=\"(prefers-color-scheme: light)\" srcset=\"https://example.invalid/link\"><img src=\"https://example.invalid/link\" alt=\"Explain Change →\" height=\"32\"></picture></a>\n\n<!-- review_stack_entry_end -->\n<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n\n> [!IMPORTANT]\n> - [ ] <!-- {\"checkboxId\":\"e9bb8d72-00e8-4f67-9cb2-caf3b22574fe\"} --> Trigger review\n> \n> This repository does not receive automatic reviews because it has fewer than 10 stars.\n> \n> <details>\n> <summary><strong><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.invalid/link\"><img src=\"https://example.invalid/link\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Run configuration</strong></summary>\n> <dl>\n> <dd>\n> <br>"
+      },
+      {
+        "author": "codethings-agents",
+        "createdAt": "2026-11-27T19:25:50Z",
+        "viewerDidAuthor": true,
+        "body": "@coderabbitai review"
+      },
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-27T19:25:55Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\n<!-- CodeRabbit review command invocation: v2:56d0b7f90b7f384ec545ce6b1faf3ce4e8be4e93468060ca0d1dedacacf86c0b -->\n<details>\n<summary>Action performed</summary>\n<dl>\n<dd>\n<br>\n\nReview finished.\n\n> Note: CodeRabbit is an incremental review system and does not re-review already reviewed commits. This command is applicable only when automatic reviews are paused.\n\n</dd>\n</dl>\n</details>"
+      }
+    ]
+  },
+  "pr97": {
+    "createdAt": "2026-11-29T14:15:59Z",
+    "isDraft": false,
+    "headCommittedAt": "2026-11-29T14:15:17Z",
+    "comments": [
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-29T14:16:07Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n\n> [!IMPORTANT]\n> - [ ] <!-- {\"checkboxId\":\"e9bb8d72-00e8-4f67-9cb2-caf3b22574fe\"} --> Trigger review\n> \n> This repository does not receive automatic reviews because it has fewer than 10 stars.\n> \n> <details>\n> <summary><strong><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.invalid/link\"><img src=\"https://example.invalid/link\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Run configuration</strong></summary>\n> <dl>\n> <dd>\n> <br>\n> \n> - **Source mode**: Auto\n> - **Repository**: Unavailable\n> - **Branch**: Unavailable\n> - **File**: No configuration file from this repository applied"
+      }
+    ]
+  },
+  "pr101": {
+    "createdAt": "2026-11-30T16:42:24Z",
+    "isDraft": false,
+    "headCommittedAt": "2026-12-01T18:37:47Z",
+    "comments": [
+      {
+        "author": "coderabbitai",
+        "createdAt": "2026-11-30T16:42:31Z",
+        "viewerDidAuthor": false,
+        "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- review_stack_entry_start -->\n\n<a href=\"https://example.invalid/link\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.invalid/link\"><source media=\"(prefers-color-scheme: light)\" srcset=\"https://example.invalid/link\"><img src=\"https://example.invalid/link\" alt=\"Explain Change →\" height=\"32\"></picture></a>\n\n<!-- review_stack_entry_end -->\n<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n\n> [!IMPORTANT]\n> - [ ] <!-- {\"checkboxId\":\"e9bb8d72-00e8-4f67-9cb2-caf3b22574fe\"} --> Trigger review\n> \n> This repository does not receive automatic reviews because it has fewer than 10 stars.\n> \n> <details>\n> <summary><strong><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.invalid/link\"><img src=\"https://example.invalid/link\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Run configuration</strong></summary>\n> <dl>\n> <dd>\n> <br>"
+      }
+    ]
+  }
+}

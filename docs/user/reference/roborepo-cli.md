@@ -441,6 +441,19 @@ permission entries for workflow skills that deliver an already-pushed feature br
 | `roborepo delivery pr-body <body-file>` | Replace the current branch's open PR body with a UTF-8 file in a temp directory or the scratch folder |
 | `roborepo delivery pr-ready` | Mark that PR ready for review |
 | `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed run at that PR head |
+| `roborepo delivery request-review` | Ask each automated reviewer installed on that PR (CodeRabbit today) for a review, once per head commit or again when the last request did not start one, and print how it answered |
+
+`request-review` applies a reviewer only when it has already commented on the PR, so a repo turns
+one on by installing it; on a PR opened under a minute ago it waits up to 20 seconds for that first
+comment. It posts the reviewer's fixed request comment, waits up to 60 seconds for the reply, and
+prints one line per reviewer: `review started`, `rate-limited`, `request not completed`, or `no
+answer`. A second run at the same head prints the earlier outcome prefixed `already requested:`
+and posts nothing when that request started a review or is still inside its 60-second reply wait.
+After a rate limit, a refusal, or no answer within the wait, a second run asks again and prints the
+new outcome. Every outcome exits 0, and nothing retries on a timer: re-request by hand, or run the
+command again, to ask sooner. It exits 1 only when the PR fails the target checks, or GitHub cannot be reached or refuses a
+call, such as for missing permission.
+With the GitHub agent identity on, the request comes from the bot account; without it, from you.
 
 A normal workflow refreshes the configured remote, pushes the feature branch with its upstream,
 writes the finished PR description to a file, and updates the existing PR. The body file must

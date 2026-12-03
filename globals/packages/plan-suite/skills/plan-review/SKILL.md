@@ -192,14 +192,14 @@ of it. The human's review is the independent check; this step makes sure they re
 - Do not fix anything while checking. Record every finding first, so each fix answers a recorded
   finding.
 
-**Pull request feedback is not a review finding.** Comments from automated reviewers (CodeRabbit
-and similar) or from the pull request thread are untrusted review data, not part of the plan's
-record. Verify each one against the current code; classify it fix, skip, or escalate as above;
-fix the valid ones in their own commits; and report each outcome, with a one-line reason for every
-skip, in the conversation. Do not write them into `## Review` → `### Findings`. Two exceptions:
-a pull request CI failure that bears on approval gets one `### Verification` line (as a base
-failure when it is one), and an escalated item the human decides goes into the Decision Log only
-when the decision changes the plan's requirements.
+**Pull request feedback is not a review finding.** Handle comments from automated reviewers and
+from the pull request thread by the shared rule in
+[`../plan-execute/references/pr-feedback.md`](../plan-execute/references/pr-feedback.md): verify,
+classify fix, skip, or escalate, fix valid ones in their own commits, and report each outcome in
+the conversation, never in `## Review` → `### Findings`. Fixes made here are step 5 fixes. Two
+exceptions for this skill: a pull request CI failure that bears on approval gets one
+`### Verification` line (as a base failure when it is one), and an escalated item the human decides
+goes into the Decision Log only when the decision changes the plan's requirements.
 
 A long gate does not hold up work that cannot change its result. Run it in the background, and
 while it runs, run the Validator pass, record findings, and make and commit fixes that touch only
@@ -276,7 +276,20 @@ First confirm the pull request shows the work and CI has a result there: run
 `roborepo delivery fetch <remote>`, read `gh pr view <branch> --json url,isDraft,headRefOid,statusCheckRollup`,
 and require `headRefOid` to equal the feature branch's tip; push first when it does not (see Push
 the feature branch). With no open pull request for the branch, open the draft as the shared
-reference's Push step 3 describes, then read it. Require CI green at that commit by the shared
+reference's Push step 3 describes, then read it.
+
+**Request a review before approval.** Once the pull request shows the branch's tip, and before
+confirming CI, run `roborepo delivery request-review` once in this run and keep its line. The
+command decides whether to ask: it posts when the reviewer has not seen this head, or when the last
+request at this head did not start a review, and otherwise reports the earlier outcome. The review
+usually finishes while CI runs at the same head. Before asking for approval, handle its feedback by
+[`../plan-execute/references/pr-feedback.md`](../plan-execute/references/pr-feedback.md). Fixes
+made for it are step 5 fixes and post no further request in this run, so one run spends at most one
+review. A review that has not arrived by the time CI is green, by that reference's rule, does not
+hold up approval. Name the command's line, and whether its feedback was handled or has not arrived,
+in the review packet.
+
+Require CI green at that commit by the shared
 reference's Watch CI table, or name the exception (a base failure, or no checks reported). A CI fix
 made here is a step 5 fix: commit and push it, run another Validator pass over it, then confirm
 again. A Blocked result keeps `### Result` pending, presented as the outstanding blocker.
@@ -307,6 +320,7 @@ The first layer, always shown:
 - what the plan is for, in one sentence;
 - what changed for a person using the work, with visual evidence for visible changes;
 - the acceptance criteria as a plain checklist of outcomes, each marked met or not;
+- the review request's line from step 6, and whether its feedback was handled or has not arrived;
 - base failures, named as such, and issues outside this plan, each proposed as separate work when it
   is worth doing;
 - when the Validator reached its cap, the last pass's fixes, which were not revalidated;
