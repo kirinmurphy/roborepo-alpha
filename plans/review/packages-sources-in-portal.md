@@ -423,6 +423,9 @@ RoboRepo runs no push or sync.
 - [x] Say each Local setup line once: drop the steps once a folder is chosen and Skill Writing is
       on, leaving Add a Folder and the Workspace card; while they show, the done folder step no
       longer repeats the path and the card's empty line leaves `/skill-write` to step 2 (fa8eb873).
+- [x] Shorten a folder card's path: folders show as `~/…` (the sources route adds
+      `displayLocation`), the Workspace card names the folder the user chose rather than its inner
+      `packages` folder, and the full path shows on hover (3879e14a).
 
 ## Validation
 
@@ -605,6 +608,8 @@ alternates which surface performs each step.
 - **Local's setup steps go once they are done,** by the user's choice (trim the duplicates): with a
   folder chosen and Skill Writing on, the Workspace card alone says where skills live and how to
   save one, so no line appears twice.
+- **A folder card shows a short path,** by the user's choice: `~/…` under home, and for Workspace the
+  folder the user chose, matching the move dialog and setup step; the full path stays on hover.
 
 ## Not tested
 
@@ -667,5 +672,6 @@ None.
 - At 6fa80acb: `npm run test:portal-ui -- package-sources.spec.mjs` → 6 passed; `-- portal-ui.spec.mjs` → 103 passed; docs-reference-check → pass
 - At 827d8346: `npm run test:portal-ui -- package-sources.spec.mjs` → 6 passed (switch installs, Cancel flips it back, one-package repo opens its preview); at 827d8346's parent the same spec with `portal-ui.spec.mjs` → 108 passed
 - At 93bcfd37: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; docs-reference-check → pass. A full `npm run test:portal-ui` run (before the source-card change) had 302 passed and 10 failed, all in `branch-protection.spec.mjs`, where the GitHub check reports "unavailable" instead of "missing"; not yet checked against main
+- At 3879e14a: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; `portal-package-routes-check` → ok; docs-reference-check → pass
 - At fa8eb873: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed; docs-reference-check → pass; pre-push doctor → passed (101 checks)
 - At 57511753: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 108 passed; `portal-package-routes-check` → pass (source-id route); docs-reference-check → pass
