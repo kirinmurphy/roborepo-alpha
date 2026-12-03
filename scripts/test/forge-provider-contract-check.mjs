@@ -42,6 +42,13 @@ try {
   assert.throws(() => makeFakeProvider({ manifest: { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "branch-protection"] } }), /requires adapters\.branchProtection to be an object/);
   const { setupOnlyWarnings: _setupOnly, ...withoutSetupOnly } = fakeAgentIdentity;
   assert.throws(() => makeFakeProvider({ adapters: { agentIdentity: withoutSetupOnly } }), /requires adapters\.agentIdentity\.setupOnlyWarnings to be a Set/);
+  // Review requests read a pull request's conversation and post to it, so pull requests need both.
+  const pullRequestManifest = { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] };
+  for (const method of ["readConversation", "comment"]) {
+    const { [method]: _missing, ...pullRequests } = githubProvider.adapters.pullRequests;
+    assert.throws(() => makeFakeProvider({ manifest: pullRequestManifest, adapters: { pullRequests } }),
+      new RegExp(`requires adapters\\.pullRequests\\.${method} to be a function`));
+  }
   assert.match(validateForgeManifest({ ...fakeManifest, cli: undefined }).join("\n"), /cli must be an object/);
   assert.match(validateForgeManifest({ ...fakeManifest, capabilities: ["teleport"] }).join("\n"), /unknown capability: teleport/);
   assert.throws(() => defineForgeProvider({ manifest: { ...fakeManifest, hosts: [] }, adapters: {} }), /hosts must be a non-empty array/);

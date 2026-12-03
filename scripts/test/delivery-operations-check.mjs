@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { readBodyFile, scratchBodyRoots } from "../cli/delivery.mjs";
+import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 
 // pr-body accepts only fixed system temp roots, so on POSIX the fixture uses /tmp rather than a
 // $TMPDIR that may point elsewhere.
@@ -74,6 +75,7 @@ try {
         ...extraEnv,
         PATH: `${gh.dir}${path.delimiter}${process.env.PATH}`,
         FAKE_GH_LOG: gh.log,
+        FAKE_GH_STATE: gh.state,
         FAKE_GH_REPO: JSON.stringify(repo),
         FAKE_GH_PRS: JSON.stringify(prs),
         FAKE_GH_RUN: JSON.stringify(workflow),
@@ -93,6 +95,87 @@ try {
     assert.deepEqual(calls().at(-1).args, ["pr", "ready", "42", "--repo", "github.com/example/project"]);
     passed(runDelivery(["retry-ci", "73"]));
     assert.deepEqual(calls().at(-1).args, ["run", "rerun", "73", "--repo", "github.com/example/project", "--failed"]);
+
+    // request-review. The fake gh keeps the pull request's conversation in a state file: `pr view`
+    // reads it, `pr comment` appends the request and the reviewer's configured reply.
+    const summary = { author: "coderabbitai", viewerDidAuthor: false, createdAt: "2026-01-01T00:01:00Z",
+      body: "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\nsummary" };
+    const conversation = (patch = {}) => {
+      fs.writeFileSync(gh.state, JSON.stringify({
+        createdAt: "2026-01-01T00:00:30Z", commits: [{ oid: initial, committedDate: "2026-01-01T00:00:00Z" }],
+        comments: [summary], reads: 0, reply: "started", ...patch,
+      }));
+    };
+    const requestComments = () => calls().filter((call) => call.args[0] === "pr" && call.args[1] === "comment");
+    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt"];
+    conversation();
+    let result = runDelivery(["request-review"]);
+    assert.equal(passed(result), "CodeRabbit: review started\n");
+    assert.deepEqual(calls().find((call) => call.args[0] === "pr" && call.args[1] === "view").args, prView);
+    assert.deepEqual(requestComments(), [{ args: ["pr", "comment", "42", "--repo", "github.com/example/project", "--body-file", "-"], input: "@coderabbitai review" }]);
+    result = runDelivery(["request-review"]);
+    assert.equal(passed(result), "already requested: CodeRabbit: review started\n", "a second run reports the earlier outcome");
+    assert.deepEqual(requestComments(), [], "a second run at the same head posts nothing");
+    conversation({ reply: "rate-limited" });
+    result = runDelivery(["request-review"]);
+    assert.equal(passed(result), "CodeRabbit: rate-limited. Re-request it later with \"@coderabbitai review\"\n", "a rate limit exits 0");
+    assert.equal(requestComments().length, 1);
+    // A rerun at the same head asks again after a rate limit, and reports the new answer unprefixed.
+    const setReply = (reply) => fs.writeFileSync(gh.state, JSON.stringify({ ...JSON.parse(fs.readFileSync(gh.state, "utf8")), reply }));
+    setReply("started");
+    result = runDelivery(["request-review"]);
+    assert.equal(passed(result), "CodeRabbit: review started\n", "a rerun after a rate limit asks again");
+    assert.equal(requestComments().length, 1, "exactly one new request");
+    // So does a rerun after a request that went unanswered for the whole reply wait.
+    conversation({ comments: [summary, { author: "codethings-agents", viewerDidAuthor: true, createdAt: "2026-01-01T00:02:00Z", body: "@coderabbitai review" }] });
+    result = runDelivery(["request-review"]);
+    assert.equal(passed(result), "CodeRabbit: review started\n", "a rerun after no answer asks again");
+    assert.equal(requestComments().length, 1);
+    conversation();
+    refused(runDelivery(["request-review"], [{ ...pr, headRefOid: latest }]), /head commit is/);
+    assert.deepEqual(requestComments(), [], "a pull request at another head gets no request");
+    conversation({ failView: true });
+    refused(runDelivery(["request-review"]), /gh pr view|Command failed/);
+    assert.deepEqual(requestComments(), [], "an unreachable host posts nothing");
+    refused(runDelivery(["request-review", "--now"]), /usage/i);
+    console.log("✓ request-review posted one request, reported the reply, and posted nothing at a head already asked.");
+
+    // The waits, through the function with millisecond waits and the fake gh on PATH.
+    const savedEnv = { PATH: process.env.PATH, FAKE_GH_LOG: process.env.FAKE_GH_LOG, FAKE_GH_STATE: process.env.FAKE_GH_STATE,
+      FAKE_GH_REPO: process.env.FAKE_GH_REPO, FAKE_GH_PRS: process.env.FAKE_GH_PRS };
+    Object.assign(process.env, { PATH: `${gh.dir}${path.delimiter}${savedEnv.PATH}`, FAKE_GH_LOG: gh.log, FAKE_GH_STATE: gh.state,
+      FAKE_GH_REPO: JSON.stringify(repository), FAKE_GH_PRS: JSON.stringify([pr]) });
+    try {
+      const fast = { commentWaitMs: 2_000, replyWaitMs: 1_000, pollMs: 20 };
+      const justOpened = () => new Date(Date.now() - 1_000).toISOString();
+      fs.writeFileSync(gh.log, "");
+      conversation({ createdAt: justOpened(), comments: [], summaryAfterReads: 3 });
+      assert.deepEqual(await requestReviews(checkout, fast), ["CodeRabbit: review started"], "a new pull request waits for the reviewer's first comment");
+      assert.equal(requestComments().length, 1);
+      fs.writeFileSync(gh.log, "");
+      conversation({ createdAt: justOpened(), comments: [] });
+      assert.deepEqual(await requestReviews(checkout, fast), [], "no reviewer by the end of the first wait: nothing printed");
+      assert.deepEqual(requestComments(), [], "and nothing posted");
+      fs.writeFileSync(gh.log, "");
+      conversation({ reply: "none" });
+      assert.deepEqual(await requestReviews(checkout, fast), ["CodeRabbit: no answer within 1 s. Check the pull request"]);
+      // A provider only this test knows: the command runs the list it is given and names none.
+      const testReviewer = {
+        id: "testbot", label: "TestBot", requestText: "@testbot please",
+        assess: (comments) => (comments.some((comment) => comment.body === "@testbot please") ? { state: "requested", requestedAt: "2026-01-01T00:00:00Z" } : { state: "needed" }),
+        classifyReply: () => "refused",
+      };
+      fs.writeFileSync(gh.log, "");
+      conversation();
+      assert.deepEqual(await requestReviews(checkout, { ...fast, providers: [testReviewer] }), ["TestBot: request not completed. Check the pull request"]);
+      assert.deepEqual(requestComments().map((call) => call.input), ["@testbot please"]);
+    } finally {
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    console.log("✓ request-review waited for a new pull request's reviewer, reported no answer, and ran a test-only provider.");
 
     for (const [patch, detail] of [
       [{ headRefName: "another-branch" }, /head branch is another-branch/], [{ headRefOid: latest }, /head commit is/],
@@ -341,6 +424,39 @@ if (args[0] === "pr" && args[1] === "list") {
   process.stdout.write(process.env.FAKE_GH_PRS);
 }
 if (args[0] === "run" && args[1] === "view") process.stdout.write(process.env.FAKE_GH_RUN);
+const readState = () => JSON.parse(fs.readFileSync(process.env.FAKE_GH_STATE, "utf8"));
+const writeState = (state) => fs.writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify(state));
+if (args[0] === "pr" && args[1] === "view") {
+  const state = readState();
+  if (state.failView) {
+    process.stderr.write("error connecting to api.github.com\\n");
+    process.exit(1);
+  }
+  state.reads += 1;
+  const summarized = state.comments.some((comment) => comment.author === "coderabbitai");
+  if (state.summaryAfterReads && state.reads >= state.summaryAfterReads && !summarized) {
+    state.comments.push({ author: "coderabbitai", viewerDidAuthor: false, createdAt: new Date().toISOString(),
+      body: "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->" });
+  }
+  writeState(state);
+  process.stdout.write(JSON.stringify({
+    createdAt: state.createdAt, commits: state.commits,
+    comments: state.comments.map(({ author, ...comment }) => ({ ...comment, author: { login: author } })),
+  }));
+}
+if (args[0] === "pr" && args[1] === "comment") {
+  const state = readState();
+  // The fake reviewer replies a second after a request, so a new request posted sooner is placed
+  // after the last comment, as the host's real order would have it.
+  const at = Math.max(Date.now(), ...state.comments.map((comment) => Date.parse(comment.createdAt) + 1000));
+  state.comments.push({ author: "codethings-agents", viewerDidAuthor: true, createdAt: new Date(at).toISOString(), body: input });
+  const summaries = { started: "Action performed", "rate-limited": "Action not completed</summary>Review rate limited.<summary>" };
+  if (summaries[state.reply]) {
+    state.comments.push({ author: "coderabbitai", viewerDidAuthor: false, createdAt: new Date(at + 1000).toISOString(),
+      body: "<!-- CodeRabbit review command invocation: v2:0 -->\\n<details>\\n<summary>" + summaries[state.reply] + "</summary>" });
+  }
+  writeState(state);
+}
 `, { mode: 0o755 });
-  return { dir, log };
+  return { dir, log, state: path.join(root, "gh-state.json") };
 }

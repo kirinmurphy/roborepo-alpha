@@ -46,4 +46,19 @@ export const githubPullRequests = {
   editBody: (cwd, repo, number, body) => runGh(cwd, ["pr", "edit", String(number), "--repo", repo, "--body-file", "-"], body),
   markReady: (cwd, repo, number) => runGh(cwd, ["pr", "ready", String(number), "--repo", repo]),
   rerunFailedChecks: (cwd, repo, id) => runGh(cwd, ["run", "rerun", id, "--repo", repo, "--failed"]),
+  async readConversation(cwd, repo, number) {
+    const view = await json(cwd, ["pr", "view", String(number), "--repo", repo, "--json", "comments,commits,createdAt"]);
+    return {
+      createdAt: view.createdAt,
+      commits: (view.commits || []).map((commit) => ({ oid: commit.oid, committedAt: commit.committedDate })),
+      // gh reports an app's login without its "[bot]" suffix (coderabbitai).
+      comments: (view.comments || []).map((comment) => ({
+        author: comment.author?.login ?? null,
+        body: comment.body ?? "",
+        createdAt: comment.createdAt,
+        viewerDidAuthor: comment.viewerDidAuthor === true,
+      })),
+    };
+  },
+  comment: (cwd, repo, number, body) => runGh(cwd, ["pr", "comment", String(number), "--repo", repo, "--body-file", "-"], body),
 };

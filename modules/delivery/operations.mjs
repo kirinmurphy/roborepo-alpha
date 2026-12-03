@@ -104,9 +104,22 @@ async function localDeliveryTarget(cwd) {
   return { branch, head, remote, upstream, fetchUrls, pushUrls, repo, providerId: fetched.provider.id };
 }
 
-const pullRequestsOf = (target) => forgeProviderById(target.providerId).adapters.pullRequests;
+export const pullRequestsOf = (target) => forgeProviderById(target.providerId).adapters.pullRequests;
 
-async function currentPullRequest(cwd) {
+// Host reads can take long enough for another session to change the selected repository, so a
+// write rereads the local target first.
+export async function requireUnchangedTarget(cwd, target) {
+  const current = await localDeliveryTarget(cwd);
+  // Names only the changed keys: the target holds remote URLs, which can carry tokens.
+  const changed = Object.keys(target).filter((key) => !isDeepStrictEqual(current[key], target[key]));
+  if (changed.length > 0) {
+    throw new Error(`Current branch, head, or upstream configuration changed during pull request validation: ${changed.join(", ")}`);
+  }
+}
+
+// The one open pull request for the checked-out feature branch, refused unless its repository,
+// branch, and head commit match the pushed work.
+export async function currentPullRequest(cwd) {
   const target = await localDeliveryTarget(cwd);
   const { repo, branch, head } = target;
   const host = pullRequestsOf(target);
@@ -157,13 +170,7 @@ export async function updatePullRequest(cwd, operation, value) {
       [run.conclusion === "failure", `run conclusion is ${run.conclusion}, expected failure`],
     ]);
   }
-  // Host reads can take long enough for another session to change the selected repository.
-  const current = await localDeliveryTarget(cwd);
-  // Names only the changed keys: the target holds remote URLs, which can carry tokens.
-  const changed = Object.keys(target).filter((key) => !isDeepStrictEqual(current[key], target[key]));
-  if (changed.length > 0) {
-    throw new Error(`Current branch, head, or upstream configuration changed during pull request validation: ${changed.join(", ")}`);
-  }
+  await requireUnchangedTarget(cwd, target);
   if (operation === "pr-body") {
     await host.editBody(cwd, repo, pr.number, value);
   } else if (operation === "pr-ready") {

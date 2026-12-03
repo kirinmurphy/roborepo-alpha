@@ -813,7 +813,7 @@
     {
       "id": "guarded-delivery",
       "label": "Guarded feature delivery",
-      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, or rerun failed jobs for its pushed head. Each command validates its target.",
+      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, or post the fixed review request its automated reviewer answers. Each command validates its target.",
       "kind": "commands",
       "commands": [
         [
@@ -835,6 +835,11 @@
           "roborepo",
           "delivery",
           "retry-ci"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "request-review"
         ]
       ],
       "bucket": "allow",
