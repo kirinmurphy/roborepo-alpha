@@ -773,6 +773,13 @@ install refused because its plan changed after the preview is covered by
 - [x] Expanded source package lists were not re-read after an action — fixed (b69fd480)
 - [x] Without a config snapshot, installed packages were listed under Available to Install — fixed (56820e0b)
 - [x] The user doc said a moved source brings the Update dialog back — fixed (56820e0b)
+- [ ] After a move out of an empty workspace, the CLI and portal still say the old folder is unchanged and to delete it, even when it was cleared or now holds the new workspace (`scripts/cli/workspace.mjs`, `portal/config/app.js`)
+- [ ] `userFiles()` counts `.DS_Store` as the user's file, so an empty workspace opened in Finder refuses nesting and adopt and is never cleared (`scripts/cli/workspace-move.mjs`)
+- [ ] No browser test renders a Local folder's Git backup line (`scripts/test/portal-ui/package-sources.spec.mjs`)
+- [ ] The user doc puts "Move to Another Folder instead of Remove" after the CLI-added folder's sentence, so it reads as that card's menu (`docs/user/reference/config-control-panel.md`)
+- [ ] The user doc says to add a clone on another computer as a folder, which Local no longer offers (`docs/user/reference/config-control-panel.md`)
+- [ ] Comments in the add dialog's markup still describe its removed folder mode (`portal/config/index.html`)
+- [ ] `sourceCard`'s comment says cards are named Workspace or by folder id (`portal/config/templates.js`)
 
 ### Verification
 - Validation: clean on pass 7 at 56820e0b (fresh-context subagent each pass)
