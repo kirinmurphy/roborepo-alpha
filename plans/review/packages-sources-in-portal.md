@@ -443,7 +443,10 @@ RoboRepo runs no push or sync.
       current one holds none of the user's files, and clear the scaffold an empty old workspace
       leaves (61f7c06b).
 - [x] Title folder cards by their path, mark the workspace "New skills go here", drop "How to back
-      it up", and show backup only where Git can tell (no sync guess, nothing outside Git).
+      it up", and show backup only where Git can tell (no sync guess, nothing outside Git) (ea2a2077).
+- [x] Make Local one folder: remove Add a Folder (and the add dialog's folder mode) and the "New
+      skills go here" badge; show Local's toolbar only for a message; drop the extra space under
+      Remote's toolbar.
 
 ## Validation
 
@@ -659,6 +662,10 @@ alternates which surface performs each step.
 - **Backup shows only what Git says,** by the user's choice: a folder's path can't tell a synced
   folder from one kept only here, so "Synced by" and "Only on this computer" were guesses. A folder
   outside Git shows no backup line (the CLI says "not in a Git repo"), and "How to back it up" is gone.
+- **Local is one folder: the workspace,** by the user's choice, superseding "Add a Folder stays after
+  setup" and the "New skills go here" badge. A second folder of skills only helps someone editing a
+  shared repo in place, and the workspace already takes an existing folder of skills in place. The
+  CLI still adds folder sources, and the portal lists one so it can be removed.
 
 ## Not tested
 
