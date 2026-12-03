@@ -55,7 +55,7 @@ The package service already provides every operation, and the CLI in
 | Action | Service call | CLI |
 | --- | --- | --- |
 | List sources | `listSources()`, `sourceInfo(id)` | `package source list`, `package source info` |
-| Add a source | `addSource({ location, id })` | `package source add <github-url\|folder>` |
+| Add a source | `addSource({ location, id })`; a folder is refused | `package source add <github-url>` |
 | Refresh a GitHub source | `refreshSources(id)` | `package source refresh` |
 | Turn a source on or off | `setSourceEnabled(id, enabled)` | `package source enable\|disable` |
 | Remove a source | `removeSource(id, { keepInstalled })` | `package source remove [--keep-installed]` |
@@ -204,7 +204,7 @@ flowchart LR
 | `GET /api/packages/sources` | `listSources()` | server |
 | `GET /api/packages/sources/:id` | `sourceInfo(id)`, for the package IDs a source offers | server |
 | `GET /api/packages/source-id?location=&kind=` | `defaultSourceId()`: the id an add would derive, shown in the add dialog | server |
-| `POST /api/packages/sources` `{ location, id? }` | `addSource()` | child for a GitHub URL, server for a folder |
+| `POST /api/packages/sources` `{ location, id? }` | `addSource()` | child for a GitHub URL, server for refusing a folder |
 | `POST /api/packages/sources/:id/refresh` | `refreshSources(id)` | child |
 | `POST /api/packages/sources/:id/enabled` `{ enabled }` | `setSourceEnabled()` | server |
 | `DELETE /api/packages/sources/:id?keepInstalled=1` | `removeSource()` | server |
@@ -715,7 +715,8 @@ install refused because its plan changed after the preview is covered by
 - **Local is one folder: the workspace,** by the user's choice, superseding "Add a Folder stays after
   setup" and the "New skills go here" badge. A second folder of skills only helps someone editing a
   shared repo in place, and the workspace already takes an existing folder of skills in place. The
-  CLI still adds folder sources, and the portal lists one so it can be removed.
+  CLI still adds folder sources, and the portal lists one so it can be removed. (Superseded below:
+  no surface adds a folder as a source.)
 - **No surface adds a folder as a source; a folder of skills becomes the workspace,** by the user's
   choice in review, answering the plan's open question. `roborepo package source add` and the
   portal's add take a GitHub repo only, and refuse a folder with how to use it instead. Folder
@@ -787,6 +788,9 @@ None.
 - [x] `sourceCard`'s comment says cards are named Workspace or by folder id (`portal/config/templates.js`) — fixed in review (ddc77211)
 - [x] Decided in review: no surface adds a folder as a source — done (c227edaf); recorded in the Decision Log
 - [x] The CLI said a move "copied" the old workspace when it held nothing to copy — fixed in review (32b1b965)
+- [x] The CLI doc promised a name-clash warning on source add that no add can raise now — removed with its dead CLI and portal code (e6102ebc)
+- [x] The folder refusal named only Choose a Folder, which shows only during setup — fixed in review (e6102ebc)
+- [x] Comments still described folder adds and the add's tab kind (`portal/config/api.js`, `scripts/cli/package-sources.mjs`) — fixed in review (e6102ebc)
 
 ### Verification
 - Validation: clean on pass 7 at 56820e0b (fresh-context subagent each pass)
