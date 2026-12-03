@@ -60,7 +60,7 @@ hr.banner-break { border: none; border-top: 1px solid var(--line); margin: var(-
 .waste-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   gap: var(--space-md); }
 .waste-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: var(--space-md) var(--space-lg); display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-xl); row-gap: var(--space-xs);
+  padding: var(--space-md); display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-lg); row-gap: var(--space-xs);
   align-items: start; position: relative; }
 .waste-range { grid-column: 1 / -1; }
 /* Accent edge on the card, tinted by the severity grade (set via .grade-* on .waste-big).

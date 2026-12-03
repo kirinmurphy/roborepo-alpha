@@ -581,6 +581,8 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 /* On the label, not the trigger, which would draw a second, detached underline under the caret. */
 .backlog-breadcrumb .dropdown-trigger:hover .dropdown-label { text-decoration: underline; }
 .backlog-directory {
+  /* The pin column's width; a row without a pin pads by the same amount to stay lined up. */
+  --backlog-pin-width: 36px;
   display: grid;
   gap: 0;
   border: 1px solid var(--line);
@@ -606,7 +608,7 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
+  width: var(--backlog-pin-width);
   border: 0;
   padding: 0;
   background: none;
@@ -626,7 +628,7 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 /* No column for the missing chevron. */
 .backlog-directory-row.has-no-chevron { grid-template-columns: auto minmax(0, 1fr) auto; }
 /* A row with no pin (No namespace) stays lined up with the rows that have one. */
-.backlog-directory > .backlog-directory-row.has-no-chevron { padding-right: var(--space-2xl); }
+.backlog-directory > .backlog-directory-row.has-no-chevron { padding-right: calc(var(--backlog-pin-width) + var(--space-2xs)); }
 @media (max-width: 560px) {
   /* The counts would squeeze the label until it broke mid-word, so they drop below it. */
   .backlog-directory-row { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--space-3xs); }
@@ -692,7 +694,7 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 /* The breadcrumb, Next up, and All Plans, like Needs prioritization and Prioritized, read as separate
  * parts of the page. */
 .groups > * + .backlog-section,
-.backlog-ordering > .backlog-section + .backlog-section { margin-top: var(--space-sm); }
+.backlog-ordering > .backlog-section + .backlog-section { margin-top: var(--space-md); }
 .backlog-ordering { display: grid; gap: var(--space-md); }
 .backlog-order-list { display: grid; gap: var(--space-xs); }
 .backlog-order-list[data-drop-target] { min-height: 3rem; }
