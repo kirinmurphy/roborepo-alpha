@@ -42,6 +42,22 @@ function selectorAt(source, index) {
   return source.slice(close + 1, open).replace(/\/\*[\s\S]*?\*\//g, "").trim().split(/\s*,\s*/)[0];
 }
 
+// The `font` shorthand without its "/ line-height" part, which may be a function with spaces inside
+// (`/calc(1em + 8px)`): skip from "/" to the end of that token, counting parentheses.
+function withoutLineHeight(value) {
+  const slash = value.indexOf("/");
+  if (slash === -1) return value;
+  let i = slash + 1;
+  while (value[i] === " ") i += 1;
+  let depth = 0;
+  for (; i < value.length; i += 1) {
+    if (value[i] === "(") depth += 1;
+    else if (value[i] === ")") depth -= 1;
+    else if (value[i] === " " && depth === 0) break;
+  }
+  return value.slice(0, slash) + value.slice(i);
+}
+
 function lineAt(source, index) {
   return source.slice(0, index).split("\n").length;
 }
@@ -57,7 +73,7 @@ for (const file of cssFiles(portalDir)) {
       const at = match.index + lead.length;
       const selector = selectorAt(source, at);
       // In the `font` shorthand, a value after "/" is the line height, not the font size.
-      const sized = prop === "font" ? value.replace(/\/\s*\S+/g, "") : value;
+      const sized = prop === "font" ? withoutLineHeight(value) : value;
       const bad = [...sized.matchAll(PX)]
         .map((m) => Number(m[1]))
         .filter(isBad)
