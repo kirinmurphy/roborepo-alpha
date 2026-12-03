@@ -957,13 +957,19 @@ export function sourceCard(source, items, callbacks, sectionCallbacks, { workspa
       ...(item.packageState?.updateAvailable && !item.packageState.sourceChanged ? ["update"] : []),
     ],
   }));
-  const name = sourceName(source);
+  // A folder is titled by its `~/…` path, the workspace by the folder the user chose (its packages
+  // sit in a folder inside); the full path shows on hover.
+  const path = source.type === "git" ? null : source.id === "local" && workspace?.display ? workspace.display : source.displayLocation || source.location;
+  const name = path || sourceName(source);
   const card = standardSection({ categoryId: `source-${source.id}`, category: name, items: rows }, sectionCallbacks);
   card.classList.add("source-card");
   card.dataset.sourceId = source.id;
   const head = card.querySelector(".panel-head");
 
   const title = fill(tpl("tpl-source-card-head"), { name });
+  if (path) title.querySelector('[data-slot="name"]').title = source.id === "local" ? workspace?.root || source.location : source.location;
+  // /skill-write saves into the workspace; every other folder is only read.
+  title.querySelector('[data-slot="new-skills"]').hidden = source.id !== "local";
   title.querySelector('[data-slot="disabled"]').hidden = source.enabled;
   const linkSlot = title.querySelector('[data-slot="link"]');
   if (link) linkSlot.replaceWith(sourceLink(link, name));
@@ -979,23 +985,13 @@ export function sourceCard(source, items, callbacks, sectionCallbacks, { workspa
   }
   head.replaceChildren(title, controls);
 
-  // A folder's path and backup matter, since it is the copy in use; a repo's link says where it is.
-  if (source.type !== "git") {
-    // The workspace is named by the folder the user chose (its packages sit in a folder inside),
-    // and any other folder by its `~/…` path; the full path shows on hover.
-    const shown = source.id === "local" && workspace?.display ? workspace.display : source.displayLocation || source.location;
-    const meta = fill(tpl("tpl-source-card-meta"), { location: shown, error: source.error || "" });
-    meta.querySelector('[data-slot="location"]').title = source.location;
+  // A folder is the copy in use, so its Git state shows when Git can tell; a repo's link says where
+  // it is.
+  const backup = source.type !== "git" ? sourceBackup(source.backup) : null;
+  if (backup || (source.type !== "git" && source.error)) {
+    const meta = fill(tpl("tpl-source-card-meta"), { error: source.error || "" });
     meta.querySelector('[data-slot="error"]').hidden = !source.error;
-    const backup = sourceBackup(source.backup);
-    // Workspace backs up by moving into a synced folder or a Git clone, from its own menu.
-    if (backup && source.id === "local") {
-      backup.querySelector('[data-slot="help"]').replaceChildren(
-        ...backup.querySelector('[data-slot="help"]').querySelectorAll("summary"),
-        Object.assign(document.createElement("p"), { textContent: "Move it into a synced folder (Dropbox, iCloud Drive) or a Git repo you push: Move to Another Folder, in this card's menu." }),
-      );
-    }
-    if (backup) meta.querySelector('[data-slot="location"]').after(backup);
+    if (backup) meta.prepend(backup);
     head.after(meta);
   } else if (source.error) {
     const error = document.createElement("div");
@@ -1112,6 +1108,7 @@ function groupToggle(source, items, name, { onGroupToggle }) {
 // the source's id otherwise (a folder, or a `file://` repo whose display is a path).
 export function sourceName(source) {
   if (source.id === "local") return "Workspace";
+  if (source.type !== "git") return source.displayLocation || source.location || source.id;
   return sourceWebUrl(source) && source.display ? source.display : source.id;
 }
 
@@ -1131,15 +1128,15 @@ export function sourceLink(url, label) {
 
 // Where a Local folder is kept besides this computer. The folder stays the copy in use; backing it
 // up is a Git repo the user pushes or a synced folder, never a switch to installing it from Remote.
+// Only what Git can say for certain: a folder outside Git shows nothing, since its path can't tell
+// a synced folder from one kept only here.
 const BACKUP_TEXT = {
-  "local-only": () => "Only on this computer",
-  "git-no-remote": () => "Git repo with no remote: only on this computer",
+  "git-no-remote": () => "Git repo with no remote",
   "git-uncommitted": (b) => `${b.changes} uncommitted change${b.changes === 1 ? "" : "s"}`,
   "git-unpushed": (b) => (b.ahead ? `${b.ahead} commit${b.ahead === 1 ? "" : "s"} not pushed` : "Branch not pushed"),
   "git-backed-up": (b) => `Backed up to ${b.upstream}`,
-  "synced": (b) => `Synced by ${b.provider}`,
 };
-const BACKUP_AT_RISK = new Set(["local-only", "git-no-remote", "git-uncommitted", "git-unpushed"]);
+const BACKUP_AT_RISK = new Set(["git-no-remote", "git-uncommitted", "git-unpushed"]);
 
 function sourceBackup(backup) {
   const text = BACKUP_TEXT[backup?.state];
@@ -1148,8 +1145,6 @@ function sourceBackup(backup) {
   const label = node.querySelector('[data-slot="label"]');
   label.textContent = text(backup);
   node.classList.toggle("at-risk", BACKUP_AT_RISK.has(backup.state));
-  // The how-to is for a folder nothing keeps yet; a Git repo with pending work only needs a push.
-  node.querySelector('[data-slot="help"]').hidden = !["local-only", "git-no-remote"].includes(backup.state);
   return node;
 }
 

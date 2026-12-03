@@ -69,9 +69,11 @@ use, and later edits take effect without installing or updating anything.
    `backup:` line.
    - Git repo with changes or unpushed commits: offer to commit the new package folder (that path
      only) and push. Do neither without a yes.
-   - Synced folder or already backed up: nothing to do.
-   - Only on this computer: say so in one line, and that the Workspace card's menu on the Local
-     tab has **Move to Another Folder**. Do not move it unasked.
+   - Git repo with no remote: say in one line that nothing is pushed anywhere yet.
+   - Backed up: nothing to do.
+   - Not in a Git repo: RoboRepo can't tell whether a sync service keeps the folder. If the user
+     hasn't said, mention once that a synced folder or a pushed Git repo backs it up, and that the
+     workspace card's menu on the Local tab has **Move to Another Folder**. Do not move it unasked.
 
 ## Boundaries
 

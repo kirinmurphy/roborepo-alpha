@@ -113,9 +113,12 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByRole("tab", { name: /Local/ }).click();
   await expect(page.locator(".sources-onboarding")).toHaveCount(0);
   await expect(sourceRow(page, "local")).toContainText("UI Own Pkg");
-  await expect(sourceRow(page, "local").locator(".source-location")).toHaveAttribute("title", workspacePackages);
-  // Workspace's menu holds Move instead of Remove.
-  await sourceRow(page, "local").getByRole("button", { name: "Workspace actions" }).click();
+  // The workspace card is titled by its folder and marked as where new skills go; its menu holds
+  // Move instead of Remove.
+  const workspaceTitle = sourceRow(page, "local").locator(".source-title h2");
+  await expect(workspaceTitle).toHaveText(/^(~|\/)/);
+  await expect(sourceRow(page, "local").getByText("New skills go here")).toBeVisible();
+  await sourceRow(page, "local").getByRole("button", { name: `${await workspaceTitle.textContent()} actions` }).click();
   await expect(sourceRow(page, "local").getByRole("button", { name: "Move to Another Folder" })).toBeVisible();
   await expect(sourceRow(page, "local").getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -131,10 +134,12 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.getByLabel("Source id").fill("uifolder");
   await page.getByRole("button", { name: "Add Folder", exact: true }).click();
   await expect(sourceRow(page, "uifolder")).toBeVisible();
-  await expect(page.locator(".sources-status")).toContainText("Added uifolder: 1 package.");
-  // The folder is in neither Git nor a synced folder, so the row says so and offers the how-to.
-  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toContainText("Only on this computer");
-  await expect(sourceRow(page, "uifolder").getByText("How to back it up")).toBeVisible();
+  await expect(page.locator(".sources-status")).toContainText(/Added .*ui-folder: 1 package\./);
+  // A folder is titled by its path, has no new-skills tag, and, being outside Git, shows no backup
+  // line: its path can't tell a synced folder from one kept only here.
+  await expect(sourceRow(page, "uifolder").locator(".source-title h2")).toHaveText(/ui-folder$/);
+  await expect(sourceRow(page, "uifolder").getByText("New skills go here")).toBeHidden();
+  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toHaveCount(0);
   expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uifolder");
 
   // CLI: add the GitHub source. The portal shows it after a reload, with its package on Remote.
@@ -303,7 +308,8 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);
   expect(cliJson("package", "source", "list").map((source) => source.id)).not.toContain("uiteam");
   await page.getByRole("tab", { name: /Local/ }).click();
-  await removeFromMenu(sourceRow(page, "uifolder"), "uifolder");
+  // A folder's menu is named by its path, like its title.
+  await removeFromMenu(sourceRow(page, "uifolder"), await sourceRow(page, "uifolder").locator(".source-title h2").textContent());
   await expect(dialog(page)).toContainText("The folder's files stay.");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();

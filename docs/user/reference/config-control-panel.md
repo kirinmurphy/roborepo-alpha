@@ -198,10 +198,10 @@ A source with two or more packages also has a switch that turns them all on or o
 repo with two or more, the skills that are on are listed first; the rest fold behind a row that
 counts them ("12 skills not turned on") with **Show** and **Hide**, closed by default. Turning one
 on moves it above that row, and turning it off counts it back without opening the list.
-A folder shows its name and location, starting with `~` when it is under your home folder (the
-full path shows on hover); the Workspace card names the folder you chose for it. The built-in
-library is the System tab itself, so it has no card. On a used Local tab the workspace folder
-(`local`, shown as **Workspace**) always has a card, even while empty, because that is where
+A folder's card is titled by its path, starting with `~` when it is under your home folder (the
+full path shows on hover); the workspace's card shows the folder you chose for it. The built-in
+library is the System tab itself, so it has no card. On a used Local tab the workspace (`local`)
+always has a card, even while empty, marked **New skills go here**, because that is where
 `/skill-write` saves a skill. Its three-dot menu holds **Move to Another Folder** instead of Remove.
 
 #### Moving the workspace
@@ -231,14 +231,13 @@ left as it was; delete it once you have checked the new one. One holding none is
 files and empty folders RoboRepo made there, and the folder itself stays. `roborepo workspace move <folder>` does the same from the
 CLI. A workspace set by `ROBOREPO_WORKSPACE_ROOT` can't be moved from here.
 
-Each Local source also says where its folder is kept besides this computer: **Only on this
-computer**, a Git repo's uncommitted changes or unpushed commits, **Backed up to** its upstream
-branch, or **Synced by** a sync service such as iCloud Drive or Dropbox. A folder kept nowhere
-else offers **How to back it up**: keep it in a Git repo you push, or in a synced folder. The
-folder stays the copy in use either way; on another computer, clone the repo and add it as a
-folder to keep editing it, or add it on Remote for pinned copies. `roborepo package source list`
-prints the same status on a `backup:` line. For the workspace, **How to back it up** points to
-**Move to Another Folder**. Every source but the workspace has **Remove**. Turning
+A Local folder in a Git repo also shows its backup state, read from Git: **Git repo with no
+remote**, its uncommitted changes or unpushed commits, or **Backed up to** its upstream branch. A
+folder outside Git shows none, since its path can't tell a synced folder (iCloud Drive, Dropbox,
+Syncthing) from one kept only here. The folder stays the copy in use either way; on another
+computer, clone the repo and add it as a folder to keep editing it, or add it on Remote for pinned
+copies. `roborepo package source list` prints the same status on a `backup:` line, with `not in a
+Git repo` for a folder outside Git. Every source but the workspace has **Remove**. Turning
 a whole source off, refreshing it by hand, keeping its packages installed after removing it, and
 the trusted catalog listing are CLI-only (`roborepo package source disable|refresh|remove
 --keep-installed|trusted`).

@@ -225,6 +225,7 @@
       <div class="source-title">
         <h2 data-slot="name"></h2>
         <span data-slot="link"></span>
+        <span class="badge badge-info" data-slot="new-skills" hidden>New skills go here</span>
         <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
       </div>
     </template>
@@ -243,7 +244,6 @@
     </template>
     <template id="tpl-source-card-meta">
       <div class="source-card-meta">
-        <div class="source-location" data-slot="location"></div>
         <div class="item-status error" data-slot="error"></div>
       </div>
     </template>
@@ -290,14 +290,7 @@
       </div>
     </template>
     <template id="tpl-source-backup">
-      <div class="source-backup">
-        <span data-slot="label"></span>
-        <details class="source-backup-help" data-slot="help">
-          <summary>How to back it up</summary>
-          <p>Keep this folder in a Git repo you push, or in a synced folder such as iCloud Drive or Dropbox. It stays in use here either way.</p>
-          <p>On another computer, add the clone here, or add the repo on Remote.</p>
-        </details>
-      </div>
+      <div class="source-backup"><span data-slot="label"></span></div>
     </template>
     <template id="tpl-source-remove">
       <div class="source-remove">
