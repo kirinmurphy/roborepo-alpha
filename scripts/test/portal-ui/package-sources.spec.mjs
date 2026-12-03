@@ -576,8 +576,8 @@ test("uninstall is a Settings action that lists what goes before it runs", async
 });
 
 // Moving the workspace from its card's menu: the dialog says where it will land (its own folder
-// inside one that holds other things), the move copies it there, and the tab says so and that the
-// old folder is unchanged. The workspace is moved back and the choice forgotten afterwards, so the
+// inside one that holds other things), the move copies it there, and the tab says where skills now
+// go; the old workspace held none of the user's files, so nothing is said about keeping it. The workspace is moved back and the choice forgotten afterwards, so the
 // other tests keep a never-chosen workspace.
 test("the first step moves the workspace to a chosen folder", async ({ page }) => {
   const picked = path.join(cliEnv.HOME, "ui-synced");
@@ -597,7 +597,7 @@ test("the first step moves the workspace to a chosen folder", async ({ page }) =
     await pickFolder(dialog.locator("folder-picker"), picked);
     await expect(dialog.locator("#workspace-move-preview")).toHaveText("Your skills will be kept in ~/ui-synced/roborepo-workspace.");
     await dialog.getByRole("button", { name: "Keep Skills Here" }).click();
-    await expect(page.locator(".sources-status")).toContainText("Moved your skills to ~/ui-synced/roborepo-workspace.");
+    await expect(page.locator(".sources-status")).toHaveText("Your skills now go in ~/ui-synced/roborepo-workspace.");
     // The first step names the chosen folder as a person reads it; the full path is on hover.
     const location = page.locator('.sources-onboarding [data-slot="folder-location"]');
     await expect(location).toHaveText("~/ui-synced/roborepo-workspace");

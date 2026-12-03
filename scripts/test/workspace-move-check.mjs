@@ -79,6 +79,7 @@ try {
   const destination = path.join(home, "Dropbox", "roborepo-workspace");
   assert.equal(moved.result.mode, "copy");
   assert.equal(moved.result.fromDisplay, "~/.roborepo/workspace");
+  assert.equal(moved.result.kept, true, "the old folder held the user's skill, so it is kept");
   assert.equal(moved.live, path.join(destination, "packages"));
   assert.deepEqual({ origin: moved.info.origin, userFiles: moved.info.userFiles }, { origin: "chosen", userFiles: 1 });
   assert.ok(fs.existsSync(path.join(destination, "packages", "mine", "skills", "mine", "SKILL.md")), "the skill was copied");
@@ -136,9 +137,15 @@ try {
   fs.mkdirSync(outer, { recursive: true });
   fs.writeFileSync(path.join(outer, "workspace.json"), JSON.stringify({ schemaVersion: 1, kind: "managed-workspace", directories: { packages: "." } }));
   run(holdHome, `async (m) => m.moveWorkspace(${JSON.stringify(inner)})`);
+  // Finder's .DS_Store files are not the user's: the empty workspace still gives way.
+  fs.writeFileSync(path.join(inner, ".DS_Store"), "");
+  fs.writeFileSync(path.join(inner, "packages", ".DS_Store"), "");
+  assert.equal(run(holdHome, "async (m) => m.workspaceInfo().userFiles"), 0);
   const gaveWay = run(holdHome, "async (m) => m.moveWorkspace('~/team')");
   assert.equal(gaveWay.mode, "adopt");
-  assert.deepEqual(fs.readdirSync(inner), [], "the empty workspace's scaffold is cleared");
+  assert.equal(gaveWay.kept, false, "the empty old workspace was cleared, not kept");
+  // The folder itself stays, so its own .DS_Store does too; the scaffold and its folders are gone.
+  assert.deepEqual(fs.readdirSync(inner).filter((name) => name !== ".DS_Store"), [], "the empty workspace's scaffold is cleared");
   assert.equal(run(holdHome, "async (m) => m.workspaceInfo().userFiles"), 0);
   run(holdHome, `async (m) => m.moveWorkspace(${JSON.stringify(path.join(holdHome, "elsewhere"))})`);
   fs.mkdirSync(path.join(holdHome, "elsewhere", "skills", "mine"), { recursive: true });

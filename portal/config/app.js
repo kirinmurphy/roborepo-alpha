@@ -691,7 +691,7 @@ const expandedSources = new Set();
 const sourceCallbacks = {
   onInstallAll: (source) => installAllFlow(source),
   // Moving the workspace copies it, repoints RoboRepo, and re-applies it to the harnesses; the page
-  // says where it went and that the old folder is untouched.
+  // says where it went, and, when the old folder held the user's files, that it is untouched.
   async onMoveWorkspace() {
     const folder = await workspaceMoveDialog.ask();
     if (!folder) return;
@@ -700,7 +700,9 @@ const sourceCallbacks = {
     render(lastSnapshot);
     try {
       const moved = await api.moveWorkspace(folder);
-      const where = moved.mode === "adopt" || moved.mode === "use" ? `Using ${moved.display}.` : `Moved your skills to ${moved.display}. ${moved.fromDisplay} is unchanged; delete it once you've checked the new one.`;
+      const where = moved.mode === "adopt" || moved.mode === "use" ? `Using ${moved.display}.`
+        : moved.kept ? `Moved your skills to ${moved.display}. ${moved.fromDisplay} is unchanged; delete it once you've checked the new one.`
+        : `Your skills now go in ${moved.display}.`;
       sourcesState.status = moved.applied
         ? { text: where }
         : { text: `${where} Re-applying them to your harnesses failed: ${moved.applyError}. Run roborepo workspace apply.`, error: true };

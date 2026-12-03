@@ -48,7 +48,8 @@ export function workspaceCommand(args) {
 }
 
 // Copies the workspace into <folder> (or adopts one already there), points RoboRepo at it, and
-// re-applies it to every harness. The old folder stays as it was.
+// re-applies it to every harness. An old folder holding the user's files stays as it was; an empty
+// one is cleared of what RoboRepo made there.
 async function workspaceMove(args) {
   if (args.length !== 1) {
     console.error("usage: roborepo workspace move <folder>");
@@ -65,7 +66,9 @@ async function workspaceMove(args) {
   }
   console.log(moved.mode !== "copy" ? `workspace: using ${moved.display}` : `workspace: copied ${moved.fromDisplay} to ${moved.display}`);
   process.stdout.write(await applyWorkspaceInChild());
-  console.log(`The old folder ${moved.fromDisplay} is unchanged; delete it once you have checked the new one.`);
+  console.log(moved.kept
+    ? `The old folder ${moved.fromDisplay} is unchanged; delete it once you have checked the new one.`
+    : `The old folder ${moved.fromDisplay} held none of your files; RoboRepo removed what it had made there.`);
 }
 
 // Re-applies what the workspace provides (its packages that are on, its skills and commands) to

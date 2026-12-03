@@ -116,7 +116,9 @@ export function moveWorkspace(input) {
   writeJsonStateAtomic(workspacePointerPath(), { workspaceRoot: plan.destination });
   useWorkspaceRoot(plan.destination);
   if (empty) clearScaffold(from, oldPackages);
-  return { ...plan, from, fromDisplay: displayPath(from) };
+  // `kept`: the old folder still holds the user's files, so they should check the new one before
+  // deleting it. An empty one was cleared above and may now hold the new workspace.
+  return { ...plan, from, fromDisplay: displayPath(from), kept: !empty };
 }
 
 // Removes what initializeWorkspace() made in a workspace that holds none of the user's files: its
@@ -167,6 +169,8 @@ export function userFiles(root) {
     }
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
+      // Finder writes .DS_Store into any folder it opens; it is never the user's work.
+      if (entry.name === ".DS_Store") continue;
       if (entry.isDirectory()) walk(full);
       else if (!SCAFFOLD_FILES.has(path.relative(root, full)) || !isScaffold(full)) found.push(path.relative(root, full));
     }
