@@ -439,6 +439,9 @@ RoboRepo runs no push or sync.
       keep-where-it-is action and its route; retitle step 2 "Add /skill-write to your harness";
       reword step 3; split steps with rules and put actions in a right column; make /skill-write
       turn the new skill on (2a8c0f16).
+- [x] Let the workspace change to a folder inside the current one, or one that holds it, while the
+      current one holds none of the user's files, and clear the scaffold an empty old workspace
+      leaves (61f7c06b).
 
 ## Validation
 
@@ -643,6 +646,11 @@ alternates which surface performs each step.
   picks; `roborepo workspace use` still records it from the CLI.
 - **`/skill-write` turns a new skill on,** by the user's choice: trying it right away is the common
   case, and its switch turns it off.
+- **Changing the workspace may nest it while the old one is empty,** by the user's choice (a change
+  replaces the workspace, it does not add one): a folder inside the current workspace, or one that
+  holds it, is refused only while the current one holds the user's files, which would be copied
+  into themselves or left inside the new workspace. An old workspace with none of the user's files
+  is cleared of the files and empty folders RoboRepo made; the folder itself stays.
 
 ## Not tested
 
