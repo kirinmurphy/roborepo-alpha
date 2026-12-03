@@ -8,7 +8,7 @@ import { composePackageCatalog, loadPackageCatalog, shadowedMessage, unavailable
 import { buildPackageLiveState } from "./package-probes.mjs";
 import { recordLiveInstall } from "./package-install-store.mjs";
 import { removeLockRecord } from "./package-lock.mjs";
-import { REGISTERED_COMPONENT_TYPES, forgetPackageRegistrations, readPackageRegistrations, recordPackageRegistrations, registrationsForRetiredPackage } from "./package-registrations.mjs";
+import { REGISTERED_COMPONENT_TYPES, forgetPackageRegistrations, readPackageRegistrations, recordPackageRegistrations, registeredComponent, registrationsForRetiredPackage } from "./package-registrations.mjs";
 import { migrateBareIdPackageStateWithReport } from "./package-provenance-migration.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
 import { ensureClaudeMcpPermission } from "./mcp-claude.mjs";
@@ -637,7 +637,10 @@ async function applyPackageComponents(pkg, { dryRun = false } = {}) {
   // place) comes out first. The record is replaced only after that removal returns, so a removal
   // that throws leaves those registrations recorded for the next run to retry.
   // One it had to leave in place (a config value it could not read) stays recorded beside the new ones.
-  const dropped = droppedComponents(readPackageRegistrations(pkg.id), pkg);
+  // Both sides are compared in recorded form, so a value expanded at record time matches its
+  // unexpanded declaration.
+  const declared = { components: pkg.components.filter((component) => UPDATE_REMOVED_TYPES.has(component.type)).map((component) => registeredComponent(pkg, component)) };
+  const dropped = droppedComponents(readPackageRegistrations(pkg.id), declared);
   const leftInPlace = dropped.length ? await removePackageComponents({ ...pkg, components: dropped }, { dryRun, partial: true }) : [];
   if (!dryRun) {
     setPackageApplied(pkg.id, true, pkg);
@@ -756,16 +759,27 @@ export async function reapplyPackage(pkgId, { previous = null } = {}) {
 // knows catalog packages, and once its install record goes nothing else names its components.
 // `pkg` is the package read from its own files. With no files left (`components` empty), only the
 // cleanup that needs none runs: rules re-render and orphaned skill and command projections go.
+// Returns false when a component had to be left in place (a config value it could not read): the
+// package then stays applied with only those components recorded, so a later reconcile retries.
 export async function retireStrandedPackage(pkg) {
   assertHarnessWriteAllowed();
   console.log(`disabling: ${pkg.label} (no longer resolvable)`);
   // With its files gone, what it registered comes from the copy recorded when it was applied.
   const registered = pkg.components.length ? null : registrationsForRetiredPackage(pkg.id);
-  await removePackageComponents(registered ? { ...pkg, components: registered.components } : pkg);
-  forgetPackageIds([pkg.id]);
-  forgetPackageRegistrations(pkg.id);
+  const target = registered ? { ...pkg, components: registered.components } : pkg;
+  const leftInPlace = await removePackageComponents(target, { partial: true });
+  await renderPermissionsAfterPackageChange(target);
+  if (leftInPlace.length) {
+    console.warn(`  warn: ${pkg.label} left ${leftInPlace.length} change(s) it could not read in place; the next reconcile retries them`);
+    recordPackageRegistrations(target, { keep: leftInPlace, keptOnly: true });
+  } else {
+    setPackageApplied(pkg.id, false);
+    forgetPackageIds([pkg.id]);
+    forgetPackageRegistrations(pkg.id);
+  }
   renderHomeRules();
   cleanupPackageProjections();
+  return leftInPlace.length === 0;
 }
 
 // Component types whose registration lives outside the package folder and is not swept by
@@ -823,6 +837,8 @@ export async function reconcileEnabledPackages(rest = []) {
     console.warn(`  warn: package ${id} is unresolved (${unresolved.get(id).reason}); kept. Reinstall it with \`roborepo package install <source>/${id}\` or remove it with \`roborepo package remove ${id}\`.`);
   }
   const stale = listed.filter((id) => !unresolved.has(id));
+  // Stale packages whose retirement left something in place keep their records for the next run.
+  const retrying = new Set();
   for (const id of stale) {
     console.warn(`${dryRun ? "  [dry-run] would remove" : "  remove"} stale package not in catalog: ${id}`);
     // Its files are gone, so what it registered (hooks, MCP servers, config patches) comes from the
@@ -831,7 +847,7 @@ export async function reconcileEnabledPackages(rest = []) {
     const registrations = readAppliedPackageIds().includes(id) ? registrationsForRetiredPackage(id) : null;
     if (!registrations) continue;
     if (dryRun) console.log(`  [dry-run] would remove what ${registrations.label || id} registered`);
-    else await retireStrandedPackage(registrations);
+    else if (!(await retireStrandedPackage(registrations))) retrying.add(id);
   }
   let reconciled = 0;
   const changedPackageIds = new Set();
@@ -856,9 +872,10 @@ export async function reconcileEnabledPackages(rest = []) {
   if (reconciled === 0) console.log("reconcile: no enabled packages");
   cleanupPackageProjections({ dryRun });
   if (!dryRun) {
-    forgetPackageIds(stale);
+    const retired = stale.filter((id) => !retrying.has(id));
+    forgetPackageIds(retired);
     // A retired package's lock record goes with it; nothing can resolve from it again.
-    for (const id of stale) removeLockRecord(id);
+    for (const id of retired) removeLockRecord(id);
   }
   return [...changedPackageIds];
 }

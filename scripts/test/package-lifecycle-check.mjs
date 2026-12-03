@@ -163,6 +163,48 @@ for (const pkgId of packageIds) {
   }
 }
 
+// An applied package removed from the catalog while one of its config values cannot be read:
+// reconcile retires everything else, keeps the package applied with that patch recorded, and
+// removes it on the run after the value is repaired.
+{
+  const appRoot = makeAppRoot({ prefix: "roborepo-package-retire-app-", fixturePackages: true });
+  const tmp = makeHome();
+  const env = { ...process.env, HOME: tmp, ROBOREPO_APP_ROOT: appRoot, ROBOREPO_STATE_ROOT: path.join(tmp, ".roborepo"), PATH: "/usr/bin:/bin" };
+  const fixtureCli = path.join(appRoot, "scripts", "cli", "main.mjs");
+  const run = (...args) => {
+    const result = spawnSync(process.execPath, [fixtureCli, ...args], { env, encoding: "utf8" });
+    assert.equal(result.status, 0, `roborepo ${args.join(" ")} should succeed\n${result.stdout}${result.stderr}`);
+  };
+  const settingsPath = path.join(tmp, ".claude", "settings.json");
+  const readSettings = () => JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+  const writeAllow = (value) => {
+    const current = readSettings();
+    current.permissions = { ...current.permissions, allow: value };
+    fs.writeFileSync(settingsPath, `${JSON.stringify(current, null, 2)}\n`);
+  };
+  const applied = () => JSON.parse(fs.readFileSync(path.join(tmp, ".roborepo", "applied-packages.json"), "utf8")).packages;
+  const registrationPath = path.join(tmp, ".roborepo", "packages", "registrations", "fixture-tool.json");
+  try {
+    run("package", "enable", "fixture-tool");
+    writeAllow("not a list");
+    fs.rmSync(path.join(appRoot, "globals", "packages", "fixture-tool"), { recursive: true, force: true });
+    run("package", "reconcile");
+    assert.doesNotMatch(JSON.stringify(readSettings().hooks || {}), /fixture-session\.mjs/, "retirement removes what it can read: the Claude hook entry");
+    assert.ok(applied().includes("fixture-tool"), "a retirement that left a patch in place keeps the package applied");
+    const left = JSON.parse(fs.readFileSync(registrationPath, "utf8")).components;
+    assert.deepEqual(left.map((component) => `${component.type}:${component.harness}`), ["config-patch:claude"], "and records only the patch it left");
+
+    writeAllow(["mcp__fixture-tool__lookup", "mcp__fixture-tool__register_edit", "Bash(ls:*)"]);
+    run("package", "reconcile");
+    assert.deepEqual(readSettings().permissions.allow, ["Bash(ls:*)"], "once readable, the next reconcile removes the package's items and keeps the user's");
+    assert.ok(!applied().includes("fixture-tool"), "and the package leaves the applied record");
+    assert.equal(fs.existsSync(registrationPath), false, "with its record forgotten");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(appRoot, { recursive: true, force: true });
+  }
+}
+
 {
   const tmp = makeHome();
   const env = { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: path.join(tmp, ".roborepo"), SKIP_MCP: "1" };

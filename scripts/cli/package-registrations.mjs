@@ -26,13 +26,13 @@ function registrationPath(id) {
 
 // A component reduced to what removal reads, with nothing left pointing into the package folder:
 // a hooks fragment is copied in, and config-patch values are stored already expanded.
-function registeredComponent(pkg, component) {
+export function registeredComponent(pkg, component) {
   switch (component.type) {
     case "hooks":
       return {
         type: "hooks",
         harness: component.harness,
-        fragment: JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8")),
+        fragment: component.fragment || JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8")),
         scripts: (component.scripts || []).map((script) => path.basename(script)),
       };
     case "config-patch":
@@ -46,15 +46,13 @@ function registeredComponent(pkg, component) {
 }
 
 // Record (or clear) what `pkg` registered. Called on every apply, so the copy follows the package's
-// current revision. `keep` holds recorded components a removal had to leave in place; they stay
-// recorded so a later run can still take them out.
-export function recordPackageRegistrations(pkg, { keep = [] } = {}) {
-  const components = [
-    ...pkg.components
-      .filter((component) => REGISTERED_COMPONENT_TYPES.has(component.type))
-      .map((component) => registeredComponent(pkg, component)),
-    ...keep,
-  ];
+// current revision. `keep` holds config-patch components a removal had to leave in place; they
+// stay recorded so a later run can still take them out. `keptOnly` records just those, for a
+// package that is leaving.
+export function recordPackageRegistrations(pkg, { keep = [], keptOnly = false } = {}) {
+  const declared = keptOnly ? [] : pkg.components.filter((component) => REGISTERED_COMPONENT_TYPES.has(component.type));
+  // Expanding a value already recorded expanded leaves it as it is.
+  const components = [...declared, ...keep].map((component) => registeredComponent(pkg, component));
   if (!components.length) {
     forgetPackageRegistrations(pkg.id);
     return;
