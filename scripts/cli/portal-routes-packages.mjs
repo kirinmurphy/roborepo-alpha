@@ -9,6 +9,7 @@
 import os from "node:os";
 import path from "node:path";
 import { send, readJsonBody } from "./portal-routes-http.mjs";
+import { displayPath } from "./portal-routes-folders.mjs";
 import { defineRoutes } from "./portal-router.mjs";
 import {
   PackageServiceError,
@@ -101,7 +102,8 @@ export const packagesRoutes = defineRoutes([
     method: "GET",
     path: "/api/packages/sources",
     handler: (req, res) => {
-      answer(res, () => listSources());
+      // A folder's card names it as a person reads it (`~/…`); the full path stays in `location`.
+      answer(res, () => listSources().map((source) => (source.type === "git" ? source : { ...source, displayLocation: displayPath(source.location) })));
       return true;
     },
   },

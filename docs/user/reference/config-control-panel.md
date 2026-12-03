@@ -193,7 +193,8 @@ A source with two or more packages also has a switch that turns them all on or o
 repo with two or more, the skills that are on are listed first; the rest fold behind a row that
 counts them ("12 skills not turned on") with **Show** and **Hide**, closed by default. Turning one
 on moves it above that row, and turning it off counts it back without opening the list.
-A folder shows its name and location. The built-in library is the System tab itself, so it has no
+A folder shows its name and location, starting with `~` when it is under your home folder (the
+full path shows on hover); the Workspace card names the folder you chose for it. The built-in library is the System tab itself, so it has no
 card. The workspace folder (`local`, shown as **Workspace**) always has a card on Local, even while
 empty, because that is where `/skill-write` saves a skill. Its three-dot menu holds **Move to
 Another Folder** instead of Remove.

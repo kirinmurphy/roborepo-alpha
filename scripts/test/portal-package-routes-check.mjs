@@ -132,12 +132,16 @@ try {
   fs.writeFileSync(path.join(homeFolder, "rules.md"), "## Route tilde\n");
   const addedTilde = await ok("POST", "/api/packages/sources", { location: "~/tilde-packages", id: "routetilde" });
   assert.equal(addedTilde.source.location, path.join(roots.home, "tilde-packages"));
+  // A folder is listed by its `~/…` path for the card; a repo has no folder to show.
+  const listedTilde = (await ok("GET", "/api/packages/sources")).find((source) => source.id === "routetilde");
+  assert.equal(listedTilde.displayLocation, "~/tilde-packages");
   await ok("DELETE", "/api/packages/sources/routetilde");
   const addedGit = await ok("POST", "/api/packages/sources", { location: repo.url, id: "team" });
   assert.equal(addedGit.source.type, "git");
   assert.deepEqual(addedGit.packages, ["routetool"]);
   const listed = await ok("GET", "/api/packages/sources");
   assert.deepEqual(listed.map((source) => source.id).sort(), ["builtin", "local", "routefolders", "team"]);
+  assert.equal(listed.find((source) => source.id === "team").displayLocation, undefined);
   assert.deepEqual((await ok("GET", "/api/packages/sources/team")).packages, ["routetool"]);
 
   // A refusal keeps the message the CLI prints for the same case, its code, and its status.

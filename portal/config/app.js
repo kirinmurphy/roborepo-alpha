@@ -437,7 +437,7 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
     if (!bySource.has(item.sourceId)) bySource.set(item.sourceId, []);
     bySource.get(item.sourceId).push(item);
   }
-  const cards = (options) => sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourceCallbacks, sectionCallbacks, options));
+  const cards = (options) => sources.map((source) => tmpl.sourceCard(source, bySource.get(source.id) || [], sourceCallbacks, sectionCallbacks, { ...options, workspace: workspaceData }));
   const orphans = [...bySource].filter(([id]) => !sources.some((source) => source.id === id)).flatMap(([, items]) => items);
   const rendered = [
     ...attention.map((section) => renderSection(section, contextCost)),

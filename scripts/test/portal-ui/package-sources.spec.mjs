@@ -581,7 +581,10 @@ test("the Workspace card moves the workspace to a chosen folder", async ({ page 
     await expect(dialog.locator("#workspace-move-preview")).toHaveText("Your skills will be kept in ~/ui-synced/roborepo-workspace.");
     await dialog.getByRole("button", { name: "Keep Skills Here" }).click();
     await expect(page.locator(".sources-status")).toContainText("Moved your skills to ~/ui-synced/roborepo-workspace.");
-    await expect(sourceRow(page, "local")).toContainText(path.join(picked, "roborepo-workspace", "packages"));
+    // The card names the chosen folder as a person reads it; the full path is on hover.
+    const location = sourceRow(page, "local").locator(".source-location");
+    await expect(location).toHaveText("~/ui-synced/roborepo-workspace");
+    await expect(location).toHaveAttribute("title", path.join(picked, "roborepo-workspace", "packages"));
     expect(cli("workspace", "status").stdout).toContain("location: chosen");
     expect(fs.existsSync(path.join(picked, "Photos"))).toBe(true);
   } finally {

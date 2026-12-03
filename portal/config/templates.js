@@ -927,8 +927,8 @@ export function sourcesToolbar(tab, state, { onAdd }) {
 // them all on or off, then the menu holding Remove. A row has no Remove: its switch turns it off,
 // and the header removes the source. A folder also says where it is and whether it is backed up.
 // Callbacks: onRemove(source), onGroupToggle(source, items, enabled). `inSetup`: Local's steps sit
-// above, and they already say how to save a skill.
-export function sourceCard(source, items, callbacks, sectionCallbacks, { inSetup = false } = {}) {
+// above, and they already say how to save a skill. `workspace`: GET /api/workspace, or null.
+export function sourceCard(source, items, callbacks, sectionCallbacks, { inSetup = false, workspace = null } = {}) {
   const link = sourceWebUrl(source);
   const rows = items.map((item) => ({
     ...item,
@@ -961,7 +961,11 @@ export function sourceCard(source, items, callbacks, sectionCallbacks, { inSetup
 
   // A folder's path and backup matter, since it is the copy in use; a repo's link says where it is.
   if (source.type !== "git") {
-    const meta = fill(tpl("tpl-source-card-meta"), { location: source.location, error: source.error || "" });
+    // The workspace is named by the folder the user chose (its packages sit in a folder inside),
+    // and any other folder by its `~/…` path; the full path shows on hover.
+    const shown = source.id === "local" && workspace?.display ? workspace.display : source.displayLocation || source.location;
+    const meta = fill(tpl("tpl-source-card-meta"), { location: shown, error: source.error || "" });
+    meta.querySelector('[data-slot="location"]').title = source.location;
     meta.querySelector('[data-slot="error"]').hidden = !source.error;
     const backup = sourceBackup(source.backup);
     // Workspace backs up by moving into a synced folder or a Git clone, from its own menu.
