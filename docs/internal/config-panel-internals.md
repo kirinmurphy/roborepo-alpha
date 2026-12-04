@@ -115,9 +115,8 @@ installs nothing and flips the switch back. Adding a GitHub source with one pack
 The group switch (`onGroupToggle`) installs what is missing, through the Install All dialog when
 that is two or more, then enables every package; when it installs exactly one, that one goes
 through the same `needsConfirmation` check, and Cancel leaves the group switch off. Off disables
-them all. `checkForUpdates` refreshes
-each enabled GitHub source when the page loads and then at most hourly while it is open, and
-re-reads everything when one changed. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
+them all. `checkForUpdates` refreshes each enabled GitHub source when the page loads and then at
+most hourly while it is open, and re-reads everything when one changed. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
 are described in [package-sources.md](package-sources.md#the-portal).
 
 ### Repo inspector endpoints
