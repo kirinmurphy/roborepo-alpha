@@ -7,7 +7,7 @@ import { callerProcessIds } from "../../modules/developer-runtime/process-ancest
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
 import { RESERVED_PLANS_BRANCH, linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
 import { inspectBranchLanding } from "../../modules/repositories/worktree-landed.mjs";
-import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
+import { checkWorktreeRemoval, isCurrentCheckout } from "../../modules/repositories/worktree-guards.mjs";
 import { removeLandedBranch, removeWorktree, retryBranchRetirement } from "../../modules/repositories/worktree-removal.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
@@ -47,12 +47,15 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
       if (scopedName && worktree.name !== scopedName) continue;
       if (selectedBranch && worktree.branch !== selectedBranch && worktree.name !== selectedBranch) continue;
       const kind = remove ? "confirmed" : "automatic";
+      // A worktree named with --remove and --confirm may be the one this command runs from: that is
+      // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
+      const allowCurrent = kind === "confirmed";
       const surveyTip = await worktreeTip(mainPath, worktree);
       let preservation = null;
       preservation = await assessWorktreePreservation(worktree.path, { branch: worktree.branch, base: landingBase, recorded });
       const landing = preservation?.landing || (worktree.branch ? await inspectBranchLanding(mainPath, worktree.branch, { base: landingBase, recorded }) : { landed: false, reason: "detached" });
       const guard = await checkWorktreeRemoval({
-        worktree, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath,
+        worktree, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath, allowCurrent,
         activePlan: activePlans.has(worktree.name), running: running.has(worktree.path),
         preservationEvidence: preservation?.state === "preserved",
       });
@@ -73,20 +76,24 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
           row.eligible = false;
         } else {
           const rechecked = await checkWorktreeRemoval({
-            worktree: fresh, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath,
+            worktree: fresh, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath, allowCurrent,
             activePlan: activeWorktreeNames(mainPath).has(fresh.name), running: (await runningPaths(discover, callers)).has(fresh.path),
             preservationEvidence: preservation?.state === "preserved",
           });
           if (!rechecked.ok) { row.reason = rechecked.reason; row.eligible = false; }
           else {
             const baseEvidence = preservation?.baseCommit ? { ref: preservation.baseRef, commit: preservation.baseCommit } : null;
+            // Step out of the worktree before removing it: Windows refuses to delete a folder a
+            // process is standing in, and nothing after this should run from a deleted folder.
+            const fromInside = isCurrentCheckout(fresh.path, process.cwd());
+            if (fromInside) process.chdir(mainPath);
             const result = await removeWorktree(mainPath, fresh, { kind, stateRoot, tip: freshTip, baseEvidence, authority: { scope: "proof", fingerprint: preservation.fingerprint, evidenceCommit: preservation.evidenceCommit } });
             row.outcomes.push(...(result.outcomes || []));
             if (result.entry?.branchDeleted === false) row.retryCommand = `roborepo git worktrees cleanup --remove ${fresh.name} --confirm --apply`;
             row.action = result.ok ? "removed" : result.kept ? "kept" : "failed";
             if (result.kept) row.eligible = false;
             row.reason = result.reason || null;
-
+            if (fromInside && result.ok) row.removedCurrent = true;
           }
         }
       }
@@ -185,6 +192,7 @@ export async function worktreeCleanupCommand(args) {
     const action = row.action === "kept" && row.eligible ? "eligible" : row.action;
     console.log(`${row.branch || row.name || "worktree"}: ${action} (${row.state || "unknown"})${row.reason ? ` — ${row.reason}` : ""}`);
   }
+  if (!options.json && rows.some((row) => row.removedCurrent)) console.log("This shell's folder was the removed worktree; cd elsewhere before running more commands.");
   if (!options.json && rows[0]?.legacyRecoveryPending) console.log(`Legacy recovery pending: ${rows[0].legacyRecoveryPending}; run roborepo git worktrees legacy-recovery`);
   if (options.apply && ((options.remove && rows.some((row) => row.action !== "removed")) || rows.some((row) => row.action === "failed"))) process.exitCode = 1;
   return rows;

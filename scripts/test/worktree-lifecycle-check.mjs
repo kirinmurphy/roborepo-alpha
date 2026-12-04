@@ -598,6 +598,31 @@ try {
     assert.equal(git(main, "for-each-ref", "--format=%(refname)", "refs/roborepo/abandoned", "refs/roborepo/worktree-archives"), "", "refused cleanup creates no recovery refs");
   }
   {
+    // An agent session cleans up its own merged worktree: run from inside it, the automatic sweep keeps
+    // it, and a named, confirmed removal takes it and leaves this process in the main checkout.
+    const { main, worktree } = repository("self");
+    const stateRoot = path.join(root, "self-state");
+    commit(worktree, "feature.txt", "feature\n");
+    git(main, "merge", "--squash", "feature");
+    git(main, "commit", "-qm", "landed feature");
+    const options = { cwd: worktree, stateRoot, discover: async () => ({ instances: [] }) };
+    const startDir = process.cwd();
+    process.chdir(worktree);
+    try {
+      const [swept] = await cleanupWorktrees({ ...options, apply: true });
+      assert.equal(swept.action, "kept");
+      assert.equal(fs.existsSync(worktree), true, "the automatic sweep never removes the current worktree");
+      const [removed] = await cleanupWorktrees({ ...options, remove: "feature", confirm: true, apply: true });
+      assert.equal(removed.action, "removed", removed.reason);
+      assert.equal(removed.removedCurrent, true);
+      assert.equal(fs.existsSync(worktree), false);
+      assert.equal(git(main, "branch", "--list", "feature"), "");
+      assert.equal(process.cwd(), fs.realpathSync(main), "the command steps out of the folder it removes");
+    } finally {
+      process.chdir(startDir);
+    }
+  }
+  {
     // A value-taking option must get a value, not the next flag.
     for (const args of [["--remove"], ["--plan", "--apply"], ["--current", ""]]) {
       await assert.rejects(worktreeCleanupCommand(args), /needs a value/, args.join(" "));
@@ -638,6 +663,10 @@ try {
     assert.equal((await checkWorktreeRemoval({ ...base, kind: "confirmed", worktreeRoot: main })).ok, true);
     assert.equal((await checkWorktreeRemoval({ ...base, currentPath: item.path })).reason, "current or main checkout");
     assert.equal((await checkWorktreeRemoval({ ...base, kind: "confirmed", currentPath: item.path })).reason, "current or main checkout");
+    // A removal the caller named and confirmed may take the worktree it runs from, or a folder in it.
+    assert.equal((await checkWorktreeRemoval({ ...base, kind: "confirmed", currentPath: item.path, allowCurrent: true })).ok, true);
+    assert.equal((await checkWorktreeRemoval({ ...base, kind: "confirmed", currentPath: path.join(item.path, "sub"), allowCurrent: true })).ok, true);
+    assert.equal((await checkWorktreeRemoval({ ...base, kind: "confirmed", currentPath: item.path, allowCurrent: true, running: true })).reason, "dev server running");
     assert.equal((await checkWorktreeRemoval({ ...base, activePlan: true })).reason, "plan not closed");
     assert.equal((await checkWorktreeRemoval({ ...base, running: true })).reason, "dev server running");
     assert.equal((await checkWorktreeRemoval({ ...base, kind: "confirmed", running: true })).reason, "dev server running");
@@ -648,6 +677,7 @@ try {
       assert.equal((await checkWorktreeRemoval({ ...base, kind, runGit: async () => ++calls === 1 ? { ok: true, stdout: "" } : { ok: false } })).reason, "ignored files status unavailable");
       const mainPath = fs.realpathSync(main);
       assert.equal((await checkWorktreeRemoval({ ...base, kind, mainPath, worktree: { ...item, path: mainPath } })).reason, "current or main checkout");
+      assert.equal((await checkWorktreeRemoval({ ...base, kind, mainPath, worktree: { ...item, path: mainPath }, allowCurrent: true })).reason, "current or main checkout", "the main checkout is never removable");
     }
     commit(worktree, ".gitmodules", "[submodule \"x\"]\n path = x\n url = https://example.com/x\n");
     assert.equal((await checkWorktreeRemoval(base)).reason, "worktree has submodules");
