@@ -7,6 +7,12 @@ import { removeFixtureContents, backlogUrlFor } from "./helpers.mjs";
 import { codexHookGuidance } from "../../harnesses/codex/hook-guidance.mjs";
 import { buildBehaviorView } from "../../cli/config.mjs";
 
+// Lets responses that just arrived finish applying, so a later assertion sees what they left
+// rather than passing before an older state could be put back.
+function settle(page) {
+  return page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+}
+
 // The header bar holds the primary pages; the secondary ones live only in its ⋮ menu, and below
 // the narrow breakpoint the menu holds every page.
 const NAV_PRIMARY = ["Repos", "Agents", "Plans", "Tokens"];
@@ -426,6 +432,74 @@ test.describe("Agents page", () => {
       { id: target.id, enabled: false, cascade: true },
     ]);
     await expect(dialog).not.toBeVisible();
+  });
+
+  test("a config read or switch response that answers late never puts an older state back", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const shown = snapshot.behaviorView.flatMap((section) => section.items || []);
+    const [first, second] = shown.filter((item) => item.toggle === "package" && !item.active && item.id !== "telemetry" && item.id !== "tighten");
+    expect(first && second, "fixture needs two disabled package rows").toBeTruthy();
+    // The mocked server's state: which of the two are on. Each read or response carries the
+    // snapshot as it was when the server answered it.
+    const on = new Set();
+    const snapshotNow = () => {
+      const snap = structuredClone(snapshot);
+      for (const item of snap.behaviorView.flatMap((section) => section.items || [])) {
+        if (item.id === first.id || item.id === second.id) item.active = on.has(item.id);
+      }
+      return snap;
+    };
+    let holdNextRead = null;
+    await page.route("**/api/config", async (route) => {
+      const snap = snapshotNow();
+      const hold = holdNextRead;
+      holdNextRead = null;
+      if (hold) await hold;
+      await route.fulfill({ json: snap });
+    });
+    let holdResponseFor = null;
+    await page.route("**/api/config/packages", async (route) => {
+      const change = route.request().postDataJSON();
+      if (change.enabled) on.add(change.id);
+      else on.delete(change.id);
+      const snap = snapshotNow();
+      if (holdResponseFor?.id === change.id) await holdResponseFor.release;
+      await route.fulfill({ json: { ok: true, message: `enabled: ${change.id}`, outcomes: [], changedPackageIds: [change.id], config: snap, recommendations: [] } });
+    });
+    const rowFor = (item) => page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: item.label }) }).first();
+    await page.goto("/agents");
+    await expect(rowFor(first).getByRole("checkbox")).not.toBeChecked();
+
+    // A poll read that started before a switch answers after it: the switch keeps its new state.
+    let releaseRead;
+    holdNextRead = new Promise((resolve) => { releaseRead = resolve; });
+    const heldRead = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === "/api/config");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await heldRead;
+    await rowFor(first).getByRole("checkbox").dispatchEvent("click");
+    await expect.poll(() => on.has(first.id)).toBe(true);
+    await settle(page);
+    await expect(rowFor(first).getByRole("checkbox")).toBeChecked();
+    releaseRead();
+    await settle(page);
+    await expect(rowFor(first).getByRole("checkbox")).toBeChecked();
+
+    // One switch's response is held while another switch is turned on and settles. The held
+    // response's snapshot predates the second change, so it must not turn the second row back off.
+    let releaseResponse;
+    holdResponseFor = { id: first.id, release: new Promise((resolve) => { releaseResponse = resolve; }) };
+    await rowFor(first).getByRole("checkbox").dispatchEvent("click");
+    await expect.poll(() => on.has(first.id)).toBe(false);
+    holdResponseFor = null;
+    await rowFor(second).getByRole("checkbox").dispatchEvent("click");
+    await expect.poll(() => on.has(second.id)).toBe(true);
+    await expect(rowFor(second).getByRole("checkbox")).toBeChecked();
+    const settled = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/packages");
+    releaseResponse();
+    await settled;
+    await settle(page);
+    await expect(rowFor(second).getByRole("checkbox")).toBeChecked();
+    await expect(rowFor(first).getByRole("checkbox")).not.toBeChecked();
   });
 
   test("an enable whose recommendations have no row on the page opens no dialog", async ({ page }) => {
