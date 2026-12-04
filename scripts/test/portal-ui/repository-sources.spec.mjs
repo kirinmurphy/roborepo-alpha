@@ -204,6 +204,29 @@ test.describe("Manage repositories dialog", () => {
     await expect(folder).toHaveCount(0);
   });
 
+  // While the picker opens a folder, Add waits, so it never adds the folder just left.
+  test("Add folder waits while the picker opens a folder", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Manage Repos" }).click();
+    const dialog = page.locator("#repository-sources-dialog");
+    await dialog.getByRole("button", { name: "Find more repos" }).click();
+    const picker = dialog.locator("folder-picker");
+    await pickFolder(picker, projects);
+    const add = dialog.getByRole("button", { name: "Add folder" });
+    await expect(add).toBeEnabled();
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(/\/api\/folders\?path=.*dialog-fixture/, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await picker.getByRole("button", { name: /dialog-fixture/ }).click();
+    await expect(add).toBeDisabled();
+    release();
+    await expect(picker.locator("[aria-current=location]")).toHaveText("dialog-fixture");
+    await expect(add).toBeEnabled();
+  });
+
   test("keeps the title fixed while a tall dialog body scrolls and shows full paths on hover", async ({ page }) => {
     await page.setViewportSize({ width: 760, height: 800 });
     await routeRepositorySources(page, crowdedSourcesPayload());

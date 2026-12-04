@@ -367,8 +367,9 @@ export function createPackageActionDialog() {
 
 // Choosing where the user's own skills live. The picker browses; under it, the service says where
 // the workspace would land for the folder in view (a `roborepo-workspace` folder inside one that
-// holds other things) or why it can't, and the submit waits for that answer. Resolves with the
-// chosen folder, or null when closed.
+// holds other things) or why it can't, and the submit waits for that answer. It is asked again each
+// time the picker finishes opening a folder, and the submit stays off while one is opening, so it
+// never sends the folder the person just left. Resolves with the chosen folder, or null when closed.
 export function createWorkspaceMoveDialog() {
   const dialogEl = document.getElementById("workspace-move-modal");
   const formEl = document.getElementById("workspace-move-form");
@@ -405,14 +406,18 @@ export function createWorkspaceMoveDialog() {
     }
   }
 
-  pickerEl.addEventListener("change", describe);
+  pickerEl.addEventListener("loadingchange", () => {
+    if (!pickerEl.loading) return void describe();
+    preview += 1;
+    submitEl.disabled = true;
+  });
   document.getElementById("workspace-move-close").addEventListener("click", () => finish(null));
   document.getElementById("workspace-move-cancel").addEventListener("click", () => finish(null));
   dialogEl.addEventListener("cancel", () => finish(null));
   portalWireBackdropClose(dialogEl, () => finish(null));
   formEl.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!submitEl.disabled) finish(pickerEl.value);
+    if (!submitEl.disabled && !pickerEl.loading) finish(pickerEl.value);
   });
 
   function ask() {
@@ -422,8 +427,8 @@ export function createWorkspaceMoveDialog() {
     return new Promise((resolve) => {
       settle = resolve;
       dialogEl.showModal();
-      // The picker keeps its folder between opens, so describe it again even when it doesn't move.
-      pickerEl.open(pickerEl.value || "~").then(describe);
+      // The picker keeps its folder between opens; opening it again describes it again.
+      pickerEl.open(pickerEl.value || "~");
     });
   }
 
