@@ -846,8 +846,10 @@ None.
 
 - Review: an automated pull request review round was verified item by item and fixed in its own commits (c22e57d7..9cb71bcf, c38b1495); outcomes reported in conversation. Validator pass 6 at 9cb71bcf → 5 actionable, 1 note; fixed in 2eba7c9b, 731b1091, 9356f349, 8be4cf2a, 81658d0a, a8c85ed8
 - At c38b1495: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs repository-sources.spec.mjs` → 128 passed (unverified warning shown, Cancel installs nothing, confirm installs). At a8c85ed8: `workspace-move-check` (absolute links inside and outside, CLI cleanup-failure line), `package-source-git-check`, `package-update-check`, `portal-package-routes-check`, `skill-structure-check`, docs-reference-check → pass; `roborepo skill triggers --check` → ok (11 fixtures); the same three browser specs → 129 passed
+- Review: Validator pass 7 at a8c85ed8 → 4 actionable (user and internal docs on the unverified preview, Cancel tests for a one-package add and a one-install group switch, a symlinked-parent link test), 2 notes (a fixed-delay wait, a duplicated plan-change step); all fixed in 1b9b41dc, 042599c3, df0c0c80, 830c9a23, fd35aa42, 07a8882a. Pass 8 at 07a8882a (the cap) → 2 actionable in the late-response test's waits, 2 notes; fixed in 645db472 and 7605d3c8, not revalidated by another pass
+- At 7605d3c8: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs repository-sources.spec.mjs` → 129 passed; the late-response test passed 3 of 3 runs and fails with 27f459c0's app.js change reverse-applied; `workspace-move-check` (fails with the resolved root dropped) and docs-reference-check → pass
 
 ### Result
-- Status: pending
-- Reviewed implementation commit: c22e57d7615da175be48b02f8d6492ee1e6637bb
+- Status: complete
+- Reviewed implementation commit: 7605d3c8b0e9c5b7d855339f8602f7e5251db2e0
 - Base commit: 848342f521c5540a0347186561c048a88b0500ea
