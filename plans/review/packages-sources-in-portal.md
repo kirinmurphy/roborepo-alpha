@@ -730,7 +730,7 @@ install refused because its plan changed after the preview is covered by
       read well in the light theme and at phone width. Seen in the dark theme at desktop width;
       phone width (375 px) was checked only for sideways scrolling, at 2a8c0f16. Needs a person:
       judging look and layout is a human judgment.
-- [ ] `/skill-write` in a real harness session saves what the session worked out. Steps: on the
+- [x] `/skill-write` in a real harness session saves what the session worked out. Steps: on the
       real portal, turn on `/skill-write` (Local's **Add /skill-write** while the workspace is
       empty, its switch under System's Writing Assistants, or `roborepo package enable
       skill-write`); in a new session, finish a small task,
@@ -738,7 +738,11 @@ install refused because its plan changed after the preview is covered by
       and outline; saves with `package dev create --workspace`; validates; turns it on; and the
       skill shows, on, on the Local tab. A skill made with the same commands was used by a fresh
       session on 2026-12-03. Needs a person: whether the saved skill captures the session is a
-      human judgment.
+      human judgment. — Run by the user 2026-12-04 at e6102ebc: a real Claude session saved
+      `merged-pr-wrapup` to workspace-qa-1 without asking where skills go, validated it, and turned
+      it on; the agent saw its links in `~/.claude`, `~/.codex`, and `~/.gemini`, `package list`
+      showing it enabled under local, and its row on, on the Local tab. Confirmed by the user:
+      "just what i want".
 - [x] Adding a public GitHub repo, installing from it, checking for an update, and removing both
       run through the portal routes against the network. — Verified by agent 2026-11-25 at
       1e848a18: POST `/api/packages/sources` with `https://github.com/anthropics/skills` on an
