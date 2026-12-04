@@ -275,8 +275,28 @@ test("package sources and installs agree between the portal and the CLI", async 
   // naming them all again.
   await expect(dialog(page)).toContainText("These packages come from an unverified source.");
   await expect(dialog(page)).not.toContainText("uiextra/uiextra, ");
+  // A changed plan replaces the list and the button's count with it. The first confirm is answered
+  // with a two-package plan; confirming that one is refused by the service with the real three.
+  const full = (await (await page.request.get("/api/packages/install-all-preview?source=uiextra")).json()).result;
+  let refusals = 0;
+  await page.route("**/api/packages/install-all", (route) => {
+    if (refusals++ > 0) return route.fallback();
+    return route.fulfill({ status: 409, json: { ok: false, error: { code: "confirmationRequired", message: "what installing everything from uiextra would bring changed", details: { planChanged: true, preview: full.packages.slice(0, 2), plan: full.plan.slice(0, 2), warning: full.warning } } } });
+  });
+  const turnOns = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/api\/config\/packages\/bulk$/.test(request.url())) turnOns.push(request.postDataJSON());
+  });
+  await dialog(page).getByRole("button", { name: "Install and Turn On 3", exact: true }).click();
+  await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(2);
+  await dialog(page).getByRole("button", { name: "Install and Turn On 2", exact: true }).click();
+  await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(3);
   await dialog(page).getByRole("button", { name: "Install and Turn On 3", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
+  await page.unroute("**/api/packages/install-all");
+  // The source switch turns its packages on in one step, from the plan that was accepted.
+  expect(turnOns).toHaveLength(1);
+  expect([...turnOns[0].ids].sort()).toEqual(["uiextra", "uiextrathree", "uiextratwo"]);
   for (const id of ["uiextra", "uiextratwo", "uiextrathree"]) expect(listed(id)).toMatchObject({ installed: true, active: true, revision: extraSecond });
   await expect(groupSwitch(page, "uiextra")).toBeChecked();
   // Off turns every package off and leaves them installed.

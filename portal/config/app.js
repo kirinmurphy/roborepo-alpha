@@ -105,7 +105,7 @@ async function applyBucket(payload, errSlot) {
 // once, when its parent is turned on, so turning one on there opens no further offer.
 async function handleToggle(item, enabled, { offer = true } = {}) {
   // Switching on a GitHub package not installed yet installs it, then turns it on.
-  if (enabled && packageNeedsInstall(item.packageState)) return installAndTurnOn([item.packageState.qualifiedName]);
+  if (enabled && packageNeedsInstall(item.packageState)) return keepTurnOnError(() => installAndTurnOn([item.packageState.qualifiedName]));
   let data;
   try {
     data = await api.toggleItem(item.toggle, item.id, enabled);
@@ -632,16 +632,29 @@ async function installAndTurnOn(refs) {
 }
 
 // After an install: turn the installed packages on, then re-read everything. The install already
-// happened, so a failed turn-on says so and leaves the packages installed and off.
+// happened, so a failed turn-on says so and leaves the packages installed and off. Its error is
+// marked `afterReload`: the re-read has already redrawn the row or card that started it.
 async function turnOnInstalled(ids) {
   try {
     if (ids.length === 1) await api.toggleItem("package", ids[0], true);
     else if (ids.length > 1) await api.bulkTogglePackages(ids, true);
   } catch (err) {
     await reloadAll();
-    throw new Error(`Installed, but turning it on failed: ${err.message}`);
+    throw Object.assign(new Error(`Installed, but turning it on failed: ${err.message}`), { afterReload: true });
   }
   await reloadAll();
+}
+
+// A switch shows its error on its own row, but a turn-on that failed after an install has already
+// redrawn that row; its error goes to the sources status line instead, which survives the redraw.
+async function keepTurnOnError(action) {
+  try {
+    await action();
+  } catch (err) {
+    if (!err.afterReload) throw err;
+    sourcesState.status = { text: err.message, error: true };
+    render(lastSnapshot);
+  }
 }
 
 function removeFlow(item) {
@@ -661,7 +674,9 @@ function removeFlow(item) {
 
 // Install All is bound to the preview it showed, as a single install is: if the source moved in
 // between, the refusal carries the new set, which replaces the dialog's contents and asks again.
-async function installAllFlow(source) {
+// The source's packages in the accepted set turn on, with `alsoTurnOn` (the source switch's packages
+// that were installed already) in the same step.
+async function installAllFlow(source, { alsoTurnOn = [] } = {}) {
   const title = `Install all from ${tmpl.sourceName(source)}`;
   const flow = packageActionDialog.open({ title, body: tmpl.loadingText("Reading what it would install…"), confirmLabel: "Install All", loading: true });
   let preview;
@@ -676,14 +691,19 @@ async function installAllFlow(source) {
     } catch (err) {
       if (!err.details?.planChanged) throw err;
       preview = { ...preview, packages: err.details.preview, plan: err.details.plan, warning: err.details.warning ?? null };
-      return { body: tmpl.installAllPreviewBody(preview, { notice: err.message }) };
+      return { body: tmpl.installAllPreviewBody(preview, { notice: err.message }), confirmLabel: installAllLabel(preview) };
     }
     // The source's own packages turn on; a dependency from elsewhere comes on with what needs it.
-    await turnOnInstalled(preview.packages.map((entry) => entry.qualifiedName).filter((name) => name.startsWith(`${source.id}/`)).map((name) => name.split("/").pop()));
+    const installed = preview.packages.map((entry) => entry.qualifiedName).filter((name) => name.startsWith(`${source.id}/`)).map((name) => name.split("/").pop());
+    await turnOnInstalled([...new Set([...alsoTurnOn, ...installed])]);
     return true;
   };
-  flow.show({ title, body: tmpl.installAllPreviewBody(preview), confirmLabel: `Install and Turn On ${preview.packages.length}`, onConfirm: confirm });
+  flow.show({ title, body: tmpl.installAllPreviewBody(preview), confirmLabel: installAllLabel(preview), onConfirm: confirm });
   return flow.closed;
+}
+
+function installAllLabel(preview) {
+  return `Install and Turn On ${preview.packages.length}`;
 }
 
 // Repos whose skills that are off the user has opened, so the list stays open across re-renders.
@@ -769,9 +789,16 @@ const sourceCallbacks = {
       return;
     }
     const toInstall = items.filter((item) => packageNeedsInstall(item.packageState));
-    if (toInstall.length >= 2 && !(await installAllFlow(source))) throw new Error("");
-    if (toInstall.length === 1) await installPackages([toInstall[0].packageState.qualifiedName]);
-    await turnOnInstalled(items.map((item) => item.id));
+    await keepTurnOnError(async () => {
+      if (toInstall.length >= 2) {
+        // The dialog turns on what it installed, and the packages installed already, in one step.
+        const installedIds = items.filter((item) => !packageNeedsInstall(item.packageState)).map((item) => item.id);
+        if (!(await installAllFlow(source, { alsoTurnOn: installedIds }))) throw new Error("");
+        return;
+      }
+      if (toInstall.length === 1) await installPackages([toInstall[0].packageState.qualifiedName]);
+      await turnOnInstalled(items.map((item) => item.id));
+    });
   },
   // Removing a source takes its installed packages with it: each is turned off and removed (a
   // GitHub copy deleted, a folder's files left), then the source is forgotten.
