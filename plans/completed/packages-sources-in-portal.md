@@ -1,6 +1,6 @@
 ---
 id: 62hoz5a9
-next_action: Local tab and workspace changes are pushed to PR #88; once its CI passes, run /plan-review on this plan to review and approve it.
+next_action:
 blocked_by: []
 depends_on: ["jdsobwn"]
 related: ["user-managed-packages-and-add-workflows", "4qzo8h0s", "package-cli-test-guide", "f5exs0bd"]
