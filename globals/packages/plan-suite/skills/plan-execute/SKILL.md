@@ -86,8 +86,7 @@ done or blocked by an open question or external blocker.
 2. Inspect the current repository state and material plan claims.
 3. Detect whether the plan has become stale or materially incomplete. Run
    the repository's canonical plan validator (`roborepo plans validate <plan> --json`) for the
-   deterministic document findings; it does not check the
-   plan's claims against code, so step 2 still applies.
+   deterministic document findings; it does not check the plan's claims against code, so step 2 still applies.
 4. Note which Paired Skills rows the plan's subject matter calls for, and which of those the session lists.
 5. Read `plans/plans-config.json` from the plans worktree. New worktrees resolve under
    `<worktreeRoot>/<worktreeRepoName>/<branch>`, without asking. A repository with no plan store is
@@ -250,8 +249,7 @@ human accepted it.
 1. Judge whether the stated requirements were implemented. A deterministic gate cannot prove that,
    so this judgment is the agent's, recorded with the checks that ran.
 2. Run the repository's canonical completion preflight command for `<plan>`,
-   `roborepo plans preflight <plan> --json`. It checks that no
-   task outside `## Not tested` is unchecked, `blocked_by` is empty, the worktree has no
+   `roborepo plans preflight <plan> --json`. It checks that no task outside `## Not tested` is unchecked, `blocked_by` is empty, the worktree has no
    uncommitted changes, the feature branch has a commit of its own, and the plan passes the review
    validator. That validator tolerates an open Not tested entry only when it gives the reason an
    agent cannot clear it, and refuses a cleared entry with no evidence, naming each entry to fix.
