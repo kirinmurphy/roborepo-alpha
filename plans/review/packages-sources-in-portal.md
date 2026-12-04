@@ -291,8 +291,10 @@ Attention where two folder sources offer one id, opens the preview: the source, 
 GitHub package the install brings, dependencies included, from `previewInstall()`, with the
 unverified-source warning the CLI prints. Confirming sends the preview's plan; a changed plan
 replaces the dialog's contents and asks again. A single install, from a row's switch or from adding
-a one-package repo, reads the same preview and installs exactly its plan, with no dialog: it is the
-choice of that copy, so a package of the same id from another source shows as "Hidden by" it.
+a one-package repo, reads the same preview and installs exactly its plan, with no dialog, when the
+source is trusted: it is the choice of that copy, so a package of the same id from another source
+shows as "Hidden by" it. When the preview carries the unverified-source warning, the single install
+opens the preview with that warning first; Cancel installs nothing and flips the switch back.
 
 **Update dialog.** Opens from **Update** with the change from the unconfirmed call: the current and
 new commit, the changed files, and the contents. Confirming sends that change's `to` and `from`. If
@@ -526,6 +528,9 @@ install refused because its plan changed after the preview is covered by
       portal with one message that points to the workspace.
 - [x] A group switch on a repo with two or more packages installs, after one preview, every
       package it lists that is not installed yet, and turns them on.
+- [x] A package from an unverified repo installs only after its preview, with the unverified-source
+      warning, is confirmed, from a row switch or a one-package repo add too; Cancel installs
+      nothing and leaves the switch off.
 - [x] `roborepo package dev create --workspace` writes a Local package in a development checkout.
 - [x] An unused Local tab walks three steps (choose a folder, add `/skill-write`, write one); once
       the workspace holds a skill, its card is titled by its folder.
@@ -726,6 +731,11 @@ install refused because its plan changed after the preview is covered by
 - **The workspace card has no group switch,** by the user's choice in review: a user's own skills
   are made one at a time for different jobs, so turning them all on or off together is not a
   choice anyone makes. Repo cards keep theirs, where a repo's skills often belong together.
+- **An unverified repo's warning shows before any install from it,** by the user's choice in review,
+  narrowing "no preview for a single install": a row switch or a one-package repo add from a source
+  outside the trusted catalog opens the install preview with its warning, and Cancel installs
+  nothing. Trusted sources still install at once. Alternatives: warn once when the repo is added, or
+  treat the switch itself as consent and show no warning.
 
 ## Not tested
 
@@ -834,7 +844,10 @@ None.
 - Review: Validator pass 5 at ed74ac62 (the workspace group switch) → 3 notes, no fix findings; the notes (test precision, a legacy-folder doc line, wrapping) fixed in 99817f56. At 99817f56: `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed; docs-reference-check → pass
 - Review: sync-base merged origin/main at 848342f5 (#114 retired-package hooks, #117 code-style) into c22e57d7, no conflicts; overlap was `scripts/cli/packages.mjs`. At c22e57d7: package-lifecycle-check, package-update-check, portal-package-routes-check, package-retired-ids-check, package-source-git-check, workspace-move-check → ok; `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed
 
+- Review: an automated pull request review round was verified item by item and fixed in its own commits (c22e57d7..9cb71bcf, c38b1495); outcomes reported in conversation. Validator pass 6 at 9cb71bcf → 5 actionable, 1 note; fixed in 2eba7c9b, 731b1091, 9356f349, 8be4cf2a, 81658d0a, a8c85ed8
+- At c38b1495: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs repository-sources.spec.mjs` → 128 passed (unverified warning shown, Cancel installs nothing, confirm installs). At a8c85ed8: `workspace-move-check` (absolute links inside and outside, CLI cleanup-failure line), `package-source-git-check`, `package-update-check`, `portal-package-routes-check`, `skill-structure-check`, docs-reference-check → pass; `roborepo skill triggers --check` → ok (11 fixtures); the same three browser specs → 129 passed
+
 ### Result
-- Status: complete
+- Status: pending
 - Reviewed implementation commit: c22e57d7615da175be48b02f8d6492ee1e6637bb
 - Base commit: 848342f521c5540a0347186561c048a88b0500ea
