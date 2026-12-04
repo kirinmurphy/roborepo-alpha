@@ -796,7 +796,7 @@ export async function updatePackage(reference, { confirmed = false, expectedRevi
   const record = findSource(current.sourceId);
   if (!record) throw new PackageServiceError(`package source ${current.sourceId} no longer exists; the installed copy stays as it is`, { code: "unavailable" });
   if (current.url && record.url !== current.url) {
-    throw new PackageServiceError(`${qualifiedName(current.sourceId, packageId)} was installed from ${current.url}, but source ${record.id} now points at ${record.url}; remove the package and install it again to switch repositories`, { code: "refused" });
+    throw new PackageServiceError(`${qualifiedName(current.sourceId, packageId)} was installed from ${current.url}, but source ${record.id} now points at ${record.url}; remove the package and install it again to switch repos`, { code: "refused" });
   }
   // The pin moved since the change was shown, so that change, and its target, are stale. The
   // source is read at its newest revision instead of the shown one: pinning the refresh to an older
