@@ -22,10 +22,10 @@
 }
 .repository-sources-surface {
   display: grid;
-  gap: 18px;
+  gap: var(--space-md);
 }
 .repository-sources-body {
-  padding: 16px;
+  padding: var(--space-md);
 }
 /* Tall windows: the title bar stays put and only the body scrolls. */
 .repository-sources-dialog[open] {
@@ -53,7 +53,7 @@
   }
   .repository-sources-dialog .modal-title {
     grid-column: 1;
-    padding: 12px 0 12px 16px;
+    padding: var(--space-sm) 0 var(--space-sm) var(--space-md);
   }
   .repository-sources-dialog .modal-head portal-close-button {
     grid-column: 2;
@@ -61,7 +61,7 @@
     position: sticky;
     top: 8px;
     z-index: 1;
-    margin: 8px 12px 0 0;
+    margin: var(--space-xs) var(--space-sm) 0 0;
     background: var(--bg);
     border-radius: 6px;
   }
@@ -72,7 +72,7 @@
   }
 }
 .repository-sources-surface h3 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-xs);
   font-size: var(--text-sm);
   color: var(--ink);
 }
@@ -82,7 +82,7 @@
   font-size: var(--text-sm);
 }
 .sources-auto {
-  padding: 14px 16px;
+  padding: var(--space-md) var(--space-md);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
@@ -91,18 +91,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 .sources-auto-actions {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 .sources-auto-off .sources-auto-actions {
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--space-2xs);
 }
 .sources-auto-copy {
   margin: 0;
@@ -122,25 +122,25 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-sm);
   font-size: var(--text-sm);
   color: var(--ink);
 }
 .sources-repositories {
   display: grid;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .sources-repositories-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-sm);
   min-height: 20px;
 }
 .sources-auto-status {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .sources-auto-dot {
   width: 8px;
@@ -153,14 +153,14 @@
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 4px;
+  gap: var(--space-2xs);
 }
 .sources-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
   border-radius: 6px;
   background: var(--panel);
 }
@@ -208,7 +208,7 @@
 .sources-row-actions {
   display: flex;
   flex-shrink: 0;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 .source-state {
   text-transform: capitalize;
@@ -225,14 +225,14 @@
   cursor: pointer;
   color: var(--dim);
   font-size: var(--text-xs);
-  margin: 8px 0 4px;
+  margin: var(--space-xs) 0 var(--space-2xs);
 }
 .sources-wipe {
   color: var(--danger);
 }
 .sources-folders {
   display: grid;
-  gap: 8px;
+  gap: var(--space-xs);
   justify-items: start;
 }
 .sources-folders[hidden] {
@@ -243,8 +243,8 @@
 }
 .sources-add-form {
   display: grid;
-  gap: 8px;
-  padding: 14px 16px;
+  gap: var(--space-xs);
+  padding: var(--space-md) var(--space-md);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
@@ -253,14 +253,14 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-xs);
   font-size: var(--text-xs);
   color: var(--dim);
 }
 .sources-add-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .sources-path-error {
   margin: 0;
@@ -269,13 +269,13 @@
 }
 /* The scanning explainer, moved here from the Plans page with the add-folder form it explains. */
 .folder-scan-info .modal-body {
-  padding: 14px 16px;
+  padding: var(--space-md) var(--space-md);
   font-size: var(--text-sm);
   color: var(--dim);
 }
 .folder-tree {
-  margin: 0 0 12px;
-  padding: 12px;
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-sm);
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -296,7 +296,7 @@
   font-style: italic;
 }
 .tree-legend {
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-sm);
   padding: 0;
   list-style: none;
   font-size: var(--text-xs);
@@ -306,21 +306,21 @@
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  margin-right: 6px;
+  margin-right: var(--space-xs);
   vertical-align: -1px;
 }
 .legend-repo {
   background: var(--warn);
 }
 .folder-scan-info .modal-note {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-xs);
   font-size: var(--text-2xs);
 }
 
 /* Shared repository empty state (Home and Plans) and the compact auto-discovery prompt. */
 .repository-empty-state {
   display: grid;
-  gap: 10px;
+  gap: var(--space-sm);
   justify-items: start;
   padding: 1.25rem 1.5rem;
   border: 1px solid var(--line);
@@ -340,7 +340,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 12px;
+  gap: var(--space-sm);
   justify-self: end;
 }
 .repository-empty-actions > button {
@@ -352,9 +352,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 14px;
-  padding: 10px 14px;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 6%, var(--panel));
@@ -368,7 +368,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px 16px;
+  gap: var(--space-xs) var(--space-md);
   min-width: 0;
 }
 .auto-discovery-prompt-body .onboarding-actions {

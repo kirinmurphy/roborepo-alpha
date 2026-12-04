@@ -19,8 +19,8 @@
 .protection-panel .modal-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--line);
 }
 .protection-panel .modal-actions:not(:has(button:not([hidden]))) {
@@ -28,12 +28,12 @@
 }
 .protection-panel-body {
   display: grid;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--space-sm);
+  padding: var(--space-md);
   font-size: var(--text-sm);
 }
 .protection-panel-body h3 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-2xs);
   font-size: var(--text-xs);
   color: var(--dim);
   font-weight: 600;
@@ -45,12 +45,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .protection-state {
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 1px 8px;
+  padding: 1px var(--space-xs);
   font-size: var(--text-xs);
 }
 .protection-state[data-level="ok"] {
@@ -64,7 +64,7 @@
   margin: 0;
   padding-left: 1.2rem;
   display: grid;
-  gap: 4px;
+  gap: var(--space-2xs);
 }
 .protection-panel-note {
   color: var(--dim);
@@ -72,21 +72,21 @@
 .protection-panel-confirm {
   border: 1px solid var(--warn);
   border-radius: 8px;
-  padding: 12px;
+  padding: var(--space-sm);
   display: grid;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 .protection-panel-confirm-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .protection-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .protection-notice + .protection-notice {
-  margin-top: 8px;
+  margin-top: var(--space-xs);
 }
