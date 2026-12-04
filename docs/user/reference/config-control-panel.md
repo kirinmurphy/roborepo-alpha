@@ -232,7 +232,8 @@ files and empty folders RoboRepo made there, and the folder itself stays. `robor
 CLI. A workspace set by `ROBOREPO_WORKSPACE_ROOT` can't be moved from here.
 
 A Local folder in a Git repo also shows its backup state, read from Git: **Git repo with no
-remote**, its uncommitted changes or unpushed commits, or **Backed up to** its upstream branch. A
+remote**, its uncommitted changes or unpushed commits, **Git could not read its state** when Git
+times out or fails there, or **Backed up to** its upstream branch. A
 folder outside Git shows none, since its path can't tell a synced folder (iCloud Drive, Dropbox,
 Syncthing) from one kept only here. The folder stays the copy in use either way; on another
 computer, clone the repo and choose the clone with **Choose a Folder** (or `roborepo workspace
