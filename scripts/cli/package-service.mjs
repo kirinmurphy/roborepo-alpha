@@ -275,8 +275,11 @@ function refuseOrphaningDependents(record, verb) {
   }
 }
 
+// The summary is built after the lock is released: a folder's backup status runs Git, which can
+// be slow, and every other package change waits on the lock.
 export function setSourceEnabled(sourceId, enabled) {
-  return withSourceConfig((sources) => setSourceEnabledLocked(sourceId, enabled, sources));
+  const record = withSourceConfig((sources) => setSourceEnabledLocked(sourceId, enabled, sources));
+  return sourceSummary(record, Object.values(readPackageLock().packages));
 }
 
 function setSourceEnabledLocked(sourceId, enabled, sources) {
@@ -284,7 +287,7 @@ function setSourceEnabledLocked(sourceId, enabled, sources) {
   if (record.id === BUILTIN_SOURCE_ID && !enabled) throw new PackageServiceError("the builtin package source cannot be disabled", { code: "refused" });
   if (!enabled && record.enabled) refuseOrphaningDependents(record, "disable");
   writeSourceConfig(sources.map((entry) => (entry.id === record.id ? { ...entry, enabled } : entry)));
-  return sourceSummary({ ...record, enabled }, Object.values(readPackageLock().packages));
+  return { ...record, enabled };
 }
 
 // Refresh one git source, or every enabled git source. A live source is read from disk on every
