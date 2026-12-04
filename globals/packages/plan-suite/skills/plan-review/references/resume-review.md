@@ -58,7 +58,7 @@ When the work has already landed, use the canonical landed evidence, including t
 absorbing commit, to establish that fact. Reused evidence must name the same repository, branch,
 base, and current branch tip; fresh Git reads must confirm the tip is unchanged and the absorbing
 commit remains in base's first-parent history. Otherwise run the repository's canonical landed
-check. Base changes made after landing do not require merging base into the old feature
+check, `roborepo plans landed <plan> --json`. Base changes made after landing do not require merging base into the old feature
 branch to recover its approval. Review freshness still compares the reviewed commit with that
 feature branch's current implementation; `/plan-close` separately checks the current landed work.
 

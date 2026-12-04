@@ -104,7 +104,8 @@ approved. Keep such fixes to tests and evidence; a change to behavior needs `/pl
 
 ### 2. Validate the document
 
-Run the repository's canonical plan validator for `<plan>` with machine-readable output. Resolve
+Run the repository's canonical plan validator for `<plan>` with machine-readable output,
+`roborepo plans validate <plan> --json`. Resolve
 agent-actionable findings and rerun it. Its remaining findings feed the verdict; a lifecycle finding
 is reported, never invented away.
 
@@ -179,7 +180,7 @@ the reviewed implementation commit with the landed branch tip.
 
 The work must be in the base branch, including after a squash or rebase merge.
 
-Run the repository's canonical landed check for `<plan>`. A previous run's landing evidence is
+Run the repository's canonical landed check for `<plan>`, `roborepo plans landed <plan> --json`. A previous run's landing evidence is
 the absorbing commit recorded in the plan's `## Verification` as
 `- Absorbing commit: <full commit id>`. The check verifies that commit rather than trusting it:
 
@@ -235,7 +236,7 @@ it or bypass its guards with a remembered status.
 
 Only after step 8 committed a complete plan, or the retry path confirmed an existing committed
 completion, run the repository's canonical linked-worktree server
-cleanup command for `<plan>`. It sends `SIGTERM` to the processes listening on a port from inside
+cleanup command for `<plan>`, `roborepo plans stop-servers <plan> --json`. It sends `SIGTERM` to the processes listening on a port from inside
 the plan's linked worktree, and nothing
 else: never another checkout, never agent sessions, shells, or editors. Do not ask first; the
 work has landed, so these servers run stale code. Report each server with its PID, ports, and
