@@ -224,6 +224,21 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
   expect(listed("uitool")).toMatchObject({ installed: false, active: false });
 
+  // Portal: a turn-on that fails after the install redraws the row, so its error shows on the
+  // sources status line instead, and the package stays installed and off.
+  await page.route("**/api/config/packages", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    return route.fulfill({ status: 500, json: { ok: false, error: "turn-on refused for the test" } });
+  });
+  await tool.getByRole("checkbox", { name: "UI Tool" }).dispatchEvent("click");
+  await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
+  await expect(page.locator(".sources-status")).toHaveText(/Installed, but turning it on failed: turn-on refused for the test/);
+  await page.unroute("**/api/config/packages");
+  await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
+  expect(listed("uitool")).toMatchObject({ installed: true, active: false });
+  expect(cli("package", "remove", "uitool").status).toBe(0);
+  await page.reload();
+
   // The folder's package is on Local with its switch: a folder package is used in place, so its
   // switch installs it, as `roborepo package enable` does, and it has no Install.
   await page.getByRole("tab", { name: /Local/ }).click();
