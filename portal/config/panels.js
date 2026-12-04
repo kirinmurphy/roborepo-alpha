@@ -448,13 +448,15 @@ export function createAddSourceDialog() {
   let lookupTimer = null;
 
   // Asks the service what id this location would get, so the field shows what the add will use.
-  // Only the latest lookup fills the field.
+  // Only the latest lookup fills the field; the last location's id is cleared until it answers.
   function deriveId() {
     clearTimeout(lookupTimer);
     const location = locationEl.value.trim();
     idFieldEl.hidden = !location;
-    if (!location || idEdited) return;
+    if (idEdited) return;
     const current = ++lookup;
+    idEl.value = "";
+    if (!location) return;
     lookupTimer = setTimeout(() => {
       api.fetchDefaultSourceId(location)
         .then((result) => {
@@ -487,7 +489,9 @@ export function createAddSourceDialog() {
     event.preventDefault();
     const location = locationEl.value.trim();
     if (!location) return;
-    finish({ location, id: idEl.value.trim() || null });
+    // A derived id is left to the service, which derives it from the location sent, so an add sent
+    // before the lookup answers never carries the id of the location typed before.
+    finish({ location, id: idEdited ? idEl.value.trim() : null });
   });
 
   function ask() {

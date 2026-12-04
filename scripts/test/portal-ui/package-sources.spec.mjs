@@ -483,6 +483,28 @@ test("adding a repo with one package installs it and turns it on", async ({ page
   }
 });
 
+// The add dialog shows the id a URL would get. Sent before the lookup for a new URL answers, the add
+// leaves the id to the service rather than sending the one derived for the URL typed before.
+test("an add sent before the id lookup answers lets the service derive the id", async ({ page }) => {
+  const sent = [];
+  await page.route(/\/api\/packages\/source-id\?location=.*second/, () => {});
+  await page.route("**/api/packages/sources", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 400, json: { ok: false, error: { code: "usage", message: "stopped by the test", details: null } } });
+  });
+  await page.goto("/agents");
+  await page.getByRole("tab", { name: /Remote/ }).click();
+  await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
+  await page.getByLabel("GitHub URL").fill("https://github.com/example/first");
+  await expect(page.getByLabel("Source id")).not.toHaveValue("");
+  await page.getByLabel("GitHub URL").fill("https://github.com/example/second");
+  await expect(page.getByLabel("Source id")).toHaveValue("");
+  await page.getByRole("button", { name: "Add Repo", exact: true }).click();
+  await expect(page.locator(".sources-status")).toHaveText("stopped by the test");
+  expect(sent).toEqual([{ location: "https://github.com/example/second" }]);
+});
+
 test("a refused source action shows the package service's message", async ({ page }) => {
   await page.goto("/agents");
   await page.getByRole("tab", { name: /Remote/ }).click();
