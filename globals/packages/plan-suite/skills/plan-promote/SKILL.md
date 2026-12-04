@@ -190,9 +190,10 @@ Paste this instruction into a new session to start this plan:
 ```
 ````
 
-A plan held in `backlog/` with changes needs no commit approval: `roborepo plans save` in step 8
-already committed it. Say in the report that the changes were saved, and offer the commit in the
-second layer like any other run.
+A plan held in `backlog/` with changes needs no commit approval: a successful `roborepo plans save`
+in step 8 already committed it. Say the changes were saved only when that save succeeded, and offer
+the commit in the second layer. A refused save is a failure: report its reason, and that the edits
+were not stored.
 
 ## Boundaries
 
