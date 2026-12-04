@@ -105,7 +105,12 @@ async function applyBucket(payload, errSlot) {
 // once, when its parent is turned on, so turning one on there opens no further offer.
 async function handleToggle(item, enabled, { offer = true } = {}) {
   // Switching on a GitHub package not installed yet installs it, then turns it on.
-  if (enabled && packageNeedsInstall(item.packageState)) return keepTurnOnError(() => installAndTurnOn([item.packageState.qualifiedName]));
+  // Cancelling an unverified package's install preview flips the switch back.
+  if (enabled && packageNeedsInstall(item.packageState)) {
+    return keepTurnOnError(async () => {
+      if (!(await installAndTurnOn([item.packageState.qualifiedName]))) throw new Error("");
+    });
+  }
   let data;
   try {
     data = await api.toggleItem(item.toggle, item.id, enabled);
@@ -618,17 +623,45 @@ async function updateFlow(item) {
 
 // Installs packages by reference (`source/id`) without showing a preview: switching one on, or
 // adding a repo with one package, is the choice to use it. The preview is still read, so what
-// installs is exactly what it listed.
+// installs is exactly what it listed. A package from a repo outside the trusted catalog shows that
+// preview with its warning first, as the CLI asks before installing it. Resolves to false when the
+// person cancels it.
 async function installPackages(refs) {
   for (const ref of refs) {
     const preview = await api.fetchInstallPreview(ref);
-    await api.installPackage(ref, preview.plan);
+    if (preview.needsConfirmation) {
+      if (!(await confirmInstall(ref, preview))) return false;
+    } else {
+      await api.installPackage(ref, preview.plan);
+    }
   }
+  return true;
 }
 
 async function installAndTurnOn(refs) {
-  await installPackages(refs);
+  if (!(await installPackages(refs))) return false;
   await turnOnInstalled(refs.map((ref) => ref.split("/").pop()));
+  return true;
+}
+
+// The install preview for a package that needs the person's agreement, already read. Confirming
+// installs it; the caller turns it on.
+function confirmInstall(ref, preview) {
+  const label = packageData?.packages.find((row) => row.qualifiedName === ref)?.label || ref.split("/").pop();
+  const title = `Install ${label}`;
+  const flow = packageActionDialog.open({ title, body: tmpl.installPreviewBody(preview), confirmLabel: "Install", loading: true });
+  const confirm = async () => {
+    try {
+      await api.installPackage(ref, preview.plan);
+    } catch (err) {
+      if (!err.details?.planChanged) throw err;
+      preview = { ...preview, packages: err.details.preview, plan: err.details.plan, warning: err.details.warning ?? null };
+      return { body: tmpl.installPreviewBody(preview, { notice: err.message }) };
+    }
+    return true;
+  };
+  flow.show({ title, body: tmpl.installPreviewBody(preview), confirmLabel: "Install and Turn On", onConfirm: confirm });
+  return flow.closed;
 }
 
 // After an install: turn the installed packages on, then re-read everything. The install already
@@ -764,7 +797,7 @@ const sourceCallbacks = {
       if (count === 1) {
         const ref = `${result.source.id}/${result.packages[0]}`;
         try {
-          await installAndTurnOn([ref]);
+          if (!(await installAndTurnOn([ref]))) throw new Error("Nothing installed.");
           const label = packageData?.packages.find((row) => row.qualifiedName === ref)?.label || result.packages[0];
           added = `Added ${label} and turned it on.`;
         } catch (err) {
@@ -796,7 +829,7 @@ const sourceCallbacks = {
         if (!(await installAllFlow(source, { alsoTurnOn: installedIds }))) throw new Error("");
         return;
       }
-      if (toInstall.length === 1) await installPackages([toInstall[0].packageState.qualifiedName]);
+      if (toInstall.length === 1 && !(await installPackages([toInstall[0].packageState.qualifiedName]))) throw new Error("");
       await turnOnInstalled(items.map((item) => item.id));
     });
   },
