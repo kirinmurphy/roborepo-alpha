@@ -1,6 +1,6 @@
 ---
 id: x29i67oz
-next_action: Decide whether this audit runs source-only now or waits for the planned sandboxed launcher (see Open questions), then run /plan-promote on this plan.
+next_action: Run /plan-promote on this plan to prepare the source-only follow-up audit of the three skipped areas.
 blocked_by: []
 depends_on: []
 related: ["8bjltk2n"]
@@ -137,7 +137,7 @@ run must pin its own source commit.
 
 - Re-auditing anything else, including the 16 run-1 leads; the hand-testing session owns those.
 - Fixing anything the run finds. Fixes go through their own plan and pull request.
-- Building the sandboxed launcher. That is separate work (see Open questions).
+- Building a sandboxed launcher that would let the audit run code. That is separate work (see the Decision Log).
 
 ## Proposed design
 
@@ -151,7 +151,7 @@ run must pin its own source commit.
 | Prior run | Run 1's folder, passed explicitly | Run 1 sits in the skill's default folder and run 2 in a scratch folder (next row), so naming run 1 removes any guesswork; `run-metadata.json` records it under prior runs |
 | Output folder | `run-2/` inside the folder `roborepo scratch security-audit-roborepo` prints | RoboRepo's temporary-files rule sends skill output that defaults to the home folder into a scratch folder instead |
 | Source ref | The `main` commit at launch, clean checkout | Recorded in `run-metadata.json` |
-| Execution | Source-only, unless the open question below is answered the other way | See Open questions |
+| Execution | Source-only | Decided by the user; see the Decision Log |
 
 Any later `roborepo scratch` call may remove a scratch folder: once it has gone 14 days unchanged,
 or sooner, oldest first, while the scratch store is over 500 MB. Run 1's folder is not under scratch and
@@ -210,7 +210,7 @@ fact and validation steps, so whoever validates run 1's leads can validate it th
 
 ## Implementation plan
 
-- [ ] Settle the execution decision in Open questions and record it in the Decision Log.
+- [x] Settle whether the run is source-only or waits for a sandboxed launcher. — Source-only, decided by the user 2026-12-04; see the Decision Log.
 - [ ] Confirm the run-1 folder still holds `coverage-ledger.json` and `findings.json`, and that the
       three units are still `deferred` there.
 - [ ] Print the scratch folder with `roborepo scratch security-audit-roborepo` and confirm `run-2/`
@@ -248,24 +248,6 @@ The run itself is the work, so validation reads its outputs rather than running 
   gone 14 days unchanged, or earlier while the scratch store is over 500 MB. The Verification step above
   is what keeps the results.
 
-## Open questions
-
-**Run source-only now, or wait for a sandboxed launcher?** A separate design session recommends a
-single `roborepo sandbox run` launcher (a fresh VM per run using Apple's `container` tool on macOS,
-hardened Docker otherwise) that the security-audit skill could call, which would let the run execute
-the small local checks that confirm a lead. No plan for it exists yet; the closest is the backlog
-plan *Keep local agent work within useful boundaries: Codex — Part 3: Isolated browser testing*
-(8bjltk2n), which itself waits on two other plans.
-
-| Option | Leads to | Cost |
-| --- | --- | --- |
-| **Source-only now** (recommended) | The hole in run 1's coverage closes now. Areas 1 and 2 likely end as needs-validation leads with exact local test steps; they join run 1's 16 leads, which are already being tested by hand | 17 agent calls now; validation effort later, by the same route run 1's leads take |
-| Sandbox first | Leads can be confirmed or rejected inside the run | The audit waits an unbounded time for a launcher with no plan yet; this plan would gain a `depends_on` on it |
-
-Recommendation: source-only now. The hand-testing route already exists for run 1's leads, so new
-leads have a validation path today, and the launcher, when it lands, can re-check them in a later
-run.
-
 ## Documentation impact
 
 No reader-facing doc changes. The run's outputs live outside the repository, and its durable results
@@ -282,3 +264,9 @@ record full coverage.
 
 - 2026-12-04: Universal `security` namespace; no project namespace covers an audit spanning git,
   harness, and plan-store code.
+- 2026-12-04: Run source-only now, decided by the user. The alternative was to wait for a planned
+  `roborepo sandbox run` launcher (a fresh VM per run) so the audit could run the local checks that
+  confirm a lead, but no plan for that launcher exists yet; the closest, backlog plan 8bjltk2n
+  (isolated browser testing), waits on two others. Consequence: the worktree-restore and plans-store
+  areas will likely end as needs-validation leads with exact local test steps. They are validated by
+  hand, the same route run 1's 16 leads take, and the launcher can re-check them in a later run.
