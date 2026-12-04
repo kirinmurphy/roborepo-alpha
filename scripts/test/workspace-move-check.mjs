@@ -200,6 +200,16 @@ try {
   } finally {
     fs.chmodSync(lockedRoot, 0o755);
   }
+
+  // A packages folder named with two leading dots is still inside the workspace; `..` leaves it.
+  const dotsRoot = path.join(tmp, "dots");
+  fs.mkdirSync(dotsRoot, { recursive: true });
+  const packagesFolder = (value) => {
+    fs.writeFileSync(path.join(dotsRoot, "workspace.json"), JSON.stringify({ directories: { packages: value } }));
+    return run(home, `async (m, roots) => roots.workspacePackagesFolder(${JSON.stringify(dotsRoot)})`);
+  };
+  assert.equal(packagesFolder("..local"), "..local");
+  assert.equal(packagesFolder("../outside"), "packages");
   console.log("workspace-move-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

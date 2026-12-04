@@ -290,7 +290,7 @@ function samePath(a, b) {
 
 function isInside(child, parent) {
   const rel = path.relative(parent, child);
-  return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+  return Boolean(rel) && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 export function displayPath(target) {
