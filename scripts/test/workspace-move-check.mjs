@@ -12,7 +12,8 @@
 // - a folder of skills (at its top or in `packages`) becomes the workspace in place, its skills
 //   used where they are, unless the current one holds the user's files or the folder is already
 //   added as a folder source;
-// - links in a copied workspace keep their targets; a symlinked alias of the current workspace is
+// - links in a copied workspace keep their targets, also one written through the real path of a
+//   symlinked parent; a symlinked alias of the current workspace is
 //   refused as it; a failed cleanup of the old empty workspace still leaves the move done.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -179,6 +180,21 @@ try {
   assert.equal(fs.readFileSync(path.join(movedSkill, "outside.md"), "utf8"), "shared\n");
   assert.equal(fs.readlinkSync(path.join(movedSkill, "absolute-inside.md")), path.join(movedSkill, "SKILL.md"), "an absolute link inside the workspace points inside the copy");
   assert.equal(fs.readlinkSync(path.join(movedSkill, "absolute-outside.md")), path.join(linkHome, "shared.md"), "an absolute link outside keeps its target");
+
+  // The workspace reached through a symlinked parent (as macOS /var is /private/var), with an
+  // absolute link written through the real path: that link is inside the workspace too, so it
+  // points inside the copy. `tmp` is already resolved, so only this case sees two spellings.
+  const realLinkHome = path.join(tmp, "home7-real");
+  const aliasedLinkHome = path.join(tmp, "home7-alias");
+  const realLinkSkill = path.join(realLinkHome, ".roborepo", "workspace", "packages", "mine");
+  fs.mkdirSync(realLinkSkill, { recursive: true });
+  fs.writeFileSync(path.join(realLinkHome, ".roborepo", "workspace", "workspace.json"), "{}\n");
+  fs.writeFileSync(path.join(realLinkSkill, "SKILL.md"), "# mine\n");
+  fs.symlinkSync(path.join(realLinkSkill, "SKILL.md"), path.join(realLinkSkill, "real-path-inside.md"));
+  fs.symlinkSync(realLinkHome, aliasedLinkHome);
+  run(aliasedLinkHome, "async (m) => m.moveWorkspace('~/moved')");
+  const aliasedMovedSkill = path.join(aliasedLinkHome, "moved", "packages", "mine");
+  assert.equal(fs.readlinkSync(path.join(aliasedMovedSkill, "real-path-inside.md")), path.join(aliasedMovedSkill, "SKILL.md"), "an absolute link through the real path points inside the copy");
 
   // A symlinked alias of the current workspace is that workspace, even when it is empty.
   const aliasHome = path.join(tmp, "home8");
