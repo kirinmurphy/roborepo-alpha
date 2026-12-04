@@ -204,6 +204,23 @@ try {
   } finally {
     fs.chmodSync(lockedRoot, 0o755);
   }
+  // The CLI says the move is done and names what it could not remove.
+  const lockedCliHome = path.join(tmp, "home10");
+  const lockedCliRoot = path.join(lockedCliHome, ".roborepo", "workspace");
+  fs.mkdirSync(lockedCliRoot, { recursive: true });
+  fs.writeFileSync(path.join(lockedCliRoot, "workspace.json"), "{}\n");
+  fs.chmodSync(lockedCliRoot, 0o555);
+  try {
+    const cliMove = spawnSync(process.execPath, [path.join(here, "..", "cli", "main.mjs"), "workspace", "move", "~/next"], {
+      env: { ...process.env, HOME: lockedCliHome, ROBOREPO_STATE_ROOT: path.join(lockedCliHome, ".roborepo"), ROBOREPO_WORKSPACE_ROOT: "" },
+      encoding: "utf8",
+    });
+    assert.equal(cliMove.status, 0, cliMove.stderr);
+    assert.match(cliMove.stdout, /workspace: now in ~\/next/);
+    assert.match(cliMove.stdout, /The old folder ~\/\.roborepo\/workspace held none of your files, but RoboRepo could not remove what it had made there: .*(EACCES|permission)/i);
+  } finally {
+    fs.chmodSync(lockedCliRoot, 0o755);
+  }
 
   // A packages folder named with two leading dots is still inside the workspace; `..` leaves it.
   const dotsRoot = path.join(tmp, "dots");
