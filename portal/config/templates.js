@@ -1133,8 +1133,10 @@ const BACKUP_TEXT = {
   "git-uncommitted": (b) => `${b.changes} uncommitted change${b.changes === 1 ? "" : "s"}`,
   "git-unpushed": (b) => (b.ahead ? `${b.ahead} commit${b.ahead === 1 ? "" : "s"} not pushed` : "Branch not pushed"),
   "git-backed-up": (b) => `Backed up to ${b.upstream}`,
+  "git-unreadable": () => "Git could not read its state",
 };
-const BACKUP_AT_RISK = new Set(["git-no-remote", "git-uncommitted", "git-unpushed"]);
+// A state Git could not read is not shown as safe.
+const BACKUP_AT_RISK = new Set(["git-no-remote", "git-uncommitted", "git-unpushed", "git-unreadable"]);
 
 function sourceBackup(backup) {
   const text = BACKUP_TEXT[backup?.state];

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Backup status of a Local package folder: outside Git, a Git working copy at each stage from no
-// remote to pushed, and an ignored folder inside a repo. A folder under a sync client's root is
+// remote to pushed, an ignored folder inside a repo, and a state Git can't read. A folder under a sync client's root is
 // still just outside Git: its path can't prove it syncs. Real Git repos in a temp folder.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,8 +8,11 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { backupSummary, localBackupStatus } from "../cli/package-source-backup.mjs";
+import { isolateGitConfig } from "./lib/git-config.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-source-backup-"));
+// A runner's or the developer's hooks must not run on the fixture commits.
+const restoreGitConfig = isolateGitConfig(tmp);
 const home = path.join(tmp, "home");
 function git(cwd, ...args) {
   const result = spawnSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
@@ -62,7 +65,13 @@ try {
   fs.writeFileSync(path.join(repo, ".gitignore"), "ignored/\n");
   fs.mkdirSync(path.join(repo, "ignored"));
   assert.equal(status(path.join(repo, "ignored")).state, "no-git");
+
+  // A state Git can't read (here a corrupt index) is never reported as backed up.
+  fs.writeFileSync(path.join(repo, ".git", "index"), "not an index");
+  assert.equal(status(pkgs).state, "git-unreadable");
+  assert.equal(backupSummary(status(pkgs)), "Git could not read its state");
 } finally {
+  restoreGitConfig();
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 console.log("ok: package source backup status");

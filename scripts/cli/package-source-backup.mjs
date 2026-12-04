@@ -11,6 +11,8 @@
 //   git-uncommitted  changes under the folder are not committed
 //   git-unpushed     commits are not on the remote (or the branch tracks nothing)
 //   git-backed-up    committed and pushed
+//   git-unreadable   a Git working copy whose state Git could not read (a timeout or error), so
+//                    nothing is claimed about it
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -31,12 +33,16 @@ function gitStatus(dir) {
   const base = { repoRoot: root, remote: remotes[0] || null };
   // Only this folder's changes count: a package folder inside a larger repo is not at risk from
   // edits elsewhere in that repo.
-  const changes = git(dir, ["status", "--porcelain", "--", "."]).out.split("\n").filter(Boolean).length;
+  const status = git(dir, ["status", "--porcelain", "--", "."]);
+  if (!status.ok) return { ...base, state: "git-unreadable" };
+  const changes = status.out.split("\n").filter(Boolean).length;
   if (changes > 0) return { ...base, state: "git-uncommitted", changes };
   if (remotes.length === 0) return { ...base, state: "git-no-remote" };
   const upstream = git(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
   if (!upstream.ok) return { ...base, state: "git-unpushed", ahead: null };
-  const ahead = Number(git(dir, ["rev-list", "--count", "@{u}..HEAD"]).out) || 0;
+  const count = git(dir, ["rev-list", "--count", "@{u}..HEAD"]);
+  if (!count.ok) return { ...base, state: "git-unreadable", upstream: upstream.out };
+  const ahead = Number(count.out) || 0;
   if (ahead > 0) return { ...base, state: "git-unpushed", ahead, upstream: upstream.out };
   return { ...base, state: "git-backed-up", upstream: upstream.out };
 }
@@ -70,6 +76,7 @@ export function backupSummary(status) {
     case "git-uncommitted": return `${status.changes} uncommitted change${status.changes === 1 ? "" : "s"}`;
     case "git-unpushed": return status.ahead ? `${status.ahead} commit${status.ahead === 1 ? "" : "s"} not pushed` : "branch not pushed";
     case "git-backed-up": return `backed up to ${status.upstream}`;
+    case "git-unreadable": return "Git could not read its state";
     default: return null;
   }
 }
