@@ -23,7 +23,11 @@ into the local one. The pull request merged on the forge, so a local base branch
 step can predate the merge: tests, the landing check, and docs-of-record checks would then judge
 code without the plan's work.
 
-1. Refresh the remote with `roborepo delivery fetch <remote>`.
+1. Take `<remote>` from the base branch's configured upstream, the same remote `/plan-review`
+   synchronizes from: `git rev-parse --abbrev-ref <base>@{upstream}` prints `<remote>/<base>`. In a
+   fork layout that is the remote the pull request merged into, which need not be `origin`. When
+   the base branch has no upstream, stop and report it rather than guessing a remote. Refresh that
+   remote with `roborepo delivery fetch <remote>`.
 2. Fast-forward the local base branch to `<remote>/<base>`, and nothing else:
    - in the checkout that has the base branch checked out (`git worktree list` names it), run
      `git -C <that checkout> merge --ff-only <remote>/<base>`;
