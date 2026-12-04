@@ -543,8 +543,7 @@ function handlePackageAction(kind, item) {
   if (kind === "remove") return removeFlow(item);
 }
 
-// The install preview is bound to the plan it showed: a source refreshed in between refuses with
-// the new plan, which replaces the dialog's contents and asks again, as the CLI re-prompts.
+// The install preview is bound to the plan it showed (see installShownPlan).
 async function installFlow(item) {
   const ref = item.installRef || item.packageState.qualifiedName;
   const title = `Install ${item.label}`;
@@ -555,8 +554,18 @@ async function installFlow(item) {
   const first = await Promise.race([read, flow.closed.then(() => null)]);
   if (!first) return false;
   if (first.error) return flow.fail(first.error.message);
-  let preview = first.value;
-  const confirm = async () => {
+  const preview = first.value;
+  // Installing is for using it, so the package turns on too; dependencies come with it.
+  const confirm = installShownPlan(ref, preview, () => turnOnInstalled([ref.split("/").pop()]));
+  flow.show({ title, body: tmpl.installPreviewBody(preview), confirmLabel: "Install and Turn On", onConfirm: confirm });
+  return flow.closed;
+}
+
+// An install dialog's confirm action: installs the plan the dialog shows, then runs `afterInstall`.
+// A source refreshed in between refuses with the new plan, which replaces the dialog's contents and
+// asks again, as the CLI re-prompts.
+function installShownPlan(ref, preview, afterInstall = async () => {}) {
+  return async () => {
     try {
       await api.installPackage(ref, preview.plan);
     } catch (err) {
@@ -564,12 +573,9 @@ async function installFlow(item) {
       preview = { ...preview, packages: err.details.preview, plan: err.details.plan, warning: err.details.warning ?? null };
       return { body: tmpl.installPreviewBody(preview, { notice: err.message }) };
     }
-    // Installing is for using it, so the package turns on too; dependencies come with it.
-    await turnOnInstalled([ref.split("/").pop()]);
+    await afterInstall();
     return true;
   };
-  flow.show({ title, body: tmpl.installPreviewBody(preview), confirmLabel: "Install and Turn On", onConfirm: confirm });
-  return flow.closed;
 }
 
 // The unconfirmed update returns the change to show (a GitHub fetch, so it can take a while);
@@ -648,20 +654,12 @@ async function installAndTurnOn(refs) {
 // installs it; the caller turns it on.
 function confirmInstall(ref, preview) {
   const label = packageData?.packages.find((row) => row.qualifiedName === ref)?.label || ref.split("/").pop();
-  const title = `Install ${label}`;
-  const flow = packageActionDialog.open({ title, body: tmpl.installPreviewBody(preview), confirmLabel: "Install", loading: true });
-  const confirm = async () => {
-    try {
-      await api.installPackage(ref, preview.plan);
-    } catch (err) {
-      if (!err.details?.planChanged) throw err;
-      preview = { ...preview, packages: err.details.preview, plan: err.details.plan, warning: err.details.warning ?? null };
-      return { body: tmpl.installPreviewBody(preview, { notice: err.message }) };
-    }
-    return true;
-  };
-  flow.show({ title, body: tmpl.installPreviewBody(preview), confirmLabel: "Install and Turn On", onConfirm: confirm });
-  return flow.closed;
+  return packageActionDialog.open({
+    title: `Install ${label}`,
+    body: tmpl.installPreviewBody(preview),
+    confirmLabel: "Install and Turn On",
+    onConfirm: installShownPlan(ref, preview),
+  }).closed;
 }
 
 // After an install: turn the installed packages on, then re-read everything. The install already
