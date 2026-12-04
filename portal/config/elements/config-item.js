@@ -47,8 +47,8 @@ function rowCostChip(spec) {
 // one `packageView()` row): its source badge, pinned commit, what its source no longer offers, and
 // the Update and Remove actions. `item.packageNote` is a state the row cannot carry (an unresolved
 // or shadowed package); `item.packageActions` overrides the actions (Install, for a name clash).
-// Returns whether the on/off switch shows. It does for a GitHub package not installed yet too:
-// switching it on opens the install preview.
+// A GitHub package not installed yet keeps its switch too: switching it on installs it and turns it
+// on, with no preview dialog.
 const STATE_NOTES = {
   sourceChanged: "Its source now points at a different repo",
   unavailable: "No longer offered by its source",
@@ -71,7 +71,7 @@ function renderPackageState(row, item, { onPackageAction }) {
   if (state?.sourceBadge && !item.inSource) {
     row.querySelector('[data-slot="badges"]').prepend(badge({ text: portalMiddleEllipsis(state.sourceBadge, 40), status: "inactive", title: `Source: ${state.sourceBadge}` }));
   }
-  if (!state && !item.packageActions?.length) return true;
+  if (!state && !item.packageActions?.length) return;
   // Inside its source's card the commit stays out of the way; Update shows when there is a newer one.
   if (state?.sourceType === "git" && state.revision && !item.inSource) {
     revisionEl.textContent = `@ ${state.revision.slice(0, 12)}`;
@@ -92,7 +92,6 @@ function renderPackageState(row, item, { onPackageAction }) {
     return button;
   }));
   actionsEl.hidden = kinds.length === 0;
-  return true;
 }
 
 const ACTION_LABELS = { install: "Install", update: "Update", remove: "Remove" };
@@ -179,8 +178,8 @@ class ConfigItemElement extends HTMLElement {
 
     const statusEl = row.querySelector('[data-slot="status"]');
     const toggleSlot = row.querySelector('[data-slot="toggle"]');
-    const showToggle = renderPackageState(row, item, this._actions);
-    if (item.toggle && showToggle) {
+    renderPackageState(row, item, this._actions);
+    if (item.toggle) {
       const toggle = document.createElement("config-toggle");
       toggle.item = item;
       toggle.onToggle = onToggle;
