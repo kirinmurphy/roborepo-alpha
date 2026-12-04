@@ -372,7 +372,8 @@ no `.git` entry at any depth. Symlinks within an artifact are removed without fo
 
 Harness session scratch is recognized too: the exact paths a harness declares as throwaway state it
 writes into a worktree, such as Claude's `.claude/launch.json` and `.claude/.cc-writes`, when Git
-tracks nothing there and the path is not a symlink. Other ignored files under `.claude/` stay
+ignores them, tracks nothing there, and the path is not a symlink. A repo that does not ignore them
+sees them as untracked files, which keep the worktree. Other ignored files under `.claude/` stay
 protected.
 
 An unknown ignored file, an environment symlink, or a build directory without a project marker

@@ -8,7 +8,8 @@ const BUILD_MARKERS = ["pyproject.toml", "setup.py", "setup.cfg", "package.json"
 // Git's directory aggregation bounds discovery to ignored paths. Inspect each aggregate rather
 // than exempting an ignored parent that happens to contain a generated directory.
 // Harness scratch (`scratchPaths`, from each provider's `worktreeScratch`) is disposable only at its
-// exact checkout-relative path, and only when it is not a symlink and Git tracks nothing there.
+// exact checkout-relative path, and only when Git ignores it, it is not a symlink, and Git tracks
+// nothing there. Discovery walks ignored paths only; unignored scratch stays an untracked change.
 export async function discoverWorktreeArtifacts(cwd, { git = (args, options) => runGitProcess(cwd, args, options), fsApi = fs, deadline = Infinity, scratchPaths = harnessWorktreeScratch() } = {}) {
   const scratch = new Set(scratchPaths);
   const read = async (args) => {
