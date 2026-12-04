@@ -45,6 +45,12 @@
         }
       }
     },
+    "worktreeScratch": {
+      "type": "array",
+      "description": "Paths, relative to a checkout's root, that this harness writes into a worktree as throwaway session state. Worktree cleanup deletes them, when Git ignores them and tracks nothing there, instead of keeping the worktree to preserve them.",
+      "items": { "type": "string", "minLength": 1, "pattern": "^(?!(.*/)?\\.\\.?(/|$))[^/]+(/[^/]+)*$" },
+      "uniqueItems": true
+    },
     "extensions": {
       "type": "object",
       "description": "Provider-specific data with no shared meaning across providers. Core code must not read this without a namespaced, provider-specific reason.",

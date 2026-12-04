@@ -3,6 +3,7 @@ import { assessWorktreePreservation } from "../../modules/repositories/worktree-
 import { inventoryWorktree, listWorktreeSnapshots, restoreWorktreeSnapshot } from "../../modules/repositories/worktree-snapshot.mjs";
 import { discoverInstances } from "../../modules/developer-runtime/discovery.mjs";
 import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
+import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
 import { RESERVED_PLANS_BRANCH, linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
 import { inspectBranchLanding } from "../../modules/repositories/worktree-landed.mjs";
@@ -16,7 +17,7 @@ import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repo
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 
-export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", remove = null, confirm = false, currentPath = cwd, discover = discoverInstances } = {}) {
+export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", remove = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
   const mainPath = mainCheckout(cwd);
   if (!mainPath) throw new Error("a non-bare Git checkout is required");
   const gitDir = path.join(mainPath, ".git");
@@ -38,7 +39,8 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
     return locked.locked ? [{ action: "kept", reason: "cleanup already running" }] : locked.result;
   }
   const action = async () => {
-    const running = await runningPaths(discover);
+    const callers = new Set(callerPids ?? await callerProcessIds());
+    const running = await runningPaths(discover, callers);
     const activePlans = activeWorktreeNames(mainPath);
     const rows = [];
     for (const worktree of worktrees) {
@@ -72,7 +74,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
         } else {
           const rechecked = await checkWorktreeRemoval({
             worktree: fresh, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath,
-            activePlan: activeWorktreeNames(mainPath).has(fresh.name), running: (await runningPaths(discover)).has(fresh.path),
+            activePlan: activeWorktreeNames(mainPath).has(fresh.name), running: (await runningPaths(discover, callers)).has(fresh.path),
             preservationEvidence: preservation?.state === "preserved",
           });
           if (!rechecked.ok) { row.reason = rechecked.reason; row.eligible = false; }
@@ -108,10 +110,12 @@ function mainCheckout(cwd) {
   return resolveGitDir(main)?.commonDir === git.commonDir ? main : null;
 }
 
-async function runningPaths(discover) {
+// `callers` is this command's own process chain (see process-ancestry.mjs): the agent session that
+// runs cleanup from a worktree is not a dev server keeping that worktree alive.
+async function runningPaths(discover, callers) {
   const result = await discover();
   if (!Array.isArray(result?.instances)) throw new Error("running process discovery unavailable; cleanup kept all worktrees");
-  return new Set(result.instances.map((instance) => instance.project?.projectRoot).filter(Boolean));
+  return new Set(result.instances.filter((instance) => !callers.has(instance.pid)).map((instance) => instance.project?.projectRoot).filter(Boolean));
 }
 
 async function worktreeTip(mainPath, worktree) {
@@ -261,7 +265,8 @@ export async function worktreeDiscardCommand(args) {
   if (!options.apply) {
     const found = await discoverInstances();
     if (!Array.isArray(found?.instances)) throw new Error("server discovery unavailable");
-    common.servers = found.instances.filter((item) => item.project?.projectRoot === worktree.path).map((item) => ({ pid: item.pid, ports: item.ports || [] }));
+    const callers = await callerProcessIds();
+    common.servers = found.instances.filter((item) => item.project?.projectRoot === worktree.path && !callers.has(item.pid)).map((item) => ({ pid: item.pid, ports: item.ports || [] }));
   }
   const result = options.apply
     ? await applyWorktreeDiscard({ ...common, receipt: options.receipt, requiredScope: options.plan ? "leftovers" : null, stop: stopCheckoutServers })

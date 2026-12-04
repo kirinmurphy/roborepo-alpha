@@ -57,6 +57,15 @@ try {
   write(".venv/child/.git", "gitdir: /nonexistent\n");
   assert.equal((await guard()).ok, false, "nested Git metadata prevents disposable classification");
   await assert.rejects(() => inventoryWorktree(cwd), /nested repository/);
+  fixture("harness-scratch");
+  fs.appendFileSync(path.join(cwd, ".gitignore"), ".claude/launch.json\n.claude/.cc-writes/\n.claude/settings.local.json\n");
+  git("add", ".gitignore"); git("commit", "-qm", "ignore harness files");
+  write(".claude/launch.json", "{}\n");
+  fs.mkdirSync(path.join(cwd, ".claude/.cc-writes"), { recursive: true });
+  assert.equal((await guard()).ok, true, "a harness's declared worktree scratch is disposable");
+  assert.equal((await inventoryWorktree(cwd)).entries.some((entry) => entry.path === ".claude/launch.json"), false, "harness scratch is excluded from preservation inventory");
+  write(".claude/settings.local.json", "{}\n");
+  assert.equal((await guard()).ok, false, "an undeclared ignored harness file stays protected");
   fixture("symlink-child");
   const outside = path.join(root, "outside"); fs.mkdirSync(outside); fs.writeFileSync(path.join(outside, "safe"), "safe");
   fs.symlinkSync(outside, path.join(cwd, ".venv/link"));
@@ -81,7 +90,11 @@ try {
   cwd = checkout;
   for (const file of [".venv/pyvenv.cfg", "__pycache__/cached.pyc", "fixture.egg-info/PKG-INFO", "build/output", "node_modules/output", "nested/node_modules/output", "nested/build/output", "src/.venv/pyvenv.cfg"]) write(file);
   fs.symlinkSync(outside, path.join(checkout, ".venv/link"));
-  const rows = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "cleanup-state"), apply: true, discover: async () => ({ instances: [] }) });
+  // An agent session listening from the checkout: a server unless it is the one running cleanup.
+  const agentSession = async () => ({ instances: [{ pid: 4242, ports: [57091], project: { projectRoot: checkout } }] });
+  const blocked = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "cleanup-state"), apply: true, discover: agentSession, callerPids: [] });
+  assert.equal(blocked.find((row) => row.branch === "artifact-cleanup")?.reason, "dev server running", "another session's listener keeps the checkout");
+  const rows = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "cleanup-state"), apply: true, discover: agentSession, callerPids: [4242] });
   assert.equal(rows.find((row) => row.branch === "artifact-cleanup")?.action, "removed", JSON.stringify(rows));
   assert.equal(fs.existsSync(checkout), false, "recognized artifacts leave no stranded checkout");
   cwd = main;

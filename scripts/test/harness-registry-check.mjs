@@ -9,6 +9,7 @@ import {
   isProviderEnabled,
 } from "../harnesses/state.mjs";
 import { listHarnessProviders, getHarnessProvider, hasHarnessProvider, harnessDisplayName } from "../harnesses/registry.mjs";
+import { harnessWorktreeScratch } from "../../modules/repositories/worktree-artifacts.mjs";
 import { createHarnessRuntime, requireHarnessCapability } from "../harnesses/harness-runtime.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -266,5 +267,18 @@ for (const args of [["-p", "{prompt}"], ["exec", "--", "{prompt}"]]) {
   manifest.extensions = { app: { headlessPromptArgs: args } };
   validateProviderManifest(manifest);
 }
+
+// Worktree scratch is deleted by cleanup, so only plain paths inside the checkout are accepted.
+for (const paths of ["x", [""], ["/abs"], ["../out"], ["a/../b"], ["a//b"], ["./a"], ["a", "a"], [1]]) {
+  const manifest = fakeManifest("scratch");
+  manifest.worktreeScratch = paths;
+  assertThrows(() => validateProviderManifest(manifest), `invalid worktree scratch ${JSON.stringify(paths)}`);
+}
+{
+  const manifest = fakeManifest("scratch");
+  manifest.worktreeScratch = [".tool/session.json", ".tool/cache"];
+  validateProviderManifest(manifest);
+}
+assert(JSON.stringify(harnessWorktreeScratch()) === JSON.stringify([".claude/.cc-writes", ".claude/launch.json"]), "registered providers declare their worktree scratch");
 
 console.log("harness registry/discovery/state/harness-runtime: all checks passed");

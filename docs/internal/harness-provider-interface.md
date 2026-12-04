@@ -101,6 +101,12 @@ Two rules matter more than the rest:
   `resolveHarnessPath(manifest, key)`. Nothing should build `~/.${id}` by hand — that assumption
   breaks the moment a harness's directory is not named after its id.
 
+An optional `worktreeScratch` list names checkout-relative paths the harness writes into a worktree
+as throwaway session state (Claude: `.claude/launch.json`, `.claude/.cc-writes`). Worktree cleanup
+treats exactly those paths as disposable when the repo's ignore rules cover them, so they never keep a
+landed worktree alive there. List only
+paths that are safe to delete; anything not listed stays protected.
+
 Per-platform overrides go in an optional `platforms` key (`darwin`, `linux`, `win32`). Detection
 keys layer over the base detection object; unmentioned executable and home candidates remain in
 force. On macOS, `platforms.darwin.detection.desktopCandidates` declares bounded app roots and

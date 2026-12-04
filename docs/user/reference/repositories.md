@@ -314,6 +314,9 @@ as **plan not closed** or **not in worktree folder**), or **removed on next pull
 cleanup hook is installed.
 
 **Stop Server** stops the dev servers listening from that worktree, as `/plan-close` does.
+Cleanup and discard never count the process that runs them, or its parents, as a server: an agent
+session can clean up the worktree it works in. Another session still listening there keeps the
+worktree.
 **Delete Worktree** previews the folder, local branch, unmerged commit subjects, tracked changes,
 untracked and ignored files, and disposable generated directories. The confirmation warns when a
 plan still uses the worktree or servers are running. Confirming permanently removes the displayed
@@ -367,6 +370,12 @@ no `.git` entry at any depth. Symlinks within an artifact are removed without fo
 | `__pycache__` | Only `.pyc` and `.pyo` files |
 | `*.egg-info` | Contains `PKG-INFO` |
 | `build` | Parent contains a Python, Node, CMake, or Make project marker |
+
+Harness session scratch is recognized too: the exact paths a harness declares as throwaway state it
+writes into a worktree, such as Claude's `.claude/launch.json` and `.claude/.cc-writes`, when Git
+ignores them, tracks nothing there, and the path is not a symlink. A repo that does not ignore them
+sees them as untracked files, which keep the worktree. Other ignored files under `.claude/` stay
+protected.
 
 An unknown ignored file, an environment symlink, or a build directory without a project marker
 stays protected. An ignored parent is searched for artifacts; the entire parent is never exempted.

@@ -41,6 +41,7 @@
     "commands": { "path": "~/.claude/commands", "kind": "directory" },
     "mcpLiveStore": { "path": "~/.claude.json", "kind": "file" }
   },
+  "worktreeScratch": [".claude/launch.json", ".claude/.cc-writes"],
   "capabilities": [
     "root-config",
     "rules",
