@@ -15,7 +15,10 @@ export function mountUninstall(row, { fetchPreview, execute }) {
   start.addEventListener("click", async () => {
     start.disabled = true;
     try {
-      detail.replaceChildren(confirmStep(await fetchPreview(), { execute, close, detail }));
+      const preview = await fetchPreview();
+      // A dry run that failed lists nothing, which must not read as nothing left to remove.
+      if (preview.ok === false) throw new Error(preview.stderr?.trim() || "RoboRepo could not list what would be removed.");
+      detail.replaceChildren(confirmStep(preview, { execute, close, detail }));
       start.hidden = true;
     } catch (err) {
       detail.replaceChildren(errorLine(err));
@@ -37,19 +40,33 @@ function confirmStep(preview, { execute, close, detail }) {
   }));
   node.querySelector("[data-slot=kept]").textContent = preview.workspace ? `Kept: your workspace at ${preview.workspace}` : "";
   const error = node.querySelector("[data-slot=error]");
-  node.querySelector("[data-slot=cancel]").addEventListener("click", close);
+  const cancel = node.querySelector("[data-slot=cancel]");
+  cancel.addEventListener("click", close);
   const confirm = node.querySelector("[data-slot=confirm]");
+  // Cancel is off while the uninstall runs: closing would hide its result and offer Start again.
   confirm.addEventListener("click", async () => {
     confirm.disabled = true;
+    cancel.disabled = true;
     error.textContent = "";
     try {
       detail.replaceChildren(doneStep(await execute()));
     } catch (err) {
-      error.textContent = err?.message || String(err);
+      error.textContent = failureText(err);
       confirm.disabled = false;
+      cancel.disabled = false;
     }
   });
   return node;
+}
+
+// A failed uninstall may have removed some things already, so it says what was done, whether the
+// app itself was removed, and the error, rather than only that the request failed.
+function failureText(err) {
+  const result = err?.body || {};
+  const lines = [`Uninstall did not finish: ${result.stderr?.trim() || err?.message || String(err)}`];
+  if (result.output?.length) lines.push("Done before it stopped:", ...result.output);
+  if (result.npmCommand) lines.push(result.npmRemoved ? "The app itself was removed." : `The app itself is still installed; to remove it, run ${result.npmCommand}`);
+  return lines.join("\n");
 }
 
 function doneStep(result) {

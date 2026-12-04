@@ -70,6 +70,7 @@ main.settings-main {
 .uninstall-error {
   margin: 0;
   color: var(--danger);
+  white-space: pre-line;
 }
 .uninstall-error:empty {
   display: none;

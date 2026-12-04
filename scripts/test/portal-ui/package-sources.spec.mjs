@@ -617,6 +617,35 @@ test("uninstall is a Settings action that lists what goes before it runs", async
   expect(posts).toEqual([{ confirm: true }]);
 });
 
+// A dry run that failed is not "nothing to remove", and a failed uninstall says what it had already
+// done. Cancel is off while it runs, so its result can't be hidden.
+test("a failed uninstall says why and what it had already removed", async ({ page }) => {
+  let preview = { ok: false, removals: [], stderr: "dry run broke" };
+  await page.route("**/api/maintenance/uninstall/preview", (route) => route.fulfill({ json: preview }));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route("**/api/maintenance/uninstall", async (route) => {
+    await held;
+    return route.fulfill({ status: 500, json: { ok: false, output: ["remove: /home/.claude/settings.json"], npmCommand: "npm uninstall -g roborepo", npmRemoved: false, stderr: "rm failed" } });
+  });
+  await page.goto("/settings");
+  const start = page.getByRole("button", { name: "Uninstall…" });
+  await start.click();
+  await expect(page.locator(".uninstall-error")).toHaveText("dry run broke");
+  await expect(page.getByRole("button", { name: "Uninstall", exact: true })).toHaveCount(0);
+
+  preview = { ok: true, workspace: "/ws", removals: ["remove: /home/.claude/settings.json"] };
+  await start.click();
+  await page.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  release();
+  const error = page.locator(".uninstall-confirm .uninstall-error");
+  await expect(error).toContainText("Uninstall did not finish: rm failed");
+  await expect(error).toContainText("Done before it stopped:\nremove: /home/.claude/settings.json");
+  await expect(error).toContainText("The app itself is still installed; to remove it, run npm uninstall -g roborepo");
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeEnabled();
+});
+
 // Moving the workspace from its card's menu: the dialog says where it will land (its own folder
 // inside one that holds other things), the move copies it there, and the tab says where skills now
 // go; the old workspace held none of the user's files, so nothing is said about keeping it. The workspace is moved back and the choice forgotten afterwards, so the
