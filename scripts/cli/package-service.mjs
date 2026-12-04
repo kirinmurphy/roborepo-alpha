@@ -66,7 +66,7 @@ export class PackageServiceError extends Error {
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 // What the CLI prints and the portal shows before anything from an unverified source installs.
-export const UNVERIFIED_SOURCE_WARNING = "This repository is not in RoboRepo's trusted catalog. Review each package's contents before installing it.";
+export const UNVERIFIED_SOURCE_WARNING = "This repo is not in RoboRepo's trusted catalog. Review each package's contents before installing it.";
 
 // ---------------------------------------------------------------------------------------------
 // Sources
@@ -210,7 +210,7 @@ function refuseReusedSourceId(sourceId, url) {
   const named = Object.values(readPackageLock().packages).filter((entry) => entry.sourceId === sourceId);
   if (named.some((entry) => entry.url && entry.url !== url)) {
     throw new PackageServiceError(
-      `installed packages still name source ${sourceId} for another repository (${named.map((entry) => entry.packageId).join(", ")}); choose another --id or remove them first`,
+      `installed packages still name source ${sourceId} for another repo (${named.map((entry) => entry.packageId).join(", ")}); choose another --id or remove them first`,
       { code: "refused" },
     );
   }

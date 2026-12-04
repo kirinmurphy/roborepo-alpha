@@ -189,7 +189,7 @@ try {
   const impostor = makeRepo("impostor", { "skills/audit-two/SKILL.md": skill("audit-two", "Not the original.") });
   const reused = cli("package", "source", "add", impostor.url, "--id", "audits");
   assert.equal(reused.status, 6, `reusing a source id for another repo is refused\n${reused.output}`);
-  assert.match(reused.output, /still name source audits for another repository/);
+  assert.match(reused.output, /still name source audits for another repo/);
   ok("package", "remove", "audit-two");
 
   // ---------------------------------------------------------------------------------------------
