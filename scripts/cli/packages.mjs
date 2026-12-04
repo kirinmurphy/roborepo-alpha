@@ -8,6 +8,7 @@ import { composePackageCatalog, loadPackageCatalog, shadowedMessage, unavailable
 import { buildPackageLiveState } from "./package-probes.mjs";
 import { recordLiveInstall } from "./package-install-store.mjs";
 import { removeLockRecord } from "./package-lock.mjs";
+import { REGISTERED_COMPONENT_TYPES, forgetPackageRegistrations, readPackageRegistrations, recordPackageRegistrations, registeredComponent, registrationsForRetiredPackage } from "./package-registrations.mjs";
 import { migrateBareIdPackageStateWithReport } from "./package-provenance-migration.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
 import { ensureClaudeMcpPermission } from "./mcp-claude.mjs";
@@ -636,9 +637,19 @@ export function disabledRecommendations(pkg, catalog, effectiveIds) {
 // Apply one package's resources to every harness. Used by enable and by reconcile, which
 // re-applies effective packages without touching the registry.
 async function applyPackageComponents(pkg, { dryRun = false } = {}) {
+  // What the last apply registered that this definition no longer declares (a package edited in
+  // place) comes out first. The record is replaced only after that removal returns, so a removal
+  // that throws leaves those registrations recorded for the next run to retry.
+  // One it had to leave in place (a config value it could not read) stays recorded beside the new ones.
+  // Both sides are compared in recorded form, so a value expanded at record time matches its
+  // unexpanded declaration.
+  const declared = { components: pkg.components.filter((component) => UPDATE_REMOVED_TYPES.has(component.type)).map((component) => registeredComponent(pkg, component)) };
+  const dropped = droppedComponents(readPackageRegistrations(pkg.id), declared);
+  const leftInPlace = dropped.length ? await removePackageComponents({ ...pkg, components: dropped }, { dryRun, partial: true }) : [];
   if (!dryRun) {
     setPackageApplied(pkg.id, true, pkg);
     recordLiveInstall(pkg);
+    recordPackageRegistrations(pkg, { keep: leftInPlace });
   }
   const servicePromises = [];
   for (const component of pkg.components) {
@@ -752,18 +763,32 @@ export async function reapplyPackage(pkgId, { previous = null } = {}) {
 // knows catalog packages, and once its install record goes nothing else names its components.
 // `pkg` is the package read from its own files. With no files left (`components` empty), only the
 // cleanup that needs none runs: rules re-render and orphaned skill and command projections go.
+// Returns false when a component had to be left in place (a config value it could not read): the
+// package then stays applied with only those components recorded, so a later reconcile retries.
 export async function retireStrandedPackage(pkg) {
   assertHarnessWriteAllowed();
   console.log(`disabling: ${pkg.label} (no longer resolvable)`);
-  await removePackageComponents(pkg);
-  forgetPackageIds([pkg.id]);
+  // With its files gone, what it registered comes from the copy recorded when it was applied.
+  const registered = pkg.components.length ? null : registrationsForRetiredPackage(pkg.id);
+  const target = registered ? { ...pkg, components: registered.components } : pkg;
+  const leftInPlace = await removePackageComponents(target, { partial: true });
+  await renderPermissionsAfterPackageChange(target);
+  if (leftInPlace.length) {
+    console.warn(`  warn: ${pkg.label} left ${leftInPlace.length} change(s) it could not read in place; the next reconcile retries them`);
+    recordPackageRegistrations(target, { keep: leftInPlace, keptOnly: true });
+  } else {
+    setPackageApplied(pkg.id, false);
+    forgetPackageIds([pkg.id]);
+    forgetPackageRegistrations(pkg.id);
+  }
   renderHomeRules();
   cleanupPackageProjections();
+  return leftInPlace.length === 0;
 }
 
 // Component types whose registration lives outside the package folder and is not swept by
 // projection cleanup, so an update has to remove them itself.
-const UPDATE_REMOVED_TYPES = new Set(["mcp", "hooks", "config-patch"]);
+const UPDATE_REMOVED_TYPES = REGISTERED_COMPONENT_TYPES;
 
 // Components of `previous` that `next` no longer declares in the same form. A hooks fragment is
 // compared by content, since each revision's copy has its own path.
@@ -778,9 +803,11 @@ function componentKey(component) {
     case "mcp":
       return `mcp:${component.preset}`;
     case "hooks": {
+      // A recorded component carries its fragment inline; a catalog one names its file. Both are
+      // compared as parsed JSON so formatting differences do not read as a change.
       let fragment = "";
       try {
-        fragment = fs.readFileSync(path.join(repoRoot, component.source), "utf8");
+        fragment = JSON.stringify(component.fragment || JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8")));
       } catch {
         fragment = `missing:${component.source}`;
       }
@@ -814,8 +841,17 @@ export async function reconcileEnabledPackages(rest = []) {
     console.warn(`  warn: package ${id} is unresolved (${unresolved.get(id).reason}); kept. Reinstall it with \`roborepo package install <source>/${id}\` or remove it with \`roborepo package remove ${id}\`.`);
   }
   const stale = listed.filter((id) => !unresolved.has(id));
+  // Stale packages whose retirement left something in place keep their records for the next run.
+  const retrying = new Set();
   for (const id of stale) {
     console.warn(`${dryRun ? "  [dry-run] would remove" : "  remove"} stale package not in catalog: ${id}`);
+    // Its files are gone, so what it registered (hooks, MCP servers, config patches) comes from the
+    // copy recorded when it was applied, or the repo's retired-packages list. An id only ever
+    // selected, never applied here, registered nothing.
+    const registrations = readAppliedPackageIds().includes(id) ? registrationsForRetiredPackage(id) : null;
+    if (!registrations) continue;
+    if (dryRun) console.log(`  [dry-run] would remove what ${registrations.label || id} registered`);
+    else if (!(await retireStrandedPackage(registrations))) retrying.add(id);
   }
   let reconciled = 0;
   const changedPackageIds = new Set();
@@ -840,9 +876,10 @@ export async function reconcileEnabledPackages(rest = []) {
   if (reconciled === 0) console.log("reconcile: no enabled packages");
   cleanupPackageProjections({ dryRun });
   if (!dryRun) {
-    forgetPackageIds(stale);
+    const retired = stale.filter((id) => !retrying.has(id));
+    forgetPackageIds(retired);
     // A retired package's lock record goes with it; nothing can resolve from it again.
-    for (const id of stale) removeLockRecord(id);
+    for (const id of retired) removeLockRecord(id);
   }
   return [...changedPackageIds];
 }
@@ -964,9 +1001,12 @@ export async function disablePackage(rest, changed = new Set()) {
   return { ok: blocked.size === 0, outcomes, keptOnBy, changedPackageIds: [...changed] };
 }
 
-// Remove one package's resources from every harness.
-async function removePackageComponents(pkg, { dryRun = false } = {}) {
+// Remove one package's resources from every harness. `partial` removes only the components given
+// and leaves the package applied, for a package that stays on but dropped some of them. Returns
+// the components it had to leave in place.
+async function removePackageComponents(pkg, { dryRun = false, partial = false } = {}) {
   const servicePromises = [];
+  const leftInPlace = [];
   for (const component of pkg.components) {
     switch (component.type) {
       case "mcp":
@@ -986,7 +1026,8 @@ async function removePackageComponents(pkg, { dryRun = false } = {}) {
           if (component.scripts?.length) removeHookScripts(component.harness, component.scripts, repoRoot, { dryRun: true });
           break;
         }
-        const hooksFragment = JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8"));
+        // A package retired from the catalog carries its fragment inline (package-registrations.mjs).
+        const hooksFragment = component.fragment || JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8"));
         const targetPath = hookFilePath(component.harness, { rootConfigPath: rootConfigActive[component.harness] });
         if (targetPath) unmergeHooksFrom(component.harness, targetPath, hooksFragment);
         if (component.scripts?.length) removeHookScripts(component.harness, component.scripts, repoRoot);
@@ -997,7 +1038,7 @@ async function removePackageComponents(pkg, { dryRun = false } = {}) {
         servicePromises.push(setService(component.id, false));
         break;
       case "config-patch":
-        removeConfigPatches(pkg, component, { dryRun });
+        if (removeConfigPatches(pkg, component, { dryRun }).incomplete) leftInPlace.push(component);
         break;
       case "package-runtime-asset":
         removePackageRuntimeAsset(pkg, component, { dryRun });
@@ -1020,10 +1061,12 @@ async function removePackageComponents(pkg, { dryRun = false } = {}) {
     }
   }
   if (servicePromises.length) await Promise.all(servicePromises);
-  if (!dryRun) {
+  if (!dryRun && !partial) {
     setPackageApplied(pkg.id, false);
+    forgetPackageRegistrations(pkg.id);
     await renderPermissionsAfterPackageChange(pkg);
   }
+  return leftInPlace;
 }
 
 // --------------------------------------------------------------------------- service component

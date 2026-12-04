@@ -1,6 +1,6 @@
 ---
 name: code-style
-description: "Use when establishing or applying general coding conventions that cross languages, including naming, file organization, helper placement, comments, exports, repetition, readability, and consistency with existing project patterns."
+description: "Use when establishing or applying general coding conventions that cross languages, including naming, file organization, helper placement, comments, exports, repetition, removing code a change leaves unused, readability, and consistency with existing project patterns."
 ---
 
 # Code Style
@@ -101,6 +101,26 @@ A comment's claim must match the code exactly and rest on something you verified
 
 When you change code, check the comments it affects, including module headers that describe the contract: correct one that now misstates behavior, and remove one the change made redundant. Do not sweep unrelated comments.
 
+## Leftover Code
+
+Do not keep code that nothing uses. When a change leaves code, markup, styles, config, routes, options, or tests unused, remove them in the same change, not later and not "in case". Version control keeps the old version; the codebase should hold only what runs.
+
+Something is unused when nothing reaches it:
+
+- a function, component, or helper with no callers;
+- a mode, option, or branch no caller selects any more, such as a dialog mode nothing opens;
+- a parameter every caller now passes the same value (inline the value and drop the parameter);
+- a CSS rule, selector, or class whose element is gone;
+- a route, endpoint, or config key nothing requests or reads;
+- a test, fixture, or mock that exercises only removed behavior;
+- a comment or doc line describing behavior that no longer exists.
+
+Confirm before removing: search the whole repo for the name, including tests, docs, config, templates, string-built references, and generated outputs. A search that finds nothing is a check, not proof, when names are built dynamically; follow how the name is built before you delete it.
+
+Removing something the change did not touch is still in scope when the change is what made it unused. Code that was already dead before the change is a separate cleanup: name it, do not sweep it in.
+
+Exception: a public interface or contract that other code, other repos, or users depend on (an exported API, a CLI flag, a config key users write, a URL, a file format) is not unused just because this repo stops calling it. Remove it only as a deliberate decision, with a deprecation path where the project has one, and say so in the change description.
+
 ## Local Conventions
 
 Follow local conventions when they are clear and coherent; consistency is itself a readability benefit. Do not copy a pattern into new code that demonstrably harms comprehension or reliability just because it already exists, and do not rewrite existing instances the change does not touch.
@@ -113,6 +133,7 @@ Follow local conventions when they are clear and coherent; consistency is itself
 - Every new helper, abstraction, or file has a benefit you can name.
 - Dependencies, side effects, and state transitions are explicit enough to trace and test.
 - Comments add information the code cannot carry, and comments near changed code are still accurate.
+- Nothing the change made unused is left behind: no orphaned helpers, modes, parameters, styles, routes, config, tests, or comments.
 - File location matches existing ownership boundaries.
 - Configuration is separated from implementation where business rules would otherwise be scattered.
 - Multi-consumer code is placed by who consumes it, not by which folder holds the entry point.
