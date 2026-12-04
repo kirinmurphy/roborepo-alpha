@@ -113,9 +113,11 @@ async function handleToggle(item, enabled, { offer = true } = {}) {
     if (enabled || err.code !== "INCLUDED_IN_SELECTED") throw err;
     data = await disableWithDependents(item, err.details?.includedBy || []);
   }
-  // Re-render from the authoritative post-mutation snapshot. Turning a package on or off can change
-  // its installed and active state too, so the package view is re-read with it.
-  if (data.config) await applyMutationSnapshot(data.config);
+  // Re-render from a fresh, sequenced read rather than the response's snapshot: a read that ran
+  // meanwhile may already show a later change, which an older response must not put back. Turning
+  // a package on or off can change its installed and active state too, so the package view is
+  // re-read with it.
+  if (data.config) await reloadAll();
   void offerHookReview(data.hookHarnesses);
   if (offer && enabled && data.recommendations?.length) await offerRecommendations(item, data.recommendations);
 }
@@ -174,7 +176,7 @@ async function handleBulkToggle(section, items, enabled) {
       items.map((item) => item.id),
       enabled,
     );
-    if (data.config) await applyMutationSnapshot(data.config);
+    if (data.config) await reloadAll();
     // One read and at most one offer for the whole batch, not one per package.
     void offerHookReview(data.hookHarnesses);
   } catch (err) {
@@ -919,14 +921,6 @@ function showError(err) {
   console.error(err);
 }
 
-// A toggle's response carries the snapshot right after its change. It is applied once the package
-// view is re-read with it, unless a read that started meanwhile already applied something newer.
-async function applyMutationSnapshot(snap) {
-  const seq = claimConfigRead();
-  await loadPackageState();
-  if (seq === configReadSeq) applySnapshot(snap);
-}
-
 // The config snapshot, or null when the server cannot build it. A name clash between two sources
 // stops the package catalog from loading until one of them is installed, and the snapshot with it;
 // the page then still draws the package tabs and Sources, which is where the clash is resolved.
@@ -940,7 +934,7 @@ let configReadSeq = 0;
 function claimConfigRead() {
   return ++configReadSeq;
 }
-async function fetchConfigOrNull(seq = claimConfigRead()) {
+async function fetchConfigOrNull(seq) {
   try {
     const snap = await api.fetchConfig();
     if (seq !== configReadSeq) return STALE;
@@ -957,8 +951,9 @@ async function load() {
   try {
     const seq = claimConfigRead();
     const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState(), loadPackageState()]);
+    if (seq !== configReadSeq) return;
     lastSetup = setup;
-    if (seq === configReadSeq) applySnapshot(snap);
+    applySnapshot(snap);
   } catch (e) {
     showError(e);
   } finally {
@@ -969,7 +964,10 @@ async function load() {
 // The banner runs the harness check itself; this only re-reads what it changed. The page's own
 // poll already re-reads setup state, so the banner does not watch it separately.
 async function reloadSetup() {
-  const [snap, setup] = await Promise.all([fetchConfigOrNull(), api.fetchSetupState()]);
+  const seq = claimConfigRead();
+  const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState()]);
+  // A read that started meanwhile applies its own, newer setup and snapshot.
+  if (seq !== configReadSeq) return;
   lastSetup = setup;
   applySnapshot(snap);
 }
