@@ -1,4 +1,5 @@
 import { sessionKeyOf, minStr, maxStr } from "./captures.mjs";
+import { LONG_SESSION_COUNT, STARTUP_MAX_MODEL_CALLS } from "./policy.mjs";
 // Session identity, activity summaries, and context shared by every finding.
 export function rollupSessions(captures) {
   const bySession = new Map();
@@ -8,13 +9,11 @@ export function rollupSessions(captures) {
       session_id: event.session_id || "unknown",
       repo: event.repo?.label ?? "unknown",
       harness: event.harness,
+      model: null,
       branch: event.repo?.branch ?? null,
       sha: event.repo?.sha ?? null,
       first_ts: event.ts,
       last_ts: event.ts,
-      total_tokens: 0,
-      tool_calls: 0,
-      mcp_calls: 0,
       captures: 0,
       // Human-readable identity: the session's opening prompt (preview), plus a tool-use tally and
       // the file types touched, so a session reads as "what it was about" not just a UUID.
@@ -22,15 +21,15 @@ export function rollupSessions(captures) {
       title_ts: null,
       tool_counts: {},
       ext_counts: {},
+      counterStates: new Map(),
     };
     current.first_ts = minStr(current.first_ts, event.ts);
     current.last_ts = maxStr(current.last_ts, event.ts);
     // Branch/sha can change mid-session (checkout); keep the most recent non-null.
     if (event.repo?.branch) current.branch = event.repo.branch;
     if (event.repo?.sha) current.sha = event.repo.sha;
-    current.total_tokens = Math.max(current.total_tokens, event.tokens?.total ?? 0);
-    current.tool_calls = Math.max(current.tool_calls, event.session?.tool_calls ?? 0);
-    current.mcp_calls = Math.max(current.mcp_calls, event.session?.mcp_calls ?? 0);
+    if (event.session?.model) current.model = event.session.model;
+    trackCounter(current.counterStates, event);
     current.captures += 1;
     // Title = the earliest prompt preview seen for the session (the opening ask).
     const preview = event.prompt?.preview ?? null;
@@ -46,9 +45,134 @@ export function rollupSessions(captures) {
     }
     bySession.set(id, current);
   }
-  // Derive a one-line activity summary per session from the tallies.
-  for (const s of bySession.values()) s.activity = activitySummary(s.tool_counts, s.ext_counts);
-  return [...bySession.values()].sort((a, b) => b.total_tokens - a.total_tokens);
+  return [...bySession.values()]
+    .map(({ counterStates, ...session }) => ({
+      ...session,
+      ...counterTotals([...counterStates.values()]),
+      // A one-line activity summary derived from the tallies.
+      activity: activitySummary(session.tool_counts, session.ext_counts),
+    }))
+    .sort((a, b) => b.total_tokens - a.total_tokens);
+}
+
+// Where the tokens went: the split between fresh input, cache writes, cache reads and output, for
+// everything in the report and for the trailing week, plus how concentrated usage is in the
+// largest sessions. Totals are sums of the four parts, so the parts always add up.
+export function tokenComposition(captures, sessions, latestTs) {
+  const weekStart = latestTs ? new Date(Date.parse(latestTs) - WEEK_MS).toISOString() : null;
+  const all = emptyParts();
+  const beforeWeek = emptyParts();
+  for (const peaks of counterPeaks(captures, weekStart).values()) {
+    addParts(all, peaks.latest);
+    addParts(beforeWeek, peaks.beforeCutoff);
+  }
+  const week = emptyParts();
+  for (const name of PART_NAMES) week[name] = Math.max(0, all[name] - beforeWeek[name]);
+  return { all: withTotal(all), week: withTotal(week), concentration: sessionConcentration(sessions) };
+}
+
+const WEEK_MS = 7 * 86400000;
+const PART_NAMES = ["input", "cache_creation", "cache_read", "output"];
+const emptyParts = () => Object.fromEntries(PART_NAMES.map((name) => [name, 0]));
+const withTotal = (parts) => ({ ...parts, total: PART_NAMES.reduce((sum, name) => sum + parts[name], 0) });
+function addParts(target, capture) {
+  if (!capture) return;
+  for (const name of PART_NAMES) target[name] += capture.tokens?.[name] ?? 0;
+}
+
+// Per counter: the capture holding its highest total, and the one holding its highest total
+// before the cutoff. Totals are cumulative, so the difference between the two is what the counter
+// spent since the cutoff.
+function counterPeaks(captures, cutoff) {
+  const peaks = new Map();
+  for (const event of captures) {
+    const key = `${sessionKeyOf(event)}\0${event.counter_slot ?? 0}`;
+    const current = peaks.get(key) ?? { latest: null, beforeCutoff: null };
+    const total = event.tokens?.total ?? 0;
+    if (!current.latest || total >= current.latest.tokens.total) current.latest = event;
+    if (cutoff && event.ts < cutoff && (!current.beforeCutoff || total >= current.beforeCutoff.tokens.total)) current.beforeCutoff = event;
+    peaks.set(key, current);
+  }
+  return peaks;
+}
+
+function sessionConcentration(sessions) {
+  const totals = sessions.map((session) => session.total_tokens).filter((total) => total > 0).sort((a, b) => b - a);
+  const all = totals.reduce((sum, total) => sum + total, 0);
+  const largest = totals.slice(0, LONG_SESSION_COUNT);
+  const largestTokens = largest.reduce((sum, total) => sum + total, 0);
+  const medianTotal = median(totals);
+  return {
+    sessions: totals.length,
+    largest_count: largest.length,
+    largest_tokens: largestTokens,
+    largest_share: all > 0 ? largestTokens / all : 0,
+    median_session_tokens: medianTotal,
+    // What the largest sessions spent beyond a typical session's total.
+    excess_over_median: largest.reduce((sum, total) => sum + Math.max(0, total - medianTotal), 0),
+  };
+}
+
+// Startup context across sessions: only sessions that measured it enter the median.
+export function startupContextSummary(sessions) {
+  const measured = sessions.map((session) => session.startup_context).filter((value) => value > 0);
+  return { median: measured.length ? median(measured) : null, measured_sessions: measured.length, unknown_sessions: sessions.length - measured.length };
+}
+
+function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+}
+
+// What one running total contributed: its peak capture carries the counter's final token split,
+// and the call counts are cumulative, so their highest value is the counter's count.
+function trackCounter(states, event) {
+  const slot = event.counter_slot ?? 0;
+  const state = states.get(slot) ?? {
+    peak: null, first_ts: event.ts, tool_calls: 0, mcp_calls: 0, model_calls: null,
+    labelled: true, startup: null, startup_ts: null,
+  };
+  if (!state.peak || (event.tokens?.total ?? 0) >= (state.peak.tokens?.total ?? 0)) state.peak = event;
+  state.first_ts = minStr(state.first_ts, event.ts);
+  state.tool_calls = Math.max(state.tool_calls, event.session?.tool_calls ?? 0);
+  state.mcp_calls = Math.max(state.mcp_calls, event.session?.mcp_calls ?? 0);
+  if (Number.isFinite(event.session?.model_calls)) state.model_calls = Math.max(state.model_calls ?? 0, event.session.model_calls);
+  if (event.counter == null) state.labelled = false;
+  // Startup context is the earliest non-zero context size the counter reported, and only one
+  // captured near the start: a counter first seen mid-session (captured before context size was
+  // recorded, or with its early captures trimmed) has no startup figure.
+  const context = event.session?.context_tokens;
+  const nearStart = event.session?.model_calls >= 1 && event.session.model_calls <= STARTUP_MAX_MODEL_CALLS;
+  if (context > 0 && nearStart && (state.startup_ts == null || event.ts < state.startup_ts)) {
+    state.startup = context;
+    state.startup_ts = event.ts;
+  }
+  states.set(slot, state);
+}
+
+function counterTotals(states) {
+  const sum = (pick) => states.reduce((total, state) => total + pick(state), 0);
+  const part = (name) => sum((state) => state.peak?.tokens?.[name] ?? 0);
+  const total = sum((state) => state.peak?.tokens?.total ?? 0);
+  const toolCalls = sum((state) => state.tool_calls);
+  // Tool-call counts written before counters were kept apart were rebuilt at every switch between
+  // them, so a session with several counters is trusted only when every capture names its counter.
+  const countsTrusted = states.length === 1 || states.every((state) => state.labelled);
+  // The session's own startup is its first counter's; a subagent starts later with its own context.
+  const first = states.reduce((earliest, state) => (!earliest || state.first_ts < earliest.first_ts ? state : earliest), null);
+  const modelCalls = states.every((state) => state.model_calls != null) ? sum((state) => state.model_calls) : null;
+  return {
+    total_tokens: total,
+    token_parts: { input: part("input"), cache_creation: part("cache_creation"), cache_read: part("cache_read"), output: part("output") },
+    tool_calls: toolCalls,
+    mcp_calls: sum((state) => state.mcp_calls),
+    counters: states.length,
+    tokens_per_tool_call: countsTrusted && toolCalls > 0 ? Math.round(total / toolCalls) : null,
+    startup_context: first?.startup ?? null,
+    model_calls: modelCalls,
+  };
 }
 
 export function computeCumulativeConcern(sessions) {

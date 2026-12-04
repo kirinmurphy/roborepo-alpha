@@ -18,6 +18,7 @@ for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto("/tokens");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await page.locator("#explore > summary").click();
     await expect(page.locator("#condition-report")).toBeVisible();
     await expect(page.locator("#condition-cards h3").first()).toBeVisible();
     const recent = page.getByText("Recent problem sessions", { exact: true });
@@ -102,24 +103,27 @@ test("mark change records backdated scope and keeps editing history", async ({ p
 
 test("condition signals lead to compact session evidence", async ({ page }) => {
   await page.goto("/tokens");
+  await page.locator("#explore > summary").click();
   const conditions = page.locator("#condition-cards");
   await expect(conditions).toContainText("fewer read warnings");
   await expect(conditions).toContainText("more read warnings");
   await expect(conditions).toContainText("More evidence needed");
   await expect(conditions).toContainText("loops: collecting");
-  await expect(conditions).toContainText("claude-opus-4-8");
+  await expect(conditions).toContainText("demo-context-rules");
+  // Harness and model are compared in "Compare setups", so they have no card here.
+  await expect(conditions).not.toContainText("claude-opus-4-8");
   await expect(conditions).not.toContainText("Fewer with condition");
   await expect(conditions).toContainText("Cheaper");
   await expect(conditions).toContainText("More expensive");
-  await page.getByRole("button", { name: "Inspect read-warning sessions with claude-opus-4-8", exact: true }).click();
+  await page.getByRole("button", { name: "Inspect read-warning sessions with payments-api", exact: true }).click();
   const dialog = page.locator("#condition-sessions-dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("claude-opus-4-8");
-  await expect(dialog).not.toContainText("gpt-5-codex");
+  await expect(dialog).toContainText("payments-api");
+  await expect(dialog).not.toContainText("marketing-site");
   await expect(dialog.getByRole("button", { name: "Session details", exact: true }).first()).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  // The full list is one scroll layer (the Investigate body), not a nested scroller.
+  // The full list is one scroll layer (the panel body), not a nested scroller.
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const list = page.getByRole("region", { name: "Problem sessions" });
   expect(await list.evaluate((element) => getComputedStyle(element).overflowY)).toBe("visible");
@@ -138,9 +142,10 @@ test("polling preserves an open comparison and a change draft", async ({ page, r
   let version = 0;
   await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, version: String(++version) } }));
   await page.goto("/tokens");
+  await page.locator("#explore > summary").click();
   await page.getByRole("button", { name: "Full outcomes →", exact: true }).first().click();
   await expect.poll(() => version, { timeout: 8000 }).toBeGreaterThan(1);
-  await expect(page.getByRole("dialog", { name: "Models full outcomes", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Repos full outcomes", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "+ Mark a change", exact: true }).click();
   await page.getByLabel("What changed").fill("Keep this draft");
@@ -150,27 +155,6 @@ test("polling preserves an open comparison and a change draft", async ({ page, r
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
-test("a new report version keeps the Investigate section the user opened", async ({ page, request }) => {
-  const demo = await (await request.get("/api/tokens/mock")).json();
-  const config = await (await request.get("/api/config")).json();
-  config.telemetry = { ...config.telemetry, enabled: true };
-  config.machineHarnesses = [{ id: "claude", enabled: true, confidence: "confirmed" }];
-  await page.route("**/api/config", (route) => route.fulfill({ json: config }));
-  await routeReadySetup(page);
-  let version = 0;
-  await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, version: String(++version) } }));
-  await page.goto("/tokens");
-  const opened = page.locator("#invest-sections details[data-sec-key]").first();
-  await opened.locator("summary").click();
-  await expect(opened).toHaveAttribute("open", "");
-  // Tag the current element so the assertion below runs against the rebuilt one: each new version
-  // replaces every section, and the replacement must carry the user's state, not the default.
-  await opened.evaluate((node) => { node.dataset.beforePoll = ""; });
-  await expect(page.locator("#invest-sections details[data-before-poll]")).toHaveCount(0, { timeout: 8000 });
-  await expect(opened).toHaveAttribute("open", "");
-});
-
-
 test("a delayed session response cannot overwrite the next session", async ({ page }) => {
   let firstRoute;
   await page.route("**/api/session**", async (route) => {
@@ -178,6 +162,7 @@ test("a delayed session response cannot overwrite the next session", async ({ pa
     await route.fulfill({ json: { found: false, findings: [{ summary: "Second session evidence", hint: "Second session next step" }], analysis_prompt: "Second session", heavy_turns: [] } });
   });
   await page.goto("/tokens");
+  await page.locator("#explore > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const actions = page.getByRole("region", { name: "Problem sessions" }).getByRole("button", { name: "Session details", exact: true });
   await actions.nth(0).click();

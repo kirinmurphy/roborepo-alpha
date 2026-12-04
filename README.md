@@ -157,7 +157,7 @@ flowchart LR
   Portal -->|shows| Compare["Before / After"]
 ```
 
-![The Tokens page: identifiable waste this week and all time, and a ranked action item](docs/images/tokens.png)
+![The Tokens page: where tokens go, split into re-read context, new context and output, above up to three ranked changes to make next](docs/images/tokens.png)
 
 [Tokens page user guide →](docs/user/guides/telemetry.md)
 

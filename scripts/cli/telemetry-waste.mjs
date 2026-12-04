@@ -1,9 +1,10 @@
-// Per-turn waste ledger behind the Tokens page's "Identifiable waste" cards.
+// Per-turn waste ledger behind the Tokens page's flagged-token totals and the actions ranked from
+// them.
 //
-// Each waste source (runaway loops, redundant reads, spike excess, over-testing) nominates turns
-// (captures) with a token amount. A turn is counted ONCE: if several sources nominate it, only the
-// largest amount survives, attributed to that source. Category totals therefore partition the
-// overall total, so the headline is an exact figure rather than an overlapping upper bound.
+// Each waste source (repeated commands, redundant reads, spike excess, redundant full-suite runs)
+// nominates turns (captures) with a token amount. A turn is counted ONCE: if several sources
+// nominate it, only the largest amount survives, attributed to that source. Category totals
+// therefore partition the overall total rather than overlapping.
 
 // Tie-break order when two sources nominate the same amount for one turn.
 export const WASTE_CATEGORIES = ["loops", "reads", "spikes", "testing"];

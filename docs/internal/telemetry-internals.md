@@ -20,8 +20,9 @@ How telemetry is built, for people changing it. User-facing behavior is in
 ## Analytics Correctness
 
 The analysis is one pipeline: `analyzeTelemetry()` normalizes events into observations, keeps one
-representative row per operation (`canonicalFlowRows`), derives spikes, loops, read warnings and
-tool costs from those rows, then always builds the conditions report from the same findings. There
+representative row per operation (`canonicalFlowRows`), assigns each row to a counter and recomputes
+its delta (`withCounterDeltas`), derives spikes, loops, read warnings and tool costs from those rows,
+then always builds the conditions report from the same findings. There
 is no second "legacy" rollup. Sessions are identified by `[harness, session_id]` everywhere; a bare
 `session_id` is never a key, because providers reuse ids across harnesses.
 
@@ -45,6 +46,64 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | Shell results group by the command behind them, never by shell tool name; only shell tools are classified | `linkShellResultCategories` in `telemetry-analyze.mjs`; `SHELL_TOOL_NAMES`/`shellOperation` in `telemetry-classify.mjs` | `telemetry-shell-groups-check`, `telemetry-classify-check` |
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-phase4-integration-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
 | The demo must not confound the intervention with repo or model | `telemetry-conditions-demo.mjs` | `telemetry-conditions-presentation-check` |
+| A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts) |
+| A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
+| Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
+| A spike cause is named only from a measured result size | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
+| The page and the command-line report show one ranked action list | `deriveInsights` in `telemetry-insights.mjs` | `telemetry-token-report-check` |
+
+### Counters and recomputed deltas
+
+A counter is one cumulative token total, read from one transcript. A session normally has one. A
+session that starts a subagent has one per agent, because each agent writes its own transcript and
+its captures arrive under the parent's session id.
+
+Capture keeps its transcript cursor and its delta cursor per session and transcript, and stamps each
+record with `counter`, a hash of the transcript path. Records written before that carry no label, and
+their stored deltas subtract across counters, so the report and every comparison
+(`compareAcrossMarker`, the two-cohort comparison) recompute deltas before reading one. For each
+session, in timestamp order with spool position breaking ties, `withCounterDeltas` places every
+token-bearing row:
+
+| Row | Counter it joins |
+| --- | --- |
+| Has a `counter` already seen in this session | That counter |
+| Has a `counter` not yet seen | The unlabelled counter whose last total is the largest one not above the row's total, which takes the label. If none fits, a new counter |
+| Has no `counter` | The counter whose last total is the largest one not above the row's total. If none fits, a new counter |
+
+A row's delta is its total minus its counter's previous total, and the first row on a counter has a
+delta equal to its total. The second table row keeps one transcript captured before and after
+labelling as one counter.
+
+Known limits:
+
+- Placing an unlabelled row by its total can pick the wrong counter once a subagent's total passes
+  its parent's. A labelled row does not depend on the comparison.
+- The spool drops its oldest lines when full, and a report can cover a time window, so a counter's
+  first row may not be its first capture. That row's delta is capped at the delta stored at capture
+  time, which was measured against the capture before it. The cap applies to a session's first row
+  and to any labelled row that opens a counter. Without it, every session cut by a trim would open
+  with a spike the size of its whole total.
+- An unlabelled row that opens a later counter has no usable stored delta, so its delta is its
+  total. When a cut starts on an unlabelled subagent row, the parent's next row can also join the
+  subagent's counter. Both affect only sessions recorded before counters were labelled.
+- `tokens.total` in the metric registry is still a session's highest single total, not the sum
+  across its counters.
+- Tool-call counts written before counters were labelled were rebuilt at every switch between
+  counters and cannot be repaired, so `tokens_per_tool_call` is null for a session with several
+  counters and any unlabelled row.
+
+`rollupSessions` and `tokenComposition` (`telemetry-analysis/sessions.mjs`) read each counter's
+peak row: a session's total and token split are sums over its counters, and its startup context is
+the first non-zero context size on the counter that appeared first.
+
+### Action ranking
+
+`deriveInsights` builds one candidate per rule that has data, drops candidates below
+`ACTION_MIN_SHARE` of the report's tokens, sorts by `tokens_at_stake`, and keeps `MAX_ACTIONS`. Those
+constants, and the session count and share that fire the long-sessions action, live in
+`telemetry-analysis/policy.mjs`. The Tokens page, `printInsights` and the deeper-read prompt all read
+`report.insights`, so there is one ranking.
 
 `telemetry-conditions-matrix-check.mjs` enumerates 2,850 deterministic scenarios. It is exhaustive
 for these small input spaces, not for all telemetry records or browser states:
@@ -62,10 +121,10 @@ for these small input spaces, not for all telemetry records or browser states:
 
 Known limits, so they are not mistaken for bugs:
 
-- The waste card counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess
+- The waste ledger counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess
   and testing each nominate turns with a token amount, and the largest nomination wins, so category
-  totals add up to the headline. The families still use different measurement bases (hook deltas vs.
-  characters/4 for reads), and over-testing counts only full-suite reruns with no edit since the previous test run.
+  totals add up. The families still use different measurement bases (hook deltas vs.
+  characters/4 for reads), and testing counts only full-suite reruns with no edit since the previous test run.
 - Token tables skip captures with no token data; the session count includes them.
 - A shell result is linked to its command by session order, because a PreToolUse row carries the
   previous call's result. Parallel calls can misattribute, and a Codex `exec` that ran several kinds
@@ -223,6 +282,14 @@ The `/tokens` page (`portal/tokens/`) is a frameworkless, dependency-free page p
 every 5 seconds. See `docs/internal/portal-architecture.md` for the shared portal architecture
 (loopback bind, mutation-token contract, route dispatch). Telemetry-specific pieces:
 
+- **Page modules** — `app.js` owns setup state, loading, polling and the session dialog. Each
+  section renders from its own module: `where-tokens-go.js`, `do-next.js`, `compare-setups.js`,
+  the `conditions-*.js` files for change records, and `explore.js` for the collapsed detail.
+  `report-model.js` derives what those modules show (token split, setup rows, startup inventory,
+  the copied agent prompt) with no DOM, so checks read the same values the page does.
+- **Startup inventory** — package sizes come from the `contextCost` estimate `/api/config` already
+  returns for the Agents page; no second estimator. MCP servers are the ones the report saw in use.
+
 - **Session detail** — model history, the session's configuration snapshot (id +
   packages/skills), a phase timeline, semantic operation totals, its explicit outcome/task category
   (marked `source: "explicit"`), markers within a 15-minute
@@ -238,7 +305,8 @@ every 5 seconds. See `docs/internal/portal-architecture.md` for the shared porta
   cohort-scoped. `repository` is the shared Portal scope: a `urlKey`, or `_other` for activity no
   listed repository claims; an unresolvable value answers `404 REPOSITORY_SCOPE_UNAVAILABLE`.
   Response includes `available_harnesses`/`available_models`/`available_metrics`, window-scoped
-  `markers`, `experiments`, `testing_efficiency`, `cohort` (present when a model or repository scope
+  `markers`, `experiments`, `testing_efficiency`, `composition` and `startup_context` (where tokens
+  go), `insights` (the ranked actions), `cohort` (present when a model or repository scope
   is active), and `marker_comparison` (present when `marker_id` resolves).
 - `GET /api/session?id=&harness=&finding=` — bridges a flagged event to its transcript, plus
   `spool_context` (model history, config snapshot, phase timeline, operation totals, outcome, nearby

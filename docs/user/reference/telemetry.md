@@ -57,7 +57,17 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
   changed-file count/categories, diff fingerprint change, targeted-test-since-last-full,
   failure-signature change) — all hashes/booleans/counts, never diff content;
 - transcript-derived token counts, prompt size/hash/preview, and the tool result size that most
-  recently entered context (size only, never content).
+  recently entered context (size only, never content);
+- which running token total the counts belong to (`counter`), and two measurements of it
+  (`session.context_tokens`, `session.model_calls`). See the table below.
+
+| Field | Meaning | Missing or null |
+| --- | --- | --- |
+| `counter` | A hash of the transcript the token counts were read from, never the path. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
+| `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
+| `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the "Trim what loads every call" estimate |
+
+All three are optional additions to schema v3. A record written before they existed still validates.
 
 Records are appended to per-harness JSONL spools (`telemetry/spool/<harness>.jsonl`), capped at
 ~25MB each (oldest lines trimmed, newest ~70% kept). Readers accept only the current capture schema;
@@ -185,10 +195,34 @@ policies yet.
 
 ## CLI report
 
-`roborepo telemetry report` prints, in order: insights (each with confidence and a next action),
-data-quality warnings, read warnings, recent markers, experiment readiness, usage windows, testing
-efficiency, cost breakdowns, the exploratory midpoint regression, loops, sessions, spikes, and raw
-contributor tables.
+`roborepo telemetry report` prints, in order: the ranked actions (each with its tokens at stake,
+evidence and suggested change), data-quality warnings, read warnings, recent markers, experiment
+readiness, usage windows, testing efficiency, cost breakdowns, the exploratory midpoint regression,
+loops, sessions, spikes, and raw contributor tables.
+
+### Report fields
+
+The report object behind the command and `/api/data` carries these fields for where tokens go and
+what to change:
+
+| Field | Contents |
+| --- | --- |
+| `composition.all`, `composition.week` | `input`, `cache_creation`, `cache_read`, `output` and their sum `total`, for the whole report and for the seven days before the latest capture |
+| `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`, `excess_over_median`: how much of all tokens the 20 largest sessions hold |
+| `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
+| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, and `tokens_per_tool_call` (null when it cannot be trusted) |
+| `insights[]` | The ranked actions: `kind`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change`, `watching_kinds`. At most three, each at least 1% of the report's tokens |
+
+### Rules behind the figures
+
+| Finding | Rule |
+| --- | --- |
+| Delta | A capture's token total minus the previous total on the same counter. The report, marker comparisons and cohort comparisons all recompute deltas from the stored totals. The delta stored on a capture is used only to bound the first capture on a counter, whose earlier captures the spool may have trimmed: for the first capture of a session, and for any capture that carries a `counter`. |
+| Session total | The sum of each counter's highest total |
+| Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |
+| Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise unknown |
+| Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |
+| Spike cause | Named from the measured size of the tool result. `unknown` when no size was recorded |
 
 `--deep` adds an LLM summary of those findings. It selects the first enabled provider in registry order that declares a valid headless argument
 template and has an available runtime, preferring its validated PATH executable over a desktop
@@ -202,8 +236,9 @@ same cohort.
 
 ## Portal
 
-The `/tokens` page uses the same analysis data as `roborepo telemetry report`, adding interactive
-condition comparisons, event history, and change records. It refreshes every 5 seconds. See the
+The `/tokens` page uses the same analysis data as `roborepo telemetry report`. It leads with where
+tokens go, the ranked actions, a comparison of harnesses and models, and change records; condition
+comparisons, event history and tool detail sit in a collapsed Explore section. It refreshes every 5 seconds. See the
 [Telemetry Walkthrough](../guides/telemetry.md) for how to read it.
 
 ## Privacy

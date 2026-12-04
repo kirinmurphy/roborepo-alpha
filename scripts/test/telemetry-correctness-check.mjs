@@ -143,6 +143,7 @@ function testAnalyzerIndexedSummaries() {
       chars: 160,
       ts: "2026-01-01T08:00:00.000Z",
       delta_tokens: 30,
+      total: 130,
       harness: "codex",
       details: { codex_rate_limits: [{ name: "weekly", used_percent: 75, window_minutes: 10080 }] },
     }),
@@ -171,7 +172,7 @@ function testAnalyzerIndexedSummaries() {
   assert.equal(report.codex_provider_rate_limits[0].used_percent, 75);
 }
 
-function baseEvent({ session_id, tool, chars, ts = "2026-01-01T00:00:00.000Z", delta_tokens = 10, harness = "codex", details = {} }) {
+function baseEvent({ session_id, tool, chars, ts = "2026-01-01T00:00:00.000Z", delta_tokens = 10, total = 100, harness = "codex", details = {} }) {
   return {
     schema: 3,
     ts,
@@ -180,7 +181,7 @@ function baseEvent({ session_id, tool, chars, ts = "2026-01-01T00:00:00.000Z", d
     session_id,
     repo: { label: "repo" },
     tool,
-    tokens: { total: 100, input: 80, output: 20, cache_creation: 0, cache_read: 0 },
+    tokens: { total, input: total - 20, output: 20, cache_creation: 0, cache_read: 0 },
     delta_tokens,
     session: { tool_calls: 1, mcp_calls: tool.is_mcp ? 1 : 0 },
     last_result: { tool: tool.name, chars, is_error: false },

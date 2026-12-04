@@ -3,14 +3,25 @@ import { conditionTemplate, setText } from "./conditions-dom.js";
 import { DIMENSION_NAMES, EVENT_NAMES, comparisonPresentation, changePresentation, conditionName, percent } from "./conditions-format.js";
 
 const MAX_PREVIEW_OUTCOMES = 3;
+// Which card a comparison dimension renders in. Harness and model are compared in the
+// "Compare setups" table instead, so they have no card here.
+const CARD_OF_DIMENSION = { repo: "repo", packages: "resources", skills: "resources" };
 
 export function renderConditionCards(report, inspect) {
   const container = document.getElementById("condition-cards");
   container.replaceChildren();
   const groups = new Map();
+  const seen = new Set();
   for (const row of report.comparisons) {
-    if (!groups.has(row.dimension)) groups.set(row.dimension, []);
-    groups.get(row.dimension).push(row);
+    const card = CARD_OF_DIMENSION[row.dimension];
+    if (!card) continue;
+    // A package and the skill it ships usually cover the same sessions and report the same
+    // rates, so a name appears once per problem kind, from whichever dimension lists it first.
+    const key = `${card}\0${row.value}\0${row.event_kind}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!groups.has(card)) groups.set(card, []);
+    groups.get(card).push(row);
   }
   for (const [dimension, rows] of groups) container.appendChild(categoryCard(dimension, rows, report, inspect));
   if (report.changes?.length) container.appendChild(markedChanges(report.changes));
