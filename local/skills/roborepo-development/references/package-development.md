@@ -118,10 +118,10 @@ users add other folders (`path`) and public GitHub repos (`git`). Every catalog 
 `sourceId`, `sourceType`, `trust`, `tab`, `qualifiedName` (`<source>/<id>`), `revision`, and
 `collection`; `origin` stays for older readers.
 
-A `path` source's summary also carries `backup` (`package-source-backup.mjs`): whether its folder is
-kept anywhere but this computer (a Git working copy at some stage of pushed, or a folder under a
-sync client's root). Local folders stay the copy in use; backing one up never turns it into a
-`git` source. The Local tab and `package source list` show it, and the save-a-skill flow in
+A `path` source's summary also carries `backup` (`package-source-backup.mjs`): the folder's Git
+state, from uncommitted to pushed, or `no-git` for a folder outside Git. A sync client can't be told
+apart from a plain folder, so `no-git` claims nothing either way. Local folders stay the copy in
+use; backing one up never turns it into a `git` source. The Local tab and `package source list` show it, and the save-a-skill flow in
 `roborepo-support` reads it to offer a commit and push.
 
 - **Adapters** (`package-source-adapters.mjs`) implement `list()`, `resolve(id)`,
