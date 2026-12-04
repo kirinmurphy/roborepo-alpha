@@ -1,10 +1,10 @@
 /* Palette, reset, and header/nav/footer/theme-toggle chrome live in /portal/shared/base.css.
  * This file holds only config-page-specific styles. */
 main {
-  padding-top: 20px;
-  padding-bottom: 20px;
+  padding-top: var(--space-lg);
+  padding-bottom: var(--space-lg);
   display: grid;
-  gap: 16px;
+  gap: var(--space-md);
   grid-template-columns: 1fr;
 }
 .panel.wide {
@@ -16,10 +16,10 @@ main {
 /* Page-level intro above the package-group panels — intentionally not a .panel: no card chrome,
  * just the heading and one line of context. .panel is reserved for the package groups themselves. */
 .packages-intro {
-  margin: 12px 0 -4px;
+  margin: var(--space-sm) 0 calc(-1 * var(--space-2xs));
 }
 .config-files-title {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-md);
   font-size: var(--text-xl);
   font-weight: 600;
   color: var(--ink);
@@ -33,20 +33,20 @@ main {
   text-transform: none;
 }
 .packages-intro p {
-  margin: 4px 0 0;
+  margin: var(--space-2xs) 0 0;
   font-size: var(--text-xs);
   color: var(--desc-dim);
 }
 .panel-desc {
   font-size: var(--text-xs);
   color: var(--desc-dim);
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-sm);
 }
 .item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 8px 0;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
   border-top: 1px solid var(--line);
 }
 .item:first-of-type {
@@ -57,7 +57,7 @@ main {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  margin-top: 6px;
+  margin-top: var(--space-xs);
 }
 .dot.on {
   background: var(--ok);
@@ -72,7 +72,7 @@ main {
 .item-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   flex-wrap: wrap;
 }
 /* Flex boxes all the way down, so a token chip centers on the row's line like the label beside it.
@@ -81,7 +81,7 @@ main {
 .item-row > [data-slot="badges"] > token-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .item-label {
   color: var(--ink);
@@ -94,20 +94,20 @@ main {
 .item-desc {
   color: var(--dim);
   font-size: var(--text-2xs);
-  margin-top: 2px;
+  margin-top: var(--space-3xs);
   line-height: 1.4;
 }
 /* What the package found already installed, and what turning it on does to it. */
 .item-note {
   color: var(--desc-dim);
   font-size: var(--text-2xs);
-  margin-top: 3px;
+  margin-top: var(--space-2xs);
   line-height: 1.4;
 }
 .item-hint {
   color: var(--accent);
   font-size: var(--text-2xs);
-  margin-top: 3px;
+  margin-top: var(--space-2xs);
 }
 .item-hint:not(:empty)::before {
   content: "→ ";
@@ -115,7 +115,7 @@ main {
 .item-status {
   color: var(--ok);
   font-size: var(--text-2xs);
-  margin-top: 3px;
+  margin-top: var(--space-2xs);
 }
 .item-status.error {
   color: var(--danger);
@@ -127,7 +127,7 @@ main {
 .badge {
   display: inline-block;
   font-size: var(--text-2xs);
-  padding: 1px 5px;
+  padding: 1px var(--space-2xs);
   border-radius: 3px;
   border: 1px solid;
   line-height: 1.4;
@@ -161,7 +161,7 @@ main {
 .panel-head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-xs);
   flex-wrap: wrap;
 }
 
@@ -171,7 +171,7 @@ main {
   margin-left: auto;
   display: inline-flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 
 .bulk-toggle-wrap config-toggle {
@@ -197,7 +197,7 @@ main {
 .cost-row-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .cost-row-label {
   color: var(--dim);
@@ -206,9 +206,9 @@ main {
 /* root-config drift chip (beside settings.json / config.toml) */
 .drift-chip {
   display: inline-block;
-  margin-left: 6px;
+  margin-left: var(--space-xs);
   font-size: var(--text-2xs);
-  padding: 1px 5px;
+  padding: 1px var(--space-2xs);
   border-radius: 3px;
   border: 1px solid;
   line-height: 1.4;
@@ -224,13 +224,13 @@ main {
 .toggle-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 /* The spinner keeps its place while idle (invisible, not removed), so neither the switch nor the
  * text beside it moves when a change starts or ends. */
 .toggle-spinner {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-3xs);
   visibility: hidden;
 }
 .toggle-wrap.is-busy .toggle-spinner {
@@ -242,7 +242,7 @@ main {
   display: inline-flex;
   align-items: center;
   cursor: pointer;
-  margin-top: 2px;
+  margin-top: var(--space-3xs);
 }
 .switch input {
   position: absolute;
@@ -279,7 +279,7 @@ main {
 }
 /* permissions section: flat behavior list, each row deny/ask/allow */
 .perm-row {
-  padding: 8px 0;
+  padding: var(--space-xs) 0;
   border-top: 1px solid var(--line);
   font-size: var(--text-xs);
 }
@@ -298,7 +298,7 @@ main {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 /* Push the bucket control to the right edge so every row's allow/ask/deny lines up in one column
    instead of floating after a variable-width label. Targets the custom element, not the
@@ -324,13 +324,13 @@ main {
 }
 .behavior-desc {
   color: var(--dim);
-  margin-top: 3px;
+  margin-top: var(--space-2xs);
 }
 .behavior-default {
   /* --dim, not --off: --off is a fill shade and unreadable as dark-mode text */
   color: var(--dim);
   font-size: var(--text-2xs);
-  margin-top: 2px;
+  margin-top: var(--space-3xs);
 }
 .harness-note {
   color: var(--warn);
@@ -350,7 +350,7 @@ main {
   background: var(--bg);
   border: 1px solid var(--line);
   color: var(--dim);
-  padding: 3px 10px;
+  padding: var(--space-2xs) var(--space-sm);
   cursor: pointer;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -409,9 +409,9 @@ main {
   font-size: var(--text-2xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  margin: 14px 0 6px;
+  margin: var(--space-sm) 0 var(--space-xs);
   border-top: 1px solid var(--line);
-  padding-top: 10px;
+  padding-top: var(--space-sm);
 }
 .perm-group-head:first-of-type {
   margin-top: 0;
@@ -423,14 +423,14 @@ main {
 .perm-category {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-xs);
   flex-wrap: wrap;
-  margin: 16px 0 2px;
-  padding-top: 8px;
+  margin: var(--space-md) 0 var(--space-3xs);
+  padding-top: var(--space-xs);
   border-top: 1px solid var(--line);
 }
 .perm-category:first-child {
-  margin-top: 4px;
+  margin-top: var(--space-2xs);
   padding-top: 0;
   border-top: none;
 }
@@ -452,14 +452,14 @@ main {
 .perm-empty {
   color: var(--dim);
   font-size: var(--text-2xs);
-  padding: 2px 0 4px;
+  padding: var(--space-3xs) 0 var(--space-2xs);
 }
 /* add-a-command control (section-level) */
 .arbitrary-add {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 10px;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
 }
 .arbitrary-input {
   flex: 1;
@@ -471,7 +471,7 @@ main {
   background: var(--bg);
   border: 1px solid var(--line);
   color: var(--ink);
-  padding: 4px 8px;
+  padding: var(--space-2xs) var(--space-xs);
   border-radius: 5px;
 }
 .arbitrary-input:focus {
@@ -487,7 +487,7 @@ main {
   background: var(--bg);
   border: 1px solid var(--line);
   color: var(--dim);
-  padding: 4px 10px;
+  padding: var(--space-2xs) var(--space-sm);
   border-radius: 5px;
   cursor: pointer;
 }
@@ -498,9 +498,9 @@ main {
 .panel-footnote {
   font-size: var(--text-2xs);
   color: var(--dim);
-  margin: 10px 0 0;
+  margin: var(--space-sm) 0 0;
   border-top: 1px solid var(--line);
-  padding-top: 8px;
+  padding-top: var(--space-xs);
 }
 /* inline external-link icon on an item's label row (replaces the old raw-URL text-link list):
  * the standard arrow-out-of-a-box SVG, stroked with currentColor so hover recolors it */
@@ -558,7 +558,7 @@ main {
 .config-grid-head > div {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .config-grid-head .info-icon {
   width: var(--icon-sm);
@@ -567,7 +567,7 @@ main {
 }
 .config-grid-head > div,
 .config-grid-row > div {
-  padding: 10px 12px;
+  padding: var(--space-sm) var(--space-sm);
   border-left: 1px solid var(--line);
 }
 .config-harness {
@@ -579,7 +579,7 @@ main {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 
 .harness-usage {
@@ -628,7 +628,7 @@ main {
   background: var(--bg);
   border: 1px solid var(--line);
   color: var(--ink);
-  padding: 3px 10px;
+  padding: var(--space-2xs) var(--space-sm);
   border-radius: 5px;
   cursor: pointer;
 }
@@ -673,7 +673,7 @@ main {
   background: var(--bg);
   border: 1px solid var(--line);
   color: var(--ink);
-  padding: 3px 10px;
+  padding: var(--space-2xs) var(--space-sm);
   border-radius: 5px;
   cursor: pointer;
 }
@@ -714,12 +714,12 @@ dialog#config-modal {
 dialog#config-modal .modal-head {
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
+  gap: var(--space-3xs);
 }
 .modal-head-main {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   flex-wrap: wrap;
 }
 .modal-head-main portal-close-button {
@@ -732,7 +732,7 @@ dialog#config-modal .modal-head {
   color: var(--dim);
   cursor: pointer;
   font: inherit;
-  padding: 2px 8px;
+  padding: var(--space-3xs) var(--space-xs);
 }
 .modal-back:hover {
   color: var(--ink);
@@ -740,7 +740,7 @@ dialog#config-modal .modal-head {
 /* package contents view: one full-width button per resource, label | description | cost | › */
 .package-contents-summary {
   color: var(--dim);
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-xs);
 }
 /* #modal-content is a .markdown container, whose list rules would indent this list. */
 .markdown .package-contents-list {
@@ -757,9 +757,9 @@ dialog#config-modal .modal-head {
   display: grid;
   grid-template-columns: minmax(8em, max-content) 1fr auto auto;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-sm);
   width: 100%;
-  padding: 8px 4px;
+  padding: var(--space-xs) var(--space-2xs);
   background: none;
   border: none;
   color: var(--ink);
@@ -794,7 +794,7 @@ dialog#config-modal .modal-head {
 }
 dialog#config-modal .modal-path {
   display: grid;
-  gap: 2px;
+  gap: var(--space-3xs);
 }
 /* dedicated full-width cost row: sits below the title/path in a distinct band, separate from
  * the title line entirely. Holds one or more "Label: [chip]" pairs (Startup / When loaded). */
@@ -802,8 +802,8 @@ dialog#config-modal .modal-path {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
-  padding: 8px 16px;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-md);
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
@@ -848,8 +848,8 @@ dialog#config-modal .modal-path {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 20px;
+  gap: var(--space-xs);
+  padding: var(--space-lg);
   border: 1px dashed var(--line);
   border-radius: 6px;
   color: var(--dim);
@@ -866,11 +866,11 @@ dialog#config-modal .modal-path {
 .package-deps-trigger .menu-button-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-3xs);
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--raised);
-  padding: 1px 6px;
+  padding: 1px var(--space-xs);
   color: var(--dim);
   font: inherit;
   font-size: var(--text-2xs);
@@ -884,12 +884,12 @@ dialog#config-modal .modal-path {
 .package-deps {
   min-width: 240px;
   max-width: 340px;
-  padding: 6px 0;
+  padding: var(--space-xs) 0;
 }
 .package-deps-group + .package-deps-group {
   border-top: 1px solid var(--line);
-  margin-top: 6px;
-  padding-top: 6px;
+  margin-top: var(--space-xs);
+  padding-top: var(--space-xs);
 }
 .package-deps-head {
   font-size: var(--text-2xs);
@@ -898,7 +898,7 @@ dialog#config-modal .modal-path {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   margin: 0;
-  padding: 2px 12px 4px;
+  padding: var(--space-3xs) var(--space-sm) var(--space-2xs);
 }
 .package-deps-list {
   list-style: none;
@@ -908,9 +908,9 @@ dialog#config-modal .modal-path {
 .package-deps-entry {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   width: 100%;
-  padding: 5px 12px;
+  padding: var(--space-2xs) var(--space-sm);
   border: 0;
   background: none;
   color: var(--ink);
@@ -934,37 +934,37 @@ dialog#config-modal .modal-path {
   flex: 1;
 }
 .package-deps-state {
-  margin-left: 16px;
+  margin-left: var(--space-md);
   color: var(--dim);
   font-size: var(--text-2xs);
 }
 .package-deps-note {
-  margin: 4px 0 0;
-  padding: 0 12px;
+  margin: var(--space-2xs) 0 0;
+  padding: 0 var(--space-sm);
   color: var(--desc-dim);
   font-size: var(--text-2xs);
 }
 
 /* Disable-with-dependents dialog: the packages that include the one being turned off. */
 .disable-dependents-body {
-  padding: 16px 20px;
+  padding: var(--space-md) var(--space-lg);
 }
 .disable-dependents-body p {
   margin: 0;
 }
 .disable-dependents-list {
-  margin: 8px 0 12px;
-  padding-left: 20px;
+  margin: var(--space-xs) 0 var(--space-sm);
+  padding-left: var(--space-lg);
 }
 .disable-dependents-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 
 /* Post-enable recommendations dialog: the page's own rows between the head and the footer. */
 .recommendations-body {
-  padding: 18px 20px 20px;
+  padding: var(--space-md) var(--space-lg) var(--space-lg);
 }
 .recommendations-footer {
   display: flex;
@@ -976,8 +976,8 @@ dialog#config-modal .modal-path {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
-  padding: 8px 16px;
+  gap: var(--space-xs) var(--space-sm);
+  padding: var(--space-xs) var(--space-md);
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   font-size: var(--text-2xs);
@@ -991,7 +991,7 @@ dialog#config-modal .modal-path {
 .modal-requires-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: var(--space-2xs) var(--space-sm);
 }
 
 /* Repo inspector: the scoped view's token table and read-only lists of a repo's own agent files.
@@ -1000,9 +1000,9 @@ dialog#config-modal .modal-path {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-sm);
   flex-wrap: wrap;
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-md);
 }
 .repo-usage-head .config-files-title {
   margin: 0;
@@ -1019,7 +1019,7 @@ dialog#config-modal .modal-path {
 }
 .repo-agent-config-title {
   grid-column: 1/-1;
-  margin: 12px 0 -4px;
+  margin: var(--space-sm) 0 calc(-1 * var(--space-2xs));
 }
 .repo-usage-grid .config-grid-head,
 .repo-usage-grid .config-grid-row {
@@ -1039,9 +1039,9 @@ dialog#config-modal .modal-path {
   display: none;
 }
 .repo-inspector-notices {
-  margin-top: 8px;
+  margin-top: var(--space-xs);
   display: grid;
-  gap: 4px;
+  gap: var(--space-2xs);
 }
 .repo-inspector-notice,
 .repo-inspector-loading {
@@ -1056,7 +1056,7 @@ dialog#config-modal .modal-path {
   align-items: center;
 }
 .repo-inspector-section .panel-head h2 {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-2xs);
 }
 .repo-inspector-empty {
   margin: 0;
@@ -1065,8 +1065,8 @@ dialog#config-modal .modal-path {
 }
 /* Rules divide subsections (Repo Root from Conditional), never rows inside one. */
 .repo-inspector-group + .repo-inspector-group {
-  margin-top: 10px;
-  padding-top: 10px;
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
   border-top: 1px solid var(--line);
 }
 .repo-inspector-group-name {
@@ -1118,8 +1118,8 @@ dialog#config-modal .modal-path {
   padding: 0;
 }
 .config-tree-list .config-tree-list {
-  margin: 2px 0 4px 4px;
-  padding-left: 12px;
+  margin: var(--space-3xs) 0 var(--space-2xs) var(--space-2xs);
+  padding-left: var(--space-sm);
   border-left: 1px solid var(--line);
 }
 .config-tree-item {
@@ -1130,7 +1130,7 @@ dialog#config-modal .modal-path {
 .config-tree-key {
   font-family: var(--mono);
   color: var(--desc-dim);
-  margin-right: 8px;
+  margin-right: var(--space-xs);
 }
 .config-tree-value {
   color: var(--ink);
@@ -1143,7 +1143,7 @@ dialog#config-modal .modal-path {
 .config-tree-count {
   font-size: var(--text-2xs);
   color: var(--dim);
-  margin-right: 8px;
+  margin-right: var(--space-xs);
 }
 .config-tree-hidden,
 .config-tree-empty {
@@ -1151,7 +1151,7 @@ dialog#config-modal .modal-path {
   font-style: italic;
 }
 .config-tree-message {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-xs);
   font-size: var(--text-xs);
   color: var(--dim);
 }
@@ -1160,19 +1160,19 @@ dialog#config-modal .modal-path {
 .package-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-2xs);
   border-bottom: 1px solid var(--line);
 }
 .package-tab {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-xs);
   border: none;
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: none;
   color: var(--dim);
-  padding: 6px 12px;
+  padding: var(--space-xs) var(--space-sm);
   margin-bottom: -1px;
 }
 .package-tab:hover {
@@ -1191,7 +1191,7 @@ dialog#config-modal .modal-path {
 }
 .package-tab-panel {
   display: grid;
-  gap: 16px;
+  gap: var(--space-md);
 }
 .package-tab-empty {
   margin: 0;
@@ -1211,15 +1211,15 @@ dialog#config-modal .modal-path {
 .package-actions {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-xs);
   align-items: center;
-  margin-right: 8px;
+  margin-right: var(--space-xs);
 }
 .package-action {
   font-size: var(--text-xs);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .package-action-spinner {
   width: 10px;
@@ -1229,10 +1229,10 @@ dialog#config-modal .modal-path {
 /* The package action dialog: install preview, update change, removal. */
 .package-action-body,
 .add-source-body {
-  padding: 16px 20px;
+  padding: var(--space-md) var(--space-lg);
 }
 .package-action-body p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-xs);
 }
 .package-action-error {
   color: var(--danger);
@@ -1245,7 +1245,7 @@ dialog#config-modal .modal-path {
 .add-source-body + .modal-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .package-preview-notice {
   color: var(--warn);
@@ -1255,8 +1255,8 @@ dialog#config-modal .modal-path {
   font-weight: 600;
 }
 .package-preview-entry + .package-preview-entry {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
   border-top: 1px solid var(--line);
 }
 .package-preview-name {
@@ -1272,12 +1272,12 @@ dialog#config-modal .modal-path {
   display: grid;
   /* One row per kind; a page-wide dl rule would otherwise pair the rows into columns. */
   grid-template-columns: 1fr;
-  gap: 4px;
+  gap: var(--space-2xs);
 }
 .package-preview-row {
   display: grid;
   grid-template-columns: minmax(8rem, max-content) 1fr;
-  gap: 8px;
+  gap: var(--space-xs);
   font-size: var(--text-xs);
 }
 .package-preview-row dt {
@@ -1291,16 +1291,16 @@ dialog#config-modal .modal-path {
 /* Add a source. */
 .add-source-body {
   display: grid;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 .add-source-field {
   display: grid;
-  gap: 4px;
+  gap: var(--space-2xs);
   font-size: var(--text-xs);
 }
 .add-source-field input {
   font: inherit;
-  padding: 6px 8px;
+  padding: var(--space-xs);
   color: var(--ink);
   background: var(--bg);
   border: 1px solid var(--line);
@@ -1320,7 +1320,7 @@ dialog#config-modal .modal-path {
  * add's result and any add still running. */
 .sources-toolbar {
   display: grid;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 /* The tab panel's own gap already separates the toolbar from the cards; an empty slot adds none. */
 .sources-pending:empty {
@@ -1331,7 +1331,7 @@ dialog#config-modal .modal-path {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
+  gap: var(--space-xs) var(--space-md);
 }
 .sources-toolbar-row .panel-desc {
   margin: 0;
@@ -1348,7 +1348,7 @@ dialog#config-modal .modal-path {
 .source-pending {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   color: var(--dim);
   font-size: var(--text-xs);
 }
@@ -1357,7 +1357,7 @@ dialog#config-modal .modal-path {
 .source-card .panel-head {
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 /* Centered on the title's line, so the group switch needs no baseline nudge here. */
 .source-card .bulk-toggle-wrap {
@@ -1368,14 +1368,14 @@ dialog#config-modal .modal-path {
 }
 /* A subtle rule between the source's title and its packages; the rows' own rules stay as they are. */
 .source-card [data-slot="items"] {
-  margin-top: 8px;
+  margin-top: var(--space-xs);
   border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
 }
 .source-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 /* A repo or folder name, not a section label: kept as written. */
@@ -1386,13 +1386,13 @@ dialog#config-modal .modal-path {
 }
 .source-card-meta {
   display: grid;
-  gap: 3px;
-  margin-bottom: 8px;
+  gap: var(--space-2xs);
+  margin-bottom: var(--space-xs);
 }
 .source-card-controls {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-sm);
   flex-shrink: 0;
 }
 /* A repo's link beside its name: the GitHub mark, its arrow shown on hover, as on the Repos page;
@@ -1484,10 +1484,10 @@ dialog#config-modal .modal-path {
 .source-more {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-sm);
   cursor: pointer;
-  margin: 0 -16px;
-  padding: 8px 16px;
+  margin: 0 calc(-1 * var(--space-md));
+  padding: var(--space-xs) var(--space-md);
   background: var(--surface-band);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -1498,7 +1498,7 @@ dialog#config-modal .modal-path {
 }
 /* Closed, the band is the card's last row: it runs to the bottom edge, inside the rounded corners. */
 .source-more:not(.is-open) {
-  margin-bottom: -16px;
+  margin-bottom: calc(-1 * var(--space-md));
   border-bottom: none;
   border-radius: 0 0 7px 7px;
 }
@@ -1510,7 +1510,7 @@ dialog#config-modal .modal-path {
 .source-more-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2xs);
   font-size: var(--text-xs);
 }
 /* The whole bar is the control, so hovering anywhere on it lights up Show or Hide. */
@@ -1545,9 +1545,9 @@ dialog#config-modal .modal-path {
   grid-template-columns: 26px minmax(0, 1fr) auto;
   grid-template-areas: "num title actions" "num body actions";
   align-items: start;
-  column-gap: 12px;
-  row-gap: 4px;
-  padding: 14px 0;
+  column-gap: var(--space-sm);
+  row-gap: var(--space-2xs);
+  padding: var(--space-md) 0;
 }
 .sources-steps > ol > li + li { border-top: 1px solid var(--line); }
 .sources-steps > ol > li:last-child { padding-bottom: 0; }
@@ -1570,7 +1570,7 @@ dialog#config-modal .modal-path {
 }
 .sources-step-title { grid-area: title; color: var(--ink); font-weight: 600; }
 .sources-step-body { grid-area: body; color: var(--dim); }
-.sources-step-points { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.sources-step-points { margin: 0; padding-left: var(--space-md); display: grid; gap: var(--space-3xs); }
 .sources-step-actions {
   grid-area: actions;
   align-self: center;
@@ -1578,14 +1578,14 @@ dialog#config-modal .modal-path {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 @media (max-width: 640px) {
   .sources-steps > ol > li { grid-template-columns: 26px minmax(0, 1fr); grid-template-areas: "num title" "num body" "num actions"; }
-  .sources-step-actions { justify-self: start; margin-top: 4px; }
+  .sources-step-actions { justify-self: start; margin-top: var(--space-2xs); }
 }
 .workspace-move-preview { margin: 0; color: var(--ink); font-size: var(--text-xs); }
 .workspace-move-preview.error { color: var(--danger); }
-.sources-step-kept { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.sources-step-kept { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-sm); }
 .sources-step-backup { color: var(--dim); font-size: var(--text-xs); }
 .sources-step-backup.at-risk { color: var(--warn); }

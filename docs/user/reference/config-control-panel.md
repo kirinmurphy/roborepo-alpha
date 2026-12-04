@@ -127,6 +127,9 @@ The usual path:
 2. Each repo or folder is one card on its tab, with its packages listed inside it, and every
    package has an on/off switch. Adding a repo with a single package installs it and turns it on
    at once. Switching on a GitHub package that is not installed does the same for that package.
+   A package from an unverified repo (one outside RoboRepo's trusted catalog) shows the install
+   preview and its warning first, whether it comes from adding the repo, its own switch, or a
+   group switch that installs only it; **Cancel** installs nothing and leaves the switch off.
    A repo card (or a folder card left from an earlier version) with two or more packages has a
    group switch (Select All / Deselect All), as a System group does: on installs every package not
    installed yet and turns them all on, showing them first when that installs two or more; off
@@ -142,7 +145,7 @@ What a Local or Remote card shows:
 
 | Package state | Card shows |
 | --- | --- |
-| A GitHub package not installed | Its switch, off; switching it on installs it and turns it on |
+| A GitHub package not installed | Its switch, off; switching it on installs it and turns it on (from an unverified repo, after the install preview and its warning) |
 | A folder package, or an installed GitHub package | The on/off switch; turning a folder package on installs it, as `roborepo package enable` does |
 | A newer commit is listed | **Update** |
 | Its source now points at another repo | "Its source now points at a different repo", and no **Update** |
@@ -234,7 +237,8 @@ files and empty folders RoboRepo made there, and the folder itself stays. `robor
 CLI. A workspace set by `ROBOREPO_WORKSPACE_ROOT` can't be moved from here.
 
 A Local folder in a Git repo also shows its backup state, read from Git: **Git repo with no
-remote**, its uncommitted changes or unpushed commits, or **Backed up to** its upstream branch. A
+remote**, its uncommitted changes or unpushed commits, **Git could not read its state** when Git
+times out or fails there, or **Backed up to** its upstream branch. A
 folder outside Git shows none, since its path can't tell a synced folder (iCloud Drive, Dropbox,
 Syncthing) from one kept only here. The folder stays the copy in use either way; on another
 computer, clone the repo and choose the clone with **Choose a Folder** (or `roborepo workspace

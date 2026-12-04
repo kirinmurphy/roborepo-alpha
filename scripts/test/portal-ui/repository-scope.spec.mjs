@@ -89,7 +89,7 @@ test("the selector is a full-width row inside the sticky site header, right-alig
       columnWidth: Math.round(column.width),
       ownBackground: getComputedStyle(node).backgroundColor !== getComputedStyle(document.body).backgroundColor,
       alignedWithPage: pageColumn ? Math.abs(column.left - pageColumn.left) < 1 : true,
-      rightAligned: Math.abs(trigger.right - (column.right - 20)) < 1,
+      rightAligned: Math.abs(trigger.right - (column.right - parseFloat(getComputedStyle(node.querySelector(".inner")).paddingRight))) < 1,
     };
   });
   expect(layout).toEqual({ stickyHeader: "sticky", belowLogoRow: true, fullWidth: true, columnWidth: 1024, ownBackground: true, alignedWithPage: true, rightAligned: true });

@@ -71,6 +71,7 @@ use, and later edits take effect without installing or updating anything.
      only) and push. Do neither without a yes.
    - Git repo with no remote: say in one line that nothing is pushed anywhere yet.
    - Backed up: nothing to do.
+   - Git couldn't read the folder's state: say so in one line, and don't offer to commit.
    - Not in a Git repo: RoboRepo can't tell whether a sync service keeps the folder. If the user
      hasn't said, mention once that a synced folder or a pushed Git repo backs it up, and that the
      workspace card's menu on the Local tab has **Move to Another Folder**. Do not move it unasked.

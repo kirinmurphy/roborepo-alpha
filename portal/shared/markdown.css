@@ -21,7 +21,7 @@
   margin: 1.5em 0 0.5em;
   line-height: 1.3;
   color: var(--ink);
-  scroll-margin-top: 12px;
+  scroll-margin-top: var(--space-sm);
 }
 /* h1/h2 open a new section of the document, so they get a larger break above them than the
  * h3–h6 subheadings inside a section. */
@@ -134,7 +134,7 @@
 .markdown th,
 .markdown td {
   text-align: left;
-  padding: 6px 10px;
+  padding: var(--space-xs) var(--space-sm);
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
@@ -166,4 +166,4 @@
   height: auto;
 }
 
-.markdown-image { display: block; max-width: 100%; height: auto; margin: 16px 0; }
+.markdown-image { display: block; max-width: 100%; height: auto; margin: var(--space-md) 0; }

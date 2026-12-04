@@ -45,7 +45,7 @@ export function normalizeGitUrl(input) {
   }
   const match = /^(?:https:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(text);
   if (!match) {
-    throw new PackageSourceError(`unsupported repository URL: ${text || "(empty)"}. Use https://github.com/<owner>/<repo>`, { code: "invalid-url" });
+    throw new PackageSourceError(`unsupported repo URL: ${text || "(empty)"}. Use https://github.com/<owner>/<repo>`, { code: "invalid-url" });
   }
   const [, owner, repo] = match;
   return { url: `https://github.com/${owner}/${repo}.git`, display: `${owner}/${repo}`, defaultId: slugify(`${owner}-${repo}`) };
@@ -100,7 +100,7 @@ function git(args, { cwd, timeoutMs } = {}) {
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" },
   });
   if (result.error?.code === "ETIMEDOUT") {
-    throw new PackageSourceError(`git ${args[0] === "--git-dir" ? args[2] : args[0]} did not finish within ${timeoutMs / 1000} seconds; the repository is not responding`, { code: "unavailable" });
+    throw new PackageSourceError(`git ${args[0] === "--git-dir" ? args[2] : args[0]} did not finish within ${timeoutMs / 1000} seconds; the repo is not responding`, { code: "unavailable" });
   }
   if (result.error) throw new PackageSourceError(`git is not available: ${result.error.message}`, { code: "unavailable" });
   return result;
@@ -288,7 +288,7 @@ function titleize(id) {
 function refuseSymlinks(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
     if (entry.isSymbolicLink()) {
-      throw new PackageSourceError(`refusing a repository that contains a symbolic link: ${path.relative(dir, path.join(entry.parentPath, entry.name))}`, { code: "unsafe" });
+      throw new PackageSourceError(`refusing a repo that contains a symbolic link: ${path.relative(dir, path.join(entry.parentPath, entry.name))}`, { code: "unsafe" });
     }
   }
 }

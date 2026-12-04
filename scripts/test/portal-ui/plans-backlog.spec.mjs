@@ -432,7 +432,7 @@ test.describe("Backlog directory and ordering", () => {
     await expect(namespace).toHaveCSS("font-size", size);
     const separator = nav.locator(".backlog-breadcrumb-separator").first();
     await expect(separator).toHaveCSS("font-size", size);
-    await expect(separator).toHaveCSS("margin-left", "6px");
+    await expect(separator).toHaveCSS("margin-left", "8px");
     const ink = await page.evaluate(() => {
       const probe = document.body.appendChild(Object.assign(document.createElement("span"), { style: "color: var(--ink)" }));
       const color = getComputedStyle(probe).color;

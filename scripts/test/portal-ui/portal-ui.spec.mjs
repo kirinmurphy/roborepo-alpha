@@ -7,6 +7,44 @@ import { removeFixtureContents, backlogUrlFor } from "./helpers.mjs";
 import { codexHookGuidance } from "../../harnesses/codex/hook-guidance.mjs";
 import { buildBehaviorView } from "../../cli/config.mjs";
 
+// Every read a switch's reload sends: the config snapshot and the package view. The page applies
+// the snapshot only after all of them have answered.
+const RELOAD_READS = ["/api/config", "/api/packages", "/api/packages/sources", "/api/workspace"];
+
+// Resolves once a GET to each of `paths` has answered in full, then one animation frame later. When
+// `paths` are all the reads a reload awaits, that is by when the page has applied what they carried; so a later assertion sees what they left rather
+// than passing before an older state could be put back. Call it before the action that sends the
+// reads. Responses that arrive while `counts()` is false are passed over.
+function readsApplied(page, paths, counts = () => true) {
+  const waits = paths.map((pathname) => page.waitForResponse((response) => counts()
+    && response.request().method() === "GET"
+    && new URL(response.url()).pathname === pathname));
+  return Promise.all(waits).then(async (responses) => {
+    for (const response of responses) await response.finished();
+    await nextFrame(page);
+  });
+}
+
+// Returns a check that turns true once a POST to /api/config/packages for `id` has answered. Response
+// events arrive in order, and this listener is added before the waits that use it, so a response
+// that arrives after that answer is the first one those waits count.
+function answeredSwitch(page, id) {
+  let answered = false;
+  const onResponse = (response) => {
+    const request = response.request();
+    if (request.method() !== "POST" || new URL(response.url()).pathname !== "/api/config/packages" || request.postDataJSON()?.id !== id) return;
+    answered = true;
+    page.off("response", onResponse);
+  };
+  page.on("response", onResponse);
+  return () => answered;
+}
+
+// One animation frame, by when the page has applied a response it already received.
+function nextFrame(page) {
+  return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+}
+
 // The header bar holds the primary pages; the secondary ones live only in its ⋮ menu, and below
 // the narrow breakpoint the menu holds every page.
 const NAV_PRIMARY = ["Repos", "Agents", "Plans", "Tokens"];
@@ -426,6 +464,81 @@ test.describe("Agents page", () => {
       { id: target.id, enabled: false, cascade: true },
     ]);
     await expect(dialog).not.toBeVisible();
+  });
+
+  test("a config read or switch response that answers late never puts an older state back", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const shown = snapshot.behaviorView.flatMap((section) => section.items || []);
+    const [first, second] = shown.filter((item) => item.toggle === "package" && !item.active && item.id !== "telemetry" && item.id !== "tighten");
+    expect(first && second, "fixture needs two disabled package rows").toBeTruthy();
+    // The mocked server's state: which of the two are on. Each read or response carries the
+    // snapshot as it was when the server answered it.
+    const on = new Set();
+    const snapshotNow = () => {
+      const snap = structuredClone(snapshot);
+      for (const item of snap.behaviorView.flatMap((section) => section.items || [])) {
+        if (item.id === first.id || item.id === second.id) item.active = on.has(item.id);
+      }
+      return snap;
+    };
+    let holdNextRead = null;
+    await page.route("**/api/config", async (route) => {
+      const snap = snapshotNow();
+      const hold = holdNextRead;
+      holdNextRead = null;
+      if (hold) await hold;
+      await route.fulfill({ json: snap });
+    });
+    let holdResponseFor = null;
+    await page.route("**/api/config/packages", async (route) => {
+      const change = route.request().postDataJSON();
+      if (change.enabled) on.add(change.id);
+      else on.delete(change.id);
+      const snap = snapshotNow();
+      if (holdResponseFor?.id === change.id) await holdResponseFor.release;
+      await route.fulfill({ json: { ok: true, message: `enabled: ${change.id}`, outcomes: [], changedPackageIds: [change.id], config: snap, recommendations: [] } });
+    });
+    const rowFor = (item) => page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: item.label }) }).first();
+    await page.goto("/agents");
+    await expect(rowFor(first).getByRole("checkbox")).not.toBeChecked();
+
+    // A poll read that started before a switch answers after it: the switch keeps its new state.
+    let releaseRead;
+    holdNextRead = new Promise((resolve) => { releaseRead = resolve; });
+    const heldRead = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === "/api/config");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const heldRequest = await heldRead;
+    // The poll's own package reads may still be answering, so only reads after the switch count.
+    const switchReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, first.id));
+    await rowFor(first).getByRole("checkbox").dispatchEvent("click");
+    await switchReloaded;
+    expect(on.has(first.id)).toBe(true);
+    await expect(rowFor(first).getByRole("checkbox")).toBeChecked();
+    // Waits on the held read itself, not on whichever config read answers next.
+    releaseRead();
+    await (await heldRequest.response()).finished();
+    await nextFrame(page);
+    // Checked once, not retried: a retried check could pass on a later poll that put it right.
+    expect(await rowFor(first).getByRole("checkbox").isChecked()).toBe(true);
+
+    // One switch's response is held while another switch is turned on and settles. The held
+    // response's snapshot predates the second change, so it must not turn the second row back off.
+    let releaseResponse;
+    holdResponseFor = { id: first.id, release: new Promise((resolve) => { releaseResponse = resolve; }) };
+    await rowFor(first).getByRole("checkbox").dispatchEvent("click");
+    await expect.poll(() => on.has(first.id)).toBe(false);
+    holdResponseFor = null;
+    const secondReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, second.id));
+    await rowFor(second).getByRole("checkbox").dispatchEvent("click");
+    await secondReloaded;
+    expect(on.has(second.id)).toBe(true);
+    await expect(rowFor(second).getByRole("checkbox")).toBeChecked();
+    // Only reads after the held response lands are its reload, not the second switch's.
+    const heldReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, first.id));
+    releaseResponse();
+    await heldReloaded;
+    expect(await rowFor(second).getByRole("checkbox").isChecked()).toBe(true);
+    expect(await rowFor(first).getByRole("checkbox").isChecked()).toBe(false);
   });
 
   test("an enable whose recommendations have no row on the page opens no dialog", async ({ page }) => {
@@ -962,7 +1075,7 @@ test.describe("hook readiness warning", () => {
     await notice.getByRole("button", { name: "Why?" }).evaluate((button) => button.focus({ preventScroll: true }));
     await expect(page.getByRole("tooltip").locator("b")).toHaveText(["RoboRepo: Codex core hooks PreToolUse"]);
     await expect(page.getByRole("tooltip")).not.toContainText(".claude");
-    await expect(page.getByRole("tooltip")).toHaveCSS("padding", "16px 20px");
+    await expect(page.getByRole("tooltip")).toHaveCSS("padding", "16px 24px");
     expect((await page.getByRole("tooltip").boundingBox()).width).toBeGreaterThan(400);
     await notice.getByRole("button", { name: "Set up via CLI" }).evaluate((button) => button.focus({ preventScroll: true }));
     await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveText([
@@ -1788,12 +1901,12 @@ test.describe("repository-first portal Home", () => {
     const wide = await Promise.all([titleButton, toggle, progress, action, port, links, row].map((item) => item.boundingBox()));
     const centerY = (box) => box.y + box.height / 2;
     expect(Math.abs(centerY(wide[0]) - centerY(wide[3]))).toBeLessThan(2);
-    // The row's name stands 12px clear of what follows it, on plan and worktree rows alike.
-    expect(wide[2].x - (wide[0].x + wide[0].width)).toBeCloseTo(12, 0);
+    // The row's name stands 16px (--space-md) clear of what follows it, on plan and worktree rows alike.
+    expect(wide[2].x - (wide[0].x + wide[0].width)).toBeCloseTo(16, 0);
     const looseRow = checkoutRow(card, "feature/loose");
     const looseName = await looseRow.locator("[data-slot=root-info]").boundingBox();
     const looseDrift = await looseRow.locator(".git-drift").boundingBox();
-    expect(looseDrift.x - (looseName.x + looseName.width)).toBeCloseTo(12, 0);
+    expect(looseDrift.x - (looseName.x + looseName.width)).toBeCloseTo(16, 0);
     // The worktree dropdown is the row's rightmost control: port, Links, then the dropdown.
     expect(wide[4].x + wide[4].width).toBeLessThanOrEqual(wide[5].x);
     expect(wide[5].x + wide[5].width).toBeLessThanOrEqual(wide[1].x);

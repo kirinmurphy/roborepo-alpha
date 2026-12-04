@@ -12,7 +12,8 @@
 // - a folder of skills (at its top or in `packages`) becomes the workspace in place, its skills
 //   used where they are, unless the current one holds the user's files or the folder is already
 //   added as a folder source;
-// - links in a copied workspace keep their targets; a symlinked alias of the current workspace is
+// - links in a copied workspace keep their targets, also one written through the real path of a
+//   symlinked parent; a symlinked alias of the current workspace is
 //   refused as it; a failed cleanup of the old empty workspace still leaves the move done.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -159,8 +160,8 @@ try {
   fs.writeFileSync(path.join(outer, "workspace.json"), "{}\n");
   assert.match(run(holdHome, "async (m) => m.planWorkspaceMove('~/team')").error, /Your current workspace is inside ~\/team, which holds 1 file of your own/);
 
-  // Links in a copied workspace: one to a file inside it points inside the copy, so deleting the
-  // old folder does not break it; a relative one to something outside keeps its target.
+  // Links in a copied workspace: one to a file inside it, relative or absolute, points inside the
+  // copy, so deleting the old folder does not break it; one to something outside keeps its target.
   const linkHome = path.join(tmp, "home7");
   const linkRoot = path.join(linkHome, ".roborepo", "workspace");
   const linkSkill = path.join(linkRoot, "packages", "mine");
@@ -170,11 +171,30 @@ try {
   fs.writeFileSync(path.join(linkHome, "shared.md"), "shared\n");
   fs.symlinkSync("SKILL.md", path.join(linkSkill, "inside.md"));
   fs.symlinkSync(path.join("..", "..", "..", "..", "shared.md"), path.join(linkSkill, "outside.md"));
+  fs.symlinkSync(path.join(linkSkill, "SKILL.md"), path.join(linkSkill, "absolute-inside.md"));
+  fs.symlinkSync(path.join(linkHome, "shared.md"), path.join(linkSkill, "absolute-outside.md"));
   run(linkHome, "async (m) => m.moveWorkspace('~/moved')");
   const movedSkill = path.join(linkHome, "moved", "packages", "mine");
   assert.equal(fs.readlinkSync(path.join(movedSkill, "inside.md")), "SKILL.md", "a link inside the workspace stays relative");
   assert.equal(fs.readlinkSync(path.join(movedSkill, "outside.md")), path.join(linkHome, "shared.md"), "a link outside keeps its target");
   assert.equal(fs.readFileSync(path.join(movedSkill, "outside.md"), "utf8"), "shared\n");
+  assert.equal(fs.readlinkSync(path.join(movedSkill, "absolute-inside.md")), path.join(movedSkill, "SKILL.md"), "an absolute link inside the workspace points inside the copy");
+  assert.equal(fs.readlinkSync(path.join(movedSkill, "absolute-outside.md")), path.join(linkHome, "shared.md"), "an absolute link outside keeps its target");
+
+  // The workspace reached through a symlinked parent (as macOS /var is /private/var), with an
+  // absolute link written through the real path: that link is inside the workspace too, so it
+  // points inside the copy. `tmp` is already resolved, so only this case sees two spellings.
+  const realLinkHome = path.join(tmp, "home7-real");
+  const aliasedLinkHome = path.join(tmp, "home7-alias");
+  const realLinkSkill = path.join(realLinkHome, ".roborepo", "workspace", "packages", "mine");
+  fs.mkdirSync(realLinkSkill, { recursive: true });
+  fs.writeFileSync(path.join(realLinkHome, ".roborepo", "workspace", "workspace.json"), "{}\n");
+  fs.writeFileSync(path.join(realLinkSkill, "SKILL.md"), "# mine\n");
+  fs.symlinkSync(path.join(realLinkSkill, "SKILL.md"), path.join(realLinkSkill, "real-path-inside.md"));
+  fs.symlinkSync(realLinkHome, aliasedLinkHome);
+  run(aliasedLinkHome, "async (m) => m.moveWorkspace('~/moved')");
+  const aliasedMovedSkill = path.join(aliasedLinkHome, "moved", "packages", "mine");
+  assert.equal(fs.readlinkSync(path.join(aliasedMovedSkill, "real-path-inside.md")), path.join(aliasedMovedSkill, "SKILL.md"), "an absolute link through the real path points inside the copy");
 
   // A symlinked alias of the current workspace is that workspace, even when it is empty.
   const aliasHome = path.join(tmp, "home8");
@@ -199,6 +219,23 @@ try {
     assert.equal(run(lockedHome, "async (m) => m.workspaceInfo().root"), path.join(lockedHome, "next"));
   } finally {
     fs.chmodSync(lockedRoot, 0o755);
+  }
+  // The CLI says the move is done and names what it could not remove.
+  const lockedCliHome = path.join(tmp, "home10");
+  const lockedCliRoot = path.join(lockedCliHome, ".roborepo", "workspace");
+  fs.mkdirSync(lockedCliRoot, { recursive: true });
+  fs.writeFileSync(path.join(lockedCliRoot, "workspace.json"), "{}\n");
+  fs.chmodSync(lockedCliRoot, 0o555);
+  try {
+    const cliMove = spawnSync(process.execPath, [path.join(here, "..", "cli", "main.mjs"), "workspace", "move", "~/next"], {
+      env: { ...process.env, HOME: lockedCliHome, ROBOREPO_STATE_ROOT: path.join(lockedCliHome, ".roborepo"), ROBOREPO_WORKSPACE_ROOT: "" },
+      encoding: "utf8",
+    });
+    assert.equal(cliMove.status, 0, cliMove.stderr);
+    assert.match(cliMove.stdout, /workspace: now in ~\/next/);
+    assert.match(cliMove.stdout, /The old folder ~\/\.roborepo\/workspace held none of your files, but RoboRepo could not remove what it had made there: .*(EACCES|permission)/i);
+  } finally {
+    fs.chmodSync(lockedCliRoot, 0o755);
   }
 
   // A packages folder named with two leading dots is still inside the workspace; `..` leaves it.

@@ -173,14 +173,22 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
   await expect(tool.getByRole("button", { name: "Install UI Tool" })).toHaveCount(0);
 
-  // Portal: switching it on installs it at the source's current commit and turns it on, with no
-  // dialog. The hermetic machine has no harness installed, so nothing reaches harness files here;
-  // portal-package-routes-check.mjs asserts the re-apply.
+  // Portal: switching it on installs it at the source's current commit and turns it on. A local
+  // fixture repo is outside the trusted catalog, so the install preview shows its warning first, as
+  // the CLI asks; cancelling flips the switch back with nothing installed. The hermetic machine has
+  // no harness installed, so nothing reaches harness files here; portal-package-routes-check.mjs
+  // asserts the re-apply.
   const second = commit(repo, { "packages/uitool/rules.md": "## UI tool v2\n" });
   expect(cli("package", "source", "refresh", "uiteam").status).toBe(0);
   await page.reload();
   // The switch's input is visually hidden behind its track, as on every Agents row.
   await tool.getByRole("checkbox", { name: "UI Tool" }).dispatchEvent("click");
+  await expect(dialog(page).locator('[data-slot="warning"]')).toContainText("not in RoboRepo's trusted catalog");
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
+  expect(listed("uitool")?.installed).toBeFalsy();
+  await tool.getByRole("checkbox", { name: "UI Tool" }).dispatchEvent("click");
+  await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
   await expect.poll(() => listed("uitool")?.active).toBe(true);
   expect(listed("uitool")).toMatchObject({ installed: true, revision: second });
   await expect(tool.getByRole("checkbox", { name: "UI Tool" })).toBeChecked();
@@ -215,6 +223,21 @@ test("package sources and installs agree between the portal and the CLI", async 
   await page.reload();
   await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
   expect(listed("uitool")).toMatchObject({ installed: false, active: false });
+
+  // Portal: a turn-on that fails after the install redraws the row, so its error shows on the
+  // sources status line instead, and the package stays installed and off.
+  await page.route("**/api/config/packages", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    return route.fulfill({ status: 500, json: { ok: false, error: "turn-on refused for the test" } });
+  });
+  await tool.getByRole("checkbox", { name: "UI Tool" }).dispatchEvent("click");
+  await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
+  await expect(page.locator(".sources-status")).toHaveText(/Installed, but turning it on failed: turn-on refused for the test/);
+  await page.unroute("**/api/config/packages");
+  await expect(tool.getByRole("checkbox", { name: "UI Tool" })).not.toBeChecked();
+  expect(listed("uitool")).toMatchObject({ installed: true, active: false });
+  expect(cli("package", "remove", "uitool").status).toBe(0);
+  await page.reload();
 
   // The folder's package is on Local with its switch: a folder package is used in place, so its
   // switch installs it, as `roborepo package enable` does, and it has no Install.
@@ -327,6 +350,24 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(offSummary(page, "uiextra")).toContainText("3 skills not turned on");
   await expect(onRows(page, "uiextra")).toHaveCount(0);
   await expect(offList(page, "uiextra")).toBeHidden();
+  // With exactly one package left to install, the group switch installs it without Install All,
+  // but an unverified repo still shows its install preview and warning first. Cancel installs
+  // nothing and turns nothing on, so the group switch stays off; confirming installs it and turns
+  // all three on.
+  expect(cli("package", "remove", "uiextrathree").status).toBe(0);
+  await page.reload();
+  await groupSwitch(page, "uiextra").dispatchEvent("click");
+  await expect(dialog(page).locator('[data-slot="warning"]')).toContainText("not in RoboRepo's trusted catalog");
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(groupSwitch(page, "uiextra")).not.toBeChecked();
+  expect(listed("uiextrathree")).toMatchObject({ installed: false, active: false });
+  expect(["uiextra", "uiextratwo"].map((id) => listed(id).active)).toEqual([false, false]);
+  await groupSwitch(page, "uiextra").dispatchEvent("click");
+  await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect.poll(() => ["uiextra", "uiextratwo", "uiextrathree"].map((id) => listed(id).active)).toEqual([true, true, true]);
+  await expect(groupSwitch(page, "uiextra")).toBeChecked();
   // Remove takes the repo and its installed packages.
   await removeFromMenu(sourceRow(page, "uiextra"), "uiextra");
   await expect(dialog(page)).toContainText("are turned off and removed.");
@@ -499,7 +540,23 @@ test("adding a repo with one package installs it and turns it on", async ({ page
     await page.getByLabel("GitHub URL").fill(pathToFileURL(repo).href);
     await page.getByLabel("Source id").fill("uisingle");
     await page.getByRole("button", { name: "Add Repo", exact: true }).click();
-    // Nothing to choose between, so adding it is the choice to use it: no dialog.
+    // Nothing to choose between, so adding it is the choice to use it. Being outside the trusted
+    // catalog, it shows the install preview's warning first. Cancel keeps the repo added and
+    // installs nothing.
+    await expect(dialog(page).locator('[data-slot="warning"]')).toContainText("not in RoboRepo's trusted catalog");
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator(".sources-status")).toContainText("Nothing installed.");
+    expect(listed("uisingle")).toMatchObject({ installed: false, active: false });
+    await expect(card(page, "UI Single").getByRole("checkbox", { name: "UI Single" })).not.toBeChecked();
+    // Added again, confirming installs it and turns it on.
+    expect(cli("package", "source", "remove", "uisingle").status).toBe(0);
+    await page.reload();
+    await page.getByRole("tab", { name: /Remote/ }).click();
+    await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
+    await page.getByLabel("GitHub URL").fill(pathToFileURL(repo).href);
+    await page.getByLabel("Source id").fill("uisingle");
+    await page.getByRole("button", { name: "Add Repo", exact: true }).click();
+    await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
     await expect(page.locator(".sources-status")).toHaveText("Added UI Single and turned it on.");
     await expect(dialog(page)).toBeHidden();
     expect(listed("uisingle")).toMatchObject({ installed: true, active: true });
