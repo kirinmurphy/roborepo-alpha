@@ -4,7 +4,7 @@ next_action: Local tab and workspace changes are pushed to PR #88; once its CI p
 blocked_by: []
 depends_on: ["jdsobwn"]
 related: ["user-managed-packages-and-add-workflows", "4qzo8h0s", "package-cli-test-guide", "f5exs0bd"]
-reviewed_commit: ef69f1d4
+reviewed_commit: 6872f943
 worktree: packages-sources-in-portal
 ---
 
@@ -859,3 +859,36 @@ None.
 - Decision: approved
 - Reviewed implementation commit: 6872f943cf59dda6c3178699b5aee971f6169bc5
 - Confirmed by: human
+
+## Completion Summary
+
+Landed on `main` in pull request #88 (kirinmurphy/roborepo-alpha), squash commit 12b2e5d4. The
+portal's Agents page now has System, Local, and Remote tabs. On Remote, a person adds a GitHub repo,
+installs a package by switching it on (a preview first, with a warning for an unverified repo),
+updates it, and removes the repo with its packages, through `/api/packages` routes that call the
+same package service as the CLI. Local is the one workspace folder: the user chooses or moves it
+(`roborepo workspace move`), sees its Git backup state, and fills it with `/skill-write`, which
+ships as an off-by-default package. `package source add` refuses a folder in both surfaces.
+Removing one installed package, source on/off, manual refresh, and the trusted catalog stay
+CLI-only, as the Goals state.
+
+## Verification
+
+- CI run 47406158410 on `main` at 336cf2c0 (#118, which contains 12b2e5d4): success on Linux,
+  macOS, and the Windows installer. The run for 12b2e5d4 itself (47400189614) passed Linux and
+  Windows; its macOS job was cancelled when #118 started the newer run.
+- `/plan-close` on the plan's tree (identical to 12b2e5d4): `portal-package-routes-check`,
+  `package-source-backup-check`, `workspace-move-check`, `package-source-git-check`,
+  `package-update-check` → ok.
+- `roborepo plans validate 62hoz5a9 --json`: 0 findings.
+- Docs of record checked against the landed code: each file under `## Documentation impact` is
+  present on `main` and describes the routes, the child-process runner, Local and Remote, the
+  workspace move, backup status, and `/skill-write`; the folder refusal text in
+  `scripts/cli/package-service.mjs` points to the workspace, as the user doc says.
+- Implementation review: the landed tree equals the reviewed commit (`git diff 6872f943 12b2e5d4`
+  is empty), which `/plan-review` validated over eight passes; no new findings at closure.
+- Approval: fresh, approved by a human at 6872f943cf59dda6c3178699b5aee971f6169bc5 (base
+  de56f1986ec012dd214336957b03d6cf110a19eb).
+- Absorbing commit: 12b2e5d4ef6b58201671e2d6d3a70396c7440664
+- Not verified at closure: none beyond the `## Not tested` entries, all cleared with recorded
+  evidence.
