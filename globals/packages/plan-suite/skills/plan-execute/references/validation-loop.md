@@ -18,7 +18,8 @@ the skill is always available here: load it before the first pass.
 Where the execution environment can launch a subagent, run each pass as a fresh subagent in the
 target worktree, on the session's own model; never pass `isolation: "worktree"`. Give it only:
 
-- the plan's path in the worktree;
+- the plan's id, which it reads with `roborepo plans show <plan>`; the plan is never a file on the
+  feature branch;
 - the base branch, so it reads the full diff with `git diff <base>...HEAD`;
 - the gate evidence: the affected checks' commands and output, plus the latest finished CI result
   for the branch when one exists, naming the commit it ran on. A pass never waits for CI, because a
