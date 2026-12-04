@@ -126,10 +126,16 @@ test("package sources and installs agree between the portal and the CLI", async 
   // The workspace card is titled by its folder; its menu holds Move instead of Remove.
   const workspaceTitle = sourceRow(page, "local").locator(".source-title h2");
   await expect(workspaceTitle).toHaveText(/^(~|\/)/);
-  await sourceRow(page, "local").getByRole("button", { name: `${await workspaceTitle.textContent()} actions` }).click();
-  await expect(sourceRow(page, "local").getByRole("button", { name: "Move to Another Folder" })).toBeVisible();
+  const workspaceMenu = sourceRow(page, "local").getByRole("button", { name: `${await workspaceTitle.textContent()} actions` });
+  await workspaceMenu.click();
+  const moveAction = sourceRow(page, "local").getByRole("button", { name: "Move to Another Folder" });
+  await expect(moveAction).toBeVisible();
   await expect(sourceRow(page, "local").getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
+  // Escape from an action closes the menu and hands focus back to its trigger.
+  await moveAction.focus();
   await page.keyboard.press("Escape");
+  await expect(moveAction).toBeHidden();
+  await expect(workspaceMenu).toBeFocused();
 
   // No new folder source can be added, from the CLI or the portal. One recorded earlier is listed
   // so it can be removed: titled by its path and, being outside Git, with no backup line.

@@ -1079,8 +1079,12 @@ function closeSourceMenus() {
 
 // The trigger and panel stop their own clicks, so any click that reaches the document is elsewhere.
 document.addEventListener("click", closeSourceMenus);
+// Escape from inside an open menu hands focus back to its trigger, so the keyboard stays where it was.
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeSourceMenus();
+  if (event.key !== "Escape") return;
+  const menu = document.activeElement?.closest(".source-menu .action-menu");
+  closeSourceMenus();
+  menu?.querySelector("[data-action=menu]")?.focus();
 });
 
 // The same Select All / Deselect All switch a System group has. On means every package is on.
