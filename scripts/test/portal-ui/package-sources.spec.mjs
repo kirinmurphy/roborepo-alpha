@@ -88,7 +88,7 @@ function removeOwned({ packages = [], sources = [] }) {
 // where adding them again would be refused. So they go before the fixture files they point at.
 test.afterAll(() => {
   if (!cliEnv) return;
-  fs.rmSync(path.join(cliJson("package", "source", "info", "local").location, "uiownpkg"), { recursive: true, force: true });
+  for (const id of ["uiownpkg", "uiownpkg2"]) fs.rmSync(path.join(cliJson("package", "source", "info", "local").location, id), { recursive: true, force: true });
   removeOwned({ packages: ["uitool", "uifolderpkg", "uiextra", "uiextratwo", "uiextrathree"], sources: ["uiteam", "uifolder", "uiextra"] });
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -110,6 +110,9 @@ test("package sources and installs agree between the portal and the CLI", async 
   fs.mkdirSync(path.join(workspacePackages, "uiownpkg"), { recursive: true });
   fs.writeFileSync(path.join(workspacePackages, "uiownpkg", "package.config.json"), manifest("uiownpkg", "UI Own Pkg"));
   fs.writeFileSync(path.join(workspacePackages, "uiownpkg", "rules.md"), "## UI own\n");
+  fs.mkdirSync(path.join(workspacePackages, "uiownpkg2"), { recursive: true });
+  fs.writeFileSync(path.join(workspacePackages, "uiownpkg2", "package.config.json"), manifest("uiownpkg2", "UI Own Pkg Two"));
+  fs.writeFileSync(path.join(workspacePackages, "uiownpkg2", "rules.md"), "## UI own two\n");
   await page.goto("/agents");
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
@@ -118,6 +121,9 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(sourceRow(page, "local")).toContainText("UI Own Pkg");
   await expect(page.locator(".sources-toolbar")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(0);
+  // Two skills, yet no group switch: the workspace's skills are switched one at a time.
+  await expect(sourceRow(page, "local")).toContainText("UI Own Pkg Two");
+  await expect(sourceRow(page, "local").locator(".panel-head config-toggle")).toHaveCount(0);
   // The workspace card is titled by its folder; its menu holds Move instead of Remove.
   const workspaceTitle = sourceRow(page, "local").locator(".source-title h2");
   await expect(workspaceTitle).toHaveText(/^(~|\/)/);
@@ -319,7 +325,7 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
   expect(cliJson("package", "source", "list").map((source) => source.id).sort()).toEqual(["builtin", "local"]);
   expect(fs.existsSync(path.join(folder, "uifolderpkg", "package.config.json"))).toBe(true);
-  fs.rmSync(path.join(workspacePackages, "uiownpkg"), { recursive: true, force: true });
+  for (const id of ["uiownpkg", "uiownpkg2"]) fs.rmSync(path.join(workspacePackages, id), { recursive: true, force: true });
 });
 
 // Each card state from the package view, seeded through the CLI: no longer offered, its source

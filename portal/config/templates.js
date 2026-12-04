@@ -941,8 +941,10 @@ export function sourcesToolbar(tab, state, { onAdd }) {
 
 // One Local or Remote source as one card holding its packages as the page's ordinary rows, so each
 // row's switch is its one control. The header names the source (a repo's owner/repo, a folder's
-// `~/…` path, or the folder chosen for the workspace), links a repo, and carries, for two or more packages, the group switch that turns
-// them all on or off, then the menu holding Remove. A row has no Remove: its switch turns it off,
+// `~/…` path, or the folder chosen for the workspace), links a repo, and carries, for a source with
+// two or more packages, the group switch that turns them all on or off, then the menu holding
+// Remove. The workspace has no group switch: the user's own skills are made one at a time for
+// different jobs, so turning them all on or off together is not a choice anyone makes. A row has no Remove: its switch turns it off,
 // and the header removes the source. A folder also says where it is and whether it is backed up.
 // Callbacks: onRemove(source), onGroupToggle(source, items, enabled). `workspace`: GET
 // /api/workspace, or null.
@@ -972,7 +974,7 @@ export function sourceCard(source, items, callbacks, sectionCallbacks, { workspa
   else linkSlot.remove();
   const controls = document.createElement("div");
   controls.className = "source-card-controls";
-  if (items.length >= 2) controls.append(groupToggle(source, rows, name, callbacks));
+  if (items.length >= 2 && source.id !== "local") controls.append(groupToggle(source, rows, name, callbacks));
   // Workspace can't be removed, but it can move to a synced folder or a Git clone.
   if (source.id === "local") {
     controls.append(sourceMenu(name, [{ key: "move", label: "Move to Another Folder", icon: "folder" }], () => callbacks.onMoveWorkspace()));

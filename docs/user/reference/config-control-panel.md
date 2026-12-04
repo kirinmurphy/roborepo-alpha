@@ -127,11 +127,12 @@ The usual path:
 2. Each repo or folder is one card on its tab, with its packages listed inside it, and every
    package has an on/off switch. Adding a repo with a single package installs it and turns it on
    at once. Switching on a GitHub package that is not installed does the same for that package.
-   A card with two or more packages has a group switch (Select All / Deselect All), as a System
-   group does: on installs every package not installed yet and turns them all on, showing them
+   A repo card with two or more packages has a group switch (Select All / Deselect All), as a
+   System group does: on installs every package not installed yet and turns them all on, showing them
    first when that installs two or more; off turns them all off and leaves them installed. A
    package the repo adds later shows with its own switch, off. A folder package (Local) needs no
-   install: it is used in place, and its switch turns it on.
+   install: it is used in place, and its switch turns it on. The workspace card has no group
+   switch; each of your skills is turned on or off on its own.
 3. Later, select **Update** when it appears, read the change, and confirm. While the Agents page is
    open, each GitHub repo is checked for a newer commit when the page loads and then at most once an
    hour, so **Update** appears on its own; nothing runs while the portal is closed.
