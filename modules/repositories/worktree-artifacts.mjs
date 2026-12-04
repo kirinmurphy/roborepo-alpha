@@ -1,12 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { GIT_MAX_BINARY_BUFFER, runGitProcess } from "./git-exec.mjs";
+import { harnessWorktreeScratchPaths } from "../../scripts/harnesses/registry.mjs";
 
 const BUILD_MARKERS = ["pyproject.toml", "setup.py", "setup.cfg", "package.json", "CMakeLists.txt", "Makefile"];
 
 // Git's directory aggregation bounds discovery to ignored paths. Inspect each aggregate rather
 // than exempting an ignored parent that happens to contain a generated directory.
-export async function discoverWorktreeArtifacts(cwd, { git = (args, options) => runGitProcess(cwd, args, options), fsApi = fs, deadline = Infinity } = {}) {
+// Harness scratch (`scratchPaths`, from each provider's `worktreeScratch`) is disposable only at its
+// exact checkout-relative path, and only when it is not a symlink and Git tracks nothing there.
+export async function discoverWorktreeArtifacts(cwd, { git = (args, options) => runGitProcess(cwd, args, options), fsApi = fs, deadline = Infinity, scratchPaths = harnessWorktreeScratchPaths() } = {}) {
+  const scratch = new Set(scratchPaths);
   const read = async (args) => {
     checkDeadline(deadline);
     const result = await git(args, { maxBuffer: GIT_MAX_BINARY_BUFFER });
@@ -51,8 +55,8 @@ export async function discoverWorktreeArtifacts(cwd, { git = (args, options) => 
     const entry = scan(relative);
     const name = path.posix.basename(relative);
     const parent = path.posix.dirname(relative);
-    let shape = false;
-    if (entry.stat.isDirectory() && !entry.git && !trackedBelow(relative)) {
+    let shape = scratch.has(relative) && !entry.git && !entry.stat.isSymbolicLink() && !trackedBelow(relative);
+    if (!shape && entry.stat.isDirectory() && !entry.git && !trackedBelow(relative)) {
       if (["node_modules", "test-results"].includes(name)) shape = parent === "." || marker(`${parent}/package.json`);
       else if (name === ".venv") shape = marker(`${relative}/pyvenv.cfg`);
       else if (name === "__pycache__") shape = entry.bytecode;

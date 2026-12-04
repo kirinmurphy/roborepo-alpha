@@ -221,6 +221,9 @@ export function validateProviderManifest(manifest) {
 
   validateDetection(manifest.detection, label, errors);
   validatePathMap(manifest.paths, label, errors);
+  if (manifest.worktreeScratch !== undefined && !isValidWorktreeScratch(manifest.worktreeScratch)) {
+    fail(errors, `${label} worktreeScratch must list unique relative paths inside the checkout`);
+  }
 
   if (!Array.isArray(manifest.capabilities) || manifest.capabilities.length === 0) {
     fail(errors, `${label} capabilities must be a non-empty array`);
@@ -251,7 +254,7 @@ export function validateProviderManifest(manifest) {
     }
   }
 
-  const knownKeys = new Set(["$schema", "schemaVersion", "id", "displayName", "commandName", "adapter", "detection", "paths", "capabilities", "platforms", "extensions"]);
+  const knownKeys = new Set(["$schema", "schemaVersion", "id", "displayName", "commandName", "adapter", "detection", "paths", "capabilities", "platforms", "worktreeScratch", "extensions"]);
   for (const key of Object.keys(manifest)) {
     if (!knownKeys.has(key)) fail(errors, `${label} unknown top-level key: ${key}`);
   }
@@ -300,6 +303,12 @@ export function defineHarnessProvider({ manifest, adapters }) {
   validateProviderManifest(manifest);
   validateCapabilityAdapters(manifest.capabilities, adapters);
   return Object.freeze({ id: manifest.id, manifest, adapters });
+}
+
+function isValidWorktreeScratch(paths) {
+  if (!Array.isArray(paths) || new Set(paths).size !== paths.length) return false;
+  return paths.every((item) => typeof item === "string" && item !== ""
+    && !item.startsWith("/") && !item.split("/").some((part) => part === "" || part === "." || part === ".."));
 }
 
 export function isValidHeadlessPromptArgs(args) {

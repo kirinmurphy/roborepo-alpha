@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { findCheckoutServers, stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
+import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-runtime-stop-")));
 const primary = path.join(tmp, "primary");
@@ -25,6 +26,8 @@ function resolveTopLevel(cwd) {
 }
 
 const SELF = 999;
+// The agent session that ran this command: an ancestor of SELF that listens from the worktree.
+const AGENT = 998;
 const listeners = [
   { pid: 101, command: "node", ports: [3001, 3000, 3000], cwd: worktree },
   { pid: 102, command: "vite", ports: [5173], cwd: sub },
@@ -32,6 +35,7 @@ const listeners = [
   { pid: 202, command: "node", ports: [4318], cwd: nested },
   { pid: 203, command: "python3", ports: [8000], cwd: null },
   { pid: SELF, command: "node", ports: [9000], cwd: worktree },
+  { pid: AGENT, command: "claude", ports: [57091, 57092], cwd: worktree },
 ];
 
 // `cwdAtSignal` answers the re-read stop.mjs makes just before signalling; discovery always sees
@@ -72,7 +76,7 @@ function fakeSignals({ alive, stubborn = [], errors = {} }) {
   return { signal, sent };
 }
 
-const base = { platform: "darwin", resolveTopLevel, selfPid: SELF, sleep: async () => {}, waitMs: 300 };
+const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], sleep: async () => {}, waitMs: 300 };
 
 // ── Selection ───────────────────────────────────────────────────────────────────────────────────
 {
@@ -83,11 +87,25 @@ const base = { platform: "darwin", resolveTopLevel, selfPid: SELF, sleep: async 
   assert.deepEqual(found.servers, [
     { pid: 101, command: "node", cwd: worktree, ports: [3000, 3001] },
     { pid: 102, command: "vite", cwd: sub, ports: [5173] },
-  ], "the worktree and its subdirectories are selected; the primary, a nested worktree, an unknown cwd, and this process are not");
+  ], "the worktree and its subdirectories are selected; the primary, a nested worktree, an unknown cwd, this process, and the agent session that started it are not");
 
   const primaryFound = await findCheckoutServers(primary, { ...base, runCommand });
   assert.deepEqual(primaryFound.servers.map((server) => server.pid), [201],
     "a worktree nested inside the primary checkout is not the primary's");
+}
+
+// ── Callers: this process and its ancestors, read from `ps` ─────────────────────────────────────
+{
+  const parents = { 999: 998, 998: 500, 500: 1 };
+  const runCommand = async (command, args) => {
+    assert.equal(command, "ps");
+    return { stdout: ` ${parents[Number(args.at(-1))]}\n` };
+  };
+  assert.deepEqual([...await callerProcessIds({ pid: SELF, runCommand })], [999, 998, 500], "the chain stops before launchd/init");
+  const failing = async () => { throw new Error("ps unavailable"); };
+  assert.deepEqual([...await callerProcessIds({ pid: SELF, runCommand: failing })], [999], "without ps only the process itself is a caller");
+  const looping = async () => ({ stdout: "999\n" });
+  assert.deepEqual([...await callerProcessIds({ pid: SELF, runCommand: looping })], [999], "a cycle ends the walk");
 }
 
 // ── Dry run signals nothing ─────────────────────────────────────────────────────────────────────

@@ -32,3 +32,10 @@ export function hasHarnessProvider(id) {
 export function harnessDisplayName(id) {
   return PROVIDERS.get(id)?.manifest.displayName ?? id;
 }
+
+// Checkout-relative paths any registered harness writes into a worktree as throwaway session state
+// (its `worktreeScratch` manifest field). Every registered provider counts, enabled or not: a file
+// the Claude desktop app dropped is just as disposable when RoboRepo does not manage Claude.
+export function harnessWorktreeScratchPaths() {
+  return [...new Set(listHarnessProviders().flatMap((provider) => provider.manifest.worktreeScratch || []))].sort();
+}
