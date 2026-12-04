@@ -91,9 +91,14 @@ try {
   for (const file of [".venv/pyvenv.cfg", "__pycache__/cached.pyc", "fixture.egg-info/PKG-INFO", "build/output", "node_modules/output", "nested/node_modules/output", "nested/build/output", "src/.venv/pyvenv.cfg"]) write(file);
   fs.symlinkSync(outside, path.join(checkout, ".venv/link"));
   // An agent session listening from the checkout: a server unless it is the one running cleanup.
-  const agentSession = async () => ({ instances: [{ pid: 4242, ports: [57091], project: { projectRoot: checkout } }] });
+  // Records follow discovery's shape: the pid sits under `process`, the port under `bind`.
+  const listener = (pid, port) => ({ process: { pid, command: "node" }, bind: { port }, project: { projectRoot: checkout } });
+  const agentSession = async () => ({ instances: [listener(4242, 57091)] });
   const blocked = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "cleanup-state"), apply: true, discover: agentSession, callerPids: [] });
   assert.equal(blocked.find((row) => row.branch === "artifact-cleanup")?.reason, "dev server running", "another session's listener keeps the checkout");
+  const withServer = async () => ({ instances: [listener(4242, 57091), listener(5151, 3000)] });
+  const stillBlocked = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "cleanup-state"), apply: true, discover: withServer, callerPids: [4242] });
+  assert.equal(stillBlocked.find((row) => row.branch === "artifact-cleanup")?.reason, "dev server running", "skipping the caller leaves another process in the checkout blocking");
   const rows = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "cleanup-state"), apply: true, discover: agentSession, callerPids: [4242] });
   assert.equal(rows.find((row) => row.branch === "artifact-cleanup")?.action, "removed", JSON.stringify(rows));
   assert.equal(fs.existsSync(checkout), false, "recognized artifacts leave no stranded checkout");
