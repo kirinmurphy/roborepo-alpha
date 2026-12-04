@@ -8,7 +8,8 @@ import {
   setProviderEnabled,
   isProviderEnabled,
 } from "../harnesses/state.mjs";
-import { listHarnessProviders, getHarnessProvider, hasHarnessProvider, harnessDisplayName, harnessWorktreeScratchPaths } from "../harnesses/registry.mjs";
+import { listHarnessProviders, getHarnessProvider, hasHarnessProvider, harnessDisplayName } from "../harnesses/registry.mjs";
+import { harnessWorktreeScratch } from "../../modules/repositories/worktree-artifacts.mjs";
 import { createHarnessRuntime, requireHarnessCapability } from "../harnesses/harness-runtime.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -278,6 +279,6 @@ for (const paths of ["x", [""], ["/abs"], ["../out"], ["a/../b"], ["a//b"], ["./
   manifest.worktreeScratch = [".tool/session.json", ".tool/cache"];
   validateProviderManifest(manifest);
 }
-assert(JSON.stringify(harnessWorktreeScratchPaths()) === JSON.stringify([".claude/.cc-writes", ".claude/launch.json"]), "registered providers declare their worktree scratch");
+assert(JSON.stringify(harnessWorktreeScratch()) === JSON.stringify([".claude/.cc-writes", ".claude/launch.json"]), "registered providers declare their worktree scratch");
 
 console.log("harness registry/discovery/state/harness-runtime: all checks passed");

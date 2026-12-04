@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { GIT_MAX_BINARY_BUFFER, runGitProcess } from "./git-exec.mjs";
-import { harnessWorktreeScratchPaths } from "../../scripts/harnesses/registry.mjs";
+import { listHarnessProviders } from "../../scripts/harnesses/registry.mjs";
 
 const BUILD_MARKERS = ["pyproject.toml", "setup.py", "setup.cfg", "package.json", "CMakeLists.txt", "Makefile"];
 
@@ -9,7 +9,7 @@ const BUILD_MARKERS = ["pyproject.toml", "setup.py", "setup.cfg", "package.json"
 // than exempting an ignored parent that happens to contain a generated directory.
 // Harness scratch (`scratchPaths`, from each provider's `worktreeScratch`) is disposable only at its
 // exact checkout-relative path, and only when it is not a symlink and Git tracks nothing there.
-export async function discoverWorktreeArtifacts(cwd, { git = (args, options) => runGitProcess(cwd, args, options), fsApi = fs, deadline = Infinity, scratchPaths = harnessWorktreeScratchPaths() } = {}) {
+export async function discoverWorktreeArtifacts(cwd, { git = (args, options) => runGitProcess(cwd, args, options), fsApi = fs, deadline = Infinity, scratchPaths = harnessWorktreeScratch() } = {}) {
   const scratch = new Set(scratchPaths);
   const read = async (args) => {
     checkDeadline(deadline);
@@ -70,6 +70,12 @@ export async function discoverWorktreeArtifacts(cwd, { git = (args, options) => 
   };
   for (const item of ignored) visit(item.replace(/\/$/, ""));
   return { disposable, protected: protectedPaths, ignored };
+}
+
+// Every registered provider counts, enabled or not: a file the Claude desktop app dropped is just as
+// disposable when RoboRepo does not manage Claude.
+export function harnessWorktreeScratch() {
+  return [...new Set(listHarnessProviders().flatMap((provider) => provider.manifest.worktreeScratch || []))].sort();
 }
 
 function checkDeadline(deadline, relative = null) {
