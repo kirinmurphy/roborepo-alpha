@@ -119,24 +119,21 @@ CLI shows without a restart.
 
 The usual path:
 
-1. On the Local tab, select **Add a Folder** and browse to the folder: the picker opens at your
-   home folder, you open a folder to go into it, and the folder in view is the one added (**Show
-   hidden folders** lists folders whose names start with `.`). **Browse…** opens your computer's
-   own folder window instead and moves the picker to the folder you choose there; it is hidden when
-   the portal can't show one (over SSH, or on Linux with no display or without zenity or kdialog).
-   On the Remote tab, select
-   **Add Skills from GitHub** and enter a GitHub URL. The dialog shows the source id the add will
-   use (the folder's name, or `<owner>-<repo>`), which you can change. A folder on Remote is
-   refused with the tab it belongs on. A GitHub repo is fetched and listed first, which
-   can take several minutes; the source shows as "Adding…" and the rest of the page stays usable.
+1. On the Remote tab, select **Add Skills from GitHub** and enter a GitHub URL. The dialog shows
+   the source id the add will use (`<owner>-<repo>`), which you can change. A folder is refused
+   with the tab it belongs on. A GitHub repo is fetched and listed first, which can take several
+   minutes; the source shows as "Adding…" and the rest of the page stays usable. Local has no add:
+   it is the one workspace folder, chosen in its setup and moved from its card's menu.
 2. Each repo or folder is one card on its tab, with its packages listed inside it, and every
    package has an on/off switch. Adding a repo with a single package installs it and turns it on
    at once. Switching on a GitHub package that is not installed does the same for that package.
-   A card with two or more packages has a group switch (Select All / Deselect All), as a System
-   group does: on installs every package not installed yet and turns them all on, showing them
-   first when that installs two or more; off turns them all off and leaves them installed. A
-   package the repo adds later shows with its own switch, off. A folder package (Local) needs no
-   install: it is used in place, and its switch turns it on.
+   A repo card (or a folder card left from an earlier version) with two or more packages has a
+   group switch (Select All / Deselect All), as a System group does: on installs every package not
+   installed yet and turns them all on, showing them first when that installs two or more; off
+   turns them all off and leaves them installed. A package the repo adds later shows with its own
+   switch, off. A folder package (Local) needs no
+   install: it is used in place, and its switch turns it on. The workspace card has no group
+   switch; each of your skills is turned on or off on its own.
 3. Later, select **Update** when it appears, read the change, and confirm. While the Agents page is
    open, each GitHub repo is checked for a newer commit when the page loads and then at most once an
    hour, so **Update** appears on its own; nothing runs while the portal is closed.
@@ -178,7 +175,7 @@ deleted, and a Local folder's files are never touched.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
 GitHub**. Until the workspace holds a skill, the Local tab shows three steps in place of the empty
-Workspace card, each ticked off once done:
+workspace card, each ticked off once done:
 
 1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
    (see [Moving the workspace](#moving-the-workspace)). A folder you sync or push to GitHub keeps
@@ -193,26 +190,28 @@ Workspace card, each ticked off once done:
    It saves the skill into the workspace and turns it on, so you can try it right away; its switch
    on the Local tab turns it off.
 
-Once the workspace holds a skill, or another folder is added, the steps give way to the tab's
-sources. Once a tab is in use, its add sits at the top (**Add a Folder** on Local, for more
-folders of skills), and each source is a card. A GitHub repo's header shows its owner/repo name with
+Once the workspace holds a skill, the steps give way to the workspace's card. On Remote, once in
+use, **Add Skills from GitHub** sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with
 a link to the repo (the GitHub mark), with its packages listed below, even when it has only one.
 A source with two or more packages also has a switch that turns them all on or off. In a GitHub
 repo with two or more, the skills that are on are listed first; the rest fold behind a row that
 counts them ("12 skills not turned on") with **Show** and **Hide**, closed by default. Turning one
 on moves it above that row, and turning it off counts it back without opening the list.
-A folder shows its name and location, starting with `~` when it is under your home folder (the
-full path shows on hover); the Workspace card names the folder you chose for it. The built-in
-library is the System tab itself, so it has no card. On a used Local tab the workspace folder
-(`local`, shown as **Workspace**) always has a card, even while empty, because that is where
-`/skill-write` saves a skill. Its three-dot menu holds **Move to Another Folder** instead of Remove.
+A folder's card is titled by its path, starting with `~` when it is under your home folder (the
+full path shows on hover); the workspace's card shows the folder you chose for it. The built-in
+library is the System tab itself, so it has no card. On a used Local tab the workspace (`local`)
+always has a card, even while empty, because that is where `/skill-write` saves a skill; its
+three-dot menu holds **Move to Another Folder** instead of Remove. A folder source added before
+folders became workspace-only also shows as a card, with **Remove**; no new one can be added.
 
 #### Moving the workspace
 
 The workspace is RoboRepo's folder for what you make: your skills (`packages/`), your edits to
 built-in packages (`overrides/`), and your MCP list. It starts at `~/.roborepo/workspace`, only on
 this computer. Moving it into a synced folder (Dropbox, iCloud Drive) or a Git repo you push backs
-it up. The move dialog browses folders and, before you confirm, says where the workspace will land:
+it up. The move dialog browses folders (**Browse…** opens your computer's own folder window
+instead; it is hidden when the portal can't show one, as over SSH, or on Linux with no display or
+without zenity or kdialog) and, before you confirm, says where the workspace will land:
 
 - An empty or new folder becomes the workspace.
 - A folder holding other things gets a `roborepo-workspace` folder inside it.
@@ -220,26 +219,27 @@ it up. The move dialog browses folders and, before you confirm, says where the w
   is.
 - A folder of skills (package folders at its top, or in its own `packages` folder) becomes the
   workspace in place: RoboRepo adds its own files beside the skills and uses them where they are,
-  so edits there stay live. A folder already added with **Add a Folder** is refused until you
-  remove it, so its skills aren't listed twice.
+  so edits there stay live. A folder that is still an older folder source is refused until you
+  remove that source, so its skills aren't listed twice.
 
 RoboRepo never merges two workspaces, so using an existing workspace or folder of skills is refused
-while the current workspace holds files of your own.
+while the current workspace holds files of your own. For the same reason, the new folder can be
+inside the current workspace, or hold it, only while the current one holds none of your files.
 
 The move copies the workspace there (or, for an existing workspace or folder of skills, uses it as
 it is), points RoboRepo at it, and re-applies it to every harness.
-The page picks up the new location without restarting. The old folder is left as it was; delete
-it once you have checked the new one. `roborepo workspace move <folder>` does the same from the
+The page picks up the new location without restarting. An old folder holding files of your own is
+left as it was; delete it once you have checked the new one. One holding none is cleared of the
+files and empty folders RoboRepo made there, and the folder itself stays. `roborepo workspace move <folder>` does the same from the
 CLI. A workspace set by `ROBOREPO_WORKSPACE_ROOT` can't be moved from here.
 
-Each Local source also says where its folder is kept besides this computer: **Only on this
-computer**, a Git repo's uncommitted changes or unpushed commits, **Backed up to** its upstream
-branch, or **Synced by** a sync service such as iCloud Drive or Dropbox. A folder kept nowhere
-else offers **How to back it up**: keep it in a Git repo you push, or in a synced folder. The
-folder stays the copy in use either way; on another computer, clone the repo and add it as a
-folder to keep editing it, or add it on Remote for pinned copies. `roborepo package source list`
-prints the same status on a `backup:` line. For the workspace, **How to back it up** points to
-**Move to Another Folder**. Every source but the workspace has **Remove**. Turning
+A Local folder in a Git repo also shows its backup state, read from Git: **Git repo with no
+remote**, its uncommitted changes or unpushed commits, or **Backed up to** its upstream branch. A
+folder outside Git shows none, since its path can't tell a synced folder (iCloud Drive, Dropbox,
+Syncthing) from one kept only here. The folder stays the copy in use either way; on another
+computer, clone the repo and choose the clone with **Choose a Folder** (or `roborepo workspace
+move`) to keep editing it, or add it on Remote for pinned copies. `roborepo package source list` prints the same status on a `backup:` line, with `not in a
+Git repo` for a folder outside Git. Every source but the workspace has **Remove**. Turning
 a whole source off, refreshing it by hand, keeping its packages installed after removing it, and
 the trusted catalog listing are CLI-only (`roborepo package source disable|refresh|remove
 --keep-installed|trusted`).
@@ -407,7 +407,7 @@ These default-allow behaviors cover the named workflow operations.
 
 | Behavior | Covered commands |
 | --- | --- |
-| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci` |
+| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks |
 | `scratch-folders` | `scratch <name>` |

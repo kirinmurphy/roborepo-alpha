@@ -21,7 +21,7 @@ const cli = path.join(repoRoot, "scripts/cli/main.mjs");
 // the Writing Assistants packages: cheap skill-only packages, fast to enable/disable, with no
 // MCP/service side effects on a bare fixture HOME.
 const BANNER_IDS = ["plan-suite"];
-const SECTION_IDS = ["case-study-pack", "technical-writing"];
+const SECTION_IDS = ["case-study-pack", "skill-write", "technical-writing"];
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-config-bulk-"));
 const home = tmp;

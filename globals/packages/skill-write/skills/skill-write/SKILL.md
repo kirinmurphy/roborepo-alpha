@@ -11,8 +11,8 @@ description: >
 # Skill Write
 
 Turn something the user and agent worked out in this session into a skill the user owns. The skill
-is saved as a package in the user's workspace: the folder RoboRepo lists as **Workspace** on the
-Agents page's Local tab. Workspace packages are used in place: the saved files are the version in
+is saved as a package in the user's workspace: the folder whose card the Agents page's Local tab
+shows, titled by its path. Workspace packages are used in place: the saved files are the version in
 use, and later edits take effect without installing or updating anything.
 
 ## Steps
@@ -69,9 +69,11 @@ use, and later edits take effect without installing or updating anything.
    `backup:` line.
    - Git repo with changes or unpushed commits: offer to commit the new package folder (that path
      only) and push. Do neither without a yes.
-   - Synced folder or already backed up: nothing to do.
-   - Only on this computer: say so in one line, and that the Workspace card's menu on the Local
-     tab has **Move to Another Folder**. Do not move it unasked.
+   - Git repo with no remote: say in one line that nothing is pushed anywhere yet.
+   - Backed up: nothing to do.
+   - Not in a Git repo: RoboRepo can't tell whether a sync service keeps the folder. If the user
+     hasn't said, mention once that a synced folder or a pushed Git repo backs it up, and that the
+     workspace card's menu on the Local tab has **Move to Another Folder**. Do not move it unasked.
 
 ## Boundaries
 

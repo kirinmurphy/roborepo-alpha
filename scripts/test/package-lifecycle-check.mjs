@@ -107,6 +107,45 @@ for (const pkgId of packageIds) {
     assert.match(read(".claude", "CLAUDE.md"), /Fixture rule fragment/, "enable renders the package rules for Claude");
     assert.match(read(".codex", "AGENTS.md"), /Fixture rule fragment/, "enable renders the package rules for Codex");
 
+    // The package edited in place (its Claude hook moves to another matcher): reconcile takes the
+    // old entry out, using the registrations recorded at enable, before writing the new one.
+    const hooksSource = path.join(appRoot, "globals", "packages", "fixture-tool", "hooks-claude.json");
+    const editedHooks = JSON.parse(fs.readFileSync(hooksSource, "utf8"));
+    editedHooks.SessionStart[0].matcher = "startup";
+    fs.writeFileSync(hooksSource, `${JSON.stringify(editedHooks, null, 2)}\n`);
+    const reconcileEdited = spawnSync(process.execPath, [fixtureCli, "package", "reconcile"], { env, encoding: "utf8" });
+    assert.equal(reconcileEdited.status, 0, `fixture-tool: reconcile after an edit should succeed\n${reconcileEdited.stdout}${reconcileEdited.stderr}`);
+    const sessionEntries = JSON.parse(read(".claude", "settings.json")).hooks.SessionStart
+      .filter((entry) => entry.hooks.some((hook) => hook.command.includes("fixture-session.mjs")));
+    assert.deepEqual(sessionEntries.map((entry) => entry.matcher), ["startup"], "reconcile replaces the hook entry the edit dropped instead of keeping both");
+    assert.ok(exists(".claude", "hooks", "fixture-session.mjs"), "the hook script the package still declares stays installed");
+    const recorded = JSON.parse(read(".roborepo", "packages", "registrations", "fixture-tool.json"));
+    assert.match(JSON.stringify(recorded), /"matcher":"startup"/, "the record follows the edited hook");
+
+    // The edit drops the Claude permissions patch while that list holds a value RoboRepo cannot
+    // read: the patch is left in place, so it stays recorded until a later reconcile removes it.
+    const configSource = path.join(appRoot, "globals", "packages", "fixture-tool", "package.config.json");
+    const editedConfig = JSON.parse(fs.readFileSync(configSource, "utf8"));
+    editedConfig.resources = editedConfig.resources.filter((resource) => !(resource.type === "config-patch" && resource.harness === "claude"));
+    fs.writeFileSync(configSource, `${JSON.stringify(editedConfig, null, 2)}\n`);
+    const settingsPath = path.join(tmp, ".claude", "settings.json");
+    const writeAllow = (value) => {
+      const current = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+      current.permissions = { ...current.permissions, allow: value };
+      fs.writeFileSync(settingsPath, `${JSON.stringify(current, null, 2)}\n`);
+    };
+    const recordsClaudePatch = () => JSON.parse(read(".roborepo", "packages", "registrations", "fixture-tool.json"))
+      .components.some((component) => component.type === "config-patch" && component.harness === "claude");
+    writeAllow("not a list");
+    const reconcileUnreadable = spawnSync(process.execPath, [fixtureCli, "package", "reconcile"], { env, encoding: "utf8" });
+    assert.equal(reconcileUnreadable.status, 0, `fixture-tool: reconcile with an unreadable list should succeed\n${reconcileUnreadable.stdout}${reconcileUnreadable.stderr}`);
+    assert.ok(recordsClaudePatch(), "a dropped patch that could not be removed stays recorded");
+    writeAllow(["mcp__fixture-tool__lookup", "mcp__fixture-tool__register_edit", "Bash(ls:*)"]);
+    const reconcileRepaired = spawnSync(process.execPath, [fixtureCli, "package", "reconcile"], { env, encoding: "utf8" });
+    assert.equal(reconcileRepaired.status, 0, `fixture-tool: reconcile after the repair should succeed\n${reconcileRepaired.stdout}${reconcileRepaired.stderr}`);
+    assert.deepEqual(JSON.parse(read(".claude", "settings.json")).permissions.allow, ["Bash(ls:*)"], "once readable, the recorded patch's items are removed and the user's stay");
+    assert.ok(!recordsClaudePatch(), "and the patch leaves the record");
+
     const disable = spawnSync(process.execPath, [fixtureCli, "package", "disable", "fixture-tool"], { env, encoding: "utf8" });
     assert.equal(disable.status, 0, `fixture-tool: disable should succeed\n${disable.stdout}${disable.stderr}`);
     const settingsAfter = JSON.parse(read(".claude", "settings.json"));
@@ -118,6 +157,48 @@ for (const pkgId of packageIds) {
     assert.doesNotMatch(exists(".codex", "hooks.json") ? read(".codex", "hooks.json") : "", /fixture-tool/, "disable removes the Codex hook entry");
     assert.doesNotMatch(exists(".claude", "CLAUDE.md") ? read(".claude", "CLAUDE.md") : "", /Fixture rule fragment/, "disable removes the Claude rules");
     assert.doesNotMatch(exists(".codex", "AGENTS.md") ? read(".codex", "AGENTS.md") : "", /Fixture rule fragment/, "disable removes the Codex rules");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(appRoot, { recursive: true, force: true });
+  }
+}
+
+// An applied package removed from the catalog while one of its config values cannot be read:
+// reconcile retires everything else, keeps the package applied with that patch recorded, and
+// removes it on the run after the value is repaired.
+{
+  const appRoot = makeAppRoot({ prefix: "roborepo-package-retire-app-", fixturePackages: true });
+  const tmp = makeHome();
+  const env = { ...process.env, HOME: tmp, ROBOREPO_APP_ROOT: appRoot, ROBOREPO_STATE_ROOT: path.join(tmp, ".roborepo"), PATH: "/usr/bin:/bin" };
+  const fixtureCli = path.join(appRoot, "scripts", "cli", "main.mjs");
+  const run = (...args) => {
+    const result = spawnSync(process.execPath, [fixtureCli, ...args], { env, encoding: "utf8" });
+    assert.equal(result.status, 0, `roborepo ${args.join(" ")} should succeed\n${result.stdout}${result.stderr}`);
+  };
+  const settingsPath = path.join(tmp, ".claude", "settings.json");
+  const readSettings = () => JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+  const writeAllow = (value) => {
+    const current = readSettings();
+    current.permissions = { ...current.permissions, allow: value };
+    fs.writeFileSync(settingsPath, `${JSON.stringify(current, null, 2)}\n`);
+  };
+  const applied = () => JSON.parse(fs.readFileSync(path.join(tmp, ".roborepo", "applied-packages.json"), "utf8")).packages;
+  const registrationPath = path.join(tmp, ".roborepo", "packages", "registrations", "fixture-tool.json");
+  try {
+    run("package", "enable", "fixture-tool");
+    writeAllow("not a list");
+    fs.rmSync(path.join(appRoot, "globals", "packages", "fixture-tool"), { recursive: true, force: true });
+    run("package", "reconcile");
+    assert.doesNotMatch(JSON.stringify(readSettings().hooks || {}), /fixture-session\.mjs/, "retirement removes what it can read: the Claude hook entry");
+    assert.ok(applied().includes("fixture-tool"), "a retirement that left a patch in place keeps the package applied");
+    const left = JSON.parse(fs.readFileSync(registrationPath, "utf8")).components;
+    assert.deepEqual(left.map((component) => `${component.type}:${component.harness}`), ["config-patch:claude"], "and records only the patch it left");
+
+    writeAllow(["mcp__fixture-tool__lookup", "mcp__fixture-tool__register_edit", "Bash(ls:*)"]);
+    run("package", "reconcile");
+    assert.deepEqual(readSettings().permissions.allow, ["Bash(ls:*)"], "once readable, the next reconcile removes the package's items and keeps the user's");
+    assert.ok(!applied().includes("fixture-tool"), "and the package leaves the applied record");
+    assert.equal(fs.existsSync(registrationPath), false, "with its record forgotten");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.rmSync(appRoot, { recursive: true, force: true });

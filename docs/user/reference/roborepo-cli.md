@@ -78,7 +78,7 @@ The workspace is RoboRepo's folder for what you make: your own skills, overrides
 | Command | What it does |
 | --- | --- |
 | `roborepo workspace status` | Prints where the workspace is, and on its `location:` line whether you chose that (`chosen`), never chose (`default`), or `ROBOREPO_WORKSPACE_ROOT` sets it (`env`). |
-| `roborepo workspace move <folder>` | Copies the workspace into `<folder>` (into `<folder>/roborepo-workspace` when the folder holds other things), points RoboRepo at it, and re-applies it to every harness. A folder that already is a workspace is used as it is, and a folder of skills (package folders at its top or in its `packages` folder) becomes the workspace with its skills left where they are; either needs the current workspace to hold none of your files. The old folder is left as it was. |
+| `roborepo workspace move <folder>` | Copies the workspace into `<folder>` (into `<folder>/roborepo-workspace` when the folder holds other things), points RoboRepo at it, and re-applies it to every harness. A folder that already is a workspace is used as it is, and a folder of skills (package folders at its top or in its `packages` folder) becomes the workspace with its skills left where they are; either needs the current workspace to hold none of your files, as does a folder inside the current workspace or one that holds it. An old folder holding your files is left as it was; one holding none is cleared of what RoboRepo made there. |
 | `roborepo workspace use <path>` | Points RoboRepo at `<path>`, creating a workspace there if needed, without copying anything. |
 | `roborepo workspace apply` | Re-applies the workspace's packages that are on, and its skills and commands, to every harness. |
 | `roborepo workspace validate` | Checks the workspace's files. |
@@ -111,15 +111,15 @@ Most users only need `list`, `inspect`, `enable`, and `disable`.
 ### Package sources and installing
 
 Packages come from **sources**. Two always exist: `builtin`, the library that ships with RoboRepo,
-and `local`, your workspace `packages/` folder. You can add another local folder or a public
-GitHub repository. A package is **available** when a source offers it, **installed** when RoboRepo
+and `local`, your workspace's packages folder. You can add a public GitHub repository; a folder of
+your own skills becomes the workspace instead (`roborepo workspace move`). A package is **available** when a source offers it, **installed** when RoboRepo
 has it, and **active** when it is enabled. Installing never enables, and refreshing a source never
 installs.
 
 | Command | What it does |
 | --- | --- |
 | `roborepo package source list [--json]` | Lists sources with their tab, trust, and how many packages each offers and has installed. |
-| `roborepo package source add <github-url\|folder> [--id <id>]` | Adds a GitHub repo (`https://github.com/<owner>/<repo>`, or a `file://` URL for a local clone or mirror) or a local folder. It warns when the new source offers a name another source already offers. A repo is fetched at one commit and listed; nothing is installed. A repo in RoboRepo's trusted catalog is added as **trusted** and pinned to its reviewed commit; any other repo is **unverified**. |
+| `roborepo package source add <github-url> [--id <id>]` | Adds a GitHub repo (`https://github.com/<owner>/<repo>`, or a `file://` URL for a local clone or mirror). A folder is refused: to use a folder of skills, make it the workspace with `roborepo workspace move <folder>`; a folder source added earlier stays listed until removed. A repo is fetched at one commit and listed; nothing is installed. A repo in RoboRepo's trusted catalog is added as **trusted** and pinned to its reviewed commit; any other repo is **unverified**. |
 | `roborepo package source refresh [source]` | Fetches the newest listing of one or every Git source. Installed packages keep their commit until you update them. Offline, it fails and keeps the last listing. |
 | `roborepo package source info <source>` | Shows one source and the packages it offers. |
 | `roborepo package source enable\|disable <source>` | Turns a source on or off. Packages installed from a Git source stay usable, because RoboRepo keeps a copy. Packages from a disabled folder source become **unresolved**: they stay selected but are not applied, and `doctor` reports them until the source is enabled again. `builtin` cannot be disabled. |
@@ -454,6 +454,19 @@ permission entries for workflow skills that deliver an already-pushed feature br
 | `roborepo delivery pr-body <body-file>` | Replace the current branch's open PR body with a UTF-8 file in a temp directory or the scratch folder |
 | `roborepo delivery pr-ready` | Mark that PR ready for review |
 | `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed run at that PR head |
+| `roborepo delivery request-review` | Ask each automated reviewer installed on that PR (CodeRabbit today) for a review, once per head commit or again when the last request did not start one, and print how it answered |
+
+`request-review` applies a reviewer only when it has already commented on the PR, so a repo turns
+one on by installing it; on a PR opened under a minute ago it waits up to 20 seconds for that first
+comment. It posts the reviewer's fixed request comment, waits up to 60 seconds for the reply, and
+prints one line per reviewer: `review started`, `rate-limited`, `request not completed`, or `no
+answer`. A second run at the same head prints the earlier outcome prefixed `already requested:`
+and posts nothing when that request started a review or is still inside its 60-second reply wait.
+After a rate limit, a refusal, or no answer within the wait, a second run asks again and prints the
+new outcome. Every outcome exits 0, and nothing retries on a timer: re-request by hand, or run the
+command again, to ask sooner. It exits 1 only when the PR fails the target checks, or GitHub cannot be reached or refuses a
+call, such as for missing permission.
+With the GitHub agent identity on, the request comes from the bot account; without it, from you.
 
 A normal workflow refreshes the configured remote, pushes the feature branch with its upstream,
 writes the finished PR description to a file, and updates the existing PR. The body file must

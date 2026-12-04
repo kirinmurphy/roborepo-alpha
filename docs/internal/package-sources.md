@@ -54,7 +54,7 @@ works without a separate install: the apply step records it (see The lock).
 | Type | Offers | Tab | Trust | Notes |
 | --- | --- | --- | --- | --- |
 | `bundled` | `<appRoot>/globals/packages/*` | System | `official` | Only the `builtin` source. Temporary bridge until the official registry replaces it. |
-| `path` | Subfolders of a folder | Local | `local` | `local` follows the workspace root (`workspace: true`) instead of storing a path. |
+| `path` | Subfolders of a folder | Local | `local` | `local` follows the workspace root (`workspace: true`) instead of storing a path. `source add` no longer creates other `path` sources; ones already recorded keep working and can be removed. |
 | `git` | A public GitHub repo at one commit | Remote | `trusted` or `unverified` | `trusted` when the URL is in the trusted catalog. |
 | `registry` | Reserved | — | — | Refused until the official registry lands. |
 
@@ -245,8 +245,8 @@ callbacks (`reapplyPackage` for update; `disablePackage` and `retireStrandedPack
 | --- | --- | --- |
 | `GET /api/packages` | `packageView()` | server |
 | `GET /api/packages/sources`, `GET /api/packages/sources/:id` | `listSources()`, `sourceInfo(id)` | server |
-| `GET /api/packages/source-id?location=&kind=` | `defaultSourceId()`: the id an add would derive, for the add dialog | server |
-| `POST /api/packages/sources` `{ location, id? }` | `addSource()` | child for a git URL, server for a folder (`isFolderLocation`) |
+| `GET /api/packages/source-id?location=` | `defaultSourceId()`: the id an add would derive for a repo URL, for the add dialog | server |
+| `POST /api/packages/sources` `{ location, id? }` | `addSource()`; a folder is refused | child for a git URL, server for the refusal of a folder (`isFolderLocation`) |
 | `POST /api/packages/sources/:id/refresh` | `refreshSources(id)` | child |
 | `POST /api/packages/sources/:id/enabled` `{ enabled }` | `setSourceEnabled()` | server |
 | `DELETE /api/packages/sources/:id?keepInstalled=1` | `removeSource()` | server |

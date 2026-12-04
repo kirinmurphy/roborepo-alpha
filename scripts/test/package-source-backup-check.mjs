@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Backup status of a Local package folder: not kept anywhere, a Git working copy at each stage
-// from no remote to pushed, an ignored folder inside a repo, and a folder under a sync client's
-// root. Real Git repos in a temp folder; the home folder is passed in so sync roots are hermetic.
+// Backup status of a Local package folder: outside Git, a Git working copy at each stage from no
+// remote to pushed, and an ignored folder inside a repo. A folder under a sync client's root is
+// still just outside Git: its path can't prove it syncs. Real Git repos in a temp folder.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -15,28 +15,19 @@ function git(cwd, ...args) {
   const result = spawnSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
 }
-const status = (dir) => localBackupStatus(dir, { home });
+const status = (dir) => localBackupStatus(dir);
 
 try {
   assert.deepEqual(status(path.join(tmp, "nope")), { state: "missing" });
 
   const plain = path.join(home, "skills");
   fs.mkdirSync(plain, { recursive: true });
-  assert.equal(status(plain).state, "local-only");
-  assert.equal(backupSummary(status(plain)), "only on this computer");
-
-  for (const [rel, provider] of [
-    ["Library/Mobile Documents/com~apple~CloudDocs/pkgs", "iCloud Drive"],
-    ["Library/CloudStorage/GoogleDrive-me/pkgs", "Cloud storage"],
-    ["Dropbox (Personal)/pkgs", "Dropbox"],
-    ["OneDrive - Work/pkgs", "OneDrive"],
-  ]) {
-    const dir = path.join(home, rel);
-    fs.mkdirSync(dir, { recursive: true });
-    assert.deepEqual(status(dir), { state: "synced", provider }, rel);
-  }
-  // The sync client's own root folder alone is not a package folder inside it.
-  assert.equal(status(path.join(home, "Library", "CloudStorage")).state, "local-only");
+  assert.equal(status(plain).state, "no-git");
+  assert.equal(backupSummary(status(plain)), "not in a Git repo");
+  // A folder named like a sync client's is not taken as synced.
+  const dropbox = path.join(home, "Dropbox", "pkgs");
+  fs.mkdirSync(dropbox, { recursive: true });
+  assert.deepEqual(status(dropbox), { state: "no-git" });
 
   // A Git working copy, stage by stage.
   const remote = path.join(tmp, "remote.git");
@@ -49,6 +40,7 @@ try {
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "a");
   assert.equal(status(pkgs).state, "git-no-remote");
+  assert.equal(backupSummary(status(pkgs)), "Git repo with no remote");
   git(repo, "remote", "add", "origin", remote);
   assert.deepEqual([status(pkgs).state, status(pkgs).ahead], ["git-unpushed", null]);
   // The remote-tracking ref stands in for a push, so no push hook on this machine runs.
@@ -69,7 +61,7 @@ try {
   // An ignored folder inside a repo is not kept by it.
   fs.writeFileSync(path.join(repo, ".gitignore"), "ignored/\n");
   fs.mkdirSync(path.join(repo, "ignored"));
-  assert.equal(localBackupStatus(path.join(repo, "ignored"), { home }).state, "local-only");
+  assert.equal(status(path.join(repo, "ignored")).state, "no-git");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -1,0 +1,28 @@
+{
+  "packages": [
+    {
+      "id": "capture-dense-bash",
+      "label": "Capture Dense Bash",
+      "components": [
+        {
+          "type": "hooks",
+          "harness": "claude",
+          "fragment": {
+            "PreToolUse": [
+              {
+                "matcher": "Bash",
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "node \"$HOME/.claude/hooks/capture-dense-bash.mjs\""
+                  }
+                ]
+              }
+            ]
+          },
+          "scripts": ["capture-dense-bash.mjs"]
+        }
+      ]
+    }
+  ]
+}

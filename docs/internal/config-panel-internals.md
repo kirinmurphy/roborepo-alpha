@@ -103,8 +103,8 @@ each Local and Remote item to its view row by `sourceId/id` and passes the row a
 Install / Update / Remove. On Local and Remote, `renderSourceTab` groups those items, plus view rows
 with no snapshot item (a GitHub package not installed yet), into one card per source
 (`templates.js` `sourceCard`), whose header carries the source's name and link, Remove, and (for
-two or more packages) a group switch, and whose rows are the ordinary package rows (`item.inSource`
-drops the repeated source badge and commit). A GitHub source with one package is only that row,
+a source other than the workspace with two or more packages) a group switch, and whose rows are
+the ordinary package rows (`item.inSource` drops the repeated source badge and commit). A GitHub source with one package is only that row,
 with the repo link beside its name and Remove for the source. Items whose
 source is gone go under Without a Source. `unresolved` and `shadowed` entries go in Needs Attention
 on their source's tab, as do collisions, each with Install for one candidate. A GitHub package not

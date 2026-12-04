@@ -86,7 +86,6 @@ export function packageSourceCommand(args = []) {
         if (json) return emitJson(result);
         console.log(`added package source ${result.source.id} (${result.source.trust}): ${result.packages.length} package(s) available`);
         for (const id of result.packages) console.log(`  ${result.source.id}/${id}`);
-        for (const collision of result.collisions || []) console.log(`warn: ${collision.candidates.join(" and ")} share a name; choose one with \`roborepo package install <source>/${collision.id}\``);
         if (result.warning) console.log(result.warning);
         if (result.packages.length) console.log(`next: roborepo package install ${result.source.id}/${result.packages[0]}`);
         return;

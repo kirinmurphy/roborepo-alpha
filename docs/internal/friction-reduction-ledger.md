@@ -88,7 +88,7 @@ These have no ranked plan yet.
 | Topic | State |
 | --- | --- |
 | Remaining permission prompts, which the owner named on November 24 as the largest current slowdown | The first audit found 45 prompts in the 2.2 days after the sandbox was installed, down from 318 in the nine days before. The bot account and a single list of allowed temporary folders have merged since. A second audit of what still prompts started on December 2, 2026. Two backlog plans are candidates once it reports: "Keep local agent work within useful boundaries: Claude" (`46qth5z8`) and "Audit Global Agent Permissions Management" (`permva27`) |
-| Retry an automated review request after a rate limit | Deferred when item 1 was planned: a refused request is reported for the owner to request again |
+| Retry an automated review request on a timer after a rate limit | Deferred when item 1 was planned: a rate-limited, refused, or unanswered request is reported, and the next `request-review` run, at a hand-off or in `/plan-review` before approval, asks again |
 | One computed "what is waiting on the owner" view across plans, as a command or a portal view | Suggested, not requested. The [Waiting on the owner](#waiting-on-the-owner) table is the hand-kept stand-in |
 | Test a pull request's config without installing it over the machine's global settings | Design discussion started November 25, 2026; no plan yet |
 | Stage Titles for Codex and Gemini Sessions (`96r9wbj0`) | In the backlog, left unranked at the owner's request. It waits on those harnesses offering a way to set a session title |

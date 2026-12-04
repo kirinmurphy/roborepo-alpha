@@ -497,19 +497,12 @@ exec "${realGit}" "$@"
   assert.match(ok("package", "install", "bulk", "--all", "--yes"), /nothing to install/);
   assert.notEqual(cli("package", "install", "local", "--all").status, 0, "a folder source has nothing to install");
 
-  // A tab's add takes only its own kind of source and says where the other kind goes.
-  const kinds = runModules(roots.env, { s: "scripts/cli/package-service.mjs" }, `
-    const attempt = (options) => { try { s.addSource(options); return "added"; } catch (err) { return err.message; } };
-    return {
-      repoOnLocal: attempt({ location: ${JSON.stringify(bulkRepo.url)}, kind: "local" }),
-      folderOnRemote: attempt({ location: ${JSON.stringify(roots.tmp)}, kind: "remote" }),
-      missingOnLocal: attempt({ location: "/no/such/folder", kind: "local" }),
-    };
-  `);
-  assert.ok(kinds.ok, kinds.error);
-  assert.equal(kinds.value.repoOnLocal, `${bulkRepo.url} is a repo URL; add it on the Remote tab`);
-  assert.equal(kinds.value.folderOnRemote, `${roots.tmp} is a folder on this computer; add it on the Local tab`);
-  assert.equal(kinds.value.missingOnLocal, "no folder at /no/such/folder");
+  // A folder is never added as a source: the user's own skills live in the workspace. The CLI and
+  // the portal get the same refusal, which says how to use a folder of skills instead.
+  const folderAdd = cli("package", "source", "add", roots.tmp);
+  assert.equal(folderAdd.status, 2, folderAdd.output);
+  assert.match(folderAdd.output, /is a folder, not a GitHub repo\. To use a folder of skills, choose it as your workspace/);
+  assert.ok(!json("package", "source", "list").some((source) => source.location === roots.tmp), "no folder source was recorded");
 
   // The adapter contract holds for a git source too.
   const contract = runModules(roots.env, { s: "scripts/cli/package-sources.mjs", a: "scripts/cli/package-source-adapters.mjs", g: "scripts/cli/package-source-git.mjs" }, `

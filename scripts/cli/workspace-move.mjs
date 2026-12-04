@@ -1,13 +1,18 @@
 // Moving the workspace: the folder RoboRepo keeps the user's own skills, overrides, and MCP list in.
 // A person picks where it should live (a synced folder such as Dropbox, or a Git clone) and RoboRepo
-// copies the workspace there, points at it, and re-applies what it provides to every harness. The
-// old folder is never touched, so nothing is lost if the copy needs checking.
+// copies the workspace there, points at it, and re-applies what it provides to every harness. An old
+// folder that holds the user's files is never touched, so nothing is lost if the copy needs
+// checking; one that holds only what RoboRepo made is cleared of it, so no empty workspace is left
+// behind (or inside the new one).
 //
 // Picking a folder that already is a workspace adopts it as it is (a clone on another computer), and
 // picking a folder of skills (package folders at its top or in its `packages` folder) makes it the
 // workspace in place: RoboRepo adds its own files beside the skills and uses them where they are.
 // Either needs the current workspace to hold nothing of the user's: two are never merged. Picking a
 // folder with other things in it keeps the workspace in a `roborepo-workspace` folder inside it.
+// The new workspace may sit inside the current one, or hold it, only while the current one holds
+// nothing of the user's: otherwise their files would be copied into themselves, or left inside the
+// new workspace where they would count as its own.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,6 +26,7 @@ import {
   workspaceRoot,
   workspaceRootOrigin,
 } from "./paths.mjs";
+import { workspacePackagesFolder } from "./roots.mjs";
 import { readSourceConfig, sourceDirectory } from "./package-sources.mjs";
 import { writeJsonStateAtomic } from "./state-paths.mjs";
 
@@ -68,14 +74,17 @@ export function planWorkspaceMove(input) {
   const destination = isWorkspace(picked) || isEmptyOrMissing(picked) || skills ? picked : path.join(picked, WORKSPACE_FOLDER_NAME);
   const current = path.resolve(workspaceRoot);
   if (samePath(destination, current)) throw new WorkspaceMoveError(`${displayPath(destination)} is already your workspace`);
-  if (isInside(destination, current) || isInside(current, destination)) {
-    throw new WorkspaceMoveError("The new workspace can't be inside the current one, or hold it");
+  const own = userFiles(current);
+  if (own.length && (isInside(destination, current) || isInside(current, destination))) {
+    const where = isInside(destination, current)
+      ? `${displayPath(destination)} is inside your current workspace`
+      : `Your current workspace is inside ${displayPath(destination)}`;
+    throw new WorkspaceMoveError(`${where}, which holds ${filesCount(own)} of your own; pick a folder outside it, or move those files out first`);
   }
   if (isWorkspace(destination) || skills) {
-    const own = userFiles(current);
     if (own.length) {
       const what = skills ? "already holds skills" : "is already a workspace";
-      throw new WorkspaceMoveError(`${displayPath(destination)} ${what}, and your current workspace holds ${own.length} file${own.length === 1 ? "" : "s"} of your own; RoboRepo can't merge two workspaces. Pick an empty folder to move yours there.`);
+      throw new WorkspaceMoveError(`${displayPath(destination)} ${what}, and your current workspace holds ${filesCount(own)} of your own; RoboRepo can't merge two workspaces. Pick an empty folder to move yours there.`);
     }
     if (!skills) return { destination, display: displayPath(destination), mode: "adopt" };
     const packagesDir = path.join(destination, skills.folder);
@@ -96,14 +105,37 @@ export function planWorkspaceMove(input) {
 export function moveWorkspace(input) {
   const plan = planWorkspaceMove(input);
   const from = path.resolve(workspaceRoot);
+  // With none of the user's files, there is nothing to copy, and the old scaffold is cleared below.
+  const empty = userFiles(from).length === 0;
   if (plan.mode === "copy") {
     fs.mkdirSync(plan.destination, { recursive: true });
-    if (fs.existsSync(from)) fs.cpSync(from, plan.destination, { recursive: true, force: false, errorOnExist: false });
+    if (!empty) fs.cpSync(from, plan.destination, { recursive: true, force: false, errorOnExist: false });
   }
+  const oldPackages = empty && fs.existsSync(workspaceManifestPath(from)) ? workspacePackagesFolder(from) : "packages";
   initializeWorkspace({ root: plan.destination, packages: plan.packages });
   writeJsonStateAtomic(workspacePointerPath(), { workspaceRoot: plan.destination });
   useWorkspaceRoot(plan.destination);
-  return { ...plan, from, fromDisplay: displayPath(from) };
+  if (empty) clearScaffold(from, oldPackages);
+  // `kept`: the old folder still holds the user's files, so they should check the new one before
+  // deleting it. An empty one was cleared above and may now hold the new workspace.
+  return { ...plan, from, fromDisplay: displayPath(from), kept: !empty };
+}
+
+// Removes what initializeWorkspace() made in a workspace that holds none of the user's files: its
+// two scaffold files, then its folders if they are empty. The folder itself stays, since the user
+// may have picked it, and a folder that now holds the new workspace is not empty, so it stays too.
+function clearScaffold(root, packages) {
+  for (const file of SCAFFOLD_FILES) fs.rmSync(path.join(root, file), { force: true });
+  for (const dir of ["skills", "commands", "mcp", "overrides", packages]) {
+    const full = path.resolve(root, dir);
+    if (samePath(full, root) || !isInside(full, root)) continue;
+    fs.rmSync(path.join(full, ".DS_Store"), { force: true });
+    try {
+      fs.rmdirSync(full);
+    } catch {
+      // Not empty (it holds the new workspace) or already gone.
+    }
+  }
 }
 
 // `roborepo workspace apply` in a child process: a process that imported the old location keeps
@@ -137,6 +169,8 @@ export function userFiles(root) {
     }
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
+      // Finder writes .DS_Store into any folder it opens; it is never the user's work.
+      if (entry.name === ".DS_Store") continue;
       if (entry.isDirectory()) walk(full);
       else if (!SCAFFOLD_FILES.has(path.relative(root, full)) || !isScaffold(full)) found.push(path.relative(root, full));
     }
@@ -153,6 +187,10 @@ function isScaffold(file) {
   } catch {
     return false;
   }
+}
+
+function filesCount(files) {
+  return `${files.length} file${files.length === 1 ? "" : "s"}`;
 }
 
 function isWorkspace(dir) {

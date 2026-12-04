@@ -118,20 +118,18 @@ function requireSource(sourceId, sources = readSourceConfig().sources) {
   return record;
 }
 
-// Whether `source add` treats a location as a local folder rather than a git URL. The portal asks
-// too, since only a git add runs Git.
+// Whether a location is a folder on this computer rather than a git URL. `source add` refuses a
+// folder: the user's own skills live in the one workspace folder.
 export function isFolderLocation(location) {
   const text = String(location || "").trim();
   return Boolean(text) && !/^(https?:|file:|github\.com\/)/.test(text) && fs.existsSync(text);
 }
 
-// The id `addSource` gives a location when none is passed, so an add dialog can show it before the
-// add: `<owner>-<repo>` for a GitHub repo, the folder's name for a folder. `kind` is the tab, as for
-// `addSource`. Null when the location is not one `addSource` would take.
-export function defaultSourceId(location, kind = null) {
+// The id `addSource` gives a repo URL when none is passed, `<owner>-<repo>`, so the add dialog can
+// show it before the add. Null when the location is not one `addSource` would take.
+export function defaultSourceId(location) {
   const text = String(location || "").trim();
-  if (!text) return null;
-  if (kind === "local" || (kind === null && isFolderLocation(text))) return folderSourceId(path.resolve(text));
+  if (!text || isFolderLocation(text)) return null;
   try {
     return normalizeGitUrl(text).defaultId;
   } catch {
@@ -139,31 +137,18 @@ export function defaultSourceId(location, kind = null) {
   }
 }
 
-function folderSourceId(dir) {
-  const id = path.basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return SLUG_RE.test(id) ? id : null;
-}
-
-// Add a git repository or a local folder as a source. A git source is fetched and listed before
-// its record is written, so an unreachable repo or a repo without packages leaves no state.
-// `kind` ("local" or "remote") is the tab the add came from: a Local add takes only a folder and a
-// Remote add only a repo URL, and the other kind is refused with where it belongs. Without it, as
-// from the CLI, the location decides.
-export function addSource({ location, id = null, kind = null }) {
+// Add a git repository as a source. It is fetched and listed before its record is written, so an
+// unreachable repo or a repo without packages leaves no state. A folder is refused: the user's own
+// skills live in the workspace, which a folder of skills becomes with `workspace move`. Folder
+// sources added before that stay listed and removable.
+export function addSource({ location, id = null }) {
   const text = String(location || "").trim();
-  if (!text) throw new PackageServiceError("usage: roborepo package source add <github-url|folder> [--id <id>]", { code: "usage" });
+  if (!text) throw new PackageServiceError("usage: roborepo package source add <github-url> [--id <id>]", { code: "usage" });
   const sources = readSourceConfig().sources;
   if (id !== null && !SLUG_RE.test(id)) throw new PackageServiceError(`invalid package source id: ${id}`, { code: "usage" });
-  const folder = isFolderLocation(text);
-  if (kind === "remote" && folder) {
-    throw new PackageServiceError(`${text} is a folder on this computer; add it on the Local tab`, { code: "usage" });
+  if (isFolderLocation(text)) {
+    throw new PackageServiceError(`${text} is a folder, not a GitHub repo. To use a folder of skills, choose it as your workspace on the Local tab (Choose a Folder, or Move to Another Folder), or run roborepo workspace move <folder>`, { code: "usage" });
   }
-  if (kind === "local" && !folder) {
-    throw new PackageServiceError(/^(https?:|file:|github\.com\/)/.test(text)
-      ? `${text} is a repo URL; add it on the Remote tab`
-      : `no folder at ${text}`, { code: "usage" });
-  }
-  if (folder) return addPathSource(text, id);
   let normalized;
   try {
     normalized = normalizeGitUrl(text);
@@ -202,7 +187,6 @@ export function addSource({ location, id = null, kind = null }) {
     packages: catalog.packages.map((item) => item.packageId),
     trusted: Boolean(trusted),
     warning: record.trust === "unverified" ? UNVERIFIED_SOURCE_WARNING : null,
-    collisions: [],
   };
 }
 
@@ -219,30 +203,8 @@ function withSourceConfig(fn) {
   return withPackageLock(() => fn(readSourceConfig().sources));
 }
 
-function addPathSource(folder, id) {
-  return withSourceConfig((sources) => addPathSourceLocked(folder, id, sources));
-}
-
-function addPathSourceLocked(folder, id, sources) {
-  const dir = path.resolve(folder);
-  const sourceId = id || folderSourceId(dir);
-  if (!sourceId || !SLUG_RE.test(sourceId)) throw new PackageServiceError(`cannot derive a source id from ${dir}; pass --id`, { code: "usage" });
-  // A folder has no repository URL, so any copy a git source left installed under this id belongs
-  // to another origin, and a later install would replace that copy with the folder's package.
-  refuseReusedSourceId(sourceId, null);
-  if (findSource(sourceId, sources)) throw new PackageServiceError(`package source ${sourceId} already exists; pass --id to choose another`, { code: "refused" });
-  if (sources.some((record) => record.type === "path" && sourceDirectory(record) === dir)) {
-    throw new PackageServiceError(`${dir} is already a package source`, { code: "refused" });
-  }
-  const record = { id: sourceId, type: "path", path: dir, trust: "local", enabled: true, addedAt: new Date().toISOString() };
-  // List it once so a folder with an invalid package is refused before it is recorded.
-  candidatesFromLiveSource(record);
-  writeSourceConfig([...sources, record]);
-  return { source: sourceSummary(record, []), packages: availableFromSource(record).map((pkg) => pkg.id), trusted: false, warning: null, collisions: newCollisions() };
-}
-
 // A source id that installed packages still name belongs to those packages' repository. Reusing
-// it for another repository or a folder (`url` null) would let a later update replace one repo's content with another's
+// it for another repository would let a later update replace one repo's content with another's
 // under an unchanged name.
 function refuseReusedSourceId(sourceId, url) {
   const named = Object.values(readPackageLock().packages).filter((entry) => entry.sourceId === sourceId);
@@ -251,16 +213,6 @@ function refuseReusedSourceId(sourceId, url) {
       `installed packages still name source ${sourceId} for another repository (${named.map((entry) => entry.packageId).join(", ")}); choose another --id or remove them first`,
       { code: "refused" },
     );
-  }
-}
-
-// IDs two live sources now offer with no recorded choice: until the user picks one, the catalog
-// refuses to load, so `source add` says so at once.
-function newCollisions() {
-  try {
-    return composePackageCatalog().collisions;
-  } catch {
-    return [];
   }
 }
 

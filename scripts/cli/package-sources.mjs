@@ -4,8 +4,8 @@
 // Every package comes from exactly one source. Two sources always exist:
 //   builtin — the package library shipped inside the application (type "bundled", trust "official")
 //   local   — the workspace packages folder the user authors in (type "path", trust "local")
-// Further sources are added by the user: another local folder ("path") or a Git repository
-// ("git"). A source's type decides which portal tab its packages land in; its trust says how far
+// Further sources are Git repositories ("git") the user adds. Other folder ("path") sources
+// recorded before folders were refused still load and can be removed. A source's type decides which portal tab its packages land in; its trust says how far
 // RoboRepo vouches for what it contains.
 //
 // The file is written only when the user changes a source. Until then, reads return the two

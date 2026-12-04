@@ -1321,7 +1321,10 @@ dialog#config-modal .modal-path {
 .sources-toolbar {
   display: grid;
   gap: 8px;
-  margin-bottom: 16px;
+}
+/* The tab panel's own gap already separates the toolbar from the cards; an empty slot adds none. */
+.sources-pending:empty {
+  display: none;
 }
 .sources-toolbar-row {
   display: flex;
@@ -1386,12 +1389,6 @@ dialog#config-modal .modal-path {
   gap: 3px;
   margin-bottom: 8px;
 }
-.source-location {
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-  color: var(--dim);
-  overflow-wrap: anywhere;
-}
 .source-card-controls {
   display: flex;
   align-items: center;
@@ -1425,13 +1422,6 @@ dialog#config-modal .modal-path {
 }
 .source-backup.at-risk > [data-slot="label"] {
   color: var(--warn);
-}
-.source-backup-help summary {
-  cursor: pointer;
-  color: var(--dim);
-}
-.source-backup-help p {
-  margin: 4px 0 0;
 }
 /* The three-dot menu right of a source's switch (the shared action menu from
  * portal/shared/repository-components.js; base.css styles its panel and items). */

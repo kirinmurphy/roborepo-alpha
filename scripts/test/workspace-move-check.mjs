@@ -6,8 +6,9 @@
 //   roborepo-workspace folder; the old folder is left as it was;
 // - the moved-to location is live in the same process (the portal never restarts);
 // - a folder that already is a workspace is adopted, unless the current one holds the user's
-//   files; the current workspace, a folder inside it, a relative path, a file, and
-//   ROBOREPO_WORKSPACE_ROOT are refused;
+//   files; the current workspace, a relative path, a file, and ROBOREPO_WORKSPACE_ROOT are refused;
+// - a folder inside the current workspace, or one that holds it, is fine while the current one is
+//   empty, which is then cleared of its scaffold; once it holds the user's files, both are refused;
 // - a folder of skills (at its top or in `packages`) becomes the workspace in place, its skills
 //   used where they are, unless the current one holds the user's files or the folder is already
 //   added as a folder source.
@@ -58,7 +59,8 @@ try {
   assert.equal(run(home, "async (m) => m.planWorkspaceMove('relative/folder')").code, "usage");
   fs.writeFileSync(path.join(home, "a-file"), "x");
   assert.equal(run(home, "async (m) => m.planWorkspaceMove('~/a-file')").code, "usage");
-  assert.match(run(home, `async (m) => m.planWorkspaceMove(${JSON.stringify(path.join(defaultRoot, "inner"))})`).error, /inside the current one/);
+  // Nothing of the user's yet, so a folder inside the current workspace is fine.
+  assert.equal(run(home, `async (m) => m.planWorkspaceMove(${JSON.stringify(path.join(defaultRoot, "inner"))})`).mode, "copy");
   assert.match(run(home, "async (m) => m.planWorkspaceMove('~/empty')", { ROBOREPO_WORKSPACE_ROOT: path.join(tmp, "pinned") }).error, /ROBOREPO_WORKSPACE_ROOT/);
 
   // A folder holding other things gets its own roborepo-workspace folder; an empty one is used as is.
@@ -77,6 +79,7 @@ try {
   const destination = path.join(home, "Dropbox", "roborepo-workspace");
   assert.equal(moved.result.mode, "copy");
   assert.equal(moved.result.fromDisplay, "~/.roborepo/workspace");
+  assert.equal(moved.result.kept, true, "the old folder held the user's skill, so it is kept");
   assert.equal(moved.live, path.join(destination, "packages"));
   assert.deepEqual({ origin: moved.info.origin, userFiles: moved.info.userFiles }, { origin: "chosen", userFiles: 1 });
   assert.ok(fs.existsSync(path.join(destination, "packages", "mine", "skills", "mine", "SKILL.md")), "the skill was copied");
@@ -87,6 +90,8 @@ try {
   // A new process reads the pointer; moving onto where it already is, is refused.
   assert.equal(run(home, "async (m) => m.workspaceInfo().root"), destination);
   assert.match(run(home, "async (m) => m.planWorkspaceMove('~/Dropbox')").error, /already your workspace/);
+  // Now it holds the user's skill, so a folder inside it is refused.
+  assert.match(run(home, `async (m) => m.planWorkspaceMove(${JSON.stringify(path.join(destination, "inner"))})`).error, /is inside your current workspace, which holds 1 file of your own/);
 
   // Adopting an existing workspace is refused while the current one holds the user's files ...
   assert.match(run(home, `async (m) => m.planWorkspaceMove(${JSON.stringify(defaultRoot)})`).error, /can't merge two workspaces/);
@@ -123,6 +128,34 @@ try {
   fs.mkdirSync(path.dirname(sources), { recursive: true });
   fs.writeFileSync(sources, JSON.stringify({ schemaVersion: 1, sources: [{ id: "kit", type: "path", path: path.join(nestedHome, "kit", "packages"), trust: "local", enabled: true }] }));
   assert.match(run(nestedHome, "async (m) => m.planWorkspaceMove('~/kit')").error, /already added as the folder kit/);
+
+  // A workspace inside the picked one: an empty one gives way to the folder that holds it, and its
+  // scaffold is cleared so it is not left inside the new workspace; one with the user's files stays.
+  const holdHome = path.join(tmp, "home6");
+  const outer = path.join(holdHome, "team");
+  const inner = path.join(outer, "skills");
+  fs.mkdirSync(outer, { recursive: true });
+  fs.writeFileSync(path.join(outer, "workspace.json"), JSON.stringify({ schemaVersion: 1, kind: "managed-workspace", directories: { packages: "." } }));
+  run(holdHome, `async (m) => m.moveWorkspace(${JSON.stringify(inner)})`);
+  // Finder's .DS_Store files are not the user's: the empty workspace still gives way.
+  fs.writeFileSync(path.join(inner, ".DS_Store"), "");
+  fs.writeFileSync(path.join(inner, "packages", ".DS_Store"), "");
+  assert.equal(run(holdHome, "async (m) => m.workspaceInfo().userFiles"), 0);
+  const gaveWay = run(holdHome, "async (m) => m.moveWorkspace('~/team')");
+  assert.equal(gaveWay.mode, "adopt");
+  assert.equal(gaveWay.kept, false, "the empty old workspace was cleared, not kept");
+  // The folder itself stays, so its own .DS_Store does too; the scaffold and its folders are gone.
+  assert.deepEqual(fs.readdirSync(inner).filter((name) => name !== ".DS_Store"), [], "the empty workspace's scaffold is cleared");
+  assert.equal(run(holdHome, "async (m) => m.workspaceInfo().userFiles"), 0);
+  run(holdHome, `async (m) => m.moveWorkspace(${JSON.stringify(path.join(holdHome, "elsewhere"))})`);
+  fs.mkdirSync(path.join(holdHome, "elsewhere", "skills", "mine"), { recursive: true });
+  fs.writeFileSync(path.join(holdHome, "elsewhere", "skills", "mine", "SKILL.md"), "# mine\n");
+  fs.renameSync(path.join(holdHome, "elsewhere"), path.join(outer, "kept"));
+  fs.writeFileSync(path.join(holdHome, ".roborepo", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(outer, "kept") }));
+  // Leaving ~/team, which held nothing of the user's, cleared its workspace.json; make it one again.
+  assert.ok(!fs.existsSync(path.join(outer, "workspace.json")), "the empty workspace left behind is cleared");
+  fs.writeFileSync(path.join(outer, "workspace.json"), "{}\n");
+  assert.match(run(holdHome, "async (m) => m.planWorkspaceMove('~/team')").error, /Your current workspace is inside ~\/team, which holds 1 file of your own/);
   console.log("workspace-move-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

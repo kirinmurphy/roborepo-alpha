@@ -1,8 +1,8 @@
 // Package sources and installs on the Agents page, against the real hermetic server, alternating
 // with `roborepo package ...` on the same state root: each step one surface takes shows in the
-// other. One lifecycle: add a folder source (portal) and a GitHub source (CLI, a file:// fixture),
-// an install refused because its plan changed after the preview, a confirmed install, enable, a new
-// upstream commit, refresh, update, remove, and removing both sources.
+// other. One lifecycle: add a folder source and a GitHub source (CLI, a file:// fixture), a
+// confirmed install, enable, a new upstream commit, refresh, update, remove, and removing both
+// sources. A plan that changed after its preview is refused in portal-package-routes-check.mjs.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,9 +10,13 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, expect } from "@playwright/test";
 import { pickFolder, portalToken } from "./helpers.mjs";
+import { addFolderSource } from "../fixtures/package-sources.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const cliEnv = JSON.parse(process.env.PORTAL_UI_CLI_ENV || "null");
+// Records an older-style folder source on the hermetic server's state, which `source add` no
+// longer creates.
+const folderSourceEnv = { ...process.env, ...cliEnv };
 let tmp;
 
 function cli(...args) {
@@ -84,7 +88,7 @@ function removeOwned({ packages = [], sources = [] }) {
 // where adding them again would be refused. So they go before the fixture files they point at.
 test.afterAll(() => {
   if (!cliEnv) return;
-  fs.rmSync(path.join(cliJson("package", "source", "info", "local").location, "uiownpkg"), { recursive: true, force: true });
+  for (const id of ["uiownpkg", "uiownpkg2"]) fs.rmSync(path.join(cliJson("package", "source", "info", "local").location, id), { recursive: true, force: true });
   removeOwned({ packages: ["uitool", "uifolderpkg", "uiextra", "uiextratwo", "uiextrathree"], sources: ["uiteam", "uifolder", "uiextra"] });
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -100,42 +104,51 @@ test("package sources and installs agree between the portal and the CLI", async 
   fixtureGit(repo, "init", "-q");
   const first = commit(repo, { "packages/uitool/package.config.json": manifest("uitool", "UI Tool"), "packages/uitool/rules.md": "## UI tool v1\n" });
 
-  // Portal: add the folder source. The CLI lists it.
   // System is the built-in library itself, so it lists no sources. Once the workspace holds a
-  // skill, Local lists it on the Workspace card, with Add a Folder in the toolbar for more folders.
+  // skill, Local lists it on the workspace card, with no add and no toolbar: Local is one folder.
   const workspacePackages = cliJson("package", "source", "info", "local").location;
   fs.mkdirSync(path.join(workspacePackages, "uiownpkg"), { recursive: true });
   fs.writeFileSync(path.join(workspacePackages, "uiownpkg", "package.config.json"), manifest("uiownpkg", "UI Own Pkg"));
   fs.writeFileSync(path.join(workspacePackages, "uiownpkg", "rules.md"), "## UI own\n");
+  fs.mkdirSync(path.join(workspacePackages, "uiownpkg2"), { recursive: true });
+  fs.writeFileSync(path.join(workspacePackages, "uiownpkg2", "package.config.json"), manifest("uiownpkg2", "UI Own Pkg Two"));
+  fs.writeFileSync(path.join(workspacePackages, "uiownpkg2", "rules.md"), "## UI own two\n");
   await page.goto("/agents");
   await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
   await page.getByRole("tab", { name: /Local/ }).click();
   await expect(page.locator(".sources-onboarding")).toHaveCount(0);
-  await expect(sourceRow(page, "local")).toContainText("UI Own Pkg");
-  await expect(sourceRow(page, "local").locator(".source-location")).toHaveAttribute("title", workspacePackages);
-  // Workspace's menu holds Move instead of Remove.
-  await sourceRow(page, "local").getByRole("button", { name: "Workspace actions" }).click();
+  await expect(sourceRow(page, "local").locator(".item-label")).toHaveText(["UI Own Pkg", "UI Own Pkg Two"]);
+  await expect(page.locator(".sources-toolbar")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(0);
+  // Two skills, yet no group switch: the workspace's skills are switched one at a time.
+  await expect(sourceRow(page, "local").locator(".panel-head config-toggle")).toHaveCount(0);
+  // The workspace card is titled by its folder; its menu holds Move instead of Remove.
+  const workspaceTitle = sourceRow(page, "local").locator(".source-title h2");
+  await expect(workspaceTitle).toHaveText(/^(~|\/)/);
+  await sourceRow(page, "local").getByRole("button", { name: `${await workspaceTitle.textContent()} actions` }).click();
   await expect(sourceRow(page, "local").getByRole("button", { name: "Move to Another Folder" })).toBeVisible();
   await expect(sourceRow(page, "local").getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(1);
-  await expect(page.locator(".sources-toolbar").getByRole("button", { name: "Add a Folder" })).toBeVisible();
-  await page.getByRole("button", { name: "Add a Folder" }).click();
-  // The id field waits for a location, then shows the id the add would give it.
-  await expect(page.getByLabel("Source id")).toBeHidden();
-  // A folder is browsed to, not typed: the picker opens at home, and the folder in view is the one added.
-  await expect(page.locator("#add-source-picker [aria-current=location]")).toHaveText("~");
-  await pickFolder(page.locator("#add-source-picker"), folder);
-  await expect(page.getByLabel("Source id")).toHaveValue("ui-folder");
-  await page.getByLabel("Source id").fill("uifolder");
-  await page.getByRole("button", { name: "Add Folder", exact: true }).click();
-  await expect(sourceRow(page, "uifolder")).toBeVisible();
-  await expect(page.locator(".sources-status")).toContainText("Added uifolder: 1 package.");
-  // The folder is in neither Git nor a synced folder, so the row says so and offers the how-to.
-  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toContainText("Only on this computer");
-  await expect(sourceRow(page, "uifolder").getByText("How to back it up")).toBeVisible();
-  expect(cliJson("package", "source", "list").map((source) => source.id)).toContain("uifolder");
+
+  // No new folder source can be added, from the CLI or the portal. One recorded earlier is listed
+  // so it can be removed: titled by its path and, being outside Git, with no backup line.
+  const refusedFolder = cli("package", "source", "add", folder, "--id", "uifolder");
+  expect(refusedFolder.status).toBe(2);
+  expect(refusedFolder.stderr).toContain("is a folder, not a GitHub repo");
+  addFolderSource(folderSourceEnv, "uifolder", folder);
+  await page.reload();
+  await page.getByRole("tab", { name: /Local/ }).click();
+  await expect(sourceRow(page, "uifolder").locator(".source-title h2")).toHaveText(/ui-folder$/);
+  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toHaveCount(0);
+  // Once the folder is a Git repo, its card shows what Git says: one untracked package folder is one
+  // uncommitted change, a risk the line marks.
+  fixtureGit(folder, "init", "-q");
+  await page.reload();
+  await page.getByRole("tab", { name: /Local/ }).click();
+  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toHaveText("1 uncommitted change");
+  await expect(sourceRow(page, "uifolder").locator(".source-backup")).toHaveClass(/at-risk/);
+  fs.rmSync(path.join(folder, ".git"), { recursive: true, force: true });
 
   // CLI: add the GitHub source. The portal shows it after a reload, with its package on Remote.
   expect(cli("package", "source", "add", pathToFileURL(repo).href, "--id", "uiteam").status).toBe(0);
@@ -220,12 +233,12 @@ test("package sources and installs agree between the portal and the CLI", async 
     "packages/uiextratwo/package.config.json": manifest("uiextratwo", "UI Extra Two"),
     "packages/uiextratwo/rules.md": "## UI extra two\n",
   });
-  // Remote takes only repos: the folder source's own folder is refused there.
+  // Remote's add refuses a folder with the CLI's message.
   await page.getByRole("tab", { name: /Remote/ }).click();
   await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill(folder);
   await page.getByRole("button", { name: "Add Repo", exact: true }).click();
-  await expect(page.locator(".sources-status")).toHaveText(`${folder} is a folder on this computer; add it on the Local tab`);
+  await expect(page.locator(".sources-status")).toHaveText(cli("package", "source", "add", folder).stderr.trim());
   await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
   await page.getByLabel("GitHub URL").fill(pathToFileURL(extra).href);
   await expect(page.getByLabel("Source id")).toHaveValue("ui-extra");
@@ -303,14 +316,15 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(sourceRow(page, "uiteam")).toHaveCount(0);
   expect(cliJson("package", "source", "list").map((source) => source.id)).not.toContain("uiteam");
   await page.getByRole("tab", { name: /Local/ }).click();
-  await removeFromMenu(sourceRow(page, "uifolder"), "uifolder");
+  // A folder's menu is named by its path, like its title.
+  await removeFromMenu(sourceRow(page, "uifolder"), await sourceRow(page, "uifolder").locator(".source-title h2").textContent());
   await expect(dialog(page)).toContainText("The folder's files stay.");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
   await expect(sourceRow(page, "uifolder")).toHaveCount(0);
   expect(cliJson("package", "source", "list").map((source) => source.id).sort()).toEqual(["builtin", "local"]);
   expect(fs.existsSync(path.join(folder, "uifolderpkg", "package.config.json"))).toBe(true);
-  fs.rmSync(path.join(workspacePackages, "uiownpkg"), { recursive: true, force: true });
+  for (const id of ["uiownpkg", "uiownpkg2"]) fs.rmSync(path.join(workspacePackages, id), { recursive: true, force: true });
 });
 
 // Each card state from the package view, seeded through the CLI: no longer offered, its source
@@ -359,7 +373,7 @@ test("cards show each state the package view reports", async ({ page }) => {
     fs.mkdirSync(path.join(folder, "stgone"), { recursive: true });
     fs.writeFileSync(path.join(folder, "stgone", "package.config.json"), manifest("stgone", "St Gone"));
     fs.writeFileSync(path.join(folder, "stgone", "rules.md"), "## St gone\n");
-    ok("package", "source", "add", folder, "--id", "stfolder");
+    addFolderSource(folderSourceEnv, "stfolder", folder);
     ok("package", "install", "stfolder/stgone", "--yes");
     fs.rmSync(path.join(folder, "stgone"), { recursive: true });
 
@@ -379,7 +393,7 @@ test("cards show each state the package view reports", async ({ page }) => {
       fs.mkdirSync(path.join(root, "stclash"), { recursive: true });
       fs.writeFileSync(path.join(root, "stclash", "package.config.json"), manifest("stclash", "St Clash"));
       fs.writeFileSync(path.join(root, "stclash", "rules.md"), "## St clash\n");
-      ok("package", "source", "add", root, "--id", id);
+      addFolderSource(folderSourceEnv, id, root);
     }
 
     await page.goto("/agents");
@@ -482,8 +496,8 @@ test("a refused source action shows the package service's message", async ({ pag
 
 // An unused Local tab walks through three steps (choose where your skills live, add /skill-write,
 // write one), each checked once done. The steps stand in for the empty Workspace
-// card, so the first one, once done, says where the folder is and offers to change it; Add a Folder
-// waits for a used tab, since a folder of skills you have is chosen in the first step.
+// card, so the first one, once done, says where the folder is and offers to change it. Local has no
+// Add a Folder: a folder of skills you have is chosen in the first step.
 test("Local's setup walks through three steps until the workspace holds a skill", async ({ page }) => {
   let chosen = false;
   let writeOn = false;
@@ -582,8 +596,8 @@ test("uninstall is a Settings action that lists what goes before it runs", async
 });
 
 // Moving the workspace from its card's menu: the dialog says where it will land (its own folder
-// inside one that holds other things), the move copies it there, and the tab says so and that the
-// old folder is unchanged. The workspace is moved back and the choice forgotten afterwards, so the
+// inside one that holds other things), the move copies it there, and the tab says where skills now
+// go; the old workspace held none of the user's files, so nothing is said about keeping it. The workspace is moved back and the choice forgotten afterwards, so the
 // other tests keep a never-chosen workspace.
 test("the first step moves the workspace to a chosen folder", async ({ page }) => {
   const picked = path.join(cliEnv.HOME, "ui-synced");
@@ -603,7 +617,7 @@ test("the first step moves the workspace to a chosen folder", async ({ page }) =
     await pickFolder(dialog.locator("folder-picker"), picked);
     await expect(dialog.locator("#workspace-move-preview")).toHaveText("Your skills will be kept in ~/ui-synced/roborepo-workspace.");
     await dialog.getByRole("button", { name: "Keep Skills Here" }).click();
-    await expect(page.locator(".sources-status")).toContainText("Moved your skills to ~/ui-synced/roborepo-workspace.");
+    await expect(page.locator(".sources-status")).toHaveText("Your skills now go in ~/ui-synced/roborepo-workspace.");
     // The first step names the chosen folder as a person reads it; the full path is on hover.
     const location = page.locator('.sources-onboarding [data-slot="folder-location"]');
     await expect(location).toHaveText("~/ui-synced/roborepo-workspace");

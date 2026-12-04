@@ -1,40 +1,24 @@
-// Whether a Local package folder is kept anywhere but this computer. A Local folder stays the copy
-// in use and is edited in place; it is backed up by being a Git working copy pushed to a remote, or
-// by living in a folder a sync client copies elsewhere. RoboRepo never pushes or syncs anything
-// itself: this only reads the folder's state so the portal and agents can say what is at risk.
+// Whether a Local package folder's Git state keeps it backed up. A Local folder stays the copy in use
+// and is edited in place; Git is the one backup RoboRepo can read for certain. A sync client
+// (iCloud Drive, Dropbox, Syncthing, ...) can't be told apart from an ordinary folder by its path,
+// so a folder outside Git is reported as just that, never as synced or as only on this computer.
+// RoboRepo never pushes anything itself: this only reads the folder's state.
 //
-// States, from most to least at risk:
+// States:
 //   missing          the folder does not exist
-//   local-only       not in Git and not in a known synced folder
+//   no-git           not in a Git working copy (it may or may not be synced some other way)
 //   git-no-remote    a Git working copy with no remote to push to
 //   git-uncommitted  changes under the folder are not committed
 //   git-unpushed     commits are not on the remote (or the branch tracks nothing)
 //   git-backed-up    committed and pushed
-//   synced           inside a folder a sync client (iCloud Drive, Dropbox, ...) copies elsewhere
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-// Folders sync clients own, relative to the home folder. Matched against the folder's real path,
-// so a symlink into one counts. Each entry's first segment is matched as a prefix where noted,
-// since some clients add the account name ("OneDrive - Company", "Dropbox (Personal)").
-const SYNCED_ROOTS = [
-  { provider: "iCloud Drive", segments: ["Library", "Mobile Documents"] },
-  { provider: "Cloud storage", segments: ["Library", "CloudStorage"] },
-  { provider: "Dropbox", prefix: "Dropbox" },
-  { provider: "OneDrive", prefix: "OneDrive" },
-  { provider: "Google Drive", prefix: "Google Drive" },
-];
-
-export function localBackupStatus(dir, { home = os.homedir() } = {}) {
+export function localBackupStatus(dir) {
   if (!dir || !fs.existsSync(dir)) return { state: "missing" };
   const real = realPath(dir);
-  const git = gitStatus(real);
-  if (git) return git;
-  const provider = syncedProvider(real, realPath(home));
-  if (provider) return { state: "synced", provider };
-  return { state: "local-only" };
+  return gitStatus(real) || { state: "no-git" };
 }
 
 function gitStatus(dir) {
@@ -55,19 +39,6 @@ function gitStatus(dir) {
   const ahead = Number(git(dir, ["rev-list", "--count", "@{u}..HEAD"]).out) || 0;
   if (ahead > 0) return { ...base, state: "git-unpushed", ahead, upstream: upstream.out };
   return { ...base, state: "git-backed-up", upstream: upstream.out };
-}
-
-function syncedProvider(real, home) {
-  const rel = path.relative(home, real);
-  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
-  const parts = rel.split(path.sep);
-  for (const root of SYNCED_ROOTS) {
-    if (root.segments && root.segments.every((segment, i) => parts[i] === segment) && parts.length > root.segments.length) {
-      return root.provider;
-    }
-    if (root.prefix && parts[0]?.startsWith(root.prefix)) return root.provider;
-  }
-  return null;
 }
 
 function git(cwd, args) {
@@ -94,12 +65,11 @@ function realPath(value) {
 export function backupSummary(status) {
   switch (status?.state) {
     case "missing": return "folder not found";
-    case "local-only": return "only on this computer";
-    case "git-no-remote": return "Git repo with no remote: only on this computer";
+    case "no-git": return "not in a Git repo";
+    case "git-no-remote": return "Git repo with no remote";
     case "git-uncommitted": return `${status.changes} uncommitted change${status.changes === 1 ? "" : "s"}`;
     case "git-unpushed": return status.ahead ? `${status.ahead} commit${status.ahead === 1 ? "" : "s"} not pushed` : "branch not pushed";
     case "git-backed-up": return `backed up to ${status.upstream}`;
-    case "synced": return `synced by ${status.provider}`;
     default: return null;
   }
 }

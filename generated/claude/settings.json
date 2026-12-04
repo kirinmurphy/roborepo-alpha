@@ -64,6 +64,7 @@
       "Bash(roborepo delivery pr-body:*)",
       "Bash(roborepo delivery pr-ready:*)",
       "Bash(roborepo delivery retry-ci:*)",
+      "Bash(roborepo delivery request-review:*)",
       "Bash(roborepo plans sync-base:*)",
       "Bash(roborepo plans stop-servers:*)",
       "Bash(roborepo scratch:*)",
