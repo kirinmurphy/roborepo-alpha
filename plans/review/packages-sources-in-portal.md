@@ -832,8 +832,9 @@ None.
 - At ed74ac62: `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed (two workspace skills, no group switch); pre-push doctor → passed (101 checks); docs-reference-check → pass
 - 2026-12-03: `portal-sandbox`, made with `/skill-write`'s commands in the real workspace, was called by a fresh Claude session for a matching question (Skill call in its transcript)
 - Review: Validator pass 5 at ed74ac62 (the workspace group switch) → 3 notes, no fix findings; the notes (test precision, a legacy-folder doc line, wrapping) fixed in 99817f56. At 99817f56: `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed; docs-reference-check → pass
+- Review: sync-base merged origin/main at 848342f5 (#114 retired-package hooks, #117 code-style) into c22e57d7, no conflicts; overlap was `scripts/cli/packages.mjs`. At c22e57d7: package-lifecycle-check, package-update-check, portal-package-routes-check, package-retired-ids-check, package-source-git-check, workspace-move-check → ok; `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: 99817f56831fb12226daa79a8331a2c4f886c3b0
-- Base commit: 1aa3da5e7e3eaf440ba345f1f86f65dc49e90d81
+- Reviewed implementation commit: c22e57d7615da175be48b02f8d6492ee1e6637bb
+- Base commit: 848342f521c5540a0347186561c048a88b0500ea
