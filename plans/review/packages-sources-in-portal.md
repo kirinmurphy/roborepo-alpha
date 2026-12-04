@@ -262,8 +262,8 @@ reach every harness, an existing folder of skills is used in place). Once done i
 as `~/…` and its Git backup state.
 
 **Local, with a skill.** One card for the workspace, titled by its folder as `~/…` (full path on
-hover), listing its packages with their switches, a group switch when it holds two or more, its
-Git backup line when the folder is in Git, and a three-dot menu holding **Move to Another Folder**. Local has no add and no toolbar; the
+hover), listing its packages with their switches (no group switch: each skill is turned on or off
+on its own), its Git backup line when the folder is in Git, and a three-dot menu holding **Move to Another Folder**. Local has no add and no toolbar; the
 toolbar row appears only to show the last action's message.
 
 **Remote.** **Add Skills from GitHub** opens a dialog for the URL; the source id the add will use
@@ -524,7 +524,7 @@ install refused because its plan changed after the preview is covered by
 - [x] Packages are split into Local and Remote tabs: Remote adds GitHub repos, and Local is the one
       workspace folder, with no add. `package source add` refuses a folder in the CLI and the
       portal with one message that points to the workspace.
-- [x] A group switch on a source with two or more packages installs, after one preview, every
+- [x] A group switch on a repo with two or more packages installs, after one preview, every
       package it lists that is not installed yet, and turns them on.
 - [x] `roborepo package dev create --workspace` writes a Local package in a development checkout.
 - [x] An unused Local tab walks three steps (choose a folder, add `/skill-write`, write one); once
@@ -723,13 +723,19 @@ install refused because its plan changed after the preview is covered by
   portal's add take a GitHub repo only, and refuse a folder with how to use it instead. Folder
   sources recorded earlier keep loading and stay removable, so no existing setup breaks.
   Alternative: keep a CLI-only folder add for someone editing a shared skills repo in place.
+- **The workspace card has no group switch,** by the user's choice in review: a user's own skills
+  are made one at a time for different jobs, so turning them all on or off together is not a
+  choice anyone makes. Repo cards keep theirs, where a repo's skills often belong together.
 
 ## Not tested
 
-- [ ] The Agent Config tabs, the Local setup steps, the workspace and repo cards, and the dialogs
+- [x] The Agent Config tabs, the Local setup steps, the workspace and repo cards, and the dialogs
       read well in the light theme and at phone width. Seen in the dark theme at desktop width;
       phone width (375 px) was checked only for sideways scrolling, at 2a8c0f16. Needs a person:
-      judging look and layout is a human judgment.
+      judging look and layout is a human judgment. — Run by the user 2026-12-04 at e6102ebc: the
+      live portal in the light theme at 375 px, Local and Remote tabs, no sideways scrolling
+      (agent-measured). Confirmed by the user ("yes"), asking only that the workspace card's
+      group switch go, done in ed74ac62.
 - [x] `/skill-write` in a real harness session saves what the session worked out. Steps: on the
       real portal, turn on `/skill-write` (Local's **Add /skill-write** while the workspace is
       empty, its switch under System's Writing Assistants, or `roborepo package enable
@@ -796,6 +802,7 @@ None.
 - [x] The CLI doc promised a name-clash warning on source add that no add can raise now — removed with its dead CLI and portal code (e6102ebc)
 - [x] The folder refusal named only Choose a Folder, which shows only during setup — fixed in review (e6102ebc)
 - [x] Comments still described folder adds and the add's tab kind (`portal/config/api.js`, `scripts/cli/package-sources.mjs`) — fixed in review (e6102ebc)
+- [x] Decided in review: the workspace card has no group switch — done (ed74ac62); recorded in the Decision Log
 - [x] Screens said "a choice between sources opens the preview", which a one-package repo add or row switch does not do by design — plan text made precise in review
 
 ### Verification
@@ -822,4 +829,5 @@ None.
 - Review: sync-base merged origin/main at 1aa3da5e into 40ff2a18. Validator (implementation-review, fresh-context subagent): pass 1 at 40ff2a18 → 1 blocking, 6 actionable; pass 2 at ddc77211 → 1 note; pass 3 at 32b1b965 (after the folder-add decision) → 3 actionable, 1 note; pass 4 at e6102ebc → 1 actionable (plan text). All fixed
 - At e6102ebc: `package-source-git-check`, `portal-package-routes-check`, `package-resolution-check`, `docs-reference-check` → pass; `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed. At c227edaf: `package-provenance-check`, `package-update-check`, `cli-command-catalog-check` → pass; `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs` → 112 passed
 - Base failure check: `package-catalog-check` fails locally ("tighten should be last in Code Conventions") on this branch and on a copy of origin/main at 1aa3da5e alike, and passes in CI; a local-environment difference, not this plan
+- At ed74ac62: `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed (two workspace skills, no group switch); pre-push doctor → passed (101 checks); docs-reference-check → pass
 - 2026-12-03: `portal-sandbox`, made with `/skill-write`'s commands in the real workspace, was called by a fresh Claude session for a matching question (Skill call in its transcript)
