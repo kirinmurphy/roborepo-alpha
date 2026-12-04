@@ -59,15 +59,15 @@ try {
   const provenance = run(`return c.loadPackageCatalog({ includeUnavailable: true }).map((p) => [p.id, p.sourceId, p.sourceType, p.trust, p.tab, p.qualifiedName, p.origin]);`);
   assert.deepEqual(provenance, [
     ["alpha", "builtin", "bundled", "official", "system", "builtin/alpha", "built-in"],
-    ["beta", "local", "path", "local", "custom", "local/beta", "workspace"],
+    ["beta", "local", "path", "local", "local", "local/beta", "workspace"],
   ]);
 
-  // A second path source outside the workspace lands in the Custom tab next to it.
+  // A second path source outside the workspace lands in the Local tab next to it.
   const extra = path.join(roots.tmp, "team-packages");
   writeRulesPackage(extra, "gamma");
   run(`s.writeSourceConfig([...s.readSourceConfig().sources, { id: "team", type: "path", path: ${JSON.stringify(extra)}, trust: "local" }]); return true;`);
   const withTeam = run(`return c.loadPackageCatalog({ includeUnavailable: true }).map((p) => [p.id, p.sourceId, p.tab]);`);
-  assert.deepEqual(withTeam.find(([id]) => id === "gamma"), ["gamma", "team", "custom"]);
+  assert.deepEqual(withTeam.find(([id]) => id === "gamma"), ["gamma", "team", "local"]);
   // The bundled view leaves out the workspace and every added source, so the repo's own docs
   // checks never require a package someone installed on their machine.
   assert.deepEqual(run(`return c.loadBundledPackageCatalog({ includeUnavailable: true }).map((p) => p.id);`), ["alpha"]);

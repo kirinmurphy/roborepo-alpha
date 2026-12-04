@@ -7,7 +7,7 @@
   "title": "Install package",
   "description": "Install a package from a source without enabling it",
   "order": 36,
-  "usage": "roborepo package install <package|source/package> [--yes] [--json]",
+  "usage": "roborepo package install <package|source/package> [--yes] [--json] | <source> --all [--yes] [--json]",
   "arguments": [
     {
       "name": "package",

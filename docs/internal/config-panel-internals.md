@@ -92,6 +92,33 @@ one response.
 | `POST /api/config/skills` | `{ id, enabled }` | link/unlink a skill |
 | `POST /api/config/permissions` | `{ behaviorId, bucket }` or `{ tokens, bucket }` | set a named behavior or arbitrary command to `deny`, `ask`, `allow`, or `default` |
 
+### Package source data
+
+In the All repos scope the page loads `GET /api/packages` (`packageView()`, the same data
+`roborepo package list --json` prints) and `GET /api/packages/sources` (`listSources()`) beside
+`/api/config`, on every poll, after every package, source, or switch action, and when the window regains
+focus. The config snapshot still drives categories and switches; `portal/config/app.js` matches
+each Local and Remote item to its view row by `sourceId/id` and passes the row as
+`item.packageState`, which `config-item.js` renders as the badge, pinned commit, state notes, and
+Install / Update / Remove. On Local and Remote, `renderSourceTab` groups those items, plus view rows
+with no snapshot item (a GitHub package not installed yet), into one card per source
+(`templates.js` `sourceCard`), whose header carries the source's name and link, Remove, and (for
+a source other than the workspace with two or more packages) a group switch, and whose rows are
+the ordinary package rows (`item.inSource` drops the repeated source badge and commit). A GitHub source with one package is only that row,
+with the repo link beside its name and Remove for the source. Items whose
+source is gone go under Without a Source. `unresolved` and `shadowed` entries go in Needs Attention
+on their source's tab, as do collisions, each with Install for one candidate. A GitHub package not
+installed yet keeps its switch: `handleToggle` installs it (reading the preview and installing its
+plan, without showing it) and enables it. A preview with `needsConfirmation` (a source outside the
+trusted catalog) is shown first instead, through `confirmInstall`, with its warning; Cancel
+installs nothing and flips the switch back. Adding a GitHub source with one package does the same.
+The group switch (`onGroupToggle`) installs what is missing, through the Install All dialog when
+that is two or more, then enables every package; when it installs exactly one, that one goes
+through the same `needsConfirmation` check, and Cancel leaves the group switch off. Off disables
+them all. `checkForUpdates` refreshes each enabled GitHub source when the page loads and then at
+most hourly while it is open, and re-reads everything when one changed. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
+are described in [package-sources.md](package-sources.md#the-portal).
+
 ### Repo inspector endpoints
 
 The scoped Agents view (`?repo=<urlKey>`) reads two GET routes in

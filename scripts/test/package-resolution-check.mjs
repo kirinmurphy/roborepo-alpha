@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // The install lifecycle for live sources and the shared package view: a System package can be
-// disabled but never removed; removing a Custom package forgets RoboRepo's record and leaves the
+// disabled but never removed; removing a Local package forgets RoboRepo's record and leaves the
 // user's folder; a built-in/workspace collision is settled by installing a qualified name; and the
 // Config page view and `package list --json` both say which tab and source every package has.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { makeSourceRoots, runCli, runModules, writeRulesPackage } from "./fixtures/package-sources.mjs";
+import { addFolderSource, makeSourceRoots, runCli, runModules, writeRulesPackage } from "./fixtures/package-sources.mjs";
 
 const roots = makeSourceRoots("roborepo-package-resolution-");
 const cli = (...args) => runCli(roots.env, args);
@@ -33,21 +33,20 @@ try {
   writeRulesPackage(roots.workspaceDir, "my-pkg");
   const team = path.join(roots.tmp, "team");
   writeRulesPackage(team, "team-pkg");
-  const added = json("package", "source", "add", team);
-  assert.equal(added.source.id, "team");
-  assert.equal(added.source.tab, "custom", "a local folder source is Custom");
+  addFolderSource(roots.env, "team", team);
+  assert.equal(json("package", "source", "list").find((source) => source.id === "team")?.tab, "local", "a folder source recorded earlier is Local");
 
   // Every package maps to exactly one tab, in the CLI view and the Config page view alike.
   const view = json("package", "list");
   const tabs = Object.fromEntries(view.packages.map((row) => [row.qualifiedName, row.tab]));
-  assert.deepEqual(tabs, { "builtin/sys-pkg": "system", "local/my-pkg": "custom", "team/team-pkg": "custom" });
-  assert.deepEqual(view.tabs.map((tab) => [tab.label, tab.count]), [["System", 1], ["Custom", 2], ["Third Party", 0]]);
+  assert.deepEqual(tabs, { "builtin/sys-pkg": "system", "local/my-pkg": "local", "team/team-pkg": "local" });
+  assert.deepEqual(view.tabs.map((tab) => [tab.label, tab.count]), [["System", 1], ["Local", 2], ["Remote", 0]]);
   const config = runModules(roots.env, { cfg: "scripts/cli/config.mjs" }, `
     return cfg.readConfigSnapshot().behaviorView.flatMap((s) => s.items || []).filter((i) => i.toggle === "package")
       .map((i) => [i.id, i.tab, i.sourceId, i.sourceBadge]).sort();
   `);
   assert.ok(config.ok, config.error);
-  assert.deepEqual(config.value, [["my-pkg", "custom", "local", "local"], ["sys-pkg", "system", "builtin", null], ["team-pkg", "custom", "team", "team"]]);
+  assert.deepEqual(config.value, [["my-pkg", "local", "local", "local"], ["sys-pkg", "system", "builtin", null], ["team-pkg", "local", "team", "team"]]);
 
   // System: disable works, remove is refused with its exit code, active or not.
   ok("package", "enable", "sys-pkg");
@@ -57,7 +56,7 @@ try {
   ok("package", "disable", "sys-pkg");
   assert.equal(cli("package", "remove", "builtin/sys-pkg").status, 6, "refused when inactive too");
 
-  // Custom: install records the folder in place; remove forgets it and leaves the folder.
+  // Local: install records the folder in place; remove forgets it and leaves the folder.
   const installed = ok("package", "install", "team/team-pkg");
   assert.match(installed, /installed: team\/team-pkg in place at /);
   assert.equal(lock()["team-pkg"].kind, "live");
@@ -80,14 +79,14 @@ try {
   ok("package", "install", "local/fresh-pkg");
   assert.equal(lock()["fresh-pkg"].sourceId, "local");
   const chosen = json("package", "list").packages.filter((row) => row.id === "fresh-pkg");
-  assert.deepEqual(chosen.map((row) => [row.qualifiedName, row.tab]), [["local/fresh-pkg", "custom"]]);
+  assert.deepEqual(chosen.map((row) => [row.qualifiedName, row.tab]), [["local/fresh-pkg", "local"]]);
 
   // The recorded source stops offering an inactive package: a bare install is refused, not
   // retargeted to the other source still offering that name.
   const crew = path.join(roots.tmp, "crew");
   writeRulesPackage(crew, "crew-pkg");
   writeRulesPackage(roots.builtInDir, "crew-pkg");
-  ok("package", "source", "add", crew);
+  addFolderSource(roots.env, "crew", crew);
   ok("package", "install", "crew/crew-pkg");
   ok("package", "source", "disable", "crew");
   const retarget = cli("package", "install", "crew-pkg");
@@ -122,7 +121,7 @@ try {
   const libs = path.join(roots.tmp, "libs");
   writeRulesPackage(libs, "lib-a");
   writeRulesPackage(roots.workspaceDir, "uses-lib", { requires: ["lib-a"] });
-  ok("package", "source", "add", libs);
+  addFolderSource(roots.env, "libs", libs);
   for (const verb of ["disable", "remove"]) {
     const refusedSource = cli("package", "source", verb, "libs");
     assert.equal(refusedSource.status, 6, `${verb}: ${refusedSource.output}`);

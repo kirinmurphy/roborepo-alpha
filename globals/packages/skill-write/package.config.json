@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "skill-write",
+  "label": "/skill-write",
+  "description": "Save what you worked out in a session as your own skill with /skill-write. It lands in your workspace, turned on so you can try it right away.",
+  "lifecycle": "optional",
+  "presentation": {
+    "category": "skills-writing",
+    "order": 30
+  },
+  "resources": [
+    {
+      "type": "skill",
+      "id": "skill-write",
+      "source": "skills/skill-write",
+      "invocation": "auto",
+      "risk": "medium",
+      "entrypoints": [
+        {
+          "type": "slash-command",
+          "name": "skill-write",
+          "description": "Save what this session worked out as your own skill.",
+          "harnesses": [
+            "claude",
+            "codex",
+            "gemini"
+          ]
+        }
+      ]
+    }
+  ]
+}

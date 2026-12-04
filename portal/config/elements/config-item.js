@@ -6,7 +6,7 @@
 // as properties right after creation. Builds itself from the tpl-config-item template, owns
 // conditional listener wiring (inspect-click, toggle-swap) internally, embeds <config-toggle> in
 // its toggle slot when the item is mutable.
-import { portalTpl as tpl, portalFillSlots as fill } from "/portal/shared/api.js";
+import { portalTpl as tpl, portalFillSlots as fill, portalMiddleEllipsis } from "/portal/shared/api.js";
 import { applyTokenChip, packageDependencies } from "../templates.js";
 import { contextCostChipSpecs } from "../state.js";
 
@@ -42,6 +42,59 @@ function rowCostChip(spec) {
   applyTokenChip(chip, spec);
   return chip;
 }
+
+// A Local or Remote card's source state, from the package service's view (item.packageState,
+// one `packageView()` row): its source badge, pinned commit, what its source no longer offers, and
+// the Update and Remove actions. `item.packageNote` is a state the row cannot carry (an unresolved
+// or shadowed package); `item.packageActions` overrides the actions (Install, for a name clash).
+// A GitHub package not installed yet keeps its switch too: switching it on installs it and turns it
+// on, with no preview dialog.
+const STATE_NOTES = {
+  sourceChanged: "Its source now points at a different repo",
+  unavailable: "No longer offered by its source",
+};
+
+function renderPackageState(row, item, { onPackageAction }) {
+  const state = item.packageState;
+  const noteEl = row.querySelector('[data-slot="package-note"]');
+  const actionsEl = row.querySelector('[data-slot="package-actions"]');
+  const revisionEl = row.querySelector('[data-slot="revision"]');
+  const notes = [
+    item.packageNote,
+    state?.sourceChanged ? STATE_NOTES.sourceChanged : null,
+    state && state.available === false ? STATE_NOTES.unavailable : null,
+  ].filter(Boolean);
+  noteEl.textContent = notes.join(". ");
+  noteEl.hidden = notes.length === 0;
+  // A GitHub badge is owner/repo; a local repo's is its whole path, so long names keep both ends.
+  // A row inside its source's card (`item.inSource`) leaves the badge out: the card names it.
+  if (state?.sourceBadge && !item.inSource) {
+    row.querySelector('[data-slot="badges"]').prepend(badge({ text: portalMiddleEllipsis(state.sourceBadge, 40), status: "inactive", title: `Source: ${state.sourceBadge}` }));
+  }
+  if (!state && !item.packageActions?.length) return;
+  // Inside its source's card the commit stays out of the way; Update shows when there is a newer one.
+  if (state?.sourceType === "git" && state.revision && !item.inSource) {
+    revisionEl.textContent = `@ ${state.revision.slice(0, 12)}`;
+    revisionEl.title = state.revision;
+    revisionEl.hidden = false;
+  }
+  const kinds = item.packageActions || [
+    ...(state.updateAvailable && !state.sourceChanged ? ["update"] : []),
+    ...(state.removable ? ["remove"] : []),
+  ];
+  actionsEl.replaceChildren(...kinds.map((kind) => {
+    const button = tpl("tpl-package-action");
+    button.textContent = ACTION_LABELS[kind];
+    button.dataset.action = kind;
+    if (kind === "install") button.dataset.btn = "cta";
+    button.setAttribute("aria-label", `${ACTION_LABELS[kind]} ${item.label}`);
+    button.addEventListener("click", () => onPackageAction?.(kind, item, button));
+    return button;
+  }));
+  actionsEl.hidden = kinds.length === 0;
+}
+
+const ACTION_LABELS = { install: "Install", update: "Update", remove: "Remove" };
 
 class ConfigItemElement extends HTMLElement {
   connectedCallback() {
@@ -102,9 +155,13 @@ class ConfigItemElement extends HTMLElement {
     row.querySelector('[data-slot="note"]').hidden = !item.note;
     row.querySelector('[data-slot="hint"]').hidden = !item.hint;
 
+    // In a Local or Remote card the token warning shows only while the package is on: that is when
+    // it adds to the context, and a size is known only for an installed package, so off rows would
+    // otherwise warn for some (installed, turned off) and not others (never installed).
+    const costChips = item.inSource && !item.active ? [] : contextCostChipSpecs(item, contextCost);
     row.querySelector('[data-slot="badges"]').replaceChildren(
       ...(item.badges || []).map((b) => badge(b)),
-      ...contextCostChipSpecs(item, contextCost).map(({ spec }) => rowCostChip(spec)),
+      ...costChips.map(({ spec }) => rowCostChip(spec)),
     );
 
     const dependenciesSlot = row.querySelector('[data-slot="dependencies"]');
@@ -121,6 +178,7 @@ class ConfigItemElement extends HTMLElement {
 
     const statusEl = row.querySelector('[data-slot="status"]');
     const toggleSlot = row.querySelector('[data-slot="toggle"]');
+    renderPackageState(row, item, this._actions);
     if (item.toggle) {
       const toggle = document.createElement("config-toggle");
       toggle.item = item;

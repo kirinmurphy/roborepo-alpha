@@ -35,3 +35,76 @@ main.settings-main {
   .settings-list-row { align-items: flex-start; }
   .settings-list-actions { align-items: flex-end; flex-direction: column; gap: var(--space-xs); }
 }
+
+/* Uninstall: the list of what goes, then the confirm, below the row that starts it. */
+.uninstall-detail {
+  padding: var(--space-sm);
+}
+.uninstall-confirm,
+.uninstall-done {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.uninstall-removals {
+  margin: 0;
+  padding-left: var(--space-lg);
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.uninstall-kept {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.uninstall-kept:empty {
+  display: none;
+}
+.uninstall-actions {
+  display: flex;
+  gap: var(--space-xs);
+}
+.uninstall-error {
+  margin: 0;
+  color: var(--danger);
+  white-space: pre-line;
+}
+.uninstall-error:empty {
+  display: none;
+}
+
+/* Storage: one summary line; the per-store list stays collapsed until asked for. */
+.storage-list {
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.storage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3xs) var(--space-sm);
+}
+.storage-name {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+.storage-size {
+  color: var(--dim);
+  font-size: var(--text-xs);
+  text-align: right;
+}
+.storage-row.over .storage-size {
+  color: var(--danger);
+}
+.storage-path {
+  grid-column: 1 / -1;
+  color: var(--dim);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}

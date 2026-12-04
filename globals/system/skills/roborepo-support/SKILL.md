@@ -49,6 +49,14 @@ entry carries a `.builtin-managed` marker.
 `roborepo doctor --installed` verifies the live cache entry and harness symlinks are current.
 `roborepo doctor` (without `--installed`) checks that source dirs exist in the repo.
 
+## Saving a skill from a session
+
+When the user asks to save a workflow from the session as their own skill ("save this as a skill"),
+use the `skill-write` skill (the `/skill-write` package). It saves
+a package into the user's workspace and turns it on. That is the user's own skill,
+not a shared one, so the next section does not apply. If `/skill-write` is off, say so and that it
+turns on from the Agents page's System tab or with `roborepo package enable skill-write`.
+
 ## Adding a shared skill
 
 Scaffold with `roborepo package dev`, then refresh the shared cache and every supporting harness:

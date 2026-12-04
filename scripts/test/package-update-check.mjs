@@ -16,7 +16,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
-import { liveClaudeRules, makeSourceRoots, runCli, runModules, writeReplaceOverride, writeRulesPackage } from "./fixtures/package-sources.mjs";
+import { addFolderSource, liveClaudeRules, makeSourceRoots, runCli, runModules, writeReplaceOverride, writeRulesPackage } from "./fixtures/package-sources.mjs";
 
 const roots = (() => {
   const made = makeSourceRoots("roborepo-package-update-");
@@ -263,16 +263,11 @@ try {
   assert.equal(gone.available, false, "no longer available from its source");
 
   // ---------------------------------------------------------------------------------------------
-  // A kept git install reserves its source id against a folder source.
+  // A git install kept after its source was removed lets the same repo take the source id back.
   const kept = makeRepo("kept", rulesOnly("kept-tool"));
   ok("package", "source", "add", kept.url, "--id", "kept");
   ok("package", "install", "kept/kept-tool", "--yes");
   ok("package", "source", "remove", "kept", "--keep-installed");
-  const folder = path.join(roots.tmp, "kept-folder");
-  writeRulesPackage(folder, "kept-tool");
-  const reusedByFolder = cli("package", "source", "add", folder, "--id", "kept");
-  assert.equal(reusedByFolder.status, 6, `a folder cannot take a kept git install's source id\n${reusedByFolder.output}`);
-  assert.match(reusedByFolder.output, /still name source kept/);
   ok("package", "source", "add", kept.url, "--id", "kept");
 
   // ---------------------------------------------------------------------------------------------
@@ -372,7 +367,7 @@ try {
     "rules.md": "## Upd live tool\n",
     "hooks.json": JSON.stringify({ SessionStart: [{ matcher: "", hooks: [{ type: "command", command: "echo upd-live-hook" }] }] }),
   });
-  ok("package", "source", "add", liveDir, "--id", "livesrc");
+  addFolderSource(roots.env, "livesrc", liveDir);
   ok("package", "install", "livesrc/live-tool", "--yes");
   ok("package", "enable", "live-tool");
   assert.match(JSON.stringify(claudeSettings().hooks || {}), /upd-live-hook/, "the folder package's hook is applied");

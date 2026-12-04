@@ -22,7 +22,7 @@ import { compareAcrossMarker, describeMarkerComparison } from "./telemetry-compa
 import { readAppendedLines } from "./jsonl-tail.mjs";
 import { startPortalServer } from "./portal-server.mjs";
 import { computePortalSourceHash } from "./portal-source-hash.mjs";
-import { readConfigSnapshot, loadConfigSource } from "./config.mjs";
+import { readConfigSnapshot, loadConfigSource, storesSection } from "./config.mjs";
 import { loadRepositoryAgentConfig, loadRepositoryAgentConfigSource } from "./repository-agent-config.mjs";
 import { hookHarnessesForPackages, invalidateHookReadiness, reportPackageHookChange } from "./hook-readiness-status.mjs";
 import { launchHookReview, loadHookReviewStatus } from "./hook-review-launch.mjs";
@@ -906,9 +906,11 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
         .then((result) => reportPackageHookChange(result, ids)),
     mutateBehavior: (behaviorId, bucket) => setBehaviorBucket(behaviorId, bucket),
     mutateCommand: (tokens, bucket) => setCommandBucket(tokens, bucket),
+    // The Local Stores, for the Settings page; the config snapshot carries the same section.
+    storesSection,
     // Managed cleanup, shared with `roborepo uninstall` so both consume one implementation of what
     // is safe to remove. Imported lazily: the portal starts on every `roborepo web` and has no
-    // reason to load the uninstall path unless someone opens the Maintenance panel.
+    // reason to load the uninstall path unless someone starts the uninstall on the Settings page.
     uninstallPreview: async () => (await import("./uninstall.mjs")).uninstallPreview(),
     uninstallExecute: async () => (await import("./uninstall.mjs")).uninstallExecute(),
     onListening: (actualPort) => {

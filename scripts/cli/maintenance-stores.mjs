@@ -330,6 +330,7 @@ export function storeHealth() {
     const over = capped && bytes - sparedBytes > 0;
     return {
       id: store.id,
+      package: store.package ?? null,
       bytes,
       sparedBytes,
       maxBytes: policy.maxBytes,

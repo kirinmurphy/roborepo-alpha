@@ -71,6 +71,18 @@ From a development checkout, two more commands render generated files after you 
 | `roborepo config rules --check` | Verifies generated Claude/Codex global instruction files. |
 | `roborepo config permissions [--render\|--check]` | Applies permissions to live harness config; `--render` / `--check` render or verify the generated outputs from `manifests/inventory/agent-permissions.json` (development checkout). |
 
+## Workspace
+
+The workspace is RoboRepo's folder for what you make: your own skills, overrides, and MCP list.
+
+| Command | What it does |
+| --- | --- |
+| `roborepo workspace status` | Prints where the workspace is, and on its `location:` line whether you chose that (`chosen`), never chose (`default`), or `ROBOREPO_WORKSPACE_ROOT` sets it (`env`). |
+| `roborepo workspace move <folder>` | Copies the workspace into `<folder>` (into `<folder>/roborepo-workspace` when the folder holds other things), points RoboRepo at it, and re-applies it to every harness. A folder that already is a workspace is used as it is, and a folder of skills (package folders at its top or in its `packages` folder) becomes the workspace with its skills left where they are; either needs the current workspace to hold none of your files, as does a folder inside the current workspace or one that holds it. An old folder holding your files is left as it was; one holding none is cleared of what RoboRepo made there. |
+| `roborepo workspace use <path>` | Points RoboRepo at `<path>`, creating a workspace there if needed, without copying anything. |
+| `roborepo workspace apply` | Re-applies the workspace's packages that are on, and its skills and commands, to every harness. |
+| `roborepo workspace validate` | Checks the workspace's files. |
+
 ## Uninstall
 
 | Command | What it does |
@@ -91,7 +103,7 @@ RoboRepo configuration in place. See [Uninstall](../guides/install-workflows.md#
 | `roborepo package reconcile` | Re-applies every enabled package, removes packages RoboRepo installed that are no longer enabled (for example a dependency no package includes any more), and drops stale entries for packages no longer in the catalog. Cleanup removes only packages RoboRepo recorded as installing, never one it did not install; like `package disable`, removing one takes out every entry its manifest lists. |
 | `roborepo package adopt-live [--dry-run]` | Detects externally installed package behavior and marks it enabled without reinstalling it. |
 | `roborepo package validate [id]` | Validates one package or the whole catalog against the manifest schema. |
-| `roborepo package dev create <id> [--kind=empty\|auto-skill\|skill-command\|standalone-command] [--description=...] [--default-enabled=true]` | Scaffolds a new package under `globals/packages/<id>/` (dev checkout) or `~/.roborepo/workspace/packages/<id>/` (package mode). Refuses to overwrite an existing package. |
+| `roborepo package dev create <id> [--kind=empty\|auto-skill\|skill-command\|standalone-command] [--description=...] [--default-enabled=true] [--workspace]` | Scaffolds a new package under `globals/packages/<id>/` (dev checkout) or `~/.roborepo/workspace/packages/<id>/` (package mode). `--workspace` writes to the workspace in a dev checkout too, so the package is a Local one. Refuses to overwrite an existing package. |
 | `roborepo package dev add-skill <package-id> <skill-id> [--command] [--description=...]` | Adds a skill to an existing package: its `SKILL.md`, its resource entry (with a slash command under `--command`, which installs only for built-in packages), and an empty trigger fixture to fill. Refuses a skill ID or command another package already claims, and leaves the package unchanged if the result does not validate. |
 
 Most users only need `list`, `inspect`, `enable`, and `disable`.
@@ -99,21 +111,22 @@ Most users only need `list`, `inspect`, `enable`, and `disable`.
 ### Package sources and installing
 
 Packages come from **sources**. Two always exist: `builtin`, the library that ships with RoboRepo,
-and `local`, your workspace `packages/` folder. You can add another local folder or a public
-GitHub repository. A package is **available** when a source offers it, **installed** when RoboRepo
+and `local`, your workspace's packages folder. You can add a public GitHub repository; a folder of
+your own skills becomes the workspace instead (`roborepo workspace move`). A package is **available** when a source offers it, **installed** when RoboRepo
 has it, and **active** when it is enabled. Installing never enables, and refreshing a source never
 installs.
 
 | Command | What it does |
 | --- | --- |
 | `roborepo package source list [--json]` | Lists sources with their tab, trust, and how many packages each offers and has installed. |
-| `roborepo package source add <github-url\|folder> [--id <id>]` | Adds a GitHub repo (`https://github.com/<owner>/<repo>`, or a `file://` URL for a local clone or mirror) or a local folder. It warns when the new source offers a name another source already offers. A repo is fetched at one commit and listed; nothing is installed. A repo in RoboRepo's trusted catalog is added as **trusted** and pinned to its reviewed commit; any other repo is **unverified**. |
+| `roborepo package source add <github-url> [--id <id>]` | Adds a GitHub repo (`https://github.com/<owner>/<repo>`, or a `file://` URL for a local clone or mirror). A folder is refused: to use a folder of skills, make it the workspace with `roborepo workspace move <folder>`; a folder source added earlier stays listed until removed. A repo is fetched at one commit and listed; nothing is installed. A repo in RoboRepo's trusted catalog is added as **trusted** and pinned to its reviewed commit; any other repo is **unverified**. |
 | `roborepo package source refresh [source]` | Fetches the newest listing of one or every Git source. Installed packages keep their commit until you update them. Offline, it fails and keeps the last listing. |
 | `roborepo package source info <source>` | Shows one source and the packages it offers. |
 | `roborepo package source enable\|disable <source>` | Turns a source on or off. Packages installed from a Git source stay usable, because RoboRepo keeps a copy. Packages from a disabled folder source become **unresolved**: they stay selected but are not applied, and `doctor` reports them until the source is enabled again. `builtin` cannot be disabled. |
 | `roborepo package source remove <source> [--keep-installed]` | Removes a source. Refused while packages are installed from it. For a Git source, `--keep-installed` keeps its installed copies usable without the source; a folder source's packages are used in place, so remove them first. Never deletes your files. `builtin` and `local` cannot be removed. A source id that installed packages still name cannot be reused for another repo. |
 | `roborepo package source trusted` | Lists the trusted catalog of vetted repos. |
 | `roborepo package install <package\|source/package> [--yes]` | Installs a package without enabling it. For a Git package it first prints what the package contains (skills, rules, hooks, scripts, permissions); a package from an **unverified** source asks for confirmation, or needs `--yes` in a script. Packages it requires are shown and confirmed the same way. Installing an already-installed package keeps its commit; use `update` to move it. A local package is used in place, never copied. |
+| `roborepo package install <source> --all [--yes]` | Installs every package a GitHub source offers that is not installed yet, after one preview of all of them and one confirmation. It takes what the source lists now; a package the source adds later is installed only when you ask. Packages already installed are left as they are. |
 | `roborepo package update <package> [--yes]` | Moves a Git package to its source's newest revision (for a trusted source, the newest reviewed commit), after showing which files change and asking to confirm; `--yes` skips the question and prints the change it made. An enabled package is re-applied, and anything the new revision dropped is removed. |
 | `roborepo package remove <package>` | Removes an installed package, disabling it first if it is on. A built-in (System) package cannot be removed; disable it instead. Removing a local package forgets RoboRepo's record and leaves your folder. A package another installed package requires is refused until that one is removed. A package that is still on but unresolved (for example, a package it requires went missing) is turned off from its own files first (its recorded folder for a local package, even when that source is disabled), or from its pinned revision when its copy was deleted; if neither is available, it is removed with a warning that hooks and hook scripts, MCP servers, config changes, or services it added could not be taken out. |
 

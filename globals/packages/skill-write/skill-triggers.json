@@ -1,0 +1,29 @@
+{
+  "tests": [
+    {
+      "skill": "skill-write",
+      "match": [
+        "/skill-write",
+        "save this as a skill",
+        "turn what we just did into a skill"
+      ],
+      "nearMiss": [
+        "edit the built-in plan-write skill",
+        "install skills from a GitHub repo",
+        "write a plan for this feature"
+      ],
+      "triggerPhrases": [
+        "/skill-write",
+        "save this as a skill",
+        "make this a skill",
+        "turn this into a skill",
+        "into a skill"
+      ],
+      "skipPhrases": [
+        "built-in or shared RoboRepo skills",
+        "installing skills from GitHub",
+        "skills for one repo"
+      ]
+    }
+  ]
+}

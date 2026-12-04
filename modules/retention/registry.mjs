@@ -26,6 +26,9 @@ const MB = 1024 * 1024;
 // A null dimension means that dimension does not apply — not "unlimited by oversight". Every entry
 // must have at least one non-null bound; assertBounded enforces it and the test asserts it, which
 // is what stops a future store from being registered without one.
+// `package` names the package whose feature writes a store, for a store only that package fills;
+// a store without one is written by RoboRepo itself. The portal lists a package's store only while
+// that package is on or the store holds data.
 // `home` locates the one store that is not under the state root: the Claude desktop app's
 // side-session notes. It defaults to the account's home, like the rest of roborepo's paths.
 export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
@@ -60,6 +63,7 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
     },
     {
       id: "telemetry-spool-claude",
+      package: "telemetry",
       label: "Telemetry spool (claude)",
       shape: LOG_SHAPE,
       target: path.join(stateRoot, "telemetry", "spool", "claude.jsonl"),
@@ -70,6 +74,7 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
     },
     {
       id: "telemetry-spool-codex",
+      package: "telemetry",
       label: "Telemetry spool (codex)",
       shape: LOG_SHAPE,
       target: path.join(stateRoot, "telemetry", "spool", "codex.jsonl"),
@@ -78,6 +83,7 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
     },
     {
       id: "telemetry-markers",
+      package: "telemetry",
       label: "Telemetry markers",
       shape: LOG_SHAPE,
       target: path.join(stateRoot, "telemetry", "events", "markers.jsonl"),
@@ -88,6 +94,7 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
     },
     {
       id: "telemetry-snapshots",
+      package: "telemetry",
       label: "Telemetry snapshots",
       shape: FILE_SET_SHAPE,
       target: path.join(stateRoot, "telemetry", "snapshots"),
@@ -96,6 +103,7 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
     },
     {
       id: "telemetry-experiments",
+      package: "telemetry",
       label: "Telemetry experiments",
       shape: FILE_SET_SHAPE,
       target: path.join(stateRoot, "telemetry", "experiments"),
@@ -127,6 +135,7 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
     },
     {
       id: "browser-evidence",
+      package: "feature-verification",
       label: "Browser evidence",
       shape: FILE_SET_SHAPE,
       target: path.join(stateRoot, "browser", "evidence"),

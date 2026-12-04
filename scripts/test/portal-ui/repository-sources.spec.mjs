@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
+import { pickFolder } from "./helpers.mjs";
 
 const ENABLE = "Auto-discover active repos";
 
@@ -143,11 +144,11 @@ test.describe("Manage repositories dialog", () => {
     const findMore = dialog.getByRole("button", { name: "Find more repos" });
     await findMore.click();
     await expect(findMore).toBeHidden();
-    await expect(dialog.getByLabel("Find more repos in")).toBeVisible();
+    await expect(dialog.locator("folder-picker")).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(findMore).toBeVisible();
     await findMore.click();
-    await dialog.getByLabel("Find more repos in").fill(projects);
+    await pickFolder(dialog.locator("folder-picker"), projects);
     await dialog.getByRole("button", { name: "Add folder" }).click();
     const folder = dialog.locator("[data-slot=folders] li", { hasText: projects });
     await expect(folder).toContainText("Healthy");
@@ -167,45 +168,63 @@ test.describe("Manage repositories dialog", () => {
 
   });
 
-  test("an unreadable path shows an inline error and is not added", async ({ page }) => {
+  // The picker only reaches folders that exist; one it can't open says why and keeps the folder in
+  // view as the choice. Relative and `..` paths are covered by portal-folders-route-check.
+  test("a folder the picker can't open says why and keeps the current folder", async ({ page }) => {
     const missing = path.join(projects, "not-there-yet");
     await page.goto("/");
     await page.getByRole("link", { name: "Manage Repos" }).click();
     const dialog = page.locator("#repository-sources-dialog");
     await dialog.getByRole("button", { name: "Find more repos" }).click();
-    await dialog.getByLabel("Find more repos in").fill(missing);
-    await dialog.getByRole("button", { name: "Add folder" }).click();
-    await expect(dialog.locator("[data-slot=path-error]")).toHaveText("Folder not found. Check the path and try again.");
-    await expect(dialog.getByRole("group", { name: /can't read this path/ })).toHaveCount(0);
-    await expect(dialog.locator("[data-slot=folders] li", { hasText: missing })).toHaveCount(0);
+    const picker = dialog.locator("folder-picker");
+    await pickFolder(picker, projects);
+    await picker.evaluate((el, target) => el.open(target), missing);
+    await expect(picker.locator(".folder-picker-status")).toHaveText("That folder doesn't exist.");
+    expect(await picker.evaluate((el) => el.value)).toBe(projects);
   });
 
-  // Source paths are read from disk, so a path must name one directory exactly: a relative path is
-  // refused before anything is stored, and a `..` segment is resolved so the stored path never
-  // carries one.
-  test("a relative path is refused with the reason and is not added", async ({ page }) => {
+  test("a folder is chosen by opening it in the picker", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("link", { name: "Manage Repos" }).click();
     const dialog = page.locator("#repository-sources-dialog");
     await dialog.getByRole("button", { name: "Find more repos" }).click();
-    await dialog.getByLabel("Find more repos in").fill("projects/dialog-fixture");
-    await dialog.getByRole("button", { name: "Add folder" }).click();
-    await expect(dialog.locator("[data-slot=error]")).toHaveText("Enter an absolute path, or one starting with ~/.");
-    await expect(dialog.locator("[data-slot=folders] li")).toHaveCount(0);
-  });
-
-  test("a path with a traversal segment is stored resolved", async ({ page }) => {
-    await page.goto("/");
-    await page.getByRole("link", { name: "Manage Repos" }).click();
-    const dialog = page.locator("#repository-sources-dialog");
-    await dialog.getByRole("button", { name: "Find more repos" }).click();
-    await dialog.getByLabel("Find more repos in").fill(path.join(projects, "dialog-fixture") + "/..");
+    const picker = dialog.locator("folder-picker");
+    await pickFolder(picker, projects);
+    const fixture = picker.getByRole("button", { name: /dialog-fixture/ });
+    await expect(fixture).toContainText("Git");
+    await fixture.click();
+    await expect(picker.locator("[aria-current=location]")).toHaveText("dialog-fixture");
+    await picker.getByRole("button", { name: "Up one folder" }).click();
+    await expect(picker.locator("[aria-current=location]")).toHaveText(path.basename(projects));
     await dialog.getByRole("button", { name: "Add folder" }).click();
     const folder = dialog.locator("[data-slot=folders] li");
     await expect(folder).toHaveCount(1);
     await expect(folder.locator("[data-slot=path]")).toHaveAttribute("title", projects);
     await folder.getByRole("button", { name: "Remove" }).click();
     await expect(folder).toHaveCount(0);
+  });
+
+  // While the picker opens a folder, Add waits, so it never adds the folder just left.
+  test("Add folder waits while the picker opens a folder", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Manage Repos" }).click();
+    const dialog = page.locator("#repository-sources-dialog");
+    await dialog.getByRole("button", { name: "Find more repos" }).click();
+    const picker = dialog.locator("folder-picker");
+    await pickFolder(picker, projects);
+    const add = dialog.getByRole("button", { name: "Add folder" });
+    await expect(add).toBeEnabled();
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(/\/api\/folders\?path=.*dialog-fixture/, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await picker.getByRole("button", { name: /dialog-fixture/ }).click();
+    await expect(add).toBeDisabled();
+    release();
+    await expect(picker.locator("[aria-current=location]")).toHaveText("dialog-fixture");
+    await expect(add).toBeEnabled();
   });
 
   test("keeps the title fixed while a tall dialog body scrolls and shows full paths on hover", async ({ page }) => {

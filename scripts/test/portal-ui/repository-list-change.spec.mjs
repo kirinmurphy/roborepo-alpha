@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { createPlanFixture } from "../lib/plan-git-fixture.mjs";
-import { addRepositorySource, enablePlanBoard, portalToken, removeFixtureContents, removeRepositorySources } from "./helpers.mjs";
+import { addRepositorySource, enablePlanBoard, pickFolder, portalToken, removeFixtureContents, removeRepositorySources } from "./helpers.mjs";
 
 let fx;
 let names;
@@ -100,7 +100,7 @@ test("a repo added in Manage Repos shows in the selector and on the board withou
 
   await openManageRepos(page, { menuOpen: true });
   await dialog(page).getByRole("button", { name: "Find more repos" }).click();
-  await dialog(page).getByLabel("Find more repos in").fill(path.join(fx.tmp, names.gamma));
+  await pickFolder(dialog(page).locator("folder-picker"), path.join(fx.tmp, names.gamma));
   await dialog(page).getByRole("button", { name: "Add folder" }).click();
   await expect(dialog(page).locator("[data-slot=repositories] li", { hasText: names.gamma })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -122,7 +122,7 @@ test("ignoring the selected repo on Agents returns it to All repos", async ({ pa
   await expect(selector(page)).toHaveAccessibleName("Repo: All repos");
   await expect(page.getByRole("button", { name: "Show all repos" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^Token Use for / })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Available Agent Tools" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Agent Config" })).toBeVisible();
 });
 
 test("ignoring another repo keeps Agents on the selected repo and re-reads its config", async ({ page }) => {
