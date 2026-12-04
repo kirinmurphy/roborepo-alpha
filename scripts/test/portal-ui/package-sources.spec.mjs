@@ -126,10 +126,16 @@ test("package sources and installs agree between the portal and the CLI", async 
   // The workspace card is titled by its folder; its menu holds Move instead of Remove.
   const workspaceTitle = sourceRow(page, "local").locator(".source-title h2");
   await expect(workspaceTitle).toHaveText(/^(~|\/)/);
-  await sourceRow(page, "local").getByRole("button", { name: `${await workspaceTitle.textContent()} actions` }).click();
-  await expect(sourceRow(page, "local").getByRole("button", { name: "Move to Another Folder" })).toBeVisible();
+  const workspaceMenu = sourceRow(page, "local").getByRole("button", { name: `${await workspaceTitle.textContent()} actions` });
+  await workspaceMenu.click();
+  const moveAction = sourceRow(page, "local").getByRole("button", { name: "Move to Another Folder" });
+  await expect(moveAction).toBeVisible();
   await expect(sourceRow(page, "local").getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
+  // Escape from an action closes the menu and hands focus back to its trigger.
+  await moveAction.focus();
   await page.keyboard.press("Escape");
+  await expect(moveAction).toBeHidden();
+  await expect(workspaceMenu).toBeFocused();
 
   // No new folder source can be added, from the CLI or the portal. One recorded earlier is listed
   // so it can be removed: titled by its path and, being outside Git, with no backup line.
@@ -275,8 +281,28 @@ test("package sources and installs agree between the portal and the CLI", async 
   // naming them all again.
   await expect(dialog(page)).toContainText("These packages come from an unverified source.");
   await expect(dialog(page)).not.toContainText("uiextra/uiextra, ");
+  // A changed plan replaces the list and the button's count with it. The first confirm is answered
+  // with a two-package plan; confirming that one is refused by the service with the real three.
+  const full = (await (await page.request.get("/api/packages/install-all-preview?source=uiextra")).json()).result;
+  let refusals = 0;
+  await page.route("**/api/packages/install-all", (route) => {
+    if (refusals++ > 0) return route.fallback();
+    return route.fulfill({ status: 409, json: { ok: false, error: { code: "confirmationRequired", message: "what installing everything from uiextra would bring changed", details: { planChanged: true, preview: full.packages.slice(0, 2), plan: full.plan.slice(0, 2), warning: full.warning } } } });
+  });
+  const turnOns = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/api\/config\/packages\/bulk$/.test(request.url())) turnOns.push(request.postDataJSON());
+  });
+  await dialog(page).getByRole("button", { name: "Install and Turn On 3", exact: true }).click();
+  await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(2);
+  await dialog(page).getByRole("button", { name: "Install and Turn On 2", exact: true }).click();
+  await expect(dialog(page).locator(".package-preview-entry")).toHaveCount(3);
   await dialog(page).getByRole("button", { name: "Install and Turn On 3", exact: true }).click();
   await expect(dialog(page)).toBeHidden();
+  await page.unroute("**/api/packages/install-all");
+  // The source switch turns its packages on in one step, from the plan that was accepted.
+  expect(turnOns).toHaveLength(1);
+  expect([...turnOns[0].ids].sort()).toEqual(["uiextra", "uiextrathree", "uiextratwo"]);
   for (const id of ["uiextra", "uiextratwo", "uiextrathree"]) expect(listed(id)).toMatchObject({ installed: true, active: true, revision: extraSecond });
   await expect(groupSwitch(page, "uiextra")).toBeChecked();
   // Off turns every package off and leaves them installed.
@@ -483,6 +509,28 @@ test("adding a repo with one package installs it and turns it on", async ({ page
   }
 });
 
+// The add dialog shows the id a URL would get. Sent before the lookup for a new URL answers, the add
+// leaves the id to the service rather than sending the one derived for the URL typed before.
+test("an add sent before the id lookup answers lets the service derive the id", async ({ page }) => {
+  const sent = [];
+  await page.route(/\/api\/packages\/source-id\?location=.*second/, () => {});
+  await page.route("**/api/packages/sources", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 400, json: { ok: false, error: { code: "usage", message: "stopped by the test", details: null } } });
+  });
+  await page.goto("/agents");
+  await page.getByRole("tab", { name: /Remote/ }).click();
+  await page.getByRole("button", { name: "Add Skills from GitHub" }).click();
+  await page.getByLabel("GitHub URL").fill("https://github.com/example/first");
+  await expect(page.getByLabel("Source id")).not.toHaveValue("");
+  await page.getByLabel("GitHub URL").fill("https://github.com/example/second");
+  await expect(page.getByLabel("Source id")).toHaveValue("");
+  await page.getByRole("button", { name: "Add Repo", exact: true }).click();
+  await expect(page.locator(".sources-status")).toHaveText("stopped by the test");
+  expect(sent).toEqual([{ location: "https://github.com/example/second" }]);
+});
+
 test("a refused source action shows the package service's message", async ({ page }) => {
   await page.goto("/agents");
   await page.getByRole("tab", { name: /Remote/ }).click();
@@ -593,6 +641,35 @@ test("uninstall is a Settings action that lists what goes before it runs", async
   await expect(page.getByText("RoboRepo is uninstalled. Your workspace was kept.")).toBeVisible();
   await expect(page.locator(".uninstall-done code")).toHaveText("npm uninstall -g roborepo");
   expect(posts).toEqual([{ confirm: true }]);
+});
+
+// A dry run that failed is not "nothing to remove", and a failed uninstall says what it had already
+// done. Cancel is off while it runs, so its result can't be hidden.
+test("a failed uninstall says why and what it had already removed", async ({ page }) => {
+  let preview = { ok: false, removals: [], stderr: "dry run broke" };
+  await page.route("**/api/maintenance/uninstall/preview", (route) => route.fulfill({ json: preview }));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route("**/api/maintenance/uninstall", async (route) => {
+    await held;
+    return route.fulfill({ status: 500, json: { ok: false, output: ["remove: /home/.claude/settings.json"], npmCommand: "npm uninstall -g roborepo", npmRemoved: false, stderr: "rm failed" } });
+  });
+  await page.goto("/settings");
+  const start = page.getByRole("button", { name: "Uninstall…" });
+  await start.click();
+  await expect(page.locator(".uninstall-error")).toHaveText("dry run broke");
+  await expect(page.getByRole("button", { name: "Uninstall", exact: true })).toHaveCount(0);
+
+  preview = { ok: true, workspace: "/ws", removals: ["remove: /home/.claude/settings.json"] };
+  await start.click();
+  await page.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  release();
+  const error = page.locator(".uninstall-confirm .uninstall-error");
+  await expect(error).toContainText("Uninstall did not finish: rm failed");
+  await expect(error).toContainText("Done before it stopped:\nremove: /home/.claude/settings.json");
+  await expect(error).toContainText("The app itself is still installed; to remove it, run npm uninstall -g roborepo");
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeEnabled();
 });
 
 // Moving the workspace from its card's menu: the dialog says where it will land (its own folder

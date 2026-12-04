@@ -367,8 +367,9 @@ export function createPackageActionDialog() {
 
 // Choosing where the user's own skills live. The picker browses; under it, the service says where
 // the workspace would land for the folder in view (a `roborepo-workspace` folder inside one that
-// holds other things) or why it can't, and the submit waits for that answer. Resolves with the
-// chosen folder, or null when closed.
+// holds other things) or why it can't, and the submit waits for that answer. It is asked again each
+// time the picker finishes opening a folder, and the submit stays off while one is opening, so it
+// never sends the folder the person just left. Resolves with the chosen folder, or null when closed.
 export function createWorkspaceMoveDialog() {
   const dialogEl = document.getElementById("workspace-move-modal");
   const formEl = document.getElementById("workspace-move-form");
@@ -405,14 +406,18 @@ export function createWorkspaceMoveDialog() {
     }
   }
 
-  pickerEl.addEventListener("change", describe);
+  pickerEl.addEventListener("loadingchange", () => {
+    if (!pickerEl.loading) return void describe();
+    preview += 1;
+    submitEl.disabled = true;
+  });
   document.getElementById("workspace-move-close").addEventListener("click", () => finish(null));
   document.getElementById("workspace-move-cancel").addEventListener("click", () => finish(null));
   dialogEl.addEventListener("cancel", () => finish(null));
   portalWireBackdropClose(dialogEl, () => finish(null));
   formEl.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!submitEl.disabled) finish(pickerEl.value);
+    if (!submitEl.disabled && !pickerEl.loading) finish(pickerEl.value);
   });
 
   function ask() {
@@ -422,8 +427,8 @@ export function createWorkspaceMoveDialog() {
     return new Promise((resolve) => {
       settle = resolve;
       dialogEl.showModal();
-      // The picker keeps its folder between opens, so describe it again even when it doesn't move.
-      pickerEl.open(pickerEl.value || "~").then(describe);
+      // The picker keeps its folder between opens; opening it again describes it again.
+      pickerEl.open(pickerEl.value || "~");
     });
   }
 
@@ -443,13 +448,15 @@ export function createAddSourceDialog() {
   let lookupTimer = null;
 
   // Asks the service what id this location would get, so the field shows what the add will use.
-  // Only the latest lookup fills the field.
+  // Only the latest lookup fills the field; the last location's id is cleared until it answers.
   function deriveId() {
     clearTimeout(lookupTimer);
     const location = locationEl.value.trim();
     idFieldEl.hidden = !location;
-    if (!location || idEdited) return;
+    if (idEdited) return;
     const current = ++lookup;
+    idEl.value = "";
+    if (!location) return;
     lookupTimer = setTimeout(() => {
       api.fetchDefaultSourceId(location)
         .then((result) => {
@@ -482,7 +489,9 @@ export function createAddSourceDialog() {
     event.preventDefault();
     const location = locationEl.value.trim();
     if (!location) return;
-    finish({ location, id: idEl.value.trim() || null });
+    // A derived id is left to the service, which derives it from the location sent, so an add sent
+    // before the lookup answers never carries the id of the location typed before.
+    finish({ location, id: idEdited ? idEl.value.trim() : null });
   });
 
   function ask() {

@@ -66,7 +66,7 @@ export class PackageServiceError extends Error {
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 // What the CLI prints and the portal shows before anything from an unverified source installs.
-export const UNVERIFIED_SOURCE_WARNING = "This repository is not in RoboRepo's trusted catalog. Review each package's contents before installing it.";
+export const UNVERIFIED_SOURCE_WARNING = "This repo is not in RoboRepo's trusted catalog. Review each package's contents before installing it.";
 
 // ---------------------------------------------------------------------------------------------
 // Sources
@@ -210,7 +210,7 @@ function refuseReusedSourceId(sourceId, url) {
   const named = Object.values(readPackageLock().packages).filter((entry) => entry.sourceId === sourceId);
   if (named.some((entry) => entry.url && entry.url !== url)) {
     throw new PackageServiceError(
-      `installed packages still name source ${sourceId} for another repository (${named.map((entry) => entry.packageId).join(", ")}); choose another --id or remove them first`,
+      `installed packages still name source ${sourceId} for another repo (${named.map((entry) => entry.packageId).join(", ")}); choose another --id or remove them first`,
       { code: "refused" },
     );
   }
@@ -275,8 +275,11 @@ function refuseOrphaningDependents(record, verb) {
   }
 }
 
+// The summary is built after the lock is released: a folder's backup status runs Git, which can
+// be slow, and every other package change waits on the lock.
 export function setSourceEnabled(sourceId, enabled) {
-  return withSourceConfig((sources) => setSourceEnabledLocked(sourceId, enabled, sources));
+  const record = withSourceConfig((sources) => setSourceEnabledLocked(sourceId, enabled, sources));
+  return sourceSummary(record, Object.values(readPackageLock().packages));
 }
 
 function setSourceEnabledLocked(sourceId, enabled, sources) {
@@ -284,7 +287,7 @@ function setSourceEnabledLocked(sourceId, enabled, sources) {
   if (record.id === BUILTIN_SOURCE_ID && !enabled) throw new PackageServiceError("the builtin package source cannot be disabled", { code: "refused" });
   if (!enabled && record.enabled) refuseOrphaningDependents(record, "disable");
   writeSourceConfig(sources.map((entry) => (entry.id === record.id ? { ...entry, enabled } : entry)));
-  return sourceSummary({ ...record, enabled }, Object.values(readPackageLock().packages));
+  return { ...record, enabled };
 }
 
 // Refresh one git source, or every enabled git source. A live source is read from disk on every

@@ -11,7 +11,9 @@
 //   empty, which is then cleared of its scaffold; once it holds the user's files, both are refused;
 // - a folder of skills (at its top or in `packages`) becomes the workspace in place, its skills
 //   used where they are, unless the current one holds the user's files or the folder is already
-//   added as a folder source.
+//   added as a folder source;
+// - links in a copied workspace keep their targets; a symlinked alias of the current workspace is
+//   refused as it; a failed cleanup of the old empty workspace still leaves the move done.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -156,6 +158,58 @@ try {
   assert.ok(!fs.existsSync(path.join(outer, "workspace.json")), "the empty workspace left behind is cleared");
   fs.writeFileSync(path.join(outer, "workspace.json"), "{}\n");
   assert.match(run(holdHome, "async (m) => m.planWorkspaceMove('~/team')").error, /Your current workspace is inside ~\/team, which holds 1 file of your own/);
+
+  // Links in a copied workspace: one to a file inside it points inside the copy, so deleting the
+  // old folder does not break it; a relative one to something outside keeps its target.
+  const linkHome = path.join(tmp, "home7");
+  const linkRoot = path.join(linkHome, ".roborepo", "workspace");
+  const linkSkill = path.join(linkRoot, "packages", "mine");
+  fs.mkdirSync(linkSkill, { recursive: true });
+  fs.writeFileSync(path.join(linkRoot, "workspace.json"), "{}\n");
+  fs.writeFileSync(path.join(linkSkill, "SKILL.md"), "# mine\n");
+  fs.writeFileSync(path.join(linkHome, "shared.md"), "shared\n");
+  fs.symlinkSync("SKILL.md", path.join(linkSkill, "inside.md"));
+  fs.symlinkSync(path.join("..", "..", "..", "..", "shared.md"), path.join(linkSkill, "outside.md"));
+  run(linkHome, "async (m) => m.moveWorkspace('~/moved')");
+  const movedSkill = path.join(linkHome, "moved", "packages", "mine");
+  assert.equal(fs.readlinkSync(path.join(movedSkill, "inside.md")), "SKILL.md", "a link inside the workspace stays relative");
+  assert.equal(fs.readlinkSync(path.join(movedSkill, "outside.md")), path.join(linkHome, "shared.md"), "a link outside keeps its target");
+  assert.equal(fs.readFileSync(path.join(movedSkill, "outside.md"), "utf8"), "shared\n");
+
+  // A symlinked alias of the current workspace is that workspace, even when it is empty.
+  const aliasHome = path.join(tmp, "home8");
+  const aliasRoot = path.join(aliasHome, ".roborepo", "workspace");
+  fs.mkdirSync(aliasRoot, { recursive: true });
+  fs.writeFileSync(path.join(aliasRoot, "workspace.json"), "{}\n");
+  fs.symlinkSync(aliasRoot, path.join(aliasHome, "alias"));
+  assert.match(run(aliasHome, "async (m) => m.planWorkspaceMove('~/alias')").error, /already your workspace/);
+  assert.ok(fs.existsSync(path.join(aliasRoot, "workspace.json")));
+
+  // Clearing the empty old workspace can fail after the move is done: the move still stands and
+  // says so, so the caller re-applies the new one.
+  const lockedHome = path.join(tmp, "home9");
+  const lockedRoot = path.join(lockedHome, ".roborepo", "workspace");
+  fs.mkdirSync(lockedRoot, { recursive: true });
+  fs.writeFileSync(path.join(lockedRoot, "workspace.json"), "{}\n");
+  fs.chmodSync(lockedRoot, 0o555);
+  try {
+    const lockedMove = run(lockedHome, "async (m) => m.moveWorkspace('~/next')");
+    assert.equal(lockedMove.mode, "copy");
+    assert.match(lockedMove.cleanupError, /EACCES|permission/i);
+    assert.equal(run(lockedHome, "async (m) => m.workspaceInfo().root"), path.join(lockedHome, "next"));
+  } finally {
+    fs.chmodSync(lockedRoot, 0o755);
+  }
+
+  // A packages folder named with two leading dots is still inside the workspace; `..` leaves it.
+  const dotsRoot = path.join(tmp, "dots");
+  fs.mkdirSync(dotsRoot, { recursive: true });
+  const packagesFolder = (value) => {
+    fs.writeFileSync(path.join(dotsRoot, "workspace.json"), JSON.stringify({ directories: { packages: value } }));
+    return run(home, `async (m, roots) => roots.workspacePackagesFolder(${JSON.stringify(dotsRoot)})`);
+  };
+  assert.equal(packagesFolder("..local"), "..local");
+  assert.equal(packagesFolder("../outside"), "packages");
   console.log("workspace-move-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

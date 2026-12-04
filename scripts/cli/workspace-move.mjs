@@ -72,11 +72,13 @@ export function planWorkspaceMove(input) {
   const skills = isWorkspace(picked) ? null : skillsIn(picked);
   // A folder with other things in it keeps the workspace in its own folder inside it.
   const destination = isWorkspace(picked) || isEmptyOrMissing(picked) || skills ? picked : path.join(picked, WORKSPACE_FOLDER_NAME);
-  const current = path.resolve(workspaceRoot);
-  if (samePath(destination, current)) throw new WorkspaceMoveError(`${displayPath(destination)} is already your workspace`);
+  // Compared as the folders they are on disk, so a symlinked alias of the current workspace is it.
+  const current = canonicalPath(workspaceRoot);
+  const target = canonicalPath(destination);
+  if (samePath(target, current)) throw new WorkspaceMoveError(`${displayPath(destination)} is already your workspace`);
   const own = userFiles(current);
-  if (own.length && (isInside(destination, current) || isInside(current, destination))) {
-    const where = isInside(destination, current)
+  if (own.length && (isInside(target, current) || isInside(current, target))) {
+    const where = isInside(target, current)
       ? `${displayPath(destination)} is inside your current workspace`
       : `Your current workspace is inside ${displayPath(destination)}`;
     throw new WorkspaceMoveError(`${where}, which holds ${filesCount(own)} of your own; pick a folder outside it, or move those files out first`);
@@ -109,16 +111,52 @@ export function moveWorkspace(input) {
   const empty = userFiles(from).length === 0;
   if (plan.mode === "copy") {
     fs.mkdirSync(plan.destination, { recursive: true });
-    if (!empty) fs.cpSync(from, plan.destination, { recursive: true, force: false, errorOnExist: false });
+    if (!empty) {
+      // Links are copied as written, so one to a file inside the workspace points inside the copy.
+      fs.cpSync(from, plan.destination, { recursive: true, force: false, errorOnExist: false, verbatimSymlinks: true });
+      keepOutsideLinks(from, plan.destination);
+    }
   }
   const oldPackages = empty && fs.existsSync(workspaceManifestPath(from)) ? workspacePackagesFolder(from) : "packages";
   initializeWorkspace({ root: plan.destination, packages: plan.packages });
   writeJsonStateAtomic(workspacePointerPath(), { workspaceRoot: plan.destination });
   useWorkspaceRoot(plan.destination);
-  if (empty) clearScaffold(from, oldPackages);
+  // The move is done once the pointer is written, so a failed cleanup is reported beside it
+  // (`cleanupError`) and the caller still re-applies the new workspace.
+  let cleanupError = null;
+  if (empty) {
+    try {
+      clearScaffold(from, oldPackages);
+    } catch (error) {
+      cleanupError = error.message;
+    }
+  }
   // `kept`: the old folder still holds the user's files, so they should check the new one before
   // deleting it. An empty one was cleared above and may now hold the new workspace.
-  return { ...plan, from, fromDisplay: displayPath(from), kept: !empty };
+  return { ...plan, from, fromDisplay: displayPath(from), kept: !empty, cleanupError };
+}
+
+// A relative link in the copy whose target is outside the old workspace would now point somewhere
+// else; it is rewritten to the absolute target it had, so it keeps pointing there.
+function keepOutsideLinks(from, to) {
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!entry.isSymbolicLink()) continue;
+      const link = fs.readlinkSync(full);
+      if (path.isAbsolute(link)) continue;
+      const linkTarget = path.resolve(dir, link);
+      if (samePath(linkTarget, from) || isInside(linkTarget, from)) continue;
+      const copy = path.join(to, path.relative(from, full));
+      fs.rmSync(copy, { force: true });
+      fs.symlinkSync(linkTarget, copy);
+    }
+  };
+  walk(from);
 }
 
 // Removes what initializeWorkspace() made in a workspace that holds none of the user's files: its
@@ -229,13 +267,30 @@ function resolveFolder(input) {
   return raw && path.isAbsolute(raw) ? path.resolve(raw) : null;
 }
 
+// The folder's identity on disk: a symlinked alias is the folder it points to. A path that does not
+// exist yet is its nearest existing parent's identity plus the rest of the path.
+function canonicalPath(target) {
+  const rest = [];
+  let current = path.resolve(target);
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(current), ...rest);
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(target);
+      rest.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
 function samePath(a, b) {
   return path.resolve(a) === path.resolve(b);
 }
 
 function isInside(child, parent) {
   const rel = path.relative(parent, child);
-  return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+  return Boolean(rel) && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 export function displayPath(target) {

@@ -128,10 +128,19 @@ function createRepositorySourcesSurface({ host, info, onPending, onAutoDiscovery
     addFolder();
   });
   picker.addEventListener("change", clearPathError);
+  // While the picker opens a folder its value is about to move, and before the first listing it has
+  // none, so Add waits for both: it never submits the folder the person just left.
+  let adding = false;
+  const syncSubmit = () => {
+    slot("add-submit").disabled = adding || picker.loading || !picker.value;
+  };
+  picker.addEventListener("loadingchange", syncSubmit);
+  syncSubmit();
 
   async function addFolder() {
-    const submit = slot("add-submit");
-    submit.disabled = true;
+    if (adding || picker.loading || !picker.value) return;
+    adding = true;
+    syncSubmit();
     try {
       const ok = await run(() => api.addSource({ path: picker.value }), { onError: handleAddError });
       if (ok) {
@@ -139,7 +148,8 @@ function createRepositorySourcesSurface({ host, info, onPending, onAutoDiscovery
         setAddFormOpen(false);
       }
     } finally {
-      submit.disabled = false;
+      adding = false;
+      syncSubmit();
     }
   }
 

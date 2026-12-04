@@ -48,6 +48,9 @@ export async function portalSendJson(method, path, body) {
     const isStructured = data.error && typeof data.error === "object";
     const err = new Error(isStructured ? data.error.message : data.error || data.message || "request failed");
     err.status = res.status;
+    // The whole response, for a caller whose failed result still says what happened (an uninstall
+    // that stopped partway lists what it had already removed).
+    err.body = data;
     if (isStructured) {
       err.code = data.error.code;
       err.resolution = data.error.resolution;

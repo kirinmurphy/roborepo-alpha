@@ -2,7 +2,9 @@
 // hands a page a folder's full path, so the portal server lists folders (GET /api/folders) and this
 // element shows them. The folder being viewed is the choice: open a folder to go into it, use the
 // path's segments or Up to go back. `value` is the chosen folder's full path; a "change" event
-// fires each time it moves. Styles live in base.css under "Folder picker".
+// fires each time it moves. `loading` is true while a folder is being opened, when `value` may be
+// about to move, and a "loadingchange" event fires as it turns on and off: a form that submits
+// `value` waits for it. Styles live in base.css under "Folder picker".
 //
 // Where the portal's machine can show one, Browse… opens the operating system's own folder window
 // (POST /api/folders/native) and moves the picker to the folder chosen there. Where it can't (over
@@ -21,6 +23,7 @@ class FolderPicker extends HTMLElement {
   #parent = null;
   #hidden = false;
   #request = 0;
+  #loading = false;
   #crumbs;
   #up;
   #list;
@@ -68,10 +71,15 @@ class FolderPicker extends HTMLElement {
     return this.#value;
   }
 
+  get loading() {
+    return this.#loading;
+  }
+
   // Shows `path` (`~` when empty). A folder that can't be opened leaves the current one chosen and
   // says why.
   async open(path = "") {
     const current = ++this.#request;
+    this.#setLoading(true);
     this.#status.textContent = "Loading…";
     this.#status.classList.remove("error");
     let data;
@@ -81,6 +89,7 @@ class FolderPicker extends HTMLElement {
       if (current !== this.#request) return;
       this.#status.textContent = error.message;
       this.#status.classList.add("error");
+      this.#setLoading(false);
       return;
     }
     if (current !== this.#request) return;
@@ -95,25 +104,36 @@ class FolderPicker extends HTMLElement {
     const changed = this.#value !== data.path;
     this.#value = data.path;
     if (changed) this.dispatchEvent(new Event("change", { bubbles: true }));
+    this.#setLoading(false);
+  }
+
+  #setLoading(loading) {
+    if (this.#loading === loading) return;
+    this.#loading = loading;
+    this.setAttribute("aria-busy", String(loading));
+    this.dispatchEvent(new Event("loadingchange", { bubbles: true }));
   }
 
   // The window opens on the portal's machine, usually in front of this browser. A cancel leaves the
-  // picker where it was; a failure says why and leaves the in-page browsing to finish the job.
+  // picker where it was; a failure says why and leaves the in-page browsing to finish the job. The
+  // picker is loading while the window is open, since `value` may be about to move.
   async #browseNatively() {
     this.#browse.disabled = true;
+    this.#setLoading(true);
     this.#status.classList.remove("error");
     this.#status.textContent = "Choose a folder in the window that opened.";
     try {
       const data = await portalPostJson("/api/folders/native", { start: this.#value });
       if (!this.isConnected) return;
       this.#status.textContent = "";
-      if (data.path) await this.open(data.path);
+      if (data.path) return await this.open(data.path);
     } catch (error) {
       this.#status.textContent = error.message;
       this.#status.classList.add("error");
     } finally {
       this.#browse.disabled = false;
     }
+    this.#setLoading(false);
   }
 
   // Each segment of the path (from the server, so Windows drives split right) opens that folder.

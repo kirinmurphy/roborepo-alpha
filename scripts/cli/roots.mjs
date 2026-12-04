@@ -99,7 +99,8 @@ export function workspacePackagesFolder(root) {
   }
   if (typeof folder !== "string" || !folder) return "packages";
   const rel = path.relative(root, path.resolve(root, folder));
-  return rel.startsWith("..") || path.isAbsolute(rel) ? "packages" : rel || ".";
+  // `..` as a whole segment leaves the workspace; a name such as `..local` does not.
+  return rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? "packages" : rel || ".";
 }
 
 // Points this process at `root` after the pointer on disk changed. Only the workspace move calls it.

@@ -105,7 +105,7 @@ async function applyBucket(payload, errSlot) {
 // once, when its parent is turned on, so turning one on there opens no further offer.
 async function handleToggle(item, enabled, { offer = true } = {}) {
   // Switching on a GitHub package not installed yet installs it, then turns it on.
-  if (enabled && packageNeedsInstall(item.packageState)) return installAndTurnOn([item.packageState.qualifiedName]);
+  if (enabled && packageNeedsInstall(item.packageState)) return keepTurnOnError(() => installAndTurnOn([item.packageState.qualifiedName]));
   let data;
   try {
     data = await api.toggleItem(item.toggle, item.id, enabled);
@@ -113,9 +113,11 @@ async function handleToggle(item, enabled, { offer = true } = {}) {
     if (enabled || err.code !== "INCLUDED_IN_SELECTED") throw err;
     data = await disableWithDependents(item, err.details?.includedBy || []);
   }
-  // Re-render from the authoritative post-mutation snapshot. Turning a package on or off can change
-  // its installed and active state too, so the package view is re-read with it.
-  if (data.config) await applyMutationSnapshot(data.config);
+  // Re-render from a fresh, sequenced read rather than the response's snapshot: a read that ran
+  // meanwhile may already show a later change, which an older response must not put back. Turning
+  // a package on or off can change its installed and active state too, so the package view is
+  // re-read with it.
+  if (data.config) await reloadAll();
   void offerHookReview(data.hookHarnesses);
   if (offer && enabled && data.recommendations?.length) await offerRecommendations(item, data.recommendations);
 }
@@ -174,7 +176,7 @@ async function handleBulkToggle(section, items, enabled) {
       items.map((item) => item.id),
       enabled,
     );
-    if (data.config) await applyMutationSnapshot(data.config);
+    if (data.config) await reloadAll();
     // One read and at most one offer for the whole batch, not one per package.
     void offerHookReview(data.hookHarnesses);
   } catch (err) {
@@ -630,16 +632,29 @@ async function installAndTurnOn(refs) {
 }
 
 // After an install: turn the installed packages on, then re-read everything. The install already
-// happened, so a failed turn-on says so and leaves the packages installed and off.
+// happened, so a failed turn-on says so and leaves the packages installed and off. Its error is
+// marked `afterReload`: the re-read has already redrawn the row or card that started it.
 async function turnOnInstalled(ids) {
   try {
     if (ids.length === 1) await api.toggleItem("package", ids[0], true);
     else if (ids.length > 1) await api.bulkTogglePackages(ids, true);
   } catch (err) {
     await reloadAll();
-    throw new Error(`Installed, but turning it on failed: ${err.message}`);
+    throw Object.assign(new Error(`Installed, but turning it on failed: ${err.message}`), { afterReload: true });
   }
   await reloadAll();
+}
+
+// A switch shows its error on its own row, but a turn-on that failed after an install has already
+// redrawn that row; its error goes to the sources status line instead, which survives the redraw.
+async function keepTurnOnError(action) {
+  try {
+    await action();
+  } catch (err) {
+    if (!err.afterReload) throw err;
+    sourcesState.status = { text: err.message, error: true };
+    render(lastSnapshot);
+  }
 }
 
 function removeFlow(item) {
@@ -659,7 +674,9 @@ function removeFlow(item) {
 
 // Install All is bound to the preview it showed, as a single install is: if the source moved in
 // between, the refusal carries the new set, which replaces the dialog's contents and asks again.
-async function installAllFlow(source) {
+// The source's packages in the accepted set turn on, with `alsoTurnOn` (the source switch's packages
+// that were installed already) in the same step.
+async function installAllFlow(source, { alsoTurnOn = [] } = {}) {
   const title = `Install all from ${tmpl.sourceName(source)}`;
   const flow = packageActionDialog.open({ title, body: tmpl.loadingText("Reading what it would install…"), confirmLabel: "Install All", loading: true });
   let preview;
@@ -674,14 +691,19 @@ async function installAllFlow(source) {
     } catch (err) {
       if (!err.details?.planChanged) throw err;
       preview = { ...preview, packages: err.details.preview, plan: err.details.plan, warning: err.details.warning ?? null };
-      return { body: tmpl.installAllPreviewBody(preview, { notice: err.message }) };
+      return { body: tmpl.installAllPreviewBody(preview, { notice: err.message }), confirmLabel: installAllLabel(preview) };
     }
     // The source's own packages turn on; a dependency from elsewhere comes on with what needs it.
-    await turnOnInstalled(preview.packages.map((entry) => entry.qualifiedName).filter((name) => name.startsWith(`${source.id}/`)).map((name) => name.split("/").pop()));
+    const installed = preview.packages.map((entry) => entry.qualifiedName).filter((name) => name.startsWith(`${source.id}/`)).map((name) => name.split("/").pop());
+    await turnOnInstalled([...new Set([...alsoTurnOn, ...installed])]);
     return true;
   };
-  flow.show({ title, body: tmpl.installAllPreviewBody(preview), confirmLabel: `Install and Turn On ${preview.packages.length}`, onConfirm: confirm });
+  flow.show({ title, body: tmpl.installAllPreviewBody(preview), confirmLabel: installAllLabel(preview), onConfirm: confirm });
   return flow.closed;
+}
+
+function installAllLabel(preview) {
+  return `Install and Turn On ${preview.packages.length}`;
 }
 
 // Repos whose skills that are off the user has opened, so the list stays open across re-renders.
@@ -703,9 +725,10 @@ const sourceCallbacks = {
       const where = moved.mode === "adopt" || moved.mode === "use" ? `Using ${moved.display}.`
         : moved.kept ? `Moved your skills to ${moved.display}. ${moved.fromDisplay} is unchanged; delete it once you've checked the new one.`
         : `Your skills now go in ${moved.display}.`;
+      const cleanup = moved.cleanupError ? ` RoboRepo could not clear what it had made in ${moved.fromDisplay}: ${moved.cleanupError}` : "";
       sourcesState.status = moved.applied
-        ? { text: where }
-        : { text: `${where} Re-applying them to your harnesses failed: ${moved.applyError}. Run roborepo workspace apply.`, error: true };
+        ? { text: `${where}${cleanup}`, error: Boolean(cleanup) }
+        : { text: `${where}${cleanup} Re-applying them to your harnesses failed: ${moved.applyError}. Run roborepo workspace apply.`, error: true };
     } catch (err) {
       sourcesState.status = { text: err.message, error: true };
     } finally {
@@ -766,9 +789,16 @@ const sourceCallbacks = {
       return;
     }
     const toInstall = items.filter((item) => packageNeedsInstall(item.packageState));
-    if (toInstall.length >= 2 && !(await installAllFlow(source))) throw new Error("");
-    if (toInstall.length === 1) await installPackages([toInstall[0].packageState.qualifiedName]);
-    await turnOnInstalled(items.map((item) => item.id));
+    await keepTurnOnError(async () => {
+      if (toInstall.length >= 2) {
+        // The dialog turns on what it installed, and the packages installed already, in one step.
+        const installedIds = items.filter((item) => !packageNeedsInstall(item.packageState)).map((item) => item.id);
+        if (!(await installAllFlow(source, { alsoTurnOn: installedIds }))) throw new Error("");
+        return;
+      }
+      if (toInstall.length === 1) await installPackages([toInstall[0].packageState.qualifiedName]);
+      await turnOnInstalled(items.map((item) => item.id));
+    });
   },
   // Removing a source takes its installed packages with it: each is turned off and removed (a
   // GitHub copy deleted, a folder's files left), then the source is forgotten.
@@ -918,14 +948,6 @@ function showError(err) {
   console.error(err);
 }
 
-// A toggle's response carries the snapshot right after its change. It is applied once the package
-// view is re-read with it, unless a read that started meanwhile already applied something newer.
-async function applyMutationSnapshot(snap) {
-  const seq = claimConfigRead();
-  await loadPackageState();
-  if (seq === configReadSeq) applySnapshot(snap);
-}
-
 // The config snapshot, or null when the server cannot build it. A name clash between two sources
 // stops the package catalog from loading until one of them is installed, and the snapshot with it;
 // the page then still draws the package tabs and Sources, which is where the clash is resolved.
@@ -939,7 +961,7 @@ let configReadSeq = 0;
 function claimConfigRead() {
   return ++configReadSeq;
 }
-async function fetchConfigOrNull(seq = claimConfigRead()) {
+async function fetchConfigOrNull(seq) {
   try {
     const snap = await api.fetchConfig();
     if (seq !== configReadSeq) return STALE;
@@ -956,8 +978,9 @@ async function load() {
   try {
     const seq = claimConfigRead();
     const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState(), loadPackageState()]);
+    if (seq !== configReadSeq) return;
     lastSetup = setup;
-    if (seq === configReadSeq) applySnapshot(snap);
+    applySnapshot(snap);
   } catch (e) {
     showError(e);
   } finally {
@@ -968,7 +991,10 @@ async function load() {
 // The banner runs the harness check itself; this only re-reads what it changed. The page's own
 // poll already re-reads setup state, so the banner does not watch it separately.
 async function reloadSetup() {
-  const [snap, setup] = await Promise.all([fetchConfigOrNull(), api.fetchSetupState()]);
+  const seq = claimConfigRead();
+  const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState()]);
+  // A read that started meanwhile applies its own, newer setup and snapshot.
+  if (seq !== configReadSeq) return;
   lastSetup = setup;
   applySnapshot(snap);
 }
