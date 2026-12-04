@@ -109,9 +109,13 @@ with the repo link beside its name and Remove for the source. Items whose
 source is gone go under Without a Source. `unresolved` and `shadowed` entries go in Needs Attention
 on their source's tab, as do collisions, each with Install for one candidate. A GitHub package not
 installed yet keeps its switch: `handleToggle` installs it (reading the preview and installing its
-plan, without showing it) and enables it. Adding a GitHub source with one package does the same.
+plan, without showing it) and enables it. A preview with `needsConfirmation` (a source outside the
+trusted catalog) is shown first instead, through `confirmInstall`, with its warning; Cancel
+installs nothing and flips the switch back. Adding a GitHub source with one package does the same.
 The group switch (`onGroupToggle`) installs what is missing, through the Install All dialog when
-that is two or more, then enables every package; off disables them all. `checkForUpdates` refreshes
+that is two or more, then enables every package; when it installs exactly one, that one goes
+through the same `needsConfirmation` check, and Cancel leaves the group switch off. Off disables
+them all. `checkForUpdates` refreshes
 each enabled GitHub source when the page loads and then at most hourly while it is open, and
 re-reads everything when one changed. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
 are described in [package-sources.md](package-sources.md#the-portal).
