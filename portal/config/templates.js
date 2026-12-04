@@ -944,8 +944,8 @@ export function sourcesToolbar(tab, state, { onAdd }) {
 // `~/…` path, or the folder chosen for the workspace), links a repo, and carries, for a source with
 // two or more packages, the group switch that turns them all on or off, then the menu holding
 // Remove. The workspace has no group switch: the user's own skills are made one at a time for
-// different jobs, so turning them all on or off together is not a choice anyone makes. A row has no Remove: its switch turns it off,
-// and the header removes the source. A folder also says where it is and whether it is backed up.
+// different jobs, so turning them all on or off together is not a choice anyone makes. A row has
+// no Remove: its switch turns it off, and the header removes the source. A folder also says where it is and whether it is backed up.
 // Callbacks: onRemove(source), onGroupToggle(source, items, enabled). `workspace`: GET
 // /api/workspace, or null.
 export function sourceCard(source, items, callbacks, sectionCallbacks, { workspace = null } = {}) {

@@ -118,11 +118,10 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(page.getByRole("heading", { name: "Sources" })).toHaveCount(0);
   await page.getByRole("tab", { name: /Local/ }).click();
   await expect(page.locator(".sources-onboarding")).toHaveCount(0);
-  await expect(sourceRow(page, "local")).toContainText("UI Own Pkg");
+  await expect(sourceRow(page, "local").locator(".item-label")).toHaveText(["UI Own Pkg", "UI Own Pkg Two"]);
   await expect(page.locator(".sources-toolbar")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add a Folder" })).toHaveCount(0);
   // Two skills, yet no group switch: the workspace's skills are switched one at a time.
-  await expect(sourceRow(page, "local")).toContainText("UI Own Pkg Two");
   await expect(sourceRow(page, "local").locator(".panel-head config-toggle")).toHaveCount(0);
   // The workspace card is titled by its folder; its menu holds Move instead of Remove.
   const workspaceTitle = sourceRow(page, "local").locator(".source-title h2");
