@@ -7,12 +7,12 @@ import { removeFixtureContents, backlogUrlFor } from "./helpers.mjs";
 import { codexHookGuidance } from "../../harnesses/codex/hook-guidance.mjs";
 import { buildBehaviorView } from "../../cli/config.mjs";
 
-// The package view a switch's reload reads. It may re-read the config snapshot too, but these are
-// the reads every reload sends.
-const PACKAGE_VIEW_READS = ["/api/packages", "/api/packages/sources", "/api/workspace"];
+// Every read a switch's reload sends: the config snapshot and the package view. The page applies
+// the snapshot only after all of them have answered.
+const RELOAD_READS = ["/api/config", "/api/packages", "/api/packages/sources", "/api/workspace"];
 
-// Resolves once a GET to each of `paths` has answered in full, then one animation frame later, by
-// when the page has applied what they carried; so a later assertion sees what they left rather
+// Resolves once a GET to each of `paths` has answered in full, then one animation frame later. When
+// `paths` are all the reads a reload awaits, that is by when the page has applied what they carried; so a later assertion sees what they left rather
 // than passing before an older state could be put back. Call it before the action that sends the
 // reads. Responses that arrive while `counts()` is false are passed over.
 function readsApplied(page, paths, counts = () => true) {
@@ -21,7 +21,7 @@ function readsApplied(page, paths, counts = () => true) {
     && new URL(response.url()).pathname === pathname));
   return Promise.all(waits).then(async (responses) => {
     for (const response of responses) await response.finished();
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+    await nextFrame(page);
   });
 }
 
@@ -30,11 +30,19 @@ function readsApplied(page, paths, counts = () => true) {
 // that arrives after that answer is the first one those waits count.
 function answeredSwitch(page, id) {
   let answered = false;
-  page.on("response", (response) => {
+  const onResponse = (response) => {
     const request = response.request();
-    if (request.method() === "POST" && new URL(response.url()).pathname === "/api/config/packages" && request.postDataJSON()?.id === id) answered = true;
-  });
+    if (request.method() !== "POST" || new URL(response.url()).pathname !== "/api/config/packages" || request.postDataJSON()?.id !== id) return;
+    answered = true;
+    page.off("response", onResponse);
+  };
+  page.on("response", onResponse);
   return () => answered;
+}
+
+// One animation frame, by when the page has applied a response it already received.
+function nextFrame(page) {
+  return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
 }
 
 // The header bar holds the primary pages; the secondary ones live only in its ⋮ menu, and below
@@ -499,16 +507,17 @@ test.describe("Agents page", () => {
     holdNextRead = new Promise((resolve) => { releaseRead = resolve; });
     const heldRead = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === "/api/config");
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await heldRead;
+    const heldRequest = await heldRead;
     // The poll's own package reads may still be answering, so only reads after the switch count.
-    const switchReloaded = readsApplied(page, PACKAGE_VIEW_READS, answeredSwitch(page, first.id));
+    const switchReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, first.id));
     await rowFor(first).getByRole("checkbox").dispatchEvent("click");
     await switchReloaded;
     expect(on.has(first.id)).toBe(true);
     await expect(rowFor(first).getByRole("checkbox")).toBeChecked();
-    const heldReadApplied = readsApplied(page, ["/api/config"]);
+    // Waits on the held read itself, not on whichever config read answers next.
     releaseRead();
-    await heldReadApplied;
+    await (await heldRequest.response()).finished();
+    await nextFrame(page);
     // Checked once, not retried: a retried check could pass on a later poll that put it right.
     expect(await rowFor(first).getByRole("checkbox").isChecked()).toBe(true);
 
@@ -519,13 +528,13 @@ test.describe("Agents page", () => {
     await rowFor(first).getByRole("checkbox").dispatchEvent("click");
     await expect.poll(() => on.has(first.id)).toBe(false);
     holdResponseFor = null;
-    const secondReloaded = readsApplied(page, PACKAGE_VIEW_READS, answeredSwitch(page, second.id));
+    const secondReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, second.id));
     await rowFor(second).getByRole("checkbox").dispatchEvent("click");
     await secondReloaded;
     expect(on.has(second.id)).toBe(true);
     await expect(rowFor(second).getByRole("checkbox")).toBeChecked();
     // Only reads after the held response lands are its reload, not the second switch's.
-    const heldReloaded = readsApplied(page, PACKAGE_VIEW_READS, answeredSwitch(page, first.id));
+    const heldReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, first.id));
     releaseResponse();
     await heldReloaded;
     expect(await rowFor(second).getByRole("checkbox").isChecked()).toBe(true);
