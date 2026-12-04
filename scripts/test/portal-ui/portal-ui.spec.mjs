@@ -7,10 +7,34 @@ import { removeFixtureContents, backlogUrlFor } from "./helpers.mjs";
 import { codexHookGuidance } from "../../harnesses/codex/hook-guidance.mjs";
 import { buildBehaviorView } from "../../cli/config.mjs";
 
-// Lets responses that just arrived finish applying, so a later assertion sees what they left
-// rather than passing before an older state could be put back.
-function settle(page) {
-  return page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+// The package view a switch's reload reads. It may re-read the config snapshot too, but these are
+// the reads every reload sends.
+const PACKAGE_VIEW_READS = ["/api/packages", "/api/packages/sources", "/api/workspace"];
+
+// Resolves once a GET to each of `paths` has answered in full, then one animation frame later, by
+// when the page has applied what they carried; so a later assertion sees what they left rather
+// than passing before an older state could be put back. Call it before the action that sends the
+// reads. Responses that arrive while `counts()` is false are passed over.
+function readsApplied(page, paths, counts = () => true) {
+  const waits = paths.map((pathname) => page.waitForResponse((response) => counts()
+    && response.request().method() === "GET"
+    && new URL(response.url()).pathname === pathname));
+  return Promise.all(waits).then(async (responses) => {
+    for (const response of responses) await response.finished();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+  });
+}
+
+// Returns a check that turns true once a POST to /api/config/packages for `id` has answered. Response
+// events arrive in order, and this listener is added before the waits that use it, so a response
+// that arrives after that answer is the first one those waits count.
+function answeredSwitch(page, id) {
+  let answered = false;
+  page.on("response", (response) => {
+    const request = response.request();
+    if (request.method() === "POST" && new URL(response.url()).pathname === "/api/config/packages" && request.postDataJSON()?.id === id) answered = true;
+  });
+  return () => answered;
 }
 
 // The header bar holds the primary pages; the secondary ones live only in its ⋮ menu, and below
@@ -476,13 +500,17 @@ test.describe("Agents page", () => {
     const heldRead = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === "/api/config");
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await heldRead;
+    // The poll's own package reads may still be answering, so only reads after the switch count.
+    const switchReloaded = readsApplied(page, PACKAGE_VIEW_READS, answeredSwitch(page, first.id));
     await rowFor(first).getByRole("checkbox").dispatchEvent("click");
-    await expect.poll(() => on.has(first.id)).toBe(true);
-    await settle(page);
+    await switchReloaded;
+    expect(on.has(first.id)).toBe(true);
     await expect(rowFor(first).getByRole("checkbox")).toBeChecked();
+    const heldReadApplied = readsApplied(page, ["/api/config"]);
     releaseRead();
-    await settle(page);
-    await expect(rowFor(first).getByRole("checkbox")).toBeChecked();
+    await heldReadApplied;
+    // Checked once, not retried: a retried check could pass on a later poll that put it right.
+    expect(await rowFor(first).getByRole("checkbox").isChecked()).toBe(true);
 
     // One switch's response is held while another switch is turned on and settles. The held
     // response's snapshot predates the second change, so it must not turn the second row back off.
@@ -491,15 +519,17 @@ test.describe("Agents page", () => {
     await rowFor(first).getByRole("checkbox").dispatchEvent("click");
     await expect.poll(() => on.has(first.id)).toBe(false);
     holdResponseFor = null;
+    const secondReloaded = readsApplied(page, PACKAGE_VIEW_READS, answeredSwitch(page, second.id));
     await rowFor(second).getByRole("checkbox").dispatchEvent("click");
-    await expect.poll(() => on.has(second.id)).toBe(true);
+    await secondReloaded;
+    expect(on.has(second.id)).toBe(true);
     await expect(rowFor(second).getByRole("checkbox")).toBeChecked();
-    const settled = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/packages");
+    // Only reads after the held response lands are its reload, not the second switch's.
+    const heldReloaded = readsApplied(page, PACKAGE_VIEW_READS, answeredSwitch(page, first.id));
     releaseResponse();
-    await settled;
-    await settle(page);
-    await expect(rowFor(second).getByRole("checkbox")).toBeChecked();
-    await expect(rowFor(first).getByRole("checkbox")).not.toBeChecked();
+    await heldReloaded;
+    expect(await rowFor(second).getByRole("checkbox").isChecked()).toBe(true);
+    expect(await rowFor(first).getByRole("checkbox").isChecked()).toBe(false);
   });
 
   test("an enable whose recommendations have no row on the page opens no dialog", async ({ page }) => {
