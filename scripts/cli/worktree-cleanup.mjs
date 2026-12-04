@@ -115,7 +115,21 @@ function mainCheckout(cwd) {
 async function runningPaths(discover, callers) {
   const result = await discover();
   if (!Array.isArray(result?.instances)) throw new Error("running process discovery unavailable; cleanup kept all worktrees");
-  return new Set(result.instances.filter((instance) => !callers.has(instance.pid)).map((instance) => instance.project?.projectRoot).filter(Boolean));
+  return new Set(result.instances.filter((instance) => !callers.has(instance.process?.pid)).map((instance) => instance.project?.projectRoot).filter(Boolean));
+}
+
+// Discovery returns one record per listener, with the pid under `process` and the port under `bind`;
+// a server listening on several ports is one entry here.
+function checkoutServers(instances, checkoutPath, callers = new Set()) {
+  const byPid = new Map();
+  for (const instance of instances) {
+    const pid = instance.process?.pid;
+    if (instance.project?.projectRoot !== checkoutPath || callers.has(pid)) continue;
+    const server = byPid.get(pid) ?? { pid, ports: [] };
+    if (instance.bind?.port != null && !server.ports.includes(instance.bind.port)) server.ports.push(instance.bind.port);
+    byPid.set(pid, server);
+  }
+  return [...byPid.values()];
 }
 
 async function worktreeTip(mainPath, worktree) {
@@ -181,7 +195,7 @@ export async function previewRepositoryWorktree({ repositoryId, branch, stateRoo
   const { main, worktree } = repositoryWorktree(repositoryId, branch, stateRoot);
   const found = await discover();
   if (!Array.isArray(found?.instances)) return { action: "kept", eligible: false, reason: "server discovery unavailable" };
-  const servers = found.instances.filter((item) => item.project?.projectRoot === worktree.path).map((item) => ({ pid: item.pid, ports: item.ports || [] }));
+  const servers = checkoutServers(found.instances, worktree.path);
   const result = await previewWorktreeDiscard({ mainPath: main, repositoryId, worktree, stateRoot, servers, activePlans: () => activeWorktreeNames(main) });
   if (result.target) { const { path: privatePath, repositoryPath, ...target } = result.target; result.target = target; }
   return result;
@@ -265,8 +279,7 @@ export async function worktreeDiscardCommand(args) {
   if (!options.apply) {
     const found = await discoverInstances();
     if (!Array.isArray(found?.instances)) throw new Error("server discovery unavailable");
-    const callers = await callerProcessIds();
-    common.servers = found.instances.filter((item) => item.project?.projectRoot === worktree.path && !callers.has(item.pid)).map((item) => ({ pid: item.pid, ports: item.ports || [] }));
+    common.servers = checkoutServers(found.instances, worktree.path, await callerProcessIds());
   }
   const result = options.apply
     ? await applyWorktreeDiscard({ ...common, receipt: options.receipt, requiredScope: options.plan ? "leftovers" : null, stop: stopCheckoutServers })
