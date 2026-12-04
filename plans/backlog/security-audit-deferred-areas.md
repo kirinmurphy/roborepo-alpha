@@ -13,8 +13,8 @@ worktree:
 ## Summary
 
 The first full security audit of RoboRepo (run 1, December 2026) ran out of budget before it could
-review three areas its own coverage critics flagged as risky. This plan runs a second, scoped audit
-(run 2) with the same security-audit skill, covering only those three areas, so the audit record no
+review three areas its own gap-checking agents flagged as risky. This plan runs a second audit pass
+(run 2) with the same security-audit skill, scoped to only those three areas, so the audit record no
 longer has a known hole. Each area sits where an agent's input reaches a process or a verdict the
 developer trusts:
 
@@ -28,15 +28,27 @@ The run produces findings, not code. Anything it confirms or leaves as a lead go
 
 ## Context
 
+### Terms the audit skill uses
+
+| Term | Meaning |
+| --- | --- |
+| Unit | One audited slice: a surface, the trust boundary it crosses, and an attack class |
+| Coverage ledger | `coverage-ledger.json`, every unit and its status (`planned`, `covered`, `deferred`, `out_of_scope`, and so on) |
+| Reconnaissance | Agents that map the code before hunting |
+| Hunter | An agent assigned one unit to look for vulnerabilities |
+| Coverage critic | An agent that reviews a wave of hunting for gaps and may add units; a final-clean critic does one last gap check |
+| Candidate | A possible finding a hunter reports |
+| Verifier | A fresh agent that checks a candidate independently; it ends *confirmed*, *rejected*, or *needs validation* (the deciding fact cannot be settled from source) |
+| Fingerprint | A stable id for one finding's root cause, used to link records across runs |
+
 ### Run 1
 
 Run 1 audited the whole repository at commit `1cbfdd3f` with the `standard` profile and a budget of
 30 agent invocations, and spent 29. It ran **source-only**: the skill executes target code only
 inside an OS-enforced sandbox, and none could be created from inside the agent's own sandbox. It
-ended with 0 confirmed findings and 16 leads marked *needs validation*, meaning the deciding fact
-could not be settled from source.
+ended with 0 confirmed findings and 16 leads marked *needs validation*.
 
-Its coverage ledger, the file listing every audited unit and its status, records the three areas
+Its coverage ledger records the three areas
 below as `deferred` with reason `budget_cannot_reserve_critics_and_validation`: critics accepted
 them, but the budget left had to be kept for the final critic and for verifying existing records.
 The run-1 files sit in the security-audit skill's default output folder for this repo, under
@@ -51,12 +63,15 @@ hold. This plan does not touch them.
 Each unit below is copied from run 1's ledger: its entry paths, and why the critic accepted it.
 Paths are repo-relative.
 
-**1. Worktree restore and legacy-recovery destination.** `roborepo git worktrees restore` and the
-legacy-recovery command take a `--destination` from the caller and pass it, with a snapshot ref, to
-`git worktree add`. The guards are `path.resolve`, an "already exists" check, and a symlink-ancestor
-walk (`modules/repositories/worktree-snapshot.mjs` around line 89, and
-`modules/repositories/worktree-legacy-recovery.mjs` around line 101). The snapshot id is checked
-against a fixed `refs/roborepo/worktree-archives/<uuid>` pattern. The question is whether an
+**1. Worktree restore destination.** `roborepo git worktrees restore <ref> --destination <path>`
+takes both values from the caller (`scripts/cli/worktree-cleanup.mjs`). A ref under
+`refs/roborepo/abandoned/` goes to the legacy-backup restore
+(`modules/repositories/worktree-legacy-recovery.mjs` around line 101); any other goes to the
+snapshot restore (`modules/repositories/worktree-snapshot.mjs` around line 89), which alone checks
+the ref against a fixed `refs/roborepo/worktree-archives/<uuid>` pattern. Both paths pass the
+destination to `git worktree add` after `path.resolve`, an "already exists" check, and a
+symlink-ancestor walk. The separate `legacy-recovery` command takes no destination, but reviews and
+discards the same legacy refs. The question is whether an
 agent-chosen destination or ref lets an auto-allowed, unsandboxed process write somewhere the agent
 sandbox forbids.
 
@@ -102,9 +117,11 @@ applying when RoboRepo does not manage them can produce a "protected" verdict th
 
 ### Source changed since run 1
 
-Between run 1's commit and `7f97d8eb`, three files these units reach changed:
+Between run 1's commit and `7f97d8eb`, files in or near these units changed, among them
 `scripts/cli/worktree-cleanup.mjs` (worktree cleanup now skips the session running it),
-`modules/forge/contract.mjs`, and `modules/forge/providers/github/pull-requests.mjs`. Run 1 never
+`modules/repositories/worktree-artifacts.mjs`, `manifests/inventory/agent-permissions.json`,
+`scripts/harnesses/contract.mjs`, `modules/forge/contract.mjs`, and
+`modules/forge/providers/github/pull-requests.mjs`. Run 1 never
 reviewed these units, so nothing from it is carried forward as evidence; the change only means the
 run must pin its own source commit.
 
@@ -131,12 +148,13 @@ run must pin its own source commit.
 | Skill and mode | `security-audit`, full audit mode, scoped run | The skill's scoped mode seeds ledger units only for named surfaces and labels everything else `out_of_scope`, never `covered` |
 | Profile | `standard` | Same as run 1, so critic and verifier rules match and the two ledgers compare directly |
 | Scope | The three units above, with their run-1 starting paths and companion blocks | Recon and hunters start where run 1's critics pointed |
-| Prior run | Run 1's folder, passed explicitly | The skill looks for prior runs beside the output folder; run 2's output lives elsewhere (next row), so the run must be told where run 1 is |
+| Prior run | Run 1's folder, passed explicitly | Run 1 sits in the skill's default folder and run 2 in a scratch folder (next row), so naming run 1 removes any guesswork; `run-metadata.json` records it under prior runs |
 | Output folder | `run-2/` inside the folder `roborepo scratch security-audit-roborepo` prints | RoboRepo's temporary-files rule sends skill output that defaults to the home folder into a scratch folder instead |
 | Source ref | The `main` commit at launch, clean checkout | Recorded in `run-metadata.json` |
 | Execution | Source-only, unless the open question below is answered the other way | See Open questions |
 
-The scratch folder is deleted 14 days after its last change. Run 1's folder is not under scratch and
+Any later `roborepo scratch` call may remove a scratch folder: once it has gone 14 days unchanged,
+or sooner, oldest first, while the scratch store is over 500 MB. Run 1's folder is not under scratch and
 stays. So before closing, this plan records run 2's results in its own Verification section and
 moves every lead into a fix plan; the scratch copy is a working copy only.
 
@@ -179,11 +197,11 @@ Prior run: <run-1 folder>. Output folder: <scratch folder>/run-2.
 
 ```mermaid
 flowchart LR
-  R[Run 2 records] --> C{Final status}
-  C -->|confirmed| F[Fix plan]
-  C -->|needs validation| F
-  C -->|rejected or covered, no finding| V[This plan's Verification section]
-  F --> V
+  R[Run 2 records] -->|each gets| C{Final status}
+  C -->|confirmed: added to| F[Fix plan]
+  C -->|needs validation: added to| F
+  C -->|rejected or no finding: summarized in| V[This plan's Verification section]
+  V -->|links to| F
 ```
 
 The fix plan is the one the hand-testing session writes for run 1's leads, if it exists by then;
@@ -199,7 +217,7 @@ fact and validation steps, so whoever validates run 1's leads can validate it th
       does not exist yet.
 - [ ] Start the run with the request above from a clean `main` checkout.
 - [ ] Check `run-metadata.json`: scoped run, `standard`, budget 17, run 1 listed under prior runs,
-      `run_status` final.
+      `run_status` `complete` (or `incomplete` with its reason reported).
 - [ ] Check the ledger: each of the three units has a final status other than `deferred`; every other
       unit is `out_of_scope`.
 - [ ] Add each confirmed finding and needs-validation lead to the fix plan.
@@ -226,7 +244,8 @@ The run itself is the work, so validation reads its outputs rather than running 
 - **Area 3 depends on GitHub's responses.** The policy functions are pure and could be checked with
   fixture inputs, but the skill counts running them as executing target code. Real organization
   rulesets cannot be probed at all under the skill's rules.
-- **Scratch expiry.** An unattended run folder disappears after 14 days. The Verification step above
+- **Scratch expiry.** A later `roborepo scratch` call can remove the run folder once it has
+  gone 14 days unchanged, or earlier while the scratch store is over 500 MB. The Verification step above
   is what keeps the results.
 
 ## Open questions
