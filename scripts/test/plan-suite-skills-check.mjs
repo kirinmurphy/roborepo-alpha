@@ -78,7 +78,9 @@ const SKILLS = {
     risk: "high",
     boundaryPhrases: [
       "fix agent-resolvable gaps before the verdict",
-      "merge, push, delete branches, or remove worktrees",
+      "merge anything except the fast-forward of the local base branch",
+      "push, delete branches, or remove worktrees by hand",
+      "merge --ff-only <remote>/<base>",
       "run, check off, or remove a `## Not tested` entry",
       "archive a plan; that is `/plan-archive`",
       "synchronize the base branch into the feature branch",

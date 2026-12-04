@@ -12,8 +12,30 @@ plan's scope when the agent can do so, then refuse only if evidence or required 
 incomplete. A refusal names every remaining issue and updates the plan when required.
 
 `/plan-close` is a single post-merge action. The user merges the reviewed implementation into the
-base branch through a pull request, outside RoboRepo; this command runs afterwards. It never merges,
-never synchronizes the base branch into the feature branch, and never waits for a merge.
+base branch through a pull request, outside RoboRepo; this command runs afterwards. It never merges
+a pull request, never synchronizes the base branch into the feature branch, and never waits for a
+merge.
+
+## First: bring the local base branch up to date
+
+Before anything else, including the idempotent-retry check, merge the latest remote base branch
+into the local one. The pull request merged on the forge, so a local base branch read before this
+step can predate the merge: tests, the landing check, and docs-of-record checks would then judge
+code without the plan's work.
+
+1. Refresh the remote with `roborepo delivery fetch <remote>`.
+2. Fast-forward the local base branch to `<remote>/<base>`, and nothing else:
+   - in the checkout that has the base branch checked out (`git worktree list` names it), run
+     `git -C <that checkout> merge --ff-only <remote>/<base>`;
+   - when no checkout has it, run `git fetch <remote> <base>:<base>`, which also refuses anything
+     but a fast-forward.
+3. Report the base commit before and after.
+
+If the fast-forward is refused, because the local base branch has commits the remote lacks or
+uncommitted edits in that checkout block it, stop and report the exact Git output. Never reset,
+rebase, stash, or create a merge commit to force it; those edits and commits belong to someone
+else. Merge only into the base branch: merging it into the plan's feature branch would move the
+branch tip past the reviewed commit and make the approval stale.
 
 ## Inputs
 
@@ -355,5 +377,6 @@ Do not:
 - archive a plan; that is `/plan-archive`;
 - synchronize the base branch into the feature branch, or wait for a merge;
 - expand implementation beyond the selected plan's scope or silently decide a material design tradeoff;
-- merge, push, delete branches, or remove worktrees by hand;
+- merge anything except the fast-forward of the local base branch in the first step, or push,
+  delete branches, or remove worktrees by hand;
 - close more than the one named plan.
