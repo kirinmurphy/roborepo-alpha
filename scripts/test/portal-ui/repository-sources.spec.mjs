@@ -183,6 +183,43 @@ test.describe("Manage repositories dialog", () => {
     expect(await picker.evaluate((el) => el.value)).toBe(projects);
   });
 
+  // Browse… opens the operating system's folder window on the server; here the server's answer is
+  // stubbed, so no real window opens. A chosen folder moves the picker; a cancel leaves it put.
+  test("Browse… moves the picker to the folder chosen in the system's window", async ({ page }) => {
+    const fixture = path.join(projects, "dialog-fixture");
+    const answers = [{ cancelled: true }, { path: fixture }];
+    const starts = [];
+    await page.route("**/api/folders/native", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      starts.push(route.request().postDataJSON().start);
+      return route.fulfill({ json: answers.shift() });
+    });
+    await page.goto("/");
+    await page.getByRole("link", { name: "Manage Repos" }).click();
+    const dialog = page.locator("#repository-sources-dialog");
+    await dialog.getByRole("button", { name: "Find more repos" }).click();
+    const picker = dialog.locator("folder-picker");
+    await pickFolder(picker, projects);
+    const browse = picker.getByRole("button", { name: "Browse…" });
+    await browse.click();
+    await expect(browse).toBeEnabled();
+    expect(await picker.evaluate((el) => el.value)).toBe(projects);
+    await browse.click();
+    await expect(picker.locator("[aria-current=location]")).toHaveText("dialog-fixture");
+    expect(starts).toEqual([projects, projects]);
+  });
+
+  test("Browse… stays hidden where the system can't show a folder window", async ({ page }) => {
+    await page.route("**/api/folders/native", (route) => route.fulfill({ json: { available: false, reason: "No display." } }));
+    await page.goto("/");
+    await page.getByRole("link", { name: "Manage Repos" }).click();
+    const dialog = page.locator("#repository-sources-dialog");
+    await dialog.getByRole("button", { name: "Find more repos" }).click();
+    const picker = dialog.locator("folder-picker");
+    await pickFolder(picker, projects);
+    await expect(picker.getByRole("button", { name: "Browse…" })).toBeHidden();
+  });
+
   test("a folder is chosen by opening it in the picker", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("link", { name: "Manage Repos" }).click();

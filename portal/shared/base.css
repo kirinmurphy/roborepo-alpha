@@ -1763,7 +1763,8 @@ option-dropdown {
   gap: var(--space-xs);
   min-width: 0;
 }
-.folder-picker-up {
+.folder-picker-up,
+.folder-picker-browse {
   flex: none;
   padding: var(--space-3xs) var(--space-sm);
   border: 1px solid var(--btn-secondary-line);
@@ -1773,7 +1774,9 @@ option-dropdown {
   font-size: var(--text-xs);
   cursor: pointer;
 }
-.folder-picker-up:hover:not(:disabled) { background: var(--btn-secondary-hover-bg); }
+.folder-picker-browse { margin-left: auto; }
+.folder-picker-up:hover:not(:disabled),
+.folder-picker-browse:hover:not(:disabled) { background: var(--btn-secondary-hover-bg); }
 .folder-picker-crumbs {
   display: flex;
   flex-wrap: wrap;

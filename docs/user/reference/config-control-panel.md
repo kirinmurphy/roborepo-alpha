@@ -212,7 +212,9 @@ folders became workspace-only also shows as a card, with **Remove**; no new one 
 The workspace is RoboRepo's folder for what you make: your skills (`packages/`), your edits to
 built-in packages (`overrides/`), and your MCP list. It starts at `~/.roborepo/workspace`, only on
 this computer. Moving it into a synced folder (Dropbox, iCloud Drive) or a Git repo you push backs
-it up. The move dialog browses folders and, before you confirm, says where the workspace will land:
+it up. The move dialog browses folders (**Browse…** opens your computer's own folder window
+instead; it is hidden when the portal can't show one, as over SSH, or on Linux with no display or
+without zenity or kdialog) and, before you confirm, says where the workspace will land:
 
 - An empty or new folder becomes the workspace.
 - A folder holding other things gets a `roborepo-workspace` folder inside it.
