@@ -831,3 +831,9 @@ None.
 - Base failure check: `package-catalog-check` fails locally ("tighten should be last in Code Conventions") on this branch and on a copy of origin/main at 1aa3da5e alike, and passes in CI; a local-environment difference, not this plan
 - At ed74ac62: `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed (two workspace skills, no group switch); pre-push doctor → passed (101 checks); docs-reference-check → pass
 - 2026-12-03: `portal-sandbox`, made with `/skill-write`'s commands in the real workspace, was called by a fresh Claude session for a matching question (Skill call in its transcript)
+- Review: Validator pass 5 at ed74ac62 (the workspace group switch) → 3 notes, no fix findings; the notes (test precision, a legacy-folder doc line, wrapping) fixed in 99817f56. At 99817f56: `npm run test:portal-ui -- package-sources.spec.mjs` → 8 passed; docs-reference-check → pass
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 99817f56831fb12226daa79a8331a2c4f886c3b0
+- Base commit: 1aa3da5e7e3eaf440ba345f1f86f65dc49e90d81
