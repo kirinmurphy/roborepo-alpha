@@ -70,7 +70,9 @@ async function workspaceMove(args) {
   process.stdout.write(await applyWorkspaceInChild());
   console.log(moved.kept
     ? `The old folder ${moved.fromDisplay} is unchanged; delete it once you have checked the new one.`
-    : `The old folder ${moved.fromDisplay} held none of your files; RoboRepo removed what it had made there.`);
+    : moved.cleanupError
+      ? `The old folder ${moved.fromDisplay} held none of your files, but RoboRepo could not remove what it had made there: ${moved.cleanupError}`
+      : `The old folder ${moved.fromDisplay} held none of your files; RoboRepo removed what it had made there.`);
 }
 
 // Re-applies what the workspace provides (its packages that are on, its skills and commands) to

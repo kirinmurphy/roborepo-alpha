@@ -703,9 +703,10 @@ const sourceCallbacks = {
       const where = moved.mode === "adopt" || moved.mode === "use" ? `Using ${moved.display}.`
         : moved.kept ? `Moved your skills to ${moved.display}. ${moved.fromDisplay} is unchanged; delete it once you've checked the new one.`
         : `Your skills now go in ${moved.display}.`;
+      const cleanup = moved.cleanupError ? ` RoboRepo could not clear what it had made in ${moved.fromDisplay}: ${moved.cleanupError}` : "";
       sourcesState.status = moved.applied
-        ? { text: where }
-        : { text: `${where} Re-applying them to your harnesses failed: ${moved.applyError}. Run roborepo workspace apply.`, error: true };
+        ? { text: `${where}${cleanup}`, error: Boolean(cleanup) }
+        : { text: `${where}${cleanup} Re-applying them to your harnesses failed: ${moved.applyError}. Run roborepo workspace apply.`, error: true };
     } catch (err) {
       sourcesState.status = { text: err.message, error: true };
     } finally {
