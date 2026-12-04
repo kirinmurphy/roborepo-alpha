@@ -9,6 +9,7 @@ import { addPlansStore } from "./lib/plan-store-fixture.mjs";
 import { inventoryWorktree } from "../../modules/repositories/worktree-snapshot.mjs";
 import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
 import { cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
+import { toInstance } from "../../modules/developer-runtime/instance-shape.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-artifacts-")));
 const restoreConfig = isolateGitConfig(root);
@@ -91,8 +92,9 @@ try {
   for (const file of [".venv/pyvenv.cfg", "__pycache__/cached.pyc", "fixture.egg-info/PKG-INFO", "build/output", "node_modules/output", "nested/node_modules/output", "nested/build/output", "src/.venv/pyvenv.cfg"]) write(file);
   fs.symlinkSync(outside, path.join(checkout, ".venv/link"));
   // An agent session listening from the checkout: a server unless it is the one running cleanup.
-  // Records follow discovery's shape: the pid sits under `process`, the port under `bind`.
-  const listener = (pid, port) => ({ process: { pid, command: "node" }, bind: { port }, project: { projectRoot: checkout } });
+  // Built with discovery's own record builder, so the fixture cannot drift from the real shape
+  // (the pid lives under `process`, not at the top level).
+  const listener = (pid, port) => toInstance({ listener: { pid, address: "127.0.0.1", port, bindScope: "loopback", command: "node" }, identity: { identity: `repo:${checkout}`, projectRoot: checkout }, candidates: [], probe: null, cwd: checkout });
   const agentSession = async () => ({ instances: [listener(4242, 57091)] });
   const blocked = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "cleanup-state"), apply: true, discover: agentSession, callerPids: [] });
   assert.equal(blocked.find((row) => row.branch === "artifact-cleanup")?.reason, "dev server running", "another session's listener keeps the checkout");
