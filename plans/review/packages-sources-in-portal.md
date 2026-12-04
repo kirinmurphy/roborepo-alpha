@@ -848,8 +848,9 @@ None.
 - At c38b1495: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs repository-sources.spec.mjs` → 128 passed (unverified warning shown, Cancel installs nothing, confirm installs). At a8c85ed8: `workspace-move-check` (absolute links inside and outside, CLI cleanup-failure line), `package-source-git-check`, `package-update-check`, `portal-package-routes-check`, `skill-structure-check`, docs-reference-check → pass; `roborepo skill triggers --check` → ok (11 fixtures); the same three browser specs → 129 passed
 - Review: Validator pass 7 at a8c85ed8 → 4 actionable (user and internal docs on the unverified preview, Cancel tests for a one-package add and a one-install group switch, a symlinked-parent link test), 2 notes (a fixed-delay wait, a duplicated plan-change step); all fixed in 1b9b41dc, 042599c3, df0c0c80, 830c9a23, fd35aa42, 07a8882a. Pass 8 at 07a8882a (the cap) → 2 actionable in the late-response test's waits, 2 notes; fixed in 645db472 and 7605d3c8, not revalidated by another pass
 - At 7605d3c8: `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs repository-sources.spec.mjs` → 129 passed; the late-response test passed 3 of 3 runs and fails with 27f459c0's app.js change reverse-applied; `workspace-move-check` (fails with the resolved root dropped) and docs-reference-check → pass
+- Review: sync-base merged origin/main at de56f198 (#116, portal CSS on shared spacing and type tokens, with `portal-style-scale-check` in `npm test`) into 6872f943. Four conflicts in `portal/config/styles.css` kept this branch's rules in tokens; the 57 raw sizes this branch added (config, settings, folder picker) were converted with #116's snapping. At 6872f943: `portal-style-scale-check` → ok; `npm run test:portal-ui -- package-sources.spec.mjs portal-ui.spec.mjs repository-sources.spec.mjs agent-identity-settings.spec.mjs` → 131 passed; Local and Remote tabs, the folder picker and Settings seen at 1280 and 390 px with no sideways overflow
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: 7605d3c8b0e9c5b7d855339f8602f7e5251db2e0
-- Base commit: 848342f521c5540a0347186561c048a88b0500ea
+- Reviewed implementation commit: 6872f943cf59dda6c3178699b5aee971f6169bc5
+- Base commit: de56f1986ec012dd214336957b03d6cf110a19eb
