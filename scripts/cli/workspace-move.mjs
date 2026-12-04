@@ -112,9 +112,9 @@ export function moveWorkspace(input) {
   if (plan.mode === "copy") {
     fs.mkdirSync(plan.destination, { recursive: true });
     if (!empty) {
-      // Links are copied as written, so one to a file inside the workspace points inside the copy.
+      // Links are copied as written, then retargeted so each keeps pointing where it did.
       fs.cpSync(from, plan.destination, { recursive: true, force: false, errorOnExist: false, verbatimSymlinks: true });
-      keepOutsideLinks(from, plan.destination);
+      retargetLinks(from, plan.destination);
     }
   }
   const oldPackages = empty && fs.existsSync(workspaceManifestPath(from)) ? workspacePackagesFolder(from) : "packages";
@@ -136,9 +136,14 @@ export function moveWorkspace(input) {
   return { ...plan, from, fromDisplay: displayPath(from), kept: !empty, cleanupError };
 }
 
-// A relative link in the copy whose target is outside the old workspace would now point somewhere
-// else; it is rewritten to the absolute target it had, so it keeps pointing there.
-function keepOutsideLinks(from, to) {
+// Links copied as written can point to the wrong place in the copy. A relative one whose target is
+// outside the old workspace is rewritten to that absolute target, so it keeps pointing there. An
+// absolute one whose target is inside the old workspace is rewritten to the matching path in the
+// copy, so deleting the old folder does not break it. The rest already point where they should.
+function retargetLinks(from, to) {
+  // The workspace path may be written through a symlinked parent (macOS /var -> /private/var).
+  const roots = [...new Set([from, fs.realpathSync(from)])];
+  const insideRoot = (target) => roots.find((root) => samePath(target, root) || isInside(target, root));
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
@@ -148,12 +153,18 @@ function keepOutsideLinks(from, to) {
       }
       if (!entry.isSymbolicLink()) continue;
       const link = fs.readlinkSync(full);
-      if (path.isAbsolute(link)) continue;
-      const linkTarget = path.resolve(dir, link);
-      if (samePath(linkTarget, from) || isInside(linkTarget, from)) continue;
+      let target;
+      if (path.isAbsolute(link)) {
+        const root = insideRoot(link);
+        if (!root) continue;
+        target = path.join(to, path.relative(root, link));
+      } else {
+        target = path.resolve(dir, link);
+        if (insideRoot(target)) continue;
+      }
       const copy = path.join(to, path.relative(from, full));
       fs.rmSync(copy, { force: true });
-      fs.symlinkSync(linkTarget, copy);
+      fs.symlinkSync(target, copy);
     }
   };
   walk(from);

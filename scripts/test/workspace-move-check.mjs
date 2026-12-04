@@ -159,8 +159,8 @@ try {
   fs.writeFileSync(path.join(outer, "workspace.json"), "{}\n");
   assert.match(run(holdHome, "async (m) => m.planWorkspaceMove('~/team')").error, /Your current workspace is inside ~\/team, which holds 1 file of your own/);
 
-  // Links in a copied workspace: one to a file inside it points inside the copy, so deleting the
-  // old folder does not break it; a relative one to something outside keeps its target.
+  // Links in a copied workspace: one to a file inside it, relative or absolute, points inside the
+  // copy, so deleting the old folder does not break it; one to something outside keeps its target.
   const linkHome = path.join(tmp, "home7");
   const linkRoot = path.join(linkHome, ".roborepo", "workspace");
   const linkSkill = path.join(linkRoot, "packages", "mine");
@@ -170,11 +170,15 @@ try {
   fs.writeFileSync(path.join(linkHome, "shared.md"), "shared\n");
   fs.symlinkSync("SKILL.md", path.join(linkSkill, "inside.md"));
   fs.symlinkSync(path.join("..", "..", "..", "..", "shared.md"), path.join(linkSkill, "outside.md"));
+  fs.symlinkSync(path.join(linkSkill, "SKILL.md"), path.join(linkSkill, "absolute-inside.md"));
+  fs.symlinkSync(path.join(linkHome, "shared.md"), path.join(linkSkill, "absolute-outside.md"));
   run(linkHome, "async (m) => m.moveWorkspace('~/moved')");
   const movedSkill = path.join(linkHome, "moved", "packages", "mine");
   assert.equal(fs.readlinkSync(path.join(movedSkill, "inside.md")), "SKILL.md", "a link inside the workspace stays relative");
   assert.equal(fs.readlinkSync(path.join(movedSkill, "outside.md")), path.join(linkHome, "shared.md"), "a link outside keeps its target");
   assert.equal(fs.readFileSync(path.join(movedSkill, "outside.md"), "utf8"), "shared\n");
+  assert.equal(fs.readlinkSync(path.join(movedSkill, "absolute-inside.md")), path.join(movedSkill, "SKILL.md"), "an absolute link inside the workspace points inside the copy");
+  assert.equal(fs.readlinkSync(path.join(movedSkill, "absolute-outside.md")), path.join(linkHome, "shared.md"), "an absolute link outside keeps its target");
 
   // A symlinked alias of the current workspace is that workspace, even when it is empty.
   const aliasHome = path.join(tmp, "home8");
