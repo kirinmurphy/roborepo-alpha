@@ -1,8 +1,8 @@
 main {
-  padding-top: 18px;
-  padding-bottom: 24px;
+  padding-top: var(--space-md);
+  padding-bottom: var(--space-lg);
   display: grid;
-  gap: 16px;
+  gap: var(--space-md);
 }
 .instance-group header span,
 .no-links {
@@ -12,7 +12,7 @@ main {
 .toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   flex-wrap: wrap;
 }
 /* Button chrome (default/secondary, cta, text) is defined globally in portal/shared/base.css via
@@ -34,7 +34,7 @@ main {
 .notice {
   border: 1px solid var(--line);
   background: var(--panel);
-  padding: 10px 12px;
+  padding: var(--space-sm) var(--space-sm);
   color: var(--desc-dim);
 }
 .notice.warn {
@@ -44,14 +44,14 @@ main {
 .developer-runtime-content,
 .instance-group {
   display: grid;
-  gap: 14px;
+  gap: var(--space-sm);
 }
 .instance-group header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding-bottom: 2px;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-3xs);
 }
 .group-header-end {
   display: flex;
@@ -72,10 +72,10 @@ main {
 .collapsed-group summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   cursor: pointer;
   list-style: none;
-  padding-bottom: 2px;
+  padding-bottom: var(--space-3xs);
 }
 .collapsed-group summary::-webkit-details-marker {
   display: none;
@@ -93,8 +93,8 @@ main {
 .expanded-head {
   display: none;
   align-items: center;
-  gap: 12px;
-  padding-bottom: 2px;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-3xs);
 }
 .collapsed-group[open] .expanded-head {
   display: flex;
@@ -105,7 +105,7 @@ main {
 .collapsed-group /* Breathing room between a card's heading and its git row — they were tight enough to read as one
  * wrapped line rather than two facts. */
 .card-git-row:not(:empty) {
-  margin-top: 10px;
+  margin-top: var(--space-sm);
 }
 /* Cards sat flush against each other, so one card and the next read as a single continuous panel.
  * The gap lets the page background separate them into distinct objects. */
@@ -113,15 +113,15 @@ main {
  * they need more air between them than when they were flat panels — at 10px an adjacent card read
  * as one more band of the card above it. */
 .instance-grid {
-  margin-top: 12px;
+  margin-top: var(--space-sm);
   display: grid;
-  gap: 18px;
+  gap: var(--space-md);
 }
 .instance-card {
   background: var(--panel);
-  padding: 14px 12px;
+  padding: var(--space-md) var(--space-sm);
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 /* Raised only while one of its menus is open, and applied to the CARD rather than the panel — see
  * the .menu-panel note. Transient by design: leaving every card raised would make the sibling order
@@ -151,11 +151,11 @@ main {
 /* The title row and the worktree list are separately padded bands, so each owns its spacing and
  * neither depends on a shared parent's padding. */
 .repository-card .card-title-row {
-  padding: 12px 16px;
+  padding: var(--space-sm) var(--space-md);
   border-radius: 6px 6px 0 0;
 }
 .repository-card > .card-notice {
-  padding: 0 16px 10px;
+  padding: 0 var(--space-md) var(--space-sm);
 }
 
 /* :last-child, not :last-of-type — a plain card is an <article> and a Compose card is a <details>,
@@ -175,7 +175,7 @@ main {
  * add a row and shift the layout of everything below it. */
 .instance-card.is-offline .card-title::after {
   content: "Offline";
-  padding: 1px 7px;
+  padding: 1px var(--space-xs);
   border-radius: 999px;
   font-size: var(--text-2xs);
   font-weight: 600;
@@ -191,7 +191,7 @@ main {
 .quick-links {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   flex-wrap: wrap;
 }
 /* `center`, not `start`. With `start` the action menu pinned to the top of a head whose column one
@@ -201,7 +201,7 @@ main {
 .card-head {
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-sm);
   flex-wrap: nowrap;
 }
 /* Column one of the card head: title row above, git row below. Shared by both card kinds so a
@@ -225,7 +225,7 @@ main {
 .card-title {
   display: flex;
   align-items: baseline;
-  gap: 7px;
+  gap: var(--space-xs);
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -258,7 +258,7 @@ main {
  * .repository-roots in both, where a literal var(--bg) would have matched its own backdrop in
  * light theme and shown nothing. */
 .repository-worktrees-heading {
-  padding: 10px 16px 4px;
+  padding: var(--space-sm) var(--space-md) var(--space-2xs);
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--ink);
@@ -274,7 +274,7 @@ main {
 .repository-shared-service {
   display: block;
   font-size: var(--text-sm);
-  padding: 8px 16px;
+  padding: var(--space-xs) var(--space-md);
 }
 .repository-shared-service:not(:last-child) {
   border-bottom: 1px solid var(--line);
@@ -327,8 +327,8 @@ main {
   grid-template-columns: var(--checkout-glyph-width) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--checkout-glyph-gap);
-  row-gap: 6px;
-  padding: 8px 16px;
+  row-gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-md);
 }
 .repository-root-glyph {
   grid-column: 1;
@@ -347,21 +347,21 @@ main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 /* Branch label and info icon are one tooltip trigger, so they sit as one unit. */
 .repository-root-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 .repository-root-branch {
   overflow-wrap: anywhere;
 }
 .repository-root-copy {
-  margin-left: 6px;
+  margin-left: var(--space-xs);
 }
 .repository-root-copy:empty {
   display: none;
@@ -371,7 +371,7 @@ main {
 .repository-root-copy .copy-button {
   border: 0;
   background: none;
-  padding: 2px;
+  padding: var(--space-3xs);
   border-radius: 5px;
   color: var(--dim);
 }
@@ -396,7 +396,7 @@ main {
   grid-row: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   white-space: nowrap;
 }
 .repository-root-actions .repository-entrypoint {
@@ -428,7 +428,7 @@ main {
 }
 /* The caret says the icon opens a list; it flips while the list is open. */
 .checkout-links-cell .menu-button-trigger {
-  gap: 2px;
+  gap: var(--space-3xs);
 }
 .checkout-links-cell .menu-button-chevron {
   color: inherit;
@@ -464,12 +464,12 @@ main {
   /* The glyph column (the md icon) and the gap after it. Member rows indent by the same amount, so
    * a member's name lines up under its checkout's branch name. */
   --checkout-glyph-width: 22px;
-  --checkout-glyph-gap: 10px;
+  --checkout-glyph-gap: var(--space-sm);
 }
 .checkout-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   /* The Links trigger's height, so a row or member without one is not a few pixels shorter than
    * its siblings. */
   min-height: var(--checkout-control-height);
@@ -482,7 +482,7 @@ main {
   display: inline-flex;
   justify-content: flex-end;
   width: var(--checkout-links-width);
-  margin-left: 6px;
+  margin-left: var(--space-xs);
 }
 .checkout-control-cell {
   display: inline-flex;
@@ -501,7 +501,7 @@ main {
 .member-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-xs);
 }
 .repository-root-menu,
 .repository-root-menu .action-menu {
@@ -580,7 +580,7 @@ main {
  * the text baseline — the row aligns on baseline, which seats an icon's bottom edge there and
  * leaves the mark riding high beside the name. */
 .card-title .git-repo-link.is-provider-glyph {
-  margin-left: 5px;
+  margin-left: var(--space-2xs);
 }
 .git-repo-link.is-provider-glyph portal-icon {
   position: relative;
@@ -602,7 +602,7 @@ main {
 .quick-link {
   border: 1px solid var(--line);
   border-radius: 3px;
-  padding: 2px 6px;
+  padding: var(--space-3xs) var(--space-xs);
   font-size: var(--text-2xs);
   text-decoration: none;
 }
@@ -620,7 +620,7 @@ main {
 .card-head .action-menu[hidden] {
   display: none;
 }
-/* Single definition. There were two competing .menu-trigger blocks (one setting padding:6px, the
+/* Single definition. There were two competing .menu-trigger blocks (one setting padding:var(--space-xs), the
  * other padding:0), which is why the control's real box was hard to reason about.
  *
  * The trigger is an icon, not a button surface: base.css gives every <button> a border and panel
@@ -659,7 +659,7 @@ main {
  * this content via a <template data-tip-html> on .info-wrap. */
 .info-tooltip-content {
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
   color: var(--desc-dim);
   font-size: var(--text-xs);
   /* The bubble is sized by its content, so an unbounded value (a long member list, a deep upstream
@@ -669,7 +669,7 @@ main {
 .info-tooltip-content > span {
   display: grid;
   grid-template-columns: 70px minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--space-xs);
 }
 /* Wrap, never truncate. An earlier version clipped long values with an ellipsis, which kept the
  * bubble tidy but hid content the user cannot recover — this tooltip is pointer-events:none, so
@@ -689,8 +689,8 @@ main {
  * page background rather than a fixed color, so it holds up in both themes. */
 .info-tooltip-group {
   grid-template-columns: 1fr !important;
-  margin: 4px -10px 0;
-  padding: 4px 10px;
+  margin: var(--space-2xs) calc(-1 * var(--space-sm)) 0;
+  padding: var(--space-2xs) var(--space-sm);
   background: var(--wash-heading);
   color: var(--ink);
   font-size: var(--text-2xs);
@@ -707,7 +707,7 @@ main {
 .info-tooltip-content > .info-tooltip-subheading {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-xs);
   overflow-wrap: anywhere;
 }
 .info-tooltip-heading portal-icon,
@@ -720,21 +720,21 @@ main {
  * larger and looser, and its group bands stretch to the panel's wider padding. */
 .portal-tooltip--panel .info-tooltip-heading {
   font-size: var(--text-md);
-  gap: 10px;
+  gap: var(--space-sm);
 }
 .portal-tooltip--panel .info-tooltip-subheading {
   font-size: var(--text-sm);
-  gap: 10px;
-  margin: 0 0 6px;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-xs);
 }
 .portal-tooltip--panel .info-tooltip-content {
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .portal-tooltip--panel .info-tooltip-group {
-  margin-left: -20px;
-  margin-right: -20px;
-  padding-left: 20px;
-  padding-right: 20px;
+  margin-left: calc(-1 * var(--space-lg));
+  margin-right: calc(-1 * var(--space-lg));
+  padding-left: var(--space-lg);
+  padding-right: var(--space-lg);
 }
 /* A tip that opted into the wide/panel bubble (data-tip-placement="panel") uses the bubble's width
  * rather than the content's own cap. */
@@ -747,12 +747,12 @@ main {
   font-weight: 600;
 }
 .info-tooltip-subheading {
-  margin-top: -4px;
+  margin-top: calc(-1 * var(--space-2xs));
   color: var(--dim);
 }
 .info-tooltip-content > .info-tooltip-group:first-child {
-  margin-top: -8px;
-  padding-top: 8px;
+  margin-top: calc(-1 * var(--space-xs));
+  padding-top: var(--space-xs);
   border-radius: 6px 6px 0 0;
 }
 .info-tooltip-content [data-slot="warning"] {
@@ -794,13 +794,13 @@ main {
 }
 .empty-state {
   border: 1px dashed var(--line);
-  padding: 24px;
+  padding: var(--space-lg);
   color: var(--desc-dim);
 }
 .runtime-group-header {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-sm);
 }
 dialog {
   color: var(--ink);
@@ -816,7 +816,7 @@ dialog::backdrop {
 .modal-actions {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-sm);
   align-items: center;
 }
 .modal-head h2 {
@@ -825,26 +825,26 @@ dialog::backdrop {
 }
 .modal-body {
   display: grid;
-  gap: 10px;
+  gap: var(--space-sm);
   min-width: min(440px, calc(100vw - 64px));
-  margin: 14px 0;
+  margin: var(--space-sm) 0;
 }
 .modal-body label {
   display: grid;
-  gap: 4px;
+  gap: var(--space-2xs);
   color: var(--dim);
   font-size: var(--text-xs);
 }
 .toggle-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .toggle-row label,
 .check-line {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-xs);
   color: var(--dim);
   font-size: var(--text-xs);
 }
@@ -854,19 +854,19 @@ dialog::backdrop {
 }
 .link-list {
   display: grid;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 .link-row {
   border: 1px solid var(--line);
   display: grid;
   grid-template-columns: minmax(120px, 0.9fr) minmax(180px, 1.2fr) auto;
-  gap: 8px;
-  padding: 10px;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
 }
 .link-row-actions {
   display: flex;
   align-items: end;
-  gap: 6px;
+  gap: var(--space-xs);
   flex-wrap: wrap;
 }
 .settings-body {
@@ -874,9 +874,9 @@ dialog::backdrop {
 }
 .settings-section {
   display: grid;
-  gap: 8px;
+  gap: var(--space-xs);
   border-top: 1px solid var(--line);
-  padding-top: 10px;
+  padding-top: var(--space-sm);
 }
 .settings-section:first-child {
   border-top: 0;
@@ -888,15 +888,15 @@ dialog::backdrop {
 }
 .settings-section [data-slot="rows"] {
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .settings-row {
   border: 1px solid var(--line);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: var(--space-sm);
   align-items: center;
-  padding: 8px;
+  padding: var(--space-xs);
 }
 .settings-row strong,
 .settings-row span {
@@ -911,7 +911,7 @@ dialog::backdrop {
 .settings-threshold-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .settings-threshold-controls input {
   width: 5rem;
@@ -1023,7 +1023,7 @@ dialog::backdrop {
   justify-content: flex-end;
   text-align: right;
   white-space: nowrap;
-  padding: 0 6px;
+  padding: 0 var(--space-xs);
   /* Matches the git row band it sits on, so the overlay reads as part of the row rather than as a
    * floating chip. */
   background: color-mix(in srgb, var(--ink) 9%, var(--panel));
@@ -1220,13 +1220,13 @@ dialog::backdrop {
   border: 0;
   background: none;
   border-radius: 0;
-  padding: 10px 16px;
+  padding: var(--space-sm) var(--space-md);
 }
 /* Inside a checkout's list, a member leaves an empty glyph column so its name starts under the
  * checkout's branch name. */
 .repository-members > .instance-card.is-member,
 .repository-members > .compose-project-card.is-member {
-  padding-left: calc(16px + var(--checkout-glyph-width) + var(--checkout-glyph-gap));
+  padding-left: calc(var(--space-md) + var(--checkout-glyph-width) + var(--checkout-glyph-gap));
 }
 .instance-card.is-member + .instance-card.is-member,
 .instance-card.is-member + .compose-project-card.is-member,
@@ -1260,7 +1260,7 @@ dialog::backdrop {
  * assigned from disjoint lists so this cannot fire — it is here so that stops being load-bearing. */
 .instance-card.is-member.is-support:not(.is-offline) .card-title::after {
   content: "No page";
-  padding: 1px 7px;
+  padding: 1px var(--space-xs);
   border-radius: 999px;
   font-size: var(--text-2xs);
   font-weight: 500;
@@ -1287,7 +1287,7 @@ dialog::backdrop {
   font-size: var(--text-xs);
 }
 .repository-entrypoint + .repository-entrypoint {
-  margin-left: 8px;
+  margin-left: var(--space-xs);
 }
 .compose-project-meta {
   color: var(--dim);
@@ -1299,18 +1299,18 @@ dialog::backdrop {
   max-height: 320px;
   overflow-y: auto;
   display: grid;
-  gap: 10px;
-  margin-top: 8px;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
 }
 .compose-container-row {
-  padding: 10px;
+  padding: var(--space-sm);
   background: var(--bg);
   border-radius: 4px;
 }
 .compose-container-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   font-size: var(--text-xs);
   flex-wrap: wrap;
 }
@@ -1320,7 +1320,7 @@ dialog::backdrop {
 /* Only rendered once CPU crosses the concern threshold — see applyResourceConcernBadge. A quiet
  * container shows nothing here rather than a permanent "0.1% CPU". */
 .resource-concern-badge {
-  padding: 1px 7px;
+  padding: 1px var(--space-xs);
   border-radius: 999px;
   font-size: var(--text-2xs);
   font-weight: 600;
@@ -1337,14 +1337,14 @@ dialog::backdrop {
 .repository-card-badges {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   flex: none;
 }
 .repository-card-badges:not(:has(> :not([hidden]))) {
   display: none;
 }
 .repository-state-badge {
-  padding: 1px 7px;
+  padding: 1px var(--space-xs);
   border-radius: 999px;
   font-size: var(--text-2xs);
   font-weight: 700;
@@ -1381,8 +1381,8 @@ dialog::backdrop {
  * ports do not have — they are the container's addresses, not a nested sub-list. */
 .compose-container-ports {
   display: grid;
-  gap: 6px;
-  margin-top: 8px;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
   padding-left: 0;
 }
 /* Three columns: health badge, address (URL + its copy/info actions), history. The badge column is
@@ -1394,13 +1394,13 @@ dialog::backdrop {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   font-size: var(--text-2xs);
 }
 .compose-container-port-address {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 .compose-container-port-origin {
@@ -1417,7 +1417,7 @@ dialog::backdrop {
  * a pointer cursor from any of them would advertise a click this badge does not handle. */
 .port-health-badge {
   justify-self: start;
-  padding: 2px 8px;
+  padding: var(--space-3xs) var(--space-xs);
   border-radius: 999px;
   font-family: var(--mono);
   font-weight: 600;
@@ -1562,7 +1562,7 @@ dialog::backdrop {
 }
 .menu-button-panel > .no-links {
   margin: 0;
-  padding: 8px 12px;
+  padding: var(--space-xs) var(--space-sm);
 }
 .route-link-row {
   display: grid;
@@ -1571,7 +1571,7 @@ dialog::backdrop {
   grid-template-columns: 5.75rem 1fr auto;
   align-items: center;
   gap: 0.5rem;
-  padding: 8px 12px;
+  padding: var(--space-xs) var(--space-sm);
   color: inherit;
   text-decoration: none;
 }
@@ -1595,7 +1595,7 @@ dialog::backdrop {
   align-items: baseline;
   gap: 0.5rem;
   width: 100%;
-  padding: 8px 12px;
+  padding: var(--space-xs) var(--space-sm);
   border: none;
   background: none;
   color: inherit;
