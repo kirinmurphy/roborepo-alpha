@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Run the Validation Loop over Phase 6 (commit 72031e81), fix what it finds, then read CI on pull request 106 and run /plan-execute to submit this plan for review
+next_action: Run Validation Loop pass 8 over 2d30d9dd, fix what it finds, then read CI on pull request 106 and run /plan-execute to submit this plan for review
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -534,6 +534,12 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
       against the rule that platform code takes harnesses from the provider registry — fixed
       (46efa2a8, 1bbfa52c)
 - [x] No check asserted the overstated-session notes and the spike warning as the page renders them
+- [x] Section 3's prompt block left out the page's spike-count caveat, so the prompt and the page
+  disagreed — fixed (2d30d9dd)
+- [x] Section 3 led with spike rows that rest on overstated sessions, marked only by a footnote —
+  fixed (2d30d9dd): each such row is marked "spike counts run high", following the 2026-12-01
+  decision that overstated sessions are flagged on spike comparisons
+- [x] `setupFigure` left unused once the prompt dropped the setup table — fixed (2d30d9dd)
       — added (4cee092c)
 
 ### Verification
@@ -574,8 +580,12 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   dimension, scoped prompt), correctness and detector-rule checks, `portal-style-scale-check.mjs`
   and docs references pass; portal browser checks for the Tokens page, conditions and
   documentation pass 20 of 20; `bash scripts/doctor.sh --quiet` passes. Seen in the page on the
-  user's real report: four rows' worth of conditions lead section 3, and on the roborepo-alpha page
+  user's real report: three conditions lead section 3, and on the roborepo-alpha page
   the copied prompt names the repo and compares 138 of 156 sessions with all repos
+- Validation pass 7 at 72031e81 (fresh-context subagent): 2 actionable findings to fix, 1 actionable
+  escalation resolved under the 2026-12-01 user decision (see Findings), 2 notes (fixed)
+- Pass 7 fixes at 2d30d9dd: token report check (new spike-mark and waiting-count cases), portal
+  browser checks 20 of 20, style scale and docs references pass
 
 ## Decision Log
 
@@ -726,6 +736,11 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   2,100 pixels on the demo report, past the two-screen budget the page check holds at 1,800.
   Alternative: keep five rows and raise the budget, which drops Did your change work below the
   second screen.
+- 2026-12-05 (execution): A section 3 spike row is marked "spike counts run high" while the report
+  holds overstated sessions, and kept. This applies the 2026-12-01 user decision, under which
+  overstated sessions are flagged on spike comparisons rather than hidden. Alternative: leave spike
+  rows out of section 3 until those sessions age out, which hides comparisons whose direction may
+  still be real.
 - 2026-12-05 (execution): The repo-scoped prompt fetches the all-repos report when the prompt is
   copied, not on each render. Alternative: fetch on every report poll, which doubles report
   requests on a scoped page for a control used rarely.
