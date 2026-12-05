@@ -341,6 +341,11 @@ verifies its recorded absorbing commit against local `main` (or `--base <branch>
 landing uses `origin/HEAD` when available. `--remove <branch-or-name> --confirm --apply` also requires
 proof of preservation; confirmation alone cannot discard unmerged commits.
 
+Cleanup never removes the main checkout, and the automatic sweep never removes the worktree it runs
+from. A worktree named with `--remove` and `--confirm` may be that one: an agent session can clean up
+its own merged worktree as its last step. The command moves to the main checkout before removing the
+folder, and the shell that ran it is left in a deleted folder, so `cd` elsewhere afterward.
+
 Automatic cleanup can remove worktrees without a plan. An active or review plan naming a
 worktree keeps it protected. Cleanup requires an unlocked worktree beneath the configured worktree
 folder and proof that committed, staged, and filesystem versions are preserved. The folder comes
