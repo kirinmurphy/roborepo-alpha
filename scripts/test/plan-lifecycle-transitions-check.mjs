@@ -443,6 +443,10 @@ try {
     assert.match(dropped.reason, /no longer on .*first-parent history/, "the report says why it is not scoped");
     // The Result's reviewed commit predates the reset, so it is still on the branch.
     assert.equal(dropped.review.state, "stale");
+    const staleBase = baseCheck("review stale");
+    assert.equal(staleBase.ok, false);
+    assert.match(staleBase.observed, /review is stale/, "a stale review is named, not reported as an unchanged base");
+    assert.doesNotMatch(staleBase.fix, /sync-base/, "synchronizing cannot clear a stale review");
 
     // A plan with no worktree is judged against base, where every merge has a base parent.
     const onBase = path.join(fx.tmp, "drafts", "on-base.md");

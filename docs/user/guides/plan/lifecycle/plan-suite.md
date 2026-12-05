@@ -408,7 +408,9 @@ lands on the branch after the commit you approved except clean merges of the bas
 whose result is exactly what Git produced on its own. Plan edits land on the plans branch, so they
 never make it stale. Anything someone wrote does: a code change, or a merge whose conflicts were
 resolved by hand. The stale report lists only those commits (`authoredCommits`) and the paths they
-changed, so a re-review covers just them. Check it with `roborepo plans approval <plan>`.
+changed, so a re-review covers just them. If the approved commit is no longer on the branch (after
+a reset or force-push), the report lists every path that differs from it instead, and says why.
+Check it with `roborepo plans approval <plan>`.
 
 For machine-readable evidence, `roborepo plans approval <plan> --json` reports review freshness
 under `review` and human approval under top-level `state`. It returns exit 1 while approval is
