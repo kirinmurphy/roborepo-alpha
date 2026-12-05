@@ -1,6 +1,6 @@
 ---
 id: d9ywaa8d
-next_action: Run the Validation Loop over the implementation commit, then hand off the feature branch and submit the plan for review.
+next_action: Run /plan-review: review PR #126 at its CI-green head, then ask for approval of that exact commit.
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "q6lj4w96", "vzgsx5vz", "i5mnkm7z", "pvgx8oh7"]
@@ -363,5 +363,6 @@ does not re-present the whole implementation. The approval is recorded with
 - [x] The guard keeping a base-branch worktree on the plain diff had no test — fixed (0585f3eb)
 
 ### Verification
+- Validation: clean on pass 5 at 0585f3eb (fresh-context subagent)
 - Gate at 61eec7cd: `npm run check` -> 430/430 CLI tests, 113/114 check suites passed
 - Base failure: `scripts/test/package-catalog-check.mjs` fails on `main` at c10d508b too ("tighten should be last in Code Conventions")
