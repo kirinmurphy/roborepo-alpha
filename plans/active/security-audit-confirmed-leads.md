@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
 reviewed_commit: 4ce6f68809580c09a6e5028e873e03f926fbf002
-worktree:
+worktree: security-audit-confirmed-leads
 ---
 
 # Stop agents from approving their own way out of the sandbox
