@@ -14,8 +14,8 @@ worktree:
 
 RoboRepo installs hooks and permission rules that decide, on the developer's behalf, which agent
 actions run without a prompt. The first security audit (run 1, December 2026) left 16 leads it
-could not confirm because it ran no code. Hands-on tests on 2026-12-04 confirmed 12 of them, in
-whole or in part. Most share one shape: a RoboRepo hook or rule approves an action that runs outside
+could not confirm because it ran no code. Hands-on tests on 2026-12-04 confirmed 13 of them, in
+whole or in part, and dismissed 3. Most share one shape: a RoboRepo hook or rule approves an action that runs outside
 the agent's sandbox, or that changes the policy governing the agent, without the developer seeing a
 prompt.
 
@@ -50,7 +50,8 @@ evidence itself, so this plan does not depend on that folder surviving.
 
 - A RoboRepo hook `allow` approves only the command it was written to approve, and never a call
   that asks to leave the sandbox.
-- A command rule in the `allow` bucket covers only read-only subcommands.
+- A command rule in the `allow` bucket covers only read-only subcommands or guarded commands
+  that validate their own target.
 - RoboRepo's own Git calls never run programs configured by the repository they inspect.
 - The policy and code that installed hooks load cannot be changed by an agent edit alone.
 - A third-party package becomes active only after an explicit enable.
@@ -118,56 +119,76 @@ worth making either way because each defect breaks the invariant its own code co
 The fixes fall into six groups. Each objective states its invariant, the change, and the test that
 fails today.
 
-```mermaid
-flowchart LR
-  A[A. Hook allows] --> I1[allow = exactly the described command]
-  B[B. Command rules] --> I2[allow bucket = read-only leaves]
-  C[C. Git calls] --> I3[inspected repo config never runs programs]
-  E[E. Dev-mode app root] --> I4[agent edit alone cannot change hook policy or code]
-  F[F. Packages] --> I5[active only after explicit enable]
-  D[D. Portal] --> I6[no framing, no script links, no GET side effects]
-```
+| Group | Leads | Invariant |
+| --- | --- | --- |
+| A. Hook approvals | 4, 5, 11, 12 | A hook `allow` covers exactly the command it describes |
+| B. Command rules | 2, 3 | The `allow` bucket holds read-only or guarded commands |
+| C. Git calls | 2, 9, 10 | Repository-local config never makes RoboRepo's Git run a program |
+| D. Portal | 8, 13, 14 | No framing, no script links, no GET side effects |
+| E. Development-mode app root | 1 | An agent edit alone cannot change hook policy or hook-loaded code |
+| F. Package activation | 7 | A package from an added source is active only after an explicit enable |
 
 ### A. Hook approvals (leads 4, 5, 11, 12)
 
 | Hook | Invariant | Change | Regression test |
 | --- | --- | --- | --- |
-| `minimize-bash-output.mjs` (Claude and Codex copies) | A rewrite approves only an anchored lint, typecheck, or build invocation, never a call with `dangerouslyDisableSandbox: true` | Match the program position (`tsc`, `npx tsc`, `pnpm [-r] [--filter X] build\|lint\|typecheck`) instead of a word anywhere; when `dangerouslyDisableSandbox` is true, emit nothing | `scripts/test/minimize-bash-output-check.mjs`: the four lead-4 commands and any rewrite with `dangerouslyDisableSandbox` get no `allow`; `pnpm build` and `npx tsc --noEmit` still rewrite |
-| `minimize-bash-output.mjs` SAFE_PREFIXES | Auto-approval covers read-only inspection only | Drop `git branch`, `git mv`; refuse `--output`/`--output=` on `git diff\|log\|show`; refuse `sort -o`, `--output`, `--compress-program`, and a second operand to `uniq`; normalize script paths and refuse `..` segments | Same check file: each lead-5 command gets no `allow`; `git log \| sort`, `git diff --stat` still allowed |
-| `protected-branch-push.mjs` (Claude and Codex copies) | `VERIFIED` means only that the destination refs are safe, so it never covers a push that names a transport program | `classifyPush` returns ask for `--receive-pack`, `--exec`, their `=` forms, and `-c` options before `push` | `scripts/test/protected-branch-push-check.mjs`: the three lead-11 forms return `ask`; a plain `git push backup feature` stays `allow`. Codex `permission-check.mjs` relays the `ask` |
-| `repo-write-scope.mjs` | The write zone is a project checkout, never the home folder or its ancestor; harness homes and Git internals always defer | Treat a repository root equal to `os.homedir()` or above it as no repository; before the in-zone `allow`, defer for harness homes (`~/.claude`, `~/.codex`, `~/.roborepo`), `~/.ssh`, `.git/`, `.claude/settings*.json`, and `.mcp.json` | `scripts/test/repo-write-scope-check.mjs`: the lead-12 targets get no `allow` with `$HOME/.git` present; an in-repo source file still gets `allow`; `.git/config` inside the checkout defers |
+| `globals/system/hooks/claude/minimize-bash-output.mjs` and `globals/harnesses/codex/hooks/minimize-bash-output.mjs` | A rewrite approves only an anchored lint, typecheck, or build invocation, never a call with `dangerouslyDisableSandbox: true` | Match the program position (`tsc`, `npx tsc`, `pnpm [-r] [--filter X] build\|lint\|typecheck`) instead of a word anywhere; when `dangerouslyDisableSandbox` is true, emit nothing | `scripts/test/minimize-bash-output-check.mjs`: the four lead-4 commands and any rewrite with `dangerouslyDisableSandbox` get no `allow`; `pnpm build` and `npx tsc --noEmit` still rewrite |
+| `globals/system/hooks/claude/minimize-bash-output.mjs` SAFE_PREFIXES | Auto-approval covers read-only inspection only | Drop `git branch`, `git mv`; refuse `--output`/`--output=` on `git diff\|log\|show`; refuse `sort -o`, `--output`, `--compress-program`, and a second operand to `uniq`; normalize script paths and refuse `..` segments | Same check file: each lead-5 command gets no `allow`; `git log \| sort`, `git diff --stat` still allowed |
+| `globals/system/hooks/claude/protected-branch-push.mjs` and `globals/harnesses/codex/hooks/protected-branch-push.mjs` | `VERIFIED` means only that the destination refs are safe, so it never covers a push that names a transport program | `classifyPush` returns ask for `--receive-pack`, `--exec`, their `=` forms, and `-c` options before `push` | `scripts/test/protected-branch-push-check.mjs`: the three lead-11 forms return `ask`; a plain `git push backup feature` stays `allow`. `globals/harnesses/codex/hooks/permission-check.mjs` relays the `ask` |
+| `globals/harnesses/claude/hooks/repo-write-scope.mjs` | The write zone is a project checkout, never the home folder or its ancestor; harness homes and Git internals always defer | Treat a repository root equal to `os.homedir()` or above it as no repository; before the in-zone `allow`, defer for harness homes (`~/.claude`, `~/.codex`, `~/.roborepo`), `~/.ssh`, `.git/`, `.claude/settings*.json`, and `.mcp.json` | `scripts/test/repo-write-scope-check.mjs`: the lead-12 targets get no `allow` with `$HOME/.git` present; an in-repo source file still gets `allow`; `.git/config` inside the checkout defers |
 
 ### B. Command rules (leads 2, 3)
 
-Invariant: a command in the `allow` bucket of `manifests/inventory/agent-permissions.json` is read
-only. A mutating command that also runs outside the sandbox needs an `ask` rule.
+Invariant: a command in the `allow` bucket of `manifests/inventory/agent-permissions.json` is either
+read only, or a guarded command that validates its own target and runs no program the agent chose.
+Any other command that mutates and runs outside the sandbox needs an `ask` rule.
+
+The guarded behaviors already in `allow` are `plan-store-commands`, `plan-lifecycle`,
+`guarded-delivery` and `check-github-identity`. Each command in them checks what it acts on (a plan
+id, the current feature branch's pull request). Lead 2 showed one gap in that guarantee: `plans
+sync-base` ran programs from the agent's repository config. Group C closes it; this group keeps
+those behaviors in `allow`.
 
 - Replace the `inspect-install` prefixes `[roborepo, telemetry]` and `[roborepo, git]` with the
   read-only leaves they were meant for (`telemetry status`, `telemetry report`, `git inventory`,
   `git worktrees archives`, and any other leaf under `manifests/platform/cli/command-definitions/`
   that reading its handler confirms is read only).
+- Move `roborepo plans validate` and `roborepo plans repair` from `inspect-install` to
+  `plan-store-commands`. Both act only on plan files in the plan store, and `repair` writes them
+  (`modules/plan-suite/repair.mjs`), so they belong with the other guarded plan-store commands, not
+  in a behavior described as read only.
 - Add `ask` entries for `roborepo telemetry disable`, `telemetry purge`, and
   `roborepo git worktrees discard`, so the receipt step meets a person.
-- Keep `roborepo plans sync-base` in `allow`; group C removes what made it dangerous.
+- Review `roborepo plans stop-servers`, the one `plan-lifecycle` command that signals processes:
+  confirm it signals only servers it can tie to the plan's own worktree, or move it to `ask`.
 
-Regression test: a check that renders the permissions and asserts that no `allow` rule is a prefix
-of any command path that is both sandbox-excluded and mutating. The test reads the command
-definitions under `manifests/platform/cli/command-definitions/` and the excluded list from
-`scripts/harnesses/claude/sandbox-settings.mjs`, so a new mutating command trips it without editing
-the test.
+Regression test: a check that renders the permissions and fails when an `allow` rule and an entry
+in the sandbox exclusion list (`ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in
+`scripts/harnesses/claude/sandbox-settings.mjs`) overlap in either direction: the allow rule is a
+prefix of the excluded entry (lead 3's shape, `roborepo git` over `git worktrees`), or the excluded
+entry is a prefix of the allow rule (lead 2's shape, `plans` over `plans sync-base`). The test
+exempts overlaps by behavior id, using the four guarded behaviors above, plus a short list of
+read-only leaves reviewed one by one (today only `roborepo git worktrees archives`, which lists
+archives under the excluded `git worktrees`). A new command added to a guarded behavior is covered
+by that behavior's review; any other new overlap fails until someone reviews it. The command definitions carry no read-only flag, so the exclusion list stands in for
+"runs outside the sandbox".
 
 ### C. RoboRepo's own Git calls (leads 2, 9, 10)
 
 Invariant: when RoboRepo inspects or merges in a repository whose config an agent can write, Git
-runs no repository-configured program (hooks, fsmonitor, filter drivers).
+runs no program configured in that repository's own config (hooks, fsmonitor, filter drivers).
+Programs from the developer's global Git config, such as a Git LFS install, keep working: the
+sandbox does not let an agent write `~/.gitconfig`.
 
 - Move `modules/plan-suite/plan-git.mjs` `git()` onto `runGitProcessSync` from
   `modules/repositories/git-exec.mjs`, which already sets `core.hooksPath=/dev/null` and
-  `core.fsmonitor=false`. Do the same for `gitDiffFingerprint` and the private `git()` helper in
+  `core.fsmonitor=false`. Pass `timeoutMs: 60_000`, the timeout `plan-git.mjs` uses today, so
+  merges are not cut off at the seam's 1.5-second default. Do the same for `gitDiffFingerprint` and the private `git()` helper in
   `scripts/cli/telemetry-capture.mjs`. The FOLLOW-UP comment in `git-exec.mjs` already names
   `telemetry-capture.mjs` as unmigrated; `plan-git.mjs` is a fourth copy it does not list.
-- Neutralize filter drivers in the hardened seam for read-only commands (`status`, `diff`, `log`).
-  How is an open design question below, because Git has no single switch for it.
+- Neutralize filter drivers defined in the repository's local config, for both read-only scans and
+  the `sync-base` merge. Git has no single switch for this; the recommended mechanism is an open
+  design question below.
 
 Regression tests: `scripts/test/git-exec-identity-check.mjs` gains the lead-9 fixture (clean filter
 marker must not appear after `defaultRunGit` status); a new check runs `roborepo plans sync-base`
@@ -178,7 +199,7 @@ and `telemetry capture` against the lead-2 and lead-10 fixtures and asserts no m
 | Lead | Invariant | Change | Regression test |
 | --- | --- | --- | --- |
 | 14 | Portal pages refuse to render in a frame | `send()` in `scripts/cli/portal-routes-http.mjs` sets `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on HTML responses | A portal route check asserts both headers on `/agents` |
-| 8 | A package link is `http:` or `https:` | `normalizePackage` in `scripts/cli/package-catalog.mjs` drops `urls` entries with any other scheme; `config-item.js` sets `href` only for those schemes | Catalog check: a `javascript:` url is dropped; portal UI check: no anchor with a non-http(s) `href` |
+| 8 | A package link is `http:` or `https:` | `normalizePackage` in `scripts/cli/package-catalog.mjs` drops `urls` entries with any other scheme; `portal/config/elements/config-item.js` sets `href` only for those schemes | Catalog check: a `javascript:` url is dropped; portal UI check: no anchor with a non-http(s) `href` |
 | 13 | No route with side effects answers GET | Remove `/api/insights-llm` and its `loadInsightsLlm` handler; no portal client calls it. A later caller adds it back as a POST route, which the Origin and token guards cover | Route check: GET `/api/insights-llm` returns 404 and spawns nothing |
 
 ### E. Development-mode app root (lead 1)
@@ -188,9 +209,10 @@ installed hooks load. A change takes effect only through a step that prompts the
 
 Two parts:
 
-1. **Validate `temporaryLocations`** in both hooks that read it: refuse an entry that is the home
-   folder, an ancestor of it, or `/`, and expand `~` and `~/` the same way in
-   `repo-write-scope.mjs` and `protected-branch-push.mjs`. This closes the cheapest escalation
+1. **Validate `temporaryLocations`** in the three hooks that read it
+   (`globals/harnesses/claude/hooks/repo-write-scope.mjs` and both copies of
+   `protected-branch-push.mjs`): refuse an entry that is the home folder, an ancestor of it, or `/`,
+   and expand `~` and `~/` the same way in all three. This closes the cheapest escalation
    whatever is chosen in part 2.
 2. **Stop trusting the live checkout.** The recommended option is in Open questions: hooks read a
    snapshot of `agent-permissions.json` and the hook-loaded modules that `roborepo update` (an `ask`
@@ -222,7 +244,7 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
 - Portal: refuse an `Origin` whose port is not the portal's; refuse a request with no `Host`.
 - `setCommandBucket` in `scripts/cli/config-mutate.mjs`: refuse `*` and tokens with characters
   that break TOML.
-- Create the telemetry spool and collector folders `0700` and files `0600`, as `write-log.mjs`
+- Create the telemetry spool and collector folders `0700` and files `0600`, as `scripts/cli/write-log.mjs`
   does.
 - Add `--end-of-options` before config-derived revs in `modules/developer-runtime/git.mjs`.
 
@@ -231,11 +253,11 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
 - [ ] A: tighten `minimize-bash-output.mjs` (Claude and Codex) and extend its check
 - [ ] A: refuse transport-program options in `protected-branch-push.mjs` (both copies) and extend its check
 - [ ] A: bound the write zone and defer sensitive targets in `repo-write-scope.mjs`; extend its check
-- [ ] B: narrow `inspect-install`, add `ask` rules, add the allow-vs-excluded render check
+- [ ] B: narrow `inspect-install`, move `plans validate`/`plans repair` to `plan-store-commands`, add `ask` rules, review `plans stop-servers`, add the allow-vs-excluded render check
 - [ ] C: migrate `plan-git.mjs` and `telemetry-capture.mjs` to the hardened seam
-- [ ] C: neutralize filter drivers for read-only scans (after the open question is answered); add marker fixtures
+- [ ] C: neutralize repository-local filter drivers for scans and the sync-base merge (after the open question is answered); add marker fixtures
 - [ ] D: framing headers, URL scheme allowlist, remove `/api/insights-llm`; add route and UI checks
-- [ ] E1: validate `temporaryLocations` in both hooks
+- [ ] E1: validate `temporaryLocations` in the three hooks that read it
 - [ ] E2: implement the chosen app-root trust option
 - [ ] F: restrict `defaultEnabled` to bundled packages; show both fields in the install preview
 - [ ] Lower-priority hardening items
@@ -257,8 +279,10 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
 
 - Tightening hook allows can add prompts for commands people run often. The Validation list names
   the common ones to keep prompt-free.
-- Neutralizing filters can misreport dirty state for repositories that rely on them (Git LFS); see
-  Open questions.
+- Neutralizing filters can misreport dirty state, or break a `sync-base` merge, in a repository
+  whose filter driver is defined only in its local config; see Open questions.
+- The hardened seam adds `--no-optional-locks` to plan-suite and telemetry Git calls; status reads
+  then skip refreshing the index, which can make the next one slower.
 - Moving hooks to a snapshot (E2) means a manifest edit in the development checkout no longer takes
   effect until `roborepo update`, which changes the development loop for RoboRepo itself.
 
@@ -273,13 +297,15 @@ Design decisions:
    - **Prompt on writes:** `repo-write-scope.mjs` asks before writes to the manifest and hook-loaded
      modules in the recorded checkout. Gains: no new copy step. Costs: frequent prompts while
      developing RoboRepo, and Bash writes from the sandbox (allowed inside the checkout) bypass it.
-2. **How should read-only Git scans neutralize filter drivers (C)?**
-   - **Override each configured driver (recommended):** list `filter.*` keys with
-     `git config --get-regexp` and pass `-c filter.<name>.clean=cat -c filter.<name>.process=` for
-     each. Gains: no program runs. Costs: a stat-dirty LFS file may show as modified until Git
-     refreshes its index.
-   - **Skip repositories that define filters:** report dirty state as unknown there. Gains: no
-     wrong answer. Costs: no dirty state for LFS repositories.
+2. **How should RoboRepo's Git calls neutralize repository-local filter drivers (C)?**
+   - **Override local-only drivers (recommended):** list `filter.*` keys with
+     `git config --local --get-regexp` and pass `-c filter.<name>.clean=cat -c
+     filter.<name>.smudge=cat -c filter.<name>.process=` for each. Drivers from global config (Git
+     LFS writes its driver there) still run. Gains: no agent-planted program runs, LFS works.
+     Costs: a repository whose real filter lives only in local config shows wrong dirty state, and
+     `sync-base` merges its files unfiltered.
+   - **Refuse when local drivers exist:** Runtime reports dirty state as unknown and `sync-base`
+     refuses with a message. Gains: never a wrong answer. Costs: those repositories lose both.
 
 Checks that need a person (harness or browser behavior an agent here cannot observe):
 
