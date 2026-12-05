@@ -1,6 +1,6 @@
 ---
 id: ryied5wx
-next_action: Run /plan-review on this plan. Implementation and validation are done; PR #125 holds the work, and the one open Not tested entry (Windows installer heal) needs a person with a Windows machine.
+next_action:
 blocked_by: []
 depends_on: []
 related: []
