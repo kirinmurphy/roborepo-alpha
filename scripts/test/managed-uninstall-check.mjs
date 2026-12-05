@@ -59,10 +59,10 @@ try {
   testCheckCleanToleratesPreservedWorkspace();
   testNpmOwnedCliIsNotARemnant();
   testStateRootOwnershipInventory();
-  testEveryDeclaredStatePathIsClassified();
+  await testEveryDeclaredStatePathIsClassified();
   testUninstallWithConfirmedHarnesses();
   await testPortalUninstallRequiresExplicitConfirm();
-  testPortalSurfaceIsPreserveOnly();
+  await testPortalSurfaceIsPreserveOnly();
   console.log("managed uninstall checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -391,17 +391,32 @@ function testStateRootOwnershipInventory() {
 // is the single declaration point for state-root paths, so every path it exports must be classified
 // as owned or preserved. Adding a state path without deciding its removal disposition fails here,
 // at the point of introduction, instead of silently leaking into a user's state root.
-function testEveryDeclaredStatePathIsClassified() {
-  const source = fs.readFileSync(path.join(repoRoot, "scripts/cli/state-paths.mjs"), "utf8");
+async function testEveryDeclaredStatePathIsClassified() {
   const classified = new Set([...OWNED_STATE_ENTRIES, ...PRESERVED_STATE_ENTRIES]);
 
-  // Both shapes that name a state-root child: path.join(stateDir, "<name>", ...) and the
-  // portalPidPathForPort helper's joined form.
+  // Import the module against a throwaway state root and classify the first segment of every path
+  // it exports. Path builders (`*PathFor*`) are called too, with the PID-file override the process
+  // sweep isolation sets removed so they return their state-root form.
+  const stateRoot = path.join(tmp, "declared-state-root");
+  const saved = { root: process.env.ROBOREPO_STATE_ROOT, pid: process.env.ROBOREPO_PORTAL_PID_PATH };
+  process.env.ROBOREPO_STATE_ROOT = stateRoot;
+  delete process.env.ROBOREPO_PORTAL_PID_PATH;
   const declared = new Set();
-  for (const match of source.matchAll(/path\.join\(\s*stateDir\s*,\s*"([^"]+)"/g)) {
-    declared.add(match[1]);
+  try {
+    const statePaths = await import(path.join(repoRoot, "scripts/cli/state-paths.mjs"));
+    assert.equal(statePaths.stateDir, stateRoot, "state-paths.mjs must resolve under ROBOREPO_STATE_ROOT");
+    for (const [name, value] of Object.entries(statePaths)) {
+      const resolved = typeof value === "function" && /PathFor/.test(name) ? value("0") : value;
+      if (typeof resolved !== "string" || resolved === stateRoot) continue;
+      const relative = path.relative(stateRoot, resolved);
+      assert.ok(!relative.startsWith(".."), `${name} resolves outside the state root: ${resolved}`);
+      declared.add(relative.split(path.sep)[0]);
+    }
+  } finally {
+    restoreEnv("ROBOREPO_STATE_ROOT", saved.root);
+    restoreEnv("ROBOREPO_PORTAL_PID_PATH", saved.pid);
   }
-  assert.ok(declared.size > 0, "failed to parse any state paths — the parser, not the code, is stale");
+  assert.ok(declared.size > 0, "state-paths.mjs exported no state paths");
 
   const unclassified = [...declared].filter((name) => !classified.has(name)).sort();
   assert.deepEqual(
@@ -411,12 +426,13 @@ function testEveryDeclaredStatePathIsClassified() {
       + `OWNED_STATE_ENTRIES (and to remove_runtime_state() in scripts/install/uninstall-lib.sh) or `
       + `to PRESERVED_STATE_ENTRIES.`,
   );
+  // That the shell really removes every owned entry is proven by testStateRootOwnershipInventory,
+  // which seeds each one and runs a real uninstall.
+}
 
-  // The owned list must also stay in sync with the shell that does the removing.
-  const lib = fs.readFileSync(path.join(repoRoot, "scripts/install/uninstall-lib.sh"), "utf8");
-  const removeBlock = lib.slice(lib.indexOf("remove_runtime_state()"), lib.indexOf("remove_durable_install_backups()"));
-  const missing = OWNED_STATE_ENTRIES.filter((entry) => !removeBlock.includes(`\${state_dir}/${entry}`));
-  assert.deepEqual(missing, [], `remove_runtime_state() never removes: ${missing.join(", ")}`);
+function restoreEnv(name, value) {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
 }
 
 // --- Portal surface. Exercised through the route handler directly rather than over HTTP against a
@@ -484,19 +500,37 @@ async function testPortalUninstallRequiresExplicitConfirm() {
 
 // The portal surface can never delete a workspace: uninstallExecute pins the flag off, so there is
 // no request shape that reaches workspace deletion through the browser.
-function testPortalSurfaceIsPreserveOnly() {
-  const source = fs.readFileSync(path.join(repoRoot, "scripts/cli/uninstall.mjs"), "utf8");
-  const executeBlock = source.slice(source.indexOf("export function uninstallExecute"));
-  assert.match(
-    executeBlock.slice(0, executeBlock.indexOf("}\n\n")),
-    /ROBOREPO_UNINSTALL_DELETE_WORKSPACE: "0"/,
-    "portal execute must hard-code workspace preservation",
+async function testPortalSurfaceIsPreserveOnly() {
+  // The route hands nothing from the request body to execute, so a deleteWorkspace flag in the
+  // request has no way to reach it.
+  const { maintenanceRoutes } = await import(path.join(repoRoot, "scripts/cli/portal-routes-maintenance.mjs"));
+  const { dispatchRoutes } = await import(path.join(repoRoot, "scripts/cli/portal-router.mjs"));
+  const calls = [];
+  const handlers = { uninstallExecute: (...args) => { calls.push(args); return { ok: true }; } };
+  const res = fakeResponse();
+  dispatchRoutes(
+    [maintenanceRoutes], fakeReq({ method: "POST", body: { confirm: true, deleteWorkspace: true } }), res,
+    "/api/maintenance/uninstall", "", handlers,
   );
-  // Strip comments first: the module explains in prose why deletion is absent, and matching that
-  // sentence would make this assert the opposite of what it means to check.
-  const routes = fs.readFileSync(path.join(repoRoot, "scripts/cli/portal-routes-maintenance.mjs"), "utf8")
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("//"))
-    .join("\n");
-  assert.doesNotMatch(routes, /deleteWorkspace/, "the portal route must not expose a deletion option");
+  await settle();
+  assert.equal(res.statusCode, 200, "a confirmed POST runs execute");
+  assert.equal(calls.length, 1, "execute runs once");
+  assert.ok(calls[0].every((arg) => arg === undefined), "execute receives nothing from the request body");
+
+  // Execute itself keeps a nested workspace even when the process environment asks for deletion,
+  // which the CLI path honors (testDeleteWorkspaceOptIn).
+  const f = fixture();
+  const names = ["HOME", "ROBOREPO_STATE_ROOT", "ROBOREPO_UNINSTALL_DELETE_WORKSPACE"];
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  Object.assign(process.env, { HOME: f.home, ROBOREPO_STATE_ROOT: f.stateDir, ROBOREPO_UNINSTALL_DELETE_WORKSPACE: "1" });
+  try {
+    const { uninstallExecute } = await import(path.join(repoRoot, "scripts/cli/uninstall.mjs"));
+    const result = uninstallExecute();
+    assert.equal(result.ok, true, `portal execute failed:\n${result.output.join("\n")}\n${result.stderr}`);
+    assert.equal(result.workspacePreserved, true);
+  } finally {
+    for (const name of names) restoreEnv(name, saved[name]);
+  }
+  assert.equal(fs.readFileSync(f.skill, "utf8"), "USER AUTHORED\n", "portal execute must keep the workspace");
+  assert.ok(!fs.existsSync(path.join(f.stateDir, "telemetry")), "portal execute still removed owned state");
 }

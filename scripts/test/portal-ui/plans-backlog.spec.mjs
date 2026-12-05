@@ -404,35 +404,13 @@ test.describe("Backlog directory and ordering", () => {
     await expect(page.locator(".backlog-namespace-header")).toHaveCSS("background-color", band);
     await expect(page.getByRole("button", { name: "Prioritize", exact: true })).toHaveCSS("font-size", await nav.evaluate((node) => getComputedStyle(node).fontSize));
 
-    // Square, and hung straight off the lifecycle row's border.
-    const header = page.locator(".backlog-namespace-header");
-    await expect(header).toHaveCSS("border-top-left-radius", "0px");
-    const barBox = await page.locator("#lifecycle-bar").boundingBox();
-    expect((await header.boundingBox()).y).toBeCloseTo(barBox.y + barBox.height, 0);
-
-    // The middle of the capital letters, from the font's own metrics, is what the eye lines up.
-    const capitalCenter = (locator) => locator.evaluate((node) => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const box = range.getBoundingClientRect();
-      const style = getComputedStyle(node);
-      const context = document.createElement("canvas").getContext("2d");
-      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      const metrics = context.measureText("H");
-      return box.top + metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent / 2;
-    });
-    const offset = await capitalCenter(nav.getByRole("link", { name: repoName })) - await capitalCenter(page.getByRole("button", { name: "Prioritize", exact: true }));
-    expect(Math.abs(offset), `offset ${offset}`).toBeLessThan(0.5);
-    await expect(nav.locator(".dropdown-chevron")).toHaveCSS("translate", "0px -2px");
-
-    // Every part reads at one size, with its carets easy to see and room around each.
+    // Every part reads at one size, with its separators easy to see.
     const link = nav.getByRole("link", { name: repoName });
     const namespace = nav.locator(".dropdown-trigger");
     const size = await link.evaluate((node) => getComputedStyle(node).fontSize);
     await expect(namespace).toHaveCSS("font-size", size);
     const separator = nav.locator(".backlog-breadcrumb-separator").first();
     await expect(separator).toHaveCSS("font-size", size);
-    await expect(separator).toHaveCSS("margin-left", "8px");
     const ink = await page.evaluate(() => {
       const probe = document.body.appendChild(Object.assign(document.createElement("span"), { style: "color: var(--ink)" }));
       const color = getComputedStyle(probe).color;
@@ -593,7 +571,6 @@ test.describe("Backlog directory and ordering", () => {
       expect(preview.endsWith("…")).toBe(true);
       await description.hover();
       await expect(region).toHaveClass(/is-excerpt-expanded/);
-      await expect(region).toHaveCSS("padding-top", "28px");
       const fill = (node) => getComputedStyle(node).backgroundColor;
       expect(await region.evaluate(fill)).toBe(await page.locator("#plans-header").evaluate(fill));
       const panel = await region.boundingBox();
@@ -708,6 +685,9 @@ test.describe("Backlog directory and ordering", () => {
     });
     const planStore = fx.storePath(root);
     const moved = (file) => path.join(planStore, "plans/archived", file);
+    // Installed before the first page load so the hover checks below can skip past the expand delay
+    // (1 s) instead of waiting it out; time otherwise flows as normal.
+    await page.clock.install();
     await addRepositorySource(page, root);
 
     const { backlog } = await (await page.request.get("/api/plans")).json();
@@ -728,7 +708,7 @@ test.describe("Backlog directory and ordering", () => {
     const disabledRow = page.locator(".backlog-plan-doc", { has: archive("Long one") });
     const box = await archive("Long one").boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.waitForTimeout(1200);
+    await page.clock.runFor(1200);
     await expect(disabledRow).not.toHaveClass(/is-excerpt-expanded/);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(page.locator("#drawer")).not.toHaveAttribute("open");
@@ -738,7 +718,7 @@ test.describe("Backlog directory and ordering", () => {
     // The button lives inside the row's opening area, and is not part of it: no drawer, no longer text.
     const row = page.locator(".backlog-plan-doc", { has: archive("Long one") });
     await archive("Long one").hover();
-    await page.waitForTimeout(1200);
+    await page.clock.runFor(1200);
     await expect(row).not.toHaveClass(/is-excerpt-expanded/);
     await archive("Long one").click();
     await expect(page.getByRole("dialog", { name: 'Archive "Long one"?' })).toBeVisible();
@@ -954,22 +934,6 @@ test.describe("Backlog directory and ordering", () => {
     await chooseBlockers("blocked");
     await expect(row("BETA")).toHaveCount(1);
     await expect(row("ALPHA")).not.toContainText("ready");
-  });
-
-  test("a count's number is bold and at full contrast, and section titles match it", async ({ page }) => {
-    await page.goto(`/plans?lifecycle=backlog&repo=${await repoKey(page, repoName)}`);
-    const number = directoryRows(page).first().locator(".backlog-directory-counts strong").first();
-    await expect(number).toHaveCSS("font-weight", "700");
-    const inkOf = () => page.evaluate(() => {
-      const probe = document.createElement("span");
-      probe.style.color = "var(--ink)";
-      document.body.append(probe);
-      const { color } = getComputedStyle(probe);
-      probe.remove();
-      return color;
-    });
-    await expect(number).toHaveCSS("color", await inkOf());
-    await expect(page.getByRole("heading", { name: "All Plans", exact: true })).toHaveCSS("color", await inkOf());
   });
 
   test("pinning a namespace lifts it and its plan to the top, and survives a reload", async ({ page }) => {

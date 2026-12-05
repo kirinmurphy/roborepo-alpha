@@ -8,6 +8,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildCallArgs } from "../cli/command-call-args.mjs";
+import { loadCommandCatalog } from "../cli/command-catalog.mjs";
+import { resolveCommand } from "../cli/command-resolver.mjs";
 import { createFakeGh, fakeGitHubState } from "./lib/fake-gh.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
@@ -348,16 +351,26 @@ try {
   console.log("✓ ca-bundle-stale is reported when the copy is missing or differs, and not when it matches.");
   console.log("✓ Each identity state maps to its doctor line; a warning is a hint, a problem is a hint, never a failure.");
 
-  // `roborepo git github status` and its alias `roborepo github status` are one command: the same
-  // output and exit code, healthy and with a problem, as JSON and as text.
-  for (const state of [{}, { collaborators: [{ login: BOT, permission: "admin" }] }]) {
-    for (const json of [["--json"], []]) {
-      start(state);
-      const shared = node("scripts/cli/main.mjs", ["git", "github", "status", ...json]);
-      const alias = node("scripts/cli/main.mjs", ["github", "status", ...json]);
-      assert.deepEqual([alias.status, alias.stdout, alias.stderr], [shared.status, shared.stdout, shared.stderr], `both forms print the same${json.length ? " JSON" : " text"}`);
-    }
+  // `roborepo git github status` and its alias `roborepo github status` are one command: both resolve
+  // to the same execution and hand it the same arguments, so neither can print or exit differently.
+  // One spawned pair (with a problem, as text) proves the real CLI routes both names that way.
+  const catalog = loadCommandCatalog();
+  for (const args of [["--json"], []]) {
+    const shared = resolveCommand(catalog, ["git", "github", "status", ...args]);
+    const alias = resolveCommand(catalog, ["github", "status", ...args]);
+    assert.deepEqual([shared.kind, alias.kind], ["command", "command"]);
+    assert.deepEqual(alias.node.execution, shared.node.execution, "both names share one execution");
+    assert.deepEqual(
+      buildCallArgs({ tokens: alias.tokens, args: alias.args, execution: alias.node.execution }),
+      buildCallArgs({ tokens: shared.tokens, args: shared.args, execution: shared.node.execution }),
+      "both names pass the same arguments",
+    );
   }
+  start({ collaborators: [{ login: BOT, permission: "admin" }] });
+  const sharedRun = node("scripts/cli/main.mjs", ["git", "github", "status"]);
+  const aliasRun = node("scripts/cli/main.mjs", ["github", "status"]);
+  assert.equal(sharedRun.status, 1, sharedRun.stdout + sharedRun.stderr);
+  assert.deepEqual([aliasRun.status, aliasRun.stdout, aliasRun.stderr], [sharedRun.status, sharedRun.stdout, sharedRun.stderr], "both forms print the same text");
   assert.equal(node("scripts/cli/main.mjs", ["git", "github", "status", "--bogus"]).status, 2);
   const help = node("scripts/cli/main.mjs", ["help", "git"]);
   assert.equal(help.status, 0, help.stderr);

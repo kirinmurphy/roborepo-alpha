@@ -49,8 +49,8 @@ function renderClaudeRootConfig(current, manifest, overrides = {}, options = {})
   return `${JSON.stringify(rendered, null, 2)}\n`;
 }
 
-// merge/render stay thin wrappers over root-config-merge.mjs's existing, characterization-tested
-// functions (scripts/test/root-config-merge-characterization-check.mjs) rather than a re-port.
+// merge/render stay thin wrappers over root-config-merge.mjs's existing, tested
+// functions (scripts/test/root-config-merge-check.mjs) rather than a re-port.
 
 // Claude stores hooks nested under settings.json's "hooks" key, alongside permissions etc. — the
 // same shape Gemini's settings.json uses, so the read/merge/unmerge wrapper is shared via

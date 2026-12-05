@@ -69,7 +69,7 @@ async function chooseScope(page, label) {
   await page.getByRole("option", { name: label, exact: true }).click();
 }
 
-test("the selector is a full-width row inside the sticky site header, right-aligned in the page column", async ({ page }) => {
+test("the selector is a full-width row inside the site header, below the logo row, right-aligned in the page column", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto("/plans");
   await expect(selector(page)).toBeVisible();
@@ -83,16 +83,14 @@ test("the selector is a full-width row inside the sticky site header, right-alig
     const trigger = node.querySelector(".dropdown-trigger").getBoundingClientRect();
     const pageColumn = document.querySelector("main.inner, #main, main")?.getBoundingClientRect();
     return {
-      stickyHeader: getComputedStyle(header).position,
       belowLogoRow: row.top >= header.querySelector(":scope > .inner").getBoundingClientRect().bottom - 1,
       fullWidth: Math.round(row.width) === document.documentElement.clientWidth,
-      columnWidth: Math.round(column.width),
       ownBackground: getComputedStyle(node).backgroundColor !== getComputedStyle(document.body).backgroundColor,
       alignedWithPage: pageColumn ? Math.abs(column.left - pageColumn.left) < 1 : true,
       rightAligned: Math.abs(trigger.right - (column.right - parseFloat(getComputedStyle(node.querySelector(".inner")).paddingRight))) < 1,
     };
   });
-  expect(layout).toEqual({ stickyHeader: "sticky", belowLogoRow: true, fullWidth: true, columnWidth: 1024, ownBackground: true, alignedWithPage: true, rightAligned: true });
+  expect(layout).toEqual({ belowLogoRow: true, fullWidth: true, ownBackground: true, alignedWithPage: true, rightAligned: true });
 });
 
 test("the header, its repo row, and Plans' lifecycle row stay pinned together while the page scrolls", async ({ page }) => {

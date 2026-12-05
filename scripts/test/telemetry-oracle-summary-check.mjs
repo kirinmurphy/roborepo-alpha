@@ -13,8 +13,14 @@ try {
   });
   assert.equal(result.status, 0, result.stderr);
   const summary = fs.readFileSync(summaryPath, "utf8");
-  assert.match(summary, /^## Telemetry analytics oracle\n\n✅ Passed\n\n9 cases · 879 raw events · 204 condition rows · 21 marker comparisons · 31 regression groups\n$/);
   assert.match(result.stdout, /telemetry oracle: PASS/);
+  // The summary must report the same totals the oracle printed, whatever the fixtures hold.
+  const cases = /^\s*cases: (\d+)/m.exec(result.stdout)?.[1];
+  const evidence = /^\s*evidence: (\d+) raw events · (\d+) condition rows · (\d+) marker comparisons · (\d+) regression groups$/m.exec(result.stdout);
+  assert.ok(cases && evidence, `oracle stdout lost its totals:\n${result.stdout}`);
+  const [, events, conditions, markers, regressions] = evidence;
+  assert.ok(Number(cases) > 0 && Number(events) > 0, "the oracle must run at least one case over real events");
+  assert.equal(summary, `## Telemetry analytics oracle\n\n✅ Passed\n\n${cases} cases · ${events} raw events · ${conditions} condition rows · ${markers} marker comparisons · ${regressions} regression groups\n`);
   console.log("telemetry oracle job summary: ok");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });

@@ -137,11 +137,8 @@ test("package sources and installs agree between the portal and the CLI", async 
   await expect(moveAction).toBeHidden();
   await expect(workspaceMenu).toBeFocused();
 
-  // No new folder source can be added, from the CLI or the portal. One recorded earlier is listed
-  // so it can be removed: titled by its path and, being outside Git, with no backup line.
-  const refusedFolder = cli("package", "source", "add", folder, "--id", "uifolder");
-  expect(refusedFolder.status).toBe(2);
-  expect(refusedFolder.stderr).toContain("is a folder, not a GitHub repo");
+  // No new folder source can be added (the CLI and route checks cover the refusal). One recorded
+  // earlier is listed so it can be removed: titled by its path and, being outside Git, with no backup line.
   addFolderSource(folderSourceEnv, "uifolder", folder);
   await page.reload();
   await page.getByRole("tab", { name: /Local/ }).click();

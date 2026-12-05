@@ -137,8 +137,8 @@ const stubGroups = stubAdapterGroups("codex", {
   session: ["launch"],
 });
 
-// merge/render stay thin wrappers over root-config-merge.mjs's existing, characterization-tested
-// functions (scripts/test/root-config-merge-characterization-check.mjs) rather than a re-port.
+// merge/render stay thin wrappers over root-config-merge.mjs's existing, tested
+// functions (scripts/test/root-config-merge-check.mjs) rather than a re-port.
 export const codexProvider = defineHarnessProvider({
   manifest: codexManifest,
   adapters: {

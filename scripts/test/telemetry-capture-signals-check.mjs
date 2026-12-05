@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cli = path.join(repoRoot, "scripts/cli/main.mjs");
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-phase4-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-capture-signals-"));
 try {
   enable();
   testFullSuiteFailureIsDebuggingPhaseWithFailSignature();
@@ -26,7 +26,7 @@ try {
   testEditBetweenPassingRunsIsSinceLastTest();
   testCodexApplyPatchCountsAsEdit();
   testShellEditOnCleanTreeIsSinceLastTest();
-  console.log("telemetry phase4 integration checks passed");
+  console.log("telemetry capture signals: checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

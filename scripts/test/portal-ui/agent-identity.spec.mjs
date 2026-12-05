@@ -14,7 +14,7 @@ import { test, expect } from "@playwright/test";
 import { setupGuide } from "../../../modules/forge/providers/github/agent-identity-guide.mjs";
 import { ownerMessage } from "../../../modules/forge/providers/github/agent-identity.mjs";
 import { createPlanFixture } from "../lib/plan-git-fixture.mjs";
-import { addRepositorySource, removeFixtureContents, removeRepositorySources } from "./helpers.mjs";
+import { removeFixtureContents } from "./helpers.mjs";
 
 const SHOTS = process.env.AGENT_IDENTITY_SHOTS || null;
 const SETUP_FIX = "Run roborepo github setup in your own terminal.";
@@ -121,6 +121,14 @@ const REPOS = {
 };
 const NAMES = Object.keys(REPOS);
 
+// The portal's write token, read from a page's meta tag without a browser page.
+async function portalTokenOf(api) {
+  const html = await (await api.get("/plans")).text();
+  const token = html.match(/name="cli-portal-token" content="([^"]+)"/)?.[1];
+  expect(token).toBeTruthy();
+  return token;
+}
+
 async function shot(target, name) {
   if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -131,23 +139,49 @@ test.describe("Agent GitHub account", () => {
   // Taller pages for the screenshots, so a card is not cut off at the fold.
   if (SHOTS) test.use({ viewport: { width: 1280, height: 1500 } });
   let fx;
-  const checkouts = [];
+  let api;
 
-  test.beforeAll(() => {
+  // No test here changes the registered sources (every repo route is stubbed, and the tests that
+  // hide a repo only filter Home's answer), so the checkouts are registered once for the describe.
+  test.beforeAll(async ({ playwright }, testInfo) => {
     fx = createPlanFixture("portal-ui-agent-identity-");
+    api = await playwright.request.newContext({ baseURL: testInfo.project.use.baseURL });
+    const token = await portalTokenOf(api);
     for (const name of NAMES) {
       const checkout = fx.repository(name, { "README.md": "fixture\n" });
       const bare = fx.git(checkout, "remote", "get-url", "origin");
       fx.git(checkout, "config", `url.${bare}.insteadOf`, `git@github.com:example/${name}.git`);
       fx.git(checkout, "remote", "set-url", "origin", `git@github.com:example/${name}.git`);
-      checkouts.push(checkout);
+      const response = await api.post("/api/repositories/sources", { headers: { "X-Cli-Portal-Token": token }, data: { path: checkout } });
+      expect(response.ok()).toBe(true);
     }
   });
-  test.afterAll(() => removeFixtureContents(fx));
-  test.beforeEach(async ({ page }) => {
-    for (const checkout of checkouts) await addRepositorySource(page, checkout);
+  // Each cleanup step runs even when an earlier one fails. The first failure is the one reported, and
+  // any later ones ride along with it, so a cleanup error never hides the removal error that caused it.
+  test.afterAll(async () => {
+    const failures = [];
+    const attempt = async (step) => {
+      try {
+        await step();
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    if (api) {
+      await attempt(async () => {
+        const token = await portalTokenOf(api);
+        const { sources } = await (await api.get("/api/repositories/sources")).json();
+        for (const source of sources) {
+          const response = await api.post(`/api/repositories/sources/${source.id}/remove`, { headers: { "X-Cli-Portal-Token": token } });
+          expect(response.ok()).toBe(true);
+        }
+      });
+      await attempt(() => api.dispose());
+    }
+    if (fx) await attempt(() => removeFixtureContents(fx));
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, `cleanup failed: ${failures[0].message}`);
   });
-  test.afterEach(async ({ page }) => removeRepositorySources(page));
 
   // Answers the account route with `accountNext()`, each repo route with `repoNext(name)` (or
   // "waiting" while the account cannot be used; `null` stands for a failed read), the setup route with `launch`, the enable route
@@ -539,6 +573,7 @@ test.describe("Agent GitHub account", () => {
   });
 
   test("finishing while the card is open shows All set, drops the progress note, and closes", async ({ page }) => {
+    await page.clock.install();
     let current = ACCOUNTS["token-expired"].report;
     await stub(page, { accountNext: () => current, ready: () => current.state === "healthy" });
     await openHome(page);
@@ -555,7 +590,8 @@ test.describe("Agent GitHub account", () => {
     await expect(card(page).getByRole("button", { name: "Check again" })).toBeHidden();
     await expect(card(page).getByRole("button", { name: "Open setup" })).toBeHidden();
     await shot(card(page), "repo-card-all-set");
-    await expect(card(page)).toBeHidden({ timeout: 8_000 });
+    await page.clock.runFor(6_000);
+    await expect(card(page)).toBeHidden();
 
     // Opened when already complete: no Check again, no countdown, and it stays open.
     await badge(page, "identity-ready").click();
