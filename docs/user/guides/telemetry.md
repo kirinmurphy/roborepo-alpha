@@ -1,7 +1,7 @@
 # Tokens page user guide
 
-The **Tokens** page (`/tokens`) answers three questions in order: where your tokens go, what to
-change first, and whether a change you made helped. Everything else sits in one collapsed
+The **Tokens** page (`/tokens`) answers four questions in order: where your tokens go, what to
+change first, which part of your setup goes with problems, and whether a change you made helped. Everything else sits in one collapsed
 **Explore** section. This guide explains what each number means and how far it can be trusted. Each
 section below matches a section of the page, and the page's info icons open the matching section.
 
@@ -111,12 +111,13 @@ problems lead, largest difference first. Each names a change to try:
 | Harness or model | Run similar tasks in another harness, or on another model |
 
 **Mark as tried** opens the change form with that change, the problem to watch and, for a repo, the
-repo filled in, so [Did your change work](#did-your-change-work) can judge it. Conditions that go
-with fewer problems follow on one line; hover one for its counts.
+repo filled in, so [Did your change work](#did-your-change-work) can judge it. Up to three
+conditions that go with fewer problems follow on one line; hover one for its counts.
 
 A package and a skill with the same name show once, as the package. When nothing clears the rules,
-the section says how many comparisons still need sessions; their raw counts are under
-[Do problems follow a condition?](#do-problems-follow-a-condition).
+the section says how many comparisons still need sessions. The raw counts for repos, packages and
+skills are under [Do problems follow a condition?](#do-problems-follow-a-condition); harness and
+model comparisons have no counts view of their own.
 
 Read each row as an association: sessions with and without a condition do different work. Small
 counts like 3 against 3 are a reason to try a change and watch it, not proof of a cause. While the

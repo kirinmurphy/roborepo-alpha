@@ -44,7 +44,7 @@ export function renderProblemConditions(data, { markTried, canRecord }) {
   empty.hidden = Boolean(conditions.more.length);
   empty.textContent = conditions.fewer.length
     ? "Nothing goes with more problems yet."
-    : `Nothing clearly goes with more or fewer problems yet. ${conditions.waiting} comparison${conditions.waiting === 1 ? "" : "s"} need more sessions; their raw counts are under Explore.`;
+    : `Nothing clearly goes with more or fewer problems yet. ${conditions.waiting} comparison${conditions.waiting === 1 ? " needs" : "s need"} more sessions; raw counts for repos, packages and skills are under Explore.`;
 
   // Spike comparisons count token jumps, which run larger in sessions whose totals are overstated:
   // each such row is marked, and the line under the rows says why.
