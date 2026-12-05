@@ -1,6 +1,6 @@
 ---
 id: d9ywaa8d
-next_action: Merge PR #126 (approved at 55e2529d55c199425ac70f75721b0cbf1b6111b1), then run /plan-close.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "q6lj4w96", "vzgsx5vz", "i5mnkm7z", "pvgx8oh7"]
