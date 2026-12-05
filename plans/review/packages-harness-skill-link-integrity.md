@@ -328,6 +328,14 @@ the test would write links there.
   `bash scripts/test/test-install-collisions.sh --quiet` → all passed at 885e46f3
 - CI on PR #125 at c37a4bbb: `check (ubuntu-latest)`, `check (macos-latest)`,
   `windows-installer` → success
+- Not tested: the Windows broken-link repair check was deferred to [[0pzhhong]] by the user's
+  decision (Decision Log); nothing else is open
+
+### Result
+
+- Status: complete
+- Reviewed implementation commit: c37a4bbbc7114cab75c16e7d2310889974b7b7a9
+- Base commit: 483dcbf3af96c9d186294398db9607fbde461591
 
 ## Open questions
 
@@ -373,10 +381,14 @@ None.
 - 2026-12-05: `linkSkillView` and `linkHarnessSkill` match the cache by `<cache>/` (with the
   separator) rather than a bare prefix, so a sibling such as `skills-old/` is not mistaken for the
   cache. A link there that dangles is still healed by the dangling rule.
+- 2026-12-05 (user decision): The Windows broken-link repair check moves out of this plan to
+  "Verify installation, updates, and removal on Windows" (`os-windows-lifecycle-coverage`,
+  [[0pzhhong]]), which runs the real installer on a Windows runner. Alternatives: a person runs it
+  by hand now, or this plan adds a Windows CI step. Asked during review: "we have a plan to support
+  windows once there is windows support, can you add the requirement to that plan and then remove
+  it or defer it from this plan?"
 
 ## Not tested
 
-- [ ] On Windows, a dangling `%USERPROFILE%\.claude\skills\<skill>` link is replaced by
-      `scripts/install/install-windows.ps1`: create the link to a missing folder, run the installer,
-      and expect the link to point at `%USERPROFILE%\.roborepo\skills\<skill>`. Needs a person: no
-      Windows machine or PowerShell is available to the agent.
+None in this plan. The Windows broken-link repair check is deferred to [[0pzhhong]] (see Decision
+Log, 2026-12-05 user decision).
