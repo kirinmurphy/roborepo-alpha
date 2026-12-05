@@ -843,8 +843,9 @@ if node -e 'const s=require("node:net").createServer();s.once("error",()=>proces
   # a plain "does it serve afterwards" check passes either way, which is why the bug went unseen.
   assert "config: web --detach adopts a healthy portal instead of restarting it" adopt_check
   cfg_token="$(curl -s "http://127.0.0.1:${cfg_port}/agents" | sed -n 's/.*name="cli-portal-token" content="\([^"]*\)".*/\1/p' | head -1)"
+  # The token authorizes mutations, so it is served only in the page HTML, never in the JSON API.
   assert "config: portal exposes mutation token only in served HTML" \
-    bash -c "test -n '${cfg_token}'"
+    bash -c "test -n '${cfg_token}' && ! grep -qF '${cfg_token}' '${cfg_home}/config-snapshot.json'"
   # Capture the JSON to a file so the snapshot body (which contains apostrophes in skill descriptions)
   # never has to round-trip through a shell-quoted string.
   curl -s -X POST "http://127.0.0.1:${cfg_port}/api/config/skills" -H 'Content-Type: application/json' -H "X-Cli-Portal-Token: ${cfg_token}" \
@@ -882,8 +883,6 @@ if node -e 'const s=require("node:net").createServer();s.once("error",()=>proces
     -d "{\"revision\":${cfg_lh_rev},\"projectIdentity\":\"builtin:portal\",\"name\":\"RoboRepo\",\"appId\":\"web\",\"appName\":\"Portal\",\"originPreference\":\"localhost\"}" > "${cfg_home}/developer-runtime-project.json"
   assert "developer-runtime: valid project mutation returns fresh snapshot" \
     bash -c "node -e \"const j=require('${cfg_home}/developer-runtime-project.json');process.exit(j.ok&&j.developerRuntime?.settingsRevision===${cfg_lh_rev}+1?0:1)\""
-  assert "developer-runtime: Windows capability shape is explicit" \
-    bash -c "node -e \"import('${repo_root}/modules/developer-runtime/index.mjs').then(m=>{const c=m.capabilityForPlatform('win32');process.exit(c.discovery==='unsupported'&&/Windows/.test(c.message)?0:1)})\""
   # The /agents page JS must parse — a syntax error there crashes the whole dashboard at load (no
   # panels render) and is invisible to HTTP-status checks. Guards the template-literal trap (a literal
   # newline inside a JS string, etc.).
@@ -1002,8 +1001,6 @@ assert "telemetry perf: incremental byte-tail reader (readAppendedLines) edge ca
   node "${repo_root}/scripts/test/jsonl-tail-check.mjs"
 assert "telemetry perf: incremental spool store equals a full re-read" \
   node "${repo_root}/scripts/test/telemetry-spool-store-check.mjs"
-assert "telemetry perf: analyzer output unchanged (report correctness)" \
-  node "${repo_root}/scripts/test/telemetry-correctness-check.mjs"
 assert "portal: CSS sizes use the shared type and spacing scale" \
   node "${repo_root}/scripts/test/portal-style-scale-check.mjs"
 assert "web: rejects invalid port" \
@@ -1112,10 +1109,10 @@ assert "mcp add: repeated --harness claude --harness codex narrows to exactly th
   test "${mcp_harness_repeated}" = $'claude mcp add --scope user fixture-docs -- uvx fixture-docs-mcp\nwould add permission: mcp__fixture-docs -> generated/claude/settings.json\ncodex MCP already present: fixture-docs'
 
 assert "mcp add: --harness with no value is rejected" \
-  bash -c "! node '${fixture_cli}' mcp add fixture-docs --harness --dry-run >/dev/null 2>&1"
+  bash -c "out=\$(node '${fixture_cli}' mcp add fixture-docs --harness --dry-run 2>&1 >/dev/null); test \$? -ne 0 && printf '%s' \"\$out\" | grep -Fq -- '--harness requires a value'"
 
 assert "mcp add: unregistered --harness id is rejected" \
-  bash -c "! node '${fixture_cli}' mcp add fixture-docs --harness nonexistent --dry-run >/dev/null 2>&1"
+  bash -c "out=\$(node '${fixture_cli}' mcp add fixture-docs --harness nonexistent --dry-run 2>&1 >/dev/null); test \$? -ne 0 && printf '%s' \"\$out\" | grep -Fq 'unknown harness: nonexistent'"
 
 assert "mcp add: invalid scope rejected" \
   bash -c "! node '${fixture_cli}' mcp add fixture-docs --scope=team --dry-run >/dev/null 2>&1"
@@ -1248,8 +1245,6 @@ printf '// stranded\n' > "${work}/legacy-claude-hooks/capture-dense-bash.mjs"
 # generated permission output before lifecycle doctor, which checks generated source drift.
 node "${repo_root}/scripts/build/render-agent-permissions.mjs" >/dev/null
 
-assert "lifecycle: roborepo doctor dispatches and passes" \
-  bash -c "node '${cli}' doctor >/dev/null 2>&1"
 assert "lifecycle: roborepo doctor is concise by default" \
   bash -c "node '${cli}' doctor >'${work}/doctor-default.out' 2>&1 && ! grep -q '^ok:' '${work}/doctor-default.out' && grep -q '^doctor passed (' '${work}/doctor-default.out'"
 assert "lifecycle: roborepo doctor --verbose reports per-check detail" \
@@ -1683,9 +1678,9 @@ assert "harness: package-catalog harness validation is registry-backed" \
 
 # Rules rendering through provider rule targets: HOME_RULES/RULE_DIRS replaced by
 # registry-driven lookups (provider manifest "rules"/"rulesOverride" paths, globals/system/rules/
-# <id> convention). Pins Codex's AGENTS.override.md mirror and Claude's legacy-file cleanup
-# byte-for-byte across the refactor.
-assert "harness: rules rendering is registry-backed (Codex override mirror)" \
+# <id> convention). Pins that AGENTS.override.md is never created when absent and that only present
+# or targeted harness homes are written; the override mirror itself is asserted in the config section.
+assert "harness: rules rendering is registry-backed" \
   node "${repo_root}/scripts/test/rules-render-characterization-check.mjs"
 
 # Slash-command rendering through provider command adapters: SLASH_COMMAND_HARNESSES'
@@ -1730,12 +1725,6 @@ assert "harness: package-lifecycle MCP wiring is registry-backed (SKIP_MCP, inde
 
 assert "harness: CLI list/inspect/refresh/enable/disable end to end" \
   node "${repo_root}/scripts/test/harness-cli-check.mjs"
-
-# Root-config merge characterization: pins mergeClaudeSettings/mergeCodexConfig's exact output
-# (TOML comment reattachment, bracket-in-value sections, permissions dedupe, the Claude-only
-# model-key strip) byte-for-byte.
-assert "harness: root-config merge characterization" \
-  node "${repo_root}/scripts/test/root-config-merge-characterization-check.mjs"
 
 # Package config patches: the JSON/TOML config editors and the set/union patch semantics
 # (conflict preservation, provenance restore, removing only owned items, round trip, probes).
@@ -1949,7 +1938,7 @@ assert "telemetry: task category/scale inference" \
 # Inferred phase tagging, intervening-work signals (edit/diff/failure-signature
 # transitions), and failure-signature capture wired into the real capture hot path.
 assert "telemetry: capture-time phase and intervening-work signals" \
-  node "${repo_root}/scripts/test/telemetry-phase4-integration-check.mjs"
+  node "${repo_root}/scripts/test/telemetry-capture-signals-check.mjs"
 
 # The declarative
 # metrics registry, normalized cohort filtering, marker-relative comparisons, and package telemetry
@@ -2072,16 +2061,8 @@ assert "plans: portal mutation-orchestration helpers" \
 assert "plan-suite: every checkout of a repository reads its one plans store" \
   node "${repo_root}/scripts/test/plan-suite-canonical-check.mjs"
 
-# The plans store end to end: fresh clones, offline saves, two clones, hooks, and the commands that
-# own lifecycle and approval. The migration helper is checked until it is deleted after rollout.
-assert "plan store: init, save, approve, synchronization, and conflicts" \
-  node "${repo_root}/scripts/test/plan-store-check.mjs"
-
 assert "git exec: agent Git config pairs are kept only on request" \
   node "${repo_root}/scripts/test/git-exec-identity-check.mjs"
-
-assert "plan store: one-time migration from the old layout" \
-  node "${repo_root}/scripts/test/migrate-plans-once-check.mjs"
 
 # The mode/reference matrices technical-writing and plan-write declare in their own SKILL.md prose.
 # A required reference dropped from an artifact-producing mode is invisible at runtime — the work

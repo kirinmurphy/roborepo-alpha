@@ -176,7 +176,9 @@ async function runWithSpinner({ args, message }) {
   });
 }
 
-function noticeForShortOutput(result, tokens) {
+// The notice the menu shows after a command: "<command> completed" for no output, the output itself
+// for one or two lines, and nothing (the full output stays on screen) for more or for a failure.
+export function noticeForShortOutput(result, tokens) {
   if (result.status !== 0 || result.stderr.trim()) return null;
   const lines = result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length === 0) return { text: `${tokens.join(" ")} completed`, level: "success" };

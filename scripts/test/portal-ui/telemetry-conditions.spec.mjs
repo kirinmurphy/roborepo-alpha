@@ -128,7 +128,18 @@ test("condition signals lead to compact session evidence", async ({ page }) => {
   await expect(list).toContainText("+3 findings");
 });
 
+// The Tokens page re-reads its report on this interval (TOKENS_POLL_MS in portal/tokens/app.js).
+const TOKENS_POLL_MS = 5_000;
+
+// Moves the fake clock one poll at a time until `polled()` holds. The poll timer starts only after
+// the first report and setup state settle, so a single jump could land before it exists.
+const pollUntil = (page, polled) => expect(async () => {
+  await page.clock.runFor(TOKENS_POLL_MS);
+  expect(polled()).toBe(true);
+}).toPass({ intervals: [200] });
+
 test("polling preserves an open comparison and a change draft", async ({ page, request }) => {
+  await page.clock.install();
   const demo = await (await request.get("/api/tokens/mock")).json();
   const config = await (await request.get("/api/config")).json();
   config.telemetry = { ...config.telemetry, enabled: true };
@@ -139,18 +150,19 @@ test("polling preserves an open comparison and a change draft", async ({ page, r
   await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, version: String(++version) } }));
   await page.goto("/tokens");
   await page.getByRole("button", { name: "Full outcomes →", exact: true }).first().click();
-  await expect.poll(() => version, { timeout: 8000 }).toBeGreaterThan(1);
+  await pollUntil(page, () => version > 1);
   await expect(page.getByRole("dialog", { name: "Models full outcomes", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "+ Mark a change", exact: true }).click();
   await page.getByLabel("What changed").fill("Keep this draft");
   const previous = version;
-  await expect.poll(() => version, { timeout: 8000 }).toBeGreaterThan(previous);
+  await pollUntil(page, () => version > previous);
   await expect(page.getByLabel("What changed")).toHaveValue("Keep this draft");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
 test("a new report version keeps the Investigate section the user opened", async ({ page, request }) => {
+  await page.clock.install();
   const demo = await (await request.get("/api/tokens/mock")).json();
   const config = await (await request.get("/api/config")).json();
   config.telemetry = { ...config.telemetry, enabled: true };
@@ -166,7 +178,10 @@ test("a new report version keeps the Investigate section the user opened", async
   // Tag the current element so the assertion below runs against the rebuilt one: each new version
   // replaces every section, and the replacement must carry the user's state, not the default.
   await opened.evaluate((node) => { node.dataset.beforePoll = ""; });
-  await expect(page.locator("#invest-sections details[data-before-poll]")).toHaveCount(0, { timeout: 8000 });
+  await expect(async () => {
+    await page.clock.runFor(TOKENS_POLL_MS);
+    await expect(page.locator("#invest-sections details[data-before-poll]")).toHaveCount(0, { timeout: 200 });
+  }).toPass({ intervals: [200] });
   await expect(opened).toHaveAttribute("open", "");
 });
 

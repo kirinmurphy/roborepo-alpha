@@ -6,11 +6,19 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { loadCommandCatalog, listCommandNodes } from "../cli/command-catalog.mjs";
+import { resolveCommand } from "../cli/command-resolver.mjs";
+import { renderHelp } from "../cli/help-renderer.mjs";
 import { readConfigSnapshot } from "../cli/config.mjs";
 import { menuItems, menuTitle } from "../cli/interactive-menu-items.mjs";
+import { noticeForShortOutput } from "../cli/interactive-menu.mjs";
 import { repoRoot } from "../cli/paths.mjs";
 
 const cliPath = path.join(repoRoot, "scripts", "cli", "main.mjs");
+// A plain `expect "text"` that times out or hits eof just moves on, so a script whose keypresses
+// land on the wrong menu row still exits 0 — after waiting out every timeout. Placed right after
+// `spawn`, this makes any unmet step fail the script at once. A step's own `eof` or `timeout`
+// pattern still wins over these.
+const PTY_STRICT = "expect_after { timeout { exit 124 } eof { exit 125 } }";
 const catalog = loadCommandCatalog();
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-cli-surface-"));
 isolateGitConfig(workDir);
@@ -38,21 +46,37 @@ try {
   // itself is covered by scripts/test/initialization-lifecycle-check.mjs.
   markInitialized(env.ROBOREPO_STATE_ROOT);
 
-  assertCli(["help"], { env, stdout: /Primary commands:/ });
-
-  for (const { tokens, node } of listCommandNodes(catalog, { includeInternal: false, includeAdvanced: true })) {
-    const expectedTitle = new RegExp(`roborepo ${escapeRegExp(tokens.join(" "))}\\b`);
-    assertCli(["help", ...tokens], { env, stdout: expectedTitle });
+  // Every node's help and every namespace's menu, checked in-process through the same calls main.mjs
+  // makes: resolveCommand, then renderHelp for `help <tokens>`, or menuTitle + menuItems (what
+  // runInteractiveMenu renders) for a bare `<namespace>`. Spawning the CLI once per node cost over a
+  // minute; the spawned smoke cases below keep the real process wiring covered.
+  const nodes = listCommandNodes(catalog, { includeInternal: false, includeAdvanced: true });
+  for (const { tokens, node } of nodes) {
+    const label = `roborepo ${tokens.join(" ")}`;
+    const help = resolveCommand(catalog, ["help", ...tokens]);
+    assert.equal(help.kind, "help", `${label}: help resolves`);
+    assert.match(renderHelp(catalog, help.node, help.tokens), helpTitle(tokens), `${label}: help title`);
     if (node.kind === "namespace") {
-      assertCli(tokens, { env, input: "\n", stdout: /Select a number \(or blank to cancel\):/ });
+      const menu = resolveCommand(catalog, tokens);
+      assert.equal(menu.kind, "menu", `${label}: a bare namespace opens its menu`);
+      assert.equal(typeof menuTitle(catalog, menu.node, menu.tokens), "string", `${label}: menu title`);
+      assert.ok(menuItems(catalog, menu.node, menu.tokens).length > 0, `${label}: menu has items`);
     }
   }
+
+  // Spawned smoke cases: root help, one leaf's help, and one namespace menu answered from stdin.
+  const leaf = nodes.find(({ node }) => node.kind === "command");
+  const namespace = nodes.find(({ node }) => node.kind === "namespace");
+  assertCli(["help"], { env, stdout: /Primary commands:/ });
+  assertCli(["help", ...leaf.tokens], { env, stdout: helpTitle(leaf.tokens) });
+  assertCli(namespace.tokens, { env, input: "\n", stdout: /Select a number \(or blank to cancel\):/ });
 
   assertInteractiveMenuRedraw({ env });
   assertIndentedSelectionMarker({ env });
   assertMenuHeaderTemplate();
   assertInteractiveHelpPause({ env });
-  assertSilentCommandReturnsToMenu({ env });
+  assertMenuNoticeForShortOutput();
+  assertMenuCommandShowsNoticeAndReturns({ env });
   assertRemoteSyncMenuFlow({ env });
   assertCli(["web", "stop"], { env, stdout: /roborepo portal: no server was running/ });
   assertSkillMenuSections();
@@ -105,6 +129,10 @@ function assertCli(args, { env, input = "", status = 0, stdout, stderr } = {}) {
   assert.equal(result.status, status, `roborepo ${args.join(" ")} exit\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
   if (stdout) assert.match(result.stdout, stdout, `roborepo ${args.join(" ")} stdout`);
   if (stderr) assert.match(result.stderr, stderr, `roborepo ${args.join(" ")} stderr`);
+}
+
+function helpTitle(tokens) {
+  return new RegExp(`roborepo ${escapeRegExp(tokens.join(" "))}\\b`);
 }
 
 function escapeRegExp(value) {
@@ -199,11 +227,21 @@ function assertMenuHeaderTemplate() {
   assert.match(menuTitle(catalog, null, [], { text: "bad", level: "error" }), /\x1b\[1;31m\*\* bad/);
 }
 
+// Down-arrow presses that move the selector from the first row to the item labeled `label`.
+// Derived from the catalog so adding a menu entry does not silently retarget a PTY script.
+function downsTo(node, tokens, label) {
+  const selectable = menuItems(catalog, node, tokens).filter((item) => !item.header);
+  const index = selectable.findIndex((item) => item.label === label);
+  assert.ok(index >= 0, `menu ${tokens.join(" ") || "(root)"} has no ${label} item`);
+  return "\\033\\[B".repeat(index);
+}
+
 function assertInteractiveHelpPause({ env }) {
   const script = `
     set timeout 5
     spawn -noecho ${process.execPath} ${cliPath}
-    send "\\033\\[B\\033\\[B\\033\\[B\\033\\[B\\033\\[B\\033\\[B\\033\\[B\\033\\[B\\033\\[B\\r"
+    ${PTY_STRICT}
+    send "${downsTo(null, [], "Help")}\\r"
     expect "Press any key to return to menu"
     send " "
     expect "ROBOREPO - Main Menu"
@@ -224,15 +262,33 @@ function assertInteractiveHelpPause({ env }) {
   assert.equal(result.status, 0, `interactive help PTY exit\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
 }
 
-function assertSilentCommandReturnsToMenu({ env }) {
+function assertMenuNoticeForShortOutput() {
+  const tokens = ["config", "permissions"];
+  const ran = (stdout, status = 0, stderr = "") => noticeForShortOutput({ stdout, status, stderr }, tokens);
+  assert.deepEqual(ran(""), { text: "config permissions completed", level: "success" }, "a silent command reports completed");
+  assert.deepEqual(ran("one\n\ntwo\n"), { text: "one  two", level: "success" }, "one or two lines become the notice");
+  assert.equal(ran("a\nb\nc\n"), null, "longer output stays on screen instead");
+  assert.equal(ran("", 1), null, "a failure is not a short notice");
+  assert.equal(ran("", 0, "warning"), null, "stderr output is not a short notice");
+}
+
+function assertMenuCommandShowsNoticeAndReturns({ env }) {
   const before = readGeneratedPermissionFiles();
+  // `config permissions` exits 1 when the home holds no harness config to write into, so the fake
+  // HOME gets an empty Claude settings file for it to complete against.
+  const claudeSettings = path.join(env.HOME, ".claude", "settings.json");
+  if (!fs.existsSync(claudeSettings)) {
+    fs.mkdirSync(path.dirname(claudeSettings), { recursive: true });
+    fs.writeFileSync(claudeSettings, "{}\n");
+  }
   const script = `
     set timeout 10
     spawn -noecho ${process.execPath} ${cliPath}
-    send "\\033\\[B\\033\\[B\\033\\[B\\033\\[B\\r"
+    ${PTY_STRICT}
+    send "${downsTo(null, [], "Agent Files")}\\r"
     expect "ROBOREPO - Agent Files"
-    send "\\033\\[B\\033\\[B\\033\\[B\\r"
-    expect "** config permissions completed"
+    send "${downsTo(catalog.nodes.config, ["config"], "Permissions")}\\r"
+    expect "permissions updated"
     expect "ROBOREPO - Agent Files"
     send "q"
     expect eof
@@ -244,11 +300,11 @@ function assertSilentCommandReturnsToMenu({ env }) {
   });
 
   if (result.error?.code === "ENOENT") {
-    console.log("skipped silent command PTY check (expect not found)");
+    console.log("skipped menu command PTY check (expect not found)");
     return;
   }
 
-  assert.equal(result.status, 0, `silent command PTY exit\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
+  assert.equal(result.status, 0, `menu command PTY exit\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
   assert.deepEqual(
     readGeneratedPermissionFiles(),
     before,
@@ -263,6 +319,7 @@ function assertRemoteSyncMenuFlow({ env }) {
   const script = `
     set timeout 20
     spawn -noecho $env(EXPECT_NODE) $env(EXPECT_CLI) git remote-sync-check $env(EXPECT_SCAN_ROOT) --menu
+    ${PTY_STRICT}
     expect "Scanning remote state..."
     expect "Remote Sync Check"
     expect "./sync-work"
@@ -449,6 +506,7 @@ function assertInteractiveMenuRedraw({ env }) {
   const script = `
     set timeout 5
     spawn -noecho ${process.execPath} ${cliPath}
+    ${PTY_STRICT}
     send "\\033\\[B\\033\\[B\\033\\[Aq"
     expect eof
   `;
@@ -501,6 +559,7 @@ function assertIndentedSelectionMarker({ env }) {
   const script = `
     set timeout 5
     spawn -noecho ${process.execPath} ${cliPath}
+    ${PTY_STRICT}
     send "${downs}q"
     expect eof
   `;

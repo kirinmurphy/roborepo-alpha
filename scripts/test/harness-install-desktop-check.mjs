@@ -37,16 +37,21 @@ try {
       "~/Library/Application Support/Claude/claude-code": path.join(temp, "claude-code"),
     }),
   };
+  const isDarwin = process.platform === "darwin";
   const installed = spawnSync("bash", ["scripts/install/main.sh"], { cwd: repo, env, encoding: "utf8", timeout: 60_000 });
   assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
-  if (process.platform === "darwin") {
+  if (isDarwin) {
     assert.match(installed.stdout, /Codex.*installed, not launched yet/);
     assert.match(installed.stdout, /Launch Codex once, then run roborepo update/);
   }
   assert.equal(fs.existsSync(path.join(home, ".codex")), false, "installer must not create Codex's native home");
 
-  const doctor = spawnSync("bash", ["scripts/doctor.sh", "--quiet"], { cwd: repo, env, encoding: "utf8", timeout: 30_000 });
-  if (process.platform === "darwin") assert.match(`${doctor.stdout}\n${doctor.stderr}`, /hint: Launch Codex once, then run roborepo update/);
+  // Desktop app detection only runs on macOS (discovery.mjs), so the doctor hint and the Claude
+  // Desktop install below have nothing to observe elsewhere; skip those runs instead of paying for them.
+  if (isDarwin) {
+    const doctor = spawnSync("bash", ["scripts/doctor.sh", "--quiet"], { cwd: repo, env, encoding: "utf8", timeout: 30_000 });
+    assert.match(`${doctor.stdout}\n${doctor.stderr}`, /hint: Launch Codex once, then run roborepo update/);
+  }
 
   const leftoverHome = path.join(temp, "leftover-home");
   fs.mkdirSync(path.join(leftoverHome, ".claude"), { recursive: true });
@@ -55,15 +60,15 @@ try {
   assert.equal(leftoverInstalled.status, 0, `${leftoverInstalled.stdout}\n${leftoverInstalled.stderr}`);
   assert.match(leftoverInstalled.stdout, /Claude Code.*configuration present, runtime unavailable/);
 
-  const claudeHome = path.join(temp, "claude-home");
-  fs.mkdirSync(path.join(claudeHome, ".claude"), { recursive: true });
-  const claudeContents = path.join(temp, "Applications", "Claude.app", "Contents");
-  fs.mkdirSync(claudeContents, { recursive: true });
-  fs.writeFileSync(path.join(claudeContents, "Info.plist"), '<?xml version="1.0"?><plist><dict><key>CFBundleIdentifier</key><string>com.anthropic.claudefordesktop</string></dict></plist>');
-  const claudeEnv = { ...env, HOME: claudeHome, ROBOREPO_STATE_ROOT: path.join(claudeHome, ".roborepo") };
-  const claudeInstalled = spawnSync("bash", ["scripts/install/main.sh"], { cwd: repo, env: claudeEnv, encoding: "utf8", timeout: 60_000 });
-  assert.equal(claudeInstalled.status, 0, `${claudeInstalled.stdout}\n${claudeInstalled.stderr}`);
-  if (process.platform === "darwin") {
+  if (isDarwin) {
+    const claudeHome = path.join(temp, "claude-home");
+    fs.mkdirSync(path.join(claudeHome, ".claude"), { recursive: true });
+    const claudeContents = path.join(temp, "Applications", "Claude.app", "Contents");
+    fs.mkdirSync(claudeContents, { recursive: true });
+    fs.writeFileSync(path.join(claudeContents, "Info.plist"), '<?xml version="1.0"?><plist><dict><key>CFBundleIdentifier</key><string>com.anthropic.claudefordesktop</string></dict></plist>');
+    const claudeEnv = { ...env, HOME: claudeHome, ROBOREPO_STATE_ROOT: path.join(claudeHome, ".roborepo") };
+    const claudeInstalled = spawnSync("bash", ["scripts/install/main.sh"], { cwd: repo, env: claudeEnv, encoding: "utf8", timeout: 60_000 });
+    assert.equal(claudeInstalled.status, 0, `${claudeInstalled.stdout}\n${claudeInstalled.stderr}`);
     assert.match(claudeInstalled.stdout, /Claude Code.*installed, setup needed/);
     assert.match(claudeInstalled.stdout, /Open Claude Desktop’s Code tab to install Claude Code/);
   }

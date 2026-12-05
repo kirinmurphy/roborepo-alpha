@@ -1,9 +1,15 @@
 #!/usr/bin/env node
+// Checks scripts/cli/root-config-merge.mjs: the CLI entry (harness, repo, local, out) end to end,
+// then mergeClaudeSettings / mergeCodexConfig / mergeRootConfig directly for the edge cases.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { mergeClaudeSettings, mergeCodexConfig, mergeRootConfig } from "../cli/root-config-merge.mjs";
+
+const mergeScript = fileURLToPath(new URL("../cli/root-config-merge.mjs", import.meta.url));
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-root-config-merge-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -43,7 +49,7 @@ fs.writeFileSync(local, [
 ].join("\n"));
 
 const result = spawnSync(process.execPath, [
-  path.resolve("scripts/cli/root-config-merge.mjs"),
+  mergeScript,
   "codex",
   repo,
   local,
@@ -68,7 +74,7 @@ assert.match(
 fs.writeFileSync(claudeRepo, JSON.stringify({ permissions: { allow: ["Read"] } }, null, 2));
 fs.writeFileSync(claudeLocal, JSON.stringify({ model: "opus", hooks: { Stop: [] } }, null, 2));
 const claudeResult = spawnSync(process.execPath, [
-  path.resolve("scripts/cli/root-config-merge.mjs"),
+  mergeScript,
   "claude",
   claudeRepo,
   claudeLocal,
@@ -86,7 +92,7 @@ const runMerge = (harness, repoText, localText, ext) => {
   const [r, l, o] = ["repo", "local", "out"].map((name) => path.join(tmp, `count-${name}.${ext}`));
   fs.writeFileSync(r, repoText);
   fs.writeFileSync(l, localText);
-  const run = spawnSync(process.execPath, [path.resolve("scripts/cli/root-config-merge.mjs"), harness, r, l, o], { encoding: "utf8" });
+  const run = spawnSync(process.execPath, [mergeScript, harness, r, l, o], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   return fs.readFileSync(o, "utf8");
 };
@@ -131,5 +137,70 @@ assert.match(codexCountMerged, /^KEEP = "yes"$/m, "Codex: other local env keys s
 const codexMultilineCount = runMerge("codex", codexRepoEnv, codexLocalEnv.replace('GIT_CONFIG_COUNT = "1"', 'GIT_CONFIG_COUNT = """\n1"""'), "toml");
 assert.match(codexMultilineCount, /^GIT_CONFIG_COUNT = "2"$/m, "Codex: a multiline count is rewritten");
 assert.doesNotMatch(codexMultilineCount, /^1"""$/m, "Codex: no line of the old multiline count is left behind");
+
+// --- In-process edge cases ---
+
+// Claude: permission lists union and dedupe (repo order first); repo-only and local-only fields
+// and hook events all survive; invalid repo JSON is treated as empty rather than thrown.
+{
+  const merged = JSON.parse(mergeClaudeSettings(
+    JSON.stringify({ statusLine: { type: "command", command: "foo" }, permissions: { allow: ["a", "b"] } }),
+    JSON.stringify({ permissions: { allow: ["b", "c"] }, customField: true }),
+  ));
+  assert.deepEqual(merged.permissions.allow, ["a", "b", "c"], "claude permissions.allow must union and dedupe, repo order first");
+  assert.equal(merged.customField, true, "claude merge must keep a local-only field");
+  assert.equal(merged.statusLine.command, "foo", "claude merge must keep a repo-only field");
+}
+{
+  const merged = JSON.parse(mergeClaudeSettings(
+    JSON.stringify({ permissions: { allow: [], deny: ["rm -rf"] } }),
+    JSON.stringify({ permissions: { deny: ["rm -rf", "curl"] } }),
+  ));
+  assert.deepEqual(merged.permissions.deny, ["rm -rf", "curl"], "claude permissions.deny must union and dedupe");
+}
+{
+  const merged = JSON.parse(mergeClaudeSettings(
+    JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ command: "a" }] }] } }),
+    JSON.stringify({ hooks: { PostToolUse: [{ matcher: "*", hooks: [{ command: "b" }] }] } }),
+  ));
+  assert.ok(merged.hooks.PreToolUse, "claude merge must keep a repo-only hook event");
+  assert.ok(merged.hooks.PostToolUse, "claude merge must keep a local-only hook event");
+}
+assert.deepEqual(JSON.parse(mergeClaudeSettings("not json", "{}")), {}, "claude merge must tolerate invalid repo JSON by treating it as empty, not throw");
+
+// Codex: for a key in both files the repo's preceding comment stays and the local comment is
+// dropped; only the local value wins. (A local-only key keeps its own comment, checked above.)
+{
+  const merged = mergeCodexConfig("[tool]\n# explains foo\nfoo = 1\n", "[tool]\n# user's own note about foo\nfoo = 2\n");
+  assert.match(merged, /# explains foo\nfoo = 2/, "codex merge keeps the repo's comment above a key that exists in both, using the local value");
+  assert.doesNotMatch(merged, /user's own note/, "codex merge drops the local comment when the same key also exists in repo");
+}
+
+// Codex: a repo-only section whose value contains brackets is not truncated (the local-only case
+// is checked above).
+assert.match(
+  mergeCodexConfig("[mcp_servers.foo]\ncommand = \"echo\"\nargs = [\"--foo\", \"--bar\"]\n", ""),
+  /args = \["--foo", "--bar"\]/,
+  "codex merge must not truncate a repo section whose value contains literal brackets",
+);
+
+// Codex: values are indivisible even when the next key overrides a baseline entry.
+const multilineNotify = 'notify = [\n  "node",\n  "/tmp/notify.js",\n]\n';
+const multilineMerged = mergeCodexConfig('model = "baseline"\n[features]\nhooks = true\n', `${multilineNotify}model = "local"\n`);
+assert.ok(multilineMerged.includes(multilineNotify), "a multiline local-only array stays whole before another key");
+const multilineOverride = 'args = [\n  "[not a table]", # ] in a comment\n  "--local",\n]\n';
+assert.ok(mergeCodexConfig('[tool]\nargs = [\n "--baseline",\n]\nnext = true\n', `[tool]\n${multilineOverride}next = false\n`).includes(multilineOverride),
+  "a multiline override replaces the entire baseline value");
+const instructions = 'developer_instructions = """\n[features]\nexample = true\n\n\nkeep blank lines\n"""\n';
+assert.ok(mergeCodexConfig('model = "baseline"\n[features]\nhooks = true\n', `${instructions}model = "local"\n`).includes(instructions),
+  "table-like content and blank lines inside multiline strings survive");
+assert.throws(() => mergeCodexConfig('model = "baseline"\n', 'notify = [\n "unfinished"\n'), /unterminated TOML value/,
+  "an incomplete local value fails before a caller can write the merge");
+
+// mergeRootConfig dispatches by harness id, and an unknown id throws instead of silently merging
+// as Claude (the old dispatch was a bare `harness === "codex" ? codex : claude` ternary).
+assert.equal(mergeRootConfig("codex", "[a]\nx=1\n", ""), mergeCodexConfig("[a]\nx=1\n", ""), "mergeRootConfig('codex', ...) must dispatch to mergeCodexConfig");
+assert.equal(mergeRootConfig("claude", "{}", "{}"), mergeClaudeSettings("{}", "{}"), "mergeRootConfig('claude', ...) must dispatch to mergeClaudeSettings");
+assert.throws(() => mergeRootConfig("nonexistent-harness", "{}", "{}"), /unsupported harness: nonexistent-harness/, "an unknown harness must throw, not silently fall through to the Claude merge path");
 
 console.log("root-config-merge ok");

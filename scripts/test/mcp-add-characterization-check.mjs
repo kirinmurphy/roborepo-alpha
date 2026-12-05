@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 // Characterizes scripts/cli/mcp.mjs's mcpAdd (the `roborepo mcp add` CLI path) through
-// getHarnessProvider(id).adapters.mcp.addServer dispatch. Pins the dry-run display text (still must read "claude mcp add
-// ..."), repeatable --harness <id> gating (the --only-claude/--only-codex replacement -- omitting
-// --harness means every registered harness, a given --harness always narrows to exactly the ids
-// named), a real (non-dry-run) Codex-only add's on-disk TOML output, and a real (non-dry-run)
-// Gemini-only add's on-disk mcpServers JSON output (mcpAdd previously only had Claude/Codex branches at all, a real bug this fixes: `--harness
-// gemini` used to silently do nothing). Claude's real (non-dry-run) add shells to the actual
-// `claude` CLI and calls process.exit(0), so it is not exercised here -- covered instead by
-// harness-mcp-remove-characterization-check.mjs (removal) and mcp-claude-permission-check.mjs (the
-// permission-grant side effect), both of which don't require a live `claude` binary.
+// getHarnessProvider(id).adapters.mcp.addServer dispatch, for the real (non-dry-run) writes only:
+// a Gemini-only add's on-disk mcpServers JSON (`--harness gemini` once silently did nothing) and a
+// Claude-only add leaving the Codex config untouched. Dry-run text and --harness flag parsing
+// (narrowing, repeats, missing value, unknown id) are covered by the "mcp add" section of
+// scripts/test/test-cli.sh. Claude's real add shells to the actual `claude` CLI, so its success
+// path is covered instead by harness-mcp-remove-characterization-check.mjs (removal) and
+// mcp-claude-permission-check.mjs (the permission-grant side effect).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -43,22 +41,6 @@ function run(home, args) {
   return spawnSync(process.execPath, [cli, "mcp", "add", ...args], { env, encoding: "utf8" });
 }
 
-// --- Dry-run, every registered harness: prints the claude CLI invocation text, the Codex dry-run
-// line, and the Gemini dry-run line ---
-{
-  const home = makeHome();
-  try {
-    const result = run(home, ["--dry-run", "--name=char-test", "char-test-mcp"]);
-    assert.equal(result.status, 0, `dry-run should exit 0: ${result.stderr}`);
-    assert.match(result.stdout, /^claude mcp add --scope user char-test -- uvx char-test-mcp$/m, "dry-run prints the claude CLI invocation");
-    assert.match(result.stdout, /would add permission: mcp__char-test/, "dry-run prints the Claude permission-grant line");
-    assert.match(result.stdout, /would add Codex MCP: char-test/, "dry-run prints the Codex add line");
-    assert.match(result.stdout, /would add Gemini MCP: char-test/, "dry-run prints the Gemini add line");
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-}
-
 // --- Real (non-dry-run), --harness gemini: writes mcpServers JSON, Claude/Codex configs untouched ---
 {
   const home = makeHome();
@@ -84,20 +66,6 @@ function run(home, args) {
   }
 }
 
-// --- Dry-run, --harness codex: no Claude lines at all ---
-{
-  const home = makeHome();
-  try {
-    const result = run(home, ["--dry-run", "--harness", "codex", "--name=char-test-codex", "char-test-mcp"]);
-    assert.equal(result.status, 0, `dry-run should exit 0: ${result.stderr}`);
-    assert.doesNotMatch(result.stdout, /^claude mcp add/m, "--harness codex dry-run must not print the claude CLI line");
-    assert.doesNotMatch(result.stdout, /would add permission/, "--harness codex dry-run must not print the permission line");
-    assert.match(result.stdout, /would add Codex MCP: char-test-codex/, "--harness codex dry-run still prints the Codex add line");
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-}
-
 // --- Real (non-dry-run), --harness claude: Codex config.toml must be untouched ---
 {
   const home = makeHome();
@@ -110,43 +78,6 @@ function run(home, args) {
     run(home, ["--harness", "claude", "--name=char-test-claude-only", "char-test-mcp"]);
     const after = fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8");
     assert.equal(after, before, "--harness claude must never touch the Codex config");
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-}
-
-// --- --harness claude --harness codex repeated: equivalent to omitting the flag, not an error ---
-{
-  const home = makeHome();
-  try {
-    const result = run(home, ["--dry-run", "--harness", "claude", "--harness", "codex", "--name=char-test-both", "char-test-mcp"]);
-    assert.equal(result.status, 0, `repeated --harness for every registered id must succeed: ${result.stderr}`);
-    assert.match(result.stdout, /^claude mcp add/m, "repeated --harness claude codex still prints the claude CLI line");
-    assert.match(result.stdout, /would add Codex MCP: char-test-both/, "repeated --harness claude codex still prints the Codex add line");
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-}
-
-// --- --harness with a missing value must error, not silently mean "all" ---
-{
-  const home = makeHome();
-  try {
-    const result = run(home, ["--harness"]);
-    assert.notEqual(result.status, 0, "--harness with no value must fail");
-    assert.match(result.stderr, /--harness requires a value/, "missing --harness value must explain why");
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-}
-
-// --- --harness with an unregistered id must be rejected ---
-{
-  const home = makeHome();
-  try {
-    const result = run(home, ["--harness", "nonexistent", "--name=x", "x"]);
-    assert.notEqual(result.status, 0, "unknown --harness id must fail");
-    assert.match(result.stderr, /unknown harness: nonexistent/, "unknown --harness id must name the bad value");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

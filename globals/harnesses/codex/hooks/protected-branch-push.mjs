@@ -343,7 +343,7 @@ function codexIdentityOverride(args) {
 }
 
 const hookDir = path.dirname(fileURLToPath(import.meta.url))
-const gitHooksDir = process.env.ROBOREPO_GIT_HOOKS_DIR || path.join(hookDir, '..', 'git-hooks')
+let gitHooksDir = ''
 const forCodex = ['.codex', 'codex'].includes(path.basename(path.dirname(hookDir)))
 
 function readHookInput() {
@@ -883,12 +883,15 @@ const DELETE_PROGRAMS = new Set(['rm', 'rmdir', 'unlink'])
 // Temp folders, where deletes never ask: the manifest's temporaryLocations, the one list agents'
 // temporary files go to, each with a cleanup. TMPDIR covers a sandbox's per-session temp folder.
 // ROBOREPO_TEMP_ROOTS (comma-separated) replaces the list.
-const TEMP_ROOTS = [...new Set((process.env.ROBOREPO_TEMP_ROOTS
+let TEMP_ROOTS = []
+function temporaryRoots() {
+  return [...new Set((process.env.ROBOREPO_TEMP_ROOTS
   ? process.env.ROBOREPO_TEMP_ROOTS.split(',')
   : [...manifestTemporaryLocations(), os.tmpdir(), process.env.TMPDIR])
   .map((root) => (root ?? '').trim().replace(/\/+$/, ''))
   .filter(Boolean)
   .flatMap((root) => [root, realDirectory(root)]))]
+}
 
 // Every folder in temporaryLocations, whichever harness it is for: a folder is temporary or not
 // regardless of who deletes in it. The manifest is found the way the repository-boundary hook finds
@@ -2113,57 +2116,77 @@ function stricter(a, b) {
   return a.decision === 'deny' ? a : b
 }
 
-const input = readHookInput()
-if (!input) process.exit(0)
-const toolName = input.tool_name || input.toolName || ''
-const toolInput = input.tool_input || input.toolInput || {}
-const rawCommand = toolInput.command ?? toolInput.cmd
-const command = Array.isArray(rawCommand) ? rawCommand.map((w) => `'${String(w).replaceAll("'", "'\\''")}'`).join(' ') : rawCommand
-// Quotes, backslashes, backslash-newlines, and brace punctuation split a word without changing what
-// runs (`pu''sh`, `pu\sh`, `{push,}`), so the quick check reads the text without them. Any `$` or
-// backtick can build a word the quick check cannot see (`$'pu\x73h'`, `pu$(true)sh`), so it sends
-// the command to the full check. Interpreter code lists words with commas (`['git','push']`), so the
-// check also reads the text with its commas kept.
-// Every provider's CLI is a keyword, so a second host's commands reach the checks too.
 const KEYWORDS = new RegExp(`\\b(push|${HOST_CLI_ENTRIES.map((entry) => entry.cli).join('|')}|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout)\\b`)
-if (!SHELL_TOOLS.has(toolName) || typeof command !== 'string'
-  || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
-    || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command))) process.exit(0)
 
-const cwd = toolInput.workdir || input.cwd || process.cwd()
-sessionFolders = [...new Set([cwd, input.cwd || process.cwd()])]
-unsandboxed = toolInput.dangerouslyDisableSandbox === true
+// Decides one hook input: { decision, reason }, or null to leave the call to the harness's own
+// rules. Everything a decision reads from the environment or caches is reset here, so a caller can
+// decide many inputs in one process.
+export function decideHookInput(input) {
+  if (!input) return null
+  hostIdentityChanged = false
+  sessionFolders = []
+  unsandboxed = false
+  pushesRead = 0
+  checkoutCache.clear()
+  branchChanges.clear()
+  gitHooksDir = process.env.ROBOREPO_GIT_HOOKS_DIR || path.join(hookDir, '..', 'git-hooks')
+  TEMP_ROOTS = temporaryRoots()
+  const toolName = input.tool_name || input.toolName || ''
+  const toolInput = input.tool_input || input.toolInput || {}
+  const rawCommand = toolInput.command ?? toolInput.cmd
+  const command = Array.isArray(rawCommand) ? rawCommand.map((w) => `'${String(w).replaceAll("'", "'\\''")}'`).join(' ') : rawCommand
+  // Quotes, backslashes, backslash-newlines, and brace punctuation split a word without changing what
+  // runs (`pu''sh`, `pu\sh`, `{push,}`), so the quick check reads the text without them. Any `$` or
+  // backtick can build a word the quick check cannot see (`$'pu\x73h'`, `pu$(true)sh`), so it sends
+  // the command to the full check. Interpreter code lists words with commas (`['git','push']`), so the
+  // check also reads the text with its commas kept.
+  // Every provider's CLI is a keyword, so a second host's commands reach the checks too.
+  if (!SHELL_TOOLS.has(toolName) || typeof command !== 'string'
+    || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
+      || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command))) return null
 
-// Every walk reads the command without the heredoc bodies that are plainly data.
-const text = withoutHeredocBodies(command)
-hostIdentityChanged = changesHostIdentity(text)
-// A delete's, merge's, or gh/codex launch's ask or deny outranks a verified push, so the push allow
-// never covers it.
-let result = stricter(stricter(classifyCommand(text, cwd), classifyDeletes(text, cwd)), classifyLaunches(text))
-// The walks read a body that a program reads (`node <<'EOF'`, `bash <<EOF`) as shell, so an
-// apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
-// the rest of the command could push, delete, or merge, ask.
-const skeleton = withoutHeredocBodies(command, true)
-if (text !== skeleton && !quotesClose(withoutComments(text)) && quotesClose(withoutComments(skeleton))
-  && KEYWORDS.test(skeleton)) {
-  result = stricter(result, ask('cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads'))
-}
-// A push the walk could not read (wrapped, nested, aliased, or spelled by the shell) asks: no
-// permission rule would.
-const scanned = scanPushes(text)
-if (scanned.pushes > pushesRead) {
-  result = stricter(result, ask('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
-}
-// The hook reads git's configuration and environment as they are before the command runs.
-if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
-  result = stricter(result, ask('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))
-}
-if (!result) process.exit(0)
+  const cwd = toolInput.workdir || input.cwd || process.cwd()
+  sessionFolders = [...new Set([cwd, input.cwd || process.cwd()])]
+  unsandboxed = toolInput.dangerouslyDisableSandbox === true
 
-process.stdout.write(JSON.stringify({
-  hookSpecificOutput: {
-    hookEventName: 'PreToolUse',
-    permissionDecision: result.decision,
-    permissionDecisionReason: result.reason,
-  },
-}))
+  // Every walk reads the command without the heredoc bodies that are plainly data.
+  const text = withoutHeredocBodies(command)
+  hostIdentityChanged = changesHostIdentity(text)
+  // A delete's, merge's, or gh/codex launch's ask or deny outranks a verified push, so the push allow
+  // never covers it.
+  let result = stricter(stricter(classifyCommand(text, cwd), classifyDeletes(text, cwd)), classifyLaunches(text))
+  // The walks read a body that a program reads (`node <<'EOF'`, `bash <<EOF`) as shell, so an
+  // apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
+  // the rest of the command could push, delete, or merge, ask.
+  const skeleton = withoutHeredocBodies(command, true)
+  if (text !== skeleton && !quotesClose(withoutComments(text)) && quotesClose(withoutComments(skeleton))
+    && KEYWORDS.test(skeleton)) {
+    result = stricter(result, ask('cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads'))
+  }
+  // A push the walk could not read (wrapped, nested, aliased, or spelled by the shell) asks: no
+  // permission rule would.
+  const scanned = scanPushes(text)
+  if (scanned.pushes > pushesRead) {
+    result = stricter(result, ask('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
+  }
+  // The hook reads git's configuration and environment as they are before the command runs.
+  if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
+    result = stricter(result, ask('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))
+  }
+  return result
+
+}
+
+// Run as a hook: the harness starts this file with the input on stdin.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  const result = decideHookInput(readHookInput())
+  if (result) {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: result.decision,
+        permissionDecisionReason: result.reason,
+      },
+    }))
+  }
+}

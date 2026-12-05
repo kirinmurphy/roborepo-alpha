@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agent-session repository reconciliation (pljvmyh): telemetry may enrich a repository source
+// Agent-session repository reconciliation: telemetry may enrich a repository source
 // already found, but it must never create a Home/Plans record on its own.
 import assert from "node:assert/strict";
 import fs from "node:fs";
