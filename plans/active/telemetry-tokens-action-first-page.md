@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Read CI on pull request 106 at 9bf280ae; once it passes, run /plan-execute to submit this plan for review. After merge, /plan-close updates the installed build and deletes the old Claude Code captures (user approved, Decision Log 2026-12-05)
+next_action: Read CI on pull request 106 at 6979a0a9 (the local branch-protection browser failures are expected to be settled there); once it passes, run /plan-execute to submit this plan for review. After merge, /plan-close updates the installed build and deletes the old Claude Code captures (user approved, Decision Log 2026-12-05)
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -357,6 +357,27 @@ to try per row.
   recommend changing it.
 - One line per row: condition, outcome, "N vs M sessions" (full comparison on hover).
 
+### Phase 9: Show tokens over time and lead every block with its recommendation
+
+Added after the user's review of the reworked section 3 (Decision Log, 2026-12-05).
+
+- Each capture's delta is split into re-read, new and output within its counter (`delta_parts`),
+  with the model calls behind it (`delta_calls`); the timeline, spike rows and problem ledger carry
+  them.
+- Section 1 charts tokens over time, stacked by that split. The reader picks the range (24h, 7d,
+  30d, all, ending at the latest capture) and the step (hour, day, week, or auto; at most 120
+  bars). Flags mark changes the user recorded and observed setup changes; selecting one, or "Show
+  on chart" on a change card, zooms to the 24 hours around it by hour.
+- Each spike is explained in plain words: model calls, context re-read per call, new and output
+  tokens, and the tool result before it, with a split bar.
+- Section 3 is renamed "Do problems follow a condition?" and takes in the comparison cards as "All
+  comparisons". More or fewer problems show as colored pills with arrows.
+- Do next leads each action with an icon and a bar of tokens at stake; its evidence opens under
+  "Why this". Change verdicts show before and after bars.
+- Explore holds findings whose titles are the recommendation (spikes, loops, document reads, a
+  dominant tool group, startup when Do next does not already list it); patterns with no
+  recommendation are not shown. The tables behind them move under Full data.
+
 ### Phase 7: Drop the old Claude Code counts
 
 Added after the user's review of section 3 (Decision Log, 2026-12-05).
@@ -397,6 +418,10 @@ Added after the user's review of section 3 (Decision Log, 2026-12-05).
 - [x] Phase 7: handling for captures recorded under the old count removed from code, page and docs
 - [x] Phase 8: section 3 rows need 5 problem sessions, list their sessions, name a fix only from a
   shared measured cause, and can be marked Expected
+- [x] Phase 9: per-capture split and call count; tokens-over-time chart with any range, step and
+  change flags; plain spike explanations
+- [x] Phase 9: section 3 renamed with All comparisons merged; icons, stake bars, pills and
+  before/after bars; Explore led by recommendations, tables under Full data
 
 ## Validation
 
@@ -639,6 +664,13 @@ Added after the user's review of section 3 (Decision Log, 2026-12-05).
   Tokens page, conditions and documentation browser tests 19/19; pre-push doctor 103 checks. Live
   page observed: section 3 now reads "Nothing stands out yet". Not validated by the loop;
   `/plan-review`'s Validator covers it.
+- Phase 9 at 6979a0a9: token report (series, flags, per-capture split), detector rules (spike
+  explanation), correctness, capture v3, conditions presentation and matrix, audit tier 1, waste,
+  oracle (check, core, evidence), style scale, portal pages and docs references pass; Tokens page,
+  conditions and documentation browser tests 19/19; pre-push doctor 103 checks. Full local browser
+  suite: 321 passed, 10 failed, all in branch-protection.spec (Plans page, fake GitHub), which this
+  branch does not touch beyond adding icons; not reproduced on the base branch, so CI decides.
+  Not validated by the loop; `/plan-review`'s Validator covers it.
 
 ## Decision Log
 
@@ -827,6 +859,22 @@ Added after the user's review of section 3 (Decision Log, 2026-12-05).
   the page model only; the conditions policy (3 per side) is shared with Explore and the oracle and
   stays. Expected marks live in browser storage: they are a per-viewer convenience, and losing them
   only brings rows back.
+- 2026-12-05 (user decision): Redesign the page for scanning, in this pull request. The user asked
+  for tokens over time with change events, at any increment ("a week might be too broad"), spikes
+  made understandable, more visual and less text, section 3 named "Do problems follow a
+  condition?", and Explore cut to what supports a recommendation. Asked where it should go (a new
+  plan was recommended), the user answered "Add to PR 106".
+- 2026-12-05 (execution): Worked on the demo report through a second portal under a scratch home
+  with telemetry off (port 4379), instead of turning off the user's telemetry, which would have left
+  a gap in the history the chart shows.
+- 2026-12-05 (execution): The chart buckets the report's capture timeline in the browser, so any
+  step needs no new report field; ranges end at the latest capture so a demo or idle week is not
+  empty. Setup flags group sessions that saw the same configuration hash.
+- 2026-12-05 (execution): Explore drops the spike-prone tool table, the "show suggested fixes"
+  toggle and the standalone startup block (it shows inside Do next's action or as a finding);
+  Compare setups, flagged tokens, problem sessions, the ledger and the problem timeline move under
+  Full data. The four-sections-in-two-screens budget is kept by drawing the chart at a fixed 130px,
+  moving range controls into the section header, and folding action evidence behind "Why this".
 
 ## Related plans
 
