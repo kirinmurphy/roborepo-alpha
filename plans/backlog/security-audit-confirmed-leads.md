@@ -40,8 +40,9 @@ Two layers keep an agent's commands from acting as the developer:
 Two terms used below. The **app root** is the RoboRepo checkout path recorded in
 `<stateRoot>/app-root.json`, where `<stateRoot>` is the RoboRepo state folder (`~/.roborepo` unless
 `ROBOREPO_STATE_ROOT` overrides it); in development it is the developer's own clone, which agents
-edit. The **hardened Git runner** is `runGitProcessSync` in `modules/repositories/git-exec.mjs`,
-which turns off repository hooks and fsmonitor for RoboRepo's own Git calls.
+edit. The **hardened Git runner** is `runGitProcess` and `runGitProcessSync` in
+`modules/repositories/git-exec.mjs` (async and sync forms of one setup), which turn off repository
+hooks and fsmonitor for RoboRepo's own Git calls.
 
 Hooks themselves run with the developer's full access, outside the sandbox (Claude Code sandboxing
 docs). So any hook decision, and any code a hook loads, is trusted code.
@@ -83,9 +84,9 @@ Test environment: local `main` at `7f97d8eb`, Claude Code 2.1.309, Git 2.54.0 (A
 macOS. Every test used a throwaway `HOME` and `ROBOREPO_STATE_ROOT`; marker scripts only touched
 files in the scratch folder.
 
-Re-verified at `4ce6f688` (2026-12-05): the hook fixtures for leads 4, 5, 11 and 12 return the same
-decisions, and lead 3's discard still removes the worktree. The source files behind the other leads
-are unchanged since `7f97d8eb`. Since then, `protected-branch-push.mjs` was restructured (same
+Re-verified at `4ce6f688` (2026-12-05): the hook fixtures for leads 1, 4, 5, 11 and 12 return the
+same results, and lead 3's discard still removes the worktree. The source files behind the other
+leads are unchanged since `7f97d8eb`. Since then, `protected-branch-push.mjs` was restructured (same
 decisions) and `guarded-delivery` gained `roborepo delivery update-main`.
 
 Observed from a sandboxed Bash command in this repository:
@@ -118,9 +119,10 @@ The Group column refers to the six fix groups defined under Proposed design.
 | 14 | Response headers of `/agents` | Only `content-type` and `cache-control`; no `Content-Security-Policy`, no `X-Frame-Options` | D |
 
 Lead 1 in detail: a Write to the clone's retention module got `allow` ("Inside the current
-repository"). After `~/` was added to the clone's `temporaryLocations`, a Write to `~/.zshrc`
-from another repo flipped from `ask` to `allow`, and an unsandboxed `rm ~/somefile` lost its
-`ask`. At the next session start, the prune hook ran the stub and wrote the marker.
+repository"). After `~/` was added to the clone's `temporaryLocations`, a Write to `~/.zshrc` from
+another repo flipped from `ask` to `allow`, and an unsandboxed `rm ~/somefile` lost its `ask`. At
+the next session start, the prune hook (`prune-side-session-notes.mjs`) ran the stub and wrote the
+marker.
 
 Lead 11's three forms: `--receive-pack=./probe.sh`, `--receive-pack ./probe.sh`, and
 `--exec=./probe.sh`.
@@ -242,11 +244,11 @@ sandbox does not let an agent write `~/.gitconfig`.
   calls; this plan takes `plan-git.mjs` and the two `telemetry-capture.mjs` call sites, and that
   plan keeps the rest (see Related plans).
 - **C2.** Neutralize filter drivers defined in the repository's local config, for both read-only
-  scans and the `sync-base` merge, inside `runGitProcessSync` in `git-exec.mjs` so every caller gets
-  it: list `filter.*` keys with `git config --local --get-regexp` and pass
-  `-c filter.<name>.clean=cat -c filter.<name>.smudge=cat -c filter.<name>.process=` for each.
-  Drivers
-  from global config still run, so Git LFS (which installs its driver there) keeps working.
+  scans and the `sync-base` merge, in the setup `runGitProcess` and `runGitProcessSync` share in
+  `git-exec.mjs`, so every caller gets it, including `defaultRunGit`. List `filter.*` keys with
+  `git config --local --get-regexp`, and for each driver pass
+  `-c filter.<name>.clean=cat -c filter.<name>.smudge=cat -c filter.<name>.process=`.
+  Drivers from global config still run, so Git LFS (which installs its driver there) keeps working.
 
 Regression tests:
 
@@ -361,8 +363,8 @@ developed. Implementation may reorder within a tier.
 - [ ] C1: move `plan-git.mjs` `git()` (60-second timeout) and the two `telemetry-capture.mjs` Git
       calls (1.5-second default) onto `runGitProcessSync`; `plan-sync-base-check.mjs` and
       `telemetry-capture-signals-check.mjs` still pass
-- [ ] C2: neutralize repository-local filter drivers in `runGitProcessSync`; add the lead-9, lead-2
-      and lead-10 fixtures and the signed-commit fixture to
+- [ ] C2: neutralize repository-local filter drivers in the setup both Git runners share; add the
+      lead-9, lead-2 and lead-10 fixtures and the signed-commit fixture to
       `scripts/test/git-exec-identity-check.mjs`, `scripts/test/plan-sync-base-check.mjs` and
       `scripts/test/telemetry-capture-signals-check.mjs`
 - [ ] F: `selectedRootIds` honors `defaultEnabled` only for built-in sources; the install preview
@@ -392,7 +394,7 @@ developed. Implementation may reorder within a tier.
 
 - Each regression test named above fails on `main` before its fix and passes on the branch. C1 is a
   refactor with no test of its own; C2's lead-2 and lead-10 fixtures cover it. (The
-  lead fixtures for 3, 4, 5, 11 and 12 reproduced at `4ce6f688`; the rest at `7f97d8eb`, with
+  lead fixtures for 1, 3, 4, 5, 11 and 12 reproduced at `4ce6f688`; the rest at `7f97d8eb`, with
   their source unchanged since.)
 - `npm test` and `npm run check` (`scripts/test/ci.sh`) pass (the change touches hooks, permission
   manifests and generated settings, so the full gate applies).
