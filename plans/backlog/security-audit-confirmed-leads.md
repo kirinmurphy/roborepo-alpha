@@ -185,8 +185,8 @@ Any other command that mutates and runs outside the sandbox needs an `ask` rule.
 
 The guarded behaviors already in `allow` are `plan-store-commands`, `plan-lifecycle`,
 `guarded-delivery` and `check-github-identity`. Each command in them checks what it acts on (a plan
-id, the current feature branch's pull request). Lead 2 showed one gap in that guarantee: `plans
-sync-base` ran programs from the agent's repository config. Group C closes it; this group keeps
+id, the current feature branch's pull request). Lead 2 showed one gap in that guarantee:
+`plans sync-base` ran programs from the agent's repository config. Group C closes it; this group keeps
 those behaviors in `allow`.
 
 - Replace the `inspect-install` prefixes `[roborepo, telemetry]` and `[roborepo, git]` with the
@@ -238,8 +238,8 @@ sandbox does not let an agent write `~/.gitconfig`.
   plan keeps the rest (see Related plans).
 - **C2.** Neutralize filter drivers defined in the repository's local config, for both read-only
   scans and the `sync-base` merge, inside `runGitProcessSync` in `git-exec.mjs` so every caller gets
-  it: list `filter.*` keys with `git config --local --get-regexp` and pass `-c
-  filter.<name>.clean=cat -c filter.<name>.smudge=cat -c filter.<name>.process=` for each. Drivers
+  it: list `filter.*` keys with `git config --local --get-regexp` and pass
+  `-c filter.<name>.clean=cat -c filter.<name>.smudge=cat -c filter.<name>.process=` for each. Drivers
   from global config still run, so Git LFS (which installs its driver there) keeps working.
 
 Regression tests:
