@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: []
 reviewed_commit:
-worktree:
+worktree: packages-harness-skill-link-integrity
 ---
 
 # Installed skill links always point at a skill that exists
