@@ -474,6 +474,13 @@ try {
     assert.match(staleBase.observed, /review is stale/, "a stale review is named, not reported as an unchanged base");
     assert.doesNotMatch(staleBase.fix, /sync-base/, "synchronizing cannot clear a stale review");
 
+    // A branch replaced by unrelated history reaches a root commit, which is off the chain too.
+    const orphan = git(wt.path, "commit-tree", "HEAD^{tree}", "-m", "Unrelated history");
+    git(wt.path, "reset", "--quiet", "--hard", orphan);
+    const unrelated = approval("branch replaced by unrelated history");
+    assert.equal(unrelated.state, "stale", `a root commit on the walk is not a Git failure: ${unrelated.reason}`);
+    assert.match(unrelated.reason, /no longer on .*first-parent history/);
+
     // A plan with no worktree is judged against base, where every merge has a base parent.
     const onBase = path.join(fx.tmp, "drafts", "on-base.md");
     commit(root, "Base work approved without a worktree", { "src/on-base.txt": "approved\n" });
