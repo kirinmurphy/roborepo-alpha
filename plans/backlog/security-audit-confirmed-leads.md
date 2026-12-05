@@ -347,8 +347,8 @@ developed. Implementation may reorder within a tier.
       `/`, and expand `~` the same way; extend `repo-write-scope-check.mjs` and
       `protected-branch-push-check.mjs`
 - [ ] B: narrow `inspect-install` to read-only leaves; move `plans validate` and `plans repair` to
-      `plan-store-commands`; add `ask` rules for `telemetry disable`, `telemetry purge`, `git
-      worktrees discard`; settle `plans stop-servers` (check named under group B); add the
+      `plan-store-commands`; add `ask` rules for `telemetry disable`, `telemetry purge`,
+      `git worktrees discard`; settle `plans stop-servers` (check named under group B); add the
       allow-vs-excluded check to `scripts/test/agent-permission-defaults-check.mjs`
 - [ ] C1: move `plan-git.mjs` `git()` (60-second timeout) and the two `telemetry-capture.mjs` Git
       calls (1.5-second default) onto `runGitProcessSync`; `plan-sync-base-check.mjs` and
@@ -359,8 +359,8 @@ developed. Implementation may reorder within a tier.
       shows `defaultEnabled` and `presentation.visibility`; extend `package-catalog-check.mjs`
 - [ ] D1: framing headers in `portal-routes-http.mjs` and removal of `/api/insights-llm`; extend
       `portal-pages-check.mjs`
-- [ ] A3: `SAFE_PREFIXES` and `READ_ONLY_FILTERS` in the Claude `minimize-bash-output.mjs` lose `git
-      branch` and `git mv` and refuse the lead-5 output and script-path forms; same check file,
+- [ ] A3: `SAFE_PREFIXES` and `READ_ONLY_FILTERS` in the Claude `minimize-bash-output.mjs` lose
+      `git branch` and `git mv` and refuse the lead-5 output and script-path forms; same check file,
       including the dropped `node scripts/cli/main.mjs` prefix
 - [ ] A4: `repo-write-scope.mjs` treats a repository root at or above `os.homedir()` as no
       repository and defers for harness homes, `~/.ssh`, `.git/`, `.claude/settings*.json`,
