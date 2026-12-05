@@ -1,6 +1,6 @@
 ---
 id: ryied5wx
-next_action: Decide whether isolated runs should be refused or share one root with the harness folders (Open questions), then run /plan-promote on this plan.
+next_action: Run /plan-execute on this plan. Start by writing the regression tests in Validation and confirming each fails on the current code.
 blocked_by: []
 depends_on: []
 related: []
@@ -71,7 +71,7 @@ flowchart LR
 | --- | --- | --- |
 | `setSkillInstalled` / `linkSkillView` in `scripts/cli/config-mutate.mjs` (built-in and package skills; used by `package reconcile`, package enable/disable, and the portal's skill toggle) | `stateSkillsDir` (state root) | `HARNESS_SKILL_DIRS`, from provider manifests expanded against `os.homedir()` |
 | `applyWorkspaceSkills` / `linkHarnessSkill` in `scripts/cli/workspace-resources.mjs` (the user's workspace skills) | `<state root>/skills` | `os.homedir()/.<harness>/skills` |
-| `link_global_skills` / `link_skill_view` in `scripts/install/install-lib.sh` (the `roborepo-support` skill during install, update, and repair) | `${HOME}/.roborepo/skills`, ignoring `ROBOREPO_STATE_ROOT` | `<harness home>/skills` |
+| `link_global_skills` / `link_skill_item` / `link_skill_view` in `scripts/install/install-lib.sh` (the `roborepo-support` skill during install, update, and repair) | `${HOME}/.roborepo/skills`, ignoring `ROBOREPO_STATE_ROOT` | `<harness home>/skills` |
 
 The shell installer is consistent with itself but not with Node: under an overridden state root it
 fills a cache that Node never reads.
@@ -90,7 +90,9 @@ Writers that reach a harness skills folder without passing through it:
 
 - the portal's skill toggle (`mutateSkill` in `scripts/cli/telemetry.mjs`), which calls
   `setSkillInstalled` directly;
-- `scripts/cli/workspace-resources.mjs` run as a script, which calls `applyWorkspaceAssets`;
+- `scripts/cli/workspace-resources.mjs` run as a script, which calls `applyWorkspaceAssets`
+  (`main.sh` runs it after its own guard; `roborepo workspace` reaches it after the guarded
+  `reconcileEnabledPackages`, so only a direct run is unguarded);
 - `scripts/install/repair.sh` and `scripts/install/install-harness.sh`, which call
   `link_global_skills` without running the guard.
 
@@ -142,25 +144,32 @@ calls it.
 
 - Finding which session created the Oct 5 links.
 - Changing where harness skills folders live, or adding a `HOME`-like override for them.
+- Widening the guard beyond temporary directories (see Decision Log).
 - Touching a dangling symlink whose name is not a RoboRepo skill and whose target is outside the
   skill cache: it belongs to the user.
 - Repairing other harness resources (commands, hooks, settings); the guard already covers their
   writers.
+- Uninstall's managed-link match. `is_builtin_skill_link` and the link check near the top of
+  `scripts/install/uninstall-lib.sh` recognize a skill link by the pattern
+  `*/.roborepo/skills/*`, so they already miss Node-written links under a state root with another
+  folder name. That gap predates this plan and is separate work.
 
 ## Proposed design
 
 ### 1. Refuse skill-link writes during an isolated run
 
-Recommended option; see Open questions for the alternative.
-
-- Call `assertHarnessWriteAllowed(target)` in `linkSkillView` and in `linkHarnessSkill` before any
-  link is created, replaced, or removed. Putting it at the link writer, not at each caller, covers
-  the portal toggle and the direct script run, and any future caller.
+- In `scripts/cli/config-mutate.mjs`, call `assertHarnessWriteAllowed(target)` in `linkSkillView`
+  before it creates or replaces a link, and in `setSkillInstalled`'s disable branch before it
+  removes a harness entry. Guarding at the writer, not at each caller, covers the portal toggle and
+  any future caller.
+- In `scripts/cli/workspace-resources.mjs`, call `assertHarnessWriteAllowed(target)` in
+  `linkHarnessSkill` before it removes or creates anything. This covers the direct script run.
 - Run `node scripts/cli/harness-write-guard.mjs` near the top of `scripts/install/repair.sh` and
-  `scripts/install/install-harness.sh`, as `main.sh` already does.
-- Make the shell installer's cache path agree with Node: `link_global_skills` and the
-  relink case in `link_skill_view` use `$(cli_state_dir)/skills` instead of
-  `${HOME}/$(cli_state_dirname)/skills`. Behind the guard, this cannot produce a link into a
+  `scripts/install/install-harness.sh`, before their first write, as `main.sh` already does.
+- Make the shell installer's cache path agree with Node: in `scripts/install/install-lib.sh`,
+  `link_global_skills` sets `cache_home` to `$(cli_state_dir)/skills`, and the relink patterns in
+  `link_skill_item` and `link_skill_view` match `$(cli_state_dir)/skills/*` instead of
+  `${HOME}/$(cli_state_dirname)/skills/*`. Behind the guard this cannot produce a link into a
   temporary folder, and it removes a second cache that Node never reads.
 - Update `docs/internal/test-scenarios.md` so its isolated-onboarding recipes set `HOME` to a
   throwaway folder alongside `ROBOREPO_STATE_ROOT`.
@@ -192,28 +201,33 @@ symlink in a harness skills folder is an orphan when its target does not exist *
 
 Callers:
 
-- `scripts/doctor.sh` replaces its inline loop with a call to this function, printing the same
-  lines it prints today, so it no longer counts the user's own dangling links.
+- `scripts/doctor.sh` replaces its inline orphan loop with a Node call to this function, printing
+  the same `orphan: <link> -> <target> (target gone)` lines it prints today, so it no longer counts
+  the user's own dangling links. Move the orphan-report comment, which today sits above the
+  unrelated capability-parity check, next to the new call.
 - `skill prune-orphans` uses it unchanged.
-- `roborepo update` removes the orphans it finds after reconcile and prints each removal, instead of
-  printing a hint. Step 2 already relinks any orphan for a skill still enabled, so what remains are
-  links to skills no longer installed.
+- `roborepo update` removes the orphans it finds after the install step and prints each removal,
+  replacing `printOrphanSkillHint` in `scripts/cli/update-report.mjs`. Under `--dry-run` it prints
+  what it would remove and removes nothing. Step 2 already relinks any orphan for a skill still
+  enabled, so what remains are links to skills no longer installed.
 
-Remove `pruneSkillViews` from `config-mutate.mjs` if the new definition replaces its purpose; it
-has no callers today.
+Remove `pruneSkillViews` from `config-mutate.mjs`: it has no callers, and the shared definition
+covers its purpose.
 
 ## Implementation plan
 
 - [ ] Write the regression tests below first and confirm each fails on the current code.
-- [ ] Guard `linkSkillView` and `linkHarnessSkill` with `assertHarnessWriteAllowed(target)`.
-- [ ] Run the guard in `scripts/install/repair.sh` and `scripts/install/install-harness.sh`.
-- [ ] Point the shell installer's skill cache at `$(cli_state_dir)/skills`.
+- [ ] Guard `linkSkillView`, `setSkillInstalled`'s disable branch, and `linkHarnessSkill` with
+      `assertHarnessWriteAllowed(target)`.
+- [ ] Run the guard script in `scripts/install/repair.sh` and `scripts/install/install-harness.sh`.
+- [ ] Point the shell installer's skill cache and relink patterns at `$(cli_state_dir)/skills`
+      (`link_global_skills`, `link_skill_item`, `link_skill_view`).
 - [ ] Let `linkSkillView`, `linkHarnessSkill`, and the shell `link_skill_view` replace a dangling
       symlink.
 - [ ] Widen `findOrphanSkillLinks` to the shared definition and call it from `scripts/doctor.sh`.
-- [ ] Have `roborepo update` remove the orphans it finds and report them; drop
+- [ ] Have `roborepo update` remove the orphans it finds (dry-run aware) and report them; drop
       `printOrphanSkillHint`.
-- [ ] Remove `pruneSkillViews` if nothing needs it.
+- [ ] Remove `pruneSkillViews`.
 - [ ] Update `docs/internal/test-scenarios.md` and the docs listed under Documentation impact.
 
 ## Validation
@@ -235,6 +249,7 @@ the test would write links there.
 | Test | Setup | Assertion |
 | --- | --- | --- |
 | Isolated run writes no link | `HOME` = fresh folder under `<checkout>/.tmp/` with `.claude/` and `.codex/`; `ROBOREPO_STATE_ROOT` = fresh `os.tmpdir()` folder; call `setSkillInstalled(id, true)`, then run `workspace-resources.mjs` with one workspace skill | Both refuse with the guard's message, and `<HOME>/.claude/skills` and `<HOME>/.codex/skills` hold no entry pointing outside `HOME` |
+| Isolated shell run writes no link | Same `HOME` and state root; run `scripts/install/repair.sh` | It exits nonzero with the guard's message and creates no harness skill link |
 | Every link stays inside its home | Normal run with `HOME` and state root both throwaway; enable a skill | Every symlink in `<HOME>/.<harness>/skills` resolves to a path inside `HOME`'s state root |
 | Update heals a broken link | Create `<HOME>/.claude/skills/<id>` as a symlink to a missing folder outside the cache; call `setSkillInstalled(id, true)` | The link now points at `<state root>/skills/<id>` and resolves |
 | A user's working link is kept | Same, but the symlink points at an existing folder outside the cache | The link is unchanged and the output says `skip (native skill)` |
@@ -250,6 +265,7 @@ the test would write links there.
   leaves a working link and prints no `skip` line for it.
 - `roborepo doctor --installed` and `roborepo skill prune-orphans` list the same links; after
   `prune-orphans --apply`, doctor reports no orphans.
+- `roborepo update --dry-run` lists orphans it would remove and leaves them in place.
 - The checks above and the existing skill-link and guard checks pass:
   `node scripts/test/config-mutate-skill-characterization-check.mjs`,
   `node scripts/test/harness-write-guard-check.mjs`, and the new checks. This change touches the
@@ -266,21 +282,7 @@ the test would write links there.
 
 ## Open questions
 
-**How should a run with only the state root overridden be handled?** This is the design choice for
-the cause.
-
-| Option | What happens on an isolated run | Cost |
-| --- | --- | --- |
-| **A. Refuse (recommended)** | Every skill-link writer goes through the existing guard and refuses | Small: reuses `harness-write-guard.mjs`, which already protects every other harness write |
-| B. Shared root | Derive the harness skills folders from the same root as the cache, for example by adding a harness-home override that defaults to `HOME` and follows the state root when set | New path-resolution rule across every provider manifest; isolated runs would silently write somewhere the harness never reads |
-
-Recommendation: A. It solves the incident with the guard that already exists, and isolated runs
-fail loudly instead of quietly doing nothing useful.
-
-**Should the guard recognize more than temporary directories?** Today it refuses only when the
-state root is inside a known temp folder. A state root in, say, `~/scratch/x` with a real `HOME`
-still splits, but nothing cleans that folder up automatically, so links keep working. Recommendation:
-keep the temp-folder rule; step 2's heal repairs the remaining case if that folder is later deleted.
+None.
 
 ## Documentation impact
 
@@ -297,3 +299,9 @@ keep the temp-folder rule; step 2's heal repairs the remaining case if that fold
   skill.
 - 2026-12-05: `roborepo update` removes orphans instead of printing a hint. Orphans are dangling by
   definition, and update is where they appear.
+- 2026-12-05 (user decision): An isolated run is refused rather than given a shared harness root.
+  The existing guard already protects every other harness write, and a shared root would add a new
+  path rule to every provider manifest while writing links no harness reads.
+- 2026-12-05 (user decision): The guard keeps recognizing only temporary directories. A state root
+  elsewhere is not cleaned up automatically, so its links keep working, and step 2's heal repairs
+  them if that folder is later deleted.
