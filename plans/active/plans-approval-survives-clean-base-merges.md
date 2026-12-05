@@ -364,5 +364,6 @@ does not re-present the whole implementation. The approval is recorded with
 
 ### Verification
 - Validation: clean on pass 5 at 0585f3eb (fresh-context subagent)
+- Handoff: sync-base merged main at 6b2cbbae (11 delivery files, none shared with the branch); `node scripts/test/delivery-update-main-check.mjs` and the lifecycle check passed; PR CI green at 6b2cbbae1b21377069638a84df398620f9cd84cc (check macos-latest, check ubuntu-latest, windows-installer)
 - Gate at 61eec7cd: `npm run check` -> 430/430 CLI tests, 113/114 check suites passed
 - Base failure: `scripts/test/package-catalog-check.mjs` fails on `main` at c10d508b too ("tighten should be last in Code Conventions")
