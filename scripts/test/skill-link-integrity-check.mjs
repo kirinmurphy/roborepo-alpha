@@ -243,6 +243,8 @@ try {
       const link = path.join(dir, "roborepo-support");
       assert.equal(fs.readlinkSync(link), path.join(stateRoot, "skills", "roborepo-support"), `${link} points into the state root's cache`);
     }
+    const doctor = runBash([doctorScript, "--installed"], envFor(home, stateRoot));
+    assert.doesNotMatch(doctor.output, /^fail: .*roborepo-support/m, "doctor accepts links into a non-default state root");
   }
 
   // --- 8. The shell installer heals a dangling link at a RoboRepo skill name ---

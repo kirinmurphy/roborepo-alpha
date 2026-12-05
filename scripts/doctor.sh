@@ -143,13 +143,14 @@ check_active_file() {
   fi
 }
 
-# A builtin-managed skill is a symlink into the machine-local cache at ~/.roborepo/skills,
+# A builtin-managed skill is a symlink into the machine-local cache at <state root>/skills,
 # and that cache entry carries the '.builtin-managed' marker.
 check_managed_skill() {
   local repo_rel="$1"
   local home_path="$2"
   local expected="${repo_root}/${repo_rel}"
-  local cache_path="${HOME}/${STATE_DIRNAME}/skills/$(basename "${home_path}")"
+  local cache_path
+  cache_path="$(cli_state_dir)/skills/$(basename "${home_path}")"
 
   if [[ ! -L "${home_path}" ]]; then
     fail "${home_path} is not a builtin-managed skill symlink"
@@ -639,7 +640,7 @@ for skill_src in "${repo_root}"/globals/packages/*/skills/*/SKILL.md "${repo_roo
   [[ -e "${skill_src}" ]] || continue
   skill_name="$(basename "$(dirname "${skill_src}")")"
   check_file "${skill_src#${repo_root}/}"
-  skill_cache="${HOME}/${STATE_DIRNAME}/skills/${skill_name}"
+  skill_cache="$(cli_state_dir)/skills/${skill_name}"
   if [[ -e "${skill_cache}/.builtin-managed" ]] \
     && ! diff -rq -x '.builtin-managed' "$(dirname "${skill_src}")" "${skill_cache}" >/dev/null 2>&1; then
     stale_skill_caches+=("${skill_name}")
