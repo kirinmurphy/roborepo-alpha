@@ -1,6 +1,6 @@
 ---
 id: d9ywaa8d
-next_action: Run /plan-review: review PR #126 at its CI-green head, then ask for approval of that exact commit.
+next_action: Human approval of PR #126 at 55e2529d55c199425ac70f75721b0cbf1b6111b1, recorded through /plan-review; then merge the PR and run /plan-close.
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "q6lj4w96", "vzgsx5vz", "i5mnkm7z", "pvgx8oh7"]
@@ -361,9 +361,21 @@ does not re-present the whole implementation. The approval is recorded with
 - [x] A fresh approval past a clean merge with no Verification line at the tip had no route back into When only the base moved — fixed (ee59497e)
 - [x] Merge readiness reported a stale review as an unchanged base and pointed at sync-base — fixed (8e0461f0)
 - [x] The guard keeping a base-branch worktree on the plain diff had no test — fixed (0585f3eb)
+- [x] Merge-readiness listed a base revert as unchanged base and hid unmerged base paths behind the outgrown note — fixed (72e800aa)
+- [x] The root-commit (unrelated history) off-chain path had no test — fixed (845ff79b)
 
 ### Verification
 - Validation: clean on pass 5 at 0585f3eb (fresh-context subagent)
 - Handoff: sync-base merged main at 6b2cbbae (11 delivery files, none shared with the branch); `node scripts/test/delivery-update-main-check.mjs` and the lifecycle check passed; PR CI green at 6b2cbbae1b21377069638a84df398620f9cd84cc (check macos-latest, check ubuntu-latest, windows-installer)
 - Gate at 61eec7cd: `npm run check` -> 430/430 CLI tests, 113/114 check suites passed
 - Base failure: `scripts/test/package-catalog-check.mjs` fails on `main` at c10d508b too ("tighten should be last in Code Conventions")
+- Review 2026-12-05: sync-base merged main at f26fe4c4 (main's test-trimming work, no path shared with the branch, clean); `node scripts/test/plan-lifecycle-transitions-check.mjs` and `node scripts/test/plan-suite-skills-check.mjs` passed at f26fe4c4 and again at 845ff79b
+- Review Validator: pass 1 at f26fe4c4 clean; pull request review fixes at 3fe3eef7 and 26b67fb6; pass 2 found one fix (72e800aa), pass 3 one fix (845ff79b), pass 4 at 845ff79b clean (fresh-context subagents)
+- Base failure: `scripts/test/package-catalog-check.mjs` still fails on `main` at 483dcbf3 ("tighten should be last in Code Conventions")
+- Review sync 2: main moved to 4ce6f688 during review; sync-base merged it at 55e2529d (20 skill-link files, none shared with the branch; `git diff main...HEAD` byte-identical to the pass-4 scope); lifecycle and plan-suite-skills checks passed at 55e2529d
+- PR CI green at 55e2529d55c199425ac70f75721b0cbf1b6111b1 (check macos-latest, check ubuntu-latest, windows-installer)
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 55e2529d55c199425ac70f75721b0cbf1b6111b1
+- Base commit: 4ce6f68809580c09a6e5028e873e03f926fbf002
