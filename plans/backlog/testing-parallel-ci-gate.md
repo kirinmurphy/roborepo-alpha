@@ -93,8 +93,9 @@ have contributed.
   merge.
 - Moving CI to a different runner provider.
 - Rewriting the bash test suites in Node.
-- Splitting CI into several jobs. On macOS that multiplies runner requests during a capacity
-  shortage.
+- Splitting CI into several jobs. GitHub is currently short of hosted macOS runners: 12 of the last
+  100 CI runs failed because a macOS job never got a runner within 15 minutes. More macOS jobs per
+  run would mean more of those failures.
 
 ## Proposed design
 
@@ -118,7 +119,8 @@ flowchart LR
 | Concurrency | `--jobs <n>`; default `os.availableParallelism()`; `--jobs 1` keeps today's sequence |
 | Temp folders | Each file gets its own folder inside the run's temp folder |
 | Output | Prints each file's name when it starts. Buffers the file's output and prints it whole when the file finishes, so lines from different files never interleave |
-| Leftover processes | After a file exits, the runner waits 2 seconds and lists its temp folder again. If anything changed, the file fails with its name and the changed paths |
+| Leftover processes | After a file exits, the runner lists its temp folder, frees the job slot for the next file, and lists the folder again 2 seconds later. If anything changed, the file fails with its name and the changed paths. Only the last files to finish add wait time, about 2 seconds per run |
+| Test directory | `--test-dir <dir>` reads check files and `check-groups.json` from `<dir>` instead of `scripts/test/`, so the runner's own check can run fixture groups |
 | Summary | Unchanged: `check suites: <passed>/<total> passed` and the failed file names; exit 1 when any file failed |
 
 ### Shell suite node checks
@@ -147,7 +149,7 @@ under Open questions.
 
 ## Implementation checklist
 
-- [ ] Add `--jobs`, per-file temp folders, start lines, buffered output, and the leftover-process check to `scripts/test/run-checks.mjs`
+- [ ] Add `--jobs`, `--test-dir`, per-file temp folders, start lines, buffered output, and the leftover-process check to `scripts/test/run-checks.mjs`, with `scripts/test/run-checks-parallel-check.mjs` in the `ci` group
 - [ ] Fix every check the leftover-process check names
 - [ ] Add the `cli` group and replace the 116 bare node-check `assert` calls in `scripts/test/test-cli.sh` with one `run-checks.mjs --group cli` call
 - [ ] Add `--groups`, `--record-timings`, and `scripts/test/portal-ui/spec-timings.json` to the browser suite
@@ -159,8 +161,8 @@ under Open questions.
 | Check | Expected result |
 | --- | --- |
 | `node scripts/test/run-checks.mjs --group ci --jobs 1` and `--jobs 4` | Same files pass in both modes |
-| A fixture check that starts a background process writing to its temp folder, then exits | The runner fails it by name and lists the changed paths |
-| A fixture check that fails inside the `cli` group | `bash scripts/test/test-cli.sh` exits non-zero and the runner names the file |
+| New `scripts/test/run-checks-parallel-check.mjs` runs the runner with `--test-dir` on a temporary fixture folder: one check starts a background process that keeps writing to its temp folder after exit | The runner exits 1 and names that file and the changed paths |
+| Same check, fixture group with one passing and one failing file, at `--jobs 2` | The runner exits 1, names only the failing file, and prints each file's output unmixed. Because `assert` fails on any non-zero exit, `test-cli.sh` and `npm test` fail too |
 | `node scripts/test/orphan-test-check.mjs` | Passes; every check is still reached by a runner |
 | Set of check files run by `npm run check`, before and after | Identical |
 | Browser suite with `--groups 1` and with the chosen count | Same 323 tests pass |
