@@ -534,13 +534,13 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
       against the rule that platform code takes harnesses from the provider registry — fixed
       (46efa2a8, 1bbfa52c)
 - [x] No check asserted the overstated-session notes and the spike warning as the page renders them
+      — added (4cee092c)
 - [x] Section 3's prompt block left out the page's spike-count caveat, so the prompt and the page
   disagreed — fixed (2d30d9dd)
 - [x] Section 3 led with spike rows that rest on overstated sessions, marked only by a footnote —
   fixed (2d30d9dd): each such row is marked "spike counts run high", following the 2026-12-01
   decision that overstated sessions are flagged on spike comparisons
 - [x] `setupFigure` left unused once the prompt dropped the setup table — fixed (2d30d9dd)
-      — added (4cee092c)
 
 ### Verification
 
