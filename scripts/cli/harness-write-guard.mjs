@@ -16,6 +16,12 @@ function resolvedOrSelf(target) {
   }
 }
 
+// Where an entry itself lives: resolve its folder, never the entry, so a symlink in HOME that points
+// into a temporary folder still counts as a HOME entry.
+function entryLocation(target) {
+  return path.join(resolvedOrSelf(path.dirname(path.resolve(target))), path.basename(target));
+}
+
 function isInside(child, parent) {
   const relative = path.relative(parent, child);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
@@ -34,7 +40,7 @@ function inTempDir(target) {
 export function harnessWriteBlockReason(targetPath = null) {
   const home = os.homedir();
   if (!inTempDir(STATE_ROOT) || inTempDir(home)) return null;
-  if (targetPath && !isInside(resolvedOrSelf(targetPath), resolvedOrSelf(home))) return null;
+  if (targetPath && !isInside(entryLocation(targetPath), resolvedOrSelf(home))) return null;
   return `refusing to write ${targetPath ?? "harness config"}: roborepo state is in a temporary directory `
     + `(${STATE_ROOT}) but HOME is ${home}. Point HOME at an isolated directory as well, or unset `
     + "ROBOREPO_STATE_ROOT.";
