@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { deriveInsights, rankActions, actionLine } from "../cli/telemetry-insights.mjs";
 import { MAX_ACTIONS, ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
-import { setupRows, overstatedNote, problemConditions, buildAgentPrompt, MAX_PROBLEM_CONDITIONS } from "../../portal/tokens/report-model.js";
+import { setupRows, problemConditions, buildAgentPrompt, MAX_PROBLEM_CONDITIONS } from "../../portal/tokens/report-model.js";
 
 // What the report says about where tokens go and which changes to make first: the token split,
 // how concentrated usage is, startup context, and the ranked action list shared with the CLI.
@@ -39,11 +39,10 @@ testMidSessionContextIsNotStartup();
 testActionsAreRankedCappedAndFloored();
 testRetiredInsightsAreNotActions();
 testCommandLineReportPrintsTheSameActions();
-testOverstatedClaudeSessionsAreMarkedAndLeftOutOfSetups();
+testSetupRowsCompareEachHarness();
 testProblemConditionsLeadWithClearDifferences();
 testProblemConditionsSayWhatIsStillNeeded();
 testScopedPromptComparesTheRepoWithAllRepos();
-testSpikeRowsAreMarkedWhileSessionsAreOverstated();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -204,31 +203,18 @@ function testCommandLineReportPrintsTheSameActions() {
   }
 }
 
-// Claude Code captures recorded before each model response was counted once lack
-// `details.usage_per_response`; their sessions are marked overstated and left out of Compare
-// setups. Codex captures without the field are correct and stay in.
-function testOverstatedClaudeSessionsAreMarkedAndLeftOutOfSetups() {
-  const counted = { details: { usage_per_response: true } };
-  const events = [
-    capture("old-claude", { input: 4000 }),
-    capture("spans-fix", { input: 1000 }), capture("spans-fix", { input: 2000 }, counted),
-    capture("new-claude", { input: 1500 }, counted),
-    capture("old-codex", { input: 3000 }, { harness: "codex" }),
-  ];
-  const report = analyzeTelemetry(events);
-  assert.equal(sessionOf(report, "old-claude").tokens_overstated, true);
-  assert.equal(sessionOf(report, "spans-fix").tokens_overstated, true, "one capture counted per entry taints the session's total");
-  assert.equal(sessionOf(report, "new-claude").tokens_overstated, false);
-  assert.equal(sessionOf(report, "old-codex").tokens_overstated, false);
-  assert.deepEqual(report.composition.overstated, { sessions: 2, tokens: 6000, harnesses: ["claude"] });
-
+// One row per harness the conditions report names, each with its own sessions' median.
+function testSetupRowsCompareEachHarness() {
+  const report = analyzeTelemetry([
+    capture("claude-a", { input: 1000 }), capture("claude-b", { input: 2000 }),
+    capture("codex-a", { input: 3000 }, { harness: "codex" }),
+  ]);
   const withSetups = { ...report, conditions: { policy: { minimum_cohort: 1 }, comparisons: [{ dimension: "harness", value: "claude" }, { dimension: "harness", value: "codex" }] } };
   const rows = Object.fromEntries(setupRows(withSetups).map((row) => [row.value, row]));
-  assert.equal(rows.claude.sessions, 1, "only the Claude Code session counted once per response is compared");
+  assert.equal(rows.claude.sessions, 2);
   assert.equal(rows.claude.median_tokens, 1500);
   assert.equal(rows.codex.sessions, 1);
-  assert.match(overstatedNote({ ...report, harness_display_names: { claude: "Claude Code" } }), /^2 sessions from Claude Code recorded before .* about twice/, "harnesses are named from the report");
-  assert.equal(overstatedNote(analyzeTelemetry([capture("only-new", { input: 10 }, counted)])), null);
+  assert.equal(setupRows({ ...withSetups, conditions: { ...withSetups.conditions, policy: { minimum_cohort: 3 } } })[0].median_tokens, null, "below the minimum cohort no figure is shown");
 }
 
 // One comparison row as the conditions report returns it: `with`/`without` are [affected, total].
@@ -270,7 +256,6 @@ function testProblemConditionsLeadWithClearDifferences() {
   assert.equal(more[0].evidence, "8 of 20 sessions with it · 4 of 40 without");
   assert.deepEqual(fewer.map((row) => [row.name, row.change]), [["lean", null]], "a condition with fewer problems carries no change");
   assert.equal(waiting, 1);
-  assert.ok([...more, ...fewer].every((row) => !row.inflated), "no row is marked while no session is overstated");
   assert.ok(more.every((row) => row.name !== "within-band"), "a difference inside the display band is not shown");
 
   const many = { conditions: { comparisons: Array.from({ length: 8 }, (_, index) => comparison("packages", `pack-${index}`, "spike", [6 + index, 20], [3, 30])) } };
@@ -292,23 +277,6 @@ function testProblemConditionsSayWhatIsStillNeeded() {
   const shared = { conditions: { comparisons: [{ ...thin, dimension: "packages", value: "rules" }, { ...thin, dimension: "skills", value: "rules" }] } };
   assert.equal(problemConditions(shared).waiting, 1);
   assert.match(buildAgentPrompt({ ...shared, composition: {} }), /1 comparison needs more sessions\./);
-}
-
-function testSpikeRowsAreMarkedWhileSessionsAreOverstated() {
-  const report = {
-    harness_display_names: { alpha: "Alpha Agent" },
-    composition: { overstated: { sessions: 4, tokens: 8_000_000, harnesses: ["alpha"] } },
-    conditions: { comparisons: [
-      comparison("harness", "alpha", "spike", [9, 30], [3, 30]),
-      comparison("packages", "rules", "loop", [9, 30], [3, 30]),
-    ] },
-  };
-  const { more } = problemConditions(report);
-  assert.deepEqual(more.map((row) => [row.name, row.inflated]), [["Alpha Agent", true], ["rules", false]], "only spike rows are marked");
-  const prompt = buildAgentPrompt(report);
-  assert.match(prompt, /harness Alpha Agent: .*; spike counts run high, see below\)/);
-  assert.match(prompt, /Spike comparisons include 4 sessions from Alpha Agent recorded before each model response was counted once/);
-  assert.doesNotMatch(prompt, /Compare setups/, "the prompt has no setup table to point at");
 }
 
 function testScopedPromptComparesTheRepoWithAllRepos() {

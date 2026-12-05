@@ -38,9 +38,6 @@ function emptyCounters() {
     modelCalls: 0,
     lastModelCallId: null,
     lastResponseUsage: null,
-    // True when this cursor's totals were counted once per model response from the transcript's
-    // first line. A cursor saved before that rule carries totals that counted every entry.
-    usagePerResponse: true,
     contextTokens: null,
     toolCalls: 0,
     mcpCalls: 0,
@@ -181,9 +178,6 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
     details: {
       token_schema_seen: counters.tokenSchemaSeen,
       unsupported_usage_seen: counters.unsupportedUsageSeen,
-      // Whether `tokens` counts each model response once. False only for a total carried over
-      // from a cursor saved before that rule, which counted a response once per transcript entry.
-      usage_per_response: counters.usagePerResponse,
       codex_reasoning_output_tokens: counters.codexReasoningOutputTokens,
       codex_rate_limits: counters.codexRateLimits,
     },
@@ -212,7 +206,6 @@ function hydrateCounters(cursor) {
     modelCalls: cursor.modelCalls || 0,
     lastModelCallId: cursor.lastModelCallId || null,
     lastResponseUsage: cursor.lastResponseUsage || null,
-    usagePerResponse: cursor.usagePerResponse === true,
     contextTokens: typeof cursor.contextTokens === "number" ? cursor.contextTokens : null,
     toolCalls: cursor.toolCalls || 0,
     mcpCalls: cursor.mcpCalls || 0,

@@ -6,7 +6,7 @@ import { compareAcrossMarker, describeMarkerComparison } from "../telemetry-comp
 import { deriveInsights } from "../telemetry-insights.mjs";
 import { hasTokens, sessionKeyOf } from "./captures.mjs";
 import { indexScopedEvents, indexCaptures, rankedTop, usageWindows } from "./capture-index.mjs";
-import { rollupSessions, computeCumulativeConcern, tokenComposition, startupContextSummary, overstatedSummary } from "./sessions.mjs";
+import { rollupSessions, computeCumulativeConcern, tokenComposition, startupContextSummary } from "./sessions.mjs";
 import { deltaSpikeThreshold, spikeRow, rollupCauses, compareSpikeVsNormal, spikeAnatomy } from "./spikes.mjs";
 import { toolCost, groupCost, packageCost } from "./costs.mjs";
 import { regression } from "./regression.mjs";
@@ -51,7 +51,7 @@ export function analyzeRows(storedRows, scopedEvents, events, normalizedFilter, 
     event_count: scopedEvents.length,
     capture_count: captures.length,
     sessions,
-    composition: { ...tokenComposition(captures, sessions, captureIndex.latestTs), overstated: overstatedSummary(sessions) },
+    composition: tokenComposition(captures, sessions, captureIndex.latestTs),
     startup_context: startupContextSummary(sessions),
     spike_threshold: spikeThreshold,
     spikes: [...bestSpikeBySess.values()]

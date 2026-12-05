@@ -99,27 +99,7 @@ Known limits:
 Claude Code writes one model response as several transcript entries sharing a message id, each
 repeating the response's usage. `transcriptStats` (`scripts/harnesses/transcript-parse.mjs`)
 counts each response once: a later entry of the same id replaces the usage the earlier one added,
-and the cursor carries that usage so a response split across two captures still counts once. The
-cursor also carries `usagePerResponse`, true only for totals built under this rule from the
-transcript's first line, and capture writes it as `details.usage_per_response`.
-
-Claude Code captures without that field counted every entry and run about two times high; the
-ratio differs per session, so they cannot be corrected. The harness's provider says which stored
-captures are affected, through the optional `transcripts.overstatedTotal(capture)` method; analysis
-never names a harness. `rollupSessions` marks a session with any such capture `tokens_overstated`,
-and `composition.overstated` counts them and lists their harnesses. The page names those harnesses
-from the report's display names, keeps the sessions in the totals, states how many there are,
-leaves them out of Compare setups, and warns on spike comparisons. Codex reports its own running
-total and has no such method, so its sessions are never marked overstated.
-
-A session running across the upgrade from a build without counters reads its transcript afresh
-under a new cursor key. Its corrected total is below the inflated one, so the counter rule opens a
-second counter, and the delta stored at capture is that whole total too. `withCounterDeltas` and
-the oracle give such a capture a delta of 0: a labelled capture with `details.usage_per_response`,
-opening a counter while the session has an unlabelled counter whose last capture lacks it. The rule
-reads only the capture data, so the oracle can carry its own copy. Known limits: the
-session's total still adds both counters (it is marked overstated like any other), and a subagent
-that starts in that session after the upgrade has its first capture's delta counted as 0. The rule reads only the capture data, so it covers a Codex session in flight at the upgrade too: its parent joins its old counter, and only such a subagent is affected.
+and the cursor carries that usage so a response split across two captures still counts once.
 
 `rollupSessions` and `tokenComposition` (`telemetry-analysis/sessions.mjs`) read each counter's
 peak row: a session's total and token split are sums over its counters, and its startup context is

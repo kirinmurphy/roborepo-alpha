@@ -233,39 +233,3 @@ test("a new report version keeps Explore and the panel the user opened", async (
   await expect(opened).toHaveAttribute("open", "");
   await expect(page.locator("#explore")).toHaveAttribute("open", "");
 });
-
-// Sessions recorded before each model response was counted once: the page says so under the
-// figures and under Compare setups, naming the harness from the report, and warns on spike
-// comparisons only.
-test("overstated sessions are named, left out of compare setups, and flagged on spike comparisons", async ({ page }) => {
-  const demo = await routeReadyDemo(page);
-  const overstated = structuredClone(demo);
-  overstated.composition.overstated = { sessions: 3, tokens: 9_000_000, harnesses: ["claude"] };
-  overstated.harness_display_names = { ...overstated.harness_display_names, claude: "Claude Code" };
-  overstated.conditions.comparisons.push({ ...overstated.conditions.comparisons.find((row) => row.dimension === "model"), value: "spiky-model", event_kind: "spike",
-    with_affected: 9, with_condition: 20, without_affected: 3, without_condition: 30, with_rate: 0.45, without_rate: 0.1, relative_delta: 3.5, comparison_available: true, percent_available: true });
-  const change = overstated.conditions.changes[0];
-  change.comparisons = [{ ...change.comparisons[0], event_kind: "spike" }, { ...change.comparisons[0], event_kind: "loop" }];
-  await page.unroute("**/api/data");
-  await page.route("**/api/data", (route) => route.fulfill({ json: overstated }));
-  await page.goto("/tokens");
-
-  await expect(page.locator("#composition-overstated")).toHaveText(/^3 sessions from Claude Code recorded before each model response was counted once/);
-  await expect(page.locator("#compare-setups-left-out")).toHaveText(/^Left out: 3 sessions from Claude Code/);
-  await expect(page.locator("#problem-conditions-caveat")).toHaveText(/^Spike comparisons include 3 sessions from Claude Code/);
-  const spikeRow = page.locator("#problem-conditions-more > li").filter({ hasText: "spiky-model" });
-  await expect(spikeRow.locator("[data-inflated]")).toBeVisible();
-  await expect(page.locator("#problem-conditions-more > li").filter({ hasText: "read warnings" }).first().locator("[data-inflated]")).toBeHidden();
-  const verdicts = page.locator(`#change-${encodeURIComponent(change.marker.marker_id)} [data-change-verdicts] > *`);
-  await expect(verdicts.nth(0).locator("p")).toContainText("can come from the counting fix");
-  await expect(verdicts.nth(1).locator("p")).not.toContainText("counting fix");
-
-  await page.unroute("**/api/data");
-  await page.route("**/api/data", (route) => route.fulfill({ json: demo }));
-  await page.reload();
-  await expect(page.locator("#do-next-actions article").first()).toBeVisible();
-  await expect(page.locator("#composition-overstated")).toBeHidden();
-  await expect(page.locator("#compare-setups-left-out")).toBeHidden();
-  await expect(page.locator("#problem-conditions-caveat")).toBeHidden();
-  await expect(page.locator("#condition-changes")).not.toContainText("counting fix");
-});

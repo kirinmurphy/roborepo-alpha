@@ -15,35 +15,8 @@ export function compositionParts(totals) {
   ];
 }
 
-// The line Section 1 and the agent prompt show while the report holds sessions whose stored totals
-// are known to run high: recorded before each model response was counted once. Harnesses are named
-// from the report, never from a fixed list. Null when there are none.
-// The copied prompt carries no setup table, so it leaves out the sentence pointing at one.
-export function overstatedNote(report, { mentionSetups = true } = {}) {
-  const overstated = report?.composition?.overstated;
-  if (!overstated?.sessions) return null;
-  const note = `${overstatedCount(report)} recorded before each model response was counted once report about twice their real tokens (${tokShort(overstated.tokens)} of this total).`;
-  return mentionSetups ? `${note} They are left out of Compare setups.` : note;
-}
-
-// Spike comparisons count token jumps, which run about twice as large in overstated sessions, so a
-// spike row in section 3 is marked while the report holds any. Null when it holds none.
-export function spikeCountingCaveat(report) {
-  if (!report?.composition?.overstated?.sessions) return null;
-  return `Spike comparisons include ${overstatedCount(report)} recorded before each model response was counted once, whose token jumps read about twice as large.`;
-}
-
-// "48 sessions from Claude Code", naming each harness the overstated sessions came from.
-export function overstatedCount(report) {
-  const overstated = report?.composition?.overstated;
-  const names = (overstated?.harnesses ?? []).map((id) => report?.harness_display_names?.[id] ?? id);
-  const sessions = `${overstated?.sessions ?? 0} session${overstated?.sessions === 1 ? "" : "s"}`;
-  return names.length ? `${sessions} from ${names.join(" and ")}` : sessions;
-}
-
 // One row per harness and per model the conditions report knows. A setup below the conditions
-// policy's minimum cohort reports its session count and no figure. Sessions whose totals are known
-// to be overstated are left out, so a harness is never compared on inflated figures.
+// policy's minimum cohort reports its session count and no figure.
 export function setupRows(report) {
   const minimum = report.conditions?.policy?.minimum_cohort ?? 10;
   const setups = new Map();
@@ -51,9 +24,8 @@ export function setupRows(report) {
     if (row.dimension !== "harness" && row.dimension !== "model") continue;
     setups.set(`${row.dimension}\0${row.value}`, { dimension: row.dimension, value: row.value });
   }
-  const comparable = (report.sessions ?? []).filter((session) => !session.tokens_overstated);
   return [...setups.values()].map((setup) => {
-    const sessions = comparable.filter((session) => session[setup.dimension] === setup.value);
+    const sessions = (report.sessions ?? []).filter((session) => session[setup.dimension] === setup.value);
     const enough = sessions.length >= minimum;
     const trusted = sessions.filter((session) => session.tokens_per_tool_call != null);
     const toolCalls = trusted.reduce((sum, session) => sum + session.tool_calls, 0);
@@ -109,7 +81,6 @@ export function problemConditions(report) {
   const waitingKeys = new Set();
   const more = [];
   const fewer = [];
-  const inflatedSpikes = spikeCountingCaveat(report) != null;
   const rows = [...(report?.conditions?.comparisons ?? [])]
     .filter((row) => KIND_LABELS[row.dimension])
     .sort((a, b) => DIMENSION_ORDER.indexOf(a.dimension) - DIMENSION_ORDER.indexOf(b.dimension));
@@ -132,7 +103,6 @@ export function problemConditions(report) {
       evidence: `${row.with_affected} of ${row.with_condition} sessions with it · ${row.without_affected} of ${row.without_condition} without`,
       relative_delta: row.relative_delta,
       change: view.state === "more" ? changeToTry(row.dimension, name) : null,
-      inflated: inflatedSpikes && row.event_kind === "spike",
     };
     (view.state === "more" ? more : fewer).push(entry);
   }
@@ -152,7 +122,7 @@ function changeToTry(dimension, name) {
 
 // The line a section 3 row and its prompt entry share.
 export function problemConditionLine(row) {
-  return `${row.kind.toLowerCase()} ${row.name}: ${row.outcome} (${row.evidence}${row.inflated ? "; spike counts run high, see below" : ""})`;
+  return `${row.kind.toLowerCase()} ${row.name}: ${row.outcome} (${row.evidence})`;
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -185,8 +155,6 @@ export function buildAgentPrompt(report, harnessNames = [], scope = null) {
   if (concentration?.sessions) {
     lines.push(`The ${concentration.largest_count} largest sessions hold ${shareLabel(concentration.largest_share)} of all tokens; the median session used ${tokShort(concentration.median_session_tokens)}.`);
   }
-  const overstated = overstatedNote(report, { mentionSetups: false });
-  if (overstated) lines.push(overstated);
   const startup = report.startup_context;
   if (startup?.median != null) lines.push(`Median startup context: ${tokShort(startup.median)} tokens (${startup.measured_sessions} sessions measured, ${startup.unknown_sessions} unknown).`);
   if (scope) lines.push(...scopeComparison(report, scope));
@@ -206,8 +174,6 @@ export function buildAgentPrompt(report, harnessNames = [], scope = null) {
   if (!conditions.more.length && !conditions.fewer.length) lines.push(`Nothing clearly goes with more or fewer problems yet; ${plural(conditions.waiting, "comparison")} ${conditions.waiting === 1 ? "needs" : "need"} more sessions.`);
   for (const row of conditions.more) lines.push(`  - ${problemConditionLine(row)}. To try: ${row.change}.`);
   for (const row of conditions.fewer) lines.push(`  - ${problemConditionLine(row)}.`);
-  const caveat = spikeCountingCaveat(report);
-  if (caveat && [...conditions.more, ...conditions.fewer].some((row) => row.inflated)) lines.push(caveat);
   return lines.join("\n");
 }
 

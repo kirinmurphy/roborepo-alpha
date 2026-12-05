@@ -81,8 +81,6 @@ function capture({ minutesAgo, harness, event, sessionId, repoLabel, model, toke
       mcp_calls: mcpCalls,
       max_output_tokens: 4096,
     },
-    // Recorded as current capture records it: each model response counted once.
-    details: { usage_per_response: true },
     // Drives the spike-cause classifier: a heavy last_result is what the dashboard attributes the
     // delta to. ~4 chars/token, so result chars track the step's delta.
     last_result: lastResult,

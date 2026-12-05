@@ -50,13 +50,8 @@ function counterGrowth(captures) {
       // would otherwise equal the whole total. That record is usable for the session's opening
       // capture and for any labelled one; unlabelled captures recorded growth across totals.
       if (!home && (first || label !== null) && Number.isFinite(row.delta_tokens)) growth = Math.min(growth, Math.max(0, row.delta_tokens));
-      // Once capture counts each model response once, a session already running reads its
-      // transcript again, labelled, and can restart below the old total. Beside a running total
-      // that was never counted that way, such a fresh reading is not growth.
-      const once = row.details?.usage_per_response === true;
-      if (!home && label !== null && once && totals.some((entry) => entry.label === null && !entry.once)) growth = 0;
       first = false;
-      if (home) { home.value = value; home.once = once; } else totals.push({ label, value, once });
+      if (home) home.value = value; else totals.push({ label, value });
       out.push({ row, growth });
     }
   }

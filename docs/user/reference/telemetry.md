@@ -59,17 +59,15 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 - transcript-derived token counts, prompt size/hash/preview, and the tool result size that most
   recently entered context (size only, never content);
 - which running token total the counts belong to (`counter`), and two measurements of it
-  (`session.context_tokens`, `session.model_calls`), and whether the counts count each model
-  response once (`details.usage_per_response`). See the table below.
+  (`session.context_tokens`, `session.model_calls`). See the table below.
 
 | Field | Meaning | Missing or null |
 | --- | --- | --- |
 | `counter` | A hash of the transcript the token counts were read from, never the path. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
 | `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
 | `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the "Trim what loads every call" estimate |
-| `details.usage_per_response` | `true` when the token counts add each model response once. Claude Code writes one response as several transcript entries that repeat its usage; capture once added it per entry, so those totals ran about two times too high. `false` when the running total was carried forward from a cursor saved before that rule | For a Claude Code capture: its total counted every entry, and its session is marked overstated. For Codex, which reports its own running total: the session is never marked overstated |
 
-All four are optional additions to schema v3. A record written before they existed still validates.
+All three are optional additions to schema v3. A record written before they existed still validates.
 
 Records are appended to per-harness JSONL spools (`telemetry/spool/<harness>.jsonl`), capped at
 ~25MB each (oldest lines trimmed, newest ~70% kept). Readers accept only the current capture schema;
@@ -212,9 +210,8 @@ what to change:
 | --- | --- |
 | `composition.all`, `composition.week` | `input`, `cache_creation`, `cache_read`, `output` and their sum `total`, for the whole report and for the seven days before the latest capture |
 | `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`, `excess_over_median`: how much of all tokens the 20 largest sessions hold |
-| `composition.overstated` | `sessions`, `tokens`, `harnesses`: the sessions whose totals counted each response more than once (today only Claude Code sessions), the tokens they report, and the harness ids they came from. Included in every other figure |
 | `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
-| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), `model`: the one model its captures name, or null when they name several, and `tokens_overstated`: true for a Claude Code session with any capture lacking `details.usage_per_response` |
+| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
 | `insights[]` | The ranked actions: `kind`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change`, `watching_kinds`. At most three, each at least 1% of the report's tokens |
 
 ### Rules behind the figures

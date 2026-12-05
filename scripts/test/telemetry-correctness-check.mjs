@@ -26,7 +26,6 @@ try {
   testAnalyzerIndexedSummaries();
   testCollectorPrunesStaleSessionCursors();
   testResponseSplitAcrossCapturesCountsOnce();
-  testCursorFromBeforeTheRuleIsMarked();
   console.log("telemetry correctness checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -64,24 +63,6 @@ function testResponseSplitAcrossCapturesCountsOnce() {
   const stats = transcriptStats(transcript, options);
   assert.equal(stats.tokens.total, 1115 + 1227);
   assert.equal(stats.model_calls, 2);
-  assert.equal(stats.details.usage_per_response, true);
-}
-
-// A cursor saved before responses were counted once carries a total that counted every entry, so
-// totals built on it say they are not per response.
-function testCursorFromBeforeTheRuleIsMarked() {
-  const dir = fs.mkdtempSync(path.join(tmp, "old-cursor-"));
-  const transcript = path.join(dir, "transcript.jsonl");
-  const options = { sessionId: "old-cursor-session", collectorDir: dir };
-  fs.writeFileSync(transcript, responseEntry("msg_a", USAGE_A));
-  transcriptStats(transcript, options);
-  const [cursorFile] = fs.readdirSync(dir).filter((name) => name.startsWith("transcript-"));
-  const cursor = JSON.parse(fs.readFileSync(path.join(dir, cursorFile), "utf8"));
-  delete cursor.usagePerResponse;
-  delete cursor.lastResponseUsage;
-  fs.writeFileSync(path.join(dir, cursorFile), JSON.stringify(cursor));
-  fs.appendFileSync(transcript, responseEntry("msg_b", USAGE_B));
-  assert.equal(transcriptStats(transcript, options).details.usage_per_response, false);
 }
 
 function testClaudeTranscriptFailureText() {
