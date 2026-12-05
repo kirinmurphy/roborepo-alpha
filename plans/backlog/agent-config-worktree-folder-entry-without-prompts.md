@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Decide the two open questions (how users can switch the trust off, and whether cleanup keeps its wider folder), then run /plan-promote to prepare this plan for implementation.
+next_action: Decide how this plan relates to the Claude worktree-entry plan 46qth5z8 (see Open questions), then run /plan-promote to prepare it for implementation.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj"]
@@ -97,7 +97,10 @@ Other facts the design builds on:
 - Entering anything else still prompts: a folder outside the worktree folder, another repo's
   worktree, an unregistered folder, and the plan store worktree.
 - One resolver answers "which folder is this repo's worktree folder", for plan and no-plan work
-  alike, and every consumer reads it.
+  alike, and every consumer reads it: delivery, plan commands, Codex's sandbox, Claude's hook, and
+  worktree cleanup. Each repo's worktrees go in `~/.worktrees/<repo name>` by default.
+- The plan-suite commands can run unattended, for example from a queue, without a person approving
+  each worktree entry.
 - The trust is a harness-neutral provider capability with a default and per-provider overrides, so
   a new harness such as opencode gets it by supplying an adapter, not by editing platform code.
 
@@ -108,7 +111,6 @@ Other facts the design builds on:
 - The `change_directory` re-filing problem and the hardcoded `.claude/worktrees` segment in
   `isToolOwned`. Keep local agent work within useful boundaries: Claude (`46qth5z8`) owns both.
 - Building the opencode provider. This plan only leaves room for it.
-- Changing what worktree cleanup may delete. See Open questions.
 - Making `repo-write-scope.mjs` read the shared worktree reader. It runs on every Read, Write, and
   Edit, and works today.
 
@@ -155,7 +157,7 @@ Consumers after this plan:
 | Consumer | Change |
 | --- | --- |
 | `permission-workspace-roots.mjs` (Codex) | Its first root comes from `resolveWorktreeFolder`. Extra `workspaceRoots` entries from the plans config stay. A repo without a plan store now gets a root too (source 2 or 3) |
-| `worktree-policy.mjs` (cleanup) | Unchanged behavior: cleanup keeps the plans config's `worktreeRoot` itself, pending the open question. Its plan-store read and the resolver share the plan store's helpers rather than parsing the config twice |
+| `worktree-policy.mjs` (cleanup) | `worktreeFolder()` returns the resolver's folder. Today it returns the plans config's `worktreeRoot` itself (`~/.worktrees`, which holds every repo's worktrees), so automatic cleanup may remove a worktree of this repo from anywhere under `~/.worktrees`. After this, only from `~/.worktrees/<repo name>`. This only narrows what cleanup may touch, and every roborepo worktree already lives in the narrower folder. `configuredRoot()` follows, so the portal's cleanup opt-in shows the same folder |
 | The rule text | Names the same three steps and says the folder is trusted |
 
 ### 2. The entry decision
@@ -211,7 +213,7 @@ The hook finds the platform module through the same app-root lookup as
 
 | File | Change |
 | --- | --- |
-| `manifests/inventory/agent-permissions.json` | A behavior describing worktree-folder entry, its default, and how each harness enforces it; update `repo-write-boundary`'s Codex sentence to name the shared resolver. The exact form depends on the first open question |
+| `manifests/inventory/agent-permissions.json` | Update `repo-write-boundary`'s description: worktrees of the current repo in its worktree folder are entered without a prompt, Claude through a `PermissionRequest` hook and Codex through its workspace root from the shared resolver. No new setting; see the Decision Log |
 | `globals/system/rules/shared/09-deliver-finished-work.md` | Say that entering a worktree in the resolved folder needs no prompt, and that a prompt there means the folder is not the resolved one |
 | `globals/system/rules/claude/90-claude-specific.md` | Say `EnterWorktree({ path })` into the worktree folder is trusted by a hook, and a prompt means the target is outside it; do not work around it |
 
@@ -222,8 +224,9 @@ The hook finds the platform module through the same app-root lookup as
       `worktreeEntryDecision`, and its check script.
 - [ ] Point `permission-workspace-roots.mjs` at the resolver, and add the default and override lookup
       to `permissionOptionsForProvider`. Keep `codex-plans-store-grants-check.mjs` passing.
-- [ ] Share the plans-config read between `worktree-policy.mjs` and the resolver without changing
-      cleanup's folder.
+- [ ] Make `worktreeFolder()` and `configuredRoot()` in `worktree-policy.mjs` return the resolver's
+      folder, and extend `scripts/test/worktree-lifecycle-check.mjs` so automatic cleanup is blocked
+      for a worktree under `worktreeRoot` but outside `<worktreeRoot>/<worktreeRepoName>`.
 - [ ] Add `worktree-entry-trust.mjs`, wire it in `hooks-claude.json` and
       `generated/claude/settings.json`, and add Claude's `trustWorktreeFolder` override.
 - [ ] Extend the synthetic provider check for the default and the override.
@@ -271,7 +274,6 @@ Live acceptance, after `roborepo update`:
 | `docs/internal/harness-provider-interface.md` | Document `permissions.trustWorktreeFolder`, its default, and each provider's choice |
 | `docs/internal/hooks-internals.md` | Add the `PermissionRequest` hook and why `PreToolUse` cannot do this |
 | `docs/user/reference/repositories.md` | Say where worktrees go and that entering them needs no prompt |
-| `docs/user/reference/config-control-panel.md` | Only if the first open question adds a user-facing setting |
 
 ## Decision Log
 
@@ -287,16 +289,27 @@ Live acceptance, after `roborepo update`:
 - 2026-12-05: The entry decision reuses `repositoryGitDirs()`, `locateStore()`, and
   `linkedWorktrees()` rather than a new worktree reader. `repo-write-scope.mjs` keeps its own copy:
   switching it would put a dynamic import on the hottest hook for no behavior change.
+- 2026-12-05: The trust is always on, with no setting to switch it off. The owner wants plan-suite
+  commands to run unattended, and a prompt that shows after the worktree already exists confirms
+  nothing. Quick changes are confirmed earlier, when the agent proposes working without a plan.
+- 2026-12-05: Worktree cleanup uses the same per-repo folder as delivery and trust,
+  `~/.worktrees/<repo name>` by default. The owner confirmed each repo's worktrees belong there; the
+  wider `~/.worktrees` was an inconsistency, not a choice.
 
 ## Open questions
 
-- **How can a user switch the trust off?** Options: (a) a behavior in
-  `agent-permissions.json` with bucket `allow` that the hook and the default read, so the Config
-  panel can set it to `ask`; (b) always on, documented only. Recommended: (a). It matches how every
-  other permission is controlled. It may need a new behavior kind the Config panel can render, which
-  `/plan-promote` should check.
-- **Does cleanup keep its wider folder?** Cleanup acts in `worktreeRoot` itself (`~/.worktrees`),
-  while trust and the rule text use `<worktreeRoot>/<worktreeRepoName>`. Options: (a) leave cleanup
-  as it is; (b) narrow cleanup to the per-repo folder. Recommended: (a) in this plan, since it changes
-  what cleanup may delete; Automatic Worktree Cleanup as a Reversible Setting (`b2sgiejd`) is the
-  better home for (b).
+- **How does this plan relate to Keep local agent work within useful boundaries: Claude
+  (`46qth5z8`)?** That plan's Phase 1 counts how often agents still enter worktrees with the desktop
+  app's `change_directory`, which files the whole session under the worktree in the sidebar, and it
+  holds a fallback hook that redirects them to `EnterWorktree`. Its other work, moving
+  provider-specific names out of platform code, is unrelated to prompts. An agent seeing the
+  `EnterWorktree` prompt may be one reason it reaches for `change_directory` (not verified), so a
+  count taken before this plan lands mixes the two causes. Options:
+
+  | Option | Gains | Loses |
+  | --- | --- | --- |
+  | (a) Leave both plans as they are | No other plan changes | `46qth5z8`'s count may be taken while the prompt still skews it |
+  | (b) Move the `change_directory` check and fallback hook here; re-scope `46qth5z8` to provider leaks | All worktree-entry behavior in one plan | This plan grows by a conditional hook whose deny path is untested, delaying the prompt fix |
+  | (c) Keep both; `46qth5z8` lists this plan in `depends_on` for its Phase 1 | The count measures behavior after the prompt is gone; this plan stays small | Two plans still touch Claude worktree entry |
+
+  Recommended: (c).
