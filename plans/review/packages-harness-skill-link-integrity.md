@@ -330,6 +330,8 @@ the test would write links there.
   `windows-installer` → success
 - Not tested: the Windows broken-link repair check was deferred to [[0pzhhong]] by the user's
   decision (Decision Log); nothing else is open
+- Approval: the user chose "Approve c37a4bbb" when asked for exact-commit approval in the review
+  session on 2026-12-05
 
 ### Result
 
