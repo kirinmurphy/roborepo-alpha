@@ -446,7 +446,8 @@ it.
 ## Guarded feature delivery
 
 These commands validate the current target before running Git or GitHub CLI. They provide narrow
-permission entries for workflow skills that deliver an already-pushed feature branch.
+permission entries for workflow skills that deliver an already-pushed feature branch and update
+main after it merges.
 
 | Command | Operation |
 | --- | --- |
