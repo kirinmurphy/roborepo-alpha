@@ -35,6 +35,7 @@ testWriteModeLoadsTheReviewLoop();
 testWriteIsTheOnlyArtifactProducingMode();
 testReviewStaysReadOnly();
 testCompletionGateIsVisibleFromTheEntryPoint();
+testRuleCheckersRejectCounterexamples();
 testValidatorRuleSetNamesEveryAuthoringReference();
 testPlanWriteCreateRequiresSchemaAndNamespaceResolution();
 testPlanWriteCreateRunsBothValidationLayers();
@@ -102,10 +103,27 @@ function section(relativePath, heading) {
   return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
 }
 
-// Sentences of flattened text, without emphasis markers, split at sentence ends, list bullets, and
-// em-dash clauses.
+// Sentences of flattened text, without emphasis markers. Only a sentence end splits: an em dash or
+// a comma stays inside its sentence, so a clause cannot slip extra output past the check reading it.
 function sentences(text) {
-  return text.replace(/\*\*/g, "").split(/(?<=[.!?])\s+|\s+-\s+|\s+—\s+/).map((sentence) => sentence.trim()).filter(Boolean);
+  return text.replace(/\*\*/g, "").split(/(?<=[.!?])\s+/).map((sentence) => sentence.replace(/^- /, "").trim()).filter(Boolean);
+}
+
+// The Validator's only output is a report: the sentence ends at "a report (of violations)".
+function reportIsTheOnlyOutput(text) {
+  return sentences(text).some((sentence) => /^(its )?only output is (a |the )?report( of (rule )?(violations|findings))?\.?$/i.test(sentence));
+}
+
+// The gate names a pass cap, and every cap it names is 10.
+function capsAreTen(text) {
+  const caps = [...text.matchAll(/\b(\d+)[- ]pass cap\b|\bcap(?:ped)? (?:is |of |at )?(\d+)/gi)].map((match) => match[1] ?? match[2]);
+  return caps.length > 0 && caps.every((cap) => cap === "10");
+}
+
+// One sentence requires every pass to be shown, and nothing in it negates that.
+function everyPassIsSurfaced(text) {
+  return sentences(text).some((sentence) => /\b(every|each) (validator )?pass\b/i.test(sentence)
+    && /\b(surfaced|shown|reported)\b/i.test(sentence) && !/\b(not|never|no)\b|n't\b/i.test(sentence));
 }
 
 function assertLinks(text, target, message) {
@@ -169,9 +187,7 @@ function testReviewStaysReadOnly() {
   const validator = /^- \*\*Validator\*\*[^\n]*(?:\n(?!- |\s*\n)[^\n]*)*/m.exec(read(`${TECHNICAL_WRITING}/references/review-loop.md`))?.[0].replace(/\s+/g, " ") ?? "";
   assert.match(validator, /does not write|never (writes|rewrites|edits)|only (reports|output is a report)/i,
     "the Validator role must stay explicitly non-writing");
-  // The whole sentence is the report and nothing else: "a report and a separate score" fails.
-  assert.ok(sentences(validator).some((sentence) => /^(its )?only output is (a |the )?report( of (rule )?(violations|findings))?\.?$/i.test(sentence)),
-    "the Validator's only output must be a report");
+  assert.ok(reportIsTheOnlyOutput(validator), "the Validator's only output must be a report");
   assert.doesNotMatch(validator, /\b(rewrites|edits|revises) the (doc|document|draft)/i, "the Validator must not rewrite the document");
 }
 
@@ -183,13 +199,30 @@ function testCompletionGateIsVisibleFromTheEntryPoint() {
   const text = gate.replace(/\s+/g, " ");
   assert.match(text, /\b(do not|never) (present|deliver|call)\b[^.]*\bfinished\b[^.]*\buntil\b[^.]*\bloop\b/i,
     "the gate must make finishing wait until the Creator/Validator loop has run");
-  // Every cap the gate names is 10, and it names at least one: "at least 10 passes; the cap is 50" fails.
-  const caps = [...text.matchAll(/\b(\d+)[- ]pass cap\b|\bcap(?:ped)? (?:is |of |at )?(\d+)/gi)].map((match) => match[1] ?? match[2]);
-  assert.ok(caps.length > 0 && caps.every((cap) => cap === "10"), `the gate must name the 10-pass cap and no other (found: ${caps.join(", ") || "none"})`);
-  // A sentence that requires every pass to be shown, with no negation in it.
-  assert.ok(sentences(text).some((sentence) => /\b(every|each) (validator )?pass\b/i.test(sentence)
-      && /\b(surfaced|shown|reported)\b/i.test(sentence) && !/\b(not|never|no)\b|n't\b/i.test(sentence)),
-    "the gate must require every pass to be observable");
+  assert.ok(capsAreTen(text), "the gate must name the 10-pass cap and no other");
+  assert.ok(everyPassIsSurfaced(text), "the gate must require every pass to be observable");
+}
+
+// The rule checkers must reject wording that keeps the words but drops the rule; each of these
+// passed an earlier, looser version of the checks.
+function testRuleCheckersRejectCounterexamples() {
+  for (const bullet of [
+    "- **Validator** — does not write. Its only output is a report and a separate score.",
+    "- **Validator** — does not write. Its only output is a report of violations and a score.",
+    "- **Validator** — does not write. Its only output is a report — and a separate score.",
+    "- **Validator** — does not write. Its only output is a report, plus a score.",
+  ]) assert.ok(!reportIsTheOnlyOutput(bullet), `accepted extra Validator output: ${bullet}`);
+  assert.ok(reportIsTheOnlyOutput("- **Validator** — does not write. Its only output is a report of violations."), "rejected the report-only wording");
+
+  for (const gate of ["The pass cap is 50.", "Run at least 10 passes; the cap is 50.", "Run 10 passes.", "See `references/review-loop.md`."]) {
+    assert.ok(!capsAreTen(gate), `accepted a gate without the 10-pass cap: ${gate}`);
+  }
+  assert.ok(capsAreTen("The loop stops at the documented 10-pass cap."), "rejected the 10-pass cap wording");
+
+  for (const gate of ["Only the final pass is surfaced.", "Every pass is not surfaced to the user.", "Every pass is never shown.", "Each pass isn't reported."]) {
+    assert.ok(!everyPassIsSurfaced(gate), `accepted a gate that does not surface every pass: ${gate}`);
+  }
+  assert.ok(everyPassIsSurfaced("- Every Validator pass is surfaced to the user in chat, including a pass that finds nothing."), "rejected the every-pass wording");
 }
 
 // The scope mismatch this fixes: `write` authored documents under representation.md, but the
