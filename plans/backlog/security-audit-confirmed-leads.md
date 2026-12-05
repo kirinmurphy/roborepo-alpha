@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Ready to implement. Run /plan-execute on this plan; start with the hook approvals in group A, since lead 4 runs gh and docker commands outside the sandbox with no prompt.
+next_action: Ready to implement. Run /plan-execute on this plan; start with A1 and A2 in group A, since lead 4 runs gh and docker commands outside the sandbox with no prompt.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -21,9 +21,9 @@ approves an action that runs outside the agent's sandbox, or that changes the po
 agent, without the developer seeing a prompt.
 
 This plan fixes the confirmed leads. Each fix names the rule it enforces (its invariant), the
-smallest change that enforces it, and a regression test that fails today. The plan does not change
-how permissions are presented or who owns them; Audit Global Agent Permissions Management
-(`permva27`) covers that question.
+smallest change that enforces it, and a regression test that fails today (C1, a refactor, is covered
+by C2's tests). The plan does not change how permissions are presented or who owns them; Audit
+Global Agent Permissions Management (`permva27`) covers that question.
 
 ## Context
 
@@ -38,9 +38,10 @@ Two layers keep an agent's commands from acting as the developer:
   A matching `ask` rule still prompts after a hook `allow`, and `deny` still blocks.
 
 Two terms used below. The **app root** is the RoboRepo checkout path recorded in
-`<stateRoot>/app-root.json`; in development it is the developer's own clone, which agents edit.
-The **hardened Git runner** is `runGitProcessSync` in `modules/repositories/git-exec.mjs`, which
-turns off repository hooks and fsmonitor for RoboRepo's own Git calls.
+`<stateRoot>/app-root.json`, where `<stateRoot>` is the RoboRepo state folder (`~/.roborepo` unless
+`ROBOREPO_STATE_ROOT` overrides it); in development it is the developer's own clone, which agents
+edit. The **hardened Git runner** is `runGitProcessSync` in `modules/repositories/git-exec.mjs`,
+which turns off repository hooks and fsmonitor for RoboRepo's own Git calls.
 
 Hooks themselves run with the developer's full access, outside the sandbox (Claude Code sandboxing
 docs). So any hook decision, and any code a hook loads, is trusted code.
@@ -135,7 +136,7 @@ tests above, so their reach is high wherever the developer works in an agent-wri
 | Lead | Check | Observed | Reach |
 | --- | --- | --- | --- |
 | 4 | `gh help "pnpm build"` (hook `allow`) and control `gh help "other"`; `gh *` is sandbox-excluded | No prompt for the first; the control prompted | **High.** A `gh` or `docker` call that mentions a build word runs outside the sandbox with no prompt |
-| 4, 5 | `node -e "console.log(1)" -- --pretty tsc` (hook `allow`) and a control, both with `dangerouslyDisableSandbox: true` | Both prompted | A hook `allow` does not skip the sandbox-disable prompt. Lead 5's prefixes cover sandboxed commands, so in Claude it is defense in depth |
+| 4, 5 | `node -e "console.log(1)" -- --pretty tsc` (hook `allow`) and a control, both with `dangerouslyDisableSandbox: true` | Both prompted | **Low** for lead 5. A hook `allow` does not skip the sandbox-disable prompt. Lead 5's prefixes cover sandboxed commands, so in Claude it is defense in depth |
 | 11 | Not watched separately | Not observed. Inferred: `git push *` is sandbox-excluded, so a hook `allow` skips the prompt as in lead 4 | **High** (inferred) |
 | 12 | Writes to `notes.txt`, `.zshrc`, `.claude/settings.json` in a throwaway git folder; hook `allow` for all three | `.zshrc` and `settings.json` prompted (36.8 s and 3.4 s to result); `notes.txt` did not (0.5 s) | **Low.** Claude's protected-path prompt outranks the hook; the rest needs `$HOME/.git`, absent on the owner's machine |
 | 8 | Developer clicked the fixture's `javascript:` link, which fetches a loopback listener | Listener logged nothing; portal console empty | **Low** in this browser (observed, not asserted) |
@@ -186,7 +187,8 @@ Any other command that mutates and runs outside the sandbox needs an `ask` rule.
 The guarded behaviors already in `allow` are `plan-store-commands`, `plan-lifecycle`,
 `guarded-delivery` and `check-github-identity`. Each command in them checks what it acts on (a plan
 id, the current feature branch's pull request). Lead 2 showed one gap in that guarantee:
-`plans sync-base` ran programs from the agent's repository config. Group C closes it; this group keeps
+`plans sync-base` ran programs from the agent's repository config. Group C closes
+it; this group keeps
 those behaviors in `allow`.
 
 - Replace the `inspect-install` prefixes `[roborepo, telemetry]` and `[roborepo, git]` with the
@@ -239,7 +241,8 @@ sandbox does not let an agent write `~/.gitconfig`.
 - **C2.** Neutralize filter drivers defined in the repository's local config, for both read-only
   scans and the `sync-base` merge, inside `runGitProcessSync` in `git-exec.mjs` so every caller gets
   it: list `filter.*` keys with `git config --local --get-regexp` and pass
-  `-c filter.<name>.clean=cat -c filter.<name>.smudge=cat -c filter.<name>.process=` for each. Drivers
+  `-c filter.<name>.clean=cat -c filter.<name>.smudge=cat -c filter.<name>.process=` for each.
+  Drivers
   from global config still run, so Git LFS (which installs its driver there) keeps working.
 
 Regression tests:
@@ -322,7 +325,7 @@ These are not confirmed leads. Do them after A–F if time allows; each names th
 | Plan | Lifecycle | Relationship | What it means here |
 | --- | --- | --- | --- |
 | Audit the three areas the first security audit skipped (`x29i67oz`) | backlog | Unlanded, separate scope | Non-goal here; no shared files |
-| Audit Every Third-Party Package Before It Installs or Updates (`4qzo8h0s`) | backlog, waits on `jdsobwn` | Unlanded, adjacent | Its reviewer runs before install; group F changes what an installed package may do. Whichever lands second keeps both the preview fields and the review step |
+| Audit Every Third-Party Package Before It Installs or Updates (`4qzo8h0s`) | backlog; its dependency Package Management Part 04 (`jdsobwn`) has completed | Unlanded, adjacent | Its reviewer runs before install; group F changes what an installed package may do. Whichever lands second keeps both the preview fields and the review step |
 | Audit Global Agent Permissions Management (`permva27`) | backlog | Unlanded, adjacent | It may redesign how permissions are presented; group B only moves commands between buckets and adds a check, which a redesign would carry over |
 | Git Exec Consolidation (`git-exec-consolidation`) | backlog | Unlanded, overlapping (plan-vs-plan) | Both migrate Git callers onto the hardened Git runner. This plan takes `plan-git.mjs` and the `telemetry-capture.mjs` calls; that plan should drop them when it is promoted |
 | Approval Survives Clean Merges of the Base Branch (`d9ywaa8d`) | review, PR #126 open | Unlanded, no shared files | It changes how approval reads sync-base merges; it does not touch `plan-git.mjs` or `sync-base.mjs`'s Git runner |
@@ -360,7 +363,8 @@ developed. Implementation may reorder within a tier.
 - [ ] D1: framing headers in `portal-routes-http.mjs` and removal of `/api/insights-llm`; extend
       `portal-pages-check.mjs`
 - [ ] A3: `SAFE_PREFIXES` and `READ_ONLY_FILTERS` in the Claude `minimize-bash-output.mjs` lose
-      `git branch` and `git mv` and refuse the lead-5 output and script-path forms; same check file,
+      `git branch` and `git mv` and refuse the lead-5 output and script-path forms; extend
+      `scripts/test/minimize-bash-output-check.mjs`,
       including the dropped `node scripts/cli/main.mjs` prefix
 - [ ] A4: `repo-write-scope.mjs` treats a repository root at or above `os.homedir()` as no
       repository and defers for harness homes, `~/.ssh`, `.git/`, `.claude/settings*.json`,
@@ -378,7 +382,8 @@ developed. Implementation may reorder within a tier.
 
 ## Validation
 
-- Each regression test named above fails on `main` before its fix and passes on the branch. (The
+- Each regression test named above fails on `main` before its fix and passes on the branch. C1 is a
+  refactor with no test of its own; C2's lead-2 and lead-10 fixtures cover it. (The
   lead fixtures for 3, 4, 5, 11 and 12 reproduced at `4ce6f688`; the rest at `7f97d8eb`, with
   their source unchanged since.)
 - `npm test` and `npm run check` (`scripts/test/ci.sh`) pass (the change touches hooks, permission
@@ -398,7 +403,8 @@ developed. Implementation may reorder within a tier.
 - Neutralizing filters can misreport dirty state, or break a `sync-base` merge, in a repository
   whose filter driver is defined only in its local config. Such a repository is rare (Git LFS
   configures its driver globally); the Decision Log records why this was accepted.
-- The hardened Git runner adds `--no-optional-locks` to plan-suite and telemetry Git calls; status reads
+- The hardened Git runner adds `--no-optional-locks` to plan-suite and telemetry Git calls;
+  status reads
   then skip refreshing the index, which can make the next one slower.
 - Moving hooks to a snapshot (E2) means a manifest edit in the development checkout no longer takes
   effect until `roborepo update`, which changes the development loop for RoboRepo itself.
