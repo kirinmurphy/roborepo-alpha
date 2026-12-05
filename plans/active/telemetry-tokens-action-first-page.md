@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Push the branch once `bash scripts/doctor.sh --quiet` passes (it fails on a security-audit skill installed on this machine outside the branch), read CI on pull request 106, then run /plan-execute to submit this plan for review
+next_action: Read CI on pull request 106 at f1ff6d1f (the merge of main, pushed 2026-12-05); once it passes, run /plan-execute to submit this plan for review
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -522,6 +522,13 @@ second ranking.
 - Push blocked: the pre-push hook runs `bash scripts/doctor.sh --quiet`, which fails with "README
   Automatic Helpers table missing helper-only skill: security-audit" because of that same skill
   outside the branch; afc25439 and later (through c70e618b) are not pushed, and CI has not run on them
+- Merged `main` at f1ff6d1f (2026-12-05). `main` no longer trips the security-audit check, so
+  `bash scripts/doctor.sh --quiet` passes (102 checks) and the push went through. Two CSS
+  conflicts were resolved: `main` moved portal CSS onto the shared spacing and type scale, so this
+  branch's new Tokens page rules now use the `--space-*` / `--text-*` tokens too
+  (`portal-style-scale-check.mjs` passes), and the phone-width rules for the raw table, the data
+  notice and the header are kept. Telemetry checks (correctness, token report, detector rules,
+  capture, oracle core) and docs references pass; portal browser checks 123 of 123 pass
 
 ## Decision Log
 
