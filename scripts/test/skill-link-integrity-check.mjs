@@ -257,6 +257,36 @@ try {
     assert.equal(fs.readlinkSync(link), path.join(stateRoot, "skills", "roborepo-support"), "repair relinks the dangling link");
     assert.doesNotMatch(repair.output, /skip \(unmanaged symlink\)/, "no skip line for the dangling link");
   }
+  // --- 9. roborepo update: dry run projects relinks and removes nothing; a real run heals and prunes ---
+  {
+    const home = seedHarnessHomes(makeTempDir("roborepo-skill-link-home-"));
+    const stateRoot = path.join(home, ".roborepo");
+    const env = envFor(home, stateRoot);
+    // telemetry-marker belongs to the telemetry package, which the update will link once enabled.
+    const enable = runNode([cli, "package", "enable", "telemetry"], env);
+    assert.equal(enable.status, 0, enable.output);
+    const enabledLink = path.join(home, ".claude", "skills", "telemetry-marker");
+    fs.rmSync(enabledLink, { force: true });
+    fs.symlinkSync(path.join(home, "old-scratch", "dev-state", "skills", "telemetry-marker"), enabledLink);
+    // A known skill name the update will not link, pointing at nothing.
+    const staleLink = path.join(home, ".claude", "skills", "case-study");
+    fs.symlinkSync(path.join(home, "old-scratch", "dev-state", "skills", "case-study"), staleLink);
+
+    const dry = runNode([cli, "update", "--dry-run"], env);
+    assert.equal(dry.status, 0, dry.output);
+    assert.match(dry.output, new RegExp(`would relink: ${enabledLink} `), `dry run projects the relink:\n${dry.output}`);
+    assert.match(dry.output, new RegExp(`would remove: ${staleLink} `), `dry run lists the removal:\n${dry.output}`);
+    assert.ok(!fs.existsSync(enabledLink) && fs.lstatSync(enabledLink).isSymbolicLink(), "dry run leaves the broken link as it was");
+    assert.ok(fs.lstatSync(staleLink).isSymbolicLink(), "dry run leaves the orphan in place");
+
+    const update = runNode([cli, "update"], env);
+    assert.equal(update.status, 0, update.output);
+    assert.equal(fs.readlinkSync(enabledLink), path.join(stateRoot, "skills", "telemetry-marker"), "update relinks the broken link");
+    assert.ok(fs.existsSync(path.join(enabledLink, "SKILL.md")), "the relinked skill resolves");
+    assert.doesNotMatch(update.output, new RegExp(`skip .*${enabledLink}`), "no skip line for the healed link");
+    assert.throws(() => fs.lstatSync(staleLink), "update removes the orphan");
+    assert.match(update.output, new RegExp(`removed: ${staleLink} `), "update prints the removal");
+  }
 } finally {
   for (const dir of tempRoots) fs.rmSync(dir, { recursive: true, force: true });
 }

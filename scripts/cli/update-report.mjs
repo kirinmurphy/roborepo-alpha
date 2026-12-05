@@ -30,8 +30,9 @@ export async function runUpdateWithReport(commandConfig, args) {
     if (!dryRun) await refreshLivePermissions({ verbose });
     const after = dryRun ? projectDryRunState(before) : snapshotInstallState();
     printUpdateReport(before, after, { verbose, installOutput, dryRun });
-    removeOrphanSkillLinksAfterUpdate({ dryRun });
+    const orphanFailures = removeOrphanSkillLinksAfterUpdate({ dryRun });
     if (!dryRun) await printChangedHookReviewHint(before.hooks, after.hooks);
+    if (orphanFailures > 0) process.exit(1);
   }
   process.exit(result.status ?? 1);
 }
@@ -441,10 +442,11 @@ function uniqueChanges(entries) {
 // A skill removed from RoboRepo leaves its per-harness link behind on the very run that removes it,
 // and a link into an old or temporary cache stays dangling until something replaces it. The install
 // step already relinked every orphan whose skill is still enabled, so what remains points at nothing
-// and is RoboRepo's (findOrphanSkillLinks): update removes it rather than leaving a hint.
+// and is RoboRepo's (findOrphanSkillLinks): update removes it rather than leaving a hint. Returns
+// how many links could not be removed, which fails the update.
 function removeOrphanSkillLinksAfterUpdate({ dryRun }) {
   let orphans = findOrphanSkillLinks();
-  if (!orphans.length) return;
+  if (!orphans.length) return 0;
   console.log("");
   console.log("Orphaned skill links:");
   if (dryRun) {
@@ -455,7 +457,7 @@ function removeOrphanSkillLinksAfterUpdate({ dryRun }) {
     }
     orphans = orphans.filter((entry) => !linked.has(entry.name));
   }
-  removeOrphanSkillLinks({ dryRun, orphans });
+  return removeOrphanSkillLinks({ dryRun, orphans });
 }
 
 // The skills the install step links: the base support skill, every effectively enabled package's
