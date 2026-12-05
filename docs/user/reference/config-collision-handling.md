@@ -78,11 +78,13 @@ state per harness: `not-installed`, `unwritten`, `in-sync`, or `drifted`. A drif
 from you: your settings are kept, and the next `roborepo update` only adds roborepo's own entries.
 The `/agents` page therefore shows no chip for it; it marks only an `unwritten` (untracked) file.
 
-**Isolated runs.** A roborepo command whose state directory (`ROBOREPO_STATE_ROOT` or
-`ROBOREPO_STATE_ROOT`) is in a temporary directory while `HOME` is your real home refuses to write
-harness config. Such a run would otherwise write your real `settings.json` with paths into scratch
-state that disappear when it is cleaned up. Set `HOME` to an isolated directory as well when you
-isolate the state directory.
+**Isolated runs.** A roborepo command whose state directory (`ROBOREPO_STATE_ROOT`) is in a
+temporary directory while `HOME` is your real home refuses to write harness config, including the
+skill links in each harness's skills folder (enabling a package or skill, the portal's skill
+toggle, workspace apply, `roborepo update`, and `roborepo maintenance repair`). Such a run would
+otherwise write your real `settings.json`, or link your real skills folders, to paths in scratch
+state that disappear when it is cleaned up, leaving skills that cannot load. Set `HOME` to an
+isolated directory as well when you isolate the state directory.
 
 **Write log.** Every write RoboRepo makes to your harness config (`settings.json`, `config.toml`,
 `CLAUDE.md`, `AGENTS.md`, hooks files, and the enabled-packages list) adds one line to

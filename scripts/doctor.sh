@@ -813,12 +813,6 @@ if [[ "${check_installed}" -eq 1 ]]; then
   done < <(harness_detected_rows)
   [[ "${drift_count}" -gt 0 ]] || ok "no unmanaged skills found in harness skill dirs"
 
-  # Orphan report: symlinks pointing at a cache entry that no longer exists. These are invisible to
-  # the drift sweep above, whose "${skills_home}"/*/ glob only matches directories that resolve — a
-  # dangling link never does. They are also invisible to check_managed_skill, which is driven by the
-  # list of skills roborepo expects rather than by what is actually on disk, so nothing enumerated
-  # an entry roborepo no longer knows about. A harness reading one of these finds no SKILL.md at
-  # all: it sees a name it cannot load and cannot describe.
   # Capability/path parity: a provider that declares a capability and supplies a path for it should
   # have that path on disk once installed. Gemini declared `slash-commands` with a `commands` path
   # and had no commands directory at all for its entire existence, while doctor passed 108 checks —
@@ -857,21 +851,24 @@ if [[ "${check_installed}" -eq 1 ]]; then
   fi
   [[ "${parity_count}" -gt 0 ]] || ok "declared harness capability paths all exist"
 
+  # Orphan report: RoboRepo skill links whose target no longer exists. These are invisible to the
+  # drift sweep above, whose "${skills_home}"/*/ glob only matches directories that resolve — a
+  # dangling link never does. They are also invisible to check_managed_skill, which is driven by the
+  # list of skills roborepo expects rather than by what is actually on disk. A harness reading one
+  # of these finds no SKILL.md at all: it sees a name it cannot load and cannot describe. The
+  # definition lives in skill-prune-orphans.mjs, so doctor reports exactly what the recommended
+  # prune command removes, and leaves the user's own dangling links alone.
   orphan_count=0
-  while IFS=$'\t' read -r _doctor_harness_id doctor_home_path _doctor_present _display_name _root_config_path _confidence; do
-    [[ -z "${doctor_home_path}" ]] && continue
-    skills_home="${doctor_home_path}/skills"
-    [[ -d "${skills_home}" ]] || continue
-    for skill_link in "${skills_home}"/*; do
-      skill_name="$(basename "${skill_link}")"
-      case "${skill_name}" in .*|'*') continue ;; esac
-      [[ -L "${skill_link}" ]] || continue
-      [[ -e "${skill_link}" ]] && continue  # resolves fine
-      echo "orphan: ${skill_link} -> $(readlink "${skill_link}") (target gone) — run: roborepo skill prune-orphans"
+  if command -v node >/dev/null 2>&1; then
+    while IFS= read -r orphan_line; do
+      [[ -z "${orphan_line}" ]] && continue
+      echo "${orphan_line} — run: roborepo skill prune-orphans"
       orphan_count=$((orphan_count + 1))
-    done
-  done < <(harness_detected_rows)
-  [[ "${orphan_count}" -gt 0 ]] || ok "no orphaned skill links found in harness skill dirs"
+    done < <(node "${repo_root}/scripts/cli/skill-prune-orphans.mjs")
+    [[ "${orphan_count}" -gt 0 ]] || ok "no orphaned skill links found in harness skill dirs"
+  else
+    ok "node unavailable; skipped orphaned skill link check"
+  fi
 fi
 
 while IFS=$'\t' read -r _doctor_harness_id warning; do

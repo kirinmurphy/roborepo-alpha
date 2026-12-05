@@ -22,6 +22,10 @@ source "${repo_root}/scripts/install/install-lib.sh"
 # shellcheck source=scripts/lib/manifests-data.sh
 source "${repo_root}/scripts/lib/manifests-data.sh"
 
+# Refuse an isolated run (temporary state root, real HOME) before the first write: the skill cache
+# follows the state root, so the links would point into a folder that is deleted later.
+node "${repo_root}/scripts/cli/harness-write-guard.mjs"
+
 # Every present provider that declares the "skills" capability, using its own declared home path
 # from `harness detected` (column 2) rather than a literal ~/.claude/~/.codex pair — so a newly
 # registered harness receives global skills with no edit here. A provider that does not declare

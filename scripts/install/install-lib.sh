@@ -918,8 +918,9 @@ preflight_clean_item() {
   return 1
 }
 
-# Copy a shared skill into the machine-local cache at ~/.roborepo/skills/<name>.
-# The cache is the derived machine state; harness skill dirs symlink to it.
+# Copy a shared skill into the machine-local cache at <state root>/skills/<name>, the same cache the
+# Node writers use (stateSkillsDir). The cache is the derived machine state; harness skill dirs
+# symlink to it.
 link_skill_item() {
   local repo_rel="$1"
   local cache_path="$2"
@@ -935,7 +936,7 @@ link_skill_item() {
     local current
     current="$(readlink "${cache_path}")"
     case "${current}" in
-      "${repo_root}"/*|${HOME}/$(cli_state_dirname)/skills/*)
+      "${repo_root}"/*|"$(cli_state_dir)/skills"/*)
         if [[ "${dry_run}" -eq 0 ]]; then
           rm -f "${cache_path}"
           copy_tree "${src}" "${cache_path}"
@@ -995,19 +996,23 @@ link_skill_view() {
         say ok "${home_path}"
         return 0
         ;;
-      "${HOME}/$(cli_state_dirname)/skills"/*|"${repo_root}"/*)
-        if [[ "${dry_run}" -eq 0 ]]; then
-          rm -f "${home_path}"
-          ln -s "${cache_path}" "${home_path}"
-        fi
-        say relink "${home_path} -> ${cache_path}"
-        return 0
+      "$(cli_state_dir)/skills"/*|"${repo_root}"/*)
         ;;
       *)
-        echo "skip (unmanaged symlink): ${home_path}"
-        return 0
+        # A link to nothing cannot be a working user skill, and this name is one being installed:
+        # a link left by an old or temporary cache is relinked instead of skipped.
+        if [[ -e "${home_path}" ]]; then
+          echo "skip (unmanaged symlink): ${home_path}"
+          return 0
+        fi
         ;;
     esac
+    if [[ "${dry_run}" -eq 0 ]]; then
+      rm -f "${home_path}"
+      ln -s "${cache_path}" "${home_path}"
+    fi
+    say relink "${home_path} -> ${cache_path}"
+    return 0
   fi
 
   if [[ -e "${home_path}" || -L "${home_path}" ]]; then
@@ -1030,7 +1035,7 @@ link_skill_view() {
   say link "${home_path} -> ${cache_path}"
 }
 
-# Enumerate package-owned skills plus system support skills, materialize each into ~/.roborepo/skills/<name>,
+# Enumerate package-owned skills plus system support skills, materialize each into <state root>/skills/<name>,
 # then symlink each present harness skill dir entry to the cache copy.
 # Also prunes stale managed cache entries and stale harness symlinks.
 # Requires: ${repo_root}, ${dry_run}, list_source_skills (from skill-lib.sh).
@@ -1043,7 +1048,8 @@ link_global_skills() {
     shift || true
   fi
   local skills_home="${home_dir}/skills"
-  local cache_home="${HOME}/$(cli_state_dirname)/skills"
+  local cache_home
+  cache_home="$(cli_state_dir)/skills"
   local allowed_names=("$@")
 
   local name repo_rel cache_path

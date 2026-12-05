@@ -15,8 +15,8 @@ This document chooses the environment. For the repository's broader test suite a
 | Current checkout behavior | `./bin/roborepo` |
 | Currently installed npm package | `roborepo` |
 | Dev vs installed npm against the same user state | Alternate `./bin/roborepo` and `roborepo` |
-| Fresh onboarding from the installed npm package | Isolated `ROBOREPO_STATE_ROOT` + `roborepo web` (first run bootstraps) |
-| Fresh onboarding from current checkout source | Isolated `ROBOREPO_STATE_ROOT` + `./bin/roborepo web` (first run bootstraps) |
+| Fresh onboarding from the installed npm package | Isolated `ROBOREPO_STATE_ROOT` and `HOME` + `roborepo web` (first run bootstraps) |
+| Fresh onboarding from current checkout source | Isolated `ROBOREPO_STATE_ROOT` and `HOME` + `./bin/roborepo web` (first run bootstraps) |
 | Current checkout packaged like npm before publishing | `npm run test:package-install` |
 | Clean-machine lifecycle with zero harnesses | `npm run test:clean-machine` |
 | Harness discovery as tools appear | `roborepo harness refresh` between harness states |
@@ -188,13 +188,22 @@ If one side must not affect the other, use separate isolated state roots instead
 
 Use this when prior RoboRepo initialization, enabled packages, repository history, or workspace state must not influence the test.
 
-This isolates **RoboRepo state**. It does not hide installed harness binaries or remove existing harness homes.
+This isolates **RoboRepo state and harness homes** together. It does not hide installed harness binaries.
+
+Always move `HOME` along with `ROBOREPO_STATE_ROOT`. A state root in a temporary directory with
+your real `HOME` is an isolated run: RoboRepo refuses to write harness config or skill links during
+one, because those links would point into a folder that is deleted later. The recipes below create
+empty `.claude` and `.codex` folders in the throwaway home so harnesses are still detected; copy
+anything else a test needs into it.
 
 ### Start: Installed Package
 
 ```sh
-export ROBOREPO_STATE_ROOT=/tmp/roborepo-onboarding
-rm -rf "$ROBOREPO_STATE_ROOT"
+export REAL_HOME="$HOME"
+rm -rf /tmp/roborepo-onboarding
+export HOME=/tmp/roborepo-onboarding/home
+export ROBOREPO_STATE_ROOT="$HOME/.roborepo"
+mkdir -p "$HOME/.claude" "$HOME/.codex"
 
 roborepo version
 # First run bootstraps either way; `web` is the primary browser-first path, `init` the explicit one.
@@ -204,8 +213,11 @@ roborepo web --detach --no-open
 ### Start: Current Checkout
 
 ```sh
-export ROBOREPO_STATE_ROOT=/tmp/roborepo-onboarding
-rm -rf "$ROBOREPO_STATE_ROOT"
+export REAL_HOME="$HOME"
+rm -rf /tmp/roborepo-onboarding
+export HOME=/tmp/roborepo-onboarding/home
+export ROBOREPO_STATE_ROOT="$HOME/.roborepo"
+mkdir -p "$HOME/.claude" "$HOME/.codex"
 
 ./bin/roborepo version
 ./bin/roborepo web --detach --no-open
@@ -234,8 +246,9 @@ Confirm that `stateRoot` points at the disposable location.
 ### Reset
 
 ```sh
-rm -rf "$ROBOREPO_STATE_ROOT"
-unset ROBOREPO_STATE_ROOT
+export HOME="$REAL_HOME"
+unset ROBOREPO_STATE_ROOT REAL_HOME
+rm -rf /tmp/roborepo-onboarding
 ```
 
 Repeat the start sequence for another first-run test.
@@ -411,8 +424,8 @@ Remove the retained artifact directory when it is no longer needed.
 | --- | --- |
 | Normal development | Existing `~/.roborepo` |
 | Compare dev and installed package | Same existing `~/.roborepo` |
-| Test a first-time user | Fresh `ROBOREPO_STATE_ROOT` |
-| Keep two manual tests independent | Different `ROBOREPO_STATE_ROOT` values |
+| Test a first-time user | Fresh `ROBOREPO_STATE_ROOT` with a throwaway `HOME` |
+| Keep two manual tests independent | Different `ROBOREPO_STATE_ROOT` and `HOME` values |
 | Test zero harnesses deterministically | Clean-machine test, not state isolation |
 
 ## Common Mistakes

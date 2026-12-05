@@ -77,6 +77,12 @@ source "${repo_root}/scripts/lib/manifests-data.sh"    # provides manifest_rows
 # shellcheck source=scripts/install/state-lib.sh
 source "${repo_root}/scripts/install/state-lib.sh"     # provides read_install_repo / write_install_state
 
+# Refuse an isolated run (temporary state root, real HOME) before the first write, as main.sh does:
+# it would link the real harness skills folders into a cache that disappears with the temp folder.
+if [[ "${dry_run}" -eq 0 ]]; then
+  node "${repo_root}/scripts/cli/harness-write-guard.mjs"
+fi
+
 if [[ -z "${on_conflict}" ]]; then
   on_conflict="$(read_install_on_conflict 2>/dev/null || true)"
 fi
