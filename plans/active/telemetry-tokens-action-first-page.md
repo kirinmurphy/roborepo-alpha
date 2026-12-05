@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Read CI on pull request 106 at 7e17065a; once it passes, run /plan-execute to submit this plan for review. After the branch merges and the installed build is updated, delete the old Claude Code captures by the rule in the Decision Log (2026-12-05)
+next_action: Read CI on pull request 106 at 7e17065a; once it passes, run /plan-execute to submit this plan for review. After merge, /plan-close updates the installed build and deletes the old Claude Code captures (user approved, Decision Log 2026-12-05)
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -790,6 +790,10 @@ Added after the user's review of section 3 (Decision Log, 2026-12-05).
   without `modelCalls`. Dry run on 2026-12-05: 56 of 64 Claude Code sessions, 15,607 of 15,623
   lines, 317 cursors. Codex captures were never affected and stay. Alternative: delete now, which
   the old hooks would refill within the hour.
+- 2026-12-05 (user decision): Delete the old Claude Code captures after this branch merges. Asked
+  "Delete the 56 old Claude Code sessions after this merges?", with the note that this removes the
+  whole Claude Code token history, the user answered "Yes, after merge". `/plan-close` runs the
+  deletion once the installed build is updated, after a dry run confirms the counts.
 - 2026-12-05 (execution): Kept the placement of captures that carry no `counter`, for Codex: it
   serves records from before counters were labelled, but deleting it means deleting the Codex
   history too, which the user did not ask for.
