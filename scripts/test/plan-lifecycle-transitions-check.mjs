@@ -459,6 +459,20 @@ try {
     const baseOnly = approvalFreshness({ primary: root, record: baseRecord, base: "main" });
     assert.equal(baseOnly.state, "stale", "a merge on base is not a clean base merge for a plan built on base");
     assert.deepEqual(baseOnly.changedPaths, ["src/unrelated-pr.txt"]);
+
+    // Same for a worktree that has the base branch itself checked out, however base is spelled.
+    const baseTree = worktree(root, "guard/base");
+    const guardDoc = path.join(fx.tmp, "drafts", "guard-base.md");
+    fs.writeFileSync(guardDoc, `${planDoc({ id: "guard001" })}\n## Review\n\n### Approval\n- Decision: approved\n- Reviewed implementation commit: ${head(baseTree.path)}\n- Confirmed by: human\n`);
+    const guardRecord = { absolutePath: guardDoc, plan: { id: "guard001", relativePath: "plans/review/guard-base.md", worktree: baseTree.name } };
+    const pr = worktree(root, "guard/pr");
+    commit(pr.path, "Another pull request", { "src/guard-pr.txt": "pr\n" });
+    git(baseTree.path, "merge", "--quiet", "--no-ff", "--no-edit", "guard/pr");
+    for (const spelled of ["guard/base", "refs/heads/guard/base"]) {
+      const onItsBase = approvalFreshness({ primary: root, record: guardRecord, base: spelled });
+      assert.equal(onItsBase.state, "stale", `a merge on the checked-out base (${spelled}) is not a clean base merge`);
+      assert.deepEqual(onItsBase.changedPaths, ["src/guard-pr.txt"]);
+    }
   }
 
   // ── reopen: review → active on a scope change, retiring the approval; then back to review ────

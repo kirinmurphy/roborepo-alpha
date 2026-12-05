@@ -706,6 +706,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     }
   }
   includesAll("plan-close review", readSkill("plan-close"), [
+    // After a clean base merge this prose is the only check that the merged result passed.
+    "a `### Verification` line must name the tip or a later commit with a passing gate run or green pull request CI",
+    "A clean merge of base before the pull request merged never makes it stale",
     "Then run `implementation-review` over the plan-owned implementation",
     "makes the plan incomplete at the verdict",
     "`test-harness` decides which checks those are",
