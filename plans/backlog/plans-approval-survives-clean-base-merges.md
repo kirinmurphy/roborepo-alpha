@@ -1,10 +1,10 @@
 ---
 id: d9ywaa8d
-next_action: Decide the open questions on merge readiness and conflicted merges, then add a failing fixture where a clean merge of base after approval reports stale today
+next_action: Add the failing fixture to scripts/test/plan-lifecycle-transitions-check.mjs (approve, then a clean merge of a base commit that touches a file outside the branch, assert approval is fresh), then build the clean-merge walk in modules/plan-suite/review-freshness.mjs
 blocked_by: []
 depends_on: []
-related: ["f0jwe76j", "q6lj4w96", "vzgsx5vz", "i5mnkm7z"]
-reviewed_commit:
+related: ["f0jwe76j", "q6lj4w96", "vzgsx5vz", "i5mnkm7z", "pvgx8oh7"]
+reviewed_commit: c10d508bf422ca3f7dbc2a2880df0a94edc9d47c
 worktree:
 ---
 
@@ -12,32 +12,33 @@ worktree:
 
 ## Summary
 
-A human approves a plan's implementation at one commit. Today, any later change outside
-`docs/plans/` makes that approval stale, including the changes a merge of the base branch brings
-in. So every merge of `main` into a reviewed branch forces another `/plan-review` and another human
-approval, even when nobody wrote a line of the branch's code.
+A human approves a plan's implementation at one commit. Today, any later change on the feature
+branch makes that approval stale, including the changes a merge of the base branch brings in. So
+every merge of `main` into a reviewed branch forces another review and another human approval, even
+when nobody wrote a line of the branch's code.
 
 This plan changes what "stale" means. After the approved commit, approval stays fresh as long as
-every commit on the branch's first-parent path is one of two things:
-
-- a commit that changes only `docs/plans/`, or
-- a merge of the base branch whose tree, outside `docs/plans/`, equals the tree Git produces on its
-  own for the same two parents.
+every commit on the branch's first-parent path is a **clean base merge**: a merge of the base branch
+whose tree equals the tree Git produces on its own for the same two parents.
 
 Any other commit is an **authored commit**: someone or something wrote its content, so a human has
 not seen it. Authored commits make approval stale, and the stale report lists only the paths they
-changed, so a re-review can cover just them. Whether the merged result still works is handled by
-the repository's full gate (`npm run check`) and the pull request's CI, which the agent can run or
-read without asking the human again.
+changed, so a re-review can cover just them. A hand-resolved merge conflict is authored too, and its
+report lists only the paths the resolution changed. Whether the merged result still works is checked
+by the gate on the current tip or by the pull request's CI, which the agent can run or read without
+asking the human again.
 
 ## Context
 
-Plans run in their own worktree and branch. `/plan-review` synchronizes base into the branch with
-`roborepo plans sync-base` (referred to below as sync-base, which only merges), runs the gate and a
-Validator, records a `### Result`, and asks the human to approve that exact commit. `/plan-close`
-refuses a stale approval.
+Plans run in their own worktree and branch. Plan documents live on the separate `repo-plans` branch
+(plan "Store plans on a dedicated Git branch", `pvgx8oh7`), so commits on a feature branch contain
+only implementation. `/plan-review` synchronizes base into the branch with
+`roborepo plans sync-base` (sync-base below), which only merges, with `git merge --no-ff`. It then
+runs the gate and a Validator, records a `### Result`, and asks the human to approve that exact
+commit. `/plan-close` refuses a stale approval.
 
-Concrete case, from plan "Package Management: Part 02" (`o9zwxuav`):
+Concrete case, from plan "Package Management: Part 02" (`o9zwxuav`), before plans moved to their own
+branch:
 
 | Step | Commit | Effect |
 | --- | --- | --- |
@@ -48,61 +49,70 @@ Concrete case, from plan "Package Management: Part 02" (`o9zwxuav`):
 | Human approves again | `10b3627f` | approval fresh at `0fd97311` |
 
 The branch touches 45 implementation paths. Only 5 are also touched by `main`, and all of them
-merged without a conflict. On the branch's first-parent path since `28822b47` there are 4
-plan-only commits and those 3 merges. Each merge's tree outside `docs/plans/` is byte-identical to
-`git merge-tree --write-tree <first parent> <second parent>`. Under the rule in this plan, the
-approval would have stayed fresh.
+merged without a conflict. On the branch's first-parent path since `28822b47` there were 4
+plan-only commits (commits that changed only the plan document, which then lived in `docs/plans/`
+on the code branch) and those 3 merges. Each merge's tree outside `docs/plans/` is byte-identical
+to `git merge-tree --write-tree <first parent> <second parent>`. Plan documents now live on the
+plans branch, so the same history today would hold only the 3 merges, and under the rule in this
+plan the approval would have stayed fresh.
 
 ## Goals
 
-- A merge of base that needed no hand resolution leaves approval and review results fresh.
+- A merge of base that needed no hand resolution leaves approval and the review Result fresh.
 - A merge with hand-resolved conflicts, or any authored commit, makes approval stale. The report
   names only the paths those commits changed.
-- "The merged result still passes" stays required before closing, and is satisfied by the gate on
-  the current tip or green PR CI, with no human prompt.
+- "The merged result still passes" stays required before closing. The gate on the current tip or
+  green PR CI satisfies it, with no human prompt.
 - The rule is deterministic and computed from Git on every call. Nothing new is stored in the plan.
 
 ## Non-goals
 
 - Changing who approves. Only a human approves an implementation.
-- Catching semantic interactions that the tests miss: a base change that alters the branch's
-  behavior while every check passes. Today's re-review does not reliably catch these either. See
-  Risks.
-- Fixing plan-document conflicts during sync. They have a different cause, rewritten lifecycle
-  commits on local `main`. Where to fix them is open question 4.
+- Catching every semantic interaction the tests miss: a base change that alters the branch's
+  behavior while every check passes. The scoped overlap Validator pass (Proposed design) reduces
+  this; today's re-review does not reliably catch it either. See Risks.
 - Rebase-based synchronization. The protected-branch push guard (kirinmurphy/roborepo-alpha#48)
   refuses non-fast-forward pushes, and sync-base only merges.
 
 ## Current state
 
-The approval freshness check in `modules/plan-suite/review-gates.mjs` (`approvalFreshness`) reads
+The approval freshness check, `approvalFreshness` in `modules/plan-suite/review-gates.mjs`, reads
 the approved commit from `### Approval`. The tip is the assigned worktree's branch, or the base
-branch for a plan that names no worktree. It then runs this:
+branch for a plan that names no worktree. It then runs:
 
 ```bash
-git diff --name-only <approved commit> <tip> -- . ':(exclude)docs/plans'
+git diff --name-only <approved commit> <tip>
 ```
 
-Any output means `stale`, with up to 20 `changedPaths`.
+Any output means `stale`, with up to 20 `changedPaths` and a `changedCount`.
 
-The review Result check in `modules/plan-suite/review-freshness.mjs` (`reviewFreshness`) uses the
-same tree comparison from the Result's reviewed commit to the tip. It also reports
-`baseChangedPaths`, which are implementation changes on base since the recorded base commit.
+The review Result check, `reviewFreshness` in `modules/plan-suite/review-freshness.mjs`, uses the
+same comparison from the Result's reviewed commit to the tip. It also reports `baseChangedPaths`:
+implementation changes on base since the Result's recorded base commit.
 
 Callers that depend on these two checks:
 
 | Caller | Uses | Today's effect of a clean base merge |
 | --- | --- | --- |
 | `roborepo plans approval` (`scripts/cli/plans-command.mjs`) | both | exit 1, `state: stale` |
-| `mergeReadiness` (`review-gates.mjs`) | both, plus "reviewed base implementation is current" | fails three checks: approval fresh, review fresh, reviewed base current |
+| `mergeReadiness` (`review-gates.mjs`), behind `roborepo plans merge-readiness` | both, plus "reviewed base implementation is current" | fails three checks: approval fresh, review fresh, reviewed base current |
 | Close transition (`modules/plan-suite/transition-rules.mjs`) | `approvalFreshness` | refuses the move to `completed/` |
-| `/plan-review` skill | the approval command | full re-review route |
+| `/plan-review` skill | the approval and merge-readiness commands | "When only the base moved" route: sync, rerun tests, full Validator pass, CI, new Result, new approval |
 | `/plan-close` skill | the approval command | refuses and sends the user back to `/plan-review` |
 
-The skills state the current rule outright. `globals/packages/plan-suite/skills/plan-review/SKILL.md`
-step 2 says a synchronization that changes implementation content makes any recorded approval
-stale, and calls that expected. `references/resume-review.md` routes "Base implementation changed
-before landing" to a new synchronization and review.
+The skills state the current rule outright:
+
+- `globals/packages/plan-suite/skills/plan-review/SKILL.md` step 2 says a synchronization that
+  changes implementation content makes any recorded approval stale, and calls that expected. Its
+  subsection "When only the base moved" renews the whole review and asks the human to approve the
+  new commit; an earlier approval does not carry over.
+- `plan-review/references/resume-review.md` routes "Base implementation changed before landing" to
+  that subsection.
+- `plan-write/references/plan-schema.md` says an approval is fresh while the code is identical at the
+  reviewed commit and at the branch tip, and that a base merge makes it stale.
+
+The existing approval fixtures live in `scripts/test/plan-lifecycle-transitions-check.mjs` (the
+"base moved after review", "stale approval", and late-approval blocks).
 
 ## Proposed design
 
@@ -110,10 +120,9 @@ before landing" to a new synchronization and review.
 
 ```mermaid
 flowchart TD
-  A[First-parent commits after the approved commit] -->|feeds each commit to| B{Next commit}
-  B -->|changes only docs/plans: allows| C[Allowed]
-  B -->|two-parent merge, second parent on base: checks| D{Own tree equals git merge-tree result outside docs/plans?}
-  D -->|yes: allows| C
+  A[First-parent commits after the reviewed or approved commit] -->|feeds each commit to| B{Next commit}
+  B -->|two-parent merge, second parent on base: checks| D{Own tree equals git merge-tree result?}
+  D -->|yes: allows| C[Clean base merge]
   D -->|no: marks| E[Authored: record the paths that differ from the automatic merge]
   B -->|anything else: marks| F[Authored: record the paths it changed]
   C -->|continues to| B
@@ -123,123 +132,198 @@ flowchart TD
   B -->|no commits left, some authored: reports| G[stale, scoped to recorded paths]
 ```
 
-The commits come from `git rev-list --first-parent --reverse <approved>..<tip>`. Walking only
-first parents keeps base's own commits out of the list, because they arrive through a merge.
+`<from>` is the approved commit (for approval) or the Result's reviewed commit (for the review).
+`<base>` is the local base ref, which sync-base fast-forwards to its upstream before merging.
 
-These are the checks for one merge commit `M` with parents `P1` and `P2`:
+**Precondition.** `<from>` must be on the tip's first-parent chain: it appears in
+`git rev-list --first-parent <tip>`. Otherwise the approved code may no longer be on the branch (a
+reset or force-push followed by a clean merge would otherwise look fresh), so the result is `stale`
+with every path from `git diff --name-only <from> <tip>`, exactly as today.
+
+**Scope.** The walk applies only when the tip is a feature branch. A plan that names no worktree uses
+the base branch as its tip; every merge on base has a second parent already on base, so the walk
+would accept unrelated pull requests. That case keeps today's `git diff`.
+
+The commits come from `git rev-list --first-parent --reverse <from>..<tip>`. Walking only first
+parents keeps base's own commits out of the list, because they arrive through a merge.
+
+The checks for one merge commit `M` with parents `P1` and `P2`:
 
 ```bash
 git merge-base --is-ancestor <P2> <base>          # P2 came from base
-auto=$(git merge-tree --write-tree --no-messages <P1> <P2> | head -1)   # first line is the tree id, even on conflicts
-git diff --name-only "$auto" <M> -- . ':(exclude)docs/plans'
+git merge-tree --write-tree --name-only <P1> <P2> # exit 0: no conflict; exit 1: conflict
+# stdout line 1 is the automatic tree id; with exit 1, the following lines list the conflicted paths
+git diff --name-only <auto tree> <M>
 ```
 
-- No output from the last command means the merge is clean. Plan documents are excluded because
-  sync-base resolves plan rename conflicts itself (`resolvePlanRenameConflicts` in
-  `modules/plan-suite/sync-base.mjs`).
-- On a conflict, the files in the tree `$auto` names still hold conflict markers, so every
-  hand-resolved path shows up in the diff. Those paths are the review scope.
-- An octopus merge, or a merge whose second parent is not on base, counts as an authored commit.
+- A merge is **clean** when `merge-tree` exits 0 and the last command prints nothing.
+- When `merge-tree` exits 1, the merge is authored even if the diff is empty. Modify/delete, rename,
+  and binary conflicts leave no conflict markers, so a resolution that kept Git's default tree would
+  otherwise look clean. Its paths are the conflicted paths plus any paths the diff prints.
+- When `merge-tree` exits 0 and the diff prints paths, the merge is authored with those paths.
+- An octopus merge, or a merge whose second parent is not on base, counts as authored, with the paths
+  it changed against its first parent.
+- A non-merge commit is authored, with the paths it changed against its parent.
+- Any other `merge-tree` exit status, including Git older than 2.38, which lacks `--write-tree`,
+  means the helper cannot compute a result.
 
 ### Where it lives
 
 Add one helper to `modules/plan-suite/review-freshness.mjs`. It takes `{ primary, from, tip, base }`
-and returns `{ authored: [{ commit, paths }], paths }`, where `paths` is the union. Both callers use it:
+and returns `{ authored: [{ commit, paths }], paths, overlapPaths }`, or `null` when Git cannot
+compute it. `paths` is the union of authored paths.
 
-- `approvalFreshness` replaces its single `git diff` with the helper. It returns `stale` when
-  `paths` is non-empty, and adds `authoredCommits` next to `changedPaths`.
-- `reviewFreshness` does the same, starting from the Result's reviewed commit.
+`overlapPaths` feeds the overlap Validator pass below. For each clean merge `M`, it holds the paths
+that both changed in the merge (`git diff --name-only <P1> <M>`) and that the branch changed in its
+own work (`git diff --name-only $(git merge-base <P1> <P2>) <P1>`). This is the branch's whole diff
+against the merge base, not only changes since `<from>`, which after approval are usually none.
 
-`changedPaths` keeps its meaning, "implementation paths a reviewer must look at again". The callers
-in the table above therefore keep working without changes to how they read the result.
+- `approvalFreshness` replaces its single `git diff` with the helper. It returns `stale` when `paths`
+  is non-empty, keeps `changedPaths` and `changedCount` computed from `paths`, and adds
+  `authoredCommits` and `overlapPaths`. When the helper returns `null`, it returns `invalid` with a
+  reason that names the Git failure (or "Git 2.38 or later is required"), as it does today for a
+  failed comparison.
+- `reviewFreshness` does the same, starting from the Result's reviewed commit. When the helper
+  returns `null`, it returns `unavailable`, as it does today for a failed comparison. It also
+  returns `baseMerged: true` when the current base is an ancestor of the tip.
+
+`changedPaths` keeps its meaning, "implementation paths a reviewer must look at again", so the
+callers in the table above keep reading the result the same way.
+
+### Merge readiness
+
+`mergeReadiness` stays offline: it reads only local refs. Its check "reviewed base implementation is
+current" passes when either:
+
+- base has no implementation changes since the Result's base commit (today's condition), or
+- the review is fresh under the new rule and the current base is an ancestor of the tip
+  (`baseMerged`), so every base change reached the branch through clean merges.
+
+If base moves again after the last sync, the check fails and the fix text says to run sync-base
+again. That costs agent time, not a human prompt.
 
 ### Merged result still passes
 
-The rule removes the human from mechanical merges. It does not remove the check that the merged
-code works. After a clean merge, the tip has not been through the gate. Two pieces of evidence can
-cover it, and the agent needs no human for either:
+The rule removes the human from mechanical merges. It does not remove the check that the merged code
+works. After a clean merge, the tip has not been through the gate (the repository's full check,
+`npm run check` in this repo). Either piece of evidence covers it, and the agent needs no human for
+either:
 
-1. a gate run on the current tip, recorded under `### Verification`, or
+1. a gate run on the current tip, or
 2. green CI on the pull request at the current head. `.github/workflows/ci.yml` runs `npm run check`
-   on `pull_request`, and agents may read `gh pr checks` under the protected-branch push guard (kirinmurphy/roborepo-alpha#48).
+   on `pull_request`, and agents may read `gh pr checks` under the protected-branch push guard
+   (kirinmurphy/roborepo-alpha#48).
 
-Since `i5mnkm7z`, `/plan-review` already pushes the base merge and watches CI at the new head, so the
-second kind of evidence normally exists by this point. This repo also requires those checks before
-merge (`vzgsx5vz`), though other repos using the suite may not. `mergeReadiness` separately requires
-the branch tip to be pushed.
+The agent records the evidence as a `### Verification` line in the plan, in the format "When only the
+base moved" step 4 already uses: the sync, the tests rerun, and CI's result, each naming the full tip
+commit. Before this plan, the human's approval of the tip implied a review ran on it; after it,
+this evidence is enforced by skill prose, not by a deterministic gate. `/plan-review` writes the
+line, and `/plan-close` step 6 refuses to close when no Verification line names the approved tip
+or a later commit with a passing gate or green CI. A deterministic check that parses Verification
+lines is out of scope.
 
-How `mergeReadiness` and `/plan-close` require this is an open question below.
+`/plan-review` already pushes the base merge and waits for CI at the new head (plan "Deliver finished
+plans as a watched pull request", `i5mnkm7z`), so the second kind normally exists by then. Do not
+rely on GitHub enforcing required checks: the read-back recorded in plan "Clear agent friction"
+(`vzgsx5vz`) found no required status checks on this repo, and other repos using the suite may have
+none.
+
+### Validator passes after a merge
+
+These are agent-only. Neither asks the human anything.
+
+- **Clean merge, overlapping files.** When `overlapPaths` is non-empty, run a Validator pass scoped
+  to those paths over the merged result. Fix its **fix** findings as `/plan-review` step 5 does. A
+  fix is an authored commit, so it correctly makes approval stale for the paths it touched.
+- **Conflicted merge.** Run a Validator pass scoped to the hand-resolved paths before asking for
+  approval.
+
+### Human prompt after a conflicted merge
+
+After a hand-resolved conflict, `/plan-review` asks the human to approve the new tip, showing only
+the resolved hunks: `git diff <automatic merge tree> <merge commit>` for each authored merge. It
+does not re-present the whole implementation. The approval is recorded with
+`roborepo plans approve --commit <new tip>` as today.
 
 ### Skill changes
 
 | Skill file | Change |
 | --- | --- |
-| `plan-review/SKILL.md` step 2 | A merge that needed no hand resolution keeps approval fresh; a conflicted merge makes the resolved paths stale. |
-| `plan-review/references/resume-review.md` | Add a route: fresh approval after a clean base merge. Rerun the gate, or read PR CI, and record it. Ask no approval question. Scope "Changed implementation" to the reported paths. |
-| `plan-close/SKILL.md` step 6 | `stale` now names authored commits and paths. A clean merge of base before the PR merge no longer refuses. |
-| `docs/user/guides/plan/lifecycle/plan-suite.md` | Same wording change for the approval and "If base moves again" paragraphs. |
-| Plan schema reference (`plan-write/references/plan-schema.md`, Review section) | Update the "An approval is fresh while…" bullet. |
+| `plan-review/SKILL.md` step 2 | A merge that needed no hand resolution keeps approval fresh; a conflicted merge makes only the resolved paths stale. |
+| `plan-review/SKILL.md` "When only the base moved" | Clean merge: rerun tests, run the overlap Validator pass when `overlapPaths` is non-empty, push, wait for CI, record a `### Verification` line at the new head, and ask no approval question. Conflicted merge: Validator on resolved paths, then ask approval showing only the resolved hunks. |
+| `plan-review/references/resume-review.md` | Route "Base implementation changed before landing" by the approval state. Fresh after a clean merge: renew only the evidence (tests, overlap Validator, CI, Verification line), keep the Result and approval, ask nothing. Stale: review only the reported paths, then ask approval for them. |
+| `plan-close/SKILL.md` step 6 | `stale` now names authored commits and paths. A clean merge of base before the PR merge no longer refuses. Add the merged-result evidence check described above. `invalid` from an old Git says to upgrade Git, not to recreate the worktree. |
+| `plan-write/references/plan-schema.md`, Review section | Rewrite the "An approval is fresh while…" bullet. |
+| `docs/user/guides/plan/lifecycle/plan-suite.md` | Same wording change for the approval paragraphs and what happens when base moves before merge. |
+| `docs/user/reference/plans-portal.md` | `plans approval` row: `authoredCommits` and scoped stale paths; merge-readiness base check. |
 
 ## Implementation plan
 
-- [ ] Add a fixture to the plan-suite checks: approve at commit A, merge a base commit that touches a
-      file outside the branch, and assert approval is `fresh`. It fails today.
-- [ ] Add fixtures: a conflicted merge resolved by hand gives `stale` with only the resolved path; an
-      authored commit after approval gives `stale` with its paths; a plan-only commit stays `fresh`;
-      a merge from a non-base branch gives `stale`.
-- [ ] Implement the first-parent walk helper in `modules/plan-suite/review-freshness.mjs`.
-- [ ] Switch `approvalFreshness` and `reviewFreshness` to the helper, and add `authoredCommits` to their output.
-- [ ] Update the `roborepo plans approval` text output to name authored commits when stale.
-- [ ] Apply the merge-readiness decision from Open questions to `mergeReadiness` and its check text.
-- [ ] Update the skill and doc files in the table above.
+- [ ] In `scripts/test/plan-lifecycle-transitions-check.mjs`, add a fixture: approve at commit A,
+      merge a base commit that touches a file outside the branch, and assert approval and review are
+      `fresh`. Confirm it fails before any code change.
+- [ ] Add fixtures for the other outcomes:
+      - a hand-resolved content conflict gives `stale` with only the resolved path;
+      - a modify/delete conflict resolved by keeping Git's default tree gives `stale` with that path;
+      - an authored commit after approval gives `stale` with its paths;
+      - a merge from a non-base branch gives `stale`;
+      - a branch reset to before the approved commit, then a clean base merge, gives `stale`;
+      - a plan with no worktree keeps today's diff, so a merge commit on base makes it `stale`;
+      - a clean merge that changes a file the branch changed since its merge base lists it in
+        `overlapPaths`.
+- [ ] Implement the first-parent walk helper in `modules/plan-suite/review-freshness.mjs`, with the
+      precondition and scope above, returning `null` when `git merge-tree --write-tree` fails or is
+      not supported.
+- [ ] Switch `approvalFreshness` and `reviewFreshness` to the helper, and add `authoredCommits`,
+      `overlapPaths`, and `baseMerged` to their output.
+- [ ] Update `mergeReadiness`'s "reviewed base implementation is current" check and fix text as
+      described under Merge readiness, with a fixture for both pass conditions and for base moving
+      again after a sync.
+- [ ] Update the `roborepo plans approval` text output in `scripts/cli/plans-command.mjs` to name
+      authored commits when stale.
+- [ ] Update the skill and doc files in the Skill changes table.
 - [ ] Run `npm run check`, because plan-suite skills are package outputs.
 
 ## Validation
 
-- `roborepo plans approval o9zwxuav --json` against the branch history in Context reports `fresh`
-  when computed from `28822b47`. Reproduce it in a fixture, because the real plan's approval has
-  since been re-recorded.
-- The fixtures in the Implementation plan pass. The existing approval and landed-recovery checks
-  (`scripts/test/plan-landed-recovery-check.mjs`) still pass.
-- A conflicted merge's stale report lists exactly the hand-resolved paths.
+- The new fixtures in `scripts/test/plan-lifecycle-transitions-check.mjs` pass, and the existing
+  "base moved after review", "stale approval", and late-approval blocks still pass.
+- A fixture with the `o9zwxuav` merge shape as it would look today (approve, then three clean base
+  merges, no plan-only commits) reports `fresh`. The real plan cannot be checked directly: its
+  approval has been re-recorded and its history includes plan-only commits.
+- A conflicted merge's stale report lists exactly the conflicted and hand-resolved paths.
 - `scripts/test/plan-suite-skills-check.mjs` passes with the updated skill text.
+- `npm run check` passes.
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
 | Base renames or removes something the branch uses, without touching branch files. The merge is clean but broken. | The merged-result evidence (gate or PR CI) is still required before closing. |
-| Base changes behavior the branch depends on, and every test still passes. | Not caught by this rule. Today's re-review also relies on the gate and Validator for this. Optionally run a Validator pass over the paths both sides touched; see Open questions. |
-| Git versions differ in `merge-tree` results, so a clean merge looks authored. | The error is conservative: a false `stale`, never a false `fresh`. `merge-tree --write-tree` needs Git 2.38 or later; report `unavailable` on older Git. |
+| Base changes behavior the branch depends on, and every test still passes. | The overlap Validator pass covers files both sides changed. Interactions across files neither side shares stay uncaught, as today. |
+| Git versions differ in `merge-tree` results, so a clean merge looks authored. | The error is conservative: a false `stale`. A conflict always counts as authored, and the precondition rejects a tip that dropped the approved commit, so neither produces a false `fresh`. `merge-tree --write-tree` needs Git 2.38 or later; on older Git approval reports `invalid` and review `unavailable`, each naming the Git requirement. |
+| A clean merge leaves the tip untested and nothing deterministic enforces the merged-result evidence. | `/plan-review` records a Verification line and `/plan-close` refuses without one (skill prose). PR CI runs on the merged head regardless. |
 | Merge commits made with a non-default strategy (`-X ours`) look authored. | Also conservative. sync-base uses the default strategy. |
 
-## Open questions
+## Decision log
 
-1. **Merge readiness and base drift.** `mergeReadiness` fails "reviewed base implementation is
-   current" whenever base moved after review. Options: (a) keep it, so a sync and a gate rerun are
-   still needed before merge; (b) accept green PR CI at the current head instead. Recommendation:
-   (b), because CI tests GitHub's merge of head and base.
-2. **Conflicted-merge prompt.** After a hand-resolved conflict, should `/plan-review` ask the human
-   only about the resolved hunks, shown with `git range-diff` or the diff against the automatic
-   merge? Recommendation: yes. Run a Validator pass scoped to those paths first.
-3. **Overlap Validator.** When base and the branch touched the same files but merged cleanly, should
-   an automated scoped Validator pass run? Recommendation: yes. It costs no human time.
-4. **Plan-document conflicts during sync.** These are a separate cause, verified in the reflog of
-   `main`: `pull.rebase=true` replayed unpushed lifecycle commits (start, promote) with new hashes
-   after worktrees had branched from them. The next sync then saw add/add and rename/rename
-   conflicts, as in merges `8cb1cf20` and `155b6fd6`. Should a separate plan address it, either by
-   keeping worktree-bound plan copies only on their branch or by guarding against rebasing over
-   lifecycle commits? Recommendation: yes, a separate plan. That plan also has to decide how
-   lifecycle commits reach the remote `main` once GitHub requires a pull request for it. The
-   completed plan "Make Active Plan State Follow Its Assigned Worktree" (`6q16tocb`) listed a dedicated plans
-   branch as a non-goal, so choosing one reverses that decision.
+- 2026-12-05: Merge readiness passes the base check when base is an ancestor of the tip through clean
+  merges, rather than reading PR CI (which would put a network call in an offline check) or keeping
+  today's forced Result renewal.
+- 2026-12-05: After a conflicted merge, the human approves only the resolved hunks, after a Validator
+  pass scoped to them.
+- 2026-12-05: A clean merge that touched files the branch also changed gets an automated Validator
+  pass scoped to those files, with no human prompt.
+- 2026-12-05: The earlier open question about plan-document conflicts during sync is closed. Plan
+  "Store plans on a dedicated Git branch" (`pvgx8oh7`) moved plans off code branches, so syncs no
+  longer carry plan documents, and the `docs/plans/` exclusions this plan once needed are gone.
 
 ## Documentation impact
 
 | Doc of record | Expected update |
 | --- | --- |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Approval freshness wording; what happens when base moves before merge |
-| `docs/user/reference/plans-portal.md` | `plans approval` command row: `authoredCommits` and scoped stale paths |
-| `globals/packages/plan-suite/skills/plan-review/SKILL.md`, `references/resume-review.md` | Sync and resume routes |
+| `docs/user/reference/plans-portal.md` | `plans approval` command row: `authoredCommits` and scoped stale paths; merge-readiness base check |
+| `globals/packages/plan-suite/skills/plan-review/SKILL.md`, `references/resume-review.md` | Sync, "When only the base moved", and resume routes |
 | `globals/packages/plan-suite/skills/plan-close/SKILL.md` | Stale refusal wording |
 | `globals/packages/plan-suite/skills/plan-write/references/plan-schema.md` | Review section freshness bullet |
