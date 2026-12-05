@@ -334,6 +334,7 @@ does not re-present the whole implementation. The approval is recorded with
 - 2026-12-05: A tip that dropped the approved commit reports `stale` with reason "the approved
   commit is no longer on <ref>'s first-parent history" and today's full path list, so the report
   says why it is not scoped.
+- 2026-12-05: A worktree that has the base branch itself checked out keeps the plain diff, like a plan with no worktree. Alternative: trust any resolved worktree branch. Chosen because every merge on base has a base parent, so the walk would report unrelated pull requests as clean (a false `fresh`).
 
 ## Documentation impact
 
@@ -358,6 +359,7 @@ does not re-present the whole implementation. The approval is recorded with
 - [x] plan-review had no route for a base sync before the human approved (approval missing or not-approved) — fixed (09e027fd)
 - [x] docs/internal/plan-suite-deferred-topics.md still listed clean base merges making approval stale as open — fixed (09e027fd)
 - [x] A fresh approval past a clean merge with no Verification line at the tip had no route back into When only the base moved — fixed (ee59497e)
+- [x] Merge readiness reported a stale review as an unchanged base and pointed at sync-base — fixed (8e0461f0)
 
 ### Verification
 - Gate at 61eec7cd: `npm run check` -> 430/430 CLI tests, 113/114 check suites passed
