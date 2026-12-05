@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runtime observes processes only while the auto-discovery source is on (pljvmyh §7). With it off
+// Runtime observes processes only while the auto-discovery source is on. With it off
 // (the default), loading or refreshing Runtime lists no process and registers no repository —
 // not even the portal's own checkout, which Runtime would otherwise synthesize and record.
 import assert from "node:assert/strict";

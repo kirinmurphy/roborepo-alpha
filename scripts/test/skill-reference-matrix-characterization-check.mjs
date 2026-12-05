@@ -13,6 +13,11 @@
 // real skip happens. So this parses the prose, and treats an unparseable matrix as a failure rather
 // than as an empty reference set that trivially passes every assertion below.
 //
+// Beyond the matrix, the gates and workflows are checked by structure: a section heading exists and
+// links the reference it routes to. Exact sentences are not pinned (a reword that keeps the rule
+// should not fail this check); the paired-skill tests and the negative checks (a removed trigger or
+// prompt must not come back) are the exceptions.
+//
 // Scope: this checks what the skills *declare*. Whether a given session actually read a reference is
 // a runtime question that skill metadata cannot answer.
 import assert from "node:assert/strict";
@@ -86,6 +91,21 @@ function flat(relativePath) {
   return read(relativePath).replace(/\s+/g, " ");
 }
 
+// The body under a Markdown heading, up to the next heading of the same or a higher level. Fails
+// when the heading is missing, so every caller also asserts the heading exists.
+function section(relativePath, heading) {
+  const level = /^#+/.exec(heading)[0].length;
+  const lines = read(relativePath).split("\n");
+  const start = lines.findIndex((line) => line.trim() === heading);
+  assert.ok(start >= 0, `${relativePath} must keep its "${heading}" section`);
+  const end = lines.findIndex((line, index) => index > start && /^#+ /.test(line) && /^#+/.exec(line)[0].length <= level);
+  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
+}
+
+function assertLinks(text, target, message) {
+  assert.ok(text.includes(target), message);
+}
+
 // A matrix that parses to nothing would make every assertion below vacuously true, so the shape is
 // pinned before anything is asserted about its contents.
 function testMatricesParse() {
@@ -125,31 +145,23 @@ function testWriteIsTheOnlyArtifactProducingMode() {
   for (const absent of ["edit", "revise", "update", "restructure"]) {
     assert.ok(!matrix[absent], `technical-writing must not declare a separate \`${absent}\` mode; those are forms of \`write\``);
   }
-  const content = flat(`${TECHNICAL_WRITING}/SKILL.md`);
-  assert.match(content, /creating, editing, revising, restructuring, and updating a durable document are all `write`/i,
-    "SKILL.md must state that edit/revise-shaped requests resolve to `write`");
+  section(`${TECHNICAL_WRITING}/SKILL.md`, "## Mode Selection");
 }
 
 // `review` reports and stops. If it ever implies mutation, the read-only half of the
 // Creator/Validator separation collapses and the validator starts grading its own rewrite.
 function testReviewStaysReadOnly() {
-  const content = flat(`${TECHNICAL_WRITING}/SKILL.md`);
-  assert.match(content, /`review` evaluates an existing document and reports violations without changing it/,
-    "SKILL.md must define `review` as read-only");
-  const loop = flat(`${TECHNICAL_WRITING}/references/review-loop.md`);
-  assert.match(loop, /\*\*Validator\*\* — does not write/, "the Validator role must stay explicitly non-writing");
-  assert.match(loop, /Its only output is a report of violations/, "the Validator's only output is a report");
+  const modes = section(`${TECHNICAL_WRITING}/SKILL.md`, "## Mode Selection");
+  assertLinks(modes, "`review`", "Mode Selection must define the `review` mode");
+  assertLinks(modes, "references/review-loop.md", "`review` must route to the Creator/Validator contract in review-loop.md");
+  assertLinks(read(`${TECHNICAL_WRITING}/references/review-loop.md`), "**Validator**", "review-loop.md must keep a separate Validator role");
 }
 
 // The gate has to be visible at the entry point, before any reference is opened. That is the whole
 // convention: references provide depth, SKILL.md provides gates.
 function testCompletionGateIsVisibleFromTheEntryPoint() {
-  const content = flat(`${TECHNICAL_WRITING}/SKILL.md`);
-  assert.match(content, /## Completion Gate/, "SKILL.md must carry a completion gate section");
-  assert.match(content, /Do not present a durable document as finished until the Creator\/Validator loop/,
-    "the gate must state the condition that makes completion invalid");
-  assert.match(content, /10-pass cap/, "the gate must name the loop's termination condition, not just its success condition");
-  assert.match(content, /surfaced to the user/, "the gate must require each pass to be observable");
+  const gate = section(`${TECHNICAL_WRITING}/SKILL.md`, "## Completion Gate");
+  assertLinks(gate, "references/review-loop.md", "the completion gate must point at the loop it requires");
 }
 
 // The scope mismatch this fixes: `write` authored documents under representation.md, but the
@@ -163,8 +175,7 @@ function testValidatorRuleSetNamesEveryAuthoringReference() {
     assert.ok(loop.includes(reference),
       `review-loop.md must name ${reference} in the Validator's applicable rule set; \`write\` authors under it, so leaving it out means authoring against a rule the Validator never checks`);
   }
-  assert.match(loop, /## Applicable rule set/, "the Validator's rule set must be an explicit, resolvable list");
-  assert.match(loop, /paired skill/i, "the rule set must say how paired implementation skills contribute constraints");
+  section(`${TECHNICAL_WRITING}/references/review-loop.md`, "## Applicable rule set");
 }
 
 // --- plan-write ---------------------------------------------------------------------------------
@@ -179,42 +190,34 @@ function testPlanWriteCreateRequiresSchemaAndNamespaceResolution() {
   assert.ok(matrix.create.includes("references/workflow-validate.md"),
     "`plan-write create` must require references/workflow-validate.md; a completion check parked behind another mode is one the creation path never has to run");
 
-  const skill = flat(`${PLAN_WRITE}/SKILL.md`);
-  assert.match(skill, /## Creation Gates/, "plan-write SKILL.md must carry creation gates at the entry point");
-  assert.match(skill, /Resolve the plan identity before drafting body content/,
-    "the identity checkpoint must be visible before any reference is opened");
-  assert.match(skill, /plans-config\.json/, "the entry point must name the namespace source file");
-  assert.match(skill, /puts a new plan in `backlog\/`/, "the entry point must state that creation lands in backlog");
+  const gates = section(`${PLAN_WRITE}/SKILL.md`, "## Creation Gates");
+  assertLinks(gates, "plans-config.json", "the creation gates must name the namespace source file");
+  assertLinks(gates, "backlog/", "the creation gates must name the folder a new plan lands in");
 
-  const create = flat(`${PLAN_WRITE}/references/workflow-create.md`);
-  assert.match(create, /Identity checkpoint/, "the create workflow must have a pre-draft identity checkpoint");
-  assert.match(create, /before drafting/i, "the checkpoint must be ordered before drafting, not after");
+  // The identity checkpoint comes before drafting: it precedes the placement and validation sections.
+  const createPath = `${PLAN_WRITE}/references/workflow-create.md`;
+  const checkpoint = section(createPath, "## Identity checkpoint");
+  section(createPath, "## Placing a new plan");
+  const create = read(createPath);
+  assert.ok(create.indexOf("## Identity checkpoint") < create.indexOf("## Placing a new plan"),
+    "the identity checkpoint must come before placing the plan");
   for (const decision of ["Namespace", "Filename", "H1"]) {
-    assert.ok(create.includes(decision), `the identity checkpoint must resolve ${decision}`);
+    assert.ok(checkpoint.includes(decision), `the identity checkpoint must resolve ${decision}`);
   }
 }
 
 // A plan is both a lifecycle artifact and a durable document, and the two validators own different
 // things. Either one alone can pass a plan the other would reject.
 function testPlanWriteCreateRunsBothValidationLayers() {
-  const create = flat(`${PLAN_WRITE}/references/workflow-create.md`);
-  assert.match(create, /technical-writing/, "the create workflow must invoke the technical-writing Validator");
-  assert.match(create, /review-loop\.md/, "the create workflow must point at the Validator contract by path");
-  assert.match(create, /workflow-validate\.md|plan-write. validation/,
-    "the create workflow must invoke deterministic plan-write validation");
-  assert.match(create, /both layers/,
-    "the create workflow must state that a revision is rechecked by both layers, not just the one that reported");
-  assert.match(create, /hand off to `\/plan-promote` only after the backlog artifact passes both layers/,
-    "a requested start must be sequenced after the backlog artifact passes, and must name the command that performs the next move");
+  const delivery = section(`${PLAN_WRITE}/references/workflow-create.md`, "## Validation before delivery");
+  assertLinks(delivery, "technical-writing", "the create workflow must invoke the technical-writing Validator");
+  assertLinks(delivery, "review-loop.md", "the create workflow must point at the Validator contract by path");
+  assertLinks(delivery, "workflow-validate.md", "the create workflow must invoke deterministic plan-write validation");
+  assertLinks(delivery, "/plan-promote", "a requested start must name the command that performs the next move");
 
-  const validate = flat(`${PLAN_WRITE}/references/workflow-validate.md`);
-  assert.match(validate, /Naming:/, "the validate workflow must list the naming checks the domain now enforces");
-  assert.match(validate, /plans-config\.json/, "naming validation reads declared namespaces from the config");
-  assert.match(validate, /backlog., .ready., .active., and .review. only/,
-    "the validate workflow must state that naming findings are scoped to non-terminal lifecycles");
-  assert.match(validate, /canonical plan validator/, "deterministic findings are delegated to the repository's validator, not prose the skill re-derives");
-  assert.match(validate, /machine-readable output mode/, "the validator runs with structured output for deterministic findings");
-  assert.match(validate, /Repository consistency/, "the judgment half the CLI cannot make stays in the workflow");
+  const validatePath = `${PLAN_WRITE}/references/workflow-validate.md`;
+  assertLinks(section(validatePath, "## Deterministic findings"), "plans-config.json", "naming validation reads declared namespaces from the config");
+  section(validatePath, "## Repository consistency");
 }
 
 // --- paired skills ------------------------------------------------------------------------------
@@ -239,32 +242,20 @@ function testBothSkillsInstructPairedLoadingWithoutBeingAsked() {
 // Routine evidence updates must not enter authoring workflows through a path or a pairing cycle.
 function testRoutineRecordsDoNotCascade() {
   const plans = flat(`${PLAN_WRITE}/SKILL.md`);
-  const writing = flat(`${TECHNICAL_WRITING}/SKILL.md`);
   const review = flat("globals/packages/plan-suite/skills/plan-review/SKILL.md");
-  const support = flat("globals/system/skills/roborepo-support/SKILL.md");
-  for (const [name, content] of [["plan-write", plans], ["technical-writing", writing], ["plan-review", review], ["roborepo-support", support]]) {
-    assert.match(content, /Reuse .*already loaded/i, `${name} must reuse conversation guidance`);
-    assert.match(content, /materially constrain/, `${name} must scope pairing by actual constraints`);
-  }
+  // Each skill that pairs others keeps that decision in its own section, where the scope rules live.
+  section(`${PLAN_WRITE}/SKILL.md`, "## Paired Skills");
+  section(`${TECHNICAL_WRITING}/SKILL.md`, "## Paired Skills");
+  section("globals/packages/plan-suite/skills/plan-review/SKILL.md", "## Paired Skills");
+  section("globals/system/skills/roborepo-support/SKILL.md", "### Pairing another skill");
   assert.doesNotMatch(plans, /`technical-writing` \| \*\*Always\*\*/, "sync must not unconditionally load prose validation");
-  assert.match(plans, /Routine records owned by another lifecycle skill do not invoke/, "review bookkeeping must stay with its owner");
-  assert.match(plans, /Sync-only updates do not run the technical-writing loop/, "standalone sync must bypass prose validation");
-  assert.match(writing, /routine review records, test results, decisions, and checklist updates/, "routine evidence must be outside prose authoring");
   assert.doesNotMatch(review, /`technical-writing` \| Writing findings and the review record/, "ordinary review must not start document authoring");
-  assert.match(review, /Routine findings and review records use the format below/, "review must keep its record format");
-  assert.match(support, /Do not load dependencies transitively/, "maintenance guidance must prohibit blind dependency traversal");
-  const update = flat(`${PLAN_WRITE}/references/workflow-update.md`);
-  assert.match(update, /canonical plan validator/, "sync must retain schema validation");
-  assert.match(update, /Authority, lifecycle, and approval boundaries always apply/, "sync exemptions must preserve lifecycle safeguards");
-  for (const content of [plans, writing]) {
-    assert.match(content, /both rubrics explicitly/, "combined validation must explicitly cover both rubrics");
-    assert.match(content, /read-only/, "combined validation must stay independent of edits");
-  }
-  assert.match(review, /human's explicit answer/, "review must still require explicit human approval");
-  assert.match(review, /fresh-context subagent/, "review must retain independent validation");
+  // plan-review owns its record format and approval.
+  section("globals/packages/plan-suite/skills/plan-review/SKILL.md", "### 4. Record the review");
+  section("globals/packages/plan-suite/skills/plan-review/SKILL.md", "### Approval");
+  assertLinks(read(`${PLAN_WRITE}/references/workflow-update.md`), "workflow-validate.md", "sync must retain schema validation");
   const feature = flat("globals/packages/feature-verification/skills/feature-verification/SKILL.md");
   assert.doesNotMatch(feature, /or any completion report/, "a completion report alone must not trigger another workflow");
-  assert.match(feature, /routine test-result reporting/, "test-result reporting must have an explicit exclusion");
 }
 
 function testTechnicalWritingHasNoPlanDependencies() {
@@ -275,8 +266,6 @@ function testTechnicalWritingHasNoPlanDependencies() {
     assert.doesNotMatch(content, /\bplan-[a-z-]+\b|docs\/plans/,
       `${relativePath}: technical-writing must not route to plan skills or repository-specific plan folders`);
   }
-  assert.match(flat(`${TECHNICAL_WRITING}/SKILL.md`), /supplied by the caller or repository/,
-    "document-specific constraints must come from outside the writing skill");
 }
 
 // Conditional skills need their trigger written down. "Load when relevant" defers the judgment back

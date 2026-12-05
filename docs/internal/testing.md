@@ -147,7 +147,6 @@ node scripts/test/package-default-enabled-check.mjs
 node scripts/test/initialization-lifecycle-check.mjs
 node scripts/test/package-catalog-harness-check.mjs
 node scripts/test/package-config-patches-check.mjs
-node scripts/test/root-config-merge-characterization-check.mjs
 node scripts/test/root-config-state-check.mjs
 node scripts/test/harness-hooks-write-remove-characterization-check.mjs
 node scripts/test/harness-mcp-remove-characterization-check.mjs

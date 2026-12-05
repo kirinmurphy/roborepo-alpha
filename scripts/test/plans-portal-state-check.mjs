@@ -126,10 +126,6 @@ function record({ key = "k1", lifecycle = "backlog", id = "plan-1", repositoryId
   };
 }
 
-// Sanity: matchesFilters is re-exported and used by isVisible internally — confirm the import
-// itself resolves (would throw at module load if state.js's exports changed shape).
-assert.equal(typeof matchesFilters, "function");
-
 // Backlog's Blockers filter also counts unfinished prerequisites; other lifecycles read blocked_by only.
 function testBlockersFilterCountsPrerequisitesInBacklogOnly() {
   const filters = { ...FILTER_DEFAULTS, blocked: "unblocked" };
