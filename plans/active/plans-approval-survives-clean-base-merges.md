@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "q6lj4w96", "vzgsx5vz", "i5mnkm7z", "pvgx8oh7"]
 reviewed_commit: c10d508bf422ca3f7dbc2a2880df0a94edc9d47c
-worktree:
+worktree: plans-approval-survives-clean-base-merges
 ---
 
 # Approval Survives Clean Merges of the Base Branch
