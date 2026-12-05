@@ -295,17 +295,44 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
 
 Checks that need a person (harness or browser behavior an agent here cannot observe):
 
-1. Lead 4/5: in a Claude Code session with the generated settings, does a hook `allow` skip the
-   prompt for a Bash call with `dangerouslyDisableSandbox: true`? Run
-   `node -e "console.log(1)" --pretty tsc` with the sandbox disabled and note whether a prompt
-   appears. The fix in A applies either way; the answer sets how urgent it is.
-2. Lead 12: in a session started under a git-tracked folder, does Claude Code's protected-path
-   prompt for `.zshrc` or `.claude/settings.json` still appear when the hook returns `allow`?
-3. Lead 6: can a sandboxed command reach `127.0.0.1:<port>` through the sandbox's HTTP proxy, and
-   can a Codex sandboxed exec connect to loopback? A yes reopens lead 6 (the portal token).
-4. Leads 8, 13, 14 in the developer's browser: does a `javascript:` link with `target=_blank` run in
-   the portal origin; can a public HTTPS page send a no-cors GET to `http://127.0.0.1:4317`; can it
-   frame `/agents`? The fixes in D apply either way.
+1. Resolved 2026-12-05: a hook `allow` does **not** skip the prompt for `dangerouslyDisableSandbox`.
+   In a Default-mode session the developer ran `node -e "console.log(1)" -- --pretty tsc` (hook
+   rewrote it and returned `allow`) and the control `node -e "console.log(2)"`, both with the
+   sandbox disabled; Claude Code prompted for both. Leads 4/5 reach Claude only through
+   sandbox-excluded commands (`gh`, `docker`), which still need the check below; the Codex copy is
+   unaffected by this answer. (An earlier run in auto mode showed no prompt for either command,
+   because the auto-mode reviewer decides there; it does not count.)
+   Follow-up, same session and mode: `gh help "pnpm build"` (hook `allow`) ran with **no prompt**;
+   the control `gh help "other"` prompted. So lead 4 is **confirmed** in Claude for
+   sandbox-excluded commands: a `gh` or `docker` call that mentions a build word skips the prompt
+   and runs outside the sandbox. Group A's fix stays first priority.
+2. Resolved 2026-12-05: Claude Code's protected-path prompt **still appears** after a hook `allow`.
+   In a Default-mode session in a throwaway git folder, repo-write-scope returned `allow` for all
+   three Writes. The developer approved prompts for `.zshrc` and `.claude/settings.json`. The
+   transcript timings agree: tool call to result took 0.5 s for the control `notes.txt`, 36.8 s
+   for `.zshrc` and 3.4 s for `settings.json`. So lead 12's
+   reach in Claude is limited to files outside Claude's protected list, and it needs `$HOME/.git`,
+   which the owner's machine does not have. Whether `~/.ssh/authorized_keys` is on that list was not
+   checked. The
+   repo-write-scope fix in A stays, at lower priority.
+3. Resolved 2026-12-05: lead 6 stays dismissed. A sandboxed `curl` sent through the sandbox's HTTP
+   proxy, by plain request and by CONNECT, to a loopback listener got "Connection blocked by
+   network allowlist" or a 403. Only a per-command `allowed_domains` entry, which the user or
+   the auto-mode reviewer must approve, would open it. `codex sandbox` with the rendered
+   `managed-workspace` profile (network disabled) could not connect either. An unsandboxed control
+   reached the same listener.
+4. Partly resolved 2026-12-05, in the desktop app's built-in Chromium 156 pane:
+   - Lead 13: from `https://example.com`, a no-cors `fetch` to `127.0.0.1` failed and the listener
+     logged nothing. Chrome's Local Network Access blocks public-to-loopback requests unless the
+     user grants a prompt. Lead 13's confirmed reach stays any local origin, as tested earlier.
+   - Lead 14: a public page's iframe of `/agents` stayed blank. An iframe from another local origin
+     (`http://127.0.0.1:47125`) rendered the full Agents page, so a local page can frame the portal
+     for clickjacking.
+   - Still open, lead 8: does the `javascript:` link run in the portal origin when a person clicks
+     it? The pane blocks popups from automated clicks. Not checked in the developer's own Chrome,
+     where Local Network Access may prompt instead of block.
+
+   The fixes in D apply either way.
 
 ## Documentation impact
 
