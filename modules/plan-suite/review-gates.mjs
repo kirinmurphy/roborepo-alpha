@@ -80,7 +80,7 @@ export function approvalFreshness({ primary, record, base }) {
   const tipRef = branch ? `refs/heads/${branch}` : base;
   // A worktree that has the base branch itself checked out is judged like a plan built on base:
   // every merge there has a base parent, so the clean-merge walk would accept unrelated work.
-  const onBranch = Boolean(branch) && branch !== base.replace(/^refs\/heads\//, "");
+  const onBranch = Boolean(branch) && branch !== base.replace(/^(?:refs\/)?heads\//, "");
   const tip = git(primary, ["rev-parse", "--verify", "-q", `${tipRef}^{commit}`]).stdout;
   const review = reviewFreshness({ primary, markdown, tip, base, onBranch,
     workingPath: worktree?.path || primary, available: !record.plan.worktree || Boolean(branch) });
@@ -157,16 +157,19 @@ export function mergeReadiness({ primary, record, base = "main" }) {
   check("branch tip is pushed", pushed.ok, pushed.observed, "push the branch, then rerun readiness");
   check("explicit approval is fresh", approval.state === "fresh", approval.reason || approval.state, "record explicit human approval of the current implementation");
   check("review is complete and fresh", approval.review.state === "fresh", approval.review.reason || approval.review.state, "complete review and required checks for the current implementation");
-  // Base changes since review are current when there are none, or when base itself reached the
-  // branch: the fresh review then means each of them arrived through a clean merge.
+  // Base changes since review are current when base itself reached the branch (the fresh review
+  // then means each arrived through a clean merge), or when there are none and the branch has not
+  // merged a base that the current one no longer leads to (a base that reverted what was merged).
   // A review that is not fresh reports no base paths, so it is judged first.
   const reviewFresh = approval.review.state === "fresh";
   const basePaths = approval.review.baseChangedPaths || [];
+  const { baseMerged, baseOutgrown } = approval.review;
   const baseObserved = !reviewFresh ? `review is ${approval.review.state}, so the reviewed base cannot be judged`
-    : !basePaths.length ? "no implementation changes on base"
-      : approval.review.baseMerged ? `${basePaths.length} base path${basePaths.length === 1 ? "" : "s"} merged cleanly since review`
-        : basePaths.join("; ");
-  check("reviewed base implementation is current", reviewFresh && (!basePaths.length || approval.review.baseMerged), baseObserved,
+    : baseMerged ? (basePaths.length ? `${basePaths.length} base path${basePaths.length === 1 ? "" : "s"} merged cleanly since review` : "no implementation changes on base")
+      : baseOutgrown ? "the branch merged base commits that the current base no longer leads to"
+        : !basePaths.length ? "no implementation changes on base"
+          : basePaths.join("; ");
+  check("reviewed base implementation is current", reviewFresh && (baseMerged || (!basePaths.length && !baseOutgrown)), baseObserved,
     reviewFresh
       ? "run `roborepo plans sync-base` to merge the current base, then rerun readiness; a merge that needs hand resolution needs review of the resolved paths"
       : "renew the review of the current implementation first (see the review check)");

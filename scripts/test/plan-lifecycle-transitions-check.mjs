@@ -323,10 +323,14 @@ try {
     commit(root, "Files both sides will touch", {
       "src/shared.txt": "1\n2\n3\n4\n5\n6\n7\n8\n",
       "src/doomed.txt": "keep me\n",
+      "src/moved.txt": "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n",
     });
     const wt = toReview("merge001", "test-merges.md", "feat/merges");
     const planPath = "plans/review/test-merges.md";
-    commit(wt.path, "Branch work on shared files", { "src/shared.txt": "one\n2\n3\n4\n5\n6\n7\n8\n" });
+    commit(wt.path, "Branch work on shared files", {
+      "src/shared.txt": "one\n2\n3\n4\n5\n6\n7\n8\n",
+      "src/moved.txt": "A\nb\nc\nd\ne\nf\ng\nh\ni\nj\n",
+    });
     git(wt.path, "rm", "--quiet", "--", "src/doomed.txt");
     git(wt.path, "commit", "--quiet", "-m", "Branch removes a file");
     const reviewed = head(wt.path);
@@ -356,6 +360,18 @@ try {
     assert.match(behind.fix, /sync-base/, "the fix is another synchronization, not a new approval");
     syncBase();
 
+    // Base reverting a change the branch already merged leaves no base paths since review, but the
+    // branch still holds the reverted change, so it is behind base until the next sync.
+    edit(planPath, (text) => text.replace(/- Base commit: [0-9a-f]+/, `- Base commit: ${head(root)}`));
+    commit(root, "Base change that will be reverted", { "src/base-only-7.txt": "7\n" });
+    syncBase();
+    git(root, "revert", "--no-edit", "HEAD");
+    const reverted = baseCheck("base reverted a merged change");
+    assert.equal(reverted.ok, false, `a reverted base change still in the branch is not current: ${reverted.observed}`);
+    assert.match(reverted.fix, /sync-base/);
+    syncBase();
+    assert.equal(baseCheck("synchronized past the revert").ok, true, "the next sync makes it current again");
+
     // A clean merge that changes a file the branch changed is still fresh, and names that file.
     commit(root, "Base edits the far end of a shared file", { "src/shared.txt": "1\n2\n3\n4\n5\n6\n7\neight\n" });
     syncBase();
@@ -363,10 +379,18 @@ try {
     assert.equal(overlap.state, "fresh");
     assert.deepEqual(overlap.overlapPaths, ["src/shared.txt"], "the overlap Validator pass gets the shared file");
 
+    // A base rename of a file the branch edited overlaps through the old name; the pass reads the new one.
+    git(root, "mv", "src/moved.txt", "src/moved-to.txt");
+    git(root, "commit", "--quiet", "-m", "Base renames a file the branch edited");
+    syncBase();
+    const renamed = approval("clean merge of a renamed file");
+    assert.equal(renamed.state, "fresh", `a clean rename merge keeps approval fresh: ${renamed.reason}`);
+    assert.ok(renamed.overlapPaths.includes("src/moved-to.txt"), `the renamed file is in the overlap: ${renamed.overlapPaths}`);
+
     // Git before 2.38 has no `merge-tree --write-tree`; the check says so instead of guessing.
     const spawnSync = childProcess.spawnSync;
     try {
-      childProcess.spawnSync = (binary, args, options) => (binary === "git" && args[2] === "merge-tree"
+      childProcess.spawnSync = (binary, args, options) => (binary === "git" && args.includes("merge-tree")
         ? { status: 129, stdout: "", stderr: "error: unknown option `write-tree'\n" }
         : spawnSync(binary, args, options));
       syncBuiltinESMExports();
@@ -468,7 +492,7 @@ try {
     const pr = worktree(root, "guard/pr");
     commit(pr.path, "Another pull request", { "src/guard-pr.txt": "pr\n" });
     git(baseTree.path, "merge", "--quiet", "--no-ff", "--no-edit", "guard/pr");
-    for (const spelled of ["guard/base", "refs/heads/guard/base"]) {
+    for (const spelled of ["guard/base", "heads/guard/base", "refs/heads/guard/base"]) {
       const onItsBase = approvalFreshness({ primary: root, record: guardRecord, base: spelled });
       assert.equal(onItsBase.state, "stale", `a merge on the checked-out base (${spelled}) is not a clean base merge`);
       assert.deepEqual(onItsBase.changedPaths, ["src/guard-pr.txt"]);

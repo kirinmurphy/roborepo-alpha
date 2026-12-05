@@ -524,9 +524,11 @@ The Plans page uses the normalized package catalog state. It does not inspect sk
 `roborepo plans merge-readiness <plan> --json` reports pre-merge readiness with repair instructions.
 Besides a fresh committed review and approval, a clean worktree, and a current reviewed base, it
 requires the branch's tip to equal its remote-tracking upstream, compared with local refs only; a
-repo with no remote passes that check. The reviewed base is current when base has no implementation
-changes since the review, or when base itself has been merged into the branch and every merge was
-clean; when base moves again, the fix is another `roborepo plans sync-base`.
+repo with no remote passes that check. The reviewed base is current when base itself has been
+merged into the branch and every merge was clean, or when base has no implementation changes since
+the review and the branch has merged no base commit newer than the reviewed base (a base that later
+reverted what the branch merged is behind); when base moves again, the fix is another
+`roborepo plans sync-base`.
 After durable closure, cleanup uses the shared preservation assessment. Remaining or uncertain
 work keeps the checkout and offers a preview followed by **Discard all listed leftovers and
 remove** or **Keep worktree**. Discard creates no recovery copy; closure stays committed even if
