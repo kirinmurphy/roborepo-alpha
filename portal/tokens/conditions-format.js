@@ -35,8 +35,12 @@ export function changePresentation(comparison) {
   const side = (cohort) => `${cohort.affected}/${cohort.observations} sessions${confident ? ` (${percent(cohort.rate)})` : ""}`;
   const counts = before && after ? `${side(before)} before → ${side(after)} after` : "";
   const unknown = comparison.unknown_condition ? ` · ${comparison.unknown_condition} unknown condition` : "";
-  const exclusions = `${comparison.ambiguous_boundary ?? 0} ambiguous · ${comparison.spanning_boundary ?? 0} spanning${unknown}`;
-  const detail = [counts, exclusions, "association only"].filter(Boolean).join(" · ");
+  // Sessions left out of the comparison are named only when there are some.
+  const exclusions = [
+    comparison.ambiguous_boundary ? `${comparison.ambiguous_boundary} ambiguous` : "",
+    comparison.spanning_boundary ? `${comparison.spanning_boundary} spanning the change` : "",
+  ].filter(Boolean).join(" · ") + unknown;
+  const detail = [counts, exclusions.replace(/^ · /, ""), "association only"].filter(Boolean).join(" · ");
   if (comparison.state !== "comparison available" || !before || !after) return {
     state: "collecting", label: `${event}: ${comparison.state ?? "unavailable"}`, detail,
     next: comparison.reason ?? (comparison.state === "collecting" ? "Keep collecting sessions on both sides of this change." : "A fair comparison needs a known scope and sessions on both sides."),

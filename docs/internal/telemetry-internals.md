@@ -21,7 +21,9 @@ How telemetry is built, for people changing it. User-facing behavior is in
 
 The analysis is one pipeline: `analyzeTelemetry()` normalizes events into observations, keeps one
 representative row per operation (`canonicalFlowRows`), assigns each row to a counter and recomputes
-its delta (`withCounterDeltas`), derives spikes, loops, read warnings and tool costs from those rows,
+its delta (`withCounterDeltas`, which also splits the delta into re-read, new and output as
+`delta_parts` and counts its model calls as `delta_calls`), derives spikes, loops, read warnings
+and tool costs from those rows,
 then always builds the conditions report from the same findings. There
 is no second "legacy" rollup. Sessions are identified by `[harness, session_id]` everywhere; a bare
 `session_id` is never a key, because providers reuse ids across harnesses.
@@ -50,6 +52,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
 | Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
 | A spike cause is named only from a measured result size | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
+| A capture's split adds up to its delta, within its own counter; the Tokens chart buckets those splits in the browser | `splitDelta` in `telemetry-analysis/counters.mjs`, `portal/tokens/token-series.js` | `telemetry-token-report-check` |
 | The page and the command-line report show one ranked action list | `deriveInsights` in `telemetry-insights.mjs` | `telemetry-token-report-check` |
 
 ### Counters and recomputed deltas

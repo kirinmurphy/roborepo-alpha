@@ -4,6 +4,16 @@ import { conditionTemplate, setText } from "./conditions-dom.js";
 import { renderStartupInventory } from "./startup-inventory.js";
 import { tokShort, shareLabel } from "./token-format.js";
 
+// An icon per kind of action, so the list scans before it reads.
+const ACTION_ICONS = {
+  long_sessions: "clock",
+  startup_context: "layers",
+  oversized_tool_output: "scissors",
+  document_reads: "file",
+  repeated_commands: "repeat",
+  redundant_test_runs: "flask",
+};
+
 // `markTried(action)` opens the change dialog prefilled for that action.
 export function renderDoNext(data, { config, markTried, canRecord }) {
   const host = document.getElementById("do-next-actions");
@@ -16,15 +26,27 @@ export function renderDoNext(data, { config, markTried, canRecord }) {
     host.appendChild(empty);
     return;
   }
-  actions.forEach((action, index) => {
+  const largest = Math.max(...actions.map((action) => action.share || 0), 0.0001);
+  actions.forEach((action) => {
     const card = conditionTemplate("action-template");
     card.dataset.actionKind = action.kind;
-    setText(card, "[data-rank]", String(index + 1));
+    const icon = card.querySelector("[data-icon]");
+    icon.setAttribute("name", ACTION_ICONS[action.kind] ?? "info");
     setText(card, "[data-title]", action.title);
-    setText(card, "[data-stake]", `~${tokShort(action.tokens_at_stake)} tokens at stake · ${shareLabel(action.share)} of all tokens`);
+    // The bar compares the actions with each other: the largest fills it.
+    card.querySelector("[data-stake-fill]").style.width = `${Math.round(((action.share || 0) / largest) * 100)}%`;
+    const stake = card.querySelector("[data-stake]");
+    stake.textContent = `~${tokShort(action.tokens_at_stake)} · ${shareLabel(action.share)}`;
+    stake.title = `About ${tokShort(action.tokens_at_stake)} tokens at stake, ${shareLabel(action.share)} of all tokens`;
     setText(card, "[data-lever]", action.lever);
     setText(card, "[data-evidence]", action.evidence);
     setText(card, "[data-change]", action.change);
+    const why = card.querySelector("[data-why]");
+    why.onclick = () => {
+      const body = card.querySelector("[data-why-body]");
+      body.hidden = !body.hidden;
+      why.setAttribute("aria-expanded", String(!body.hidden));
+    };
     const inventory = card.querySelector("[data-inventory]");
     inventory.hidden = action.kind !== "startup_context";
     if (!inventory.hidden) {

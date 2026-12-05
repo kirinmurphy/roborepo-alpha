@@ -1,4 +1,4 @@
-// Section 3, "What goes with problems": the conditions whose sessions had clearly more or fewer
+// Section 3, "Do problems follow a condition?": the conditions whose sessions had clearly more or fewer
 // problems than sessions without them. The rows come from the pure model (problemConditions); this
 // module presents them, lists each row's sessions, and keeps the viewer's "Expected" marks.
 import { conditionTemplate, setText, shortDate } from "./conditions-dom.js";
@@ -62,7 +62,7 @@ export function renderProblemConditions(data, options) {
     const item = conditionTemplate("problem-condition-fewer-template");
     setText(item, "[data-kind]", row.kind.toLowerCase());
     setText(item, "[data-name]", row.name);
-    setText(item, "[data-outcome]", row.outcome);
+    outcomePill(item.querySelector("[data-outcome]"), row.outcome, "fewer");
     item.title = row.evidence;
     if (index) fewer.append(" · ");
     fewer.appendChild(item);
@@ -71,7 +71,7 @@ export function renderProblemConditions(data, options) {
 
   const empty = document.getElementById("problem-conditions-empty");
   empty.hidden = Boolean(conditions.more.length);
-  const waiting = conditions.waiting ? ` ${conditions.waiting} comparison${conditions.waiting === 1 ? " is" : "s are"} still collecting; raw counts are under Explore.` : "";
+  const waiting = conditions.waiting ? ` ${conditions.waiting} comparison${conditions.waiting === 1 ? " is" : "s are"} still collecting; their counts are under All comparisons.` : "";
   empty.textContent = `Nothing stands out yet: a condition shows here once at least ${MIN_PROBLEM_SESSIONS} sessions with it had the same problem.${waiting}`;
 }
 
@@ -80,7 +80,7 @@ function moreRow(row, { markTried, canRecord, openSession, rerender }) {
   setText(item, "[data-kind]", row.kind);
   setText(item, "[data-name]", row.name);
   item.querySelector("[data-name]").title = row.value;
-  setText(item, "[data-outcome]", row.outcome);
+  outcomePill(item.querySelector("[data-outcome]"), row.outcome, "more");
   const counts = item.querySelector("[data-evidence]");
   counts.textContent = row.counts;
   counts.title = row.evidence;
@@ -126,4 +126,13 @@ function moreRow(row, { markTried, canRecord, openSession, rerender }) {
     rerender();
   };
   return item;
+}
+
+// "67% more read warnings" as a colored pill with a rising or falling arrow.
+function outcomePill(host, text, direction) {
+  const icon = document.createElement("portal-icon");
+  icon.setAttribute("name", direction === "more" ? "trend-up" : "trend-down");
+  icon.setAttribute("aria-hidden", "true");
+  host.classList.add("outcome-pill", `outcome-${direction}`);
+  host.replaceChildren(icon, text);
 }

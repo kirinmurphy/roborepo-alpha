@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 // The Tokens page on the demo report: four sections that lead with what to change, and one
 // collapsed Explore holding everything else.
 
-const SECTIONS = ["Where your tokens go", "Do next", "What goes with problems", "Did your change work"];
+const SECTIONS = ["Where your tokens go", "Do next", "Do problems follow a condition?", "Did your change work"];
 
 // The demo report served as live data on a machine whose setup is complete: tracking on, a harness
 // active, its hooks in place. This is the page without any setup notice above the report.
@@ -49,7 +49,7 @@ test("the page leads with four sections and keeps the rest collapsed", async ({ 
   await expect(page.locator("#tokens-hook-readiness")).toBeHidden();
   const top = async (locator) => (await locator.boundingBox()).y + await page.evaluate(() => window.scrollY);
   expect(await top(explore.locator("summary").first())).toBeLessThanOrEqual(1800);
-  expect(await top(page.getByRole("heading", { name: "What goes with problems", exact: true, level: 2 }))).toBeLessThanOrEqual(900);
+  expect(await top(page.getByRole("heading", { name: "Do problems follow a condition?", exact: true, level: 2 }))).toBeLessThanOrEqual(900);
   // The harness and model table sits in Explore, not among the sections.
   await expect(page.getByRole("heading", { name: "Compare setups", exact: true })).toBeHidden();
   expect(errors).toEqual([]);
@@ -77,7 +77,11 @@ test("do next shows at most three ranked actions and the copied prompt names the
   expect(titles.length).toBeGreaterThan(0);
   expect(titles.length).toBeLessThanOrEqual(3);
   expect(titles).toEqual(report.insights.map((action) => action.title));
-  await expect(cards.first()).toContainText("tokens at stake");
+  // Each action leads with an icon and a bar; the figure says tokens and share, its tooltip says what they are.
+  await expect(cards.first().locator("[data-stake]")).toHaveText(/^~\S+ · \S+%$/);
+  await expect(cards.first().locator("[data-stake]")).toHaveAttribute("title", /tokens at stake/);
+  await expect(cards.first().locator("[data-icon]")).toHaveAttribute("name", /\S/);
+  await expect(cards.first().locator(".action-why")).toBeHidden();
 
   // The prompt control sits under the actions it hands over.
   const copy = page.locator("#do-next").getByRole("button", { name: "Copy agent prompt" });
@@ -106,9 +110,10 @@ test("mark as tried opens the change dialog with the action's title filled in", 
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
-test("compare setups, in explore, shows a count instead of a figure below the minimum cohort", async ({ page }) => {
+test("compare setups, in full data, shows a count instead of a figure below the minimum cohort", async ({ page }) => {
   await page.goto("/tokens");
   await page.locator("#explore > summary").click();
+  await page.locator("#explore .fulldata > summary").click();
   await expect(page.locator("#explore").getByRole("heading", { name: "Compare setups", exact: true })).toBeVisible();
   const table = page.locator("#compare-setups table");
   await expect(table.getByRole("columnheader", { name: "Median tokens per session" })).toBeVisible();
@@ -124,7 +129,7 @@ test("compare setups, in explore, shows a count instead of a figure below the mi
 // Section 3 on the demo report: the conditions with a clear difference, more problems first. Each
 // lists its sessions; a change is named because the demo's sessions share a measured cause, and
 // "Mark as tried" carries it into the change dialog. "Expected" hides a row until it is undone.
-test("what goes with problems lists each row's sessions, names a measured fix, and hides expected rows", async ({ page }) => {
+test("do problems follow a condition lists each row's sessions, names a measured fix, and hides expected rows", async ({ page }) => {
   const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
   await page.evaluate(() => localStorage.removeItem("roborepo.tokens.expected-conditions"));
@@ -199,20 +204,32 @@ test("a repo's page copies a prompt for that repo beside all repos", async ({ pa
   expect(prompt).toContain(`Sessions: 3 in this repo, of ${demo.sessions.length} across all repos`);
 });
 
-test("explore holds the detail: one packages-and-skills card and a token-share line per tool table", async ({ page }) => {
+// Explore: every finding's title is its recommendation, and the spikes finding explains each spike.
+// The comparison cards moved into section 3, and the tables behind the findings into Full data.
+test("explore leads each finding with its fix and explains each spike", async ({ page }) => {
   await page.goto("/tokens");
   await page.locator("#explore > summary").click();
   await expect(page.locator("#explore")).toHaveAttribute("open", "");
+  const titles = await page.locator("#invest-sections .invest-title").allTextContents();
+  expect(titles.length).toBeGreaterThan(0);
+  for (const title of titles) expect(title).toMatch(/: \S/);
+  const spikes = page.locator('#invest-sections details[data-sec-key="spikes"]');
+  await spikes.locator("summary").click();
+  const first = spikes.locator(".spike-row").first();
+  await expect(first).toContainText(/\+\S+ tokens in one step/);
+  await expect(first).toContainText(/model call/);
+  await expect(first.locator(".spike-split")).toBeVisible();
+  const groups = page.locator('#invest-sections details[data-sec-key="group-cost"]');
+  if (await groups.count()) await expect(groups.locator(".invest-framing")).toContainText(/Measured tool results cover .* of all tokens/);
+  await expect(page.getByRole("heading", { name: "Flagged tokens", exact: true })).toBeHidden();
+  await page.locator("#explore .fulldata > summary").click();
+  await expect(page.getByRole("heading", { name: "Flagged tokens", exact: true })).toBeVisible();
+
+  await page.locator("#condition-report > summary").click();
   const cards = page.locator("#condition-cards");
   await expect(cards.getByRole("heading", { name: "Packages and skills", exact: true })).toHaveCount(1);
   await expect(cards.getByRole("heading", { name: "Configured packages", exact: true })).toHaveCount(0);
   await expect(cards.getByRole("heading", { name: "Available skills", exact: true })).toHaveCount(0);
-  for (const key of ["spike-prone", "group-cost"]) {
-    const panel = page.locator(`#invest-sections details[data-sec-key="${key}"]`);
-    await panel.locator("summary").click();
-    await expect(panel.locator(".token-share-line")).toContainText(/Measured tool results cover .* of all tokens/);
-  }
-  await expect(page.getByRole("heading", { name: "Flagged tokens", exact: true })).toBeVisible();
 });
 
 test("the startup inventory lists packages largest first and links to the Agents page", async ({ page }) => {
@@ -227,15 +244,16 @@ test("the startup inventory lists packages largest first and links to the Agents
     .map((cost) => cost.label);
   expect(expected).toHaveLength(3);
   await page.goto("/tokens");
-  await page.locator("#explore > summary").click();
-  const rows = page.locator("#explore-startup-inventory .startup-inventory-rows li");
+  // The list opens under the action that asks for it; Explore leaves it out while Do next has it.
+  const action = page.locator("#do-next-actions article").filter({ hasText: "Trim what loads every call" });
+  await action.getByRole("button", { name: "Why this", exact: true }).click();
+  const underAction = action.locator(".action-inventory");
+  await underAction.locator("summary").click();
+  const rows = underAction.locator(".startup-inventory-rows li");
   await expect(rows).toHaveCount(expected.length);
   expect(await rows.locator("a").allTextContents()).toEqual(expected);
   await expect(rows.first()).toContainText("~4,200 tokens");
-  // The same list opens under the action that asks for it.
-  const underAction = page.locator("#do-next-actions article").filter({ hasText: "Trim what loads every call" }).locator("details");
-  await underAction.locator("summary").click();
-  expect(await underAction.locator(".startup-inventory-rows a").allTextContents()).toEqual(expected);
+  await expect(page.locator('#invest-sections details[data-sec-key="startup"]')).toHaveCount(0);
   await rows.first().locator("a").click();
   await expect(page).toHaveURL(/\/agents$/);
 });

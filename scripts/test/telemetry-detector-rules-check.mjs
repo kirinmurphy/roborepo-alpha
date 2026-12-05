@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { analyzeTelemetry, spikeCause } from "../cli/telemetry-analyze.mjs";
 import { runTelemetryOracle } from "../cli/telemetry-oracle-run.mjs";
-import { spikeCountLabel } from "../../portal/tokens/explore-format.js";
+import { spikeExplanation } from "../../portal/tokens/explore-format.js";
 
 // The rules behind the loop, spike and session figures: a loop repeats one command, a spike names a
 // cause only from a measured result, and a session that reports through several transcripts keeps
@@ -175,8 +175,17 @@ function testMixedModelSessionHasNoModel() {
   assert.equal(sessionOf(report, "switched").model, null);
 }
 
+// A spike reads as what the step was made of: model calls and context per call when the capture
+// counts calls, the split alone when it does not, and the tool result before it when its size is known.
 function testSpikeBadgeCountsSpikes() {
-  const causes = [{ cause: "unknown", spikes: 5 }, { cause: "big-prompt", spikes: 2 }, { cause: "mcp-bundle", spikes: 1 }];
-  assert.equal(spikeCountLabel(causes), "8 spikes");
-  assert.equal(spikeCountLabel([{ cause: "unknown", spikes: 1 }]), "1 spike");
+  const counted = spikeExplanation({ delta_tokens: 2_600_000, parts: { reread: 2_470_000, new: 110_000, output: 20_000 }, model_calls: 19,
+    result_tool: "Bash", result_chars: 38_000, cause: "unbounded-bash-output", hint: "pipe through `roborepo run` or limit output" });
+  assert.equal(counted.headline, "+2.6M tokens in one step");
+  assert.equal(counted.makeup, "19 model calls, each re-reading about 130k tokens of context, plus 110k new and 20k output. Just before it, Bash returned 38,000 characters (about 10k tokens).");
+  assert.equal(counted.story, "One huge command output landed in context");
+  assert.equal(counted.fix, "pipe through `roborepo run` or limit output");
+  const uncounted = spikeExplanation({ delta_tokens: 90_000, parts: { reread: 81_000, new: 9_000, output: 0 }, model_calls: null, result_chars: null, cause: "unknown", hint: "the tool result size was not recorded" });
+  assert.equal(uncounted.makeup, "90% re-read context, 9k new, 0 output.");
+  assert.equal(uncounted.fix, null, "an unknown cause names no fix");
+  assert.equal(spikeExplanation({ delta_tokens: 60_000, cause: "context-accumulation" }).makeup, "", "older captures carry no split and say nothing about it");
 }

@@ -43,11 +43,16 @@
         <section class="t2-section" id="where-tokens-go">
           <header class="t2-sec-head">
             <h2 class="tier-head">Where your tokens go</h2><portal-info-icon data-doc-anchor="where-your-tokens-go" aria-label="About Where your tokens go" title="About this section"></portal-info-icon>
+            <span class="series-range-controls"><span id="series-ranges" class="series-ranges" role="group" aria-label="Time range"></span><label class="series-step-label">Step <select id="series-step"></select></label></span>
           </header>
           <div class="t2-sec-body">
             <div class="panel composition-panel">
-              <div id="composition-bar" class="composition-bar" role="img"></div>
-              <ul id="composition-legend" class="composition-legend"></ul>
+              <div class="series-controls">
+                <ul id="composition-legend" class="composition-legend"></ul>
+                <span class="series-flags-legend"><span class="series-flag-key series-flag-key-marked" aria-hidden="true"></span>Marked change <span class="series-flag-key series-flag-key-setup" aria-hidden="true"></span>Setup change</span>
+              </div>
+              <p id="series-focus" class="series-focus" hidden><span data-focus-label></span> <button type="button" id="series-focus-reset">Show the whole range</button></p>
+              <svg id="series-chart" class="series-chart" viewBox="0 0 720 130" role="img"></svg>
               <dl id="composition-figures" class="composition-figures"></dl>
             </div>
           </div>
@@ -60,13 +65,13 @@
             <div id="do-next-actions" class="actions"></div>
             <div class="agent-prompt-row">
               <portal-copy-button id="agent-prompt-copy" label="Copy agent prompt" title="Copy a prompt built from the first three sections"></portal-copy-button>
-              <p id="agent-prompt-help" class="agent-prompt-help">Hands your agent where your tokens go, these changes and what goes with problems, and asks it what exactly to edit.</p>
+              <p id="agent-prompt-help" class="agent-prompt-help">Hands your agent where your tokens go, these changes and the conditions problems follow, and asks it what exactly to edit.</p>
             </div>
           </div>
         </section>
         <section class="t2-section" id="problem-conditions">
           <header class="t2-sec-head">
-            <h2 class="tier-head">What goes with problems</h2><portal-info-icon data-doc-anchor="what-goes-with-problems" aria-label="About What goes with problems" title="About this section"></portal-info-icon>
+            <h2 class="tier-head">Do problems follow a condition?</h2><portal-info-icon data-doc-anchor="do-problems-follow-a-condition" aria-label="About Do problems follow a condition?" title="About this section"></portal-info-icon>
           </header>
           <div class="t2-sec-body">
             <div class="panel problem-conditions-panel">
@@ -74,7 +79,10 @@
               <p id="problem-conditions-empty" class="problem-conditions-empty" hidden></p>
               <p id="problem-conditions-expected" class="problem-conditions-fewer" hidden></p>
               <p id="problem-conditions-fewer-block" class="problem-conditions-fewer" hidden><span class="problem-conditions-sub">Goes with fewer problems:</span> <span id="problem-conditions-fewer"></span></p>
-              <p class="condition-ledger-note">Association only: heavy work done on purpose goes with big sessions. Mark such a row Expected to hide it.</p>
+              <details class="problem-conditions-all" id="condition-report" hidden>
+                <summary>All comparisons, with their counts</summary>
+                <div id="condition-cards" class="condition-grid"></div><p class="condition-ledger-note">Rates compare affected sessions with and without a condition. Unknown context is excluded; overlapping categories don't add up.</p>
+              </details>
             </div>
           </div>
         </section>
@@ -84,8 +92,14 @@
         </section>
         <!-- Everything else: detail behind the four sections above, closed until asked for. -->
         <details class="explore" id="explore" data-sec-key="explore">
-          <summary class="explore-summary"><span class="chev">▸</span><span class="explore-title">Explore</span><span class="explore-framing">Compare setups, tool tables, spikes and loops, flagged tokens, problem sessions, packages and skills, startup inventory, full data</span></summary>
+          <summary class="explore-summary"><span class="chev">▸</span><span class="explore-title">Explore</span><span class="explore-framing" id="explore-framing">What else your sessions show, each with the evidence behind it</span></summary>
           <div class="explore-body">
+            <section class="explore-block">
+              <header class="explore-head"><h3>Findings</h3><portal-info-icon data-doc-anchor="explore" aria-label="About Explore findings" title="About this section"></portal-info-icon></header>
+              <div id="invest-sections" class="show-hints"></div>
+            </section>
+            <details class="fulldata">
+              <summary>Full data: every table behind the findings</summary>
             <section class="explore-block" id="compare-setups" hidden>
               <header class="explore-head"><h3>Compare setups</h3><portal-info-icon data-doc-anchor="compare-setups" aria-label="About Compare setups" title="About this section"></portal-info-icon></header>
               <div class="panel setups-panel">
@@ -96,17 +110,11 @@
                 <p class="condition-ledger-note">Association only: setups do different work, so a lower figure is not proof that a setup is cheaper.</p>
               </div>
             </section>
-            <section class="explore-block">
-              <header class="explore-head"><h3>What loads at startup</h3><portal-info-icon data-doc-anchor="what-loads-at-startup" aria-label="About What loads at startup" title="About this section"></portal-info-icon></header>
-              <div class="panel" id="explore-startup-inventory"></div>
-            </section>
-            <section class="explore-block">
+            <section class="explore-block" id="explore-waste-block">
               <header class="explore-head"><h3>Flagged tokens</h3><portal-info-icon data-doc-anchor="flagged-tokens" aria-label="About Flagged tokens" title="About this section"></portal-info-icon></header>
               <div id="explore-waste"></div>
             </section>
-            <section class="explore-block">
-              <header class="explore-head"><h3>Tools, spikes and loops</h3><portal-info-icon data-doc-anchor="tools-spikes-and-loops" aria-label="About Tools, spikes and loops" title="About this section"></portal-info-icon><button type="button" class="hint-toggle" id="hint-toggle" aria-pressed="false">Show suggested fixes</button></header>
-              <div id="invest-sections"></div>
+            <section class="explore-block" id="explore-problem-sessions">
               <details id="condition-investigate-events" class="invest-section" hidden>
                 <summary><span class="chev">▸</span><span class="invest-head"><span class="invest-title">Recent problem sessions</span><span class="invest-framing">One row per session</span></span><span class="invest-badge" data-count></span></summary>
                 <div class="invest-body">
@@ -114,10 +122,6 @@
                   <details class="condition-coverage-details"><summary>What context was captured?</summary><div id="investigation-condition-coverage" class="condition-coverage-band" hidden></div><p>Unknown context is excluded from comparisons.</p></details>
                 </div>
               </details>
-            </section>
-            <section class="explore-block" id="condition-report" hidden>
-              <header class="explore-head"><h3>Do problems follow a condition?</h3><portal-info-icon data-doc-anchor="do-problems-follow-a-condition" aria-label="About Do problems follow a condition?" title="About this section"></portal-info-icon></header>
-              <div id="condition-cards" class="condition-grid"></div><p class="condition-ledger-note">Rates compare affected sessions with and without a condition. Unknown context is excluded; overlapping categories don't add up.</p>
             </section>
             <section class="explore-block" id="condition-ledger-section" hidden>
               <header class="explore-head"><h3>What happened, in order</h3><portal-info-icon data-doc-anchor="what-happened-in-order" aria-label="About What happened, in order" title="About this section"></portal-info-icon></header>
@@ -133,8 +137,6 @@
               <div id="timeline-strip" class="timeline-strip"></div>
               <p class="timeline-legend" id="timeline-legend"></p>
             </section>
-            <details class="fulldata">
-              <summary>Full data — top-N lists, sessions, data quality</summary>
               <div class="fulldata-content" id="fulldata-content"></div>
             </details>
           </div>
@@ -178,10 +180,9 @@
     <template id="composition-figure-template"><div class="composition-figure"><dt data-label></dt><dd data-value></dd><dd class="composition-figure-note" data-note></dd></div></template>
     <template id="action-template">
       <article class="panel action-card">
-        <header class="action-head"><span class="action-rank" data-rank aria-hidden="true"></span><h3 data-title></h3><span class="action-lever" data-lever></span><span class="action-stake" data-stake></span><button type="button" data-tried>Mark as tried</button></header>
-        <p class="action-evidence" data-evidence></p>
-        <p class="action-change" data-change></p>
-        <details class="action-inventory" data-inventory hidden><summary>What loads at startup</summary><div data-inventory-body></div></details>
+        <header class="action-head"><portal-icon class="action-icon" data-icon aria-hidden="true"></portal-icon><h3 data-title></h3><span class="action-stake-bar" aria-hidden="true"><span data-stake-fill></span></span><span class="action-stake" data-stake></span><button type="button" data-tried>Mark as tried</button></header>
+        <p class="action-change"><span data-change></span> <button type="button" class="action-why-toggle" data-why aria-expanded="false">Why this</button></p>
+        <div class="action-why" data-why-body hidden><p class="action-evidence" data-evidence></p><p class="action-lever-line">Lever: <span data-lever></span></p><details class="action-inventory" data-inventory hidden><summary>What loads at startup</summary><div data-inventory-body></div></details></div>
       </article>
     </template>
     <template id="problem-condition-template">
@@ -193,7 +194,7 @@
     <template id="problem-condition-expected-template">
       <span class="problem-condition-marked"><strong data-name></strong> <button type="button">Undo</button></span>
     </template>
-    <template id="problem-condition-fewer-template"><span class="problem-condition-fewer"><span data-kind></span> <strong data-name></strong> (<span data-outcome></span>)</span></template>
+    <template id="problem-condition-fewer-template"><span class="problem-condition-fewer"><span data-kind></span> <strong data-name></strong> <span data-outcome></span></span></template>
     <template id="setup-row-template"><tr><td data-kind></td><th scope="row" data-setup></th><td class="num" data-sessions></td><td class="num" data-median></td><td class="num" data-per-call></td><td data-evidence></td></tr></template>
     <template id="startup-inventory-template"><div class="startup-inventory"><p class="startup-inventory-summary" data-summary></p><ol class="startup-inventory-rows" data-rows></ol><p class="startup-inventory-mcp" data-mcp hidden></p></div></template>
     <template id="startup-inventory-row-template"><li><a></a><span class="num" data-tokens></span></li></template>
@@ -236,7 +237,7 @@
         <button type="button" data-change-cancel>Cancel</button><button type="submit">Record change</button>
       </form>
     </dialog>
-    <template id="condition-change-template"><article class="panel condition-change-card"><header><h3></h3><time data-change-time></time></header><p data-change-scope></p><div data-change-verdicts></div><button type="button">Edit change</button></article></template>
+    <template id="condition-change-template"><article class="panel condition-change-card"><header><h3></h3><time data-change-time></time><button type="button" class="change-on-chart" data-on-chart>Show on chart</button></header><p data-change-scope></p><div data-change-verdicts></div><button type="button">Edit change</button></article></template>
     <template id="condition-investigate-event-template">
       <article class="condition-investigate-row"><time></time><div class="condition-investigate-summary"><strong data-problem></strong><span data-repository></span><b data-amount></b><span data-findings></span></div><div data-chips></div><div class="condition-investigate-meta"><button type="button">Session details</button></div></article>
     </template>
@@ -246,7 +247,7 @@
     <template id="condition-outcome-line-template"><div class="condition-outcome-line"><span class="condition-outcome-pill"></span><portal-info-icon></portal-info-icon><button class="condition-inspect" type="button">Sessions</button></div></template>
     <template id="condition-marked-changes-template"><article class="panel condition-card condition-marked-change"><h3>Marked changes</h3><div data-changes></div></article></template>
     <template id="condition-marked-change-entry-template"><section class="condition-change-link"><a></a><span></span></section></template>
-    <template id="condition-change-verdict-template"><div class="condition-change-verdict"><strong></strong><span></span><p></p></div></template>
+    <template id="condition-change-verdict-template"><div class="condition-change-verdict"><span class="change-bars" data-bars hidden aria-hidden="true"><span data-before></span><span data-after></span></span><strong></strong><p></p></div></template>
     <template id="condition-session-context-template"><section class="condition-session-context"><dl class="condition-session-facts" data-facts></dl></section></template>
     <template id="condition-session-fact-template"><div><dt></dt><dd></dd></div></template>
     {{REPOSITORY_SOURCES}}

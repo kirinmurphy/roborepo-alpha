@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { deriveInsights, rankActions, actionLine } from "../cli/telemetry-insights.mjs";
 import { MAX_ACTIONS, ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
+import { tokenSeries, autoStep, availableSteps, rangeWindow, chartEvents, MAX_BUCKETS } from "../../portal/tokens/token-series.js";
 import { setupRows, problemConditions, buildAgentPrompt, conditionKey, MAX_PROBLEM_CONDITIONS, MIN_PROBLEM_SESSIONS } from "../../portal/tokens/report-model.js";
 
 // What the report says about where tokens go and which changes to make first: the token split,
@@ -46,6 +47,9 @@ testProblemConditionsNameAChangeOnlyFromAMeasuredCause();
 testProblemConditionsWaitForEnoughProblemSessions();
 testExpectedRowsLeaveThePageAndThePrompt();
 testScopedPromptComparesTheRepoWithAllRepos();
+testEachCaptureSplitsItsDeltaAndCountsItsCalls();
+testTokenSeriesBucketsByAnyStep();
+testChartFlagsMarkedAndSetupChanges();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -261,7 +265,7 @@ function testProblemConditionsLeadWithClearDifferences() {
   assert.equal(problemConditions(many).more.length, MAX_PROBLEM_CONDITIONS);
 
   const prompt = buildAgentPrompt({ ...report, composition: {} });
-  assert.match(prompt, /=== WHAT GOES WITH PROBLEMS/);
+  assert.match(prompt, /=== DO PROBLEMS FOLLOW A CONDITION\?/);
   assert.ok(prompt.indexOf("repo api") < prompt.indexOf("harness Alpha Agent"), "the prompt lists section 3's rows in its order");
   assert.match(prompt, /No shared measured cause \(no sessions recorded\)\. Do not change this condition on this evidence alone/);
   assert.doesNotMatch(prompt, /Turn off/, "a condition alone never becomes an instruction to turn it off");
@@ -366,4 +370,58 @@ function testScopedPromptComparesTheRepoWithAllRepos() {
   assert.match(outside, /This report covers only sessions outside my listed repos\./);
   assert.match(outside, /=== OUTSIDE LISTED REPOS AGAINST ALL REPOS ===/);
   assert.doesNotMatch(outside, /changes inside this repo/, "outside activity has no repo to change");
+}
+
+// Each capture's delta splits into re-read, new and output within its own counter, and the model
+// calls behind it are the growth of the counter's call count.
+function testEachCaptureSplitsItsDeltaAndCountsItsCalls() {
+  const report = analyzeTelemetry([
+    capture("split", { input: 100, cache_read: 1000, output: 50 }, { session: { model_calls: 2 }, counter: "a" }),
+    capture("split", { input: 300, cache_read: 4000, cache_creation: 200, output: 90 }, { session: { model_calls: 5 }, counter: "a" }),
+  ]);
+  const rows = report.timeline.filter((row) => row.session_id === "split");
+  assert.deepEqual(rows.map((row) => row.parts), [
+    { reread: 1000, new: 100, output: 50 },
+    { reread: 3000, new: 400, output: 40 },
+  ]);
+  assert.deepEqual(rows.map((row) => row.calls), [2, 3], "the first capture counts from zero, the next from the one before");
+  assert.equal(rows[1].parts.reread + rows[1].parts.new + rows[1].parts.output, rows[1].delta, "the parts add up to the delta");
+}
+
+function testTokenSeriesBucketsByAnyStep() {
+  const at = (hour, minute = 0) => new Date(2026, 5, 10, hour, minute).toISOString();
+  const timeline = [
+    { ts: at(9, 5), session_id: "a", parts: { reread: 100, new: 10, output: 1 } },
+    { ts: at(9, 40), session_id: "b", parts: { reread: 200, new: 20, output: 2 } },
+    { ts: at(11, 0), session_id: "a", parts: { reread: 50, new: 5, output: 0 } },
+    { ts: at(12, 0), session_id: "a", parts: null },
+  ];
+  const window = rangeWindow(timeline, "all");
+  const hours = tokenSeries(timeline, { ...window, step: "hour" });
+  assert.deepEqual(hours.map((bucket) => [bucket.total, bucket.sessions]), [[333, 2], [0, 0], [55, 1], [0, 0]], "empty hours stay, a capture without a split adds nothing");
+  assert.equal(hours[0].reread, 300);
+  const days = tokenSeries(timeline, { ...window, step: "day" });
+  assert.deepEqual(days.map((bucket) => bucket.total), [388]);
+  assert.equal(autoStep(36 * 3_600_000), "hour");
+  assert.equal(autoStep(20 * 24 * 3_600_000), "day");
+  assert.equal(autoStep(90 * 24 * 3_600_000), "week");
+  assert.deepEqual(availableSteps(30 * 24 * 3_600_000), ["day", "week"], `an hour step over 30 days passes ${MAX_BUCKETS} buckets`);
+  const focus = rangeWindow(timeline, "24h", Date.parse(at(12)));
+  assert.equal(focus.to - focus.from, 24 * 3_600_000, "a flag's zoom covers the day around it");
+}
+
+function testChartFlagsMarkedAndSetupChanges() {
+  const events = chartEvents({ conditions: {
+    changes: [{ marker: { title: "Bound output", effective_at: "2026-06-12T10:00:00.000Z" } }],
+    ambient_changes: [
+      { ts: "2026-06-11T09:00:00.000Z", ambient_hash: "h2" },
+      { ts: "2026-06-11T08:00:00.000Z", ambient_hash: "h2" },
+      { ts: "2026-06-13T08:00:00.000Z", ambient_hash: "h3" },
+    ],
+  } });
+  assert.deepEqual(events.map((event) => [event.kind, event.ts, event.label]), [
+    ["setup", "2026-06-11T08:00:00.000Z", "Setup changed"],
+    ["marked", "2026-06-12T10:00:00.000Z", "Bound output"],
+    ["setup", "2026-06-13T08:00:00.000Z", "Setup changed"],
+  ], "sessions that saw the same setup change are one flag, at the first");
 }

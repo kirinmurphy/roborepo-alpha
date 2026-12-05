@@ -67,7 +67,7 @@ export function startupInventory(config, report) {
   };
 }
 
-// Section 3, "What goes with problems": the condition comparisons that clear the evidence policy,
+// Section 3, "Do problems follow a condition?": the condition comparisons that clear the evidence policy,
 // differ beyond the display band, and have enough problem sessions behind them, across every
 // dimension. A package and the skill it ships usually cover the same sessions, so a name and problem
 // kind appear once, as the package. Rows that go with more problems lead, largest difference first,
@@ -249,7 +249,7 @@ export function buildAgentPrompt(report, harnessNames = [], scope = null, { expe
     lines.push(`   Change: ${action.change}`);
   });
   lines.push("");
-  lines.push("=== WHAT GOES WITH PROBLEMS (association only; tasks differ between sessions) ===");
+  lines.push("=== DO PROBLEMS FOLLOW A CONDITION? (association only; tasks differ between sessions) ===");
   const conditions = problemConditions(report, { expected });
   if (!conditions.more.length && !conditions.fewer.length) lines.push(`Nothing clearly goes with more or fewer problems yet; ${plural(conditions.waiting, "comparison")} ${conditions.waiting === 1 ? "needs" : "need"} more sessions.`);
   for (const row of conditions.more) {

@@ -18,7 +18,10 @@ for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto("/tokens");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    // The comparison cards sit under section 3's "All comparisons"; problem sessions under Explore's Full data.
+    await page.locator("#condition-report > summary").click();
     await page.locator("#explore > summary").click();
+    await page.locator("#explore .fulldata > summary").click();
     await expect(page.locator("#condition-report")).toBeVisible();
     await expect(page.locator("#condition-cards h3").first()).toBeVisible();
     const recent = page.getByText("Recent problem sessions", { exact: true });
@@ -81,7 +84,7 @@ test("mark change records backdated scope and keeps editing history", async ({ p
   expect(posted[0].scope).toBe("all");
   expect(posted[0].watching_kinds).toEqual(["spike", "loop", "read-warning"]);
   expect(Number.isFinite(Date.parse(posted[0].effective_at))).toBe(true);
-  await page.locator("#condition-changes button").first().click();
+  await page.locator("#condition-changes").getByRole("button", { name: "Edit change", exact: true }).first().click();
   await page.locator('#condition-change-form [name="title"]').fill("Corrected change title");
   await page.locator('#condition-change-form [type="submit"]').click();
   await expect(page.locator("#condition-change-dialog")).not.toBeVisible();
@@ -92,7 +95,7 @@ test("mark change records backdated scope and keeps editing history", async ({ p
   expect(posted[1].tags).toEqual(original.tags ?? []);
   expect(Date.parse(posted[1].effective_at)).toBe(Date.parse(original.effective_at ?? original.ts));
   // Relocating an existing change to "now" needs explicit confirmation; declining posts nothing.
-  await page.locator("#condition-changes button").first().click();
+  await page.locator("#condition-changes").getByRole("button", { name: "Edit change", exact: true }).first().click();
   await page.locator('#condition-change-form [name="intent"]').selectOption("response");
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.locator('#condition-change-form [type="submit"]').click();
@@ -103,14 +106,14 @@ test("mark change records backdated scope and keeps editing history", async ({ p
 
 test("condition signals lead to compact session evidence", async ({ page }) => {
   await page.goto("/tokens");
-  await page.locator("#explore > summary").click();
+  await page.locator("#condition-report > summary").click();
   const conditions = page.locator("#condition-cards");
   await expect(conditions).toContainText("fewer read warnings");
   await expect(conditions).toContainText("more read warnings");
   await expect(conditions).toContainText("More evidence needed");
   await expect(conditions).toContainText("loops: collecting");
   await expect(conditions).toContainText("demo-context-rules");
-  // Harness and model are compared in Explore's "Compare setups" table, so they have no card here.
+  // Harness and model are compared in the rows above the cards, so they have no card here.
   await expect(conditions).not.toContainText("claude-opus-4-8");
   await expect(conditions).not.toContainText("Fewer with condition");
   await expect(conditions).toContainText("Cheaper");
@@ -124,6 +127,8 @@ test("condition signals lead to compact session evidence", async ({ page }) => {
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   // The full list is one scroll layer (the panel body), not a nested scroller.
+  await page.locator("#explore > summary").click();
+  await page.locator("#explore .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const list = page.getByRole("region", { name: "Problem sessions" });
   expect(await list.evaluate((element) => getComputedStyle(element).overflowY)).toBe("visible");
@@ -142,7 +147,7 @@ test("polling preserves an open comparison and a change draft", async ({ page, r
   let version = 0;
   await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, version: String(++version) } }));
   await page.goto("/tokens");
-  await page.locator("#explore > summary").click();
+  await page.locator("#condition-report > summary").click();
   await page.getByRole("button", { name: "Full outcomes →", exact: true }).first().click();
   await expect.poll(() => version, { timeout: 8000 }).toBeGreaterThan(1);
   await expect(page.getByRole("dialog", { name: "Repos full outcomes", exact: true })).toBeVisible();
@@ -163,6 +168,7 @@ test("a delayed session response cannot overwrite the next session", async ({ pa
   });
   await page.goto("/tokens");
   await page.locator("#explore > summary").click();
+  await page.locator("#explore .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const actions = page.getByRole("region", { name: "Problem sessions" }).getByRole("button", { name: "Session details", exact: true });
   await actions.nth(0).click();

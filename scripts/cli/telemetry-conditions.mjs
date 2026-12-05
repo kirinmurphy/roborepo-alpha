@@ -39,7 +39,8 @@ export function buildConditionsReport(events, report, options = {}, normalized =
         repository_label: row.repo ?? null, detail: row.hint ?? null, cause: row.cause ?? null, delta_tokens: row.delta_tokens ?? null,
         spike_count: row.spike_count ?? null, tool: row.tool ?? null, max_repeat: row.max_repeat ?? null,
         wasted_tokens: row.wasted_tokens ?? null, warning_type: row.type ?? null, read_count: row.read_count ?? null,
-        result_chars: row.result_chars ?? null, approx_tokens: row.approx_tokens ?? null });
+        result_chars: row.result_chars ?? null, approx_tokens: row.approx_tokens ?? null,
+        parts: row.parts ?? null, model_calls: row.model_calls ?? null, result_tool: row.result_tool ?? null });
     }
     affectedByKind.set(kind, affected);
     for (const condition of conditions) comparisons.push(aggregateCondition(normalized.sessions, condition, affected, { snapshots: snapshotIndex, eventKind: kind }));

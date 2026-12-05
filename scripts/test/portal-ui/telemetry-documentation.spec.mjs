@@ -19,7 +19,7 @@ test("every Tokens info icon names a section of the user guide", async ({ reques
   expect(guide.ok).toBe(true);
   expect(guide.title).toBe("Tokens page user guide");
   const anchors = tokensDocAnchors();
-  expect(anchors).toEqual(expect.arrayContaining(["where-your-tokens-go", "do-next", "what-goes-with-problems", "compare-setups", "did-your-change-work", "what-loads-at-startup", "flagged-tokens", "tools-spikes-and-loops", "session-details"]));
+  expect(anchors).toEqual(expect.arrayContaining(["where-your-tokens-go", "do-next", "do-problems-follow-a-condition", "compare-setups", "did-your-change-work", "explore", "flagged-tokens", "what-happened-in-order", "session-details"]));
   for (const anchor of anchors) expect(guide.html, `guide heading for ${anchor}`).toContain(`id="${anchor}"`);
   // Sections the page no longer has are gone from the guide too.
   for (const removed of ["identifiable-waste", "are-you-over-testing"]) expect(guide.html).not.toContain(`id="${removed}"`);
@@ -35,7 +35,7 @@ test("a Tokens info icon opens only its own guide section", async ({ page }) => 
   const content = dialog.locator('[data-slot="content"]');
   // The shared markdown stylesheet keys on .markdown; without it the guide's tables render unstyled.
   await expect(content).toHaveClass(/\bmarkdown\b/);
-  await expect(content.locator("table")).toHaveCount(2);
+  await expect(content.locator("table")).toHaveCount(3);
   await expect(content).toContainText("Re-read context");
   await expect(content).not.toContainText("tokens at stake");
   await expect(content.locator("h1, h2")).toHaveCount(0);
@@ -48,6 +48,7 @@ test("the session details guide opens over the session drill-down and leaves it 
   await page.route("**/api/session**", (route) => route.fulfill({ json: { found: false, findings: [], analysis_prompt: "Fictional sample session prompt", heavy_turns: [] } }));
   await page.goto("/tokens");
   await page.locator("#explore > summary").click();
+  await page.locator("#explore .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   await page.getByRole("region", { name: "Problem sessions" }).getByRole("button", { name: "Session details", exact: true }).first().click();
   const sessionDialog = page.locator("#tokenssession-modal");

@@ -77,6 +77,12 @@ export function spikeRow(event, sessionsById) {
     tool: event.tool?.name ?? null,
     delta_tokens: event.delta_tokens || 0,
     total_tokens: event.tokens?.total ?? 0,
+    // What the jump is made of: re-read context, new context and output, the model calls behind
+    // it (null when the capture does not count them), and the tool result just before it.
+    parts: event.delta_parts ?? null,
+    model_calls: event.delta_calls ?? null,
+    result_tool: event.last_result?.tool ?? event.tool?.name ?? null,
+    result_chars: typeof event.last_result?.chars === "number" ? event.last_result.chars : null,
     harness: event.harness ?? null,
     cause,
     hint,
