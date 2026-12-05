@@ -461,9 +461,9 @@ function removeOrphanSkillLinksAfterUpdate({ dryRun }) {
 }
 
 // The skills the install step links: the base support skill, every effectively enabled package's
-// skills, and the workspace's skills.
+// skills, and, in package mode only (as the installer does), the workspace's skills.
 function skillsInstallLinks() {
-  const names = new Set(["roborepo-support", ...listSourceSkills(workspaceSkillsDir)]);
+  const names = new Set(["roborepo-support", ...(packageMode ? listSourceSkills(workspaceSkillsDir) : [])]);
   try {
     const catalog = loadPackageCatalog();
     const enabled = new Set(effectiveEnabledIds(catalog));

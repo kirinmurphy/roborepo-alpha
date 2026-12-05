@@ -285,9 +285,16 @@ try {
     // A known skill name the update will not link, pointing at nothing.
     const staleLink = path.join(home, ".claude", "skills", "case-study");
     fs.symlinkSync(path.join(home, "old-scratch", "dev-state", "skills", "case-study"), staleLink);
+    // A workspace skill: a development-mode install does not link it, so the update removes it.
+    const wsSkill = path.join(home, "workspace", "skills", "my-dev-workspace-skill");
+    fs.mkdirSync(wsSkill, { recursive: true });
+    fs.writeFileSync(path.join(wsSkill, "SKILL.md"), "---\nname: my-dev-workspace-skill\ndescription: Test.\n---\n\nBody.\n");
+    const wsLink = path.join(home, ".claude", "skills", "my-dev-workspace-skill");
+    fs.symlinkSync(path.join(home, "old-scratch", "dev-state", "skills", "my-dev-workspace-skill"), wsLink);
 
     const dry = runNode([cli, "update", "--dry-run"], env);
     assert.equal(dry.status, 0, dry.output);
+    assert.match(dry.output, new RegExp(`would remove: ${wsLink} `), `development-mode dry run removes the workspace link:\n${dry.output}`);
     assert.match(dry.output, new RegExp(`would relink: ${enabledLink} `), `dry run projects the relink:\n${dry.output}`);
     assert.match(dry.output, new RegExp(`would remove: ${staleLink} `), `dry run lists the removal:\n${dry.output}`);
     assert.ok(!fs.existsSync(enabledLink) && fs.lstatSync(enabledLink).isSymbolicLink(), "dry run leaves the broken link as it was");
