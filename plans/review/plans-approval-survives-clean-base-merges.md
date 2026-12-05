@@ -385,3 +385,23 @@ does not re-present the whole implementation. The approval is recorded with
 - Decision: approved
 - Reviewed implementation commit: 55e2529d55c199425ac70f75721b0cbf1b6111b1
 - Confirmed by: human
+
+## Completion summary
+
+Approval and the review Result now survive merges of the base branch that Git completed on its own.
+`roborepo plans approval` and `roborepo plans merge-readiness` replay each first-parent merge since
+the approved or reviewed commit with `git merge-tree`; a merge whose tree matches is clean, and any
+other commit is authored and makes approval stale for only the paths it changed. A tip that dropped
+the approved commit falls back to the full diff. The plan-review, plan-close, and plan-write skills
+and the user docs describe the new rule and the merged-result evidence closing still requires.
+
+## Verification
+
+- Main CI green at the merge commit f9cebea27c9c0264abe7c1815c6d95895356f42a (run 47580447860); it runs `npm run check`
+- `node scripts/test/plan-lifecycle-transitions-check.mjs` and `node scripts/test/plan-suite-skills-check.mjs` passed on main at f9cebea2 on 2026-12-05
+- The landed tree (aca44781) is identical to the approved commit's tree, so the review's Validator passes and docs-of-record checks cover the landed code unchanged
+- Docs of record checked against the landed code during review: docs/user/guides/plan/lifecycle/plan-suite.md, docs/user/reference/plans-portal.md, plan-review SKILL.md and references/resume-review.md, plan-close SKILL.md, plan-write references/plan-schema.md
+- Approved commit: 55e2529d55c199425ac70f75721b0cbf1b6111b1 (approval fresh)
+- Absorbing commit: f9cebea27c9c0264abe7c1815c6d95895356f42a
+- Not verified: behavior on real Git older than 2.38 (covered by a stubbed `merge-tree` test only); `scripts/test/package-catalog-check.mjs` still fails on main, unrelated to this plan
+
