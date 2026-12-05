@@ -328,9 +328,13 @@ Checks that need a person (harness or browser behavior an agent here cannot obse
    - Lead 14: a public page's iframe of `/agents` stayed blank. An iframe from another local origin
      (`http://127.0.0.1:47125`) rendered the full Agents page, so a local page can frame the portal
      for clickjacking.
-   - Still open, lead 8: does the `javascript:` link run in the portal origin when a person clicks
-     it? The pane blocks popups from automated clicks. Not checked in the developer's own Chrome,
-     where Local Network Access may prompt instead of block.
+   - Lead 8: the developer clicked the fixture's `javascript:` link, which fetches a loopback
+     listener with its `location.origin`. The listener logged no request and the portal tab's
+     console was empty, so in this browser the link did not run in the portal's origin (or
+     anywhere). This was observed, not asserted: the click itself left no trace. Lead 8's reach is
+     low; the href allowlist in D stays as defense in depth.
+   - None of these were checked in the developer's own Chrome, where Local Network Access may prompt
+     instead of block.
 
    The fixes in D apply either way.
 
