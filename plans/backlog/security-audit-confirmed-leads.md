@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Answer the one open question (do packages in the Local workspace source keep honoring defaultEnabled?), then rerun /plan-promote to move the plan to ready.
+next_action: Ready to implement. Run /plan-execute on this plan; start with A1 and A2 in group A, since lead 4 runs gh and docker commands outside the sandbox with no prompt.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -329,10 +329,9 @@ is refreshed. A second case edits `modules/retention/index.mjs` in the recorded 
 
 Invariant: only a package the developer did not fetch from elsewhere can be on by default: bundled
 packages and packages in the Local workspace source (type `path` with `workspace: true` in
-`scripts/cli/package-sources.mjs`, which
-`roborepo package dev create --default-enabled=true --workspace` writes). A package from an added
-source is active only after `roborepo package enable` or a portal switch. (Pending confirmation;
-see Open questions.)
+`scripts/cli/package-sources.mjs`, which `roborepo package dev create --default-enabled=true
+--workspace` writes). A package from an added source is active only after `roborepo package enable`
+or a portal switch. (Confirmed by the user; see the Decision Log.)
 
 - `selectedRootIds` in `scripts/cli/package-state.mjs` honors `defaultEnabled` only for packages
   whose source is built in or the Local workspace source.
@@ -487,15 +486,8 @@ developed. Implementation may reorder within a tier.
 
 ## Open questions
 
-Only the group F question blocks promotion. The person checks are recorded under Reach, from the
-person checks. One decision is pending:
-
-- Group F: should packages in the Local workspace source keep honoring `defaultEnabled`? The plan
-  assumes yes, because the developer writes those packages and
-  `roborepo package dev create --default-enabled=true --workspace` is documented. The alternative
-  is to require an explicit enable for them too, which stops that flag working.
-
-Three things stay unchecked and do not change the fixes:
+None blocks implementation. The person checks are recorded under Reach, from the
+person checks. Three things stay unchecked and do not change the fixes:
 
 - Lead 11 was not watched in a live session; its reach is inferred from lead 4, which uses the same
   path (a sandbox-excluded command plus a hook `allow`).
@@ -539,3 +531,7 @@ Three things stay unchecked and do not change the fixes:
   repository's config, and that `--local` misses included files and `config.worktree`. Group C
   applies the user's choice above to all of them, read with `--show-scope --includes`. Cost: the
   same as above, for each of those keys.
+- 2026-12-05 — **Local workspace packages keep `defaultEnabled` (F).** The user chose this over
+  requiring an explicit enable for every non-bundled package. The developer writes workspace
+  packages, and `roborepo package dev create --default-enabled=true --workspace` stays working.
+  Only packages from added sources ignore their own `defaultEnabled`.
