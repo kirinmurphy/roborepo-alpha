@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Read CI on pull request 106 at f1ff6d1f (the merge of main, pushed 2026-12-05); once it passes, run /plan-execute to submit this plan for review
+next_action: Build section 3 "What goes with problems", move Compare setups into Explore, move the prompt control under Do next, and build the repo-scoped prompt (the three open Phase 6 checklist items), then rerun the Validation Loop
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -64,7 +64,9 @@ lever, so no section maps to a change the reader can make.
 - A reader sees within one screen where their tokens go and up to three changes worth making.
 - Every number the page leads with is one the detectors can support.
 - Harnesses and models are compared on token use per session and per tool call, with the sample
-  size visible.
+  size visible, in Explore.
+- The conditions that go with more problems lead section 3, each with a change to try.
+- One control hands the page's findings to an agent, and on a repo's page it covers that repo.
 - Acting on a recommendation and recording it as a change is one click.
 - Exploration data stays available, collapsed.
 
@@ -142,12 +144,14 @@ pixels tall, and the ledger alone lists 109 rows, 96 of them "Loop · Bash".
 | --- | --- | --- |
 | 1. Where your tokens go | What am I paying for? | One bar: re-read context, new context, output. Three figures: tokens this week, share held by the largest sessions, median startup context |
 | 2. Do next | What should I change first? | At most three actions, ranked by tokens at stake. Each names the change, the evidence, and a "Mark as tried" control. The "Trim what loads every call" action expands to show the startup inventory |
-| 3. Compare setups | Does harness or model matter? | One table: setup, sessions, median tokens per session, tokens per tool call, evidence state |
+| 3. What goes with problems | Which part of my setup goes with problems? | The condition comparisons, across packages, skills, repos, harnesses and models, that clear the evidence policy and differ beyond the display band. Each shows its counts, and one that goes with more problems names a change to try with "Mark as tried" |
 | 4. Did your change work | Did it help? | The existing Your changes cards, unchanged in logic |
-| Explore (collapsed) | What else is there? | Tool tables, spike and loop detail, waste totals per category, ledger, problem sessions, condition cards, the startup inventory, full data |
+| Explore (collapsed) | What else is there? | Tool tables, spike and loop detail, waste totals per category, ledger, problem sessions, condition cards, Compare setups (the harness and model table), the startup inventory, full data |
 
-The agent-ready prompt becomes a "Copy agent prompt" control in the page header. Its text is
-rebuilt from sections 1 to 3 so the prompt and the page say the same thing.
+The agent-ready prompt becomes a "Copy agent prompt" control at the foot of section 2. Its text is
+rebuilt from sections 1 to 3 so the prompt and the page say the same thing. On a repo's page it
+also names the repo, compares it with all repos, and asks for changes inside the repo apart from
+changes to the global setup.
 
 ### What happens to each current section
 
@@ -163,10 +167,10 @@ rebuilt from sections 1 to 3 so the prompt and the page say the same thing.
 | Which tools are spike-prone, Which tool groups cost the most | Explore, with a line stating the share of all tokens they cover |
 | Did anything get more expensive | Removed. The midpoint split is not tied to any change; section 4 does this properly |
 | Are you over-testing | Removed as a standing panel. It appears in section 2 only when the waste ledger attributes tokens to redundant full-suite runs |
-| Do problems follow a condition | Harness and model move to section 3. Repo, package and skill cards move to Explore, with packages and skills merged |
+| Do problems follow a condition | Its comparisons with a clear difference lead section 3, across every dimension. The full repo, package and skill cards move to Explore, with packages and skills merged; harness and model move to Explore's Compare setups table |
 | What happened, in order | Explore |
 | Your changes | Section 4 |
-| Agent-ready prompt | Header control |
+| Agent-ready prompt | A control at the foot of section 2 |
 | Full data | Explore |
 
 ### Phase 1: Correct the numbers
@@ -315,6 +319,30 @@ second ranking.
 - The demo data (`portal/tokens/mock-spool.jsonl` and `scripts/cli/telemetry-seed-demo.mjs`) gains
   the new fields so the simulated report shows all four sections.
 
+### Phase 6: Lead with what goes with problems
+
+Added after the user's review of the built page (Decision Log, 2026-12-05).
+
+- Section 3, "What goes with problems", reads `conditions.comparisons` across every dimension and
+  keeps the rows `comparisonPresentation` reads as more or fewer problems. A package and the skill
+  it ships with the same name and problem show once, as the package. Rows that go with more
+  problems come first, largest difference first, at most five; each shows the counts with and
+  without the condition, a change to try, and "Mark as tried", which prefills the change dialog
+  with that change, the page's repo scope and the problem kind. Rows that go with fewer problems
+  follow as one line each, with no control. With no such row, the section says how many
+  comparisons still need sessions and points to Explore.
+- The change to try depends on the dimension: turn off the package or skill for a while, review
+  what the repo loads, or try another harness or model on similar tasks. Copy never names a
+  harness; names come from the report.
+- Compare setups keeps its table and its note on overstated sessions, as an Explore block.
+- "Copy agent prompt" moves from the header to the foot of section 2, with a line saying what it
+  copies. The prompt's third block lists section 3's rows instead of the setup table.
+- On a page scoped to one repo, the prompt is built when copied: it names the repo, fetches the
+  report for all repos and states the repo's sessions, tokens and median session beside them, and
+  asks for changes inside the repo (its instruction files, project skills, scripts and tests)
+  apart from changes to the global setup. Outside activity is named as such. The unscoped page's
+  prompt is unchanged apart from the third block.
+
 ## Implementation checklist
 
 - [x] Phase 1: loop rule compares command identity, in the detector and the oracle
@@ -337,6 +365,11 @@ second ranking.
 - [x] Claude Code captures count each model response once; older Claude Code sessions are marked
   overstated, left out of Compare setups, and flagged on spike comparisons (user decision,
   2026-12-01)
+- [ ] Phase 6: section 3 "What goes with problems" with a change to try per row; Compare setups in
+  Explore
+- [ ] Phase 6: "Copy agent prompt" at the foot of section 2; prompt's third block from section 3
+- [ ] Phase 6: repo-scoped prompt names the repo, compares it with all repos, and separates repo
+  changes from global ones
 
 ## Validation
 
@@ -383,7 +416,13 @@ second ranking.
   the guide anchors `identifiable-waste` and `are-you-over-testing`, which this plan removes.
 - A portal-ui check at a 1280 by 900 viewport, on the demo report, asserts the "Explore" summary's
   top edge is within 1,800 pixels of the page top, so the four sections fit in two screens, and
-  that the "Compare setups" heading's top edge is within 900 pixels, so sections 1 and 2 fit in one.
+  that the "What goes with problems" heading's top edge is within 900 pixels, so sections 1 and 2
+  fit in one.
+- Phase 6 checks: `node scripts/test/telemetry-token-report-check.mjs` covers the pure model for
+  section 3 (which rows lead, the package and skill merge, the cap, the change to try per
+  dimension) and the scoped prompt (repo named, all-repos comparison, the two kinds of change).
+  The portal-ui spec asserts section 3's rows and "Mark as tried" prefill, Compare setups inside
+  Explore, and the prompt control under section 2.
   The check serves the demo report with setup complete, so no setup notice sits above the report
   (see the Decision Log entry of 2026-12-01 on the layout budget).
 - `bash scripts/doctor.sh --quiet` passes.
@@ -398,6 +437,7 @@ second ranking.
 | `docs/images/tokens.png` | Regenerate |
 | `README.md` | Update the alt text of the embedded Tokens screenshot, which describes identifiable waste |
 | `docs/internal/tokens-portal-review.md` | No change. It is a dated review |
+| `docs/user/guides/telemetry.md` (Phase 6) | Section 3 becomes "What goes with problems" with its own anchor; Compare setups moves under Explore; the prompt control and the repo-scoped prompt are described |
 
 ## Risks
 
@@ -661,6 +701,22 @@ second ranking.
   and the page names harnesses from the report's display names. Alternative: a fixed harness id in
   analysis and "Claude Code" in page copy, which the repo's rule forbids, since the harnesses a
   user runs come from the registry.
+
+- 2026-12-05 (user decision): Section 3 leads with the conditions that go with problems, the
+  harness and model table moves to Explore, the prompt control moves under section 2, and a repo's
+  page copies a repo-scoped prompt, all in this plan. Reviewing the built page, the user wrote that
+  Compare setups "still doesn't seem that decision oriented" while "Do Problems Follow A condition"
+  "still feels more relevant", asked whether the agent prompt had been removed, and asked for a
+  prompt "specific to the considerations of specific repos". Offered this plan or a follow-up plan,
+  they chose "Yes, this plan". The prompt had not been removed: it was the header's copy control,
+  which shows no text and was easy to miss.
+- 2026-12-05 (execution): Section 3 shows every comparison clearing the policy, though on the
+  user's data each rests on 3 problem sessions per side, and states those counts beside each row.
+  Alternative: a stricter floor for this section, which would leave it empty on that data and
+  differ from the rule the Explore cards and the change comparisons use.
+- 2026-12-05 (execution): The repo-scoped prompt fetches the all-repos report when the prompt is
+  copied, not on each render. Alternative: fetch on every report poll, which doubles report
+  requests on a scoped page for a control used rarely.
 
 ## Related plans
 
