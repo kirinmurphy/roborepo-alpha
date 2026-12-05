@@ -295,6 +295,13 @@ the test would write links there.
   failures) fixed in the same commit
 - Validation pass 2 at aebd6076 (fresh-context subagent): 1 actionable finding, fixed in d8cca4fd;
   its note (doctor counting stderr as orphan lines) fixed in the same commit
+- Validation: clean on pass 3 at d8cca4fd (fresh-context subagent)
+- Gates at 776ab6b8, outside the sandbox: `bash scripts/test/test-cli.sh --quiet` → 431 passed, 0
+  failed; `bash scripts/test/test-install-collisions.sh --quiet` → all passed;
+  `bash scripts/doctor.sh --quiet` → passed. At d8cca4fd: `node scripts/test/skill-link-integrity-check.mjs` → ok (9 cases)
+- End-to-end in a throwaway home: a seeded broken `telemetry-marker` link in `.claude` and `.codex`
+  was relinked by one `roborepo update` with no `skip` line; `update --dry-run` listed it as
+  `would relink`, the cache orphan as `would remove`, and removed nothing
 
 ## Open questions
 
