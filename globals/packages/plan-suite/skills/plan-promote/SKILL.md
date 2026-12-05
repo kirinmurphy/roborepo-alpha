@@ -190,9 +190,10 @@ Paste this instruction into a new session to start this plan:
 ```
 ````
 
-For a plan held in `backlog/` with changes, ask for commit approval after the report. The approval
-request should identify the selected plan and summarize the changes to be committed. After the
-user's decision, report whether the plan was committed and include the commit hash when applicable.
+A plan held in `backlog/` with changes needs no commit approval: a successful `roborepo plans save`
+in step 8 already committed it. Say the changes were saved only when that save succeeded, and offer
+the commit in the second layer. A refused save is a failure: report its reason, and that the edits
+were not stored.
 
 ## Boundaries
 

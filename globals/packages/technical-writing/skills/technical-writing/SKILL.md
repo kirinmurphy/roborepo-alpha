@@ -37,12 +37,20 @@ This skill covers prose quality and the content constraints of applicable paired
 
 ## Mode Selection
 
-If invoked as `/technical-writing` with no mode, return this compact help and stop:
+If the user types a bare `/technical-writing` with no mode and no task, return this compact help
+and stop:
 
 ```text
 /technical-writing write    draft or revise a doc, then validate it
 /technical-writing review   read-only Creator/Validator pass over an existing doc
 ```
+
+Any other invocation without a mode, whether a user's `/technical-writing` that carries a task or a
+load by another skill or agent, has work in hand, so a help screen would stall it. Infer the mode
+from that work: `write` when a document is being created or changed, `review` when one is only
+being checked. A load by another skill is a pairing: use the mode's references as guidance, and
+leave validation to the caller's workflow under the Completion Gate's paired-skill rule below,
+rather than starting a loop of this skill's own.
 
 `write` is the only artifact-producing mode: creating, editing, revising, restructuring, and
 updating a durable document are all `write`, and there is no separate `edit` or `revise` mode.

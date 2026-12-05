@@ -7,7 +7,7 @@ description: >
   ideas are comprehensible across the whole audience spectrum — non-technical to
   highly technical — without becoming a coding tutorial. Trigger: /case-study,
   "write a case study", "draft the architecture case study", "case study about
-  <topic>". Do not use for ordinary implementation notes, README updates,
+  how we built the sync engine". Do not use for ordinary implementation notes, README updates,
   planning docs, PR descriptions, changelogs, or short technical explanations
   unless the user asks for a case study/article.
 ---
