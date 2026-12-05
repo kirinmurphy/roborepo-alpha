@@ -860,8 +860,9 @@ if [[ "${check_installed}" -eq 1 ]]; then
   # prune command removes, and leaves the user's own dangling links alone.
   orphan_count=0
   if command -v node >/dev/null 2>&1; then
-    # Captured first so a crash in the module fails doctor instead of reading as "no orphans".
-    if orphan_output="$(node "${repo_root}/scripts/cli/skill-prune-orphans.mjs" 2>&1)"; then
+    # Captured first so a crash in the module fails doctor instead of reading as "no orphans". Only
+    # stdout is counted; stderr (a Node warning, or a crash's error) passes straight through.
+    if orphan_output="$(node "${repo_root}/scripts/cli/skill-prune-orphans.mjs")"; then
       while IFS= read -r orphan_line; do
         [[ -z "${orphan_line}" ]] && continue
         echo "${orphan_line} — run: roborepo skill prune-orphans"
@@ -869,7 +870,6 @@ if [[ "${check_installed}" -eq 1 ]]; then
       done <<< "${orphan_output}"
       [[ "${orphan_count}" -gt 0 ]] || ok "no orphaned skill links found in harness skill dirs"
     else
-      printf '%s\n' "${orphan_output}" >&2
       fail "orphaned skill link check could not run (scripts/cli/skill-prune-orphans.mjs)"
     fi
   else
