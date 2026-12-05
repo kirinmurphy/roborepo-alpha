@@ -179,7 +179,7 @@ fails today.
 | --- | --- | --- | --- |
 | **A1** `globals/system/hooks/claude/minimize-bash-output.mjs` and `globals/harnesses/codex/hooks/minimize-bash-output.mjs` | A rewrite approves only an anchored lint, typecheck, or build invocation, never a call with `dangerouslyDisableSandbox: true` | Match the forms rewritten today only at the program position, never as a word anywhere: `tsc`, `npx tsc`, `npm run`, `pnpm [-r] [--filter X]`, `yarn` or `bun run` followed by `build\|lint\|typecheck`, `next build`, `vite build`; when `dangerouslyDisableSandbox` is true, emit nothing | `scripts/test/minimize-bash-output-check.mjs`: the four lead-4 commands and any rewrite with `dangerouslyDisableSandbox` get no `allow`; `pnpm build`, `npm run lint`, `yarn typecheck`, `next build` and `npx tsc --noEmit` still rewrite |
 | **A3** `globals/system/hooks/claude/minimize-bash-output.mjs` `SAFE_PREFIXES` and `READ_ONLY_FILTERS` | Auto-approval covers read-only inspection only | Drop `git branch`, `git mv`; refuse `--output`/`--output=` on `git diff\|log\|show`; refuse `sort -o`, `--output`, `--compress-program`, and a second operand to `uniq`; normalize script paths and refuse `..` segments; drop the `node scripts/cli/main.mjs` prefix, since it covers every RoboRepo command and the permission manifest already decides those | Same check file: each lead-5 command gets no `allow`; `git log \| sort`, `git diff --stat` still allowed |
-| **A2** `globals/system/hooks/claude/protected-branch-push.mjs` and `globals/harnesses/codex/hooks/protected-branch-push.mjs` | `VERIFIED` means only that the destination refs are safe, so it never covers a push that names a transport program | `classifyPush` returns ask for `--receive-pack`, `--exec`, and their `=` forms. (`git -c … push` already asks, through the caller's `configured` check.) | `scripts/test/protected-branch-push-check.mjs`: the three lead-11 forms return `ask`; `git -c core.sshCommand=x push` keeps asking; a plain `git push backup feature` stays `allow`. `globals/harnesses/codex/hooks/permission-check.mjs` answers `deny` for them (Codex PreToolUse cannot ask, and it denies any push the guard does not verify) |
+| **A2** `globals/system/hooks/claude/protected-branch-push.mjs` and `globals/harnesses/codex/hooks/protected-branch-push.mjs` | The hook's verified-push verdict (`VERIFIED`) means only that the destination refs are safe, so it never covers a push that names a transport program | `classifyPush` returns ask for `--receive-pack`, `--exec`, and their `=` forms. (`git -c … push` already asks, through the caller's `configured` check.) Codex `permission-check.mjs` consults the guard for `push-code` in either bucket: today, when the GitHub agent identity puts `push-code` in `allow` (`agentIdentityBucket`), it skips the guard and allows any `git push` | `scripts/test/protected-branch-push-check.mjs`: the three lead-11 forms return `ask`; `git -c core.sshCommand=x push` keeps asking; a plain `git push backup feature` stays `allow`. `globals/harnesses/codex/hooks/permission-check.mjs` answers `deny` for them with `push-code` in `ask` and in `allow` (agent identity installed); Codex PreToolUse cannot ask, so it denies any push the guard does not verify |
 | **A4** `globals/harnesses/claude/hooks/repo-write-scope.mjs` | The write zone is a project checkout, never the home folder or its ancestor; harness homes and Git internals always defer | Treat a repository root equal to `os.homedir()` or above it as no repository; before the in-zone `allow`, defer for harness homes (`~/.claude`, `~/.codex`, `~/.roborepo`), `~/.ssh`, `.git/`, `.claude/settings*.json`, and `.mcp.json` | `scripts/test/repo-write-scope-check.mjs`: the lead-12 targets get no `allow` with `$HOME/.git` present; an in-repo source file still gets `allow`; `.git/config` inside the checkout defers |
 
 ### B. Command rules (leads 2, 3)
@@ -192,12 +192,12 @@ read only, or a guarded command that validates its own target and runs no progra
 Any other command that mutates and runs outside the sandbox has no `allow` rule, so it prompts.
 The three `ask` entries below make that explicit where a nearby `allow` prefix once covered it.
 
-The guarded behaviors already in `allow` are `plan-store-commands`, `plan-lifecycle`,
-`guarded-delivery` and `check-github-identity`. Each command in them checks what it acts on (a plan
-id, the current feature branch's pull request). Lead 2 showed one gap in that guarantee:
-`plans sync-base` ran programs from the agent's repository config. Group C closes
-it; this group keeps
-those behaviors in `allow`.
+The four guarded behaviors in `allow` whose commands are sandbox-excluded are `plan-store-commands`,
+`plan-lifecycle`, `guarded-delivery` and `check-github-identity`. (Two other guarded `allow`
+behaviors, `run-wrapped-commands` and `scratch-folders`, run sandboxed.) Each command in them checks
+what it acts on (a plan id, the current feature branch's pull request). Lead 2 showed one gap in
+that guarantee: `plans sync-base` ran programs from the agent's repository config. Group C closes
+it; this group keeps those behaviors in `allow`.
 
 - Replace the `inspect-install` prefixes `[roborepo, telemetry]` and `[roborepo, git]` with the
   read-only leaves they were meant for (`telemetry status`, `telemetry report`, `git inventory`,
@@ -297,10 +297,10 @@ Two parts:
    development checkout applies after the next `roborepo update`.
 
 Regression tests: `repo-write-scope-check.mjs` and `protected-branch-push-check.mjs` with a `~/`
-entry keep asking. For part 2, a new `scripts/test/hook-policy-snapshot-check.mjs` edits the
-recorded checkout's manifest and asserts the hook's decision does not change until the snapshot is
-refreshed. A second case edits `modules/retention/index.mjs` in the recorded checkout and
-asserts `prune-side-session-notes.mjs` runs the snapshot copy.
+entry ask (today they allow). For part 2, a new `scripts/test/hook-policy-snapshot-check.mjs` edits
+the recorded checkout's manifest and asserts the hook's decision does not change until the snapshot
+is refreshed. A second case edits `modules/retention/index.mjs` in the recorded checkout and asserts
+`prune-side-session-notes.mjs` runs the snapshot copy.
 
 ### F. Package activation (lead 7)
 
@@ -313,9 +313,14 @@ only after `roborepo package enable` or a portal switch.
   `defaultEnabled` and `presentation.visibility` when a third-party manifest sets them, with a note
   that RoboRepo ignores the first.
 
-Regression test: `scripts/test/package-catalog-check.mjs` installs the
-lead-7 fixture without enabling it and asserts it is not in `effectiveEnabledIds` and its rules do
-not render.
+Regression tests:
+
+- `scripts/test/package-default-enabled-check.mjs` gains a catalog entry from an added source with
+  `defaultEnabled: true`: it is not in `effectiveEnabledIds` with an empty registry. Its existing
+  fixtures carry no source; decide how such an entry counts (built in, matching today's bundled
+  packages, is the likely answer) and keep them passing.
+- `scripts/test/package-source-git-check.mjs` asserts the install preview from `contentsSummary`
+  shows both fields.
 
 ### Lower priority: hardening from the audit report
 
@@ -338,7 +343,7 @@ These are not confirmed leads. Do them after A–F if time allows; each names th
 | Audit Every Third-Party Package Before It Installs or Updates (`4qzo8h0s`) | backlog; its dependency Package Management Part 04 (`jdsobwn`) has completed | Unlanded, adjacent | Its reviewer runs before install; group F changes what an installed package may do. Whichever lands second keeps both the preview fields and the review step |
 | Audit Global Agent Permissions Management (`permva27`) | backlog | Unlanded, adjacent | It may redesign how permissions are presented; group B only moves commands between buckets and adds a check, which a redesign would carry over |
 | Git Exec Consolidation (`git-exec-consolidation`) | backlog | Unlanded, overlapping (plan-vs-plan) | Both migrate Git callers onto the hardened Git runner. This plan takes `plan-git.mjs` and the `telemetry-capture.mjs` calls; that plan should drop the `telemetry-capture.mjs` calls when it is promoted (`plan-git.mjs` is not in its list) |
-| Approval Survives Clean Merges of the Base Branch (`d9ywaa8d`) | review, PR #126 open | Unlanded, no shared files | It changes how approval reads sync-base merges; it does not touch `plan-git.mjs` or `sync-base.mjs`'s Git runner |
+| Approval Survives Clean Merges of the Base Branch (`d9ywaa8d`) | review, PR #126 open | Unlanded, shared function | Its `review-freshness.mjs` and `review-gates.mjs` call `git()` from `plan-git.mjs`, including a merge-tree replay. C1 moves that function onto the hardened Git runner and C2 adds filter neutralization, so whichever lands second reruns PR #126's freshness tests |
 | Make the Tokens Page Lead With What to Change (`5c9yallm`) | active | Unlanded, same file | It edits token counting in `telemetry-capture.mjs`; group C edits only that file's Git calls. Expect a textual merge, not a behavior conflict |
 
 ## Implementation plan
@@ -352,12 +357,13 @@ developed. Implementation may reorder within a tier.
       lint or typecheck forms sits at the program position (list under group A), and emits nothing
       when `dangerouslyDisableSandbox` is true. Extend `scripts/test/minimize-bash-output-check.mjs`
       with the four lead-4 commands and a `pnpm build` call with `dangerouslyDisableSandbox: true`
-      (no `allow`), and `pnpm build`, `npm run lint`, `next build`, `npx tsc --noEmit` (still
-      rewritten)
+      (no `allow`), and `pnpm build`, `npm run lint`, `yarn typecheck`, `next build`,
+      `npx tsc --noEmit` (still rewritten)
 - [ ] A2: both `protected-branch-push.mjs` copies return `ask` for `--receive-pack`, `--exec`, and
       their `=` forms. Extend `scripts/test/protected-branch-push-check.mjs` with
-      the three lead-11 forms and a plain feature push that stays `allow`; assert Codex
-      `permission-check.mjs` answers `deny` for the three forms
+      the three lead-11 forms and a plain feature push that stays `allow`; make Codex
+      `permission-check.mjs` consult the guard for `push-code` in either bucket, and assert it
+      answers `deny` for the three forms with and without the agent identity installed
 - [ ] E1: the three hooks that read `temporaryLocations` refuse the home folder, its ancestors and
       `/`, and expand `~` the same way; extend `repo-write-scope-check.mjs` and
       `protected-branch-push-check.mjs`
@@ -375,7 +381,9 @@ developed. Implementation may reorder within a tier.
       `scripts/test/git-exec-identity-check.mjs`, `scripts/test/plan-sync-base-check.mjs` and
       `scripts/test/telemetry-capture-signals-check.mjs`
 - [ ] F: `selectedRootIds` honors `defaultEnabled` only for built-in sources; the install preview
-      shows `defaultEnabled` and `presentation.visibility`; extend `package-catalog-check.mjs`
+      shows `defaultEnabled` and `presentation.visibility`; extend
+      `scripts/test/package-default-enabled-check.mjs` and
+      `scripts/test/package-source-git-check.mjs`
 - [ ] D1: framing headers in `portal-routes-http.mjs` and removal of `/api/insights-llm`; extend
       `portal-pages-check.mjs`
 - [ ] A3: `SAFE_PREFIXES` and `READ_ONLY_FILTERS` in the Claude `minimize-bash-output.mjs` lose
@@ -446,8 +454,12 @@ Three things stay unchecked and do not change the fixes:
 - `docs/user/reference/roborepo-cli.md`: the install section already says "Installing never
   enables"; add that a package's own `defaultEnabled` is ignored for added sources.
 - `manifests/inventory/agent-permissions.json`: update the `inspect-install` `description`, which
-  says none of its commands mutate config, to match the narrowed list. No file under `docs/`
-  describes these behaviors.
+  says none of its commands mutate config, to match the narrowed list.
+- `docs/user/reference/config-control-panel.md` and `docs/internal/config-panel-internals.md`:
+  they describe `plan-store-commands` and `plan-lifecycle`; add `plans validate` and
+  `plans repair` to the first, and update `plans stop-servers` if B moves it.
+- `docs/internal/telemetry-internals.md` and `docs/internal/portal-architecture.md`: remove the
+  mentions of `/api/insights-llm` and `loadInsightsLlm` (D1).
 - `local/skills/roborepo-development/SKILL.md`, the repo-local guidance for developing RoboRepo
   itself, must say that edits to `agent-permissions.json` and hook-loaded modules apply after
   `roborepo update` (E2).
