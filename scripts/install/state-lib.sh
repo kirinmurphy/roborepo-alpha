@@ -8,7 +8,30 @@ cli_state_dirname() {
 }
 
 cli_state_dir() {
-  echo "${ROBOREPO_STATE_ROOT:-${HOME}/$(cli_state_dirname)}"
+  local root="${ROBOREPO_STATE_ROOT:-${HOME}/$(cli_state_dirname)}"
+  # Resolve ROBOREPO_STATE_ROOT as Node's path.resolve does (a relative value against the physical
+  # working directory; ".", "..", and repeated slashes collapsed). A relative target would resolve
+  # inside the harness skills folder, and any other spelling makes the shell and Node treat each
+  # other's links as foreign.
+  [[ "${root}" == /* ]] || root="$(pwd -P)/${root}"
+  _state_lib_normalize_path "${root}"
+}
+
+_state_lib_normalize_path() {
+  local part parts=() out=()
+  IFS=/ read -ra parts <<<"$1"
+  for part in "${parts[@]}"; do
+    case "${part}" in
+      ''|.) ;;
+      ..) [[ "${#out[@]}" -gt 0 ]] && unset "out[$(( ${#out[@]} - 1 ))]" ;;
+      *) out+=("${part}") ;;
+    esac
+  done
+  if [[ "${#out[@]}" -eq 0 ]]; then printf '/\n'; return; fi
+  # printf, not echo: a component such as "-n" would be read as an echo option.
+  local joined
+  joined="$(IFS=/; printf '%s' "${out[*]}")"
+  printf '/%s\n' "${joined}"
 }
 
 cli_state_file() {

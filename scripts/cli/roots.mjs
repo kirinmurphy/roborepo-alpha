@@ -41,6 +41,9 @@ export const appRoot = envPath("ROBOREPO_APP_ROOT") || defaultAppRoot();
 export const STATE_ROOT =
   envPath("ROBOREPO_STATE_ROOT") ||
   path.join(os.homedir(), ".roborepo");
+// Hand child processes the resolved path: one started in another folder (the shell installer runs
+// from the repo root) would otherwise resolve a relative value somewhere else.
+if (process.env.ROBOREPO_STATE_ROOT) process.env.ROBOREPO_STATE_ROOT = STATE_ROOT;
 export const developmentMode = isDevelopmentCheckout(appRoot);
 export const packageMode = !developmentMode;
 function selectedWorkspaceRoot() {

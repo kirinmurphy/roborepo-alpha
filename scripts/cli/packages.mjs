@@ -1095,5 +1095,8 @@ async function setSkillComponent(id, enabled) {
   const { setSkillInstalled } = await import("./config-mutate.mjs");
   const result = setSkillInstalled(id, enabled);
   if (result?.message) console.log(`  ${result.message}`);
+  // setSkillInstalled reports a failed link or removal as a result rather than throwing; reject so
+  // the package records the skill as blocked instead of reporting success.
+  if (result?.ok === false) throw new Error(result.message || `failed to ${enabled ? "enable" : "disable"} skill ${id}`);
   return result;
 }

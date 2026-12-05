@@ -12,6 +12,7 @@ import {
   workspaceSkillsDir,
 } from "./paths.mjs";
 import { isMainModule } from "./roots.mjs";
+import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 import { hasHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
 import { resolveHarnessPath } from "../harnesses/paths.mjs";
 
@@ -184,8 +185,13 @@ function linkHarnessSkill(harness, name, cache, dryRun) {
   const target = path.join(skillsDir, name);
   const current = readlinkSafe(target);
   if (current === cache) return;
-  if (current !== null || fs.existsSync(target)) {
-    if (fs.existsSync(path.join(target, MANAGED_MARKER)) || current?.startsWith(path.join(stateRoot, "skills"))) {
+  if (!dryRun) assertHarnessWriteAllowed(target);
+  const exists = fs.existsSync(target);
+  if (current !== null || exists) {
+    // Ours to replace: a managed copy, a link into the cache, or a link to nothing (a link left by
+    // an old or temporary cache cannot be a working user skill).
+    const dangling = current !== null && !exists;
+    if (dangling || fs.existsSync(path.join(target, MANAGED_MARKER)) || current?.startsWith(path.join(stateRoot, "skills") + path.sep)) {
       if (!dryRun) fs.rmSync(target, { recursive: true, force: true });
     } else {
       console.log(`skip (native skill): ${target}`);

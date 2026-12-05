@@ -1698,6 +1698,11 @@ assert "harness: slash-command install/remove is registry-backed" \
 # non-overwrite behavior.
 assert "harness: skill linking (machine-local cache + symlinks) is registry-backed" \
   node "${repo_root}/scripts/test/config-mutate-skill-characterization-check.mjs"
+# Harness skill links always point at a skill that exists: isolated runs write no link (Node and
+# shell writers), install heals a dangling link at a RoboRepo skill name, and doctor,
+# findOrphanSkillLinks, and prune-orphans share one orphan definition.
+assert "skills: harness skill links never dangle, and orphans are counted one way" \
+  node "${repo_root}/scripts/test/skill-link-integrity-check.mjs"
 
 # Permission rendering through provider permission adapters: renderPermissionsTo (the
 # LIVE home-config path, distinct from render-agent-permissions.mjs's build-time repo SOURCE
