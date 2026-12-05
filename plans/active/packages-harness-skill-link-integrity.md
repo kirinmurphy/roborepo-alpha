@@ -286,12 +286,15 @@ the test would write links there.
 
 - [x] `roborepo update`'s orphan step (dry-run relink projection, removal after install) had no
       automated test — fixed (aebd6076): case 9 drives `update --dry-run` and `update`
+- [x] `skill prune-orphans` help text still described the old cache-only rule — fixed (d8cca4fd)
 
 ### Verification
 
 - Validation pass 1 at 776ab6b8 (fresh-context subagent): 1 actionable finding, fixed in aebd6076;
   its two notes (doctor reading a crashed orphan module as clean, update ignoring removal
   failures) fixed in the same commit
+- Validation pass 2 at aebd6076 (fresh-context subagent): 1 actionable finding, fixed in d8cca4fd;
+  its note (doctor counting stderr as orphan lines) fixed in the same commit
 
 ## Open questions
 
