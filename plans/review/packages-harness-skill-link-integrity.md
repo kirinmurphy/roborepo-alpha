@@ -337,6 +337,11 @@ the test would write links there.
 - Reviewed implementation commit: c37a4bbbc7114cab75c16e7d2310889974b7b7a9
 - Base commit: 483dcbf3af96c9d186294398db9607fbde461591
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: c37a4bbbc7114cab75c16e7d2310889974b7b7a9
+- Confirmed by: human
+
 ## Open questions
 
 None.
