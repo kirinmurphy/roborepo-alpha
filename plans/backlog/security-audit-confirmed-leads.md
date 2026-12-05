@@ -24,8 +24,8 @@ This plan fixes the confirmed leads. Each fix names the rule it enforces (its in
 smallest change that enforces it, and a regression test that fails today. Three exceptions are
 confirming checks rather than failing tests: C1 (a refactor, covered by C2's tests), the
 `plans stop-servers` assertion, and the signed-commit fixture, whose outcome is unknown.
-The plan does not change how permissions are presented or who owns them; Audit Global Agent Permissions Management
-(`permva27`) covers that question.
+The plan does not change how permissions are presented or who owns them; Audit Global Agent
+Permissions Management (`permva27`) covers that question.
 
 ## Context
 
