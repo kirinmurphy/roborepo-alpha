@@ -3,7 +3,7 @@ id: k3tgtn8s
 next_action: Decide how this plan relates to the Claude worktree-entry plan 46qth5z8 (see Open questions), then run /plan-promote to prepare it, including checking how Codex's sandbox handles the new worktree command.
 blocked_by: []
 depends_on: []
-related: ["46qth5z8", "b2sgiejd", "4zyo2woj"]
+related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
 reviewed_commit: 4ce6f68809580c09a6e5028e873e03f926fbf002
 worktree:
 ---
@@ -260,12 +260,40 @@ It does what `09-deliver-finished-work.md` tells agents to do by hand today, as 
 It never moves the primary checkout and never reuses a worktree; deciding whether an existing
 worktree is safe to reuse stays with the agent and `/plan-execute`.
 
-Because it is a `roborepo delivery` command, adding it to the `guarded-delivery` behavior puts it
-in Claude's `excludedCommands` and allow rules on the next `roborepo update`, and in Codex's command
-rules the same way the other delivery commands get there. How Codex's sandbox treats
+Two existing lists make a RoboRepo command run without approval, and the new command needs both:
+
+| List | What it decides | How the new command gets in |
+| --- | --- | --- |
+| `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs` | Which `roborepo` commands Claude runs outside its sandbox (`excludedCommands`) | Already covered: the list matches by prefix, and `delivery` is on it |
+| The `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json` (kind `commands`, bucket `allow`) | Whether the command needs approval: Claude's `Bash(...)` allow rules, and Codex's `permission-check.mjs` hook | Add `["roborepo", "delivery", "worktree"]` to its commands |
+
+Both reach the live harness config on the next `roborepo update`. How Codex's sandbox treats
 `.git/worktrees/` writes from this command is not verified; `/plan-promote` should check it.
 
-### 6. Inventory and rule text
+### 6. Recording how to make an agent action run without approval
+
+Each time an automated step needs approval, someone works out the same answer again: which list
+decides the sandbox, which decides approval, and why a guarded RoboRepo command beats an allow rule
+for a raw command. `local/skills/roborepo-development/SKILL.md` gets a short section, "Letting
+agents run an action without approval", with the pattern this plan follows:
+
+1. Wrap the action in a `roborepo` command that checks its inputs and refuses unsafe states, rather
+   than allowing the raw command (`git`, `gh`, a shell pattern). An allow rule matches text; it
+   cannot check where a command writes or what state it starts from.
+2. Add the command's definition under `manifests/platform/cli/command-definitions/`.
+3. Add it to a `commands` behavior in `manifests/inventory/agent-permissions.json`, usually an
+   existing one with bucket `allow`. That one entry renders Claude's allow rule and Codex's command
+   approval, and shows it in the Config panel.
+4. If it cannot run inside Claude's sandbox, add its subcommand to
+   `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` with the reason, unless a prefix already covers it. Never
+   exclude a command that launches other programs.
+5. Run `roborepo update`, then run the command from a fresh session in default mode and confirm no
+   prompt.
+
+The section points at `roborepo delivery worktree` and `roborepo delivery update-main` as worked
+examples, and at the case study below for the reasoning.
+
+### 7. Inventory and rule text
 
 | File | Change |
 | --- | --- |
@@ -292,8 +320,23 @@ rules the same way the other delivery commands get there. How Codex's sandbox tr
 - [ ] Extend the synthetic provider check for the default and the override.
 - [ ] Update the inventory, the two rule files, `/plan-execute`, and the docs listed under
       Documentation impact.
+- [ ] Add the "Letting agents run an action without approval" section to
+      `local/skills/roborepo-development/SKILL.md`.
 - [ ] Run `roborepo update`, then create and enter a worktree under `~/.worktrees/roborepo/` from a fresh
       desktop session and from `claude -p` in default and auto mode.
+
+### After merge, before `/plan-close` completes
+
+- [ ] Write a case study with the `case-study` skill about how RoboRepo builds its list of actions
+      agents may run outside the sandbox without approval. Subject: the decision to wrap each such
+      action in a guarded `roborepo` command, recorded once in `agent-permissions.json` and the
+      sandbox exclusion list, and rendered for each harness, instead of allowing raw commands per
+      harness. Use this plan's worktree creation and entry as the main example, and cite the
+      merged code. Save it where the owner keeps case studies; if Closing a plan writes its case
+      study to a folder you chose once (`r39y8kgu`) has landed, `/plan-close` does this step.
+
+This runs after merge because the case study describes landed code. The task stays unchecked until
+the case study exists, so `/plan-close` cannot complete the plan without it.
 
 ## Validation
 
@@ -338,6 +381,8 @@ Live acceptance, after `roborepo update`:
 | `docs/internal/harness-provider-interface.md` | Document `permissions.trustWorktreeFolder`, its default, and each provider's choice |
 | `docs/internal/hooks-internals.md` | Add the `PermissionRequest` hook and why `PreToolUse` cannot do this |
 | `docs/user/reference/repositories.md` | Say where worktrees go, that `roborepo delivery worktree` creates them, and that entering them needs no prompt |
+| `local/skills/roborepo-development/SKILL.md` | New section on letting agents run an action without approval (design section 6) |
+| Case study (outside the repo) | Written after merge; see the After merge task |
 | `docs/user/reference/roborepo-cli.md` | Add `roborepo delivery worktree` beside the other delivery commands |
 | `docs/user/reference/config-control-panel.md` | List the new command under Guarded feature delivery, where `update-main` is listed |
 
@@ -363,6 +408,9 @@ Live acceptance, after `roborepo update`:
   check the branch first, and the sandbox would still block the command; a RoboRepo command carries
   the guards and runs outside the sandbox like the other delivery commands. Added at the owner's
   request, so the plan-suite commands can run unattended.
+- 2026-12-05: The pattern for approval-free agent actions goes in the `roborepo-development` skill,
+  not in a user doc. It guides people and agents changing RoboRepo itself, which is who repeats this
+  work. Added at the owner's request.
 - 2026-12-05: Worktree cleanup uses the same per-repo folder as delivery and trust,
   `~/.worktrees/<repo name>` by default. The owner confirmed each repo's worktrees belong there; the
   wider `~/.worktrees` was an inconsistency, not a choice.
