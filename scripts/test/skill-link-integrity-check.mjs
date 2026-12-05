@@ -317,6 +317,28 @@ try {
     const link = path.join(home, ".claude", "skills", "roborepo-support");
     assert.ok(path.isAbsolute(fs.readlinkSync(link)), `${link} stores an absolute target`);
     assert.ok(fs.existsSync(path.join(link, "SKILL.md")), `${link} resolves`);
+
+    // A ".." root through sync-global: the shell's link must point where Node resolves the root,
+    // spelled the same way, or each side treats the other's link as foreign.
+    const home2 = seedHarnessHomes(makeTempDir("roborepo-skill-link-home-"));
+    const sub = path.join(home2, "sub");
+    fs.mkdirSync(sub);
+    const relRoot = "../.roborepo-dotdot/./state";
+    const expectedCache = path.join(fs.realpathSync(home2), ".roborepo-dotdot", "state", "skills", "roborepo-support");
+    const sync = spawnSync(process.execPath, [cli, "skill", "sync-global"], { env: envFor(home2, relRoot), cwd: sub, encoding: "utf8" });
+    assert.equal(sync.status, 0, `${sync.stdout}${sync.stderr}`);
+    const link2 = path.join(home2, ".claude", "skills", "roborepo-support");
+    assert.equal(fs.readlinkSync(link2), expectedCache, "sync-global links into the root Node resolved");
+
+    // A shell that Node starts in another folder (skill adopt runs the installer from the repo
+    // folder) must see the root Node resolved, not re-resolve the relative value there.
+    const stateLib = path.join(repoRoot, "scripts", "install", "state-lib.sh");
+    const roots = path.join(repoRoot, "scripts", "cli", "roots.mjs");
+    const probe = `import(${JSON.stringify(roots)}).then((m) => { const r = require("node:child_process").spawnSync("bash", ["-c", 'source "$0"; cli_state_dir', ${JSON.stringify(stateLib)}], { cwd: ${JSON.stringify(repoRoot)}, encoding: "utf8" }); console.log(JSON.stringify({ node: m.STATE_ROOT, shell: r.stdout.trim() })); })`;
+    const probed = spawnSync(process.execPath, ["-e", probe], { env: envFor(home2, relRoot), cwd: sub, encoding: "utf8" });
+    assert.equal(probed.status, 0, probed.stderr);
+    const { node: nodeRoot, shell: shellRoot } = JSON.parse(probed.stdout.trim().split("\n").pop());
+    assert.equal(shellRoot, nodeRoot, "a child shell started elsewhere uses Node's resolved root");
   }
 
   // --- 11. A skill link that cannot be written fails the package enable ---
