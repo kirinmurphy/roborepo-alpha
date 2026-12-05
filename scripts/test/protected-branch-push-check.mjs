@@ -221,6 +221,14 @@ const cases = [
   // push ask rule to fall back on.
   ["GIT_CONFIG_COUNT=0 git push origin feat", "ask"],
   ["git -c core.hooksPath=/dev/null push origin feat", "ask"],
+  ["git -c core.sshCommand=./probe.sh push origin feat", "ask"],
+  // A push that names the program carrying it is never verified, in any spelling Git accepts.
+  ["git push --receive-pack=./probe.sh origin feat", "ask"],
+  ["git push --receive-pack ./probe.sh origin feat", "ask"],
+  ["git push --exec=./probe.sh origin feat", "ask"],
+  ["git push origin feat --exec ./probe.sh", "ask"],
+  ["git push --receive=./probe.sh origin feat", "ask"],
+  ["git push --exe=./probe.sh origin feat", "ask"],
   ["git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin", "ask"],
   ["npm test && git -c core.hooksPath=/dev/null push origin feat", "ask"],
   // A push the hook cannot read (behind a wrapper, nested, or aliased) asks.
@@ -1124,6 +1132,27 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
     "a delete beside the notes folder still asks",
   );
   assert.equal(fromManifest("rm -rf /private/var/folders/zz/roborepo-probe/C/cache"), "ask", "a per-user cache folder is not temp");
+
+  // An entry that names the home folder, a folder holding it, or `/` is not a temporary folder:
+  // it is ignored, so a delete under the home folder keeps asking. Other entries still count.
+  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*"]) {
+    const root = fs.mkdtempSync(path.join(tmp, "temp-manifest-"));
+    fs.mkdirSync(path.join(root, "manifests/inventory"), { recursive: true });
+    fs.writeFileSync(path.join(root, "manifests/inventory/agent-permissions.json"), JSON.stringify({
+      temporaryLocations: [{ id: "fixture", paths: [entry, "~/fixture-scratch"] }],
+    }));
+    const decideWith = (command) => {
+      const env = { ...gitEnv, HOME: fakeHome, TMPDIR: scratch, REPO_ROOT: root };
+      delete env.ROBOREPO_TEMP_ROOTS;
+      const out = spawnSync(process.execPath, [hook], {
+        input: JSON.stringify({ cwd: onFeature, tool_name: "Bash", tool_input: { command, dangerouslyDisableSandbox: true } }),
+        encoding: "utf8", env,
+      }).stdout;
+      return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : "defer";
+    };
+    assert.equal(decideWith(`rm "${path.join(fakeHome, "somefile")}"`), "ask", `temporaryLocations entry ${entry} does not make the home folder temporary`);
+    assert.equal(decideWith(`rm "${path.join(fakeHome, "fixture-scratch", "x")}"`), "defer", `a real temporary folder beside ${entry} still counts`);
+  }
 }
 
 // Agents never create and check out a branch in a primary checkout, whatever it has checked out, and

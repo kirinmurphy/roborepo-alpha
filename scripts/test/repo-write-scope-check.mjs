@@ -150,6 +150,58 @@ try {
     assert.equal(decide(repoA, target, homeEnv), "ask", `${name} must still ask`);
   }
 
+  // A temporaryLocations entry that names the home folder, a folder holding it, or `/` is ignored:
+  // it would make every file under the home folder writable without a prompt. The other entries
+  // keep working.
+  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*"]) {
+    const fixtureRoot = fs.mkdtempSync(path.join(tmp, "temp-manifest-"));
+    fs.mkdirSync(path.join(fixtureRoot, "manifests/inventory"), { recursive: true });
+    fs.writeFileSync(path.join(fixtureRoot, "manifests/inventory/agent-permissions.json"), JSON.stringify({
+      ...manifest,
+      temporaryLocations: [{ id: "fixture", harnesses: ["claude"], paths: [entry, "~/fixture-scratch"] }],
+    }));
+    const env = { ...homeEnv, REPO_ROOT: fixtureRoot };
+    for (const target of [".zshrc", ".ssh/authorized_keys", "notes/x.md"]) {
+      assert.equal(decide(repoA, path.join(fakeHome, target), env), "ask", `temporaryLocations entry ${entry} must not allow ~/${target}`);
+    }
+    assert.equal(decide(repoA, path.join(fakeHome, "fixture-scratch", "x.md"), env), "allow", `a real temporary folder beside ${entry} still counts`);
+  }
+
+  // A `.git` in the home folder does not turn the home folder into the project: nothing under it is
+  // approved as "inside the current repository". A checkout below it is still its own project.
+  const gitHome = path.join(tmp, "git-home");
+  const homeProject = path.join(gitHome, "project");
+  fs.mkdirSync(path.join(gitHome, ".git"), { recursive: true });
+  fs.mkdirSync(path.join(gitHome, "notes"), { recursive: true });
+  fs.mkdirSync(path.join(homeProject, ".git"), { recursive: true });
+  // No temp-folder allow either: these fixtures sit under the system temp folder.
+  const gitHomeEnv = { HOME: gitHome, TMPDIR: path.join(gitHome, "no-such-tmp") };
+  for (const target of [".claude/settings.json", ".zshrc", ".ssh/authorized_keys", "notes/x.md"]) {
+    for (const cwd of [gitHome, path.join(gitHome, "notes")]) {
+      assert.notEqual(decide(cwd, path.join(gitHome, target), gitHomeEnv), "allow", `a home-folder repository must not allow ~/${target}`);
+    }
+  }
+  assert.equal(decide(homeProject, path.join(homeProject, "src/x.js"), gitHomeEnv), "allow", "a checkout below a home-folder repository is still a project");
+  assert.notEqual(decide(homeProject, path.join(gitHome, ".zshrc"), gitHomeEnv), "allow", "and the home folder stays outside it");
+
+  // Inside the checkout, a write to Git's own folder, Claude's project settings, or MCP server
+  // definitions is left to the harness's own rules; so is one under a harness home or ~/.ssh when
+  // the checkout lives there. Reads and ordinary source files keep the allow.
+  for (const target of [".git/config", ".git/hooks/pre-commit", ".claude/settings.json", ".claude/settings.local.json", ".mcp.json", "packages/a/.mcp.json"]) {
+    for (const tool of ["Write", "Edit"]) {
+      assert.equal(decide(repoA, path.join(repoA, target), {}, tool), "defer", `${tool} to ${target} inside the checkout defers`);
+    }
+  }
+  assert.equal(decide(repoA, path.join(repoA, ".git/config"), {}, "Read"), "allow", "reading .git/config inside the checkout is allowed");
+  for (const target of [".github/workflows/ci.yml", ".claude/skills/x/SKILL.md", "src/settings.json", ".gitignore"]) {
+    assert.equal(decide(repoA, path.join(repoA, target)), "allow", `${target} inside the checkout is an ordinary file`);
+  }
+  for (const folder of [".claude", ".codex", ".roborepo", ".ssh"]) {
+    const checkout = path.join(gitHome, folder, "checkout");
+    fs.mkdirSync(path.join(checkout, ".git"), { recursive: true });
+    assert.equal(decide(checkout, path.join(checkout, "x.md"), gitHomeEnv), "defer", `a checkout under ~/${folder} defers`);
+  }
+
   // The allow follows the tool's gate and scope: switching either off hands the call back to the
   // static rules instead of approving it here.
   const gateState = path.join(tmp, "gate-state");

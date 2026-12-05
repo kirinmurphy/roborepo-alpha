@@ -64,6 +64,14 @@ const VALUE_OPTIONS = new Set(['--repo', '-o', '--push-option', '--receive-pack'
 const UNCLASSIFIABLE_OPTIONS = new Set(['--all', '--branches', '--mirror'])
 // Skips the pre-push backstop, so a push carrying it is never allowed without a prompt.
 const SKIPS_BACKSTOP = new Set(['--no-verify'])
+// Options that name the program Git runs to carry the push. A verified push says only that the
+// destination refs are safe, so it never covers one of these. Git accepts any unambiguous
+// abbreviation of a long option (`--receive`, `--exe`), with or without `=value`.
+const TRANSPORT_PROGRAM_OPTIONS = ['--receive-pack', '--exec']
+function namesTransportProgram(arg) {
+  const name = arg.split('=')[0]
+  return name.length > 2 && TRANSPORT_PROGRAM_OPTIONS.some((option) => option.startsWith(name))
+}
 // `roborepo plans` pushes this branch with Git hooks off, so a push that reaches either guard is a
 // hand-made one.
 const PLANS_STORE_BRANCH = 'repo-plans'
@@ -707,6 +715,7 @@ function classifyPush(cwd, args) {
     }
     if (UNCLASSIFIABLE_OPTIONS.has(arg)) return ask(`\`git push ${arg}\` can include a protected branch`)
     if (SKIPS_BACKSTOP.has(arg)) return ask(`\`${arg}\` skips the pre-push check`)
+    if (namesTransportProgram(arg)) return ask(`\`${arg.split('=')[0]}\` names the program that carries this push`)
     // A redirect (`2>/dev/null`, `> out.log`) changes nothing about where the push lands.
     const redirect = /^(\d*|&)(>>?|<)(.*)$/.exec(arg)
     if (redirect) {
@@ -917,10 +926,26 @@ function manifestTemporaryLocations() {
   for (const root of candidates) {
     const locations = readJson(path.join(root, 'manifests', 'inventory', 'agent-permissions.json'))?.temporaryLocations
     if (!Array.isArray(locations)) continue
-    return locations.flatMap((location) => location.paths ?? [])
-      .map((folder) => (folder.startsWith('~/') ? path.join(home, folder.slice(2)) : folder))
+    return usableTemporaryLocations(locations.flatMap((location) => location.paths ?? []), home)
   }
   return []
+}
+
+// The listed folders with `~` expanded, without any entry that is not a temporary folder at all:
+// the home folder, a folder that holds it, or `/`. Such an entry would make every delete under the
+// home folder count as temporary. `*` stands for one folder name, as in inTemp.
+function usableTemporaryLocations(folders, home) {
+  const homes = [home, realDirectory(home)].map((dir) => dir.split('/'))
+  return folders
+    .filter((folder) => typeof folder === 'string')
+    .map((folder) => (folder === '~' ? home : folder.startsWith('~/') ? path.join(home, folder.slice(2)) : folder))
+    .filter((folder) => path.isAbsolute(folder))
+    .map((folder) => path.resolve(folder).replace(/\/+$/, ''))
+    .filter((folder) => {
+      const want = folder.split('/')
+      return !homes.some((have) => have.length >= want.length
+        && want.every((part, i) => (part === '*' ? have[i] !== '' : part === have[i])))
+    })
 }
 // Shell words that start a command without being its program.
 const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'time', 'exec', 'command', 'builtin', 'nohup', 'nice', 'sudo', 'env'])

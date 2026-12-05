@@ -117,12 +117,19 @@ const expandHome = (p) => (p === '~' ? home : p.startsWith('~/') ? path.join(hom
 // The manifest's temporaryLocations: the one list of folders agents use for temporary files, each
 // with a cleanup, so reading and writing there never needs a prompt. TMPDIR joins it because it is
 // a system temp folder whose path differs per process (Claude's sandbox points it under /tmp).
+//
+// An entry that is the home folder, a folder that holds it, or `/` is not a temporary folder at
+// all: honoring it would allow every write under the home folder. Such an entry is ignored.
 const temporaryLocations = [
   os.tmpdir(),
   ...(platform?.manifest.temporaryLocations ?? [])
     .filter(location => (location.harnesses ?? []).includes('claude'))
     .flatMap(location => location.paths ?? [])
-    .map(expandHome),
+    .filter(folder => typeof folder === 'string')
+    .map(expandHome)
+    .filter(folder => path.isAbsolute(folder))
+    .map(folder => path.resolve(folder))
+    .filter(folder => !holdsHome(folder) && !holdsHome(realpath(folder))),
 ]
 
 // The managed harness homes: correct to write whichever repository is in use, and write-guard.mjs
@@ -135,6 +142,12 @@ const harnessHomes = [
 ]
 
 const contains = (dir, target) => target === dir || target.startsWith(dir + path.sep)
+
+// Whether the home folder is `dir` or sits below it. `dir` may be a temporary-location pattern.
+function holdsHome(dir) {
+  const pattern = dir.replace(/[\\/]+$/, '')
+  return [home, realpath(home)].some(folder => inLocation(pattern, folder))
+}
 
 // Containment for a temporary location, where `*` stands for exactly one folder name: macOS keeps a
 // temp folder per user at /private/var/folders/<xx>/<id>/T, beside cache folders that are not
@@ -183,7 +196,12 @@ function repositoryRoot(start) {
     // `.git` is a directory in a normal checkout and a file in a linked worktree; either marks a
     // root, so no stat-type check is wanted here. The root is resolved before being returned so it
     // compares correctly against a resolved target — see realpath() above.
-    if (fs.existsSync(path.join(dir, '.git'))) return realpath(dir)
+    // A `.git` in the home folder or above it (a dotfiles repository, a stray `git init`) does not
+    // make everything under the home folder one project, so it is no repository here.
+    if (fs.existsSync(path.join(dir, '.git'))) {
+      const found = realpath(dir)
+      return holdsHome(found) ? null : found
+    }
     const up = path.dirname(dir)
     if (up === dir) return null
     dir = up
@@ -271,6 +289,24 @@ const isRead = input.tool_name === 'Read'
 const zone = root ? (isRead ? repositoryFamily(root) : [root]) : []
 
 const inZone = zone.find(dir => contains(dir, target))
+
+// Files a write must not reach on this hook's approval even inside the checkout, because they
+// decide what the agent may do or run code outside the sandbox: the harness homes and ~/.ssh, Git's
+// own folder (hooks, config), Claude's project settings, and MCP server definitions. The hook says
+// nothing for them, so the harness's own rules and protected-path prompts decide.
+function guardedWriteTarget() {
+  const realHome = realpath(home)
+  const homeFolders = [...harnessHomes, path.join(home, '.ssh')]
+    .flatMap(dir => [dir, path.join(realHome, path.relative(home, dir))])
+  if (homeFolders.some(dir => contains(dir, target))) return true
+  const parts = target.split(path.sep)
+  const name = parts.at(-1)
+  if (parts.includes('.git')) return true
+  if (name === '.mcp.json') return true
+  return parts.at(-2) === '.claude' && /^settings.*\.json$/.test(name)
+}
+if (inZone && !isRead && guardedWriteTarget()) noop()
+
 if (inZone) {
   process.stdout.write(
     JSON.stringify({

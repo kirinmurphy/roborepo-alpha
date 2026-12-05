@@ -3,6 +3,7 @@ import fs from 'node:fs'
 const input = JSON.parse(fs.readFileSync(0, 'utf8'))
 const toolInput = input.tool_input || {}
 const command = toolInput.command || ''
+const program = command.trim()
 const cwd = input.cwd || process.cwd()
 
 const hasTail = s => /\|\s*tail\b/.test(s)
@@ -13,7 +14,11 @@ const addTail = s => hasTail(s) ? s : `${s} 2>&1 | tail -n 120`
 // those are left alone. The auto-approve branch below checks every command itself.
 const compound = /[;&|<>`\n]|\$\(/.test(command)
 
+// A call that asks to leave the sandbox is never approved here: the developer decides that one.
+const leavesSandbox = toolInput.dangerouslyDisableSandbox === true
+
 const allow = (nextCommand, reason = 'Rewriting Bash command to a lower-noise form', { checked = false } = {}) => {
+  if (leavesSandbox) return
   if (compound && !checked) return
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
@@ -37,17 +42,15 @@ const allow = (nextCommand, reason = 'Rewriting Bash command to a lower-noise fo
 // short list of read-only / repo-local safe commands (optionally prefixed by a no-op
 // `cd <cwd> &&`), strip the cd and auto-allow, but only when nothing else is chained on.
 //
-// SAFE = read-only inspection (grep/git status|diff|log/ls/cat-of-known) or this repo's own
-// maintenance scripts and CLI. Anything with rm/mv/write redirection beyond /tmp is NOT here.
+// SAFE = read-only inspection (grep/git status|diff|log/ls) or this repo's own maintenance
+// scripts. Nothing here writes a file, deletes a ref, or runs a program the command names.
 const SAFE_PREFIXES = [
   /^grep\b/,
-  /^git (status|diff|log|show|branch)\b/,
-  /^git mv\b/,
+  /^git (status|diff|log|show)\b/,
   /^ls\b/,
   /^bash scripts\/(doctor|verify-install)\.sh\b/,
   /^bash scripts\/(test\/test-cli|test\/test-install-collisions|build\/link-skills|build\/render-rules)\.sh\b/,
   /^bash scripts\/install\//,
-  /^node scripts\/cli\/main\.mjs\b/,
 ]
 
 // Strip a single redundant `cd <cwd> &&` (or `cd "<cwd>" &&`) at the very front. Only when the
@@ -60,13 +63,40 @@ const stripRedundantCd = s => {
   return s
 }
 
+// A prefix says which program runs, not what its arguments make it do. These are the arguments
+// that turn a read-only program into one that writes a file or runs another program.
+const writesOrRuns = part => {
+  const [name, ...args] = part.split(/\s+/).filter(Boolean)
+  if (name === 'git') {
+    // `--output` (and any abbreviation Git accepts) writes the diff to a file.
+    return args.some(arg => /^--out/.test(arg))
+  }
+  if (name === 'bash') {
+    // `scripts/install/../../x.sh` matches the prefix and runs a script from anywhere.
+    return (args[0] || '').split('/').includes('..')
+  }
+  if (name === 'sort') {
+    // -o / --output write a file; --compress-program runs one. GNU sort accepts unique
+    // abbreviations of long options and `o` inside a cluster of short ones.
+    return args.some(arg => /^--(o|co)/.test(arg) || /^-[A-Za-z]*o/.test(arg))
+  }
+  if (name === 'uniq') {
+    // A second operand is an output file. As a pipeline filter uniq needs no operand at all,
+    // so anything but an option (and the number -f, -s or -w takes) is refused.
+    return args.some((arg, i) => !/^--?[A-Za-z][A-Za-z-]*(=?\d+)?$/.test(arg)
+      && !(/^\d+$/.test(arg) && /^-[A-Za-z]*[fsw]$/.test(args[i - 1] || '')))
+  }
+  return false
+}
+
 // A prefix only describes the first command. The approval covers the whole string, so it holds only
 // when every command in it is safe: a pipeline of safe commands and read-only filters, with no
 // `;`, `&&`, `||`, background `&`, redirection, or substitution. A `|` inside quotes splits a
 // pattern apart, which only ever fails closed.
 const READ_ONLY_FILTERS = /^(head|tail|wc|sort|uniq|cut|grep)\b/
 const onlySafeCommands = s => !/[;&<>`\n]|\$\(|\|\|/.test(s)
-  && s.split('|').every((part, i) => (i === 0 ? SAFE_PREFIXES : [...SAFE_PREFIXES, READ_ONLY_FILTERS]).some(re => re.test(part.trim())))
+  && s.split('|').every((part, i) => (i === 0 ? SAFE_PREFIXES : [...SAFE_PREFIXES, READ_ONLY_FILTERS]).some(re => re.test(part.trim()))
+    && !writesOrRuns(part.trim()))
 
 const normalized = stripRedundantCd(command.trim())
 if (onlySafeCommands(normalized)) {
@@ -99,24 +129,20 @@ if (
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+lint\b/.test(command) ||
-  /\bpnpm\b.*\blint\b/.test(command) ||
-  /\byarn\s+lint\b/.test(command) ||
-  /\bbun\s+run\s+lint\b/.test(command)
-) {
+// A rewrite is an approval, so it covers only a command whose program is one of these build, lint,
+// or typecheck runners. Matching the words anywhere would also approve any command that merely
+// mentions them, such as `gh issue list --search "pnpm build"`.
+const SCRIPT_RUNNER = String.raw`(?:npm\s+run|pnpm(?:\s+(?:-r|--recursive))?(?:\s+--filter(?:\s+|=)\S+)?(?:\s+run)?|yarn(?:\s+run)?|bun\s+run)`
+const runsScript = name => new RegExp(`^${SCRIPT_RUNNER}\\s+${name}\\b`).test(program)
+const runsTsc = /^(?:npx\s+)?tsc(?=\s|$)/.test(program)
+
+if (runsScript('lint')) {
   allow(addTail(command))
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+typecheck\b/.test(command) ||
-  /\bpnpm\b.*\btypecheck\b/.test(command) ||
-  /\byarn\s+typecheck\b/.test(command) ||
-  /\bbun\s+run\s+typecheck\b/.test(command) ||
-  /\btsc\b/.test(command)
-) {
-  const next = /\btsc\b/.test(command) && !/--pretty\b/.test(command)
+if (runsScript('typecheck') || runsTsc) {
+  const next = runsTsc && !/--pretty\b/.test(command)
     ? command.replace(/\btsc\b/, 'tsc --pretty false')
     : command
 
@@ -124,14 +150,7 @@ if (
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+build\b/.test(command) ||
-  /\bpnpm\b.*\bbuild\b/.test(command) ||
-  /\byarn\s+build\b/.test(command) ||
-  /\bbun\s+run\s+build\b/.test(command) ||
-  /\bnext\s+build\b/.test(command) ||
-  /\bvite\s+build\b/.test(command)
-) {
+if (runsScript('build') || /^(?:next|vite)\s+build(?=\s|$)/.test(program)) {
   allow(addTail(command))
   process.exit(0)
 }

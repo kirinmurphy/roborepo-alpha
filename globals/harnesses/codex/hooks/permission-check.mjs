@@ -188,11 +188,13 @@ const matches = allCommandRules().filter((r) => matchesPrefix(commandTokens, r.t
 const rule = matches.find((r) => r.bucket === 'deny')
   || matches.find((r) => r.bucket === 'ask') || matches[0]
 if (!rule) process.exit(0)
-if (rule.bucket === 'allow' && /[;&|<>`\n]|\$\(/.test(command)) process.exit(0)
 
+// The push guard decides every generic push, whichever bucket push-code is in. Under an agent
+// identity the bucket is allow, and an allow that skipped the guard would cover a push to a
+// protected branch or one that names its own transport program.
 const genericPush = (r) => r.behaviorId === 'push-code'
   && r.tokens.length === 2 && r.tokens[0] === 'git' && r.tokens[1] === 'push'
-if (rule.bucket === 'ask' && genericPush(rule)) {
+if (rule.bucket !== 'deny' && matches.some(genericPush)) {
   // Do not let the generic push exception swallow an explicit personal ask for the same or a matching prefix.
   const otherAsk = matches.some((r) => r.bucket === 'ask' && !genericPush(r))
   const output = verifiedPushDecision(input)
@@ -208,6 +210,7 @@ if (rule.bucket === 'ask' && genericPush(rule)) {
     process.exit(0)
   }
 }
+if (rule.bucket === 'allow' && /[;&|<>`\n]|\$\(/.test(command)) process.exit(0)
 
 // Defer confirmations to native prompt rules. An allow here cannot grant a pending escalation.
 if (rule.bucket === 'ask' || (approvalRequest && rule.bucket === 'allow')) process.exit(0)
