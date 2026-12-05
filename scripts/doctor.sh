@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-readonly STATE_DIRNAME="${STATE_DIRNAME:-.roborepo}"  # single shell def lives in scripts/install/state-lib.sh (cli_state_dirname); JS twin: STATE_ROOT in scripts/cli/roots.mjs
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,7 +8,7 @@ source "${repo_root}/scripts/build/skill-lib.sh"  # provides list_source_skills 
 # shellcheck source=scripts/lib/manifests-data.sh
 source "${repo_root}/scripts/lib/manifests-data.sh"  # provides source_files (required-file checklist)
 # shellcheck source=scripts/install/state-lib.sh
-source "${repo_root}/scripts/install/state-lib.sh"  # provides read_install_repo
+source "${repo_root}/scripts/install/state-lib.sh"  # provides read_install_repo, cli_state_dir
 
 failed=0
 check_installed=0
