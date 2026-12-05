@@ -1,6 +1,6 @@
 ---
 id: wrisljqw
-next_action: The owner answers the plan's three open questions (goal ids, which moves are gated, when /plan-write asks), then run /plan-promote on this plan.
+next_action:
 blocked_by: []
 depends_on: []
 related: []
@@ -364,3 +364,7 @@ on backlog plans only, and `roborepo plans goals` prints the seven goals.
      which limits interruptions to real choices. The completion report names the chosen goal, so
      the owner can correct it with a revise.
    - Always ask: the owner confirms every goal, at one question per plan.
+
+## Archived
+
+2026-12-05: Abandoned: the owner decided a config-driven goal link for plans is not necessary.
