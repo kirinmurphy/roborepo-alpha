@@ -1,6 +1,6 @@
 ---
 id: d9ywaa8d
-next_action: Human approval of PR #126 at 55e2529d55c199425ac70f75721b0cbf1b6111b1, recorded through /plan-review; then merge the PR and run /plan-close.
+next_action: Merge PR #126 (approved at 55e2529d55c199425ac70f75721b0cbf1b6111b1), then run /plan-close.
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "q6lj4w96", "vzgsx5vz", "i5mnkm7z", "pvgx8oh7"]
@@ -374,6 +374,7 @@ does not re-present the whole implementation. The approval is recorded with
 - Base failure: `scripts/test/package-catalog-check.mjs` still fails on `main` at 483dcbf3 ("tighten should be last in Code Conventions")
 - Review sync 2: main moved to 4ce6f688 during review; sync-base merged it at 55e2529d (20 skill-link files, none shared with the branch; `git diff main...HEAD` byte-identical to the pass-4 scope); lifecycle and plan-suite-skills checks passed at 55e2529d
 - PR CI green at 55e2529d55c199425ac70f75721b0cbf1b6111b1 (check macos-latest, check ubuntu-latest, windows-installer)
+- Approval: the user answered "Approve this commit" on 2026-12-05 to the /plan-review question naming commit 55e2529d55c199425ac70f75721b0cbf1b6111b1
 
 ### Result
 - Status: complete
