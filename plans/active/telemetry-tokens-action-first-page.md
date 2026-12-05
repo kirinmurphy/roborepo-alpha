@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Read CI on pull request 106 at 7e17065a; once it passes, run /plan-execute to submit this plan for review. After merge, /plan-close updates the installed build and deletes the old Claude Code captures (user approved, Decision Log 2026-12-05)
+next_action: Read CI on pull request 106 at 9bf280ae; once it passes, run /plan-execute to submit this plan for review. After merge, /plan-close updates the installed build and deletes the old Claude Code captures (user approved, Decision Log 2026-12-05)
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -343,6 +343,20 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   apart from changes to the global setup. Outside activity is named as such. The unscoped page's
   prompt is unchanged apart from the third block.
 
+### Phase 8: Point section 3 at its sessions
+
+Added after the user's review of section 3 (Decision Log, 2026-12-05). Supersedes Phase 6's change
+to try per row.
+
+- A row shows only with at least 5 problem sessions on the side with more problems (the shared
+  policy's 3 stays for Explore and the oracle).
+- Each row lists the sessions with the condition that had the problem, with each one's measured
+  cause; the problem ledger carries the spike cause for this. A fix is named, with "Mark as tried",
+  only when most of those sessions share a measured cause; otherwise the row says to open them.
+- "Expected" hides a row in this browser (with Undo), and the copied prompt tells the agent not to
+  recommend changing it.
+- One line per row: condition, outcome, "N vs M sessions" (full comparison on hover).
+
 ### Phase 7: Drop the old Claude Code counts
 
 Added after the user's review of section 3 (Decision Log, 2026-12-05).
@@ -381,6 +395,8 @@ Added after the user's review of section 3 (Decision Log, 2026-12-05).
 - [x] Phase 6: repo-scoped prompt names the repo, compares it with all repos, and separates repo
   changes from global ones
 - [x] Phase 7: handling for captures recorded under the old count removed from code, page and docs
+- [x] Phase 8: section 3 rows need 5 problem sessions, list their sessions, name a fix only from a
+  shared measured cause, and can be marked Expected
 
 ## Validation
 
@@ -618,6 +634,11 @@ Added after the user's review of section 3 (Decision Log, 2026-12-05).
   conditions presentation, waste, docs references and style scale checks pass; Tokens page,
   conditions and documentation browser tests 19/19. Phase 7 came after the eighth Validator pass
   and was not validated by the loop; `/plan-review`'s Validator covers it.
+- Phase 8 at 9bf280ae: token report, correctness, detector rules, conditions presentation and
+  matrix, audit tier 1, oracle (check, core, evidence), style scale and docs references pass;
+  Tokens page, conditions and documentation browser tests 19/19; pre-push doctor 103 checks. Live
+  page observed: section 3 now reads "Nothing stands out yet". Not validated by the loop;
+  `/plan-review`'s Validator covers it.
 
 ## Decision Log
 
@@ -797,6 +818,15 @@ Added after the user's review of section 3 (Decision Log, 2026-12-05).
 - 2026-12-05 (execution): Kept the placement of captures that carry no `counter`, for Codex: it
   serves records from before counters were labelled, but deleting it means deleting the Codex
   history too, which the user did not ask for.
+- 2026-12-05 (user decision): Section 3 stops naming a change from the condition alone. The user
+  found "Turn off the security audit package" a shot in the dark, since they had run that audit on
+  purpose, and asked whether spikes are faulty. Proposed: a higher bar, the sessions behind each
+  row with their causes, a fix only from a measured cause, an Expected mark, one line per row. The
+  user answered "Yes, rework it". Supersedes Phase 6's change to try per row.
+- 2026-12-05 (execution): The bar is 5 problem sessions on the side with more problems, applied in
+  the page model only; the conditions policy (3 per side) is shared with Explore and the oracle and
+  stays. Expected marks live in browser storage: they are a per-viewer convenience, and losing them
+  only brings rows back.
 
 ## Related plans
 
