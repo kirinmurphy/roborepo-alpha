@@ -21,9 +21,11 @@ approves an action that runs outside the agent's sandbox, or that changes the po
 agent, without the developer seeing a prompt.
 
 This plan fixes the confirmed leads. Each fix names the rule it enforces (its invariant), the
-smallest change that enforces it, and a regression test that fails today (C1, a refactor, is covered
-by C2's tests). The plan does not change how permissions are presented or who owns them; Audit
-Global Agent Permissions Management (`permva27`) covers that question.
+smallest change that enforces it, and a regression test that fails today. Three exceptions are
+confirming checks rather than failing tests: C1 (a refactor, covered by C2's tests), the
+`plans stop-servers` assertion, and the signed-commit fixture, whose outcome is unknown. The plan does not
+change how permissions are presented or who owns them; Audit Global Agent Permissions Management
+(`permva27`) covers that question.
 
 ## Context
 
@@ -175,9 +177,9 @@ fails today.
 
 | Hook | Invariant | Change | Regression test |
 | --- | --- | --- | --- |
-| **A1** `globals/system/hooks/claude/minimize-bash-output.mjs` and `globals/harnesses/codex/hooks/minimize-bash-output.mjs` | A rewrite approves only an anchored lint, typecheck, or build invocation, never a call with `dangerouslyDisableSandbox: true` | Match the program position (`tsc`, `npx tsc`, `pnpm [-r] [--filter X] build\|lint\|typecheck`) instead of a word anywhere; when `dangerouslyDisableSandbox` is true, emit nothing | `scripts/test/minimize-bash-output-check.mjs`: the four lead-4 commands and any rewrite with `dangerouslyDisableSandbox` get no `allow`; `pnpm build` and `npx tsc --noEmit` still rewrite |
+| **A1** `globals/system/hooks/claude/minimize-bash-output.mjs` and `globals/harnesses/codex/hooks/minimize-bash-output.mjs` | A rewrite approves only an anchored lint, typecheck, or build invocation, never a call with `dangerouslyDisableSandbox: true` | Match the forms rewritten today only at the program position, never as a word anywhere: `tsc`, `npx tsc`, `npm run`, `pnpm [-r] [--filter X]`, `yarn` or `bun run` followed by `build\|lint\|typecheck`, `next build`, `vite build`; when `dangerouslyDisableSandbox` is true, emit nothing | `scripts/test/minimize-bash-output-check.mjs`: the four lead-4 commands and any rewrite with `dangerouslyDisableSandbox` get no `allow`; `pnpm build`, `npm run lint`, `yarn typecheck`, `next build` and `npx tsc --noEmit` still rewrite |
 | **A3** `globals/system/hooks/claude/minimize-bash-output.mjs` `SAFE_PREFIXES` and `READ_ONLY_FILTERS` | Auto-approval covers read-only inspection only | Drop `git branch`, `git mv`; refuse `--output`/`--output=` on `git diff\|log\|show`; refuse `sort -o`, `--output`, `--compress-program`, and a second operand to `uniq`; normalize script paths and refuse `..` segments; drop the `node scripts/cli/main.mjs` prefix, since it covers every RoboRepo command and the permission manifest already decides those | Same check file: each lead-5 command gets no `allow`; `git log \| sort`, `git diff --stat` still allowed |
-| **A2** `globals/system/hooks/claude/protected-branch-push.mjs` and `globals/harnesses/codex/hooks/protected-branch-push.mjs` | `VERIFIED` means only that the destination refs are safe, so it never covers a push that names a transport program | `classifyPush` returns ask for `--receive-pack`, `--exec`, and their `=` forms. (`git -c … push` already asks, through the caller's `configured` check.) | `scripts/test/protected-branch-push-check.mjs`: the three lead-11 forms return `ask`; `git -c core.sshCommand=x push` keeps asking; a plain `git push backup feature` stays `allow`. `globals/harnesses/codex/hooks/permission-check.mjs` relays the `ask` |
+| **A2** `globals/system/hooks/claude/protected-branch-push.mjs` and `globals/harnesses/codex/hooks/protected-branch-push.mjs` | `VERIFIED` means only that the destination refs are safe, so it never covers a push that names a transport program | `classifyPush` returns ask for `--receive-pack`, `--exec`, and their `=` forms. (`git -c … push` already asks, through the caller's `configured` check.) | `scripts/test/protected-branch-push-check.mjs`: the three lead-11 forms return `ask`; `git -c core.sshCommand=x push` keeps asking; a plain `git push backup feature` stays `allow`. `globals/harnesses/codex/hooks/permission-check.mjs` answers `deny` for them (Codex PreToolUse cannot ask, and it denies any push the guard does not verify) |
 | **A4** `globals/harnesses/claude/hooks/repo-write-scope.mjs` | The write zone is a project checkout, never the home folder or its ancestor; harness homes and Git internals always defer | Treat a repository root equal to `os.homedir()` or above it as no repository; before the in-zone `allow`, defer for harness homes (`~/.claude`, `~/.codex`, `~/.roborepo`), `~/.ssh`, `.git/`, `.claude/settings*.json`, and `.mcp.json` | `scripts/test/repo-write-scope-check.mjs`: the lead-12 targets get no `allow` with `$HOME/.git` present; an in-repo source file still gets `allow`; `.git/config` inside the checkout defers |
 
 ### B. Command rules (leads 2, 3)
@@ -187,7 +189,8 @@ example `inspect-install`) that shares one bucket: `allow`, `ask` or `deny`.
 
 Invariant: a command in the `allow` bucket of `manifests/inventory/agent-permissions.json` is either
 read only, or a guarded command that validates its own target and runs no program the agent chose.
-Any other command that mutates and runs outside the sandbox needs an `ask` rule.
+Any other command that mutates and runs outside the sandbox has no `allow` rule, so it prompts.
+The three `ask` entries below make that explicit where a nearby `allow` prefix once covered it.
 
 The guarded behaviors already in `allow` are `plan-store-commands`, `plan-lifecycle`,
 `guarded-delivery` and `check-github-identity`. Each command in them checks what it acts on (a plan
@@ -214,7 +217,9 @@ those behaviors in `allow`.
 Regression test, added to `scripts/test/agent-permission-defaults-check.mjs`:
 
 - It renders the permissions and compares each `roborepo` allow rule with the sandbox exclusion list
-  (`ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs`).
+  (`ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs`, which is
+  module-private today: export it, or read the `roborepo` entries of the exported
+  `CLAUDE_SANDBOX_EXCLUDED_COMMANDS`).
 - It fails when they overlap in either direction. The allow rule can be a prefix of the excluded
   entry (lead 3's shape: `roborepo git` over `git worktrees`). Or the excluded entry can be a
   prefix of the allow rule (lead 2's shape: `plans` over `plans sync-base`).
@@ -343,14 +348,16 @@ then the low-reach ones (A3, A4, D2). E2 comes last although lead 1 is high reac
 closes its cheapest path, and E2 is the largest change and alters how RoboRepo itself is
 developed. Implementation may reorder within a tier.
 
-- [ ] A1: `minimize-bash-output.mjs` (Claude and Codex) rewrites only a command whose program is
-      `tsc`, `npx tsc`, or `pnpm [-r] [--filter X] build|lint|typecheck`, and emits nothing when
-      `dangerouslyDisableSandbox` is true. Extend `scripts/test/minimize-bash-output-check.mjs` with
-      the four lead-4 commands (no `allow`) and `pnpm build`, `npx tsc --noEmit` (still rewritten)
+- [ ] A1: `minimize-bash-output.mjs` (Claude and Codex) rewrites only when one of today's build,
+      lint or typecheck forms sits at the program position (list under group A), and emits nothing
+      when `dangerouslyDisableSandbox` is true. Extend `scripts/test/minimize-bash-output-check.mjs`
+      with the four lead-4 commands and a `pnpm build` call with `dangerouslyDisableSandbox: true`
+      (no `allow`), and `pnpm build`, `npm run lint`, `next build`, `npx tsc --noEmit` (still
+      rewritten)
 - [ ] A2: both `protected-branch-push.mjs` copies return `ask` for `--receive-pack`, `--exec`, and
       their `=` forms. Extend `scripts/test/protected-branch-push-check.mjs` with
       the three lead-11 forms and a plain feature push that stays `allow`; assert Codex
-      `permission-check.mjs` relays the `ask`
+      `permission-check.mjs` answers `deny` for the three forms
 - [ ] E1: the three hooks that read `temporaryLocations` refuse the home folder, its ancestors and
       `/`, and expand `~` the same way; extend `repo-write-scope-check.mjs` and
       `protected-branch-push-check.mjs`
@@ -392,8 +399,9 @@ developed. Implementation may reorder within a tier.
 
 ## Validation
 
-- Each regression test named above fails on `main` before its fix and passes on the branch. C1 is a
-  refactor with no test of its own; C2's lead-2 and lead-10 fixtures cover it. (The
+- Each regression test named above fails on `main` before its fix and passes on the branch. The
+  exceptions are confirming checks: C1 (a refactor; C2's lead-2 and lead-10 fixtures cover it), the
+  `plans stop-servers` assertion, and the signed-commit fixture. (The
   lead fixtures for 1, 3, 4, 5, 11 and 12 reproduced at `4ce6f688`; the rest at `7f97d8eb`, with
   their source unchanged since.)
 - `npm test` and `npm run check` (`scripts/test/ci.sh`) pass (the change touches hooks, permission
@@ -408,6 +416,9 @@ developed. Implementation may reorder within a tier.
 
 ## Risks
 
+- A1 keeps every build, lint and typecheck form rewritten today, but only at the program
+  position. A command that runs a build through a wrapper (`env X=1 pnpm build`, `time pnpm build`)
+  no longer gets the rewrite and goes through the usual permission flow.
 - Tightening hook allows can add prompts for commands people run often. The Validation list names
   the common ones to keep prompt-free.
 - Neutralizing filters can misreport dirty state, or break a `sync-base` merge, in a repository
