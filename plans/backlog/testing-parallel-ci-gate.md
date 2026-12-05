@@ -162,7 +162,7 @@ under Open questions.
 | --- | --- |
 | `node scripts/test/run-checks.mjs --group ci --jobs 1` and `--jobs 4` | Same files pass in both modes |
 | New `scripts/test/run-checks-parallel-check.mjs` runs the runner with `--test-dir` on a temporary fixture folder: one check starts a background process that keeps writing to its temp folder after exit | The runner exits 1 and names that file and the changed paths |
-| Same check, fixture group with one passing and one failing file, at `--jobs 2` | The runner exits 1, names only the failing file, and prints each file's output unmixed. Because `assert` fails on any non-zero exit, `test-cli.sh` and `npm test` fail too |
+| Same check, fixture group with one passing and one failing file, at `--jobs 2` | The runner exits 1, names only the failing file, and prints each file's output unmixed |
 | `node scripts/test/orphan-test-check.mjs` | Passes; every check is still reached by a runner |
 | Set of check files run by `npm run check`, before and after | Identical |
 | Browser suite with `--groups 1` and with the chosen count | Same 323 tests pass |
@@ -195,4 +195,4 @@ under Open questions.
 `docs/internal/testing.md`: the Test Layers table says the portal UI suite runs against "one
 hermetic server shared by every spec", and the Temporary Files section says each run gets its own
 temp folder. Both change: the suite runs one server per group, and each check file gets its own
-temp folder. Add `--jobs`, `--groups`, and `--record-timings` to the commands it lists.
+temp folder. Add `--jobs`, `--test-dir`, `--groups`, and `--record-timings` to the commands it lists.
