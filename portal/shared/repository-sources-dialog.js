@@ -2,6 +2,7 @@
 // and Settings' inline surface. Top to bottom: auto-discovery (primary), one list of every known
 // repository, then folders (secondary).
 import { portalWireBackdropClose } from "/portal/shared/api.js";
+import "/portal/shared/folder-picker.js";
 import { notifyRepositoriesChanged } from "/portal/shared/repository-list-change.js";
 import * as api from "./repository-sources-api.js";
 import { autoDiscoveryBlock, folderRow, ignoredRow, repositoryRow } from "./repository-sources-templates.js";
@@ -100,14 +101,14 @@ function createRepositorySourcesSurface({ host, info, onPending, onAutoDiscovery
   const foldersSection = surface.querySelector(".sources-folders");
   const surfaceKey = host.closest("dialog") ? "dialog" : "inline";
   const pathId = `repository-source-path-${surfaceKey}`;
-  surface.querySelector("[data-slot=path]").id = pathId;
-  surface.querySelector("[data-slot=add-form] label").setAttribute("for", pathId);
   const slot = (name) => surface.querySelector(`[data-slot="${name}"]`);
   const form = slot("add-form");
-  const pathInput = slot("path");
+  const picker = slot("picker");
   const pathError = slot("path-error");
+  slot("path-label").id = `${pathId}-label`;
   pathError.id = `${pathId}-error`;
-  pathInput.setAttribute("aria-describedby", pathError.id);
+  picker.setAttribute("aria-labelledby", `${pathId}-label`);
+  picker.setAttribute("aria-describedby", pathError.id);
   let payload = null;
   let visibleRepositoryCount = 0;
   let autoDiscoveryEnabled = false;
@@ -119,7 +120,6 @@ function createRepositorySourcesSurface({ host, info, onPending, onAutoDiscovery
     toggle.addEventListener("click", () => setAddFormOpen(form.hidden));
   }
   slot("cancel").addEventListener("click", () => {
-    pathInput.value = "";
     clearPathError();
     setAddFormOpen(false);
   });
@@ -127,20 +127,29 @@ function createRepositorySourcesSurface({ host, info, onPending, onAutoDiscovery
     event.preventDefault();
     addFolder();
   });
-  pathInput.addEventListener("input", clearPathError);
+  picker.addEventListener("change", clearPathError);
+  // While the picker opens a folder its value is about to move, and before the first listing it has
+  // none, so Add waits for both: it never submits the folder the person just left.
+  let adding = false;
+  const syncSubmit = () => {
+    slot("add-submit").disabled = adding || picker.loading || !picker.value;
+  };
+  picker.addEventListener("loadingchange", syncSubmit);
+  syncSubmit();
 
   async function addFolder() {
-    const submit = slot("add-submit");
-    submit.disabled = true;
+    if (adding || picker.loading || !picker.value) return;
+    adding = true;
+    syncSubmit();
     try {
-      const ok = await run(() => api.addSource({ path: pathInput.value }), { onError: handleAddError });
+      const ok = await run(() => api.addSource({ path: picker.value }), { onError: handleAddError });
       if (ok) {
-        pathInput.value = "";
         clearPathError();
         setAddFormOpen(false);
       }
     } finally {
-      submit.disabled = false;
+      adding = false;
+      syncSubmit();
     }
   }
 
@@ -176,7 +185,6 @@ function createRepositorySourcesSurface({ host, info, onPending, onAutoDiscovery
     if (error.code !== "INTENT_REQUIRED") return false;
     pathError.textContent = "Folder not found. Check the path and try again.";
     pathError.hidden = false;
-    pathInput.focus();
     return true;
   }
 
@@ -241,7 +249,8 @@ function createRepositorySourcesSurface({ host, info, onPending, onAutoDiscovery
     form.hidden = !open;
     updateFoldersSectionVisibility();
     updateAddToggleVisibility();
-    if (open) pathInput.focus();
+    // Opens at home the first time, then where the last add left off.
+    if (open) picker.open(picker.value || "~");
   }
 
   function updateFoldersSectionVisibility() {

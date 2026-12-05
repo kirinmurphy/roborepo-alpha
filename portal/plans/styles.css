@@ -1,10 +1,10 @@
 /* The lifecycle collapse point is shared with app.js; smaller breakpoints adjust filters and empty states. */
 main {
   /* Matches the grid gap, so the filter tags row has the same space above and below it. */
-  padding-top: 14px;
-  padding-bottom: 18px;
+  padding-top: var(--space-md);
+  padding-bottom: var(--space-md);
   display: grid;
-  gap: 14px;
+  gap: var(--space-sm);
 }
 .warnings {
   border: 1px solid var(--line);
@@ -22,19 +22,19 @@ main {
   background: var(--bg);
 }
 #plans-header > .inner {
-  padding-top: 8px;
+  padding-top: var(--space-xs);
 }
 #plans-onboarding {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-md);
 }
-.plans-no-repositories-content { gap: 10px 16px; }
+.plans-no-repositories-content { gap: var(--space-sm) var(--space-md); }
 .plans-no-repositories-content p { margin: 0; }
 .plans-no-repositories-content button { white-space: nowrap; }
 .empty-state--with-action {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-md);
 }
 .empty-state-copy { min-width: 0; }
 .empty-state--with-action [data-slot="action"] {
@@ -47,17 +47,17 @@ main {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;
-  gap: 16px;
+  gap: var(--space-md);
   border: 0;
   border-radius: 0;
   background: none;
-  padding: 22px 0;
+  padding: var(--space-lg) 0;
 }
 .empty-state--plain [data-slot="action"] { justify-self: start; }
 .filter-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .filter-chips:empty {
   display: none;
@@ -65,17 +65,17 @@ main {
 .filter-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   border: 1px solid var(--line);
   background: var(--bg);
   border-radius: 5px;
-  padding: 3px 4px 3px 9px;
+  padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-xs);
   font-size: var(--text-2xs);
 }
 .filter-chip-label {
   color: var(--dim);
   text-transform: uppercase;
-  font-size: var(--text-3xs, 10px);
+  font-size: var(--text-2xs);
   letter-spacing: 0.04em;
 }
 .filter-chip-value {
@@ -89,7 +89,7 @@ main {
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
-  padding: 3px 7px;
+  padding: var(--space-2xs) var(--space-xs);
   line-height: 1;
   border-radius: 4px;
 }
@@ -111,30 +111,30 @@ dialog:is(#filters-dialog, #ordering-guard, #ordering-archive)::backdrop {
 }
 .filters-dialog-body {
   display: grid;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--space-sm);
+  padding: var(--space-md);
 }
 .filters-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--line);
 }
 #ordering-guard .filters-dialog-actions { flex-direction: column; }
-:is(#ordering-guard, #ordering-archive) .modal-body { display: grid; gap: 10px; padding: 16px; }
+:is(#ordering-guard, #ordering-archive) .modal-body { display: grid; gap: var(--space-sm); padding: var(--space-md); }
 :is(#ordering-guard, #ordering-archive) .modal-body p { margin: 0; }
 .backlog-archive-title { font-weight: 600; }
-.backlog-archive-reason { display: grid; gap: 6px; }
+.backlog-archive-reason { display: grid; gap: var(--space-xs); }
 .backlog-archive-reason[hidden] { display: none; }
 /* The margin takes back the button's padding, so the icon sits the heading's gap from the age. */
-.backlog-archive { margin-left: -4px; }
+.backlog-archive { margin-left: calc(-1 * var(--space-2xs)); }
 .backlog-archive:hover:not(:disabled) { color: var(--danger); }
 .filter-row {
   display: grid;
   grid-template-columns: 110px 1fr;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 .filter-row label {
   font-size: var(--text-xs);
@@ -173,12 +173,12 @@ dialog:is(#filters-dialog, #ordering-guard, #ordering-archive)::backdrop {
 }
 .search-field #search {
   width: 100%;
-  padding-left: 32px;
+  padding-left: var(--space-xl);
 }
 /* Button chrome (default/secondary, cta, text) is defined globally in portal/shared/base.css via
  * data-btn — no page-local button {} override here. */
 .modal-note {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-xs);
   font-size: var(--text-2xs);
   color: var(--dim);
 }
@@ -195,7 +195,7 @@ dialog:is(#filters-dialog, #ordering-guard, #ordering-archive)::backdrop {
    * the hero's auto margins supply all remaining space. Verified: hero center = gap midpoint
    * at 900px and 1100px viewports. */
   min-height: calc(100vh - 200px);
-  padding: 60px 20px 0;
+  padding: 60px var(--space-lg) 0;
 }
 
 .package-banner[hidden] {
@@ -211,17 +211,17 @@ dialog:is(#filters-dialog, #ordering-guard, #ordering-archive)::backdrop {
 }
 .groups {
   display: grid;
-  gap: 18px;
+  gap: var(--space-md);
 }
 .empty-state {
   border: 1px dashed var(--line);
   border-radius: 8px;
-  padding: 22px 24px;
+  padding: var(--space-lg) var(--space-lg);
   color: var(--dim);
   background: var(--panel);
 }
 .empty-state h2 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-xs);
   color: var(--ink);
   font-size: var(--text-md);
 }
@@ -234,14 +234,14 @@ dialog:is(#filters-dialog, #ordering-guard, #ordering-archive)::backdrop {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--ink);
-  margin: 4px 0 8px;
+  margin: var(--space-2xs) 0 var(--space-xs);
 }
 .group summary {
   cursor: pointer;
   list-style: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .group summary::-webkit-details-marker {
   display: none;
@@ -314,7 +314,7 @@ plan-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 /* As a link: no link underline or link color, and a stronger fill on hover. */
@@ -425,7 +425,7 @@ a:is(.repo-badge, .namespace-badge)[aria-disabled="true"] {
   width: 11px;
   height: 11px;
   border-top-color: var(--ok);
-  margin-left: 6px;
+  margin-left: var(--space-xs);
   vertical-align: -1px;
 }
 
@@ -450,22 +450,22 @@ a:is(.repo-badge, .namespace-badge)[aria-disabled="true"] {
 }
 /* Wide: title, Refresh beside it, then the tabs and Filters pushed to the right edge. */
 .lifecycle-title { order: 0; }
-#refresh { order: 1; margin-left: 10px; }
+#refresh { order: 1; margin-left: var(--space-sm); }
 .lifecycle-tabs {
   order: 2;
   display: flex;
   justify-content: flex-end;
-  gap: 4px;
+  gap: var(--space-2xs);
   margin-left: auto;
 }
-#filters-toggle { order: 3; margin-left: 8px; }
-#plan-import-toggle { order: 4; margin-left: 4px; }
+#filters-toggle { order: 3; margin-left: var(--space-xs); }
+#plan-import-toggle { order: 4; margin-left: var(--space-2xs); }
 /* Refresh is the bare icon, with no button chrome. */
 .icon-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px;
+  padding: var(--space-2xs);
   border: 0;
   border-radius: 4px;
   background: none;
@@ -480,7 +480,7 @@ a:is(.repo-badge, .namespace-badge)[aria-disabled="true"] {
   background: none;
   border: none;
   border-bottom: 2px solid transparent;
-  padding: 8px 12px;
+  padding: var(--space-xs) var(--space-sm);
   color: var(--dim);
   cursor: pointer;
 }
@@ -496,7 +496,7 @@ a:is(.repo-badge, .namespace-badge)[aria-disabled="true"] {
  * selected lifecycle and carries the underline itself. */
 .lifecycle-tabs .overflow-more-trigger {
   font-size: var(--text-sm);
-  padding: 8px 12px;
+  padding: var(--space-xs) var(--space-sm);
   border-bottom: 2px solid transparent;
 }
 .lifecycle-tabs[data-collapsed] .overflow-more-trigger {
@@ -530,7 +530,7 @@ a:is(.repo-badge, .namespace-badge)[aria-disabled="true"] {
   }
   #filters-toggle { order: 1; }
   #plan-import-toggle { order: 2; }
-  #refresh { order: 3; margin-left: 4px; }
+  #refresh { order: 3; margin-left: var(--space-2xs); }
   .lifecycle-tabs .overflow-more-panel {
     left: 0;
     right: auto;
@@ -542,7 +542,7 @@ a:is(.repo-badge, .namespace-badge)[aria-disabled="true"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2xs);
   color: var(--dim);
   font-size: var(--text-xs);
 }
@@ -552,7 +552,7 @@ a:is(.repo-badge, .namespace-badge)[aria-disabled="true"] {
 :not(.backlog-namespace-header) > .backlog-breadcrumb {
   box-sizing: border-box;
   min-height: 44px;
-  padding: 4px 6px 4px 14px;
+  padding: var(--space-2xs) var(--space-xs) var(--space-2xs) var(--space-md);
   background: var(--scope-bar-bg);
 }
 /* The band hangs straight off the lifecycle row's border, unless filter tags or warnings sit between. */
@@ -569,7 +569,7 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 }
 .backlog-breadcrumb a:hover { color: var(--ink); }
 .backlog-breadcrumb [aria-current="page"] { color: var(--ink); font-weight: 600; }
-.backlog-breadcrumb-separator { margin-inline: 6px; color: var(--ink); }
+.backlog-breadcrumb-separator { margin-inline: var(--space-xs); color: var(--ink); }
 /* Reads as the breadcrumb's current page; only its caret says it opens. */
 .backlog-breadcrumb .dropdown-trigger {
   padding: 0;
@@ -581,6 +581,8 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 /* On the label, not the trigger, which would draw a second, detached underline under the caret. */
 .backlog-breadcrumb .dropdown-trigger:hover .dropdown-label { text-decoration: underline; }
 .backlog-directory {
+  /* The pin column's width; a row without a pin pads by the same amount to stay lined up. */
+  --backlog-pin-width: 36px;
   display: grid;
   gap: 0;
   border: 1px solid var(--line);
@@ -592,21 +594,21 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
   color: var(--ink);
   text-decoration: none;
 }
 .backlog-directory > * + * { border-top: 1px solid var(--line); }
 .backlog-directory-item { display: flex; align-items: stretch; }
 .backlog-directory-item:hover { background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
-.backlog-directory-item > .backlog-directory-row { flex: 1; min-width: 0; padding-right: 4px; }
+.backlog-directory-item > .backlog-directory-row { flex: 1; min-width: 0; padding-right: var(--space-2xs); }
 .backlog-directory-item > .backlog-directory-row[href]:hover { background: none; }
 .backlog-pin {
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
+  width: var(--backlog-pin-width);
   border: 0;
   padding: 0;
   background: none;
@@ -626,16 +628,16 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 /* No column for the missing chevron. */
 .backlog-directory-row.has-no-chevron { grid-template-columns: auto minmax(0, 1fr) auto; }
 /* A row with no pin (No namespace) stays lined up with the rows that have one. */
-.backlog-directory > .backlog-directory-row.has-no-chevron { padding-right: 40px; }
+.backlog-directory > .backlog-directory-row.has-no-chevron { padding-right: calc(var(--backlog-pin-width) + var(--space-2xs)); }
 @media (max-width: 560px) {
   /* The counts would squeeze the label until it broke mid-word, so they drop below it. */
-  .backlog-directory-row { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 2px; }
+  .backlog-directory-row { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--space-3xs); }
   .backlog-directory-counts { grid-column: 2; grid-row: 2; text-align: left; }
   .backlog-directory-chevron { grid-column: 3; grid-row: 1 / span 2; }
   /* The move controls would squeeze the plan text, so they take a line of their own. */
   .backlog-block-body { grid-template-columns: auto minmax(0, 1fr); }
   .backlog-position { grid-row: 1 / span 2; }
-  .backlog-block-body > .backlog-controls { grid-column: 2; justify-content: flex-end; padding: 0 8px 6px; }
+  .backlog-block-body > .backlog-controls { grid-column: 2; justify-content: flex-end; padding: 0 var(--space-xs) var(--space-xs); }
   /* Two badges leave a one-line title almost no room, so a Next up card gives it a line of its own. */
   .card-header-row:has(.namespace-badge:not([hidden])) { flex-wrap: wrap; justify-content: flex-start; }
   .card-header-row:has(.namespace-badge:not([hidden])) :is(.repo-badge, .namespace-badge) { flex: 0 1 auto; max-width: 100%; }
@@ -646,7 +648,7 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 .backlog-mode-toggle {
   display: inline-flex;
@@ -655,7 +657,7 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
   overflow: hidden;
 }
 .backlog-mode-toggle button {
-  padding: 4px 12px;
+  padding: var(--space-2xs) var(--space-sm);
   border: none;
   background: var(--panel);
   color: var(--dim);
@@ -674,7 +676,7 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 .backlog-mode-toggle button[aria-pressed="true"]:hover {
   background: color-mix(in srgb, var(--accent) 20%, var(--panel));
 }
-.backlog-section { display: grid; gap: 8px; }
+.backlog-section { display: grid; gap: var(--space-xs); }
 .backlog-section-title {
   margin: 0;
   font-size: var(--text-xs);
@@ -684,17 +686,17 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 }
 /* The standard notice, except that its icon sits level with the first line of this longer text. */
 .portal-notice:has(> .backlog-no-config) > [data-notice-icon] { height: 1lh; align-items: center; margin-top: 0; }
-.backlog-no-config { display: grid; gap: 6px; }
+.backlog-no-config { display: grid; gap: var(--space-xs); }
 .backlog-no-config p { margin: 0; }
 .backlog-no-config .portal-banner-supporting { font-size: var(--text-2xs); }
-.backlog-section-header { display: flex; align-items: center; gap: 8px; }
-.backlog-section-header .info-icon { width: var(--icon-sm); height: var(--icon-sm); font-size: var(--text-3xs, 10px); }
+.backlog-section-header { display: flex; align-items: center; gap: var(--space-xs); }
+.backlog-section-header .info-icon { width: var(--icon-sm); height: var(--icon-sm); font-size: var(--text-3xs); }
 /* The breadcrumb, Next up, and All Plans, like Needs prioritization and Prioritized, read as separate
  * parts of the page. */
 .groups > * + .backlog-section,
-.backlog-ordering > .backlog-section + .backlog-section { margin-top: 14px; }
-.backlog-ordering { display: grid; gap: 18px; }
-.backlog-order-list { display: grid; gap: 8px; }
+.backlog-ordering > .backlog-section + .backlog-section { margin-top: var(--space-md); }
+.backlog-ordering { display: grid; gap: var(--space-md); }
+.backlog-order-list { display: grid; gap: var(--space-xs); }
 .backlog-order-list[data-drop-target] { min-height: 3rem; }
 .backlog-order-list.is-drop-over .backlog-drop-empty {
   border-color: var(--accent);
@@ -706,8 +708,8 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px 12px;
+  gap: var(--space-xs) var(--space-sm);
+  padding: var(--space-sm) var(--space-sm);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
@@ -719,7 +721,7 @@ main:has(#groups .backlog-breadcrumb):not(:has(> .filter-chips:not(:empty), > #w
 }
 .backlog-drop-empty {
   margin: 0;
-  padding: 14px;
+  padding: var(--space-md);
   border: 1px dashed var(--line);
   border-radius: 8px;
   color: var(--dim);
@@ -745,7 +747,7 @@ backlog-block.drop-after { box-shadow: 0 3px 0 var(--accent); }
   box-sizing: content-box;
   width: 2ch;
   /* The plan column's top padding, so the number sits on its first title's line. */
-  padding: 14px 8px 0;
+  padding: var(--space-md) var(--space-xs) 0;
   border-right: 1px solid var(--line);
   border-radius: 7px 0 0 7px;
   background: color-mix(in srgb, var(--dim) 18%, var(--panel));
@@ -754,7 +756,7 @@ backlog-block.drop-after { box-shadow: 0 3px 0 var(--accent); }
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.backlog-block-plans { display: grid; min-width: 0; padding: 10px 12px 10px 18px; }
+.backlog-block-plans { display: grid; min-width: 0; padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md); }
 /* Linked plans are spaced by padding inside each row, not a gap between rows, so each row's guide
  * still meets the next one. The guides' elbows follow it, to stay level with the row's title. */
 .backlog-tree-row { --backlog-row-top: 4px; display: flex; align-items: stretch; min-width: 0; }
@@ -768,9 +770,9 @@ backlog-block.drop-after { box-shadow: 0 3px 0 var(--accent); }
 .backlog-tree-guide[data-line="elbow"]::before { bottom: auto; height: var(--backlog-elbow-top); }
 .backlog-tree-guide[data-line="tee"]::after,
 .backlog-tree-guide[data-line="elbow"]::after { content: ""; left: 8px; right: 4px; top: var(--backlog-elbow-top); height: 1px; }
-.backlog-plan { display: grid; flex: 1; gap: 2px; min-width: 0; padding: var(--backlog-row-top) 0 4px; }
-.backlog-plan > .plan-dependencies { margin-top: 6px; }
-.backlog-block-body > .backlog-controls { padding-top: 12px; padding-right: 8px; }
+.backlog-plan { display: grid; flex: 1; gap: var(--space-3xs); min-width: 0; padding: var(--backlog-row-top) 0 var(--space-2xs); }
+.backlog-plan > .plan-dependencies { margin-top: var(--space-xs); }
+.backlog-block-body > .backlog-controls { padding-top: var(--space-sm); padding-right: var(--space-xs); }
 .backlog-plan-title {
   padding: 0;
   border: none;
@@ -787,18 +789,18 @@ backlog-block.drop-after { box-shadow: 0 3px 0 var(--accent); }
  * it would without it and the expanded panel has room around the text. */
 .backlog-plan-doc {
   display: grid;
-  gap: 2px;
+  gap: var(--space-3xs);
   min-width: 0;
-  margin: -4px;
-  padding: 4px;
+  margin: calc(-1 * var(--space-2xs));
+  padding: var(--space-2xs);
   border-radius: 6px;
   cursor: pointer;
 }
 /* The archive button sits inside but is its own target, so hovering it doesn't underline the title. */
 .backlog-plan-doc:hover:not(:has(.backlog-archive:hover)) .backlog-plan-title { text-decoration: underline; }
-.backlog-plan-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; }
+.backlog-plan-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3xs) var(--space-sm); min-width: 0; }
 .backlog-plan-heading .backlog-plan-title { min-width: 0; }
-.backlog-plan-age { display: inline-flex; flex: none; align-items: center; gap: 4px; font-size: var(--text-2xs); white-space: nowrap; }
+.backlog-plan-age { display: inline-flex; flex: none; align-items: center; gap: var(--space-2xs); font-size: var(--text-2xs); white-space: nowrap; }
 /* Set on any plan card's or row's title and description while a sustained hover shows more: a padded
  * panel of its own, lifted over what follows. Each padding is taken back as margin, so the text stays
  * exactly where it was, and the ring draws the border without taking up any room. */
@@ -823,9 +825,9 @@ backlog-block.drop-after { box-shadow: 0 3px 0 var(--accent); }
 /* The same text color as a card's panel, where the description is already full ink. */
 .backlog-plan-doc.is-excerpt-expanded .backlog-plan-purpose { color: var(--ink); }
 .backlog-plan-doc.is-excerpt-expanded {
-  margin: calc(-4px - var(--excerpt-pad));
-  margin-bottom: calc(-4px - var(--excerpt-pad) - var(--excerpt-growth));
-  padding: calc(4px + var(--excerpt-pad));
+  margin: calc(calc(-1 * var(--space-2xs)) - var(--excerpt-pad));
+  margin-bottom: calc(calc(-1 * var(--space-2xs)) - var(--excerpt-pad) - var(--excerpt-growth));
+  padding: calc(var(--space-2xs) + var(--excerpt-pad));
 }
 /* No width, so the ellipsis cannot push the preview's last word onto another line than it has once
  * the text reads on. It sits in the padding when that word ends a line. */
@@ -841,10 +843,10 @@ backlog-block.drop-after { box-shadow: 0 3px 0 var(--accent); }
 .backlog-plan-clue { color: var(--dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .backlog-plan-purpose:empty,
 .backlog-plan-clue:empty { display: none; }
-.backlog-controls { display: inline-flex; flex: none; align-items: center; gap: 2px; }
+.backlog-controls { display: inline-flex; flex: none; align-items: center; gap: var(--space-3xs); }
 .backlog-drag-handle {
   display: inline-flex;
-  padding: 4px;
+  padding: var(--space-2xs);
   color: var(--dim);
   cursor: grab;
 }
@@ -856,8 +858,8 @@ backlog-block.drop-after { box-shadow: 0 3px 0 var(--accent); }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
@@ -867,14 +869,14 @@ backlog-block.drop-after { box-shadow: 0 3px 0 var(--accent); }
 .backlog-action-status.is-error,
 .backlog-dialog-error { color: var(--danger); }
 .backlog-dialog-error:empty { display: none; }
-.plan-import-preview { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.plan-import-preview { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2xs) var(--space-sm); margin: 0; }
 .plan-import-preview dt { color: var(--muted); }
 .plan-import-preview dd { margin: 0; overflow-wrap: anywhere; }
-.plan-import-diff { max-height: 280px; margin: 0; padding: 8px; overflow: auto; border: 1px solid var(--line); font-size: 12px; }
+.plan-import-diff { max-height: 280px; margin: 0; padding: var(--space-xs); overflow: auto; border: 1px solid var(--line); font-size: var(--text-2xs); }
 .plan-import-diff-add { color: var(--ok, inherit); }
 .plan-import-diff-remove { color: var(--danger); }
-.backlog-repair-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px 16px; justify-items: start; overflow-wrap: anywhere; }
+.backlog-repair-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding: var(--space-sm) var(--space-md); justify-items: start; overflow-wrap: anywhere; }
 .backlog-repair-row > * { max-width: 100%; }
 .backlog-repair-row + .backlog-repair-row { border-top: 1px solid var(--line); }
-.backlog-repair-findings { margin: 0; padding-left: 18px; }
+.backlog-repair-findings { margin: 0; padding-left: var(--space-md); }
 .backlog-repair-resolution { color: var(--dim); }

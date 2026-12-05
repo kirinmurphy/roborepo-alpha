@@ -1,7 +1,8 @@
 // <config-toggle></config-toggle> — one on/off switch for a mutable config item. Set .item (the
 // behaviorView item, needs .active/.label) and .onToggle (async (item, enabled) => void — caller
 // owns the POST + re-render) as properties right after creation. Optimistic-disable while the
-// POST is in flight, with a spinner just left of the switch; reverts + shows the error on failure.
+// POST is in flight, with a spinner just left of the switch in a space kept for it, so nothing moves
+// when it shows; reverts + shows the error on failure.
 // Error text renders into a sibling .item-status node the caller passes as .statusSlot (the row's
 // own status line, shared with other item feedback — not owned by this element). Built from tpl-config-toggle
 // (portal/config/index.html) — page-owned, only used from /agents.
@@ -58,7 +59,7 @@ class ConfigToggleElement extends HTMLElement {
       const enabled = input.checked;
       const statusSlot = this._statusSlot;
       input.disabled = true;
-      spinner.hidden = false;
+      wrap.classList.add("is-busy");
       if (statusSlot) {
         statusSlot.className = "item-status";
         statusSlot.textContent = "";
@@ -72,7 +73,7 @@ class ConfigToggleElement extends HTMLElement {
           statusSlot.textContent = e.message;
         }
       } finally {
-        spinner.hidden = true;
+        wrap.classList.remove("is-busy");
         input.disabled = false;
       }
     });

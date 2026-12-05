@@ -10,7 +10,7 @@ judgement call is needed. Security, performance, and validation stay in place th
 The page has two parts: a ranked list of the work still open, with the reason for each position, and
 a dated record of what is finished.
 
-Last reviewed: November 25, 2026, from the plan store and GitHub.
+Last reviewed: December 2, 2026, from the plan store and GitHub.
 
 ## How this page is kept
 
@@ -29,10 +29,8 @@ Last reviewed: November 25, 2026, from the plan store and GitHub.
 
 | Item | What is needed |
 | --- | --- |
-| 1. Session titles | Review and approve pull request 89 |
-| 2. Bot account | Run the guided setup in your own terminal, then review and approve pull request 82 |
+| 1. Review requests | Start the build again: a second review request, made by plan review, was added to the plan after its first build |
 | 3. Approval after clean merges | Two decisions, on merge readiness and on conflicted merges; the plan recommends an answer for each |
-| 7. Small changes | Answer one open question: after the agent proposes "plan" or "no plan", does it proceed or wait for a yes |
 
 ## Priority list
 
@@ -41,47 +39,47 @@ to 6 follow the order the owner set in the store's `plans` group on November 25.
 
 | # | Plan | What the owner gets | Stage | Next step |
 | --- | --- | --- | --- | --- |
-| 1 | Session Titles Show the Workflow Stage (`gcfw77cq`) | Titles such as `/plan-execute: …`, so parallel sessions are easy to tell apart | In review, pull request 89 | Owner review and approval |
-| 2 | GitHub agent identity (`w7vls1yk`) | GitHub itself refuses an agent's merge or push to `main` | In review, pull request 82 | Owner setup and approval |
-| 3 | Approval survives clean merges of the base branch (`d9ywaa8d`) | No re-approving a plan because `main` moved and merged cleanly | Backlog | Refresh the plan and decide its questions; build after item 1 |
-| 4 | Guided context compaction (`txhlglk`) | Long build sessions keep their thread when context is summarized | Backlog | Prepare and build now |
-| 5 | Closing a plan writes its case study to a folder you chose once (`r39y8kgu`) | Each closed plan leaves a case study in the owner's notes folder, without asking | Backlog | Prepare any time; build after items 2 and 3 |
-| 6 | A current server is running whenever a plan is ready to review (`kqgr1d65`) | Every pull request for served changes comes with a running, current server and its address, without asking | Backlog | Prepare any time; build after items 1, 2, 3, and 5 |
-| 7 | Small changes are delivered from a worktree (`0ubk9sug`) | Work without a plan never moves the main checkout off `main`; a hook enforces it | Backlog | One open question, then prepare; build after item 2 |
-| 8 | A plan's filename can be changed with one command (`iz3vuxyi`) | A plan's group or name is fixed without archiving and recreating it under a new id | Backlog | Prepare any time; build after item 2 |
-| 9 | Blockers and dependencies (`plan-lifecycle-suite-blockers-dependencies`) | Plans record what they wait on, so an orchestrator can pick unblocked work | Backlog | Split off the portal half and refresh |
-| 10 | Agent behavior evals (`0jped168`) | Proof that a rule or skill change alters what agents do | Backlog | Prepare any time |
-| 11 | PR autofix on any harness (`f0jwe76j`) | CI failures and review comments handled unattended, including replies on review threads | Backlog | Waits on item 2 merging |
-| 12 | Session launching, milestone 1 (`plan-session-launching-milestone-1`) | Plans start their own sessions | Backlog | Needs a rewrite |
+| 1 | Pull requests ask their automated reviewer for a review without a person typing it (`cl5aiypu`) | No more typing the review request on each pull request | Being built, draft pull request 111 | Owner restarts the build |
+| 2 | Agents fix their own pull requests on any harness (`f0jwe76j`) | CI failures and review comments handled unattended, including replies on review threads | Backlog | Refresh and prepare now; build after item 1 |
+| 3 | Approval survives clean merges of the base branch (`d9ywaa8d`) | No re-approving a plan because `main` moved and merged cleanly | Backlog | Refresh, decide its questions, prepare; build after item 1 |
+| 4 | Guided context compaction (`txhlglk`) | Long build sessions keep their thread when context is summarized | Backlog | Prepare now; build after item 1 |
+| 5 | Closing a plan writes its case study to a folder you chose once (`r39y8kgu`) | Each closed plan leaves a case study in the owner's notes folder, without asking | Backlog | Prepare and build now |
+| 6 | A current server is running whenever a plan is ready to review (`kqgr1d65`) | Every pull request for served changes comes with a running, current server and its address, without asking | Backlog | Refresh and prepare now; build after items 1 and 3 |
+| 7 | A plan's filename can be changed with one command (`iz3vuxyi`) | A plan's group or name is fixed without archiving and recreating it under a new id | Backlog | Prepare and build now |
+| 8 | Blockers and dependencies (`plan-lifecycle-suite-blockers-dependencies`) | Plans record what they wait on, so an orchestrator can pick unblocked work | Backlog | Split off the portal half and refresh |
+| 9 | Live evals for skill routing and plan closing (`0jped168`) | Proof that a rule or skill change alters what agents do | Backlog | Prepare any time |
+| 10 | Session launching, milestone 1 (`plan-session-launching-milestone-1`) | Plans start their own sessions | Backlog | Needs a rewrite |
 
 ### Why each item sits where it does
 
-1. **Session titles.** Built; its pull request is open. Items 3 and 6 edit the same plans command
-   file, so they build after it merges.
-2. **Agent identity.** Built and waiting on the owner. It also removes about seven permission
-   prompts every two days and the blocked GitHub calls agents work around. Items 5, 6, 7, 8, and 11
-   wait on it merging.
-3. **Approval survives clean merges.** Removes a repeated approval. Watched pull request delivery,
-   which it builds on, has merged. The plan text still describes plans living in the code checkout,
-   which they left when the plan store moved to its own branch.
-4. **Context compaction.** Small, with no open questions. It shares only one guide page with the
-   open pull requests, so it is the one item that can be built today.
-5. **Case study at close.** Removes a request the owner makes by hand after each plan, and the
-   need to name the destination folder each time. It edits the `/plan-close` instructions that
-   item 3 edits and the permission manifest that item 2 changes.
-6. **Current server at review.** Removes a request made on nearly every plan: restart the server
-   for this worktree. It is the largest of items 3 to 6 and shares files with items 1, 2, 3, and 5,
-   so it builds last of them.
-7. **Small changes from a worktree.** A main checkout that stays on `main` is a precondition for
-   parallel work. It edits the same push-guard hook as item 2, so it builds after.
-8. **Plan rename command.** Small, with no open questions. It shares plan-store code and the
-   permission manifest with item 2, so it builds after. The owner left it unranked in the store.
-9. **Blockers and dependencies.** The orchestrator needs this data. The plan must first be split
+1. **Review requests.** Already being built, and it removes a line the owner types on every pull
+   request. Its branch edits the build and review instructions and the delivery code, so items 2,
+   3, 4, and 6 build after it merges.
+2. **Agents fix their own pull requests.** The largest remaining block of unattended work. The bot
+   account and the Git host provider layer it waited on have both merged. The plan text predates
+   both and must be refreshed first. It builds on the same delivery code as item 1.
+3. **Approval survives clean merges.** Plan review now merges a moved `main` by itself and retests,
+   but it still asks the owner to approve the new commit. This plan removes that second approval.
+   Its text predates that change and still describes plans living in the code checkout.
+4. **Context compaction.** Small, with no open questions. It edits the build instructions that
+   item 1 is changing, so it builds after.
+5. **Case study at close.** Removes a request the owner makes by hand after each plan, and the need
+   to name the destination folder each time. It edits the closing instructions, which no open
+   branch touches, so it can be built today. It shares only the permission manifest with item 1.
+6. **Current server at review.** The build now starts a server whenever a served file changed. What
+   remains is keeping that server current through review fixes and reloading the portal's own
+   server code. The plan must be refreshed against that change. It shares files with items 1 and 3.
+7. **Plan rename command.** Small, with no open questions, and it edits plan-store code that no
+   open branch touches. The owner left it unranked in the store.
+8. **Blockers and dependencies.** The orchestrator needs this data. The plan must first be split
    from its portal half and brought up to date.
-10. **Behavior evals.** Protects quality as automation grows. Mostly new files, so it rarely
-    collides with other builds.
-11. **PR autofix.** High value, but it cannot work until the bot account is live.
-12. **Session launching.** The last piece of the orchestrator path, and its plan needs a rewrite.
+9. **Behavior evals.** Protects quality as automation grows. Mostly new files, so it rarely
+   collides with other builds.
+10. **Session launching.** The last piece of the orchestrator path, and its plan needs a rewrite.
+
+The collisions named for items 5 and 7 rest on the file analysis made on November 24 and 25,
+compared with the files draft pull request 111 changes today. The plans themselves were not
+re-read file by file in this review.
 
 ## Under discussion
 
@@ -89,10 +87,11 @@ These have no ranked plan yet.
 
 | Topic | State |
 | --- | --- |
-| Remaining permission prompts, which the owner named on November 24 as the largest current slowdown | An audit of session transcripts found 45 prompts in the 2.2 days after the sandbox was installed, down from 318 in the nine days before. Proposed: item 2, then one small change allowing the sessions' shared notes folder and two read-only skill checks, then trials on worktree entry and on subagents working in temporary folders. The small change waits on item 2 |
-| Request a review the moment a pull request opens, through a provider layer (CodeRabbit first, with a retry when rate limited) | Design discussion started November 24, 2026; waiting on the owner's choice of what runs the delayed retry. Expected to touch item 11 and the backlog plan "Wrap-Up Codex Invocation and CodeRabbit Integration" (`wrap-up-coderabbit-integration-plan`) |
+| Remaining permission prompts, which the owner named on November 24 as the largest current slowdown | The first audit found 45 prompts in the 2.2 days after the sandbox was installed, down from 318 in the nine days before. The bot account and a single list of allowed temporary folders have merged since. A second audit of what still prompts started on December 2, 2026. Two backlog plans are candidates once it reports: "Keep local agent work within useful boundaries: Claude" (`46qth5z8`) and "Audit Global Agent Permissions Management" (`permva27`) |
+| Retry an automated review request on a timer after a rate limit | Deferred when item 1 was planned: a rate-limited, refused, or unanswered request is reported, and the next `request-review` run, at a hand-off or in `/plan-review` before approval, asks again |
 | One computed "what is waiting on the owner" view across plans, as a command or a portal view | Suggested, not requested. The [Waiting on the owner](#waiting-on-the-owner) table is the hand-kept stand-in |
-| Stage Titles for Codex and Gemini Sessions (`96r9wbj0`) | In the backlog, left unranked at the owner's request; follows item 1 |
+| Test a pull request's config without installing it over the machine's global settings | Design discussion started November 25, 2026; no plan yet |
+| Stage Titles for Codex and Gemini Sessions (`96r9wbj0`) | In the backlog, left unranked at the owner's request. It waits on those harnesses offering a way to set a session title |
 
 ## Completed
 
@@ -111,7 +110,18 @@ These have no ranked plan yet.
 | Nov 23 | A merged branch stays closable (no plan) | A plan can be closed after `main` is merged back into its branch | 83 |
 | Nov 25 | Keep roborepo wrappers inside the Claude sandbox | roborepo commands no longer leave the sandbox as a whole | 86 |
 | Nov 25 | Deliver finished plans as a watched pull request (`i5mnkm7z`) | A built plan opens its pull request and keeps it passing unattended | 87 |
+| Nov 27 | GitHub agent identity (`w7vls1yk`) | Agents act on GitHub as their own bot account, and GitHub itself refuses an agent's merge or push to `main` | 82, 94, 95 |
+| Nov 27 | One list of allowed temporary folders (no plan) | Every temporary-folder allowance comes from one list, with cleanup | 93 |
+| Nov 29 | Manual checks one at a time in plan review (no plan) | The owner is walked through one check per turn, and the agent reads the result where it can | 98 |
+| Nov 30 | The build starts a server whenever a served file changed (no plan) | No more "none" for a plan that changed a served page | 99 |
+| Dec 1 | Session Titles Show the Workflow Stage (`gcfw77cq`) | Titles such as `/plan-execute: …`, so parallel sessions are easy to tell apart | 89, 105 |
+| Dec 1 | Small changes are delivered from a worktree (`0ubk9sug`) | Work without a plan never moves the main checkout off `main`, and the agent decides plan or no plan by a stated rule | 101 |
+| Dec 1 | Plan review syncs a moved base by itself (no plan) | The "should I merge main?" question is gone; review merges, retests, and waits for CI | 103 |
+| Dec 1 | Health check stops flagging rules the bot account lifted (no plan) | One false alarm fewer after each update | 102 |
+| Dec 2 | Git Hosts as Providers, Each With Its Own Agent Account (`m7gjz0p6`) | GitHub sits behind a provider layer, so review requests and other hosts plug in without touching the rest | 96 |
+| Dec 2 | Test uninstalls no longer stop live portals (no plan) | A test run does not take down a portal the owner is using | 104 |
 
 Rows dated November 22 and later were read from GitHub and the plan store. The pull request 86 row
-rests on its title alone. Earlier rows come from hand-over notes; the November 15 row's date and
-pull request were not re-checked.
+rests on its title alone, and rows marked "no plan" from November 27 on rest on their commit
+messages. Earlier rows come from hand-over notes; the November 15 row's date and pull request were
+not re-checked.

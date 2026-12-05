@@ -27,7 +27,8 @@ import {
 } from "./package-sources.mjs";
 import { composePackageCatalog, listPackageCandidates, normalizePackageEntry, validatePackageCatalog } from "./package-catalog.mjs";
 import { createSourceAdapter } from "./package-source-adapters.mjs";
-import { readPackageLock, writeLockRecord } from "./package-lock.mjs";
+import { localBackupStatus } from "./package-source-backup.mjs";
+import { readPackageLock, withPackageLock, writeLockRecord } from "./package-lock.mjs";
 import { deleteMaterializedCopy, promoteMaterialized, recordLiveInstall, removeInstalled } from "./package-install-store.mjs";
 import {
   contentsSummary,
@@ -63,6 +64,9 @@ export class PackageServiceError extends Error {
 }
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+
+// What the CLI prints and the portal shows before anything from an unverified source installs.
+export const UNVERIFIED_SOURCE_WARNING = "This repo is not in RoboRepo's trusted catalog. Review each package's contents before installing it.";
 
 // ---------------------------------------------------------------------------------------------
 // Sources
@@ -102,6 +106,8 @@ function sourceSummary(record, installed) {
     installed: installed.filter((entry) => entry.sourceId === record.id).map((entry) => entry.packageId),
     revision: catalog?.revision || null,
     refreshedAt: catalog?.refreshedAt || null,
+    // Local folders are used in place, so the only copy may be this computer's.
+    backup: record.type === "path" ? localBackupStatus(sourceDirectory(record)) : null,
     error,
   };
 }
@@ -112,26 +118,46 @@ function requireSource(sourceId, sources = readSourceConfig().sources) {
   return record;
 }
 
-// Add a git repository or a local folder as a source. A git source is fetched and listed before
-// its record is written, so an unreachable repo or a repo without packages leaves no state.
+// Whether a location is a folder on this computer rather than a git URL. `source add` refuses a
+// folder: the user's own skills live in the one workspace folder.
+export function isFolderLocation(location) {
+  const text = String(location || "").trim();
+  return Boolean(text) && !/^(https?:|file:|github\.com\/)/.test(text) && fs.existsSync(text);
+}
+
+// The id `addSource` gives a repo URL when none is passed, `<owner>-<repo>`, so the add dialog can
+// show it before the add. Null when the location is not one `addSource` would take.
+export function defaultSourceId(location) {
+  const text = String(location || "").trim();
+  if (!text || isFolderLocation(text)) return null;
+  try {
+    return normalizeGitUrl(text).defaultId;
+  } catch {
+    return null;
+  }
+}
+
+// Add a git repository as a source. It is fetched and listed before its record is written, so an
+// unreachable repo or a repo without packages leaves no state. A folder is refused: the user's own
+// skills live in the workspace, which a folder of skills becomes with `workspace move`. Folder
+// sources added before that stay listed and removable.
 export function addSource({ location, id = null }) {
   const text = String(location || "").trim();
-  if (!text) throw new PackageServiceError("usage: roborepo package source add <github-url|folder> [--id <id>]", { code: "usage" });
+  if (!text) throw new PackageServiceError("usage: roborepo package source add <github-url> [--id <id>]", { code: "usage" });
   const sources = readSourceConfig().sources;
   if (id !== null && !SLUG_RE.test(id)) throw new PackageServiceError(`invalid package source id: ${id}`, { code: "usage" });
-  const looksLikeFolder = !/^(https?:|file:|github\.com\/)/.test(text) && fs.existsSync(text);
-  if (looksLikeFolder) return addPathSource(text, id, sources);
+  if (isFolderLocation(text)) {
+    throw new PackageServiceError(`${text} is a folder, not a GitHub repo. To use a folder of skills, choose it as your workspace on the Local tab (Choose a Folder, or Move to Another Folder), or run roborepo workspace move <folder>`, { code: "usage" });
+  }
   let normalized;
   try {
     normalized = normalizeGitUrl(text);
   } catch (err) {
     throw new PackageServiceError(err.message, { code: "usage" });
   }
-  refuseReusedSourceId(id || normalized.defaultId, normalized.url);
-  const existing = sources.find((record) => record.type === "git" && record.url === normalized.url);
-  if (existing) throw new PackageServiceError(`${normalized.display} is already the package source ${existing.id}`, { code: "refused" });
   const sourceId = id || normalized.defaultId;
-  if (findSource(sourceId, sources)) throw new PackageServiceError(`package source ${sourceId} already exists; pass --id to choose another`, { code: "refused" });
+  // Checked before the fetch so a duplicate is refused at once, and again with the write below.
+  refuseDuplicateGitSource(normalized, sourceId, sources);
   const trusted = trustedEntryFor(normalized.url);
   const record = {
     id: sourceId,
@@ -142,57 +168,62 @@ export function addSource({ location, id = null }) {
     enabled: true,
     addedAt: new Date().toISOString(),
   };
-  const { catalog } = runRefresh(record, { revision: trusted?.commit || null });
-  writeSourceConfig([...sources, record]);
-  return { source: sourceSummary(record, []), packages: catalog.packages.map((item) => item.packageId), trusted: Boolean(trusted), collisions: [] };
+  // The fetch runs outside the lock and can take minutes, and its listing is only staged. The
+  // write re-reads the list under the lock, so a source change that finished meanwhile is kept and
+  // the duplicate checks see it; only an add that passes them publishes its listing.
+  const staged = runRefresh(record, { revision: trusted?.commit || null, stage: true });
+  const { catalog } = staged;
+  try {
+    withSourceConfig((current) => {
+      refuseDuplicateGitSource(normalized, sourceId, current);
+      staged.publish();
+      writeSourceConfig([...current, record]);
+    });
+  } finally {
+    staged.discard();
+  }
+  return {
+    source: sourceSummary(record, []),
+    packages: catalog.packages.map((item) => item.packageId),
+    trusted: Boolean(trusted),
+    warning: record.trust === "unverified" ? UNVERIFIED_SOURCE_WARNING : null,
+  };
 }
 
-function addPathSource(folder, id, sources) {
-  const dir = path.resolve(folder);
-  const sourceId = id || path.basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!SLUG_RE.test(sourceId)) throw new PackageServiceError(`cannot derive a source id from ${dir}; pass --id`, { code: "usage" });
-  // A folder has no repository URL, so any copy a git source left installed under this id belongs
-  // to another origin, and a later install would replace that copy with the folder's package.
-  refuseReusedSourceId(sourceId, null);
+function refuseDuplicateGitSource(normalized, sourceId, sources) {
+  refuseReusedSourceId(sourceId, normalized.url);
+  const existing = sources.find((record) => record.type === "git" && record.url === normalized.url);
+  if (existing) throw new PackageServiceError(`${normalized.display} is already the package source ${existing.id}`, { code: "refused" });
   if (findSource(sourceId, sources)) throw new PackageServiceError(`package source ${sourceId} already exists; pass --id to choose another`, { code: "refused" });
-  if (sources.some((record) => record.type === "path" && sourceDirectory(record) === dir)) {
-    throw new PackageServiceError(`${dir} is already a package source`, { code: "refused" });
-  }
-  const record = { id: sourceId, type: "path", path: dir, trust: "local", enabled: true, addedAt: new Date().toISOString() };
-  // List it once so a folder with an invalid package is refused before it is recorded.
-  candidatesFromLiveSource(record);
-  writeSourceConfig([...sources, record]);
-  return { source: sourceSummary(record, []), packages: availableFromSource(record).map((pkg) => pkg.id), trusted: false, collisions: newCollisions() };
+}
+
+// Every read-check-write of the source list holds the package lock (it also guards sources.json),
+// so overlapping CLI runs and portal requests never write back a list that dropped another's change.
+function withSourceConfig(fn) {
+  return withPackageLock(() => fn(readSourceConfig().sources));
 }
 
 // A source id that installed packages still name belongs to those packages' repository. Reusing
-// it for another repository or a folder (`url` null) would let a later update replace one repo's content with another's
+// it for another repository would let a later update replace one repo's content with another's
 // under an unchanged name.
 function refuseReusedSourceId(sourceId, url) {
   const named = Object.values(readPackageLock().packages).filter((entry) => entry.sourceId === sourceId);
   if (named.some((entry) => entry.url && entry.url !== url)) {
     throw new PackageServiceError(
-      `installed packages still name source ${sourceId} for another repository (${named.map((entry) => entry.packageId).join(", ")}); choose another --id or remove them first`,
+      `installed packages still name source ${sourceId} for another repo (${named.map((entry) => entry.packageId).join(", ")}); choose another --id or remove them first`,
       { code: "refused" },
     );
-  }
-}
-
-// IDs two live sources now offer with no recorded choice: until the user picks one, the catalog
-// refuses to load, so `source add` says so at once.
-function newCollisions() {
-  try {
-    return composePackageCatalog().collisions;
-  } catch {
-    return [];
   }
 }
 
 // Removing a source never deletes user files and never silently uninstalls. With installed
 // packages from it, removal is refused unless `keepInstalled`, which leaves them installed and
 // usable without a source until the user removes them.
-export function removeSource(sourceId, { keepInstalled = false } = {}) {
-  const sources = readSourceConfig().sources;
+export function removeSource(sourceId, options = {}) {
+  return withSourceConfig((sources) => removeSourceLocked(sourceId, sources, options));
+}
+
+function removeSourceLocked(sourceId, sources, { keepInstalled = false }) {
   const record = requireSource(sourceId, sources);
   if (record.id === BUILTIN_SOURCE_ID || record.id === LOCAL_SOURCE_ID) {
     throw new PackageServiceError(`package source ${record.id} cannot be removed${record.id === LOCAL_SOURCE_ID ? "; disable it instead" : ""}`, { code: "refused" });
@@ -244,13 +275,19 @@ function refuseOrphaningDependents(record, verb) {
   }
 }
 
+// The summary is built after the lock is released: a folder's backup status runs Git, which can
+// be slow, and every other package change waits on the lock.
 export function setSourceEnabled(sourceId, enabled) {
-  const sources = readSourceConfig().sources;
+  const record = withSourceConfig((sources) => setSourceEnabledLocked(sourceId, enabled, sources));
+  return sourceSummary(record, Object.values(readPackageLock().packages));
+}
+
+function setSourceEnabledLocked(sourceId, enabled, sources) {
   const record = requireSource(sourceId, sources);
   if (record.id === BUILTIN_SOURCE_ID && !enabled) throw new PackageServiceError("the builtin package source cannot be disabled", { code: "refused" });
   if (!enabled && record.enabled) refuseOrphaningDependents(record, "disable");
   writeSourceConfig(sources.map((entry) => (entry.id === record.id ? { ...entry, enabled } : entry)));
-  return sourceSummary({ ...record, enabled }, Object.values(readPackageLock().packages));
+  return { ...record, enabled };
 }
 
 // Refresh one git source, or every enabled git source. A live source is read from disk on every
@@ -391,6 +428,7 @@ export function previewInstall(reference) {
     tab: root.tab,
     revision: root.revision || null,
     needsConfirmation: plan.some((entry) => entry.trust === "unverified"),
+    warning: unverifiedWarning(plan),
     contents: root.contents || contentsSummary(root.sourceRoot),
     packages: plan.map((entry) => previewOf(entry)),
     plan: planDigest(plan),
@@ -410,6 +448,80 @@ export function installPackage(reference, { confirmed = false, expectedPlan = nu
   const plan = installPlan(pkg, available, lock);
   if (expectedPlan && !samePlan(planDigest(plan), expectedPlan)) {
     throw planChangedError(plan.at(-1).qualifiedName, plan);
+  }
+  const unconfirmed = plan.filter((entry) => entry.trust === "unverified");
+  if (unconfirmed.length > 0 && !confirmed) {
+    throw new PackageServiceError(
+      `${unconfirmed.map((entry) => entry.qualifiedName).join(", ")} ${unconfirmed.length === 1 ? "comes" : "come"} from an unverified source; review the contents and confirm to install`,
+      { code: "confirmationRequired", details: { preview: unconfirmed.map((entry) => previewOf(entry)) } },
+    );
+  }
+  refuseSwitchingActive(plan, lock);
+  validateProspective(plan);
+  const installed = [];
+  for (const entry of plan) installed.push(installOne(entry, lock));
+  return { installed, preview: plan.map((entry) => previewOf(entry)) };
+}
+
+// Install every package a GitHub source offers, in one step, behind one preview. One-time: it takes
+// what the source lists now. A package the source adds later is offered for install like any other;
+// nothing is installed without being shown. Skipped: packages already installed from this source,
+// and ids already recorded from another source (choosing between sources stays explicit).
+function installAllPlan(sourceId, available, lock) {
+  const record = requireSource(sourceId);
+  if (record.type !== "git") {
+    throw new PackageServiceError(`${sourceId} is a folder source; its packages are used in place and need no install`, { code: "usage" });
+  }
+  const offered = available.filter((pkg) => pkg.sourceId === sourceId);
+  const skipped = [];
+  const roots = [];
+  for (const pkg of offered) {
+    const recorded = lock.packages[pkg.id];
+    if (recorded?.sourceId === sourceId) continue;
+    if (recorded) {
+      skipped.push({ qualifiedName: pkg.qualifiedName, reason: `${pkg.id} is installed from ${recorded.sourceId}` });
+      continue;
+    }
+    roots.push(pkg);
+  }
+  // One plan for the whole set: each root with what it requires, every package once, in order.
+  const plan = [];
+  const seen = new Set();
+  for (const root of roots) {
+    for (const entry of installPlan(root, available, lock)) {
+      if (seen.has(entry.qualifiedName)) continue;
+      seen.add(entry.qualifiedName);
+      plan.push(entry);
+    }
+  }
+  return { record, roots, skipped, plan };
+}
+
+export function previewInstallAll(sourceId) {
+  const { record, roots, skipped, plan } = installAllPlan(sourceId, listAvailablePackages(), readPackageLock());
+  return {
+    sourceId: record.id,
+    roots: roots.map((pkg) => pkg.qualifiedName),
+    skipped,
+    needsConfirmation: plan.some((entry) => entry.trust === "unverified"),
+    warning: unverifiedWarning(plan),
+    packages: plan.map((entry) => previewOf(entry)),
+    plan: planDigest(plan),
+  };
+}
+
+// Bound to the preview the same way installPackage is: `expectedPlan` must still describe exactly
+// what would be installed, and an unverified source needs `confirmed`.
+export function installAll(sourceId, { confirmed = false, expectedPlan = null } = {}) {
+  const available = listAvailablePackages();
+  const lock = readPackageLock();
+  const { plan } = installAllPlan(sourceId, available, lock);
+  if (plan.length === 0) return { installed: [], preview: [] };
+  if (expectedPlan && !samePlan(planDigest(plan), expectedPlan)) {
+    throw new PackageServiceError(
+      `what installing everything from ${sourceId} would bring changed since it was shown; review it and confirm again`,
+      { code: "confirmationRequired", details: { planChanged: true, preview: plan.map((entry) => previewOf(entry)), plan: planDigest(plan), warning: unverifiedWarning(plan) } },
+    );
   }
   const unconfirmed = plan.filter((entry) => entry.trust === "unverified");
   if (unconfirmed.length > 0 && !confirmed) {
@@ -448,8 +560,20 @@ function samePlan(digest, expected) {
 function planChangedError(name, plan) {
   return new PackageServiceError(
     `what installing ${name} would bring changed since it was shown; review it and confirm again`,
-    { code: "confirmationRequired", details: { planChanged: true, preview: plan.map((entry) => previewOf(entry)), plan: planDigest(plan) } },
+    { code: "confirmationRequired", details: { planChanged: true, preview: plan.map((entry) => previewOf(entry)), plan: planDigest(plan), warning: unverifiedWarning(plan) } },
   );
+}
+
+// What an install preview says before installing anything from an unverified source, then the same
+// advice `source add` prints. The preview lists every package right below it, so the warning names
+// packages only when it covers some of them, not all.
+function unverifiedWarning(plan) {
+  const names = plan.filter((entry) => entry.trust === "unverified").map((entry) => entry.qualifiedName);
+  if (names.length === 0) return null;
+  const which = names.length === plan.length
+    ? (plan.length === 1 ? "This package comes" : "These packages come")
+    : `${names.join(", ")} ${names.length === 1 ? "comes" : "come"}`;
+  return `${which} from an unverified source. ${UNVERIFIED_SOURCE_WARNING}`;
 }
 
 // The package and every package it requires that is not already resolvable. A requirement is
@@ -672,12 +796,17 @@ export async function updatePackage(reference, { confirmed = false, expectedRevi
   const record = findSource(current.sourceId);
   if (!record) throw new PackageServiceError(`package source ${current.sourceId} no longer exists; the installed copy stays as it is`, { code: "unavailable" });
   if (current.url && record.url !== current.url) {
-    throw new PackageServiceError(`${qualifiedName(current.sourceId, packageId)} was installed from ${current.url}, but source ${record.id} now points at ${record.url}; remove the package and install it again to switch repositories`, { code: "refused" });
+    throw new PackageServiceError(`${qualifiedName(current.sourceId, packageId)} was installed from ${current.url}, but source ${record.id} now points at ${record.url}; remove the package and install it again to switch repos`, { code: "refused" });
   }
-  if (expectedRevision && record.trust === "trusted" && expectedRevision !== trustedEntryFor(record.url)?.commit) {
-    throw new PackageServiceError(`${record.id} is trusted only at its reviewed commit; ${expectedRevision.slice(0, 12)} is not it`, { code: "refused" });
+  // The pin moved since the change was shown, so that change, and its target, are stale. The
+  // source is read at its newest revision instead of the shown one: pinning the refresh to an older
+  // shown target would rewind the source's listing and offer a move backwards as the new change.
+  const pinMoved = Boolean(expectedFrom && expectedFrom !== current.resolved);
+  const target = pinMoved ? null : expectedRevision;
+  if (target && record.trust === "trusted" && target !== trustedEntryFor(record.url)?.commit) {
+    throw new PackageServiceError(`${record.id} is trusted only at its reviewed commit; ${target.slice(0, 12)} is not it`, { code: "refused" });
   }
-  const refreshed = runRefresh(record, expectedRevision ? { revision: expectedRevision } : {});
+  const refreshed = runRefresh(record, target ? { revision: target } : {});
   const latest = refreshed.catalog.revision;
   const name = qualifiedName(current.sourceId, packageId);
   const adapter = createSourceAdapter(record);
@@ -728,14 +857,18 @@ export async function updatePackage(reference, { confirmed = false, expectedRevi
   const candidates = safeCompose().candidates || [];
   const before = candidates.find((candidate) => candidate.id === packageId && candidate.sourceId === current.sourceId && candidate.revision === current.resolved) || null;
   // The prompt can wait a long time; the pin must still be the one the change was computed from.
-  const pinned = readPackageLock().packages[packageId];
-  if (!pinned || pinned.sourceId !== current.sourceId || pinned.resolved !== current.resolved) {
-    throw new PackageServiceError(`${name} changed while this update was waiting; run the update again to review the current change`, { code: "confirmationRequired" });
-  }
-  const { record: written, previous } = promoteMaterialized({
-    sourceFolder: nextFolder,
-    resolution,
-    metadata: { collection: pkg.collection || null, url: record.url },
+  // The check and the promotion hold the lock together, so a second update from the same pin cannot
+  // land between them and be silently replaced.
+  const { record: written, previous } = withPackageLock(() => {
+    const pinned = readPackageLock().packages[packageId];
+    if (!pinned || pinned.sourceId !== current.sourceId || pinned.resolved !== current.resolved) {
+      throw new PackageServiceError(`${name} changed while this update was waiting; run the update again to review the current change`, { code: "confirmationRequired" });
+    }
+    return promoteMaterialized({
+      sourceFolder: nextFolder,
+      resolution,
+      metadata: { collection: pkg.collection || null, url: record.url },
+    });
   });
   let reapplied = false;
   if (reapply) {

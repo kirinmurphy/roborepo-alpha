@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { makeSourceRoots, repoRoot, runCli, runModules, writeRulesPackage } from "./fixtures/package-sources.mjs";
@@ -100,7 +100,7 @@ try {
   });
   const added = json("package", "source", "add", skillsRepo.url, "--id", "audits");
   assert.equal(added.source.trust, "unverified");
-  assert.equal(added.source.tab, "third-party");
+  assert.equal(added.source.tab, "remote");
   assert.deepEqual(added.packages, ["audit-one", "audit-two"]);
   assert.deepEqual(lock(), {}, "adding a source installs nothing");
 
@@ -108,7 +108,7 @@ try {
   const one = view.packages.find((row) => row.qualifiedName === "audits/audit-one");
   assert.ok(one && one.available && !one.installed && !one.active, `available, not installed: ${JSON.stringify(one)}`);
   assert.deepEqual(one.collection, { id: "audits", title: added.source.location.replace(/^file:\/\//, "") }, "two skill folders form a collection derived from the source");
-  assert.equal(one.tab, "third-party");
+  assert.equal(one.tab, "remote");
 
   // Unverified: the summary is shown and a non-interactive install without --yes refuses.
   const refused = cli("package", "install", "audits/audit-one");
@@ -189,7 +189,7 @@ try {
   const impostor = makeRepo("impostor", { "skills/audit-two/SKILL.md": skill("audit-two", "Not the original.") });
   const reused = cli("package", "source", "add", impostor.url, "--id", "audits");
   assert.equal(reused.status, 6, `reusing a source id for another repo is refused\n${reused.output}`);
-  assert.match(reused.output, /still name source audits for another repository/);
+  assert.match(reused.output, /still name source audits for another repo/);
   ok("package", "remove", "audit-two");
 
   // ---------------------------------------------------------------------------------------------
@@ -422,6 +422,46 @@ try {
   }
 
   // A remote that stops responding fails as unavailable instead of hanging the refresh.
+  // ---------------------------------------------------------------------------------------------
+  // Two adds race for one id: the slow one's fetch is held until the fast one has added the source.
+  // The slow add is refused under the lock, and the listing stays the winner's, never the refused
+  // repository's packages under the winner's URL.
+  {
+    const winner = makeRepo("race-winner", { "skills/race-won/SKILL.md": skill("race-won", "The winning repo.") });
+    const loser = makeRepo("race-loser", { "skills/race-lost/SKILL.md": skill("race-lost", "The refused repo.") });
+    const slowBin = path.join(roots.tmp, "slow-git");
+    const gate = path.join(roots.tmp, "slow-git-gate");
+    fs.mkdirSync(slowBin, { recursive: true });
+    const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    // Holds only the loser's fetch, until the gate file exists.
+    fs.writeFileSync(path.join(slowBin, "git"), `#!/bin/sh
+case "$*" in *fetch*race-loser*) while [ ! -e "${gate}" ]; do sleep 0.05; done ;; esac
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+    const slowEnv = { ...roots.env, PATH: `${slowBin}${path.delimiter}${process.env.PATH}` };
+    const slow = spawn(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "package", "source", "add", loser.url, "--id", "race"], { env: slowEnv });
+    let slowOutput = "";
+    slow.stdout.on("data", (chunk) => { slowOutput += chunk; });
+    slow.stderr.on("data", (chunk) => { slowOutput += chunk; });
+    const slowDone = new Promise((resolve) => slow.on("close", resolve));
+    // The loser is past its first duplicate check once it is waiting at the gate.
+    const deadline = Date.now() + 20_000;
+    const raceCache = path.join(roots.stateRoot, "packages", "cache", "race");
+    while (!(fs.existsSync(raceCache) && fs.readdirSync(raceCache).length)) {
+      assert.ok(Date.now() < deadline, "the slow add reached its fetch");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    json("package", "source", "add", winner.url, "--id", "race");
+    fs.writeFileSync(gate, "");
+    const slowStatus = await slowDone;
+    assert.notEqual(slowStatus, 0, `the slower add with the same id is refused\n${slowOutput}`);
+    assert.match(slowOutput, /package source race already exists/);
+    const listing = json("package", "source", "info", "race");
+    assert.equal(listing.location, winner.url);
+    assert.deepEqual(listing.packages, ["race-won"]);
+    ok("package", "source", "remove", "race");
+  }
+
   const fakeBin = path.join(roots.tmp, "hanging-git");
   fs.mkdirSync(fakeBin, { recursive: true });
   fs.writeFileSync(path.join(fakeBin, "git"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
@@ -434,6 +474,35 @@ try {
   assert.equal(hung.value.code, "unavailable");
   assert.match(hung.value.message, /git ls-remote did not finish within/);
   assert.ok(Date.now() - started < 20_000, "the deadline ends the wait");
+
+  // ---------------------------------------------------------------------------------------------
+  // Install all: every package a repo lists that is not installed yet, behind one preview. One-time:
+  // a skill the repo adds later is offered, not installed.
+  const bulkRepo = makeRepo("bulk-skills", {
+    "skills/bulk-one/SKILL.md": skill("bulk-one", "First bulk skill."),
+    "skills/bulk-two/SKILL.md": skill("bulk-two", "Second bulk skill."),
+  });
+  ok("package", "source", "add", bulkRepo.url, "--id", "bulk");
+  ok("package", "install", "bulk/bulk-one", "--yes");
+  const unconfirmedAll = cli("package", "install", "bulk", "--all");
+  assert.equal(unconfirmedAll.status, 4, `an unverified install all needs confirming\n${unconfirmedAll.output}`);
+  assert.equal(lock()["bulk-two"], undefined, "a refused install all writes nothing");
+  const allResult = json("package", "install", "bulk", "--all", "--yes");
+  assert.deepEqual(allResult.installed.map((item) => item.qualifiedName), ["bulk/bulk-two"], "already installed packages are left as they are");
+  assert.equal(lock()["bulk-two"].resolved, bulkRepo.first);
+  bulkRepo.commit({ "skills/bulk-three/SKILL.md": skill("bulk-three", "Added later.") });
+  ok("package", "source", "refresh", "bulk");
+  assert.equal(lock()["bulk-three"], undefined, "a skill added later is not installed by the earlier install all");
+  assert.match(ok("package", "install", "bulk", "--all", "--yes"), /installed: bulk\/bulk-three/);
+  assert.match(ok("package", "install", "bulk", "--all", "--yes"), /nothing to install/);
+  assert.notEqual(cli("package", "install", "local", "--all").status, 0, "a folder source has nothing to install");
+
+  // A folder is never added as a source: the user's own skills live in the workspace. The CLI and
+  // the portal get the same refusal, which says how to use a folder of skills instead.
+  const folderAdd = cli("package", "source", "add", roots.tmp);
+  assert.equal(folderAdd.status, 2, folderAdd.output);
+  assert.match(folderAdd.output, /is a folder, not a GitHub repo\. To use a folder of skills, choose it as your workspace/);
+  assert.ok(!json("package", "source", "list").some((source) => source.location === roots.tmp), "no folder source was recorded");
 
   // The adapter contract holds for a git source too.
   const contract = runModules(roots.env, { s: "scripts/cli/package-sources.mjs", a: "scripts/cli/package-source-adapters.mjs", g: "scripts/cli/package-source-git.mjs" }, `

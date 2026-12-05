@@ -110,7 +110,7 @@ place while preserving commands, handler positions, and unrelated hooks.
 | Event | Hook | What it does | Installed by |
 | --- | --- | --- | --- |
 | SessionStart | Unmanaged skills notice | Counts skills in `~/.claude/skills` and `~/.codex/skills` that RoboRepo does not manage and suggests `roborepo skill adopt <name>` | core (`hooks` bundle) |
-| PreToolUse (shell) | Protected-branch push | Allows a `git push` it verified lands on a feature branch; denies protected branches and any force push, backed by a git `pre-push` hook. Denies every push it cannot verify (`--no-verify`, `--all`, a `$VARIABLE`, an unrecorded remote default branch), where Claude would ask. Denies merges into a checkout that has a protected branch checked out, as Claude does, and deletes there, where Claude would ask. See [Protected Branches](claude-hooks.md#protected-branches) | core (`hooks` bundle) |
+| PreToolUse (shell) | Protected-branch push | Allows a `git push` it verified lands on a feature branch; denies protected branches and any force push, backed by a git `pre-push` hook. Denies every push it cannot verify (`--no-verify`, `--all`, a `$VARIABLE`, an unrecorded remote default branch), where Claude would ask. Denies merges into a checkout that has a protected branch checked out, as Claude does, and deletes there, where Claude would ask. Denies moving such a checkout to another branch or commit, and creating and checking out a branch in the primary checkout, as Claude does; the denial names `git worktree add`, and a script or alias passes it. See [Protected Branches](claude-hooks.md#protected-branches) | core (`hooks` bundle) |
 | PreToolUse (shell) | Command permissions | Applies your permission settings' `allow`, `ask`, and `deny` buckets to shell commands by their leading words. An `allow` covers a single command only: a command with `;`, `&&`, `\|`, a redirection, or `$(...)` keeps Codex's own approval (see below) | core (`hooks` bundle) |
 | PermissionRequest (shell) | Verified push approval | Approves the generic push request only after the branch guard verifies it; leaves other confirmations to Codex | core (`hooks` bundle) |
 | PreToolUse (shell) | Output minimizer | Appends `2>&1 \| tail -n 120` to noisy build, lint, and typecheck commands, forces `tsc --pretty false`, and denies `--watch`, `--verbose`, and `--debug`. Leaves chained, piped, or redirected commands unchanged, since a rewrite also approves the command | core (`hooks` bundle) |
@@ -140,7 +140,7 @@ the permission hook denies it.
 Codex's sandbox blocks GitHub by default, so Codex cannot push, and it hands pushes back to you.
 With the optional [GitHub Agent Identity](claude-hooks.md#acting-as-a-github-bot) package on, the
 sandbox opens network access for `github.com` and `api.github.com` only. Codex's sandbox denies
-`*.pem` files, so `roborepo github setup` copies the system CA bundle to
+`*.pem` files, so `roborepo git github setup` copies the system CA bundle to
 `~/.roborepo/github-agent/ca-bundle.crt` and points Git at the copy; `roborepo doctor` warns when
 the copy goes stale after a system update. Codex then pushes feature branches as the bot without a prompt (the hooks still
 deny protected branches), and the `gh` rules follow the identity as for Claude: `gh api` and the

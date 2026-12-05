@@ -23,7 +23,7 @@ dialog#skill-modal::backdrop {
   margin: auto; /* vertical centering within the flex mount */
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-sm);
 }
 
 .onboarding-title {
@@ -62,11 +62,11 @@ dialog#skill-modal::backdrop {
  * one skill per line, no icons — the parent glyph covers the whole group. */
 .onboarding-sublist {
   list-style: none;
-  margin: 2px 0 0;
+  margin: var(--space-3xs) 0 0;
   padding: .5rem 0 0 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-xs);
   font-size: var(--text-sm);
   color: var(--dim);
 }
@@ -76,7 +76,7 @@ dialog#skill-modal::backdrop {
 .onboarding-list li {
   display: grid;
   grid-template-columns: auto 1fr;
-  column-gap: 12px;
+  column-gap: var(--space-sm);
   align-items: start;
   font-size: var(--text-md);
   line-height: 1.45;
@@ -98,7 +98,7 @@ dialog#skill-modal::backdrop {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 8px;
+  column-gap: var(--space-xs);
   font-size: var(--text-sm);
   color: var(--dim);
 }
@@ -111,7 +111,7 @@ dialog#skill-modal::backdrop {
 }
 .lifecycle-slot .dropdown-trigger {
   font-size: var(--text-sm);
-  padding: 3px 9px;
+  padding: var(--space-2xs) var(--space-xs);
 }
 .lifecycle-slot option-dropdown.dropdown-error .dropdown-trigger {
   border-color: var(--danger);
@@ -119,14 +119,14 @@ dialog#skill-modal::backdrop {
 }
 .chips {
   display: flex;
-  gap: 5px;
+  gap: var(--space-2xs);
   flex-wrap: wrap;
 }
 .chip {
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--dim);
-  padding: 1px 5px;
+  padding: 1px var(--space-2xs);
   font-size: var(--text-2xs);
 }
 .chip.warn {
@@ -162,8 +162,8 @@ dialog#skill-modal::backdrop {
  * the card (bottom of a rounded/bordered box) and the drawer (plain top border, no rounding), so
  * background/border/radius live in the modifiers below instead of here. */
 .status-section {
-  padding: 8px 12px;
-  gap: 8px;
+  padding: var(--space-xs) var(--space-sm);
+  gap: var(--space-xs);
   overflow-wrap: anywhere;
   display: flex;
   align-items: center;
@@ -173,12 +173,12 @@ dialog#skill-modal::backdrop {
 #drawer-status-mount .status-section {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-2xs);
 }
 .status-trailing {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-sm);
   margin-left: auto;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -187,15 +187,15 @@ dialog#skill-modal::backdrop {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 8px 12px;
+  gap: var(--space-xs) var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
 }
 /* Modified time steps down a size (it is the quiet half) while the completion ring and percent step
  * up one, so progress is what the eye lands on. Scoped here so Home's plan rows keep their sizing. */
 .status-document .meta-line {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2xs);
   font-size: var(--text-2xs);
   color: color-mix(in srgb, var(--dim) 90%, var(--panel));
   white-space: nowrap;
@@ -207,14 +207,14 @@ dialog#skill-modal::backdrop {
 .card-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   flex-shrink: 0;
   min-width: 0;
 }
 .state-badge {
   border: 1px solid var(--line);
   border-radius: 4px;
-  padding: 1px 6px;
+  padding: 1px var(--space-xs);
   font-size: var(--text-2xs);
   font-weight: 600;
   text-transform: capitalize;
@@ -245,12 +245,12 @@ dialog#skill-modal::backdrop {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 10px 14px;
+  padding: var(--space-sm) var(--space-md);
   font-size: var(--text-xs);
   color: var(--ink);
   box-shadow: 0 8px 24px var(--modal-shadow);
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .toast[hidden] {
   display: none;
@@ -258,7 +258,11 @@ dialog#skill-modal::backdrop {
 .toast-message {
   margin: 0;
 }
-/* Width comes from data-dialog-size="xl" (portal/shared/base.css). */
+/* Narrower than the xl size: a plan body is long-form reading, and a shorter line reads more
+ * easily than a table or source view needs. Still clamps to the viewport like the named sizes. */
+dialog#drawer[data-dialog-size] {
+  max-width: min(1024px, 100vw);
+}
 dialog#drawer {
   max-height: 85vh;
   overflow: auto;
@@ -277,14 +281,14 @@ dialog#drawer::backdrop {
   z-index: 1;
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-sm);
   align-items: start;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
-  padding: 18px 18px 12px;
+  padding: var(--space-lg) var(--space-xl) var(--space-md);
 }
 .drawer-body {
-  padding: 0 18px 18px;
+  padding: 0 var(--space-xl) var(--space-xl);
 }
 .drawer-head h2 {
   margin: 0;
@@ -293,8 +297,8 @@ dialog#drawer::backdrop {
 .drawer-path-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 3px;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
 }
 .drawer-path-row p {
   color: var(--dim);
@@ -303,23 +307,23 @@ dialog#drawer::backdrop {
 }
 .drawer-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-xs);
   flex-wrap: wrap;
   align-items: center;
 }
 .drawer-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 .drawer-grid section {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
-  padding: 12px;
+  padding: var(--space-md) var(--space-lg);
 }
 .drawer-grid h3 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
   color: var(--ink);
   font-size: var(--text-xs);
   text-transform: uppercase;
@@ -329,7 +333,7 @@ dialog#drawer::backdrop {
 .recommended-cta {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2xs);
   font-size: var(--text-xs);
   white-space: nowrap;
 }
@@ -353,24 +357,24 @@ dialog#drawer::backdrop {
   border: 1px solid var(--warn);
   background: color-mix(in srgb, var(--warn) 10%, var(--panel));
   border-radius: 8px;
-  padding: 12px;
-  margin-bottom: 12px;
+  padding: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 .drawer-warnings-section h3 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-xs);
   color: var(--warn);
   font-size: var(--text-xs);
   text-transform: uppercase;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 /* Blocked by / Blocking share .drawer-warnings-section's warning-box chrome; only the link-row
    layout below is section-specific. */
 .drawer-blocker-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
+  gap: var(--space-xs) var(--space-sm);
 }
 .drawer-blocker-links .blockers-popover-item {
   font-size: var(--text-xs);
@@ -383,21 +387,21 @@ dialog#drawer::backdrop {
   z-index: 30;
   min-width: 200px;
   max-width: min(320px, calc(100vw - 16px));
-  padding: 10px 12px;
+  padding: var(--space-sm) var(--space-sm);
   overflow-y: auto;
 }
 .blockers-popover[hidden] {
   display: none;
 }
 .blockers-popover-title {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-xs);
   font-size: var(--text-2xs);
   text-transform: uppercase;
   color: var(--warn);
 }
 .blockers-popover-list {
   display: grid;
-  gap: 4px;
+  gap: var(--space-2xs);
 }
 .blockers-popover-item {
   background: none;
@@ -426,26 +430,26 @@ dialog#drawer::backdrop {
 .task-open {
   color: var(--ink);
 }
-/* Layout only — the drawer's measure and offset. All element chrome (headings, code, tables,
- * mermaid, task checkboxes) comes from the shared portal/shared/markdown.css. */
+/* Layout only — the drawer's offset; the dialog's own width sets the line length. All element
+ * chrome (headings, code, tables, mermaid, task checkboxes) comes from the shared
+ * portal/shared/markdown.css. */
 .markdown {
-  margin-top: 14px;
-  max-width: 860px;
+  margin-top: var(--space-xl);
 }
 
 /* CTA row: primary action left (visually first), details link secondary beside it. */
 .banner-links {
   display: flex;
-  gap: 14px;
+  gap: var(--space-sm);
   align-items: center;
-  margin-top: 4px;
+  margin-top: var(--space-2xs);
 }
 
 /* Shared completion (plan-completion.js), used on Home's plan rows and in <plan-status>: a progress
  * ring and percent or the done badge, after the merged badge. A ring, not a bar: a conic sweep (green to
  * --percent, black after) masked down to its outer band, so the unfilled remainder reads as clearly
  * as the progress itself. */
-.plan-completion { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); flex: none; font-size: var(--text-2xs); }
+.plan-completion { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--dim); flex: none; font-size: var(--text-2xs); }
 .plan-progress {
   display: inline-block;
   width: 14px;
@@ -461,7 +465,7 @@ dialog#drawer::backdrop {
 .plan-complete-badge { background: var(--chip-low-bg); }
 /* The same GitHub merged purple as the worktree row's merged badge. The extra margin sets it apart
  * from the progress that follows, while the ring and its percent stay at the tighter gap. */
-.plan-merged-badge { background: var(--merged); margin-right: 5px; }
+.plan-merged-badge { background: var(--merged); margin-right: var(--space-2xs); }
 .plan-complete-badge[hidden], .plan-merged-badge[hidden] { display: none; }
 
 /* Name the plan's repo and, where plans from several namespaces appear together, its namespace. Here
@@ -491,22 +495,22 @@ dialog#drawer::backdrop {
 .plan-dependencies {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 8px;
+  gap: var(--space-3xs) var(--space-xs);
   align-items: baseline;
   min-width: 0;
   color: var(--dim);
   font-size: var(--text-xs);
 }
-.plan-dependency-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.plan-dependency-list { display: grid; gap: var(--space-3xs); margin: 0; padding: 0; list-style: none; }
 .plan-dependency { min-width: 0; overflow-wrap: anywhere; }
 /* Inline, the badge would ignore its max-width and a long namespace would widen the page. */
-.plan-dependency .namespace-badge { display: inline-block; max-width: 100%; margin-right: 4px; vertical-align: bottom; }
+.plan-dependency .namespace-badge { display: inline-block; max-width: 100%; margin-right: var(--space-2xs); vertical-align: bottom; }
 /* A prerequisite list is taller and wider than the button it replaces, so the row lets it wrap and
  * the menu button keeps its own height beside it. */
 .card-actions:has(.plan-dependencies) { flex-shrink: 1; align-items: flex-start; }
 /* Lines the first prerequisite up with the menu button. Top-aligned rather than centered, so the
  * button stays put however many prerequisites there are. */
-.card-actions .plan-dependencies { padding-top: 6px; }
+.card-actions .plan-dependencies { padding-top: var(--space-xs); }
 .card-actions:has(.plan-dependencies) portal-menu-button { align-self: flex-start; }
 .card-actions:has(.plan-dependencies) .menu-button-trigger { height: auto; }
 .plan-dependencies button {

@@ -3,9 +3,9 @@
 ## Contents
 
 - Push: every feature-branch push, and the draft pull request at the first one
-- Hand off: base merge, push, pull request body, CI watch, and the report
+- Hand off: base merge, push, pull request body, review request, CI watch, and the report
 - Watch CI: waiting for a result at the head commit and acting on it
-- Mark ready: when the pull request leaves draft
+- Mark ready: reviewer feedback, then when the pull request leaves draft
 
 ## Push
 
@@ -75,11 +75,23 @@ pass it to every command below.
    request for the branch, open the draft as Push step 3 describes; otherwise run
    `roborepo delivery pr-body <file>`. Leaving draft is not part of this step: see Mark ready. Never
    merge it, enable auto-merge, or approve it.
-7. **Watch CI** at the pushed head (Watch CI, below), fixing what it finds.
-8. **Report its state:** read
+7. **Request a review** once the pull request holds the pushed commit: run
+   `roborepo delivery request-review` and keep each line it prints for the report. It asks every
+   automated reviewer installed on the pull request for a review of the new commits, and prints how
+   each answered: started, rate-limited, not completed, or no answer. It asks once per head commit,
+   and again only when the last request there did not start a review. No line means no automated
+   reviewer has commented on the pull request. Every one of those outcomes exits 0 and none holds up
+   the handoff; a rate limit or refusal is not retried on a timer: the next run of the command, at a
+   later handoff or in `/plan-review`, asks again, and the report tells the user they can re-request
+   it sooner. Skip this step when step 6 did not update the pull request.
+8. **Watch CI** at the pushed head (Watch CI, below), fixing what it finds. The requested review
+   usually finishes during the watch.
+9. **Report its state:** read
    `gh pr view --json url,isDraft,headRefOid,mergeable,mergeStateStatus,statusCheckRollup` and give
-   the pull request link, whether it is a draft or ready, whether it merges cleanly, and the result
-   the watch reached, naming `headRefOid` as the commit they describe when it differs from `HEAD`.
+   the pull request link, whether it is a draft or ready, whether it merges cleanly, the result
+   the watch reached, and step 7's review lines as describing the commit step 6 pushed. When a
+   CI fix in step 8 moved the head, name `headRefOid` separately as the current head, which that
+   review did not cover.
 
 With no remote, or when GitHub is unreachable or refuses, the plan's lifecycle stands: report the
 exact command that did not run under Needs you.
@@ -125,6 +137,14 @@ never run a lifecycle transition at this point.
 nothing to wait for.
 
 ## Mark ready
+
+**Handle reviewer feedback first.** In `/plan-execute`, before deciding whether to mark the pull
+request ready, handle the reviewers' comments by the shared rule in
+[pr-feedback.md](pr-feedback.md), pushing each fix through Push and a fresh Watch CI. Those pushes
+are not a Hand off, so they request no second review; `/plan-review` reviews the fixes. This step
+runs whether or not the pull request is then marked ready, so a Validator that stopped at its cap
+still hands over handled feedback. A review that has not arrived (see that reference) is reported
+and does not hold up this step.
 
 Run `roborepo delivery pr-ready` only when all of these hold; otherwise the pull request stays a
 draft and the report names which one did not:

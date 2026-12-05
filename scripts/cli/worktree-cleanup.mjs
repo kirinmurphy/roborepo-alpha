@@ -3,10 +3,11 @@ import { assessWorktreePreservation } from "../../modules/repositories/worktree-
 import { inventoryWorktree, listWorktreeSnapshots, restoreWorktreeSnapshot } from "../../modules/repositories/worktree-snapshot.mjs";
 import { discoverInstances } from "../../modules/developer-runtime/discovery.mjs";
 import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
+import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
 import { RESERVED_PLANS_BRANCH, linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
 import { inspectBranchLanding } from "../../modules/repositories/worktree-landed.mjs";
-import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
+import { checkWorktreeRemoval, isCurrentCheckout } from "../../modules/repositories/worktree-guards.mjs";
 import { removeLandedBranch, removeWorktree, retryBranchRetirement } from "../../modules/repositories/worktree-removal.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
@@ -16,7 +17,7 @@ import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repo
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 
-export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", remove = null, confirm = false, currentPath = cwd, discover = discoverInstances } = {}) {
+export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", remove = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
   const mainPath = mainCheckout(cwd);
   if (!mainPath) throw new Error("a non-bare Git checkout is required");
   const gitDir = path.join(mainPath, ".git");
@@ -38,19 +39,23 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
     return locked.locked ? [{ action: "kept", reason: "cleanup already running" }] : locked.result;
   }
   const action = async () => {
-    const running = await runningPaths(discover);
+    const callers = new Set(callerPids ?? await callerProcessIds());
+    const running = await runningPaths(discover, callers);
     const activePlans = activeWorktreeNames(mainPath);
     const rows = [];
     for (const worktree of worktrees) {
       if (scopedName && worktree.name !== scopedName) continue;
       if (selectedBranch && worktree.branch !== selectedBranch && worktree.name !== selectedBranch) continue;
       const kind = remove ? "confirmed" : "automatic";
+      // A worktree named with --remove and --confirm may be the one this command runs from: that is
+      // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
+      const allowCurrent = kind === "confirmed";
       const surveyTip = await worktreeTip(mainPath, worktree);
       let preservation = null;
       preservation = await assessWorktreePreservation(worktree.path, { branch: worktree.branch, base: landingBase, recorded });
       const landing = preservation?.landing || (worktree.branch ? await inspectBranchLanding(mainPath, worktree.branch, { base: landingBase, recorded }) : { landed: false, reason: "detached" });
       const guard = await checkWorktreeRemoval({
-        worktree, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath,
+        worktree, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath, allowCurrent,
         activePlan: activePlans.has(worktree.name), running: running.has(worktree.path),
         preservationEvidence: preservation?.state === "preserved",
       });
@@ -71,20 +76,24 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
           row.eligible = false;
         } else {
           const rechecked = await checkWorktreeRemoval({
-            worktree: fresh, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath,
-            activePlan: activeWorktreeNames(mainPath).has(fresh.name), running: (await runningPaths(discover)).has(fresh.path),
+            worktree: fresh, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath, allowCurrent,
+            activePlan: activeWorktreeNames(mainPath).has(fresh.name), running: (await runningPaths(discover, callers)).has(fresh.path),
             preservationEvidence: preservation?.state === "preserved",
           });
           if (!rechecked.ok) { row.reason = rechecked.reason; row.eligible = false; }
           else {
             const baseEvidence = preservation?.baseCommit ? { ref: preservation.baseRef, commit: preservation.baseCommit } : null;
+            // Step out of the worktree before removing it: Windows refuses to delete a folder a
+            // process is standing in, and nothing after this should run from a deleted folder.
+            const fromInside = isCurrentCheckout(fresh.path, process.cwd());
+            if (fromInside) process.chdir(mainPath);
             const result = await removeWorktree(mainPath, fresh, { kind, stateRoot, tip: freshTip, baseEvidence, authority: { scope: "proof", fingerprint: preservation.fingerprint, evidenceCommit: preservation.evidenceCommit } });
             row.outcomes.push(...(result.outcomes || []));
             if (result.entry?.branchDeleted === false) row.retryCommand = `roborepo git worktrees cleanup --remove ${fresh.name} --confirm --apply`;
             row.action = result.ok ? "removed" : result.kept ? "kept" : "failed";
             if (result.kept) row.eligible = false;
             row.reason = result.reason || null;
-
+            if (fromInside && result.ok) row.removedCurrent = true;
           }
         }
       }
@@ -108,10 +117,26 @@ function mainCheckout(cwd) {
   return resolveGitDir(main)?.commonDir === git.commonDir ? main : null;
 }
 
-async function runningPaths(discover) {
+// `callers` is this command's own process chain (see process-ancestry.mjs): the agent session that
+// runs cleanup from a worktree is not a dev server keeping that worktree alive.
+async function runningPaths(discover, callers) {
   const result = await discover();
   if (!Array.isArray(result?.instances)) throw new Error("running process discovery unavailable; cleanup kept all worktrees");
-  return new Set(result.instances.map((instance) => instance.project?.projectRoot).filter(Boolean));
+  return new Set(result.instances.filter((instance) => !callers.has(instance.process?.pid)).map((instance) => instance.project?.projectRoot).filter(Boolean));
+}
+
+// Discovery returns one record per listener, with the pid under `process` and the port under `bind`;
+// a server listening on several ports is one entry here.
+function checkoutServers(instances, checkoutPath, callers = new Set()) {
+  const byPid = new Map();
+  for (const instance of instances) {
+    const pid = instance.process?.pid;
+    if (instance.project?.projectRoot !== checkoutPath || callers.has(pid)) continue;
+    const server = byPid.get(pid) ?? { pid, ports: [] };
+    if (instance.bind?.port != null && !server.ports.includes(instance.bind.port)) server.ports.push(instance.bind.port);
+    byPid.set(pid, server);
+  }
+  return [...byPid.values()];
 }
 
 async function worktreeTip(mainPath, worktree) {
@@ -167,6 +192,7 @@ export async function worktreeCleanupCommand(args) {
     const action = row.action === "kept" && row.eligible ? "eligible" : row.action;
     console.log(`${row.branch || row.name || "worktree"}: ${action} (${row.state || "unknown"})${row.reason ? ` — ${row.reason}` : ""}`);
   }
+  if (!options.json && rows.some((row) => row.removedCurrent)) console.log("This shell's folder was the removed worktree; cd elsewhere before running more commands.");
   if (!options.json && rows[0]?.legacyRecoveryPending) console.log(`Legacy recovery pending: ${rows[0].legacyRecoveryPending}; run roborepo git worktrees legacy-recovery`);
   if (options.apply && ((options.remove && rows.some((row) => row.action !== "removed")) || rows.some((row) => row.action === "failed"))) process.exitCode = 1;
   return rows;
@@ -177,7 +203,7 @@ export async function previewRepositoryWorktree({ repositoryId, branch, stateRoo
   const { main, worktree } = repositoryWorktree(repositoryId, branch, stateRoot);
   const found = await discover();
   if (!Array.isArray(found?.instances)) return { action: "kept", eligible: false, reason: "server discovery unavailable" };
-  const servers = found.instances.filter((item) => item.project?.projectRoot === worktree.path).map((item) => ({ pid: item.pid, ports: item.ports || [] }));
+  const servers = checkoutServers(found.instances, worktree.path);
   const result = await previewWorktreeDiscard({ mainPath: main, repositoryId, worktree, stateRoot, servers, activePlans: () => activeWorktreeNames(main) });
   if (result.target) { const { path: privatePath, repositoryPath, ...target } = result.target; result.target = target; }
   return result;
@@ -261,7 +287,7 @@ export async function worktreeDiscardCommand(args) {
   if (!options.apply) {
     const found = await discoverInstances();
     if (!Array.isArray(found?.instances)) throw new Error("server discovery unavailable");
-    common.servers = found.instances.filter((item) => item.project?.projectRoot === worktree.path).map((item) => ({ pid: item.pid, ports: item.ports || [] }));
+    common.servers = checkoutServers(found.instances, worktree.path, await callerProcessIds());
   }
   const result = options.apply
     ? await applyWorktreeDiscard({ ...common, receipt: options.receipt, requiredScope: options.plan ? "leftovers" : null, stop: stopCheckoutServers })

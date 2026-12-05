@@ -4,6 +4,7 @@
 // panel-factory (like createInfoModal in plans/panels.js), not a custom element: the modal is a
 // page singleton referenced by id, never declaratively instantiated or cloned.
 
+import "/portal/shared/folder-picker.js";
 import { portalWireBackdropClose } from "/portal/shared/api.js";
 import { renderMermaidBlocks } from "/portal/shared/markdown-mermaid.js";
 import * as api from "./api.js";
@@ -252,6 +253,262 @@ export function createDisableDependentsDialog() {
   }
 
   return { confirm };
+}
+
+// The package action dialog: an install preview, an update's change, or a removal, each confirmed
+// here. `show({ title, body, confirmLabel, danger, onConfirm })` opens it; `onConfirm()` runs the
+// action while the confirm button shows progress, and resolves to `true` when it is done (the dialog
+// closes) or to `{ body }` to show a new body and ask again (a changed install plan or update
+// change); `{ body, confirmLabel, onConfirm }` also swaps the button, for an update the final check
+// found already done. A thrown error shows its message, the package service's own, and leaves the dialog open.
+// `loading` opens it with confirm disabled until `show` is called again with the body.
+export function createPackageActionDialog() {
+  const dialogEl = document.getElementById("package-action-modal");
+  const titleEl = document.getElementById("package-action-title");
+  const contentEl = document.getElementById("package-action-content");
+  const errorEl = document.getElementById("package-action-error");
+  const confirmEl = document.getElementById("package-action-confirm");
+  let current = null; // { onConfirm, settle, running }
+
+  function finish(done) {
+    if (current?.running) return;
+    const settle = current?.settle;
+    current = null;
+    if (dialogEl.open) dialogEl.close();
+    settle?.(done);
+  }
+
+  function setError(message) {
+    errorEl.textContent = message || "";
+    errorEl.hidden = !message;
+  }
+
+  function setRunning(running) {
+    if (current) current.running = running;
+    if (running) {
+      tmpl.busy(confirmEl);
+    } else {
+      tmpl.idle(confirmEl);
+    }
+  }
+
+  document.getElementById("package-action-close").addEventListener("click", () => finish(false));
+  document.getElementById("package-action-cancel").addEventListener("click", () => finish(false));
+  dialogEl.addEventListener("cancel", (event) => {
+    // Escape does not abandon an action that is still running.
+    if (current?.running) event.preventDefault();
+    else finish(false);
+  });
+  portalWireBackdropClose(dialogEl, () => finish(false));
+
+  confirmEl.addEventListener("click", async () => {
+    const action = current?.onConfirm;
+    if (!action || current.running) return;
+    setError("");
+    setRunning(true);
+    try {
+      const outcome = await action();
+      setRunning(false);
+      if (outcome === true) return finish(true);
+      if (outcome?.body) contentEl.replaceChildren(outcome.body);
+      if (outcome?.confirmLabel) confirmEl.textContent = outcome.confirmLabel;
+      if (outcome?.onConfirm && current) current.onConfirm = outcome.onConfirm;
+    } catch (err) {
+      setRunning(false);
+      setError(err?.message || String(err));
+    }
+  });
+
+  function render({ title, body, confirmLabel, danger = false, onConfirm = null, loading = false }) {
+    current.onConfirm = onConfirm;
+    titleEl.textContent = title;
+    contentEl.replaceChildren(body);
+    setError("");
+    confirmEl.textContent = confirmLabel;
+    confirmEl.dataset.btn = danger ? "danger" : "cta";
+    tmpl.idle(confirmEl);
+    if (loading) tmpl.busy(confirmEl);
+    confirmEl.disabled = loading || !onConfirm;
+  }
+
+  // Starts one action's flow and returns its handle. `show(next)` and `fail(message)` change the
+  // dialog only while this flow is the one open: a preview or update check that returns after the
+  // dialog was closed, or after another action opened it, is dropped rather than reopening it or
+  // replacing the other action's contents. `closed` resolves to whether the action completed.
+  function open(args) {
+    if (current) {
+      const previous = current;
+      current = null;
+      previous.settle(false);
+    }
+    const flow = { running: false, onConfirm: null, settle: null };
+    flow.closed = new Promise((resolve) => { flow.settle = resolve; });
+    current = flow;
+    render(args);
+    if (!dialogEl.open) dialogEl.showModal();
+    return {
+      show(next) {
+        if (current === flow) render(next);
+      },
+      // An error before there is anything to confirm (the update check failed): shown in place.
+      fail(message) {
+        if (current !== flow) return;
+        tmpl.idle(confirmEl);
+        confirmEl.disabled = true;
+        setError(message);
+      },
+      closed: flow.closed,
+    };
+  }
+
+  return { open };
+}
+
+
+// Choosing where the user's own skills live. The picker browses; under it, the service says where
+// the workspace would land for the folder in view (a `roborepo-workspace` folder inside one that
+// holds other things) or why it can't, and the submit waits for that answer. It is asked again each
+// time the picker finishes opening a folder, and the submit stays off while one is opening, so it
+// never sends the folder the person just left. Resolves with the chosen folder, or null when closed.
+export function createWorkspaceMoveDialog() {
+  const dialogEl = document.getElementById("workspace-move-modal");
+  const formEl = document.getElementById("workspace-move-form");
+  const pickerEl = document.getElementById("workspace-move-picker");
+  const previewEl = document.getElementById("workspace-move-preview");
+  const submitEl = document.getElementById("workspace-move-submit");
+  let settle = null;
+  let preview = 0;
+
+  function finish(value) {
+    const resolve = settle;
+    settle = null;
+    if (dialogEl.open) dialogEl.close();
+    resolve?.(value);
+  }
+
+  async function describe() {
+    const current = ++preview;
+    submitEl.disabled = true;
+    previewEl.classList.remove("error");
+    previewEl.textContent = "";
+    try {
+      const plan = await api.previewWorkspaceMove(pickerEl.value);
+      if (current !== preview) return;
+      previewEl.textContent = {
+        adopt: `${plan.display} is already a RoboRepo workspace; RoboRepo will use it as it is.`,
+        use: `RoboRepo will use ${plan.skills === 1 ? "the skill" : `the ${plan.skills} skills`} in ${plan.display} where ${plan.skills === 1 ? "it is" : "they are"}, and keep new ones there.`,
+      }[plan.mode] || `Your skills will be kept in ${plan.display}.`;
+      submitEl.disabled = false;
+    } catch (error) {
+      if (current !== preview) return;
+      previewEl.textContent = error.message;
+      previewEl.classList.add("error");
+    }
+  }
+
+  pickerEl.addEventListener("loadingchange", () => {
+    if (!pickerEl.loading) return void describe();
+    preview += 1;
+    submitEl.disabled = true;
+  });
+  document.getElementById("workspace-move-close").addEventListener("click", () => finish(null));
+  document.getElementById("workspace-move-cancel").addEventListener("click", () => finish(null));
+  dialogEl.addEventListener("cancel", () => finish(null));
+  portalWireBackdropClose(dialogEl, () => finish(null));
+  formEl.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!submitEl.disabled && !pickerEl.loading) finish(pickerEl.value);
+  });
+
+  function ask() {
+    finish(null);
+    previewEl.textContent = "";
+    submitEl.disabled = true;
+    return new Promise((resolve) => {
+      settle = resolve;
+      dialogEl.showModal();
+      // The picker keeps its folder between opens; opening it again describes it again.
+      pickerEl.open(pickerEl.value || "~");
+    });
+  }
+
+  return { ask };
+}
+
+export function createAddSourceDialog() {
+  const dialogEl = document.getElementById("add-source-modal");
+  const formEl = document.getElementById("add-source-form");
+  const locationEl = document.getElementById("add-source-location");
+  const idEl = document.getElementById("add-source-id");
+  const idFieldEl = document.getElementById("add-source-id-field");
+  let settle = null;
+  // Set once the person types their own id; clearing the field hands it back to the derived one.
+  let idEdited = false;
+  let lookup = 0;
+  let lookupTimer = null;
+
+  // Asks the service what id this location would get, so the field shows what the add will use.
+  // Only the latest lookup fills the field; the last location's id is cleared until it answers.
+  function deriveId() {
+    clearTimeout(lookupTimer);
+    const location = locationEl.value.trim();
+    idFieldEl.hidden = !location;
+    if (idEdited) return;
+    const current = ++lookup;
+    idEl.value = "";
+    if (!location) return;
+    lookupTimer = setTimeout(() => {
+      api.fetchDefaultSourceId(location)
+        .then((result) => {
+          if (current === lookup && !idEdited) idEl.value = result?.id || "";
+        })
+        .catch(() => {
+          if (current === lookup && !idEdited) idEl.value = "";
+        });
+    }, 200);
+  }
+
+  locationEl.addEventListener("input", deriveId);
+  idEl.addEventListener("input", () => {
+    idEdited = Boolean(idEl.value.trim());
+    if (!idEdited) deriveId();
+  });
+
+  function finish(value) {
+    const resolve = settle;
+    settle = null;
+    if (dialogEl.open) dialogEl.close();
+    resolve?.(value);
+  }
+
+  document.getElementById("add-source-close").addEventListener("click", () => finish(null));
+  document.getElementById("add-source-cancel").addEventListener("click", () => finish(null));
+  dialogEl.addEventListener("cancel", () => finish(null));
+  portalWireBackdropClose(dialogEl, () => finish(null));
+  formEl.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const location = locationEl.value.trim();
+    if (!location) return;
+    // A derived id is left to the service, which derives it from the location sent, so an add sent
+    // before the lookup answers never carries the id of the location typed before.
+    finish({ location, id: idEdited ? idEl.value.trim() : null });
+  });
+
+  function ask() {
+    finish(null);
+    formEl.reset();
+    idEdited = false;
+    lookup++;
+    clearTimeout(lookupTimer);
+    idFieldEl.hidden = true;
+    return new Promise((resolve) => {
+      settle = resolve;
+      dialogEl.showModal();
+      locationEl.focus();
+    });
+  }
+
+  return { ask };
 }
 
 // The recommendations dialog: after an enable that left some recommended packages off, it lists

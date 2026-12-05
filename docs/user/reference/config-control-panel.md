@@ -65,7 +65,7 @@ the user's live harness config, some in repo manifests, some in RoboRepo state.
 | Noun | What it is | Source of truth |
 | --- | --- | --- |
 | **Package** | A named feature made of typed resources | `package.config.json` in its source (the built-in library, the workspace, another folder, or an installed Git copy); live config (enabled state) |
-| **Package source** | Where a package comes from; decides its tab (System, Custom, Third Party) and the source badge on its card | `~/.roborepo/package-sources.json`; `~/.roborepo/packages/package-lock.json` (which source each installed package came from) |
+| **Package source** | Where a package comes from; decides its tab (System, Local, Remote) and the source badge on its card | `~/.roborepo/package-sources.json`; `~/.roborepo/packages/package-lock.json` (which source each installed package came from) |
 | **Resource** | One typed unit of a package's install or presentation | the package config |
 | **Skill** | A shared or native skill, inspected without flattening harness-specific metadata | package-owned `skills/<name>` source or system skill source; `~/.roborepo/skills/<name>` (managed cache); installed harness skill directories (harness install state) |
 | **Permission behavior** | A named behavior or arbitrary command set to `allow`, `ask`, `deny`, or `default` | `manifests/inventory/agent-permissions.json` (defaults); `~/.roborepo/command-overrides.json` (personal overrides); live config (active render) |
@@ -93,14 +93,160 @@ three tabs instead of one list. The tab follows the package's source:
 | Tab | Packages | Source types | Turn off | Remove |
 | --- | --- | --- | --- | --- |
 | **System** | RoboRepo's own library | `builtin` | Disable | Never offered |
-| **Custom** | Packages you keep in a local folder, including the workspace | `path` | Disable | Forgets RoboRepo's record; never your folder |
-| **Third Party** | Packages from someone else's GitHub repo | `git` | Disable | Deletes the installed copy and its record |
+| **Local** | Packages in a folder on this computer, including the workspace, used in place: an edit is the version in use | `path` | Disable | Forgets RoboRepo's record; never your folder |
+| **Remote** | Packages from a GitHub repo, yours or someone else's, installed as a copy pinned to one commit | `git` | Disable | Deletes the installed copy and its record |
 
 Each item has `tab`, `sourceId`, `trust`, and `sourceBadge` (null for System; the source name for
 the rest, with ` · Trusted` for a repo from the trusted catalog), plus `collection` when a source
-groups several skills. Categories and collections still apply inside each tab. The tab split and
-the add-from-GitHub screen are rendered by a later change; today the fields are in the view data
-and in `roborepo package list --json`. Commands: [Package sources and installing](roborepo-cli.md#package-sources-and-installing).
+groups several skills. Categories and collections still apply inside each tab. Commands:
+[Package sources and installing](roborepo-cli.md#package-sources-and-installing).
+
+### Managing sources and installs on the Agents page
+
+In the All repos view, Agent Config has four tabs: **System**, **Local**, and
+**Remote** hold packages, each with the number of its packages turned on, and **Permissions**
+holds the permission list.
+Scoped to one repo, the page shows that repo's files instead, with no tabs or sources: sources and
+installs are machine-wide. What RoboRepo keeps on disk (the local stores) shows under **Storage** on
+the Settings page, collapsed to a total. A store that only a package fills (telemetry, browser
+evidence) is listed only while that package is on or the store holds data;
+`roborepo maintenance stores` always lists every store.
+
+Everything here calls the same package service the CLI calls, so the page and
+`roborepo package ...` show the same state and refuse the same things, with the same message. The
+page reloads after every action and whenever its window regains focus, so a change made from the
+CLI shows without a restart.
+
+The usual path:
+
+1. On the Remote tab, select **Add Skills from GitHub** and enter a GitHub URL. The dialog shows
+   the source id the add will use (`<owner>-<repo>`), which you can change. A folder is refused
+   with the tab it belongs on. A GitHub repo is fetched and listed first, which can take several
+   minutes; the source shows as "Adding…" and the rest of the page stays usable. Local has no add:
+   it is the one workspace folder, chosen in its setup and moved from its card's menu.
+2. Each repo or folder is one card on its tab, with its packages listed inside it, and every
+   package has an on/off switch. Adding a repo with a single package installs it and turns it on
+   at once. Switching on a GitHub package that is not installed does the same for that package.
+   A package from an unverified repo (one outside RoboRepo's trusted catalog) shows the install
+   preview and its warning first, whether it comes from adding the repo, its own switch, or a
+   group switch that installs only it; **Cancel** installs nothing and leaves the switch off.
+   A repo card (or a folder card left from an earlier version) with two or more packages has a
+   group switch (Select All / Deselect All), as a System group does: on installs every package not
+   installed yet and turns them all on, showing them first when that installs two or more; off
+   turns them all off and leaves them installed. A package the repo adds later shows with its own
+   switch, off. A folder package (Local) needs no
+   install: it is used in place, and its switch turns it on. The workspace card has no group
+   switch; each of your skills is turned on or off on its own.
+3. Later, select **Update** when it appears, read the change, and confirm. While the Agents page is
+   open, each GitHub repo is checked for a newer commit when the page loads and then at most once an
+   hour, so **Update** appears on its own; nothing runs while the portal is closed.
+
+What a Local or Remote card shows:
+
+| Package state | Card shows |
+| --- | --- |
+| A GitHub package not installed | Its switch, off; switching it on installs it and turns it on (from an unverified repo, after the install preview and its warning) |
+| A folder package, or an installed GitHub package | The on/off switch; turning a folder package on installs it, as `roborepo package enable` does |
+| A newer commit is listed | **Update** |
+| Its source now points at another repo | "Its source now points at a different repo", and no **Update** |
+| Its source no longer offers it | "No longer offered by its source"; the installed copy keeps working |
+| Installed but can't be found | Under Needs Attention: "Can't be found", the reason, and **Remove** |
+| Another source's package with the same id is in use | Under Needs Attention: "Hidden by `<source>/<id>`" |
+| Two sources offer the same id and none is installed | Under Needs Attention, one card per source: "Shares its id with …", and **Install** to choose that one |
+
+A package whose source was removed while it stayed installed is listed under **Without a Source**.
+
+A name clash stops RoboRepo's package catalog from loading until one of the packages is installed,
+so the rest of the Agents page cannot be shown either. The page then says why and still shows the
+tabs and source cards, so the clash can be settled there.
+
+Installing several packages at once with the group switch, or choosing between two sources under
+Needs Attention, first shows every package the install brings, dependencies included: the source,
+the commit, and the contents by kind. Confirming installs exactly what was shown. If the source was
+refreshed in between, the install is refused and the dialog shows the new preview to confirm again.
+
+**Update** fetches the source and shows the change: the current and new commit, the files added,
+removed, and changed, and the contents. Confirming moves to exactly that commit, even if the source
+has a newer one by then. If the installed commit moved meanwhile (another update from the CLI, say),
+confirming is refused and the dialog shows the current change, from what is installed now to the
+source's newest commit, to confirm again. An
+active package is re-applied to the harnesses, as `roborepo package update` does.
+
+**Remove**, in the three-dot menu at the right of a card's header, removes its source along with
+the source's installed packages: each is turned off first, a Remote package's installed copy is
+deleted, and a Local folder's files are never touched.
+
+A Remote tab with no packages and no sources shows only a short note and **Add Skills from
+GitHub**. Until the workspace holds a skill, the Local tab shows three steps in place of the empty
+workspace card, each ticked off once done:
+
+1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
+   (see [Moving the workspace](#moving-the-workspace)). A folder you sync or push to GitHub keeps
+   your skills backed up, RoboRepo adds the skills in it to every harness you have installed, and
+   a folder of skills you already have becomes the workspace with its skills left where they are.
+   Until you choose, the workspace sits at its default, `~/.roborepo/workspace`. Once done, the
+   step shows where the folder is (the full path on hover), whether it is backed up, and
+   **Change** to move it.
+2. **Add `/skill-write` to your harness.** The `/skill-write` package ships off like every
+   built-in package, so until it is on the step offers **Add /skill-write**.
+3. **Write one with your agent.** Talk through what the skill should do, then run `/skill-write`.
+   It saves the skill into the workspace and turns it on, so you can try it right away; its switch
+   on the Local tab turns it off.
+
+Once the workspace holds a skill, the steps give way to the workspace's card. On Remote, once in
+use, **Add Skills from GitHub** sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with
+a link to the repo (the GitHub mark), with its packages listed below, even when it has only one.
+A source with two or more packages also has a switch that turns them all on or off. In a GitHub
+repo with two or more, the skills that are on are listed first; the rest fold behind a row that
+counts them ("12 skills not turned on") with **Show** and **Hide**, closed by default. Turning one
+on moves it above that row, and turning it off counts it back without opening the list.
+A folder's card is titled by its path, starting with `~` when it is under your home folder (the
+full path shows on hover); the workspace's card shows the folder you chose for it. The built-in
+library is the System tab itself, so it has no card. On a used Local tab the workspace (`local`)
+always has a card, even while empty, because that is where `/skill-write` saves a skill; its
+three-dot menu holds **Move to Another Folder** instead of Remove. A folder source added before
+folders became workspace-only also shows as a card, with **Remove**; no new one can be added.
+
+#### Moving the workspace
+
+The workspace is RoboRepo's folder for what you make: your skills (`packages/`), your edits to
+built-in packages (`overrides/`), and your MCP list. It starts at `~/.roborepo/workspace`, only on
+this computer. Moving it into a synced folder (Dropbox, iCloud Drive) or a Git repo you push backs
+it up. The move dialog browses folders (**Browse…** opens your computer's own folder window
+instead; it is hidden when the portal can't show one, as over SSH, or on Linux with no display or
+without zenity or kdialog) and, before you confirm, says where the workspace will land:
+
+- An empty or new folder becomes the workspace.
+- A folder holding other things gets a `roborepo-workspace` folder inside it.
+- A folder that already is a workspace, such as a clone of yours on another computer, is used as it
+  is.
+- A folder of skills (package folders at its top, or in its own `packages` folder) becomes the
+  workspace in place: RoboRepo adds its own files beside the skills and uses them where they are,
+  so edits there stay live. A folder that is still an older folder source is refused until you
+  remove that source, so its skills aren't listed twice.
+
+RoboRepo never merges two workspaces, so using an existing workspace or folder of skills is refused
+while the current workspace holds files of your own. For the same reason, the new folder can be
+inside the current workspace, or hold it, only while the current one holds none of your files.
+
+The move copies the workspace there (or, for an existing workspace or folder of skills, uses it as
+it is), points RoboRepo at it, and re-applies it to every harness.
+The page picks up the new location without restarting. An old folder holding files of your own is
+left as it was; delete it once you have checked the new one. One holding none is cleared of the
+files and empty folders RoboRepo made there, and the folder itself stays. `roborepo workspace move <folder>` does the same from the
+CLI. A workspace set by `ROBOREPO_WORKSPACE_ROOT` can't be moved from here.
+
+A Local folder in a Git repo also shows its backup state, read from Git: **Git repo with no
+remote**, its uncommitted changes or unpushed commits, **Git could not read its state** when Git
+times out or fails there, or **Backed up to** its upstream branch. A
+folder outside Git shows none, since its path can't tell a synced folder (iCloud Drive, Dropbox,
+Syncthing) from one kept only here. The folder stays the copy in use either way; on another
+computer, clone the repo and choose the clone with **Choose a Folder** (or `roborepo workspace
+move`) to keep editing it, or add it on Remote for pinned copies. `roborepo package source list` prints the same status on a `backup:` line, with `not in a
+Git repo` for a folder outside Git. Every source but the workspace has **Remove**. Turning
+a whole source off, refreshing it by hand, keeping its packages installed after removing it, and
+the trusted catalog listing are CLI-only (`roborepo package source disable|refresh|remove
+--keep-installed|trusted`).
 
 ### Package composition
 
@@ -195,13 +341,13 @@ The panel renders these sections:
 - **Writing Assistants** — long-form writing workflows and structured documentation.
 - **Integrations** — optional connections between RoboRepo and supported tools.
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
-  **Usage Statusline** and **Capture Dense Bash**. Manage Telemetry from **Settings** or
-  **Tokens**.
-- **Permissions** — flat behavior and command buckets. Named behaviors and arbitrary commands can
-  be set to `allow`, `ask`, `deny`, or reset to the manifest default. They render as one merged
-  list split by authorship rather than by kind: entries the user customized appear first, each
-  with a delete control, above the shipped defaults collapsed behind a count. Delete reverts to
-  the manifest default, or removes the entry outright when it was user-added and has no default.
+  **Usage Statusline**. Manage Telemetry from **Settings** or **Tokens**.
+- **Permissions** — its own tab, after the three package tabs: flat behavior and command
+  buckets. Named behaviors and arbitrary commands can be set to `allow`, `ask`, `deny`, or reset to
+  the manifest default. They render as one merged list split by authorship rather than by kind:
+  entries the user customized appear first, each with a delete control, then the box for adding a
+  command, then every shipped default, listed open by category. Delete reverts to the manifest
+  default, or removes the entry outright when it was user-added and has no default.
 
 ## Happy Path
 
@@ -244,7 +390,9 @@ package costs before and after enabling it. Two kinds of cost are tracked and ne
 
 - On-demand costs are never summed, because skill bodies do not load together.
 - Settings files, hook scripts, and MCP schemas are not prompt text, so they get no token number.
-- Disabled packages show their potential cost but add nothing to the totals.
+- Disabled packages show their potential cost but add nothing to the totals. In a Local or Remote
+  card the chip shows only while a package is on: a package not installed yet has no size to show,
+  so showing it on the turned-off ones that do would warn about some and not others.
 - Anything rated medium or high is listed, highest first, in a warning panel above the grid.
 - All counts are estimates at about 4 characters per token.
 
@@ -263,7 +411,7 @@ These default-allow behaviors cover the named workflow operations.
 
 | Behavior | Covered commands |
 | --- | --- |
-| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci` |
+| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks |
 | `scratch-folders` | `scratch <name>` |
@@ -365,7 +513,7 @@ on it; `merge-pull-requests` does not, since `gh` runs outside it either way:
 | --- | --- | --- |
 | `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main` ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). Set it to `ask` if you run agents in Gemini, which has neither |
 | `merge-pull-requests` (`gh pr merge`) | New, default `deny` (was part of `change-github-directly`) | Agents never merge a pull request; you merge on GitHub. With the protected-branch hook's merge guard, agents also never merge into `main` locally ([Merges into a protected branch](claude-hooks.md#merges-into-a-protected-branch)) |
-| `switch-branches` (`git checkout`, `git switch`) | Default stays `ask`; the commands now run outside the sandbox | So the prompt also appears in the desktop app. `git switch main` stays denied (`occupy-main`) |
+| `switch-branches` (`git checkout`, `git switch`) | Default stays `ask`; the commands now run outside the sandbox | So the prompt also appears in the desktop app. `git switch main` stays denied (`occupy-main`). In a checkout on a protected branch the protected-branch hook denies, rather than asks, moving it to another branch or commit, and it denies creating and checking out a branch in the primary checkout ([Branch moves in a protected checkout](claude-hooks.md#branch-moves-in-a-protected-checkout)) |
 
 | Inside the sandbox | Bound |
 | --- | --- |

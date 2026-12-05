@@ -217,7 +217,7 @@
     {
       "id": "switch-branches",
       "label": "Switch branches",
-      "description": "Change the checked-out branch (git checkout, git switch). Prompts because it moves the working tree out from under in-flight work. Under Claude these commands run outside the shell sandbox so the prompt also appears in the desktop app; chained after another command (make x && git switch y) they stay sandboxed and may skip it.",
+      "description": "Change the checked-out branch (git checkout, git switch). Prompts because it moves the working tree out from under in-flight work. The protected-branch hook denies, rather than asks, moving a checkout that has a protected branch checked out, and creating and checking out a branch in the primary checkout. Under Claude these commands run outside the shell sandbox so the prompt also appears in the desktop app; chained after another command (make x && git switch y) they stay sandboxed and may skip it.",
       "kind": "commands",
       "commands": [
         [
@@ -486,9 +486,15 @@
       "id": "set-up-github-identity",
       "label": "Set up the GitHub agent identity",
       "host": "github",
-      "description": "The guided setup (roborepo github setup) reads a token, so agents never run it. Run it in your own terminal.",
+      "description": "The guided setup (roborepo git github setup, or its alias roborepo github setup) reads a token, so agents never run it. Run it in your own terminal.",
       "kind": "commands",
       "commands": [
+        [
+          "roborepo",
+          "git",
+          "github",
+          "setup"
+        ],
         [
           "roborepo",
           "github",
@@ -502,9 +508,15 @@
       "id": "check-github-identity",
       "label": "Check the GitHub agent identity",
       "host": "github",
-      "description": "Reads whether the GitHub bot identity is set up and healthy (roborepo github status). Changes nothing.",
+      "description": "Reads whether the GitHub bot identity is set up and healthy (roborepo git github status, or its alias roborepo github status). Changes nothing.",
       "kind": "commands",
       "commands": [
+        [
+          "roborepo",
+          "git",
+          "github",
+          "status"
+        ],
         [
           "roborepo",
           "github",
@@ -801,7 +813,7 @@
     {
       "id": "guarded-delivery",
       "label": "Guarded feature delivery",
-      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, or rerun failed jobs for its pushed head. Each command validates its target.",
+      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, or post the fixed review request its automated reviewer answers. Each command validates its target.",
       "kind": "commands",
       "commands": [
         [
@@ -823,6 +835,11 @@
           "roborepo",
           "delivery",
           "retry-ci"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "request-review"
         ]
       ],
       "bucket": "allow",

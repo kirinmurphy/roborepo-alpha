@@ -503,8 +503,8 @@ remove_runtime_state() {
   remove_path "${state_dir}/harnesses" "remove"
   remove_path "${state_dir}/repositories" "remove"
   remove_path "${state_dir}/usage" "remove"
-  # Observation logs written by capture packages (see state-paths.mjs captureDir). Agent-generated
-  # records of what ran, not user content, so uninstall owns them exactly as it owns telemetry.
+  # Shell-command logs a removed observation package wrote here. Agent-generated records of what
+  # ran, not user content, so uninstall still clears any that an older install left behind.
   remove_path "${state_dir}/capture" "remove"
   # roborepo's own log of the config writes it made (scripts/cli/write-log.mjs).
   remove_path "${state_dir}/logs" "remove"
@@ -515,7 +515,7 @@ remove_runtime_state() {
   # on package disable and leaves the package-runtime/ directory itself; uninstall owns the whole tree.
   remove_path "${state_dir}/package-runtime" "remove"
   # The agent bot's gh login (its token in hosts.yml), CA bundle copy, and Git include, written by
-  # `roborepo github setup`. Removing it does not revoke the token on GitHub. A workspace placed
+  # `roborepo git github setup`. Removing it does not revoke the token on GitHub. A workspace placed
   # inside it is kept, as in the package store above.
   remove_path_keeping_workspace "${state_dir}/github-agent" "${workspace}"
   remove_path "${state_dir}/install-state.json" "remove"

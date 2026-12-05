@@ -125,6 +125,7 @@ Implementation result
 - Pushed: <branch> to <remote> | not pushed (<why>)
 - Base: merged <base> at <commit> | already up to date | not merged (<why>); compared with a fresh fetch | the last fetched copy (fetch failed) | a local branch
 - Pull request: <URL>, draft (<why>) | ready; mergeable | conflicts | unknown; CI passed | failed | blocked | base failure | running (the watch outlasted the session) | none (<why>) at <head commit>
+- Review: <each line `roborepo delivery request-review` printed> | no reviewer comment detected | not requested (<why>); feedback handled | not arrived | none
 - Details: Decision Log, findings, and Not tested entries are in the plan document; ask here for any detail
 - Server: <URL> running from the worktree | isolated state at <URL> (<why>) | failed to start (<command>: <error>) | none (no changed file is served: <what changed instead>)
 ```

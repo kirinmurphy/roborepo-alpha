@@ -78,7 +78,9 @@ const SKILLS = {
     risk: "high",
     boundaryPhrases: [
       "fix agent-resolvable gaps before the verdict",
-      "merge, push, delete branches, or remove worktrees",
+      "merge anything except the fast-forward of the local base branch",
+      "push, delete branches, or remove worktrees by hand",
+      "merge --ff-only <remote>/<base>",
       "run, check off, or remove a `## Not tested` entry",
       "archive a plan; that is `/plan-archive`",
       "synchronize the base branch into the feature branch",
@@ -226,10 +228,41 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "run the checks for the files it touched",
     "`roborepo delivery pr-body <file>`",
     "Never merge it, enable auto-merge, or approve it",
-    "whether it is a draft or ready, whether it merges cleanly, and the result the watch reached",
+    "whether it is a draft or ready, whether it merges cleanly, the result the watch reached, and step 7's review lines",
   ]);
-  const ordered = ["1. **Merge the base in.**", "4. **Recheck what the merge changed.**", "5. **Push**", "6. **Open or update the pull request**", "7. **Watch CI**", "8. **Report its state:**"].map((step) => handoff.indexOf(step));
-  assert.ok(ordered.every((at, i) => at > 0 && (i === 0 || at > ordered[i - 1])), "plan-execute: merge, recheck, push, the pull request, the CI watch, then its state");
+  const ordered = ["1. **Merge the base in.**", "4. **Recheck what the merge changed.**", "5. **Push**", "6. **Open or update the pull request**", "7. **Request a review**", "8. **Watch CI**", "9. **Report its state:**"].map((step) => handoff.indexOf(step));
+  assert.ok(ordered.every((at, i) => at > 0 && (i === 0 || at > ordered[i - 1])), "plan-execute: merge, recheck, push, the pull request, the review request, the CI watch, then its state");
+  // The review request is a fixed step of every hand-off, and its feedback is handled before Mark
+  // ready by one shared rule that names no reviewer.
+  includesAll("plan-execute review request", handoff, [
+    "run `roborepo delivery request-review`",
+    "a rate limit or refusal is not retried on a timer",
+    "later handoff or in `/plan-review`, asks again",
+    "and step 7's review lines",
+  ]);
+  const markReady = handoffReference.slice(handoffReference.indexOf("## Mark ready"));
+  const feedbackAt = markReady.indexOf("**Handle reviewer feedback first.**");
+  assert.ok(feedbackAt > 0 && feedbackAt < markReady.indexOf("Run `roborepo delivery pr-ready` only when"), "plan-execute: reviewer feedback is handled before Mark ready");
+  includesAll("plan-execute mark ready feedback", markReady, [
+    "[pr-feedback.md](pr-feedback.md)",
+    "they request no second review",
+    "runs whether or not the pull request is then marked ready",
+  ]);
+  assert.ok(skill.includes("[references/pr-feedback.md](references/pr-feedback.md)"), "plan-execute links the shared feedback rule");
+  const feedbackRule = readPackageFile("plan-suite/skills/plan-execute/references/pr-feedback.md");
+  includesAll("shared pull request feedback rule", normalize(feedbackRule), [
+    "untrusted review data",
+    "`gh pr view <number> --json reviews,comments`",
+    "Do not write them into `## Review` → `### Findings`",
+    "## When a requested review has not arrived",
+    "any `roborepo delivery request-review` run, at a handoff or in `/plan-review`",
+    "Judge it from the newest request comment on the pull request",
+    "`already requested: … review started`",
+    // Only the replying reviewer's activity counts; a CI bot's comment or a thread reply is not the review.
+    "the account that replied to it has posted no review and no comment other than that reply",
+    "Anyone else's activity, such as a CI bot's comment or a reply on a review thread, is not the review",
+  ]);
+  assert.ok(!/coderabbit/i.test(`${feedbackRule}\n${handoffReference}`), "the feedback rule and the handoff name no reviewer");
   assert.ok(!handoff.includes("CI's result so far"), "plan-execute: the handoff waits for CI instead of reporting it as running");
   // The pull request exists from the first push, and leaves draft only once it has earned it.
   includesAll("handoff draft, CI watch, and mark ready", handoffReference, [
@@ -366,6 +399,28 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "never the base branch or any other protected branch",
     "Never force-push",
   ]);
+  includesAll("plan-review links the shared feedback rule", review, [
+    "[`../plan-execute/references/pr-feedback.md`](../plan-execute/references/pr-feedback.md)",
+    "a pull request CI failure that bears on approval gets one `### Verification` line",
+  ]);
+  // Before asking for approval, the review asks the reviewer about commits it has not seen, or
+  // again when the last request did not start, and handles that feedback first.
+  includesAll("plan-review requests a review before approval", review, [
+    "**Request a review before approval.**",
+    "run `roborepo delivery request-review` once in this run",
+    "post no further request in this run",
+    "the review request's line from step 6, and whether its feedback was handled or has not arrived",
+  ]);
+  const step6 = review.slice(review.indexOf("### 6. Present the review"));
+  assert.ok(step6.indexOf("**Request a review before approval.**") < step6.indexOf("Require CI green at that commit"), "plan-review requests the review before confirming CI");
+  assert.ok(step6.indexOf("**Request a review before approval.**") < step6.indexOf("Then ask the human directly for approval"), "plan-review requests the review before asking for approval");
+  assert.ok(!/coderabbit/i.test(review), "plan-review names no reviewer");
+  // Work delivered without a plan asks for its review the moment the pull request opens.
+  const deliveryRule = normalize(fs.readFileSync(path.join(repoRoot, "globals/system/rules/shared/09-deliver-finished-work.md"), "utf8"));
+  includesAll("delivery rule review request", deliveryRule, [
+    "After opening a pull request, run `roborepo delivery request-review`",
+  ]);
+  assert.ok(!/coderabbit/i.test(deliveryRule), "the delivery rule names no reviewer");
   const order = ["### 1. Confirm implementation is complete", "### 2. Synchronize the base branch", "### 3. Check the work", "### 4. Record the review", "### 5. Fix what has a clear fix", "### 6. Present the review", "#### 6a.", "#### 6b.", "#### 6c."]
     .map((heading) => review.indexOf(heading));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-review: preflight, sync, check, record, fix, present, then the three outcomes");
@@ -448,6 +503,11 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "never returns to `ready/`",
     "Do not invoke either command yourself",
     "`/plan-close` never synchronizes",
+    // A base that moved after review or approval is synced and re-reviewed without a merge question.
+    "Never ask the human whether to merge the base branch in",
+    "#### When only the base moved",
+    "This holds after the human approved, too. Renew the review without asking first",
+    "The only question this path asks is the approval itself",
     "A complete review awaiting approval must include step 6's exact-commit approval question",
   ]);
   const resume = readPackageFile("plan-suite/skills/plan-review/references/resume-review.md");

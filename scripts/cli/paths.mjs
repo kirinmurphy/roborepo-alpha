@@ -22,6 +22,9 @@ import {
   requireDevelopmentCheckout,
   workspaceManifestPath,
   initializeWorkspace,
+  workspaceRootOrigin,
+  defaultWorkspaceRoot,
+  useWorkspaceRoot,
 } from "./roots.mjs";
 
 export {
@@ -44,6 +47,9 @@ export {
   requireDevelopmentCheckout,
   workspaceManifestPath,
   initializeWorkspace,
+  workspaceRootOrigin,
+  defaultWorkspaceRoot,
+  useWorkspaceRoot,
 };
 
 // Harness home/root-config/live-store paths below are derived from each provider's manifest

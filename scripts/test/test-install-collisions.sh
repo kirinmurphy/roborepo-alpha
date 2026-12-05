@@ -3,6 +3,8 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export ROBOREPO_UNINSTALL_PROCESS_ROOT="${TMPDIR:-/tmp}/roborepo-test-process-root-never-match-$$"
+# Uninstall also signals the PID in ROBOREPO_PORTAL_PID_PATH; an inherited value can name a live portal.
+export ROBOREPO_PORTAL_PID_PATH="${TMPDIR:-/tmp}/roborepo-test-portal-pid-never-exists-$$.pid"
 
 # make_home runs in a command substitution, so it cannot record its homes here; keeping them under
 # one root lets a single EXIT trap remove every one of them.

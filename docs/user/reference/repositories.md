@@ -64,7 +64,9 @@ The same repository found by several sources is one repository: identity comes f
    repository**, whatever found it. A quiet `Found by:` line explains the sources, for example
    `Found by: auto-discovery, ~/projects`. Ignored repositories sit in a collapsed **Ignored** group,
    each with **Restore**.
-3. **Add a folder to find more repos** — then each added folder with its state, kind, repository
+3. **Add a folder to find more repos** — a folder picker that opens at your home folder; the
+   folder in view is the one added. **Browse…** opens your computer's own folder window instead,
+   where the portal can show one. Then each added folder with its state, kind, repository
    count, and **Refresh**, **Disable**, and **Remove**. **How folder scanning works** explains the
    walk.
 
@@ -212,9 +214,9 @@ the browser where the bot is signed in, instead of a link that would open in you
 wait. The card from the offer or Settings lists items 1 to 3. A bot with admin access is lowered to
 Write on github.com, in the repo's collaborator settings. For a repo someone else administers,
 items 4 and 5 say to ask the owner, and the card has a message to copy and send them: invite the bot
-with Write access, and the branch rules to add. `roborepo github status` prints the same message.
+with Write access, and the branch rules to add. `roborepo git github status` prints the same message.
 
-**Open setup** opens a terminal running `roborepo github setup` in the repo's folder (macOS), because
+**Open setup** opens a terminal running `roborepo git github setup` in the repo's folder (macOS), because
 the bot's login and token are typed there, never in the portal. On another OS, or when the terminal
 does not open, the command to copy takes the button's place. Coming back to the portal window
 re-reads an open card, so it shows what you did elsewhere; **Check again** appears only when GitHub
@@ -313,6 +315,9 @@ as **plan not closed** or **not in worktree folder**), or **removed on next pull
 cleanup hook is installed.
 
 **Stop Server** stops the dev servers listening from that worktree, as `/plan-close` does.
+Cleanup and discard never count the process that runs them, or its parents, as a server: an agent
+session can clean up the worktree it works in. Another session still listening there keeps the
+worktree.
 **Delete Worktree** previews the folder, local branch, unmerged commit subjects, tracked changes,
 untracked and ignored files, and disposable generated directories. The confirmation warns when a
 plan still uses the worktree or servers are running. Confirming permanently removes the displayed
@@ -335,6 +340,11 @@ landed worktrees and local branches. `--plan <id>` limits cleanup to the closed 
 verifies its recorded absorbing commit against local `main` (or `--base <branch>`). Without a plan,
 landing uses `origin/HEAD` when available. `--remove <branch-or-name> --confirm --apply` also requires
 proof of preservation; confirmation alone cannot discard unmerged commits.
+
+Cleanup never removes the main checkout, and the automatic sweep never removes the worktree it runs
+from. A worktree named with `--remove` and `--confirm` may be that one: an agent session can clean up
+its own merged worktree as its last step. The command moves to the main checkout before removing the
+folder, and the shell that ran it is left in a deleted folder, so `cd` elsewhere afterward.
 
 Automatic cleanup can remove worktrees without a plan. An active or review plan naming a
 worktree keeps it protected. Cleanup requires an unlocked worktree beneath the configured worktree
@@ -366,6 +376,12 @@ no `.git` entry at any depth. Symlinks within an artifact are removed without fo
 | `__pycache__` | Only `.pyc` and `.pyo` files |
 | `*.egg-info` | Contains `PKG-INFO` |
 | `build` | Parent contains a Python, Node, CMake, or Make project marker |
+
+Harness session scratch is recognized too: the exact paths a harness declares as throwaway state it
+writes into a worktree, such as Claude's `.claude/launch.json` and `.claude/.cc-writes`, when Git
+ignores them, tracks nothing there, and the path is not a symlink. A repo that does not ignore them
+sees them as untracked files, which keep the worktree. Other ignored files under `.claude/` stay
+protected.
 
 An unknown ignored file, an environment symlink, or a build directory without a project marker
 stays protected. An ignored parent is searched for artifacts; the entire parent is never exempted.

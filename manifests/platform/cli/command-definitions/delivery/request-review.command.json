@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "request-review"
+  ],
+  "kind": "command",
+  "title": "request-review",
+  "description": "Ask the current pull request's automated reviewers for a review",
+  "order": 40,
+  "usage": "roborepo delivery request-review",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "request-review"
+    ]
+  }
+}

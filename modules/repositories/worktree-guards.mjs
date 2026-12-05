@@ -5,7 +5,9 @@ import { runGitProcess } from "./git-exec.mjs";
 import { discoverWorktreeArtifacts } from "./worktree-artifacts.mjs";
 import { RESERVED_PLANS_BRANCH } from "./worktree-inventory.mjs";
 
-export async function checkWorktreeRemoval({ worktree, kind, landed = false, worktreeRoot = null, mainPath, currentPath, activePlan = false, running = false, consent = false, preservationEvidence = false, runGit = runGitProcess, fsApi = fs }) {
+// `allowCurrent` lets a removal the caller named and confirmed take the worktree it runs from, so an
+// agent session can clean up its own merged worktree. The main checkout is never removable.
+export async function checkWorktreeRemoval({ worktree, kind, landed = false, worktreeRoot = null, mainPath, currentPath, allowCurrent = false, activePlan = false, running = false, consent = false, preservationEvidence = false, runGit = runGitProcess, fsApi = fs }) {
   if (worktree.reserved || worktree.branch === RESERVED_PLANS_BRANCH) return blocked("reserved plans worktree");
   if (worktree.prunable) return blocked("prunable worktree");
   if (kind === "automatic" && !landed) return blocked("not landed");
@@ -13,7 +15,8 @@ export async function checkWorktreeRemoval({ worktree, kind, landed = false, wor
   if (kind === "automatic" && (!worktree.branch || worktree.detached)) return blocked("detached worktree; suggested for removal");
   if (worktree.locked) return blocked("worktree locked");
   if (exists(path.join(worktree.path, ".gitmodules"), fsApi)) return blocked("worktree has submodules");
-  if (samePath(worktree.path, mainPath) || (currentPath && (samePath(worktree.path, currentPath) || inside(currentPath, worktree.path)))) return blocked("current or main checkout");
+  if (samePath(worktree.path, mainPath)) return blocked("current or main checkout");
+  if (!allowCurrent && isCurrentCheckout(worktree.path, currentPath)) return blocked("current or main checkout");
   if (kind === "automatic" && activePlan) return blocked("plan not closed");
   if (running) return blocked("dev server running");
   const success = { ok: true, reason: null, warning: kind === "confirmed" && activePlan ? "plan still active" : null };
@@ -29,6 +32,11 @@ export async function checkWorktreeRemoval({ worktree, kind, landed = false, wor
 }
 
 function blocked(reason) { return { ok: false, reason, warning: null }; }
+
+// Whether `currentPath` is the worktree or a folder inside it.
+export function isCurrentCheckout(worktreePath, currentPath) {
+  return Boolean(currentPath && (samePath(worktreePath, currentPath) || inside(currentPath, worktreePath)));
+}
 
 function inside(candidate, root) {
   const relative = path.relative(root, candidate);

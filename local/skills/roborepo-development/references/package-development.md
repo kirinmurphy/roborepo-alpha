@@ -48,7 +48,7 @@ Four ways skills relate, by what the user controls:
 | --- | --- | --- | --- |
 | **Package** | One switch. Every resource in it turns on and off together. | `plan-suite`, `usage-statusline` | `package.config.json` |
 | **Collection** | Each member has its own switch, plus Select All / Deselect All for the group | None built in today; the portal still renders the switch for any such category | A category with `bulkToggle: true` in `manifests/inventory/package-categories.json` |
-| **Category** | Each member has its own switch, with no group switch | Code Conventions; Monitoring (`usage-statusline` and `capture-dense-bash`) | A category without `bulkToggle` |
+| **Category** | Each member has its own switch, with no group switch | Code Conventions; Monitoring (`usage-statusline`) | A category without `bulkToggle` |
 | **Dependency** | Nothing directly. It turns on because a selected package `requires` it, and off with the last one. A `selectable: false` package is only ever a dependency. | A package named in another's `requires` | `requires` in the parent manifest |
 
 **A package holds skills that are only correct together; a collection holds skills that are useful
@@ -117,6 +117,13 @@ Packages are discovered through **sources**, not two hard-coded folders. `builti
 users add other folders (`path`) and public GitHub repos (`git`). Every catalog package carries
 `sourceId`, `sourceType`, `trust`, `tab`, `qualifiedName` (`<source>/<id>`), `revision`, and
 `collection`; `origin` stays for older readers.
+
+A `path` source's summary also carries `backup` (`package-source-backup.mjs`): the folder's Git
+state, from uncommitted to pushed, `git-unreadable` when Git times out or fails reading it (shown
+as at risk, never as safe), or `no-git` for a folder outside Git. A sync client can't be told
+apart from a plain folder, so `no-git` claims nothing either way. Local folders stay the copy in
+use; backing one up never turns it into a `git` source. The Local tab and `package source list` show it, and the save-a-skill flow in
+`roborepo-support` reads it to offer a commit and push.
 
 - **Adapters** (`package-source-adapters.mjs`) implement `list()`, `resolve(id)`,
   `materialize(resolution)`. They return raw entries; `normalizePackageEntry` in
@@ -304,6 +311,17 @@ name. The guarantee is per package, not per entry: removal takes out every entry
 manifest lists, the same as `package disable`. Packages installed before the record existed and
 already out of the effective set were never recorded, so reconcile leaves them alone.
 
+Each apply also records what the package registered outside its folder (hook fragments and
+scripts, MCP presets, config patches with values expanded) in
+`~/.roborepo/packages/registrations/<id>.json` (`package-registrations.mjs`). When an applied
+package leaves the catalog with its files deleted, reconcile retires it from that copy through
+`retireStrandedPackage`, so `roborepo update` takes its hooks out. An apply first removes what the
+record holds that the current definition no longer declares (a package edited in place), and only
+then replaces the record, so a removal that fails stays recorded for the next run. Installs that applied it before
+the record existed have no copy: **removing a built-in package with `hooks`, `mcp`, or
+`config-patch` resources also needs an entry in `manifests/inventory/retired-packages.json`**
+carrying the same shape, which reconcile reads when the state copy is missing.
+
 The registry tracks two lists:
 
 ```json
@@ -411,7 +429,7 @@ The portal's package toggle (`portal/config/elements/config-toggle.js` →
 
 `roborepo package reconcile` (→ `reconcileEnabledPackages()`) is the full-reconciliation entry
 point: re-applies every enabled package, removes installed packages that left the effective set,
-and forgets no-longer-in-catalog stale entries. Machine-local `applied-packages.json` tracks which
+and forgets no-longer-in-catalog stale entries after removing what they registered. Machine-local `applied-packages.json` tracks which
 packages RoboRepo applied, so cleanup never removes a package RoboRepo did not install. This is the
 command to reach for if "apply everything currently selected" is needed —
 don't invent a new name for it.

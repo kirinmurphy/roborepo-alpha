@@ -1,7 +1,8 @@
 // Terminal front end for package sources and the install lifecycle. Every decision lives in
 // package-service.mjs; this module parses arguments, asks for confirmation on a terminal, prints,
 // and turns a refusal into its exit code.
-import { PackageServiceError, addSource, installPackage, listSources, packageView, previewInstall, refreshSources, removePackage, removeSource, setSourceEnabled, sourceInfo, trustedCatalog, updatePackage } from "./package-service.mjs";
+import { PackageServiceError, addSource, installAll, installPackage, listSources, packageView, previewInstall, previewInstallAll, refreshSources, removePackage, removeSource, setSourceEnabled, sourceInfo, trustedCatalog, updatePackage } from "./package-service.mjs";
+import { backupSummary } from "./package-source-backup.mjs";
 import { formatContentsSummary } from "./package-source-git.mjs";
 import { confirmYesNo, makePrompter } from "./prompts.mjs";
 
@@ -75,6 +76,8 @@ export function packageSourceCommand(args = []) {
           const revision = source.revision ? ` @ ${short(source.revision)}` : "";
           console.log(`${source.id.padEnd(16)} ${source.tabLabel.padEnd(11)} ${source.trust.padEnd(10)} ${source.available} available, ${source.installed.length} installed${revision}${state}`);
           console.log(`${"".padEnd(16)} ${source.location}`);
+          const backup = backupSummary(source.backup);
+          if (backup) console.log(`${"".padEnd(16)} backup: ${backup}`);
         }
         return;
       }
@@ -83,8 +86,7 @@ export function packageSourceCommand(args = []) {
         if (json) return emitJson(result);
         console.log(`added package source ${result.source.id} (${result.source.trust}): ${result.packages.length} package(s) available`);
         for (const id of result.packages) console.log(`  ${result.source.id}/${id}`);
-        for (const collision of result.collisions || []) console.log(`warn: ${collision.candidates.join(" and ")} share a name; choose one with \`roborepo package install <source>/${collision.id}\``);
-        if (result.source.trust === "unverified") console.log("This repository is not in RoboRepo's trusted catalog. Review each package's contents before installing it.");
+        if (result.warning) console.log(result.warning);
         if (result.packages.length) console.log(`next: roborepo package install ${result.source.id}/${result.packages[0]}`);
         return;
       }
@@ -142,6 +144,7 @@ export function packageSourceCommand(args = []) {
 
 export function packageInstallCommand(rest = []) {
   const { flags, positional } = parse(rest);
+  if (flags.has("all")) return installAllCommand(positional, flags);
   return run(async () => {
     const [reference] = positional;
     if (!reference) throw new PackageServiceError("usage: roborepo package install <package|source/package> [--yes]", { code: "usage" });
@@ -159,6 +162,8 @@ export function packageInstallCommand(rest = []) {
       }
       let confirmed = flags.has("yes");
       if (preview.needsConfirmation && !confirmed && interactive(flags)) {
+        // The same warning the portal's install dialog shows.
+        if (preview.warning) console.log(preview.warning);
         const unverified = preview.packages.filter((item) => item.trust === "unverified").map((item) => item.qualifiedName);
         confirmed = await confirm(`Install ${unverified.join(", ")} from an unverified source?`);
         if (!confirmed) {
@@ -181,6 +186,49 @@ export function packageInstallCommand(rest = []) {
       if (item.newerRevision) console.log(`  a newer revision ${short(item.newerRevision)} is available: roborepo package update ${item.qualifiedName.split("/").pop()}`);
     }
     console.log(`next: roborepo package enable ${preview.packageId}`);
+  }, flags);
+}
+
+// `roborepo package install <source> --all`: every package a GitHub source offers that is not
+// installed yet, shown first and confirmed once, as the portal's Install All does.
+function installAllCommand(positional, flags) {
+  return run(async () => {
+    const [sourceId] = positional;
+    if (!sourceId || positional.length > 1) throw new PackageServiceError("usage: roborepo package install <source> --all [--yes]", { code: "usage" });
+    let preview;
+    let result;
+    for (let attempt = 1; ; attempt++) {
+      preview = previewInstallAll(sourceId);
+      for (const skip of preview.skipped) console.log(`skipped: ${skip.qualifiedName} (${skip.reason})`);
+      if (preview.packages.length === 0) {
+        console.log(`nothing to install: every package ${sourceId} offers is already installed`);
+        if (flags.has("json")) return emitJson({ installed: [], preview: [] });
+        return;
+      }
+      for (const entry of preview.packages) {
+        console.log(`${entry.qualifiedName} (${entry.trust}) at ${short(entry.revision)} contains:`);
+        for (const line of formatContentsSummary(entry.contents)) console.log(line);
+      }
+      let confirmed = flags.has("yes");
+      if (preview.needsConfirmation && !confirmed && interactive(flags)) {
+        if (preview.warning) console.log(preview.warning);
+        confirmed = await confirm(`Install all ${preview.packages.length} from ${sourceId}?`);
+        if (!confirmed) {
+          console.log("not installed");
+          return;
+        }
+      }
+      try {
+        result = installAll(sourceId, { confirmed, expectedPlan: preview.plan });
+        break;
+      } catch (err) {
+        if (!(err instanceof PackageServiceError) || !err.details?.planChanged || flags.has("yes") || !interactive(flags) || attempt >= 3) throw err;
+        console.log(err.message);
+      }
+    }
+    if (flags.has("json")) return emitJson(result);
+    for (const item of result.installed) console.log(`${item.changed ? "installed" : "already installed"}: ${item.qualifiedName} at ${short(item.revision)}`);
+    console.log("next: turn each one on with roborepo package enable <package>");
   }, flags);
 }
 

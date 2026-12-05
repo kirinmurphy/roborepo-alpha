@@ -57,12 +57,6 @@ Bash chain:
   `cd <cwd> &&`, auto-allows a short list of known-safe read-only / repo-maintenance
   commands, denies `--watch`/`--verbose`/`--debug` flags, and tail-pipes noisy
   `lint`/`typecheck`/`build` output) so results stay small and don't flood context.
-- `capture-dense-bash.mjs` (package `capture-dense-bash`) — silent observer that logs multi-line
-  (3+ line) Bash commands to `<stateRoot>/capture/claude/dense-bash.jsonl` for later pattern analysis. It never
-  blocks or rewrites. The log is a single persistent file that all sessions append
-  to and that survives reboots; each record carries its own `session_id`. Mine it to
-  find recurring dense commands worth turning into scripts, CLI subcommands, or
-  allowlist entries.
 
 #### Write guard — PreToolUse: Write|Edit
 
@@ -332,6 +326,14 @@ The checks: `pre-commit` and `pre-merge-commit` refuse a hand-made commit in the
 (`plans-store.sh`); `pre-merge-commit`, `pre-commit` (while `MERGE_HEAD` exists), and `pre-rebase`
 refuse a merge commit on, finishing a merge on, or a rebase of, a protected branch (`protected-branch.sh`: main, master, each remote's recorded default branch, and
 `ROBOREPO_PROTECTED_BRANCHES`); and `pre-push` is described next.
+
+Branch moves have no git-hook backstop. `protected-branch-push.mjs` denies an agent `git switch`
+or `git checkout` that creates and checks out a branch in the primary checkout (its
+`--git-dir` and `--git-common-dir` resolve to the same folder), or that moves a checkout with a
+protected branch checked out. It judges the branch the checkout starts on, before recording where
+the move lands for the delete and merge guards later in the command. Git offers no hook that runs
+before a checkout (`post-checkout` runs after the move), so a script or alias that switches
+branches passes; the delivery rule covers intent there.
 
 The agent `pre-push` refuses pushes to protected branches and force pushes, then pipes git's ref
 lines on stdin to the chain. In this repository the chained target is `scripts/git-hooks/pre-push`,

@@ -15,6 +15,9 @@
   --bg: #0b0f14;
   --panel: #1a212b;
   --raised: #262f3c;
+  --btn-secondary-bg: #313b4a;
+  --btn-secondary-hover-bg: #3d4859;
+  --btn-secondary-line: #4d5868;
   --neutral-tint: #7c8794;
   --line: #37404b;
   --ink: #e6edf3;
@@ -116,6 +119,7 @@
    * meta rows (git context, member counts, timestamps), and at 13px that content was legible only
    * on a good display. The steps above body were already comfortable and stay put, which also
    * tightens the whole scale — the jump from body to card title is now proportionally smaller. */
+  --text-3xs: 10px; /* glyphs inside small icon badges only, never running text */
   --text-2xs: 14px; /* fine print: timestamps, meta, badges */
   --text-xs: 15px; /* secondary: labels, chips, table cells */
   --text-sm: 17px; /* body default: card text, list items */
@@ -123,12 +127,17 @@
   --text-lg: 22px; /* section headers, drawer title */
   --text-xl: 26px; /* page-level headings */
 
-  /* Spacing scale — padding/margin/gap should reference one of these instead of a bare px value. */
-  --space-xs: 6px;
-  --space-sm: 10px;
-  --space-md: 16px;
-  --space-lg: 24px;
-  --space-xl: 32px;
+  /* Spacing scale, a 4px grid: every padding, margin, and gap uses one of these instead of a bare
+   * px value (scripts/test/portal-style-scale-check.mjs enforces it). 1px hairlines and layout
+   * sizes above 48px stay raw. */
+  --space-3xs: 2px; /* hairline gaps: badge insets, stacked meta lines */
+  --space-2xs: 4px; /* inside a control or chip; icon-to-label */
+  --space-xs: 8px; /* between items in a row or list; small control padding */
+  --space-sm: 12px; /* card and row padding; gaps between cards */
+  --space-md: 16px; /* panel padding; space under a section heading */
+  --space-lg: 24px; /* between sections */
+  --space-xl: 32px; /* page gutters and large panel padding */
+  --space-2xl: 48px; /* splash and empty-state breathing room */
 
   --line-height-tight: 1.3;
   --line-height-normal: 1.5;
@@ -142,6 +151,9 @@
   --bg: #e7eaee;
   --panel: #ffffff;
   --raised: #dbe0e6;
+  --btn-secondary-bg: #e3e7ec;
+  --btn-secondary-hover-bg: #d3d9e0;
+  --btn-secondary-line: #aeb7c1;
   --neutral-tint: #6e7781;
   --line: #c2cad2;
   --ink: #1f2328;
@@ -265,7 +277,7 @@ textarea {
  * inset .5rem from the right edge, with room reserved for it beside the text. */
 select:not([multiple]) {
   appearance: none;
-  padding-right: calc(0.5rem + 8px + var(--space-sm));
+  padding-right: calc(0.5rem + var(--space-xs) + var(--space-sm));
   background-image: var(--select-caret);
   background-repeat: no-repeat;
   background-position: right 0.5rem center;
@@ -299,6 +311,14 @@ button:hover,
 [data-btn="secondary"]:hover {
   border-color: var(--dim);
   background: var(--raised);
+}
+/* A secondary button carries its own fill, so it stays visible on a panel of the same color. */
+[data-btn="secondary"] {
+  background: var(--btn-secondary-bg);
+  border-color: var(--btn-secondary-line);
+}
+[data-btn="secondary"]:hover {
+  background: var(--btn-secondary-hover-bg);
 }
 [data-btn="cta"] {
   color: var(--on-cta);
@@ -386,8 +406,8 @@ samp {
   width: 100%;
   max-width: 1024px;
   margin: 0 auto;
-  padding-left: 20px;
-  padding-right: 20px;
+  padding-left: var(--space-lg);
+  padding-right: var(--space-lg);
   box-sizing: border-box;
 }
 
@@ -428,7 +448,7 @@ samp {
 .portal-updated {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-2xs);
   vertical-align: middle;
   color: var(--dim);
   font-size: var(--text-2xs);
@@ -478,10 +498,10 @@ nav {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-xs);
   min-height: 48px;
-  padding-top: 10px;
-  padding-bottom: 10px;
+  padding-top: var(--space-sm);
+  padding-bottom: var(--space-sm);
 }
 .repository-scope-label {
   color: var(--dim);
@@ -496,7 +516,7 @@ nav {
 .repository-scope .dropdown-trigger {
   max-width: 14rem;
   font-size: var(--text-sm);
-  padding: 2px 0;
+  padding: var(--space-3xs) 0;
   border: 0;
   border-bottom: 1px solid var(--dim);
   border-radius: 0;
@@ -508,7 +528,7 @@ nav {
 .repository-scope-unavailable {
   display: grid;
   justify-items: start;
-  gap: 8px;
+  gap: var(--space-xs);
   margin: 1rem 0;
 }
 .repository-scope-unavailable h2 {
@@ -559,7 +579,7 @@ nav a.active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 40px;
   padding: 0.25rem 0.7rem;
   border: 0;
@@ -570,7 +590,7 @@ nav a.active {
 }
 .overflow-more-dots {
   display: inline-grid;
-  gap: 2px;
+  gap: var(--space-3xs);
 }
 .overflow-more-dots span {
   width: 3px;
@@ -654,8 +674,8 @@ nav a.active {
   background: var(--active);
 }
 .portal-footer {
-  margin-top: 24px;
-  padding: 12px 0;
+  margin-top: var(--space-lg);
+  padding: var(--space-sm) 0;
   border-top: 1px solid var(--line);
   color: var(--dim);
   font-size: var(--text-2xs);
@@ -664,7 +684,7 @@ nav a.active {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 .theme-toggle {
   color: var(--dim);
@@ -674,7 +694,7 @@ nav a.active {
   background: none;
   border: 1px solid transparent;
   border-radius: 5px;
-  padding: 3px 8px;
+  padding: var(--space-2xs) var(--space-xs);
   cursor: pointer;
 }
 .theme-toggle:hover {
@@ -789,7 +809,7 @@ main {
   display: inline-block;
   width: 12px;
   height: 12px;
-  margin-right: 6px;
+  margin-right: var(--space-xs);
   vertical-align: -2px;
   border: 2px solid currentColor;
   border-right-color: transparent;
@@ -799,14 +819,14 @@ main {
 /* Ordinary in-page status/meta line, scoped near the content it describes (NOT a persistent
  * top bar) — used by /agents, /plans, /telemetry for their own load-scoped status text. */
 .page-meta {
-  padding: 10px 20px;
+  padding: var(--space-sm) var(--space-lg);
   color: var(--dim);
   font-size: var(--text-xs);
 }
 .item-err {
   color: var(--danger);
   font-size: var(--text-2xs);
-  margin-top: 6px;
+  margin-top: var(--space-xs);
 }
 .item-err:empty {
   display: none;
@@ -818,7 +838,7 @@ main {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 16px;
+  padding: var(--space-md);
 }
 .panel-head {
   margin: 0 0 1rem;
@@ -839,7 +859,7 @@ main {
   gap: 0;
 }
 .portal-page-header {
-  padding: 12px 0 14px;
+  padding: var(--space-sm) 0 var(--space-md);
 }
 .portal-page-header h1 {
   margin: 0;
@@ -849,7 +869,7 @@ main {
   letter-spacing: 0;
 }
 .portal-section {
-  padding: 18px 0;
+  padding: var(--space-md) 0;
 }
 .portal-section + .portal-section {
   border-top: 1px solid var(--line);
@@ -858,8 +878,8 @@ main {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 .portal-section-head h2 {
   margin: 0;
@@ -869,7 +889,7 @@ main {
   letter-spacing: 0;
 }
 .portal-section-description {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-sm);
   color: var(--dim);
   font-size: var(--text-xs);
   max-width: 72ch;
@@ -880,7 +900,7 @@ main {
 dl {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 5px 10px;
+  gap: var(--space-2xs) var(--space-sm);
   margin: 0;
 }
 .dtdd-row {
@@ -900,10 +920,10 @@ dd {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-2xs);
   font-size: var(--text-2xs);
   line-height: 1.4;
-  padding: 2px 8px;
+  padding: var(--space-3xs) var(--space-xs);
   border-radius: 4px;
   background: var(--chip-muted-bg);
   color: var(--chip-muted-ink);
@@ -937,9 +957,9 @@ dd {
   z-index: 200;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 240px;
-  padding: 10px 12px;
+  padding: var(--space-sm) var(--space-sm);
   color: var(--ink);
   font-size: var(--text-2xs);
   white-space: normal;
@@ -954,7 +974,7 @@ dd {
 .chip-tip-table {
   display: grid;
   grid-template-columns: 1fr max-content;
-  gap: 2px 14px;
+  gap: var(--space-3xs) var(--space-sm);
 }
 .chip-tip-cell.num {
   text-align: right;
@@ -962,21 +982,21 @@ dd {
 }
 .chip-tip-cell.total {
   border-top: 1px solid var(--line);
-  padding-top: 3px;
+  padding-top: var(--space-2xs);
   font-weight: 600;
 }
 .chip-tip-legend {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-3xs);
   border-top: 1px solid var(--line);
-  padding-top: 6px;
+  padding-top: var(--space-xs);
   color: var(--dim);
 }
 .chip-tip-legend-line {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .chip-tip-legend-line.current {
   color: var(--ink);
@@ -1037,9 +1057,9 @@ dd {
 .worktree-details-actions button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
   width: 100%;
-  padding: 8px 12px;
+  padding: var(--space-xs) var(--space-sm);
   border: 0;
   border-radius: 0;
   background: none;
@@ -1101,7 +1121,7 @@ dd {
 }
 /* Status pills (merged, done, plan badges) share one inset so they read as one family. */
 :root {
-  --pill-padding: 2px 9px;
+  --pill-padding: var(--space-3xs) var(--space-xs);
 }
 /* Dialog width scale. Set `data-dialog-size` on a <dialog> to pick one instead of hardcoding a
  * max-width in the page's own styles.css:
@@ -1159,21 +1179,21 @@ dialog.portal-dialog .modal-title {
   overflow-wrap: anywhere;
   /* Centers a one-line title on the close button's height. */
   line-height: 1.4;
-  padding-top: 3px;
+  padding-top: var(--space-2xs);
 }
 dialog.portal-dialog .modal-footer {
-  padding: 12px 16px;
+  padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--line);
 }
 /* Shared modal chrome — the head/title/path/close/body classes, used by /agents' dialogs and
  * /plans' #skill-modal. A dialog with class="portal-dialog" takes its box from the rule above;
  * other dialogs still style their box in their page's own styles.css. */
 .modal-head {
-  padding: 12px 16px;
+  padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 .modal-title {
   font-size: var(--text-sm);
@@ -1201,7 +1221,7 @@ portal-close-button {
   border: 1px solid var(--line);
   color: var(--dim);
   border-radius: 5px;
-  padding: 5px;
+  padding: var(--space-2xs);
   cursor: pointer;
 }
 .close-button:hover {
@@ -1221,7 +1241,7 @@ portal-close-button {
 .copy-button-state {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   white-space: nowrap;
   font-weight: 600;
 }
@@ -1247,7 +1267,7 @@ portal-close-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: var(--space-2xs);
   /* Fills the host button EXACTLY (same box, same font from .copy-button): the flash is a full
      replacement face, not a small floating chip — no dimension difference between the two states. */
   inset: -1px -1px; /* covers the host's 1px border too */
@@ -1276,10 +1296,10 @@ portal-copy-menu {
 .copy-menu-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-3xs);
   border: none;
   background: none;
-  padding: 2px;
+  padding: var(--space-3xs);
   border-radius: 5px;
   color: var(--dim);
   cursor: pointer;
@@ -1323,7 +1343,7 @@ portal-menu-button {
 .menu-button-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .menu-button-chevron {
   color: var(--dim);
@@ -1348,7 +1368,7 @@ portal-menu-button {
 }
 .menu-button-item-body {
   display: grid;
-  gap: 2px;
+  gap: var(--space-3xs);
 }
 .menu-button-item-desc {
   color: var(--desc-dim);
@@ -1358,13 +1378,13 @@ portal-menu-button {
   overflow: auto;
 }
 .modal-body > .markdown {
-  padding: 14px 16px;
+  padding: var(--space-lg) var(--space-xl);
 }
 @media (max-width: 760px) {
   /* .portal-header {
     align-items: flex-start;
     flex-wrap: wrap;
-    gap: 8px 14px;
+    gap: var(--space-xs) var(--space-sm);
   }
   nav {
     width: 100%;
@@ -1390,7 +1410,7 @@ portal-menu-button {
 .page-splash[hidden] { display: none; }
 .page-splash-copy { width: 100%; max-width: 660px; }
 .page-splash-title {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-md);
   font-size: 34px;
   line-height: 1.15;
   font-weight: 600;
@@ -1402,7 +1422,7 @@ portal-menu-button {
   line-height: 1.55;
   color: var(--dim);
 }
-.page-splash-actions { margin-top: 24px; }
+.page-splash-actions { margin-top: var(--space-lg); }
 .page-splash-actions:empty { display: none; }
 
 /* Shared intro banner: the one "do this first" prompt a page shows before it has anything to report
@@ -1410,7 +1430,7 @@ portal-menu-button {
  * body, then an optional action row; callers fill the slots and never restyle spacing themselves. */
 .intro-banner {
   display: grid;
-  gap: 10px;
+  gap: var(--space-sm);
   padding: 1rem 1.5rem;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1432,7 +1452,7 @@ portal-menu-button {
   justify-content: flex-end;
   align-items: flex-start;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .intro-banner-actions > button,
 .onboarding-actions > button {
@@ -1443,7 +1463,7 @@ portal-menu-button {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
+  gap: var(--space-xs);
   flex: none;
 }
 .portal-banner-content,
@@ -1451,7 +1471,7 @@ portal-menu-button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px 16px;
+  gap: var(--space-xs) var(--space-md);
 }
 .portal-banner-copy {
   min-width: 0;
@@ -1461,19 +1481,19 @@ portal-menu-button {
 .portal-banner-copy > :last-child { margin-bottom: 0; }
 .portal-banner-supporting { color: var(--dim); }
 /* Hook readiness warning: title, message, command, and affected hooks stacked tight. */
-.hook-readiness-copy { display: grid; gap: 2px; }
+.hook-readiness-copy { display: grid; gap: var(--space-3xs); }
 .hook-readiness-copy p { margin: 0; }
-.hook-readiness-command { display: block; margin-top: 4px; overflow-wrap: anywhere; }
-.hook-readiness-terminal { margin-top: 4px; }
+.hook-readiness-command { display: block; margin-top: var(--space-2xs); overflow-wrap: anywhere; }
+.hook-readiness-terminal { margin-top: var(--space-2xs); }
 .hook-readiness-terminal[hidden], .hook-readiness-affected[hidden], .hook-readiness-actions[hidden],
 .hook-readiness-app-route[hidden], .hook-readiness-result[hidden],
 .hook-readiness-actions [hidden] { display: none; }
-.hook-readiness-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.hook-readiness-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-top: var(--space-xs); }
 .hook-readiness-app-route, .hook-readiness-result { color: var(--dim); }
 /* Pages with persistent readiness use that notice; other pages show one inline offer. */
-.hook-review-offers { display: grid; gap: 8px; margin-bottom: 16px; }
+.hook-review-offers { display: grid; gap: var(--space-xs); margin-bottom: var(--space-md); }
 .hook-review-offers[hidden] { display: none; }
-.hook-readiness-affected, .hook-readiness-steps { margin: 4px 0 0; padding-left: 1.2em; }
+.hook-readiness-affected, .hook-readiness-steps { margin: var(--space-2xs) 0 0; padding-left: 1.2em; }
 .hook-readiness-steps > li + li { margin-top: var(--space-xs); }
 .portal-banner-action {
   grid-column: 2;
@@ -1512,7 +1532,7 @@ portal-menu-button {
   z-index: 60;
   max-width: 260px;
   color: var(--ink);
-  padding: 8px 10px;
+  padding: var(--space-xs) var(--space-sm);
   font-size: var(--text-2xs);
   line-height: 1.5;
   pointer-events: none;
@@ -1539,7 +1559,7 @@ portal-menu-button {
 .portal-tooltip.portal-tooltip--panel {
   width: min(44vw, 520px);
   max-width: none;
-  padding: 16px 20px;
+  padding: var(--space-md) var(--space-lg);
 }
 .portal-tooltip[hidden] {
   display: none;
@@ -1549,7 +1569,7 @@ portal-menu-button {
 .sync-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   color: var(--desc-dim);
   font-size: var(--text-xs);
   line-height: 1;
@@ -1580,7 +1600,7 @@ portal-menu-button {
   display: flex;
   flex-direction: row;
   flex-wrap: nowrap;
-  gap: 20px;
+  gap: var(--space-lg);
   align-items: flex-start;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--info-line);
@@ -1594,7 +1614,7 @@ portal-menu-button {
   display: inline-flex;
   align-self: flex-start;
   justify-self: start;
-  margin-top: 2px;
+  margin-top: var(--space-3xs);
 }
 /* The slotted content should take the remaining width so multi-line bodies wrap cleanly next to
  * the icon rather than being squeezed. Direct children other than our own icon node. */
@@ -1638,14 +1658,14 @@ option-dropdown {
 .dropdown-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2xs);
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--panel);
   color: var(--ink);
   font: inherit;
   font-size: var(--text-2xs);
-  padding: 1px 6px;
+  padding: 1px var(--space-xs);
   cursor: pointer;
 }
 .dropdown-trigger:hover {
@@ -1704,27 +1724,132 @@ option-dropdown {
   color: var(--dim);
 }
 
-.hook-readiness-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.hook-readiness-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); }
 .hook-readiness-help[data-btn="text"] { color: var(--ink); font-size: var(--text-2xs); text-decoration: underline; text-underline-offset: 3px; }
-.hook-readiness-actions [data-slot="cli-setup"] { margin-left: 16px; }
-.portal-tooltip.portal-tooltip--comfortable { width: min(460px, calc(100vw - 16px)); max-width: none; padding: 16px 20px; }
+.hook-readiness-actions [data-slot="cli-setup"] { margin-left: var(--space-md); }
+.portal-tooltip.portal-tooltip--comfortable { width: min(460px, calc(100vw - 16px)); max-width: none; padding: var(--space-md) var(--space-lg); }
 .hook-readiness-tooltip p { margin: 0; }
-.hook-readiness-tooltip p + p { margin-top: 12px; }
+.hook-readiness-tooltip p + p { margin-top: var(--space-sm); }
 .hook-readiness-tooltip-steps { margin: 0; padding-left: 1.4em; }
-.hook-readiness-tooltip-steps li + li { margin-top: 8px; }
+.hook-readiness-tooltip-steps li + li { margin-top: var(--space-xs); }
 .hook-readiness-copy [hidden] { display: none; }
 
 .hook-install-complete { color: var(--ok); }
 .hook-step-completed { text-decoration: line-through; }
-.hook-readiness-tooltip .hook-purpose-intro { margin-bottom: 12px; }
+.hook-readiness-tooltip .hook-purpose-intro { margin-bottom: var(--space-sm); }
 /* Band under the header: the portal server's code changed on disk after it started (theme.js). */
 .server-restart-notice {
   border-top: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   background: color-mix(in srgb, var(--warn) 12%, var(--panel));
   color: var(--ink);
   font-size: var(--text-xs);
-  padding: 6px 0;
+  padding: var(--space-xs) 0;
 }
 .server-restart-notice code {
   font-size: inherit;
+}
+
+/* Folder picker (folder-picker.js): the path as segments with Up, the folders inside as rows, and
+ * a hidden-folders switch. The folder being viewed is the one chosen. */
+.folder-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.folder-picker-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.folder-picker-up,
+.folder-picker-browse {
+  flex: none;
+  padding: var(--space-3xs) var(--space-sm);
+  border: 1px solid var(--btn-secondary-line);
+  border-radius: 6px;
+  background: var(--btn-secondary-bg);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.folder-picker-browse { margin-left: auto; }
+.folder-picker-up:hover:not(:disabled),
+.folder-picker-browse:hover:not(:disabled) { background: var(--btn-secondary-hover-bg); }
+.folder-picker-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+.folder-picker-crumb {
+  border: none;
+  background: none;
+  color: var(--accent);
+  padding: var(--space-3xs) var(--space-2xs);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.folder-picker-crumb:hover { text-decoration: underline; }
+.folder-picker-crumb[aria-current] { color: var(--ink); font-weight: 600; }
+.folder-picker-sep { color: var(--dim); }
+.folder-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2xs);
+  height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.folder-picker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  width: 100%;
+  padding: var(--space-2xs) var(--space-xs);
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.folder-picker-row::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 11px;
+  border: 1.5px solid var(--dim);
+  border-radius: 2px 2px 3px 3px;
+  border-top-width: 3px;
+}
+.folder-picker-row:hover,
+.folder-picker-row:focus-visible { background: var(--raised); }
+.folder-picker-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folder-picker-badge {
+  flex: none;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--dim);
+  font-size: var(--text-xs);
+}
+.folder-picker-status { margin: 0; color: var(--dim); font-size: var(--text-xs); }
+.folder-picker-status:empty { display: none; }
+.folder-picker-status.error { color: var(--danger); }
+.folder-picker-hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--dim);
+  font-size: var(--text-xs);
+  cursor: pointer;
 }

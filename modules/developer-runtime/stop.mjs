@@ -4,10 +4,13 @@
 //
 // A "server" is a process listening on a TCP port whose working directory's Git top level IS the
 // checkout. This is the same working-directory attribution Runtime uses (listeners.mjs), so what
-// Home shows as running in a worktree is exactly what this stops. Two near-misses stay excluded:
+// Home shows as running in a worktree is exactly what this stops. Three near-misses stay excluded:
 //   - path-prefix matching would claim `.claude/worktrees/*` nested inside a primary checkout;
-//   - processes that do not listen (agent sessions, shells, editors, watchers) are never
-//     candidates, even though their working directory is often the same worktree.
+//   - processes that do not listen (shells, editors, watchers) are never candidates, even though
+//     their working directory is often the same worktree;
+//   - the caller and its ancestors (`callerPids`). An agent session can listen on local ports from
+//     the worktree it works in, and the command it runs to clean that worktree up must not stop it.
+//     Other agent sessions in the worktree still count, so their checkout is not removed under them.
 //
 // Only SIGTERM is sent. A server that survives it is reported, never killed: forcing it is the
 // user's call.
@@ -21,6 +24,7 @@ import {
   LISTENER_DISCOVERY_TIMEOUT_MS,
   resolvePidCwd,
 } from "./listeners.mjs";
+import { callerProcessIds } from "./process-ancestry.mjs";
 
 export const STOP_WAIT_MS = 5000;
 const POLL_MS = 100;
@@ -30,7 +34,7 @@ export async function findCheckoutServers(checkoutPath, {
   platform = process.platform,
   runCommand = defaultRunCommand,
   resolveTopLevel = gitTopLevel,
-  selfPid = process.pid,
+  callerPids = null,
 } = {}) {
   const checkout = fs.realpathSync(checkoutPath);
   const capabilities = capabilityForPlatform(platform);
@@ -39,10 +43,11 @@ export async function findCheckoutServers(checkoutPath, {
   }
 
   const { warnings, records } = await discoverListenerRecords({ platform, runCommand });
+  const callers = new Set(callerPids ?? await callerProcessIds());
   const topLevelByCwd = new Map();
   const byPid = new Map();
   for (const { listener, cwd } of records) {
-    if (!cwd || listener.pid === selfPid) continue;
+    if (!cwd || callers.has(listener.pid)) continue;
     if (!topLevelByCwd.has(cwd)) topLevelByCwd.set(cwd, resolveTopLevel(cwd));
     if (topLevelByCwd.get(cwd) !== checkout) continue;
     const server = byPid.get(listener.pid) ?? { pid: listener.pid, command: listener.command, cwd, ports: [] };

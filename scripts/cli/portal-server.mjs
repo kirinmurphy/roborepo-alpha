@@ -8,6 +8,7 @@ import { runWithWriteActor } from "./write-log.mjs";
 import { send } from "./portal-routes-http.mjs";
 import { dispatchRoutes, matchSegments, validateRouteTables } from "./portal-router.mjs";
 import { configRoutes } from "./portal-routes-config.mjs";
+import { packagesRoutes } from "./portal-routes-packages.mjs";
 import { maintenanceRoutes } from "./portal-routes-maintenance.mjs";
 import { plansRoutes } from "./portal-routes-plans.mjs";
 import { developerRuntimeRoutes } from "./portal-routes-developer-runtime.mjs";
@@ -15,6 +16,8 @@ import { telemetryRoutes } from "./portal-routes-telemetry.mjs";
 import { repositoriesRoutes } from "./portal-routes-repositories.mjs";
 import { usageRoutes } from "./portal-routes-usage.mjs";
 import { settingsRoutes } from "./portal-routes-settings.mjs";
+import { foldersRoutes } from "./portal-routes-folders.mjs";
+import { workspaceRoutes } from "./portal-routes-workspace.mjs";
 import { handleMetadataAsset } from "./portal-routes-metadata.mjs";
 
 // Every domain's route table, concatenated once — the single enumerable list of this portal's
@@ -22,12 +25,15 @@ import { handleMetadataAsset } from "./portal-routes-metadata.mjs";
 // this array instead of hand-maintained, since nothing routes outside it.
 const API_ROUTE_TABLES = [
   configRoutes,
+  packagesRoutes,
   maintenanceRoutes,
   plansRoutes,
   developerRuntimeRoutes,
   repositoriesRoutes,
   usageRoutes,
   settingsRoutes,
+  foldersRoutes,
+  workspaceRoutes,
   telemetryRoutes,
 ];
 validateRouteTables(API_ROUTE_TABLES);

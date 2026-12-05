@@ -1,7 +1,8 @@
 // /api/maintenance* route handlers — app-level lifecycle actions, kept out of portal-routes-config
 // so that module stays about the Config page's own read/write surface.
 //
-// Only managed cleanup lives here today. Two constraints shape it:
+// Managed cleanup lives here, plus a read of what RoboRepo keeps on disk (the Local Stores, for the
+// Settings page). Two constraints shape cleanup:
 //
 //  1. The portal never offers workspace deletion. The CLI's --delete-workspace is a deliberate,
 //     typed opt-in; a button in a browser is the wrong affordance for irreversibly removing a
@@ -14,6 +15,18 @@ import { send, readJsonBody } from "./portal-routes-http.mjs";
 import { defineRoutes } from "./portal-router.mjs";
 
 export const maintenanceRoutes = defineRoutes([
+  {
+    // What RoboRepo keeps on disk, store by store. Read-only: resetting a store stays in the CLI.
+    method: "GET",
+    path: "/api/maintenance/stores",
+    handler: (req, res, { handlers }) => {
+      Promise.resolve()
+        .then(handlers.storesSection)
+        .then((section) => send(res, 200, "application/json", JSON.stringify(section)))
+        .catch((err) => send(res, 500, "application/json", JSON.stringify({ error: err?.message || String(err) })));
+      return true;
+    },
+  },
   {
     // Preview is a GET: it mutates nothing and is safe to re-request while the user reads it.
     method: "GET",

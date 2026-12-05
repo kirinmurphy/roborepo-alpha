@@ -37,20 +37,73 @@
           <button type="button" data-btn="secondary" id="telemetry-toggle" aria-describedby="telemetry-description" disabled></button>
         </div>
       </section>
-      <section class="portal-section settings-section" aria-labelledby="agent-identity-title">
-        <header class="portal-section-head"><h2 id="agent-identity-title">Agent GitHub Account</h2></header>
-        <div class="settings-control-row" id="agent-identity-row">
-          <div class="settings-control-copy">
-            <div class="settings-token-active" data-slot="active" hidden><span class="settings-token-active-dot" aria-hidden="true"></span>Agents use their bot account</div>
-            <strong data-slot="status" role="status">Checking…</strong>
-            <span>Agents push and open pull requests as a separate GitHub account, so GitHub itself stops them pushing to main or merging PRs no one approved.</span>
+      <!-- agent-identity.js: one row per Git host provider with an agent account, as the server lists them. -->
+      <section class="portal-section settings-section" id="agent-identity-section" aria-labelledby="agent-identity-title">
+        <header class="portal-section-head"><h2 id="agent-identity-title" data-slot="heading">Agent Accounts</h2></header>
+        <div data-slot="rows"></div>
+        <template>
+          <div class="settings-control-row agent-identity-row" role="group">
+            <div class="settings-control-copy">
+              <div class="settings-token-active" data-slot="active" hidden><span class="settings-token-active-dot" aria-hidden="true"></span>Agents use their bot account</div>
+              <strong data-slot="status" role="status">Checking…</strong>
+              <span data-slot="description"></span>
+            </div>
+            <a data-btn="text" data-slot="link" hidden></a>
+            <button type="button" data-btn="secondary" data-slot="action" hidden></button>
           </div>
-          <a data-btn="text" data-slot="link" hidden></a>
-          <button type="button" data-btn="secondary" data-slot="action" hidden></button>
+        </template>
+      </section>
+      <section class="portal-section settings-section" aria-labelledby="storage-title">
+        <header class="portal-section-head"><h2 id="storage-title">Storage</h2></header>
+        <div class="settings-storage" id="storage-row">
+          <div class="settings-control-row">
+            <div class="settings-control-copy">
+              <span data-slot="summary" role="status">Reading…</span>
+            </div>
+            <button type="button" data-btn="text" data-slot="toggle" aria-expanded="false" aria-controls="storage-list" hidden>Show</button>
+          </div>
+          <ul class="storage-list" id="storage-list" data-slot="list" hidden></ul>
+        </div>
+      </section>
+      <section class="portal-section settings-section" aria-labelledby="uninstall-title">
+        <header class="portal-section-head"><h2 id="uninstall-title">Uninstall RoboRepo</h2></header>
+        <div class="settings-uninstall" id="uninstall-row">
+          <div class="settings-control-row">
+            <div class="settings-control-copy">
+              <span>Removes RoboRepo's harness config and local data from this machine. Your workspace stays.</span>
+            </div>
+            <button type="button" data-btn="danger" data-slot="start">Uninstall…</button>
+          </div>
+          <div class="uninstall-detail" data-slot="detail" hidden></div>
         </div>
       </section>
     </main>
     {{REPOSITORY_SOURCES}}
+    <template id="tpl-storage-row">
+      <li class="storage-row">
+        <span class="storage-name" data-slot="label"></span>
+        <span class="storage-size" data-slot="size"></span>
+        <span class="storage-path" data-slot="path"></span>
+      </li>
+    </template>
+    <template id="tpl-uninstall-confirm">
+      <div class="uninstall-confirm">
+        <strong>This removes:</strong>
+        <ul class="uninstall-removals" data-slot="removals"></ul>
+        <p class="uninstall-kept" data-slot="kept"></p>
+        <div class="uninstall-actions">
+          <button type="button" data-btn="danger" data-slot="confirm">Uninstall</button>
+          <button type="button" data-btn="secondary" data-slot="cancel">Cancel</button>
+        </div>
+        <p class="uninstall-error" data-slot="error" role="alert"></p>
+      </div>
+    </template>
+    <template id="tpl-uninstall-done">
+      <div class="uninstall-done" role="status">
+        <strong>RoboRepo is uninstalled. Your workspace was kept.</strong>
+        <div data-slot="npm-row">To remove the app itself, run <code data-slot="npm"></code></div>
+      </div>
+    </template>
     <template id="tpl-settings-harness-row">
       <li class="settings-list-row">
         <div class="settings-list-copy"><strong data-slot="name"></strong></div>

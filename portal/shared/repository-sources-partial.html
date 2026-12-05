@@ -58,11 +58,12 @@
     <section class="sources-folders" aria-label="Folders">
       <form class="sources-add-form" data-slot="add-form" hidden>
         <div class="sources-add-label-row">
-          <label for="repository-source-path">Find more repos in</label>
+          <span data-slot="path-label">Find more repos in</span>
           <button type="button" data-btn="text" class="sources-info-trigger" data-slot="info">How folder scanning works</button>
         </div>
+        <!-- Browsed, not typed: the folder in view is the one added. -->
+        <folder-picker data-slot="picker"></folder-picker>
         <div class="sources-add-row">
-          <input id="repository-source-path" data-slot="path" placeholder="~/projects or ~/projects/app" autocomplete="off" />
           <button type="submit" data-btn="secondary" data-slot="add-submit">Add folder</button>
           <button type="button" data-btn="text" data-slot="cancel">Cancel</button>
         </div>

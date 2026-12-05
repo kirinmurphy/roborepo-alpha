@@ -45,7 +45,7 @@ export function normalizeGitUrl(input) {
   }
   const match = /^(?:https:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(text);
   if (!match) {
-    throw new PackageSourceError(`unsupported repository URL: ${text || "(empty)"}. Use https://github.com/<owner>/<repo>`, { code: "invalid-url" });
+    throw new PackageSourceError(`unsupported repo URL: ${text || "(empty)"}. Use https://github.com/<owner>/<repo>`, { code: "invalid-url" });
   }
   const [, owner, repo] = match;
   return { url: `https://github.com/${owner}/${repo}.git`, display: `${owner}/${repo}`, defaultId: slugify(`${owner}-${repo}`) };
@@ -100,7 +100,7 @@ function git(args, { cwd, timeoutMs } = {}) {
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" },
   });
   if (result.error?.code === "ETIMEDOUT") {
-    throw new PackageSourceError(`git ${args[0] === "--git-dir" ? args[2] : args[0]} did not finish within ${timeoutMs / 1000} seconds; the repository is not responding`, { code: "unavailable" });
+    throw new PackageSourceError(`git ${args[0] === "--git-dir" ? args[2] : args[0]} did not finish within ${timeoutMs / 1000} seconds; the repo is not responding`, { code: "unavailable" });
   }
   if (result.error) throw new PackageSourceError(`git is not available: ${result.error.message}`, { code: "unavailable" });
   return result;
@@ -288,7 +288,7 @@ function titleize(id) {
 function refuseSymlinks(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
     if (entry.isSymbolicLink()) {
-      throw new PackageSourceError(`refusing a repository that contains a symbolic link: ${path.relative(dir, path.join(entry.parentPath, entry.name))}`, { code: "unsafe" });
+      throw new PackageSourceError(`refusing a repo that contains a symbolic link: ${path.relative(dir, path.join(entry.parentPath, entry.name))}`, { code: "unsafe" });
     }
   }
 }
@@ -389,7 +389,11 @@ export function readGitCatalog(sourceId) {
 // in place until the new one is complete, so a failed refresh changes nothing.
 // A trusted source whose repo has left the trusted catalog is refused rather than moved to the
 // branch head, which would put unreviewed content under a "Trusted" label.
-export function refreshGitSource(record, { revision = null, validate = null } = {}) {
+//
+// With `stage`, nothing is published: the build waits beside the cache and the result carries
+// `publish()` and `discard()`. Adding a source stages its listing, so an add that is then refused
+// (another add took the id meanwhile) never replaces the listing of the source that won.
+export function refreshGitSource(record, { revision = null, validate = null, stage = false } = {}) {
   let target = revision;
   if (!target && record.trust === "trusted") {
     target = trustedEntryFor(record.url)?.commit || null;
@@ -398,15 +402,40 @@ export function refreshGitSource(record, { revision = null, validate = null } = 
     }
   }
   target ||= resolveHeadCommit(record.url);
-  const current = readGitCatalog(record.id);
+  const current = stage ? null : readGitCatalog(record.id);
   // Reuse the cache only when every listed package is still there; one deleted package folder
   // would otherwise stay missing until the branch moved.
   const cached = current?.revision === target && current.packages.every((item) =>
     fs.existsSync(path.join(revisionCacheDir(record.id, target), "packages", item.packageId, "package.config.json")));
   if (cached) return { catalog: current, changed: false };
+  const built = buildGitRevision(record, target, validate);
+  const discard = () => fs.rmSync(built.building, { recursive: true, force: true });
+  if (stage) {
+    return {
+      catalog: built.catalog,
+      publish: () => {
+        try {
+          publishGitRevision(record, built);
+        } finally {
+          discard();
+        }
+      },
+      discard,
+    };
+  }
+  try {
+    publishGitRevision(record, built);
+  } finally {
+    discard();
+  }
+  return { catalog: built.catalog, changed: true, previousRevision: current?.revision || null };
+}
+
+// Fetches and builds one revision into a folder beside its cache entry, and returns that folder
+// and the catalog that describes it. A failed build leaves nothing behind.
+function buildGitRevision(record, target, validate) {
   const revisionDir = revisionCacheDir(record.id, target);
-  const building = `${revisionDir}.building-${process.pid}`;
-  fs.rmSync(building, { recursive: true, force: true });
+  const building = `${revisionDir}.building-${process.pid}-${Date.now()}`;
   try {
     const tree = path.join(building, "tree");
     fetchCommit(record.url, target, tree);
@@ -427,9 +456,6 @@ export function refreshGitSource(record, { revision = null, validate = null } = 
       packages.push({ packageId: item.packageId, collection: item.collection, contents: contentsSummary(dest, { notInstalled: built.notInstalled }), integrity: hashPackageTree(dest) });
     }
     fs.rmSync(tree, { recursive: true, force: true });
-    fs.rmSync(revisionDir, { recursive: true, force: true });
-    fs.mkdirSync(path.dirname(revisionDir), { recursive: true });
-    fs.renameSync(building, revisionDir);
     const catalog = {
       schemaVersion: GIT_CATALOG_SCHEMA_VERSION,
       sourceId: record.id,
@@ -438,11 +464,18 @@ export function refreshGitSource(record, { revision = null, validate = null } = 
       refreshedAt: new Date().toISOString(),
       packages,
     };
-    writeJsonStateAtomic(catalogPathFor(record.id), catalog);
-    return { catalog, changed: true, previousRevision: current?.revision || null };
-  } finally {
+    return { building, revisionDir, catalog };
+  } catch (err) {
     fs.rmSync(building, { recursive: true, force: true });
+    throw err;
   }
+}
+
+function publishGitRevision(record, { building, revisionDir, catalog }) {
+  fs.rmSync(revisionDir, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(revisionDir), { recursive: true });
+  fs.renameSync(building, revisionDir);
+  writeJsonStateAtomic(catalogPathFor(record.id), catalog);
 }
 
 // Drop cached revisions nothing points at: not the catalog's current revision, and not one an

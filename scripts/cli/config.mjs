@@ -17,7 +17,7 @@ import {
   readPackageCategories,
 } from "./package-catalog.mjs";
 import { buildPackageLiveState } from "./package-probes.mjs";
-import { packageSelectionStates } from "./package-state.mjs";
+import { effectiveEnabledIds, packageSelectionStates } from "./package-state.mjs";
 import { sourceBadge } from "./package-service.mjs";
 import { bundleSelectionStates, selectedBundleRoots } from "./bundle-selection.mjs";
 import { recommendedBy, recommendedClosure, requiredBy, requiredClosure } from "./package-graph.mjs";
@@ -478,17 +478,31 @@ function permissionItems(perms) {
 //
 // Sizes are measured on read, so this is a live view rather than a cached one. Stores that do not
 // exist yet report zero instead of being hidden — "nothing captured yet" is information.
-function storesSection() {
+// Also served alone at /api/maintenance/stores, for the Settings page. `relevant` is false for a
+// package's empty store while that package is off: it says nothing then, so the portal leaves it
+// out. `roborepo config status` and `roborepo maintenance stores` still list every store.
+export function storesSection() {
+  const stores = storeHealth();
+  let enabled = null;
+  if (stores.some((store) => store.package)) {
+    try {
+      enabled = new Set(effectiveEnabledIds(loadPackageCatalog()));
+    } catch {
+      // An unreadable catalog shows every store rather than hiding one that may matter.
+    }
+  }
   return {
     category: "Local Stores",
     kind: "stores",
     description: "Observability data roborepo keeps on disk. Each store trims itself on write.",
     // On-disk bytes, not prompt tokens — the same distinction the Permissions section draws.
     contextCost: { label: "not-prompt-context" },
-    items: storeHealth().map((store) => ({
+    items: stores.map((store) => ({
       id: store.id,
       label: store.id,
       kind: "store",
+      package: store.package,
+      relevant: !store.package || !enabled || enabled.has(store.package) || store.bytes > 0,
       path: store.path,
       bytes: store.bytes,
       maxBytes: store.maxBytes,
@@ -677,7 +691,7 @@ function packageItemBase(item, contextCost) {
     toggle: item.selectable === false ? null : "package",
     selection: item.selection || "off",
     builtIn: item.origin === "built-in",
-    // Where the package came from: its portal tab (system, custom, third-party), the source badge
+    // Where the package came from: its portal tab (system, custom, remote), the source badge
     // a card shows, its trust, and the collection a source derived for it.
     tab: item.tab || null,
     sourceId: item.sourceId || null,
@@ -722,7 +736,7 @@ function contentsSummary(resourceTypes) {
   return parts.join(" · ");
 }
 
-// The first heading of a package's rules fragment ("Code Outlives Plans"), read only for packages
+// The first heading of a package's rules fragment ("Plan or No Plan"), read only for packages
 // with several skills, whose contents view describes the rules entry by it.
 function packageRulesTitle(pkg) {
   if (pkg.resources.filter((r) => r.type === "skill").length < CONTENTS_VIEW_MIN_SKILLS) return null;

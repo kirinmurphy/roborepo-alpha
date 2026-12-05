@@ -44,14 +44,19 @@ function roborepo(...args) {
 const registryPath = path.join(state, "enabled-packages.json");
 const readRegistry = () => JSON.parse(fs.readFileSync(registryPath, "utf8"));
 const appliedPath = path.join(state, "applied-packages.json");
-// A retired id that only the applied record still names: reconcile has no manifest to remove it with.
+// A retired id that only the applied record still names: reconcile has no manifest to remove it with,
+// only the registrations this machine recorded when it applied the package.
 const APPLIED_ONLY_RETIRED = "retired-applied-only";
 
 try {
   fs.mkdirSync(path.join(home, ".claude", "commands"), { recursive: true });
   fs.mkdirSync(path.join(home, ".claude", "skills"), { recursive: true });
   fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
-  fs.writeFileSync(path.join(home, ".claude", "settings.json"), "{}");
+  // A hook the retired applied-only package registered, next to one the user added by hand.
+  const hookEntry = (script) => ({ matcher: "Bash", hooks: [{ type: "command", command: `node "$HOME/.claude/hooks/${script}"` }] });
+  fs.writeFileSync(path.join(home, ".claude", "settings.json"), `${JSON.stringify({ hooks: { PreToolUse: [hookEntry("retired-hook.mjs"), hookEntry("my-local-hook.mjs")] } }, null, 2)}\n`);
+  fs.mkdirSync(path.join(home, ".claude", "hooks"), { recursive: true });
+  for (const script of ["retired-hook.mjs", "my-local-hook.mjs"]) fs.writeFileSync(path.join(home, ".claude", "hooks", script), "// hook\n");
   fs.writeFileSync(path.join(home, ".codex", "config.toml"), "");
 
   // The registry as an install left it: five retired IDs enabled (three old packages and two of the
@@ -59,6 +64,10 @@ try {
   fs.mkdirSync(state, { recursive: true });
   fs.writeFileSync(registryPath, `${JSON.stringify({ packages: ["plan-docs", "wrap-up", "plan-start", ...ENABLED_OLD_PLAN_PACKAGES, "case-study-pack"], disabled: ["integration-check"] }, null, 2)}\n`);
   fs.writeFileSync(appliedPath, `${JSON.stringify({ packages: ["plan-docs", "wrap-up", APPLIED_ONLY_RETIRED, "case-study-pack"] }, null, 2)}\n`);
+  // What this machine recorded when it applied that package, before its files left the catalog.
+  const registrationPath = path.join(state, "packages", "registrations", `${APPLIED_ONLY_RETIRED}.json`);
+  fs.mkdirSync(path.dirname(registrationPath), { recursive: true });
+  fs.writeFileSync(registrationPath, `${JSON.stringify({ id: APPLIED_ONLY_RETIRED, label: "Retired Applied Only", components: [{ type: "hooks", harness: "claude", fragment: { PreToolUse: [hookEntry("retired-hook.mjs")] }, scripts: ["retired-hook.mjs"] }] }, null, 2)}\n`);
 
   // What the retired packages projected: a managed skill cache entry, the Claude skill view that
   // links to it, and a generated slash command naming its owner.
@@ -98,6 +107,12 @@ try {
   }
   assert.match(reconcile.stderr, new RegExp(`remove stale package not in catalog: ${APPLIED_ONLY_RETIRED}`), "an id only the applied record names is named as removed");
   assert.ok(applied.includes("case-study-pack"), "a current applied package stays recorded");
+  const hookCommands = JSON.parse(fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8")).hooks.PreToolUse.flatMap((entry) => entry.hooks.map((hook) => hook.command));
+  assert.ok(!hookCommands.some((command) => command.includes("retired-hook.mjs")), "the retired package's recorded hook entry is removed");
+  assert.equal(fs.existsSync(path.join(home, ".claude", "hooks", "retired-hook.mjs")), false, "and so is its hook script");
+  assert.ok(hookCommands.some((command) => command.includes("my-local-hook.mjs")), "a hook the user added stays");
+  assert.ok(fs.existsSync(path.join(home, ".claude", "hooks", "my-local-hook.mjs")), "and so does its script");
+  assert.equal(fs.existsSync(registrationPath), false, "the retired package's recorded registrations are forgotten");
   assert.ok(registry.packages.includes("plan-suite"), "adopt-live adopts plan-suite from the plan skills left in place");
 
   for (const id of PROJECTED) {

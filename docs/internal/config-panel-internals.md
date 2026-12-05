@@ -92,6 +92,33 @@ one response.
 | `POST /api/config/skills` | `{ id, enabled }` | link/unlink a skill |
 | `POST /api/config/permissions` | `{ behaviorId, bucket }` or `{ tokens, bucket }` | set a named behavior or arbitrary command to `deny`, `ask`, `allow`, or `default` |
 
+### Package source data
+
+In the All repos scope the page loads `GET /api/packages` (`packageView()`, the same data
+`roborepo package list --json` prints) and `GET /api/packages/sources` (`listSources()`) beside
+`/api/config`, on every poll, after every package, source, or switch action, and when the window regains
+focus. The config snapshot still drives categories and switches; `portal/config/app.js` matches
+each Local and Remote item to its view row by `sourceId/id` and passes the row as
+`item.packageState`, which `config-item.js` renders as the badge, pinned commit, state notes, and
+Install / Update / Remove. On Local and Remote, `renderSourceTab` groups those items, plus view rows
+with no snapshot item (a GitHub package not installed yet), into one card per source
+(`templates.js` `sourceCard`), whose header carries the source's name and link, Remove, and (for
+a source other than the workspace with two or more packages) a group switch, and whose rows are
+the ordinary package rows (`item.inSource` drops the repeated source badge and commit). A GitHub source with one package is only that row,
+with the repo link beside its name and Remove for the source. Items whose
+source is gone go under Without a Source. `unresolved` and `shadowed` entries go in Needs Attention
+on their source's tab, as do collisions, each with Install for one candidate. A GitHub package not
+installed yet keeps its switch: `handleToggle` installs it (reading the preview and installing its
+plan, without showing it) and enables it. A preview with `needsConfirmation` (a source outside the
+trusted catalog) is shown first instead, through `confirmInstall`, with its warning; Cancel
+installs nothing and flips the switch back. Adding a GitHub source with one package does the same.
+The group switch (`onGroupToggle`) installs what is missing, through the Install All dialog when
+that is two or more, then enables every package; when it installs exactly one, that one goes
+through the same `needsConfirmation` check, and Cancel leaves the group switch off. Off disables
+them all. `checkForUpdates` refreshes each enabled GitHub source when the page loads and then at
+most hourly while it is open, and re-reads everything when one changed. If the view cannot be read the page lists packages untabbed, as before. If `/api/config` fails (a collision stops the catalog, and so the snapshot, from loading), the page shows the error and still renders the tabs and source cards from the view, so the clash can be resolved there. The routes
+are described in [package-sources.md](package-sources.md#the-portal).
+
 ### Repo inspector endpoints
 
 The scoped Agents view (`?repo=<urlKey>`) reads two GET routes in
@@ -290,7 +317,7 @@ printout, and onboarding label those rows "Claude only".
 | Provider constants | `excludedCommands`, `filesystem.allowWrite: ["~/.npm"]` plus the home-folder `temporaryLocations`, `network.allowLocalBinding: false` |
 
 `excludedCommands` names individual `roborepo` subcommands rather than the whole CLI: the plans
-store, delivery, the read-only GitHub identity check (`github status`), linked worktrees, the web
+store, delivery, the read-only GitHub identity check (`git github status`, and its alias `github status`), linked worktrees, the web
 portal, telemetry commands that write capture state,
 and the commands that write harness config. Commands that launch other programs (`agent-run`, `run`,
 `browser`) stay sandboxed, so a wrapper cannot carry a test suite, scenario or script out of the
@@ -311,7 +338,7 @@ every provider renders them; `delete-files` and `switch-branches` depend on the 
 | `delete-files` | Default `ask` → `allow` | Claude's shell sandbox confines deletes; `protected-branch-push.mjs` asks (Codex: denies) before deletes and discarded work in a checkout on a protected branch. Gemini has neither |
 | `merge-pull-requests` | New, default `deny` | Split from `change-github-directly` so it shows as its own row; agents never merge into the base branch. The protected-branch hook's `HOST_CLIS.github.denied` list also names `pr merge`, for the flag-first form |
 | `push-code` | Default stays `ask`; `askDecidedByHook` | Claude renders no rule for its ask (`permissions-render.mjs`), because an ask rule outranks the protected-branch hook's allow of a verified push; the hook asks about the rest. Codex and Gemini render it as before. Under the GitHub agent identity, Claude keeps this default (no `git push` rule), while Codex renders its `agentIdentityBucket` (`allow`) |
-| `switch-branches` | Default stays `ask` | `git checkout *` and `git switch *` are now in `excludedCommands`, because the desktop app runs sandboxed commands without consulting ask rules |
+| `switch-branches` | Default stays `ask` | `git checkout *` and `git switch *` are now in `excludedCommands`, because the desktop app runs sandboxed commands without consulting ask rules. `protected-branch-push.mjs` denies, not asks, a move of a checkout on a protected branch and creating and checking out a branch in the primary checkout; its deny outranks this ask |
 
 `plan-store-commands` and `plan-lifecycle` (`roborepo plans sync-base` and `stop-servers`) together
 pre-approve every plans subcommand a plan workflow runs. A plans command that is piped or redirected stays sandboxed, cannot

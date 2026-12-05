@@ -97,6 +97,200 @@
         <button type="button" data-btn="danger" id="disable-dependents-confirm">Disable All Packages</button>
       </div>
     </dialog>
+    <!-- One dialog for every package-source confirmation: an install preview, an update's change,
+         a removal. The body is built per action; the confirm button runs the action and shows its
+         progress, and a refusal shows the package service's own message in the error line. -->
+    <dialog id="package-action-modal" class="portal-dialog" aria-labelledby="package-action-title" data-dialog-size="md">
+      <div class="modal-head">
+        <div class="modal-head-main">
+          <span class="modal-title" id="package-action-title"></span>
+          <portal-close-button id="package-action-close"></portal-close-button>
+        </div>
+      </div>
+      <div class="modal-body package-action-body">
+        <div id="package-action-content"></div>
+        <p class="package-action-error" id="package-action-error" role="alert" hidden></p>
+      </div>
+      <div class="modal-footer package-action-footer">
+        <button type="button" data-btn="secondary" id="package-action-cancel">Cancel</button>
+        <button type="button" data-btn="cta" id="package-action-confirm"></button>
+      </div>
+    </dialog>
+    <!-- Add Skills from GitHub, on the Remote tab: a GitHub URL and an optional id. Submitting
+         closes the dialog; the tab shows the add in progress, so the page stays usable while the
+         repo is fetched. -->
+    <dialog id="add-source-modal" class="portal-dialog" aria-labelledby="add-source-title" data-dialog-size="md">
+      <form method="dialog" id="add-source-form">
+        <div class="modal-head">
+          <div class="modal-head-main">
+            <span class="modal-title" id="add-source-title">Add Skills from GitHub</span>
+            <portal-close-button id="add-source-close"></portal-close-button>
+          </div>
+        </div>
+        <div class="modal-body add-source-body">
+          <label class="add-source-field" id="add-source-location-field">
+            <span id="add-source-location-label">GitHub URL</span>
+            <input type="text" id="add-source-location" name="location" required autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo" />
+          </label>
+          <!-- Shown once a location is typed, filled with the id the add would derive. -->
+          <label class="add-source-field" id="add-source-id-field" hidden>
+            <span>Source id</span>
+            <input type="text" id="add-source-id" name="id" autocomplete="off" spellcheck="false" aria-describedby="add-source-id-hint" />
+            <span class="add-source-hint" id="add-source-id-hint">Names this source in commands: <code>&lt;id&gt;/&lt;package&gt;</code>.</span>
+          </label>
+          <p class="add-source-note" id="add-source-note">Listing a repo can take a few minutes. A repo with one skill installs and turns on at once; with more, you choose which to turn on.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-btn="secondary" id="add-source-cancel">Cancel</button>
+          <button type="submit" data-btn="cta" id="add-source-submit">Add Repo</button>
+        </div>
+      </form>
+    </dialog>
+    <!-- Where the user's own skills live: browse to a folder, see where the workspace would land. -->
+    <dialog id="workspace-move-modal" class="portal-dialog" aria-labelledby="workspace-move-title" data-dialog-size="md">
+      <form method="dialog" id="workspace-move-form">
+        <div class="modal-head">
+          <div class="modal-head-main">
+            <span class="modal-title" id="workspace-move-title">Choose Where to Keep Your Skills</span>
+            <portal-close-button id="workspace-move-close"></portal-close-button>
+          </div>
+        </div>
+        <div class="modal-body add-source-body">
+          <p class="add-source-note">A synced folder (Dropbox, iCloud Drive) or a Git repo you push keeps them backed up.</p>
+          <div class="add-source-field">
+            <span id="workspace-move-picker-label">Folder</span>
+            <folder-picker id="workspace-move-picker" aria-labelledby="workspace-move-picker-label"></folder-picker>
+          </div>
+          <p class="workspace-move-preview" id="workspace-move-preview" role="status"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-btn="secondary" id="workspace-move-cancel">Cancel</button>
+          <button type="submit" data-btn="cta" id="workspace-move-submit">Keep Skills Here</button>
+        </div>
+      </form>
+    </dialog>
+    <!-- System / Local / Remote: where a package comes from, with the service's counts. -->
+    <template id="tpl-package-tabs">
+      <div class="package-tabs" role="tablist" aria-label="Package tabs"></div>
+    </template>
+    <template id="tpl-package-tab">
+      <button type="button" role="tab" class="package-tab">
+        <span data-slot="label"></span>
+        <span class="package-tab-count" data-slot="count"></span>
+      </button>
+    </template>
+    <template id="tpl-package-action">
+      <button type="button" data-btn="secondary" class="package-action"></button>
+    </template>
+    <!-- What an install would bring, one entry per package (dependencies first, the package last). -->
+    <template id="tpl-package-preview">
+      <div class="package-preview">
+        <p class="package-preview-notice" data-slot="notice" hidden></p>
+        <p class="package-preview-warning" data-slot="warning" hidden></p>
+        <div data-slot="entries"></div>
+      </div>
+    </template>
+    <template id="tpl-package-preview-entry">
+      <section class="package-preview-entry">
+        <h3 class="package-preview-name" data-slot="name"></h3>
+        <p class="package-preview-meta" data-slot="meta"></p>
+        <dl class="package-preview-contents" data-slot="contents"></dl>
+      </section>
+    </template>
+    <template id="tpl-package-contents-row">
+      <div class="package-preview-row">
+        <dt data-slot="label"></dt>
+        <dd data-slot="items"></dd>
+      </div>
+    </template>
+    <!-- Above a used Local or Remote tab's source cards: on Remote what the tab holds and its add,
+         then the last action's message and adds under way. -->
+    <template id="tpl-sources-toolbar">
+      <div class="sources-toolbar">
+        <div class="sources-toolbar-row">
+          <p class="panel-desc">GitHub repos. Each install is pinned to a commit.</p>
+          <button type="button" data-btn="secondary" class="sources-add" data-slot="add">Add Skills from GitHub</button>
+        </div>
+        <p class="sources-status" data-slot="status" role="status" hidden></p>
+        <div class="sources-pending" data-slot="pending"></div>
+      </div>
+    </template>
+    <!-- A source card's header and the lines under it; its rows are the page's own package rows. -->
+    <template id="tpl-source-card-head">
+      <div class="source-title">
+        <h2 data-slot="name"></h2>
+        <span data-slot="link"></span>
+        <span class="badge badge-warn" data-slot="disabled" hidden>Off</span>
+      </div>
+    </template>
+    <!-- Below a repo's skills that are on: how many are off, and Show/Hide for their list. -->
+    <template id="tpl-source-more">
+      <div class="source-more">
+        <span class="source-more-count" data-slot="count"></span>
+        <button type="button" data-btn="text" class="source-more-toggle" aria-expanded="false" data-slot="toggle">
+          <span data-slot="label"></span><portal-icon class="source-more-caret" name="chevron" size="sm" aria-hidden="true"></portal-icon>
+        </button>
+      </div>
+    </template>
+    <!-- A source's repo link, filled by configureProviderLink as on the Repos page. -->
+    <template id="tpl-source-link">
+      <span><a class="source-link" data-slot="provider-link" target="_blank" rel="noreferrer" hidden><span data-slot="provider-link-label"></span><portal-icon name="external-link" size="sm"></portal-icon></a></span>
+    </template>
+    <template id="tpl-source-card-meta">
+      <div class="source-card-meta">
+        <div class="item-status error" data-slot="error"></div>
+      </div>
+    </template>
+    <!-- Local before any skill: where they will live, adding /skill-write, then writing one. Each
+         step's action sits in a column on its right. -->
+    <template id="tpl-sources-onboarding-local">
+      <div class="sources-onboarding sources-steps">
+        <strong>Create your own skills</strong>
+        <ol>
+          <li data-slot="step-folder">
+            <span class="sources-step-title">Choose where to keep them</span>
+            <ul class="sources-step-body sources-step-points" data-slot="folder-body">
+              <li>A folder you sync (Dropbox, iCloud Drive) or push to GitHub keeps them backed up.</li>
+              <li>RoboRepo adds the skills in it to every harness you have installed.</li>
+              <li>Already have a folder of skills? Choose it, and they're used where they are.</li>
+            </ul>
+            <span class="sources-step-body sources-step-kept" data-slot="folder-kept" hidden>
+              <code data-slot="folder-location"></code>
+              <span class="sources-step-backup" data-slot="folder-backup"></span>
+            </span>
+            <span class="sources-step-actions">
+              <button type="button" data-btn="cta" data-slot="choose">Choose a Folder</button>
+              <button type="button" data-btn="text" data-slot="change" hidden>Change</button>
+            </span>
+          </li>
+          <li data-slot="step-enable">
+            <span class="sources-step-title">Add <code>/skill-write</code> to your harness</span>
+            <span class="sources-step-actions" data-slot="enable-actions">
+              <button type="button" data-btn="secondary" data-slot="enable-write">Add /skill-write</button>
+            </span>
+          </li>
+          <li data-slot="step-write">
+            <span class="sources-step-title">Write one with your agent</span>
+            <span class="sources-step-body">Talk through what the skill should do, then run <code>/skill-write</code> to install it in your harness(es).</span>
+          </li>
+        </ol>
+      </div>
+    </template>
+    <template id="tpl-sources-onboarding-remote">
+      <div class="sources-onboarding">
+        <strong>No remote packages yet</strong>
+        <p>Install skills from a GitHub repo, one at a time or all at once. Each is pinned to a commit.</p>
+        <button type="button" data-btn="cta" data-slot="add">Add Skills from GitHub</button>
+      </div>
+    </template>
+    <template id="tpl-source-backup">
+      <div class="source-backup"><span data-slot="label"></span></div>
+    </template>
+    <template id="tpl-source-remove">
+      <div class="source-remove">
+        <p data-slot="lead"></p>
+      </div>
+    </template>
     <template id="tpl-required-reference">
       <button type="button" data-btn="text" class="modal-requires-item"></button>
     </template>
@@ -213,8 +407,8 @@
          header, not a .panel: .panel is reserved for the package-group sections below it. -->
     <template id="tpl-packages-intro">
       <header class="packages-intro">
-        <h2>Available Agent Tools</h2>
-        <p>Extend your harness config. Toggling a package below writes it into every active harness's configuration.</p>
+        <h2>Agent Config</h2>
+        <p>Extend your harness config. Turning on a package or changing a permission writes it into every active harness's configuration.</p>
       </header>
     </template>
     <!-- Config grid shell: one column per config type, one row per harness, so adding a harness
@@ -253,44 +447,6 @@
     <!-- Managed cleanup. Preserve-only by construction: there is no workspace-deletion control
          here, because irreversibly removing a user's authored content should be a deliberate typed
          CLI opt-in (roborepo uninstall --delete-workspace), not a button. -->
-    <template id="tpl-maintenance">
-      <section class="panel wide">
-        <h2>Maintenance</h2>
-        <div class="maintenance-row">
-          <div class="maintenance-copy">
-            <strong>Uninstall RoboRepo</strong>
-            <span>
-              Removes RoboRepo-managed harness configuration and machine-local state. Your workspace
-              is preserved. This does not remove the npm package.
-            </span>
-          </div>
-          <button type="button" class="danger" data-slot="preview">Preview cleanup</button>
-        </div>
-        <div class="maintenance-detail" data-slot="detail" hidden></div>
-      </section>
-    </template>
-    <template id="tpl-maintenance-preview">
-      <div class="maintenance-preview">
-        <div data-slot="preserved" class="maintenance-preserve"></div>
-        <div class="maintenance-removals">
-          <strong>Will be removed</strong>
-          <ul data-slot="removals"></ul>
-        </div>
-        <div class="maintenance-actions">
-          <button type="button" class="danger" data-slot="confirm">Remove managed configuration</button>
-          <button type="button" data-slot="cancel">Cancel</button>
-        </div>
-        <div class="maintenance-error" data-slot="error"></div>
-      </div>
-    </template>
-    <template id="tpl-maintenance-result">
-      <div class="maintenance-result">
-        <strong>RoboRepo-managed configuration has been removed.</strong>
-        <div data-slot="preserved"></div>
-        <div>Remove the application with:</div>
-        <code data-slot="npm"></code>
-      </div>
-    </template>
     <template id="tpl-config-harness-row">
       <div class="config-grid-row" role="row">
         <div class="config-harness" role="rowheader" data-slot="label"></div>
@@ -379,15 +535,6 @@
         <div class="perm-empty" data-slot="yours-empty" hidden>
           Nothing customized yet — every permission below is the shipped default.
         </div>
-        <div class="perm-group-head" data-slot="defaults-head">
-          <button
-            type="button"
-            class="perm-defaults-toggle"
-            data-slot="defaults-toggle"
-            aria-expanded="false"
-          ></button>
-        </div>
-        <div data-slot="defaults" hidden></div>
         <div class="arbitrary-add">
           <input
             type="text"
@@ -400,34 +547,9 @@
           </button>
           <span class="item-err" data-slot="add-err"></span>
         </div>
+        <div class="perm-group-head" data-slot="defaults-head"></div>
+        <div data-slot="defaults"></div>
       </section>
-    </template>
-    <template id="tpl-stores-section">
-      <section class="panel">
-        <div class="panel-head">
-          <h2>Local Stores</h2>
-          <span class="muted" data-slot="description"></span>
-        </div>
-        <button
-          type="button"
-          class="perm-defaults-toggle stores-toggle"
-          data-slot="stores-toggle"
-          aria-expanded="false"
-        ></button>
-        <div data-slot="rows" hidden></div>
-      </section>
-    </template>
-    <template id="tpl-store-row">
-      <div class="item">
-        <span class="dot" data-slot="dot"></span>
-        <div class="item-body">
-          <div class="item-row">
-            <span class="item-label" data-slot="label"></span>
-            <span class="muted" data-slot="size"></span>
-          </div>
-          <div class="muted" data-slot="path"></div>
-        </div>
-      </div>
     </template>
     <template id="tpl-config-item">
       <div class="item">
@@ -446,12 +568,15 @@
             </a>
             <span data-slot="badges"></span>
             <span data-slot="dependencies"></span>
+            <span class="item-revision" data-slot="revision" hidden></span>
           </div>
           <div class="item-desc" data-slot="description"></div>
           <div class="item-note" data-slot="note"></div>
+          <div class="item-note package-state-note" data-slot="package-note" hidden></div>
           <div class="item-hint" data-slot="hint"></div>
           <div class="item-status" data-slot="status"></div>
         </div>
+        <span class="package-actions" data-slot="package-actions" hidden></span>
         <span data-slot="toggle"></span>
       </div>
     </template>
@@ -488,7 +613,7 @@
     </template>
     <template id="tpl-config-toggle">
       <span class="toggle-wrap">
-        <span class="spinner toggle-spinner" data-slot="spinner" role="status" hidden></span>
+        <span class="spinner toggle-spinner" data-slot="spinner" role="status"></span>
         <label class="switch">
           <input type="checkbox" data-slot="input" />
           <span class="switch-track">

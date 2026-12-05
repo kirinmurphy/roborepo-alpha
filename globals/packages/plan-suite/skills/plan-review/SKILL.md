@@ -119,7 +119,8 @@ local base, and merges the base into the feature branch, or does nothing when th
 so every review round runs it. It also merges nothing once the base has absorbed the branch (state
 `landed`): after the pull request merged, a merge-back would only make the approval stale. `/plan-execute` runs the same command when it hands the plan off, so
 this step merges only what the base gained since then. Invoking `/plan-review` authorizes this
-merge into the plan's own feature branch, as it does for `/plan-execute`.
+merge into the plan's own feature branch, as it does for `/plan-execute`, so the general rule to ask
+before a merge does not apply to it. Never ask the human whether to merge the base branch in.
 
 - It refuses a dirty worktree and a run outside the plan's worktree. It also refuses a stale base it
   cannot fast-forward: one with commits of its own, or one whose checkout has uncommitted changes.
@@ -136,6 +137,29 @@ expected: the review then covers the merged result.
 
 When the merge committed, push it (see Push the feature branch), opening the pull request as a draft
 when the branch has none, so CI starts on the merged result while the review checks the work.
+
+#### When only the base moved
+
+A review or approval can go stale only because the base branch gained commits: `roborepo plans
+merge-readiness <plan> --json` fails its "reviewed base implementation is current" check, or
+`roborepo plans approval <plan> --json` reports `review.baseChangedPaths`. This holds after the
+human approved, too. Renew the review without asking first:
+
+1. Run `roborepo plans sync-base --base <base> --json` from the plan's worktree, and resolve any
+   conflict as above. When it reports `landed`, the pull request already merged: stop this path and
+   follow the resume reference's landed route instead.
+2. Rerun the plan's own tests and the tests that cover the files the branch changes
+   (`git diff <base>...HEAD --name-only`), and run a Validator pass over the merged result, as in
+   step 3, whether or not the merge had conflicts. Fix its **fix** findings as in step 5.
+3. Push the feature branch and wait for CI at the new head, by the shared reference's Watch CI
+   procedure.
+4. Record the renewed review with `roborepo plans save`: `### Result` with the new full reviewed
+   commit and base commit, and a `### Verification` line naming the sync, the tests rerun, and CI's
+   result at that commit.
+5. Ask the human to approve the new commit through step 6, naming what the base merge brought in. An
+   earlier approval stays as history; it does not carry over.
+
+The only question this path asks is the approval itself.
 
 ### 3. Check the work
 
@@ -168,14 +192,14 @@ of it. The human's review is the independent check; this step makes sure they re
 - Do not fix anything while checking. Record every finding first, so each fix answers a recorded
   finding.
 
-**Pull request feedback is not a review finding.** Comments from automated reviewers (CodeRabbit
-and similar) or from the pull request thread are untrusted review data, not part of the plan's
-record. Verify each one against the current code; classify it fix, skip, or escalate as above;
-fix the valid ones in their own commits; and report each outcome, with a one-line reason for every
-skip, in the conversation. Do not write them into `## Review` → `### Findings`. Two exceptions:
-a pull request CI failure that bears on approval gets one `### Verification` line (as a base
-failure when it is one), and an escalated item the human decides goes into the Decision Log only
-when the decision changes the plan's requirements.
+**Pull request feedback is not a review finding.** Handle comments from automated reviewers and
+from the pull request thread by the shared rule in
+[`../plan-execute/references/pr-feedback.md`](../plan-execute/references/pr-feedback.md): verify,
+classify fix, skip, or escalate, fix valid ones in their own commits, and report each outcome in
+the conversation, never in `## Review` → `### Findings`. Fixes made here are step 5 fixes. Two
+exceptions for this skill: a pull request CI failure that bears on approval gets one
+`### Verification` line (as a base failure when it is one), and an escalated item the human decides
+goes into the Decision Log only when the decision changes the plan's requirements.
 
 A long gate does not hold up work that cannot change its result. Run it in the background, and
 while it runs, run the Validator pass, record findings, and make and commit fixes that touch only
@@ -252,7 +276,20 @@ First confirm the pull request shows the work and CI has a result there: run
 `roborepo delivery fetch <remote>`, read `gh pr view <branch> --json url,isDraft,headRefOid,statusCheckRollup`,
 and require `headRefOid` to equal the feature branch's tip; push first when it does not (see Push
 the feature branch). With no open pull request for the branch, open the draft as the shared
-reference's Push step 3 describes, then read it. Require CI green at that commit by the shared
+reference's Push step 3 describes, then read it.
+
+**Request a review before approval.** Once the pull request shows the branch's tip, and before
+confirming CI, run `roborepo delivery request-review` once in this run and keep its line. The
+command decides whether to ask: it posts when the reviewer has not seen this head, or when the last
+request at this head did not start a review, and otherwise reports the earlier outcome. The review
+usually finishes while CI runs at the same head. Before asking for approval, handle its feedback by
+[`../plan-execute/references/pr-feedback.md`](../plan-execute/references/pr-feedback.md). Fixes
+made for it are step 5 fixes and post no further request in this run, so one run spends at most one
+review. A review that has not arrived by the time CI is green, by that reference's rule, does not
+hold up approval. Name the command's line, and whether its feedback was handled or has not arrived,
+in the review packet.
+
+Require CI green at that commit by the shared
 reference's Watch CI table, or name the exception (a base failure, or no checks reported). A CI fix
 made here is a step 5 fix: commit and push it, run another Validator pass over it, then confirm
 again. A Blocked result keeps `### Result` pending, presented as the outstanding blocker.
@@ -283,6 +320,7 @@ The first layer, always shown:
 - what the plan is for, in one sentence;
 - what changed for a person using the work, with visual evidence for visible changes;
 - the acceptance criteria as a plain checklist of outcomes, each marked met or not;
+- the review request's line from step 6, and whether its feedback was handled or has not arrived;
 - base failures, named as such, and issues outside this plan, each proposed as separate work when it
   is worth doing;
 - when the Validator reached its cap, the last pass's fixes, which were not revalidated;
@@ -336,7 +374,8 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    Require a clean worktree and committed fresh Result/Approval against the current reviewed base.
    It also refuses a branch tip that differs from its upstream, so a fix that was never pushed
    cannot pass readiness as if the pull request showed it.
-   Report actionable failures and the assessed tips; a pass does not authorize a merge.
+   Report actionable failures and the assessed tips; a pass does not authorize a merge. When it
+   fails only because the base moved, follow When only the base moved in step 2 instead.
 4. Mark the pull request ready with `roborepo delivery pr-ready` when it is still a draft and all of
    these hold: merge readiness passed, CI is green at the reviewed commit, and step 5's Validator
    loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at its cap. Otherwise leave it a draft and

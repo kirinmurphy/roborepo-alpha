@@ -51,12 +51,15 @@ once. A missing `requires` skill means its parent package is unhealthy: report t
 Ask before moving a checkout: `checkout`, `switch`, `reset --hard`, `rebase`, `merge`, or stashing
 edits you did not make. A branch that looks wrong for the task is still the one the user chose.
 
-Ask before creating a branch or worktree, even to isolate work or to commit. Invoking a workflow
-that explicitly creates its own worktree, such as `/plan-execute`, authorizes that worktree under
-the workflow's directory policy. Follow the selected delivery procedure for other work and retain
-the harness approval for worktree creation or checkout changes.
+Never check out a new branch in the primary checkout, and never move a checkout that has `main` or
+another protected branch checked out; a hook refuses both. Isolate work in a worktree instead:
+`git worktree add -b <name> <path> <base>` makes the branch without touching any checkout.
 
-Need a different base (once the user agrees)? `git worktree add -b <name> <path> <base>` — isolated tree, checkout untouched.
+Ask before creating a branch or worktree, even to isolate work or to commit. Delivering finished
+work (Deliver Finished Work) authorizes exactly one new worktree and its branch, without asking.
+Invoking a workflow that explicitly creates its own worktree, such as `/plan-execute`, authorizes
+that worktree under the workflow's directory policy. Follow the selected delivery procedure for
+other work and retain the harness approval for any other worktree creation or checkout changes.
 
 Once work belongs in a worktree, whether you created it or the user named it, move the session into
 it before the first edit, so the user approves the folder once rather than every file in it.
@@ -128,21 +131,44 @@ Deliver finished requested work through a pull request once its checks pass. Ski
 unfinished experiments, when the user asks to keep work local, or when the repository has no
 remote. Follow the active skill's delivery rules when it defines its own.
 
-When eligible work starts on the default branch, confirm the proposed feature branch name is
-unused, refresh the remote tracking refs, and compare the local base with the pull request's remote
-base. If unrelated unpublished base commits would enter the pull request, report the mismatch and
-pause delivery. Request approval to run `git switch -c <branch>` in the primary checkout. The switch
-carries existing edits in place.
+Create a new worktree for the work; never check out a new or different branch in the primary
+checkout. Do it before the first edit: confirm the branch name is unused, refresh the remote with
+`roborepo delivery fetch <remote>`, then run
+`git worktree add --no-track -b <branch> <folder>/<branch> <remote>/<default branch>` and move the
+session into the new worktree. Starting from the remote default branch keeps unpublished local
+commits out of the pull request. Take the folder, without asking, from the first that applies:
+
+| Repo has | Worktree folder |
+| --- | --- |
+| A plan store | `<worktreeRoot>/<worktreeRepoName>` from `plans/plans-config.json` |
+| A worktree folder the user confirmed for cleanup on the portal's Home page | That folder |
+| Neither | `~/.worktrees/<repo name>` |
+
+A session that already runs in a linked worktree on a feature branch holding no other work, such as
+one the app made for the session, delivers from that worktree: create no second worktree or branch.
+Check before the first edit: run `roborepo delivery fetch <remote>`, then confirm the branch name is
+unused on the remote, the branch has no commits ahead of `<remote>/<default branch>`, and the
+worktree has no edits you did not make. If any of these fails, create a new worktree as above
+instead.
+
+If your own edits for the work already sit uncommitted in the primary checkout, move only those
+paths: `git stash push --include-untracked -m <tag> -- <paths>` there, then apply that stash entry
+in the new worktree and drop it. A stash takes whole files, so a path that also holds edits you did
+not make stays put: ask the user how to move it. Move edits you did not make only when the user asks. If the apply
+fails, leave the stash in place and report it.
 
 Stage only the paths or hunks from the requested work. Check what the commit will include so any
 unrelated staged edits stay out of it. Commit on the feature branch. Confirm the target repository,
 base, and outgoing commits before pushing. Push the feature branch, open or update its pull
-request with a written body, and follow CI at the pushed head. Fix failures attributable
-to the change or report the blocker. Report the CI result and leave the merge to the user. If
-the push is refused, report the exact command and reason.
+request with a written body, and follow CI at the pushed head. After opening a pull request, run
+`roborepo delivery request-review` to request a review from its automated reviewers, and report the
+lines it prints. Fix failures attributable to the change or report the blocker. Report the CI
+result and leave the merge to the user. If the push is refused, report the exact command and reason.
 
-Leave the primary checkout on the feature branch after a switch. Tell the user which branch is
-checked out and that they must return to the base branch before plan lifecycle transitions.
+When the user explicitly asks for the work in the primary checkout, edit and commit there on the
+branch it has checked out, and leave the push to the user. Create no branch and push nothing; report
+the commit and that the push is theirs. Only the user's request puts work there, never a judgment
+that the change is small.
 
 
 ## Temporary Files
@@ -156,6 +182,17 @@ Write temporary files in one of two places, never in the checkout or straight in
 
 Reach the scratch folder through the shell, where the sandbox allows it. Screenshots go through
 `roborepo browser`; anything that must outlive the work belongs in the plan or the repo.
+
+A script longer than a line or two (an edit script, a probe) goes in a file in one of these places,
+run by its path. Do not feed it to `python3 -` or `node -` through a heredoc: the push guard cannot
+read the heredoc's body, so it asks the user to confirm a command that never pushes. A script never
+pushes: the guard does not read script files, so every push stays a plain `git push` command where
+it can check it.
+
+When a skill writes its output to a default folder in the home directory (a security audit's
+`~/security-audit-skill/<repo>/run-<N>`, say), give it a `roborepo scratch <name>` folder instead,
+unless the user names one. A folder outside the repo and the temporary locations prompts on every
+read and write, and subagents that skill starts prompt too.
 
 
 ## Claude Specifics

@@ -40,7 +40,7 @@ repeats a transition that has already happened: it continues from the state it f
 
 An active or review plan whose recorded worktree no longer exists is a blocker: report it. With the
 user's agreement, for an active plan, create a new worktree and rerun the canonical start transition
-command with the new name, which records it in place. A review plan cannot take a new worktree name:
+command (`roborepo plans start <plan> --worktree <name> --json`) with the new name, which records it in place. A review plan cannot take a new worktree name:
 recreate the linked worktree under the recorded name on the plan's branch, so the approval check can
 resolve it.
 
@@ -85,8 +85,8 @@ done or blocked by an open question or external blocker.
 1. Read the entire selected plan.
 2. Inspect the current repository state and material plan claims.
 3. Detect whether the plan has become stale or materially incomplete. Run
-   the repository's canonical plan validator for the deterministic document findings; it does not check the
-   plan's claims against code, so step 2 still applies.
+   the repository's canonical plan validator (`roborepo plans validate <plan> --json`) for the
+   deterministic document findings; it does not check the plan's claims against code, so step 2 still applies.
 4. Note which Paired Skills rows the plan's subject matter calls for, and which of those the session lists.
 5. Read `plans/plans-config.json` from the plans worktree. New worktrees resolve under
    `<worktreeRoot>/<worktreeRepoName>/<branch>`, without asking. A repository with no plan store is
@@ -248,8 +248,8 @@ human accepted it.
 
 1. Judge whether the stated requirements were implemented. A deterministic gate cannot prove that,
    so this judgment is the agent's, recorded with the checks that ran.
-2. Run the repository's canonical completion preflight command for `<plan>`. It checks that no
-   task outside `## Not tested` is unchecked, `blocked_by` is empty, the worktree has no
+2. Run the repository's canonical completion preflight command for `<plan>`,
+   `roborepo plans preflight <plan> --json`. It checks that no task outside `## Not tested` is unchecked, `blocked_by` is empty, the worktree has no
    uncommitted changes, the feature branch has a commit of its own, and the plan passes the review
    validator. That validator tolerates an open Not tested entry only when it gives the reason an
    agent cannot clear it, and refuses a cleared entry with no evidence, naming each entry to fix.
@@ -271,10 +271,10 @@ reason. It does not block completion; the user settles it in `/plan-review`, bef
 
 Push and hand off as [references/handoff.md](references/handoff.md) describes, from the worktree and
 without asking: push only the feature branch, never with force; the first push opens a draft pull
-request; the handoff merges the base in, pushes, updates the body, and watches CI to a result.
-Invoking `/plan-execute` authorizes this merge of the base into the plan's own feature branch.
+request; the handoff merges the base in, pushes, updates the body, requests a review, and watches
+CI. Invoking `/plan-execute` authorizes this merge of the base into the plan's own feature branch.
 Merging the feature branch into the base stays forbidden. The pull request leaves draft only by the
-reference's Mark ready rule.
+Mark ready rule, after [references/pr-feedback.md](references/pr-feedback.md) handles reviews.
 
 ## Review Findings
 

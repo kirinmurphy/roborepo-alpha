@@ -7,6 +7,44 @@ import { removeFixtureContents, backlogUrlFor } from "./helpers.mjs";
 import { codexHookGuidance } from "../../harnesses/codex/hook-guidance.mjs";
 import { buildBehaviorView } from "../../cli/config.mjs";
 
+// Every read a switch's reload sends: the config snapshot and the package view. The page applies
+// the snapshot only after all of them have answered.
+const RELOAD_READS = ["/api/config", "/api/packages", "/api/packages/sources", "/api/workspace"];
+
+// Resolves once a GET to each of `paths` has answered in full, then one animation frame later. When
+// `paths` are all the reads a reload awaits, that is by when the page has applied what they carried; so a later assertion sees what they left rather
+// than passing before an older state could be put back. Call it before the action that sends the
+// reads. Responses that arrive while `counts()` is false are passed over.
+function readsApplied(page, paths, counts = () => true) {
+  const waits = paths.map((pathname) => page.waitForResponse((response) => counts()
+    && response.request().method() === "GET"
+    && new URL(response.url()).pathname === pathname));
+  return Promise.all(waits).then(async (responses) => {
+    for (const response of responses) await response.finished();
+    await nextFrame(page);
+  });
+}
+
+// Returns a check that turns true once a POST to /api/config/packages for `id` has answered. Response
+// events arrive in order, and this listener is added before the waits that use it, so a response
+// that arrives after that answer is the first one those waits count.
+function answeredSwitch(page, id) {
+  let answered = false;
+  const onResponse = (response) => {
+    const request = response.request();
+    if (request.method() !== "POST" || new URL(response.url()).pathname !== "/api/config/packages" || request.postDataJSON()?.id !== id) return;
+    answered = true;
+    page.off("response", onResponse);
+  };
+  page.on("response", onResponse);
+  return () => answered;
+}
+
+// One animation frame, by when the page has applied a response it already received.
+function nextFrame(page) {
+  return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+}
+
 // The header bar holds the primary pages; the secondary ones live only in its ⋮ menu, and below
 // the narrow breakpoint the menu holds every page.
 const NAV_PRIMARY = ["Repos", "Agents", "Plans", "Tokens"];
@@ -44,7 +82,7 @@ test.describe("Agents page", () => {
       expect(await chip.evaluate((el) => el.tokens)).toBeGreaterThan(0);
     }
     await expect(modal.locator("#modal-back")).toBeHidden();
-    await expect(modal.locator(".package-contents-entry", { hasText: "Rules" }).locator(".package-contents-desc")).toHaveText("Code Outlives Plans");
+    await expect(modal.locator(".package-contents-entry", { hasText: "Rules" }).locator(".package-contents-desc")).toHaveText("Plan or No Plan");
 
     await modal.locator(".package-contents-entry", { hasText: "/plan-execute" }).click();
     await expect(modal.locator("#modal-title")).toHaveText(/plan-execute/);
@@ -77,7 +115,13 @@ test.describe("Agents page", () => {
 
   test("permission rows that one harness alone renders name that harness", async ({ page }) => {
     await page.goto("/agents");
-    await page.locator('[data-slot="defaults-toggle"]').click();
+    // Permissions is its own tab beside the package tabs, with no package count.
+    await expect(page.locator('[data-slot="defaults-head"]')).toHaveCount(0);
+    const tab = page.getByRole("tab", { name: "Permissions" });
+    await expect(tab.locator(".package-tab-count")).toHaveCount(0);
+    await tab.click();
+    // On its own tab the defaults are listed open, with no show/hide control.
+    await expect(page.locator('[data-slot="defaults-head"]')).toHaveText(/^Defaults \(\d+\)$/);
     const row = (label) => page.locator(".behavior-row").filter({ has: page.locator(".behavior-label", { hasText: new RegExp(`^${label}$`) }) });
     for (const label of ["Sandboxed shell commands", "Reach allowed hosts", "Reach Claude's log upload"]) {
       await expect(row(label).getByText("Claude only", { exact: true })).toBeVisible();
@@ -90,25 +134,37 @@ test.describe("Agents page", () => {
     }
   });
 
-  test("a store over its cap only through recently changed folders is labelled spared, not failed", async ({ page }) => {
-    await page.route("**/api/config", async (route) => {
-      const data = await (await route.fetch()).json();
-      const stores = data.behaviorView.find((section) => section.kind === "stores");
-      const MB = 1024 * 1024;
-      const base = { kind: "store", path: "scratch", maxBytes: 500 * MB };
-      stores.items = [
-        { ...base, id: "scratch", label: "scratch", bytes: 600 * MB, over: false, spared: true },
-        { ...base, id: "scratch-quiet", label: "scratch-quiet", bytes: 700 * MB, over: true, spared: false },
-      ];
-      await route.fulfill({ json: data });
-    });
+  test("Settings Storage totals the stores and marks only a real over-cap one", async ({ page }) => {
+    // The real read: on this hermetic machine Feature Verification is off and its browser evidence
+    // store is empty, so that store is not relevant; RoboRepo's own scratch store always is.
+    const real = await (await page.request.get("/api/maintenance/stores")).json();
+    const realStore = (id) => real.items.find((item) => item.id === id);
+    expect(realStore("browser-evidence")).toMatchObject({ package: "feature-verification", bytes: 0, relevant: false });
+    expect(realStore("scratch")).toMatchObject({ package: null, relevant: true });
+    const MB = 1024 * 1024;
+    const base = { kind: "store", path: "scratch", maxBytes: 500 * MB };
+    await page.route("**/api/maintenance/stores", (route) => route.fulfill({ json: { items: [
+      { ...base, id: "scratch", label: "scratch", bytes: 600 * MB, over: false, spared: true },
+      { ...base, id: "scratch-quiet", label: "scratch-quiet", bytes: 700 * MB, over: true, spared: false },
+      // A package's empty store while the package is off: left out.
+      { ...base, id: "dense-off", label: "dense-off", bytes: 0, over: false, spared: false, package: "feature-verification", relevant: false },
+    ] } }));
+    // Local Stores is RoboRepo's data on disk, not agent config, so Agents no longer shows it.
     await page.goto("/agents");
-    await page.locator('[data-slot="stores-toggle"]').click();
-    const row = (label) => page.locator(".item").filter({ has: page.locator('[data-slot="label"]', { hasText: new RegExp(`^${label}$`) }) });
+    await expect(page.getByRole("tablist", { name: "Package tabs" })).toBeVisible();
+    await expect(page.getByText("Local Stores")).toHaveCount(0);
+
+    await page.goto("/settings");
+    const storage = page.locator("#storage-row");
+    await expect(storage.locator('[data-slot="summary"]')).toHaveText("RoboRepo data on disk: 1300.0MB · 1 over its cap");
+    await expect(storage.locator(".storage-list")).toBeHidden();
+    await storage.getByRole("button", { name: "Show (2)" }).click();
+    await expect(storage.locator(".storage-row", { hasText: "dense-off" })).toHaveCount(0);
+    const row = (label) => storage.locator(".storage-row").filter({ has: page.locator('[data-slot="label"]', { hasText: new RegExp(`^${label}$`) }) });
     await expect(row("scratch").locator('[data-slot="size"]')).toHaveText("600.0MB of 500.0MB — over cap, nothing removable");
-    await expect(row("scratch").locator('[data-slot="dot"]')).toHaveClass(/\bon\b/);
+    await expect(row("scratch")).not.toHaveClass(/\bover\b/);
     await expect(row("scratch-quiet").locator('[data-slot="size"]')).toHaveText("700.0MB of 500.0MB — over cap");
-    await expect(row("scratch-quiet").locator('[data-slot="dot"]')).toHaveClass(/\boff\b/);
+    await expect(row("scratch-quiet")).toHaveClass(/\bover\b/);
   });
 
   test("keeps the high token-use banner hidden", async ({ page }) => {
@@ -127,15 +183,15 @@ test.describe("Agents page", () => {
     await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
 
     await page.goto("/agents");
-    await expect(page.getByRole("heading", { name: "Available Agent Tools" })).toBeVisible();
-    await expect(page.locator(".packages-intro p")).toHaveText("Extend your harness config. Toggling a package below writes it into every active harness's configuration.");
+    await expect(page.getByRole("heading", { name: "Agent Config" })).toBeVisible();
+    await expect(page.locator(".packages-intro p")).toHaveText("Extend your harness config. Turning on a package or changing a permission writes it into every active harness's configuration.");
     // Settings owns the token telemetry toggle; the Agents page does not repeat it.
     await expect(page.getByText("Token Telemetry", { exact: true })).toHaveCount(0);
     // Settings also owns the agent GitHub account, whose switch only turns on once the bot works.
     await expect(page.getByText("GitHub Agent Identity", { exact: true })).toHaveCount(0);
     // Monitoring shows its other packages, never the telemetry row.
     const monitoring = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Monitoring" }) });
-    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline", "Capture Dense Bash"]);
+    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline"]);
     await expect(page.getByText("The following elements have a high token use:", { exact: true })).toHaveCount(0);
     await expect(page.locator("#main [data-slot=supported]")).toHaveText("Supported Harnesses: Claude Code, Codex");
     await expect(page.getByRole("button", { name: "Check for harnesses" })).toHaveAttribute("data-btn", "cta");
@@ -145,6 +201,15 @@ test.describe("Agents page", () => {
     }));
     expect(warningButtonGrid.column).toBe("2");
     expect(warningButtonGrid.row).toBe("1");
+  });
+
+  test("keeps the agent account package hidden when the Git host list cannot be read", async ({ page }) => {
+    await page.route(/\/api\/forge-providers(\?.*)?$/, (route) => route.fulfill({ status: 500, json: { error: "boom" } }));
+    await page.goto("/agents");
+    await expect(page.getByRole("tab", { name: /System/ })).toBeVisible();
+    await expect(page.locator(".item-label").first()).toBeVisible();
+    await expect(page.getByText("GitHub Agent Identity", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Token Telemetry", { exact: true })).toHaveCount(0);
   });
 
   test("required packages are a reference in the package's popup, not page rows; each row lists its dependencies", async ({ page }) => {
@@ -399,6 +464,81 @@ test.describe("Agents page", () => {
       { id: target.id, enabled: false, cascade: true },
     ]);
     await expect(dialog).not.toBeVisible();
+  });
+
+  test("a config read or switch response that answers late never puts an older state back", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const shown = snapshot.behaviorView.flatMap((section) => section.items || []);
+    const [first, second] = shown.filter((item) => item.toggle === "package" && !item.active && item.id !== "telemetry" && item.id !== "tighten");
+    expect(first && second, "fixture needs two disabled package rows").toBeTruthy();
+    // The mocked server's state: which of the two are on. Each read or response carries the
+    // snapshot as it was when the server answered it.
+    const on = new Set();
+    const snapshotNow = () => {
+      const snap = structuredClone(snapshot);
+      for (const item of snap.behaviorView.flatMap((section) => section.items || [])) {
+        if (item.id === first.id || item.id === second.id) item.active = on.has(item.id);
+      }
+      return snap;
+    };
+    let holdNextRead = null;
+    await page.route("**/api/config", async (route) => {
+      const snap = snapshotNow();
+      const hold = holdNextRead;
+      holdNextRead = null;
+      if (hold) await hold;
+      await route.fulfill({ json: snap });
+    });
+    let holdResponseFor = null;
+    await page.route("**/api/config/packages", async (route) => {
+      const change = route.request().postDataJSON();
+      if (change.enabled) on.add(change.id);
+      else on.delete(change.id);
+      const snap = snapshotNow();
+      if (holdResponseFor?.id === change.id) await holdResponseFor.release;
+      await route.fulfill({ json: { ok: true, message: `enabled: ${change.id}`, outcomes: [], changedPackageIds: [change.id], config: snap, recommendations: [] } });
+    });
+    const rowFor = (item) => page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: item.label }) }).first();
+    await page.goto("/agents");
+    await expect(rowFor(first).getByRole("checkbox")).not.toBeChecked();
+
+    // A poll read that started before a switch answers after it: the switch keeps its new state.
+    let releaseRead;
+    holdNextRead = new Promise((resolve) => { releaseRead = resolve; });
+    const heldRead = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === "/api/config");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const heldRequest = await heldRead;
+    // The poll's own package reads may still be answering, so only reads after the switch count.
+    const switchReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, first.id));
+    await rowFor(first).getByRole("checkbox").dispatchEvent("click");
+    await switchReloaded;
+    expect(on.has(first.id)).toBe(true);
+    await expect(rowFor(first).getByRole("checkbox")).toBeChecked();
+    // Waits on the held read itself, not on whichever config read answers next.
+    releaseRead();
+    await (await heldRequest.response()).finished();
+    await nextFrame(page);
+    // Checked once, not retried: a retried check could pass on a later poll that put it right.
+    expect(await rowFor(first).getByRole("checkbox").isChecked()).toBe(true);
+
+    // One switch's response is held while another switch is turned on and settles. The held
+    // response's snapshot predates the second change, so it must not turn the second row back off.
+    let releaseResponse;
+    holdResponseFor = { id: first.id, release: new Promise((resolve) => { releaseResponse = resolve; }) };
+    await rowFor(first).getByRole("checkbox").dispatchEvent("click");
+    await expect.poll(() => on.has(first.id)).toBe(false);
+    holdResponseFor = null;
+    const secondReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, second.id));
+    await rowFor(second).getByRole("checkbox").dispatchEvent("click");
+    await secondReloaded;
+    expect(on.has(second.id)).toBe(true);
+    await expect(rowFor(second).getByRole("checkbox")).toBeChecked();
+    // Only reads after the held response lands are its reload, not the second switch's.
+    const heldReloaded = readsApplied(page, RELOAD_READS, answeredSwitch(page, first.id));
+    releaseResponse();
+    await heldReloaded;
+    expect(await rowFor(second).getByRole("checkbox").isChecked()).toBe(true);
+    expect(await rowFor(first).getByRole("checkbox").isChecked()).toBe(false);
   });
 
   test("an enable whose recommendations have no row on the page opens no dialog", async ({ page }) => {
@@ -730,7 +870,7 @@ test.describe("hook readiness warning", () => {
     await expect(page.locator("#tokens-hook-readiness [data-slot=title]")).toHaveText("Codex hooks need review");
 
     await page.goto("/agents");
-    await expect(page.getByRole("heading", { name: "Available Agent Tools" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Agent Config" })).toBeVisible();
     await expect(page.getByText("Codex hooks need review")).toHaveCount(0);
     expect(launches).toHaveLength(0);
   });
@@ -935,7 +1075,7 @@ test.describe("hook readiness warning", () => {
     await notice.getByRole("button", { name: "Why?" }).evaluate((button) => button.focus({ preventScroll: true }));
     await expect(page.getByRole("tooltip").locator("b")).toHaveText(["RoboRepo: Codex core hooks PreToolUse"]);
     await expect(page.getByRole("tooltip")).not.toContainText(".claude");
-    await expect(page.getByRole("tooltip")).toHaveCSS("padding", "16px 20px");
+    await expect(page.getByRole("tooltip")).toHaveCSS("padding", "16px 24px");
     expect((await page.getByRole("tooltip").boundingBox()).width).toBeGreaterThan(400);
     await notice.getByRole("button", { name: "Set up via CLI" }).evaluate((button) => button.focus({ preventScroll: true }));
     await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveText([
@@ -1168,7 +1308,7 @@ test.describe("hook readiness warning", () => {
     expect(reads.filter((read) => read.fresh)).toHaveLength(1);
     const offer = page.getByRole("region", { name: "Hook review" });
     await expect(offer).toHaveCSS("position", "static");
-    expect((await offer.boundingBox()).y).toBeLessThan((await page.getByRole("heading", { name: "Available Agent Tools" }).boundingBox()).y);
+    expect((await offer.boundingBox()).y).toBeLessThan((await page.getByRole("heading", { name: "Agent Config" }).boundingBox()).y);
     await offer.getByRole("button", { name: "Later" }).click();
     await page.getByRole("checkbox", { name: new RegExp(`^${escaped}: (Select|Deselect) All$`) }).dispatchEvent("click");
     await expect.poll(() => reads.filter((read) => read.fresh).length).toBe(2);
@@ -1761,12 +1901,12 @@ test.describe("repository-first portal Home", () => {
     const wide = await Promise.all([titleButton, toggle, progress, action, port, links, row].map((item) => item.boundingBox()));
     const centerY = (box) => box.y + box.height / 2;
     expect(Math.abs(centerY(wide[0]) - centerY(wide[3]))).toBeLessThan(2);
-    // The row's name stands 12px clear of what follows it, on plan and worktree rows alike.
-    expect(wide[2].x - (wide[0].x + wide[0].width)).toBeCloseTo(12, 0);
+    // The row's name stands 16px (--space-md) clear of what follows it, on plan and worktree rows alike.
+    expect(wide[2].x - (wide[0].x + wide[0].width)).toBeCloseTo(16, 0);
     const looseRow = checkoutRow(card, "feature/loose");
     const looseName = await looseRow.locator("[data-slot=root-info]").boundingBox();
     const looseDrift = await looseRow.locator(".git-drift").boundingBox();
-    expect(looseDrift.x - (looseName.x + looseName.width)).toBeCloseTo(12, 0);
+    expect(looseDrift.x - (looseName.x + looseName.width)).toBeCloseTo(16, 0);
     // The worktree dropdown is the row's rightmost control: port, Links, then the dropdown.
     expect(wide[4].x + wide[4].width).toBeLessThanOrEqual(wide[5].x);
     expect(wide[5].x + wide[5].width).toBeLessThanOrEqual(wide[1].x);

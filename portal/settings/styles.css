@@ -10,21 +10,21 @@ main.settings-main {
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  padding: 8px 12px;
+  padding: var(--space-xs) var(--space-sm);
   border: 0;
   border-radius: 6px;
   background: var(--panel);
 }
 .settings-hook-readiness { display: grid; gap: var(--space-sm); margin-bottom: var(--space-sm); }
 .settings-hook-readiness[hidden] { display: none; }
-.settings-token-active { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
+.settings-token-active { display: inline-flex; align-items: center; gap: var(--space-xs); color: var(--ink); font-weight: 600; }
 .settings-token-active-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .settings-control-copy, .settings-list-copy { display: grid; gap: var(--space-xs); flex: 1; min-width: 0; }
 .settings-control-copy span { color: var(--dim); font-size: var(--text-xs); }
 .settings-control-copy strong { color: var(--ink); }
 .settings-inline-copy { display: block; }
-.settings-list { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }
-.settings-list-row { display: flex; align-items: center; gap: var(--space-md); padding: 8px 12px; border-radius: 6px; background: var(--panel); }
+.settings-list { display: grid; gap: var(--space-2xs); list-style: none; padding: 0; margin: 0; }
+.settings-list-row { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-sm); border-radius: 6px; background: var(--panel); }
 .settings-list-actions { display: flex; align-items: center; gap: var(--space-md); flex-shrink: 0; }
 .settings-list-status { color: var(--dim); font-size: var(--text-xs); }
 .settings-empty { padding: var(--space-sm) 0; color: var(--dim); font-size: var(--text-xs); }
@@ -34,4 +34,77 @@ main.settings-main {
   .settings-control-row { align-items: flex-start; }
   .settings-list-row { align-items: flex-start; }
   .settings-list-actions { align-items: flex-end; flex-direction: column; gap: var(--space-xs); }
+}
+
+/* Uninstall: the list of what goes, then the confirm, below the row that starts it. */
+.uninstall-detail {
+  padding: var(--space-sm);
+}
+.uninstall-confirm,
+.uninstall-done {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.uninstall-removals {
+  margin: 0;
+  padding-left: var(--space-lg);
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.uninstall-kept {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.uninstall-kept:empty {
+  display: none;
+}
+.uninstall-actions {
+  display: flex;
+  gap: var(--space-xs);
+}
+.uninstall-error {
+  margin: 0;
+  color: var(--danger);
+  white-space: pre-line;
+}
+.uninstall-error:empty {
+  display: none;
+}
+
+/* Storage: one summary line; the per-store list stays collapsed until asked for. */
+.storage-list {
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.storage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3xs) var(--space-sm);
+}
+.storage-name {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+.storage-size {
+  color: var(--dim);
+  font-size: var(--text-xs);
+  text-align: right;
+}
+.storage-row.over .storage-size {
+  color: var(--danger);
+}
+.storage-path {
+  grid-column: 1 / -1;
+  color: var(--dim);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
 }

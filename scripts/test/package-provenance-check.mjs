@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { liveClaudeRules, makeSourceRoots, runCli, runModules, writeReplaceOverride, writeRulesPackage } from "./fixtures/package-sources.mjs";
+import { addFolderSource, liveClaudeRules, makeSourceRoots, runCli, runModules, writeReplaceOverride, writeRulesPackage } from "./fixtures/package-sources.mjs";
 
 const MODULES = {
   c: "scripts/cli/package-catalog.mjs",
@@ -176,7 +176,7 @@ function within(roots) {
     writeRulesPackage(team, "child");
     writeRulesPackage(roots.workspaceDir, "parent", { requires: ["child"] });
     writeRulesPackage(roots.workspaceDir, "bystander", { marker: "bystander applied" });
-    ok("package", "source", "add", team);
+    addFolderSource(roots.env, path.basename(team), team);
     ok("package", "enable", "parent");
     ok("package", "enable", "bystander");
     fs.rmSync(path.join(team, "child"), { recursive: true });

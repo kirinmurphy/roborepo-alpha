@@ -51,19 +51,62 @@ function selectedWorkspaceRoot() {
     return null;
   }
 }
-export const workspaceRoot =
+// Where the workspace location came from: "env" (ROBOREPO_WORKSPACE_ROOT, which nothing can
+// override), "chosen" (the workspace-root.json pointer, written when the user picks or keeps a
+// folder), or "default" (no choice made yet, so ~/.roborepo/workspace).
+export function workspaceRootOrigin() {
+  if (envPath("ROBOREPO_WORKSPACE_ROOT")) return "env";
+  return selectedWorkspaceRoot() ? "chosen" : "default";
+}
+export const defaultWorkspaceRoot = path.join(STATE_ROOT, "workspace");
+
+// `let`, not `const`: moving the workspace (workspace-move.mjs) repoints a running process, such as
+// the portal server, through useWorkspaceRoot(). Importers see the new paths through ES module live
+// bindings, so read these where they are used rather than copying them into a module constant.
+export let workspaceRoot =
   envPath("ROBOREPO_WORKSPACE_ROOT") ||
   selectedWorkspaceRoot() ||
-  path.join(STATE_ROOT, "workspace");
+  defaultWorkspaceRoot;
 
 // Backward-compatible names for modules that still operate on release/built-in files.
 export const repoRoot = appRoot;
 export const sharedSkillsDir = path.join(appRoot, "globals", "system", "skills");
-export const workspaceSkillsDir = path.join(workspaceRoot, "skills");
-export const workspaceCommandsDir = path.join(workspaceRoot, "commands");
-export const workspaceMcpServersPath = path.join(workspaceRoot, "mcp", "servers.json");
-export const workspacePackagesDir = path.join(workspaceRoot, "packages");
-export const workspaceOverridesDir = path.join(workspaceRoot, "overrides");
+export let workspaceSkillsDir;
+export let workspaceCommandsDir;
+export let workspaceMcpServersPath;
+export let workspacePackagesDir;
+export let workspaceOverridesDir;
+setWorkspacePaths(workspaceRoot);
+
+function setWorkspacePaths(root) {
+  workspaceRoot = root;
+  workspaceSkillsDir = path.join(root, "skills");
+  workspaceCommandsDir = path.join(root, "commands");
+  workspaceMcpServersPath = path.join(root, "mcp", "servers.json");
+  workspacePackagesDir = path.join(root, workspacePackagesFolder(root));
+  workspaceOverridesDir = path.join(root, "overrides");
+}
+
+// The folder, relative to the workspace, that holds its packages: `packages` unless workspace.json
+// says otherwise. A folder of skills taken on as the workspace keeps them where they are, which may
+// be the workspace folder itself ("."). A value that leaves the workspace is ignored.
+export function workspacePackagesFolder(root) {
+  let folder;
+  try {
+    folder = JSON.parse(fs.readFileSync(workspaceManifestPath(root), "utf8")).directories?.packages;
+  } catch {
+    return "packages";
+  }
+  if (typeof folder !== "string" || !folder) return "packages";
+  const rel = path.relative(root, path.resolve(root, folder));
+  // `..` as a whole segment leaves the workspace; a name such as `..local` does not.
+  return rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? "packages" : rel || ".";
+}
+
+// Points this process at `root` after the pointer on disk changed. Only the workspace move calls it.
+export function useWorkspaceRoot(root) {
+  setWorkspacePaths(path.resolve(root));
+}
 
 export function requireDevelopmentCheckout(action) {
   if (!packageMode) return;
@@ -78,16 +121,19 @@ export function workspaceManifestPath(root = workspaceRoot) {
   return path.join(root, "workspace.json");
 }
 
-export function initializeWorkspace({ root = workspaceRoot, dryRun = false } = {}) {
+// `packages`: where a new manifest says the packages are (see workspacePackagesFolder); an existing
+// manifest keeps its own.
+export function initializeWorkspace({ root = workspaceRoot, dryRun = false, packages = "packages" } = {}) {
+  const manifestPath = workspaceManifestPath(root);
+  if (fs.existsSync(manifestPath)) packages = workspacePackagesFolder(root);
   const dirs = [
     root,
     path.join(root, "skills"),
     path.join(root, "commands"),
     path.join(root, "mcp"),
-    path.join(root, "packages"),
+    path.join(root, packages),
     path.join(root, "overrides"),
   ];
-  const manifestPath = workspaceManifestPath(root);
   const manifest = {
     schemaVersion: 1,
     kind: "managed-workspace",
@@ -95,7 +141,7 @@ export function initializeWorkspace({ root = workspaceRoot, dryRun = false } = {
       skills: "skills",
       commands: "commands",
       mcp: "mcp",
-      packages: "packages",
+      packages,
       overrides: "overrides",
     },
   };

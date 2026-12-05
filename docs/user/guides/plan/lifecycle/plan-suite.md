@@ -23,7 +23,7 @@ Use it when you want to:
 
 | Command | What you get |
 | --- | --- |
-| `/plan-suite-init` | Set up a repo for the suite once: the plans branch and its worktree, where worktrees go, and `plans-config.json` with your plan-name namespaces. On a new machine it reconnects to the existing plans. It ends by checking [branch protection](#protect-the-plans-branch) and offering to add it, then runs `roborepo github status --json` and offers the [GitHub agent identity](../../setup-and-daily-use.md#let-agents-act-as-a-github-bot) setup when it is not set up. `/plan-write` runs it for you when the config is missing |
+| `/plan-suite-init` | Set up a repo for the suite once: the plans branch and its worktree, where worktrees go, and `plans-config.json` with your plan-name namespaces. On a new machine it reconnects to the existing plans. It ends by checking [branch protection](#protect-the-plans-branch) and offering to add it, then runs `roborepo git github status --json` and offers the [GitHub agent identity](../../setup-and-daily-use.md#let-agents-act-as-a-github-bot) setup when it is not set up. `/plan-write` runs it for you when the config is missing |
 | `/plan-write` | Create a plan with its initial checklist, or revise an existing one, including bringing it up to date with the repository |
 | `/plan-promote` | Review and prepare a plan for development, then move it to `ready/` |
 | `/plan-execute` | Start or resume implementation in an isolated worktree, check it with a validator and fix what it finds, then move the plan to `review/`; or fix findings a review sent back |
@@ -61,6 +61,37 @@ flowchart LR
    approve, ask for changes it makes on the spot, or decide the questions it could not.
 7. Merge the reviewed branch yourself through a pull request.
 8. Run `/plan-close`.
+
+## When A Change Needs A Plan
+
+Not every change needs one. With the plan suite enabled, an agent given work that has no plan
+answers three questions before its first edit and tells you in one line which way it went and why:
+
+| Question | Points to a plan when |
+| --- | --- |
+| Decisions | There is an open choice between real alternatives, or an outcome still to work out |
+| Reach | It touches an install, update or uninstall flow, a hook, a permission rule, harness config, a CI workflow, or an interface or schema other code depends on, or leaves state that reverting one pull request does not undo |
+| Independence | It does not fit one session and one pull request, or depends on other work or an open plan |
+
+One answer pointing to a plan is enough. Size does not count: a large mechanical rename can go
+without a plan, and a three-line hook change cannot.
+
+- **No plan, and the agent is sure:** it goes ahead. It creates a new worktree from the remote
+  default branch, makes the change there, and opens a pull request for you to merge. Your main
+  checkout stays on the branch it has checked out. A session that already runs in its own feature worktree,
+  such as one the app made for it, delivers from that worktree instead of making a second one,
+  as long as that worktree holds no other work.
+- **No plan, but unsure of an answer:** it asks you before editing.
+- **A plan:** it stops and offers `/plan-write`.
+
+The choice is made once. A change that takes more files or time than expected stays on its path;
+only an answer that changes (it needs a hook edit after all, say) brings it back to you.
+
+If you tell the agent to do the work in your main checkout, it does: it commits there on the
+branch you have checked out and leaves the push to you. Agents never create a branch in the main
+checkout or move it off `main`; the protected-branch hook refuses both when the command names
+them, though not a move hidden inside a script or alias
+([Branch moves in a protected checkout](../../../reference/claude-hooks.md#branch-moves-in-a-protected-checkout)).
 
 ## What Each Command Reports
 
@@ -102,7 +133,7 @@ How the title gets set depends on the harness:
 | Harness | What sets it |
 | --- | --- |
 | Claude Code CLI | A hook sets the stage title when a prompt opens with a plan command for a plan it can find, or carries a `Session title:` line. `/plan-write` for a new plan takes the words after the command instead; any other command with an unknown plan sets no title. The title follows the session to its next plan command |
-| Claude desktop app | The agent renames the session itself; whether the hook also works there is not yet confirmed |
+| Claude desktop app | The same hook sets the stage title, as in the Claude Code CLI |
 | Codex | The agent prints a `/rename <title>` line for you to paste when a plan command starts |
 | Gemini | Not yet supported |
 
@@ -272,14 +303,22 @@ Before `/plan-execute` moves a finished plan to `review/`, and after it fixes fi
 back, it hands the branch off without asking: it merges the base branch, freshly fetched, into the
 feature branch with `roborepo plans sync-base`, resolves conflicts within the plan's scope and
 reruns the checks the merge touched, pushes, and updates the pull request with a written
-description. It then waits for CI on that commit in the background. A failing check it can fix is
+description. Because the code is now complete, it asks the pull request's automated reviewer
+(CodeRabbit, when it is installed on the repo) for a review with `roborepo delivery
+request-review`, once per head commit; a rate limit or refusal is reported, not retried on a
+timer, and the next run of the command asks again. It then waits for CI on that commit in the background, which is usually long enough
+for the review to finish. Before deciding whether the pull request leaves draft, `/plan-execute`
+handles the reviewer's comments the way `/plan-review` does: it verifies each against the code,
+fixes the valid ones in their own commits, and reports every outcome in the conversation, so
+`/plan-review` receives code whose review feedback is already handled. A review still running at
+that point is reported and reaches `/plan-review` instead. A failing check it can fix is
 fixed and pushed again, up to three times per check; a check still failing after that keeps a
 finished plan in `active/` instead of moving it to review, with the failure recorded as a blocker.
 When fixing review findings, the plan stays in `review/` and the blocker is reported. A failure the base branch has too, or a
 repository with no CI checks, is named in the report and never counted as passing. The pull request
 leaves draft only when CI passed at its head commit and the validator ended clean rather than at
 its pass limit. The report gives the pull request link, whether it is a draft or ready, whether it
-merges cleanly, and the CI result the wait reached. An unfinished plan never waits for CI: it stays
+merges cleanly, the CI result the wait reached, and how the reviewer answered the review request. An unfinished plan never waits for CI: it stays
 in `active/` and its branch is pushed. The merge
 only ever goes from the base into the plan's branch; merging the pull request stays yours. A
 conflict that needs a decision outside the plan, or a base it cannot fast-forward, is reported
@@ -313,10 +352,14 @@ A new review runs these steps:
    finds nothing to fix, for at most eight passes. A fixed finding reads
    `- [x] … — fixed in review (<short commit>)`;
 6. records the Result as complete once findings and required manual checks are resolved, or pending
-   while they remain open, confirms the pull request on GitHub shows the reviewed commit and that CI
-   passed there (or names why not), then shows you the review in plain language, with the pull
+   while they remain open, confirms the pull request on GitHub shows the reviewed commit, asks its
+   automated reviewer for a review once more with `roborepo delivery request-review` (the command
+   asks only when the reviewer has not seen that commit or the last request did not start a review),
+   handles the reviewer's feedback while CI runs, and confirms that CI passed there (or names why
+   not). It then shows you the review in plain language, with the pull
    request linked: what the plan is for, what
-   changed for a person using it, each acceptance criterion as met or not, base failures, the checks
+   changed for a person using it, the review request's outcome and whether its feedback was handled
+   or has not arrived yet, each acceptance criterion as met or not, base failures, the checks
    only you can make (each with its steps, the expected result, and why an agent could not make
    it), any command a tool blocked for you to allow, and each escalated finding as a decision with
    options and a recommendation. A check an agent could run has already been run, here or in
