@@ -19,31 +19,30 @@ async function git(cwd, args) {
   return result.stdout.trim();
 }
 
-// The primary checkout is the first entry `git worktree list --porcelain` prints.
+// The primary checkout is the first entry `git worktree list --porcelain -z` prints (Git 2.36 or
+// later). With -z each field ends in NUL and an entry ends in one more, so a path holding a newline
+// stays whole.
 async function primaryCheckout(cwd) {
-  const list = await git(cwd, ["worktree", "list", "--porcelain"]);
-  const [entry] = list.split("\n\n");
-  const worktree = /^worktree (.+)$/m.exec(entry)?.[1];
+  const list = await gitResult(cwd, ["worktree", "list", "--porcelain", "-z"]);
+  if (!list.ok) throw new Error(list.stderr || list.error || "git worktree list failed");
+  const fields = list.stdout.split("\0\0")[0].split("\0");
+  const worktree = fields.find((field) => field.startsWith("worktree "))?.slice("worktree ".length);
   if (!worktree) throw new Error("Could not read the primary checkout from git worktree list");
-  if (/^bare$/m.test(entry)) throw new Error("The primary checkout is a bare repository; it has no branch to fast-forward");
+  if (fields.includes("bare")) throw new Error("The primary checkout is a bare repository; it has no branch to fast-forward");
   return fs.realpathSync(worktree);
 }
 
-// The remote's default branch: its local `refs/remotes/<remote>/HEAD` when set (a clone sets it),
-// otherwise asked of the remote. Only a plain branch name is accepted.
+// The remote's default branch, asked of the remote on every run: a fetch never refreshes the local
+// `refs/remotes/<remote>/HEAD`, so after the remote renames its default branch that symref still
+// names the old one. Any valid branch name is accepted except one Git would read as an option.
 async function defaultBranch(primary, remote) {
-  const local = await gitResult(primary, ["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`]);
-  let ref = local.ok ? local.stdout.trim().replace(`refs/remotes/${remote}/`, "refs/heads/") : "";
-  if (!ref) {
-    const listed = await gitResult(primary, ["-c", "protocol.ext.allow=never", "ls-remote", "--symref", "--", remote, "HEAD"], { keepAgentGitConfig: true });
-    // Git's output can quote the remote URL, which can carry a token, so it is not printed.
-    if (!listed.ok) throw new Error(`Could not read the default branch of remote ${remote} (exit ${listed.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`);
-    ref = /^ref: (refs\/heads\/\S+)\tHEAD$/m.exec(listed.stdout)?.[1] ?? "";
-  }
-  const branch = ref.replace(/^refs\/heads\//, "");
-  if (!ref.startsWith("refs/heads/") || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch)) {
-    throw new Error(`Could not determine the default branch of remote ${remote}`);
-  }
+  const listed = await gitResult(primary, ["-c", "protocol.ext.allow=never", "ls-remote", "--symref", "--", remote, "HEAD"], { keepAgentGitConfig: true });
+  // Git's output can quote the remote URL, which can carry a token, so it is not printed.
+  if (!listed.ok) throw new Error(`Could not read the default branch of remote ${remote} (exit ${listed.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`);
+  const ref = /^ref: (refs\/heads\/[^\t\n]+)\tHEAD$/m.exec(listed.stdout)?.[1] ?? "";
+  const branch = ref.slice("refs/heads/".length);
+  const valid = ref && !branch.startsWith("-") && (await gitResult(primary, ["check-ref-format", ref])).ok;
+  if (!valid) throw new Error(`Could not determine the default branch of remote ${remote}`);
   return branch;
 }
 
@@ -107,12 +106,23 @@ export async function updateMain(cwd, remote = "origin") {
     return refuse("The primary checkout changed while it was being checked", sh("pull", "--ff-only", remote, branch));
   }
   // `--ff-only` makes Git refuse anything but a fast-forward even if the checks above were raced.
-  const merged = await gitResult(checkout, ["merge", "--ff-only", "--quiet", target]);
+  // `--no-overwrite-ignore` keeps an ignored local file that the incoming commits now track: the
+  // cleanliness check above cannot see ignored files.
+  const merged = await gitResult(checkout, ["merge", "--ff-only", "--no-overwrite-ignore", "--quiet", target]);
   if (!merged.ok) {
-    return refuse(`Git refused the fast-forward: ${merged.stderr.trim() || `exit ${merged.code}`}`, sh("pull", "--ff-only", remote, branch));
+    // A plain pull would overwrite the ignored file this refusal protects, so the command shown
+    // only lists what is in the way; Git's message names the paths.
+    return refuse(`Git refused the fast-forward: ${merged.stderr.trim() || `exit ${merged.code}`}`, sh("status", "--ignored", "--short"));
   }
-  const after = await git(checkout, ["rev-parse", "--verify", "HEAD^{commit}"]);
-  if (after !== target) throw new Error(`After the fast-forward ${branch} is at ${shortSha(after)}, expected ${shortSha(target)}`);
+  // Git merges into whatever HEAD names when it runs, so a branch switch after the recheck above
+  // would move that branch instead. This cannot prevent that race, only report it: name what moved
+  // rather than claiming the default branch was updated.
+  const nowHead = await gitResult(checkout, ["symbolic-ref", "--quiet", "HEAD"]);
+  const moved = nowHead.ok ? nowHead.stdout.trim().replace(/^refs\/heads\//, "") : "a detached HEAD";
+  const after = await git(checkout, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+  if (moved !== branch || after !== target) {
+    throw new Error(`The primary checkout changed during the fast-forward: HEAD names ${moved}, and ${branch} is at ${shortSha(after)}, expected ${shortSha(target)}. See what moved with: ${sh("reflog", "-n", "5", nowHead.ok ? moved : "HEAD")}`);
+  }
   return { ...report, ok: true, status: "updated", after };
 }
 

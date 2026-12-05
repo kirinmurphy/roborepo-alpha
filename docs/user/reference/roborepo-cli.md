@@ -474,8 +474,10 @@ With the GitHub agent identity on, the request comes from the bot account; witho
 date after its pull request merges, without running Git against the primary checkout itself. It
 fetches the remote, then fast-forwards and does nothing else: it never switches branches, stashes,
 resets, or merges. It refuses, changing nothing, when the primary checkout has another branch or a
-detached HEAD, has uncommitted or untracked files, or has a `main` that diverged from the remote,
-and prints why with a command you can run yourself instead. It reports the old and new commit, or
+detached HEAD, has uncommitted or untracked files, has a `main` that diverged from the remote, or
+holds an ignored file the incoming commits would overwrite, and prints why with a command you can
+run yourself instead. It asks the remote for its default branch on every run, and needs Git 2.36 or
+later. It reports the old and new commit, or
 the same as JSON with `--json` (`status` is `updated`, `up-to-date`, `refused`, or `error`), and
 exits 1 for a refusal or error.
 

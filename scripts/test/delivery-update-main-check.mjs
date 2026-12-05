@@ -19,6 +19,7 @@ try {
   let fixture = setup("ff");
   const merged = advanceRemote(fixture);
   let result = updateMain(fixture.worktree);
+  let report;
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, new RegExp(`Fast-forwarded main in .* from ${fixture.initial.slice(0, 12)} to ${merged.slice(0, 12)} \\(origin/main\\)`));
   assert.equal(git(fixture.primary, "rev-parse", "main"), merged);
@@ -44,13 +45,54 @@ try {
   assert.equal(JSON.parse(result.stdout).after, landed);
   console.log("✓ update-main read the default branch from the remote when origin/HEAD was unset.");
 
+  // A primary checkout path holding a newline is read whole.
+  fixture = setup("line\nbreak");
+  const whole = advanceRemote(fixture);
+  result = updateMain(fixture.worktree, ["--json"]);
+  assert.equal(result.status, 0, result.stdout || result.stderr);
+  assert.equal(JSON.parse(result.stdout).checkout, fixture.primary);
+  assert.equal(git(fixture.primary, "rev-parse", "main"), whole);
+  console.log("✓ update-main read a primary checkout path that holds a newline.");
+
+  // The remote renamed its default branch (to a name with `+`) while keeping main: the stale local
+  // origin/HEAD still says main, but the remote's answer wins, so main is not touched.
+  fixture = setup("renamed-default");
+  advanceRemote(fixture);
+  git(fixture.seed, "push", "origin", "main:release+stable");
+  git(fixture.remote, "symbolic-ref", "HEAD", "refs/heads/release+stable");
+  assert.equal(git(fixture.primary, "symbolic-ref", "refs/remotes/origin/HEAD"), "refs/remotes/origin/main");
+  result = updateMain(fixture.worktree, ["--json"]);
+  assert.equal(result.status, 1, result.stdout || result.stderr);
+  report = JSON.parse(result.stdout);
+  assert.match(report.reason, /has main checked out, not release\+stable/);
+  assert.equal(report.command, `git -C ${shellQuote(fixture.primary)} fetch origin release+stable:release+stable`);
+  assertUnchanged(fixture, "main");
+  console.log("✓ update-main asked the remote for its default branch and accepted a name with +.");
+
+  // An ignored local file the incoming commit now tracks is kept, and the update is refused.
+  fixture = setup("ignored");
+  fs.appendFileSync(path.join(fixture.primary, ".git", "info", "exclude"), "local.env\n");
+  fs.writeFileSync(path.join(fixture.primary, "local.env"), "mine\n");
+  fs.writeFileSync(path.join(fixture.seed, "local.env"), "theirs\n");
+  git(fixture.seed, "add", "local.env");
+  git(fixture.seed, ...author, "commit", "-m", "Track local.env");
+  git(fixture.seed, "push", "origin", "main");
+  result = updateMain(fixture.worktree, ["--json"]);
+  assert.equal(result.status, 1, result.stdout || result.stderr);
+  report = JSON.parse(result.stdout);
+  assert.match(report.reason, /Git refused the fast-forward/);
+  assert.equal(report.command, `git -C ${shellQuote(fixture.primary)} status --ignored --short`);
+  assert.equal(fs.readFileSync(path.join(fixture.primary, "local.env"), "utf8"), "mine\n");
+  assertUnchanged(fixture, "main");
+  console.log("✓ update-main refused to overwrite an ignored local file and changed nothing.");
+
   // Another branch checked out in the primary checkout.
   fixture = setup("branch");
   advanceRemote(fixture);
   git(fixture.primary, "switch", "-c", "topic");
   result = updateMain(fixture.worktree, ["--json"]);
   assert.equal(result.status, 1);
-  let report = JSON.parse(result.stdout);
+  report = JSON.parse(result.stdout);
   assert.equal(report.status, "refused");
   assert.match(report.reason, /has topic checked out, not main/);
   assert.equal(report.command, `git -C ${shellQuote(fixture.primary)} fetch origin main:main`);
