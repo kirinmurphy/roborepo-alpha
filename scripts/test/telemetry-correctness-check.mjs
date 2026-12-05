@@ -7,7 +7,9 @@ import { transcriptStats } from "../harnesses/transcript-parse.mjs";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { pruneCollector } from "../cli/telemetry-capture.mjs";
 
-const FIXTURES_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "telemetry");
+const USAGE_A = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000 };
+const USAGE_B = { input_tokens: 20, output_tokens: 7, cache_creation_input_tokens: 0, cache_read_input_tokens: 1200 };
+const FIXTURES_DIR =path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "telemetry");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-correctness-"));
 
 function fixture(name) {
@@ -23,6 +25,7 @@ try {
   testAnalyzerRateLimitPresent();
   testAnalyzerIndexedSummaries();
   testCollectorPrunesStaleSessionCursors();
+  testResponseSplitAcrossCapturesCountsOnce();
   console.log("telemetry correctness checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -39,6 +42,27 @@ function testClaudeTranscript() {
   // A successful result must never populate the bounded failure-text field — only the
   // is_error branch does, and only telemetry-capture.mjs's failureSignature() call consumes it.
   assert.equal(stats.last_result_failure_text, null);
+}
+
+// One model response written as several entries that repeat its usage, as Claude Code writes it.
+function responseEntry(id, usage) {
+  return JSON.stringify({ type: "assistant", message: { id, model: "claude-test", usage, content: [{ type: "text", text: "x" }] } }) + "\n";
+}
+
+// A capture can land between two entries of one response; the next capture must not add the
+// response again.
+function testResponseSplitAcrossCapturesCountsOnce() {
+  const dir = fs.mkdtempSync(path.join(tmp, "split-"));
+  const transcript = path.join(dir, "transcript.jsonl");
+  const options = { sessionId: "split-session", collectorDir: dir };
+  fs.writeFileSync(transcript, responseEntry("msg_a", USAGE_A));
+  assert.equal(transcriptStats(transcript, options).tokens.total, 1115);
+  fs.appendFileSync(transcript, responseEntry("msg_a", USAGE_A) + responseEntry("msg_a", USAGE_A));
+  assert.equal(transcriptStats(transcript, options).tokens.total, 1115, "repeated entries of one response add nothing");
+  fs.appendFileSync(transcript, responseEntry("msg_b", USAGE_B));
+  const stats = transcriptStats(transcript, options);
+  assert.equal(stats.tokens.total, 1115 + 1227);
+  assert.equal(stats.model_calls, 2);
 }
 
 function testClaudeTranscriptFailureText() {
@@ -143,6 +167,7 @@ function testAnalyzerIndexedSummaries() {
       chars: 160,
       ts: "2026-01-01T08:00:00.000Z",
       delta_tokens: 30,
+      total: 130,
       harness: "codex",
       details: { codex_rate_limits: [{ name: "weekly", used_percent: 75, window_minutes: 10080 }] },
     }),
@@ -171,7 +196,7 @@ function testAnalyzerIndexedSummaries() {
   assert.equal(report.codex_provider_rate_limits[0].used_percent, 75);
 }
 
-function baseEvent({ session_id, tool, chars, ts = "2026-01-01T00:00:00.000Z", delta_tokens = 10, harness = "codex", details = {} }) {
+function baseEvent({ session_id, tool, chars, ts = "2026-01-01T00:00:00.000Z", delta_tokens = 10, total = 100, harness = "codex", details = {} }) {
   return {
     schema: 3,
     ts,
@@ -180,7 +205,7 @@ function baseEvent({ session_id, tool, chars, ts = "2026-01-01T00:00:00.000Z", d
     session_id,
     repo: { label: "repo" },
     tool,
-    tokens: { total: 100, input: 80, output: 20, cache_creation: 0, cache_read: 0 },
+    tokens: { total, input: total - 20, output: 20, cache_creation: 0, cache_read: 0 },
     delta_tokens,
     session: { tool_calls: 1, mcp_calls: tool.is_mcp ? 1 : 0 },
     last_result: { tool: tool.name, chars, is_error: false },

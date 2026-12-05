@@ -53,8 +53,6 @@
   --dim: #9aa0ad;
   --warn: #e0a84e;
 }
-#condition-ledger-section > .t2-sec-head h2 { font-size: var(--text-lg); }
-#condition-ledger-section > .t2-sec-head { padding-bottom: 0; margin-bottom: var(--space-sm); }
 #condition-ledger-section .condition-help { margin: var(--space-2xs) 0; font-size: var(--text-2xs); }
 #condition-ledger { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; row-gap: var(--space-sm); }
 .condition-ledger-row { display: contents; }

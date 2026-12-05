@@ -2,6 +2,7 @@
 // to fetch, the unavailable state, and the note that the demo report ignores the scope. app.js
 // calls these; the selector itself lives in the portal's repository sub-header row.
 import {
+  OUTSIDE_ACTIVITY_SCOPE,
   currentRepositoryScope,
   isRepositoryScopeUnavailable,
   onRepositoryScopeChange,
@@ -80,6 +81,16 @@ export function createTokensRepositoryScope({ onChange, onResolved }) {
         title: name ? `No token data yet for ${name}` : "No token data yet for this repo",
         body: "Nothing has been captured in this repo so far. Start a new session there and its report will appear here.",
       };
+    },
+    // What the copied agent prompt says the report covers: null on the all-repos page,
+    // { outside: true } for activity outside listed repos, else { name } for the selected repo,
+    // named by the selector, else by the report's one repo, else by its URL key.
+    promptScope(report) {
+      const scope = currentRepositoryScope();
+      if (!scope) return null;
+      if (scope === OUTSIDE_ACTIVITY_SCOPE || selectorStatus === "outside") return { outside: true };
+      const repos = [...new Set((report?.conditions?.comparisons ?? []).filter((row) => row.dimension === "repo").map((row) => row.value))];
+      return { outside: false, name: selectedRepository?.displayName ?? (repos.length === 1 ? repos[0].split("/").at(-1) : scope) };
     },
     // Says so when the demo report is on screen while a repository is selected.
     markMockScope(showingMock) {

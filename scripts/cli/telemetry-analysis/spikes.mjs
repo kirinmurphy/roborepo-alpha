@@ -4,26 +4,32 @@ import { SPIKE_SIGMA, MIN_SPIKE_THRESHOLD, HEAVY_RESULT_CHARS } from "./policy.m
 // Thresholds and result attribution explain spikes; unsupported attribution stays conservative.
 export function spikeCause(event) {
   const result = event.last_result ?? null;
-  const tool = result?.tool ?? event.tool?.name ?? null;
-  const chars = result?.chars ?? 0;
-  // hasSizes distinguishes "small result, not the cause" from "old record with no size data".
-  const hasSizes = result != null && typeof result.chars === "number";
-  const heavy = chars >= HEAVY_RESULT_CHARS || (!hasSizes && tool);
+  // A result with no recorded size cannot be blamed or cleared, so the cause stays unnamed
+  // instead of defaulting to whichever tool happened to run.
+  if (typeof result?.chars !== "number") {
+    if ((event.prompt?.chars ?? 0) >= BIG_PROMPT_CHARS) return BIG_PROMPT_CAUSE;
+    return { cause: "unknown", hint: "the tool result size was not recorded for this turn, so its cause cannot be named" };
+  }
+  const tool = result.tool ?? event.tool?.name ?? null;
   const isMcp = event.tool?.is_mcp === true || (typeof tool === "string" && tool.startsWith("mcp__"));
 
-  if (heavy) {
+  if (result.chars >= HEAVY_RESULT_CHARS) {
     if (isMcp) return { cause: "mcp-bundle", hint: "scope the MCP query (narrower bundle / fewer refs)" };
     if (tool === "Bash") return { cause: "unbounded-bash-output", hint: "pipe through `roborepo run` or limit output" };
     if (tool === "Read" || tool === "Grep" || tool === "Glob") return { cause: "large-file-read", hint: "read a line range, not the whole file" };
     if (tool) return { cause: "large-tool-output", hint: `limit what ${tool} returns into context` };
   }
-  if ((event.prompt?.chars ?? 0) >= 8_000) {
-    return { cause: "big-prompt", hint: "trim pasted context from the prompt" };
-  }
+  if ((event.prompt?.chars ?? 0) >= BIG_PROMPT_CHARS) return BIG_PROMPT_CAUSE;
   // Delta is large but no oversized result or prompt: context is accumulating across many turns.
   // Check the transcript to see which earlier turns are still inflating the window.
   return { cause: "context-accumulation", hint: "context growing through many turns — use /compact or start a fresh session" };
 }
+
+// Causes whose spike is explained by a measured oversized tool result.
+export const OVERSIZED_RESULT_CAUSES = new Set(["mcp-bundle", "unbounded-bash-output", "large-file-read", "large-tool-output"]);
+
+const BIG_PROMPT_CHARS = 8_000;
+const BIG_PROMPT_CAUSE = { cause: "big-prompt", hint: "trim pasted context from the prompt" };
 
 export function rollupCauses(spikeCaptures) {
   const byCause = new Map();

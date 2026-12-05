@@ -15,6 +15,7 @@ testEqualizeCohortsBySessionCount();
 testCompareAcrossMarkerInsufficientEvidence();
 testCompareAcrossMarkerStrongSignal();
 testCompareAcrossMarkerDominantSessionFlag();
+testCompareRecomputesDeltasPerCounter();
 testUnknownMetricThrows();
 testBuildFindingShape();
 testDescribeMarkerComparisonCorrelationLanguage();
@@ -95,6 +96,23 @@ function testCompareAcrossMarkerStrongSignal() {
   assert.equal(result.before.value, 1000);
   assert.equal(result.after.value, 100);
   assert.equal(result.effect_size, -900);
+}
+
+// A session that reports through two transcripts stores a delta the size of the parent's total
+// every time it switches back to the parent. Comparisons recompute deltas within each counter, and
+// a session's total adds its counters together.
+function testCompareRecomputesDeltasPerCounter() {
+  const twoCounters = (id, start) => [
+    [1000, "parent", 1000], [200, "child", 200], [1100, "parent", 900], [260, "child", 0], [1200, "parent", 940],
+  ].map(([total, counter, storedDelta], step) => ({ ...event({ sessionId: id, minutesFromMarker: start + step, tokensTotal: total }), counter, delta_tokens: storedDelta }));
+  const before = manySessions("before", 12, -1000, (id, m) => twoCounters(id, m));
+  const after = manySessions("after", 12, 10, (id, m) => twoCounters(id, m));
+  const perCall = compareAcrossMarker([...before, ...after], marker(), "tokens.delta_per_call", { minimumSessionsPerCohort: 10 });
+  // Recomputed deltas per session: 1000, 200, 100, 60, 100; the stored 900 and 940 are not read.
+  assert.ok(perCall.after.value <= 1000 && perCall.after.value < 500, `per-call delta comes from recomputed deltas, got ${perCall.after.value}`);
+  assert.equal(perCall.after.value, perCall.before.value);
+  const total = compareAcrossMarker([...before, ...after], marker(), "tokens.total", { minimumSessionsPerCohort: 10 });
+  assert.equal(total.after.value, 1200 + 260, "a session total adds each counter's highest total");
 }
 
 function testCompareAcrossMarkerDominantSessionFlag() {

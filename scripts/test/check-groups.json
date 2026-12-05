@@ -94,6 +94,8 @@
     "telemetry-session-findings-check.mjs",
     "telemetry-repository-overview-check.mjs",
     "telemetry-repository-reconcile-check.mjs",
+    "telemetry-detector-rules-check.mjs",
+    "telemetry-token-report-check.mjs",
     "browser-contract-check.mjs",
     "browser-cli-check.mjs",
     "browser-playwright-check.mjs",

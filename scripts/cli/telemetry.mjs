@@ -18,6 +18,7 @@ import {
 } from "./telemetry-markers.mjs";
 import { isKnownMetric, listMetrics, computeMetric } from "./telemetry-metrics.mjs";
 import { normalizeCohortFilter, applyCohortFilter } from "./telemetry-cohort.mjs";
+import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
 import { compareAcrossMarker, describeMarkerComparison } from "./telemetry-compare.mjs";
 import { readAppendedLines } from "./jsonl-tail.mjs";
 import { startPortalServer } from "./portal-server.mjs";
@@ -61,7 +62,7 @@ import {
 } from "./repository-agent-identity.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
 import { buildAnalysisPrompt } from "../harnesses/transcript-locate.mjs";
-import { insightsSummary } from "./telemetry-insights.mjs";
+import { insightsSummary, actionLine } from "./telemetry-insights.mjs";
 import { formatCount } from "./telemetry-format.mjs";
 import { deriveSessionFindings } from "./telemetry-session-findings.mjs";
 import { hookFilePath, writeHooksFile } from "./hook-composition.mjs";
@@ -457,7 +458,7 @@ function telemetryReport(args) {
   const markers = readMarkers();
   const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots() });
   if (args.includes("--conditions")) console.log(JSON.stringify(report.conditions, null, 2));
-  // Headline first: the deterministic "what this means" conclusions, before any raw table.
+  // The ranked actions come first, before any raw table.
   printInsights(report.insights);
   printDataQualityWarnings(report.data_quality_warnings);
   printReadWarnings(report.read_warnings);
@@ -589,16 +590,15 @@ function printSpikeCauses(causes) {
   }
 }
 
-// The headline: deterministic conclusions, before any raw table. Severity-marked so the high-signal
-// findings (tail risk, loops) stand out.
+// The ranked actions, in the order and wording the Tokens page shows them.
 function printInsights(insights) {
   if (!insights || insights.length === 0) return;
-  const mark = { high: "▲", warn: "△", info: "·" };
-  console.log("\n══ what this means ══");
-  for (const f of insights) {
-    console.log(`  ${mark[f.severity] || "·"} ${f.headline}`);
-    console.log(`      ${f.detail}`);
-  }
+  console.log("\n══ do next ══");
+  insights.forEach((action, index) => {
+    console.log(`  ${index + 1}. ${actionLine(action)}`);
+    console.log(`      ${action.evidence}`);
+    console.log(`      change: ${action.change}`);
+  });
 }
 
 // Optional LLM "deeper read": send the computed summary (not raw spool) to `claude -p` for a written
@@ -1634,7 +1634,6 @@ function sessionReportRows({ id, harness }) {
       spikes: harnessMatch(report.spikes),
       loops: harnessMatch(report.loops),
       read_warnings: harnessMatch(report.read_warnings),
-      testing_efficiency: report.testing_efficiency || null,
     };
   } catch {
     return null;
@@ -1644,7 +1643,7 @@ function sessionReportRows({ id, harness }) {
 // Resolve a flagged event to its chat: find the transcript, surface the heaviest turns, and build a
 // paste-ready analysis prompt. Best-effort — a missing transcript returns found:false, never throws.
 // `reportRows` (optional) carries the session's own rows from the analyzed report (spikes, loops,
-// read warnings) plus the report-global testing summary, so deriveSessionFindings() can emit the
+// read warnings), so deriveSessionFindings() can emit the
 // deterministic "what happened" prose alongside the transcript facts. When a caller has no report
 // in scope, findings are simply omitted — the transcript path still works unchanged.
 function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRows = null }) {
@@ -1834,8 +1833,10 @@ function loadTelemetryAnalysisRequest(body) {
   // No marker: compare two independently-filtered cohorts directly (metric value + sample size for
   // each), without the before/after marker-relative machinery (there is no shared timestamp to split
   // sessions around). Still surfaces sample size so the explorer can flag thin cohorts the same way.
-  const cohortA = applyCohortFilter(allEvents.filter((e) => e.tokens), normalizeCohortFilter(body.cohort_a), { markers });
-  const cohortB = applyCohortFilter(allEvents.filter((e) => e.tokens), normalizeCohortFilter(body.cohort_b), { markers });
+  // Deltas are recomputed per counter before the cohorts are cut, as in the report.
+  const tokenEvents = withCounterDeltas(allEvents.filter((e) => e.tokens));
+  const cohortA = applyCohortFilter(tokenEvents, normalizeCohortFilter(body.cohort_a), { markers });
+  const cohortB = applyCohortFilter(tokenEvents, normalizeCohortFilter(body.cohort_b), { markers });
   const sessionsOf = (captures) => new Set(captures.map((e) => e.session_id).filter(Boolean)).size;
   return {
     ok: true,

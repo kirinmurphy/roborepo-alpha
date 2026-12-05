@@ -10,6 +10,7 @@ import { normalizeObservations, canonicalFlowRows } from "./telemetry-observatio
 import { splitObservationBoundary } from "./telemetry-boundaries.mjs";
 import { getMetric, isKnownMetric, computeMetric } from "./telemetry-metrics.mjs";
 import { applyCohortFilter, normalizeCohortFilter } from "./telemetry-cohort.mjs";
+import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
 
 export const CONFIDENCE_LABELS = ["strong signal", "emerging pattern", "insufficient evidence", "data-quality warning"];
 
@@ -126,7 +127,10 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   if (!marker) throw new Error("compareAcrossMarker requires a marker");
   if (!isKnownMetric(metricId)) throw new Error(`unknown metric: ${metricId}`);
 
-  const scoped = cohortFilter ? applyCohortFilter(allCaptures, normalizeCohortFilter(cohortFilter), { markers }) : allCaptures;
+  // Metrics read per-capture deltas, so they are recomputed within each capture's own counter
+  // before any cohort is cut; a stored delta can subtract across a session's counters.
+  const captures = withCounterDeltas(allCaptures);
+  const scoped = cohortFilter ? applyCohortFilter(captures, normalizeCohortFilter(cohortFilter), { markers }) : captures;
   const { before, after, excluded } = splitCohortsByMarker(scoped, marker);
   const { before: eqBefore, after: eqAfter, window_mode, window_value } = equalizeCohorts(before, after, { mode: equalize });
 
