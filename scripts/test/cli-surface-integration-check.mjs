@@ -10,6 +10,7 @@ import { resolveCommand } from "../cli/command-resolver.mjs";
 import { renderHelp } from "../cli/help-renderer.mjs";
 import { readConfigSnapshot } from "../cli/config.mjs";
 import { menuItems, menuTitle } from "../cli/interactive-menu-items.mjs";
+import { noticeForShortOutput } from "../cli/interactive-menu.mjs";
 import { repoRoot } from "../cli/paths.mjs";
 
 const cliPath = path.join(repoRoot, "scripts", "cli", "main.mjs");
@@ -74,7 +75,8 @@ try {
   assertIndentedSelectionMarker({ env });
   assertMenuHeaderTemplate();
   assertInteractiveHelpPause({ env });
-  assertSilentCommandReturnsToMenu({ env });
+  assertMenuNoticeForShortOutput();
+  assertMenuCommandShowsNoticeAndReturns({ env });
   assertRemoteSyncMenuFlow({ env });
   assertCli(["web", "stop"], { env, stdout: /roborepo portal: no server was running/ });
   assertSkillMenuSections();
@@ -260,7 +262,17 @@ function assertInteractiveHelpPause({ env }) {
   assert.equal(result.status, 0, `interactive help PTY exit\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
 }
 
-function assertSilentCommandReturnsToMenu({ env }) {
+function assertMenuNoticeForShortOutput() {
+  const tokens = ["config", "permissions"];
+  const ran = (stdout, status = 0, stderr = "") => noticeForShortOutput({ stdout, status, stderr }, tokens);
+  assert.deepEqual(ran(""), { text: "config permissions completed", level: "success" }, "a silent command reports completed");
+  assert.deepEqual(ran("one\n\ntwo\n"), { text: "one  two", level: "success" }, "one or two lines become the notice");
+  assert.equal(ran("a\nb\nc\n"), null, "longer output stays on screen instead");
+  assert.equal(ran("", 1), null, "a failure is not a short notice");
+  assert.equal(ran("", 0, "warning"), null, "stderr output is not a short notice");
+}
+
+function assertMenuCommandShowsNoticeAndReturns({ env }) {
   const before = readGeneratedPermissionFiles();
   // `config permissions` exits 1 when the home holds no harness config to write into, so the fake
   // HOME gets an empty Claude settings file for it to complete against.
@@ -276,7 +288,7 @@ function assertSilentCommandReturnsToMenu({ env }) {
     send "${downsTo(null, [], "Agent Files")}\\r"
     expect "ROBOREPO - Agent Files"
     send "${downsTo(catalog.nodes.config, ["config"], "Permissions")}\\r"
-    expect "** config permissions completed"
+    expect "permissions updated"
     expect "ROBOREPO - Agent Files"
     send "q"
     expect eof
@@ -288,11 +300,11 @@ function assertSilentCommandReturnsToMenu({ env }) {
   });
 
   if (result.error?.code === "ENOENT") {
-    console.log("skipped silent command PTY check (expect not found)");
+    console.log("skipped menu command PTY check (expect not found)");
     return;
   }
 
-  assert.equal(result.status, 0, `silent command PTY exit\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
+  assert.equal(result.status, 0, `menu command PTY exit\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
   assert.deepEqual(
     readGeneratedPermissionFiles(),
     before,

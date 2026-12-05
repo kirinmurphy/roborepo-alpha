@@ -154,7 +154,17 @@ function testReviewStaysReadOnly() {
   const modes = section(`${TECHNICAL_WRITING}/SKILL.md`, "## Mode Selection");
   assertLinks(modes, "`review`", "Mode Selection must define the `review` mode");
   assertLinks(modes, "references/review-loop.md", "`review` must route to the Creator/Validator contract in review-loop.md");
-  assertLinks(read(`${TECHNICAL_WRITING}/references/review-loop.md`), "**Validator**", "review-loop.md must keep a separate Validator role");
+  const reviewMode = flat(`${TECHNICAL_WRITING}/SKILL.md`).split(/(?<=\.)\s/).filter((sentence) => /`review`/.test(sentence)).join(" ");
+  assert.match(reviewMode, /read-only|without (changing|editing|modifying)|never (edits|changes|modifies|rewrites)/i,
+    "SKILL.md must define `review` as read-only");
+  assert.doesNotMatch(reviewMode, /`review` (edits|rewrites|changes|modifies|revises)\b/i, "`review` must not mutate the document");
+
+  // The Validator's bullet, wrapped lines included: up to the next bullet or blank line.
+  const validator = /^- \*\*Validator\*\*[^\n]*(?:\n(?!- |\s*\n)[^\n]*)*/m.exec(read(`${TECHNICAL_WRITING}/references/review-loop.md`))?.[0].replace(/\s+/g, " ") ?? "";
+  assert.match(validator, /does not write|never (writes|rewrites|edits)|only (reports|output is a report)/i,
+    "the Validator role must stay explicitly non-writing");
+  assert.match(validator, /report/i, "the Validator's output must be a report");
+  assert.doesNotMatch(validator, /\b(rewrites|edits|revises) the (doc|document|draft)/i, "the Validator must not rewrite the document");
 }
 
 // The gate has to be visible at the entry point, before any reference is opened. That is the whole
@@ -162,6 +172,10 @@ function testReviewStaysReadOnly() {
 function testCompletionGateIsVisibleFromTheEntryPoint() {
   const gate = section(`${TECHNICAL_WRITING}/SKILL.md`, "## Completion Gate");
   assertLinks(gate, "references/review-loop.md", "the completion gate must point at the loop it requires");
+  const text = gate.replace(/\s+/g, " ");
+  assert.match(text, /\b(do not|never) (present|deliver|call)\b[^.]*\bfinished\b/i, "the gate must state the condition that makes completion invalid");
+  assert.match(text, /\b10\b[- ]pass|pass cap/i, "the gate must name the loop's termination condition, not just its success condition");
+  assert.match(text, /surfaced|shown to the user|reported to the user/i, "the gate must require each pass to be observable");
 }
 
 // The scope mismatch this fixes: `write` authored documents under representation.md, but the

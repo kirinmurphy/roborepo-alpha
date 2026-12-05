@@ -156,17 +156,24 @@ test.describe("Agent GitHub account", () => {
       expect(response.ok()).toBe(true);
     }
   });
+  // Each cleanup step runs even when an earlier one fails, and the first failure is still reported.
   test.afterAll(async () => {
-    if (api) {
-      const token = await portalTokenOf(api);
-      const { sources } = await (await api.get("/api/repositories/sources")).json();
-      for (const source of sources) {
-        const response = await api.post(`/api/repositories/sources/${source.id}/remove`, { headers: { "X-Cli-Portal-Token": token } });
-        expect(response.ok()).toBe(true);
+    try {
+      if (api) {
+        try {
+          const token = await portalTokenOf(api);
+          const { sources } = await (await api.get("/api/repositories/sources")).json();
+          for (const source of sources) {
+            const response = await api.post(`/api/repositories/sources/${source.id}/remove`, { headers: { "X-Cli-Portal-Token": token } });
+            expect(response.ok()).toBe(true);
+          }
+        } finally {
+          await api.dispose();
+        }
       }
-      await api.dispose();
+    } finally {
+      if (fx) removeFixtureContents(fx);
     }
-    removeFixtureContents(fx);
   });
 
   // Answers the account route with `accountNext()`, each repo route with `repoNext(name)` (or
