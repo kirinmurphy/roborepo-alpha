@@ -184,8 +184,8 @@ under Open questions.
   contention; (b) three on Linux and two on macOS, about 6 minutes per group on macOS with less
   contention. Recommendation: measure both during implementation, and take (a) only if three
   consecutive macOS runs show no new flakes.
-- **Files that run twice.** Five files are in the `ci` group and also called from `test-cli.sh`,
-  for example `plan-store-check.mjs` and `core-hook-wiring-check.mjs`, so `npm run check` runs them
+- **Files that run twice.** Three files are in the `ci` group and also called from `test-cli.sh`,
+  for example `core-hook-wiring-check.mjs`, so `npm run check` runs them
   twice. Options: (a) keep both, so `npm test` alone still runs them; (b) leave them out of the new
   `cli` group, which saves their second run in CI but drops them from `npm test`. Recommendation:
   (a); the duplicate time is small once both groups run in parallel.
