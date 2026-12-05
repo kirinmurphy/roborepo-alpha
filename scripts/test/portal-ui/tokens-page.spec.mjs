@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 // The Tokens page on the demo report: four sections that lead with what to change, and one
 // collapsed Explore holding everything else.
 
-const SECTIONS = ["Where your tokens go", "Do next", "Compare setups", "Did your change work"];
+const SECTIONS = ["Where your tokens go", "Do next", "What goes with problems", "Did your change work"];
 
 // The demo report served as live data on a machine whose setup is complete: tracking on, a harness
 // active, its hooks in place. This is the page without any setup notice above the report.
@@ -49,7 +49,9 @@ test("the page leads with four sections and keeps the rest collapsed", async ({ 
   await expect(page.locator("#tokens-hook-readiness")).toBeHidden();
   const top = async (locator) => (await locator.boundingBox()).y + await page.evaluate(() => window.scrollY);
   expect(await top(explore.locator("summary").first())).toBeLessThanOrEqual(1800);
-  expect(await top(page.getByRole("heading", { name: "Compare setups", exact: true }))).toBeLessThanOrEqual(900);
+  expect(await top(page.getByRole("heading", { name: "What goes with problems", exact: true, level: 2 }))).toBeLessThanOrEqual(900);
+  // The harness and model table sits in Explore, not among the sections.
+  await expect(page.getByRole("heading", { name: "Compare setups", exact: true })).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -77,7 +79,10 @@ test("do next shows at most three ranked actions and the copied prompt names the
   expect(titles).toEqual(report.insights.map((action) => action.title));
   await expect(cards.first()).toContainText("tokens at stake");
 
-  await page.getByRole("button", { name: "Copy agent prompt" }).click();
+  // The prompt control sits under the actions it hands over.
+  const copy = page.locator("#do-next").getByRole("button", { name: "Copy agent prompt" });
+  await expect(copy).toBeVisible();
+  await copy.click();
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
   const positions = titles.map((title) => prompt.indexOf(title));
   expect(positions.every((position) => position !== -1)).toBe(true);
@@ -101,8 +106,10 @@ test("mark as tried opens the change dialog with the action's title filled in", 
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
-test("compare setups shows a count instead of a figure below the minimum cohort", async ({ page }) => {
+test("compare setups, in explore, shows a count instead of a figure below the minimum cohort", async ({ page }) => {
   await page.goto("/tokens");
+  await page.locator("#explore > summary").click();
+  await expect(page.locator("#explore").getByRole("heading", { name: "Compare setups", exact: true })).toBeVisible();
   const table = page.locator("#compare-setups table");
   await expect(table.getByRole("columnheader", { name: "Median tokens per session" })).toBeVisible();
   await expect(table.getByRole("columnheader", { name: "Tokens per tool call" })).toBeVisible();
@@ -112,6 +119,63 @@ test("compare setups shows a count instead of a figure below the minimum cohort"
   const enough = table.getByRole("row", { name: /claude-opus-4-8/ });
   await expect(enough).toContainText("enough sessions");
   await expect(enough.locator("[data-median]")).not.toHaveText("—");
+});
+
+// Section 3 on the demo report: the conditions with a clear difference, more problems first, each
+// with a change to try that "Mark as tried" carries into the change dialog.
+test("what goes with problems names a change to try per condition and marks it as tried", async ({ page }) => {
+  const demo = await routeReadyDemo(page);
+  await page.goto("/tokens");
+  const section = page.locator("#problem-conditions");
+  const rows = section.locator("#problem-conditions-more > li");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("Model");
+  await expect(rows.first()).toContainText("claude-opus-4-8");
+  await expect(rows.first()).toContainText("more read warnings");
+  await expect(rows.first()).toContainText(/\d+ of \d+ sessions with it · \d+ of \d+ without/);
+  await expect(rows.first()).toContainText("To try: Run similar tasks on a model other than claude-opus-4-8.");
+  await expect(section.locator("#problem-conditions-fewer")).toContainText("demo-context-rules");
+  await expect(section.locator("#problem-conditions-caveat")).toBeHidden();
+
+  const repoRow = rows.filter({ hasText: "payments-api" });
+  const change = "Review what payments-api loads: its instruction files and project skills";
+  await repoRow.getByRole("button", { name: `Mark as tried: ${change}`, exact: true }).click();
+  const dialog = page.locator("#condition-change-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("What changed")).toHaveValue(change);
+  const repo = demo.conditions.comparisons.find((row) => row.dimension === "repo" && row.value.endsWith("payments-api")).value;
+  await expect(dialog.locator('[name="repository"]')).toHaveValue(repo);
+  await expect(dialog.locator('[name="watching"][value="read-warning"]')).toBeChecked();
+  await expect(dialog.locator('[name="watching"][value="spike"]')).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+});
+
+// On a repo's page the prompt names the repo and sets it beside the report for all repos, fetched
+// when the prompt is copied.
+test("a repo's page copies a prompt for that repo beside all repos", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const demo = await routeReadyDemo(page);
+  const repositories = await (await page.request.get("/api/repositories")).json();
+  const listed = (repositories.repositories ?? repositories)[0];
+  test.skip(!listed, "no listed repo to scope to");
+  const scoped = { ...structuredClone(demo), sessions: demo.sessions.slice(0, 3) };
+  await page.unroute("**/api/data");
+  let allRepoFetches = 0;
+  await page.route("**/api/data*", (route) => {
+    const repo = new URL(route.request().url()).searchParams.get("repo");
+    if (!repo) allRepoFetches += 1;
+    return route.fulfill({ json: repo ? scoped : demo });
+  });
+  await page.goto(`/tokens?repo=${encodeURIComponent(listed.urlKey)}`);
+  await expect(page.locator("#do-next-actions article").first()).toBeVisible();
+  expect(allRepoFetches).toBe(0);
+  await page.locator("#do-next").getByRole("button", { name: "Copy agent prompt" }).click();
+  await expect.poll(() => allRepoFetches).toBe(1);
+  // The copy finishes after the all-repos fetch, so wait for the clipboard rather than read it once.
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`This report covers only my sessions in the repo ${listed.displayName}.`);
+  const prompt = await page.evaluate(() => navigator.clipboard.readText());
+  expect(prompt).toContain("changes to my global setup");
+  expect(prompt).toContain(`Sessions: 3 in this repo, of ${demo.sessions.length} across all repos`);
 });
 
 test("explore holds the detail: one packages-and-skills card and a token-share line per tool table", async ({ page }) => {
@@ -178,6 +242,8 @@ test("overstated sessions are named, left out of compare setups, and flagged on 
   const overstated = structuredClone(demo);
   overstated.composition.overstated = { sessions: 3, tokens: 9_000_000, harnesses: ["claude"] };
   overstated.harness_display_names = { ...overstated.harness_display_names, claude: "Claude Code" };
+  overstated.conditions.comparisons.push({ ...overstated.conditions.comparisons.find((row) => row.dimension === "model"), value: "spiky-model", event_kind: "spike",
+    with_affected: 9, with_condition: 20, without_affected: 3, without_condition: 30, with_rate: 0.45, without_rate: 0.1, relative_delta: 3.5, comparison_available: true, percent_available: true });
   const change = overstated.conditions.changes[0];
   change.comparisons = [{ ...change.comparisons[0], event_kind: "spike" }, { ...change.comparisons[0], event_kind: "loop" }];
   await page.unroute("**/api/data");
@@ -186,6 +252,7 @@ test("overstated sessions are named, left out of compare setups, and flagged on 
 
   await expect(page.locator("#composition-overstated")).toHaveText(/^3 sessions from Claude Code recorded before each model response was counted once/);
   await expect(page.locator("#compare-setups-left-out")).toHaveText(/^Left out: 3 sessions from Claude Code/);
+  await expect(page.locator("#problem-conditions-caveat")).toHaveText(/^Spike comparisons include 3 sessions from Claude Code/);
   const verdicts = page.locator(`#change-${encodeURIComponent(change.marker.marker_id)} [data-change-verdicts] > *`);
   await expect(verdicts.nth(0).locator("p")).toContainText("can come from the counting fix");
   await expect(verdicts.nth(1).locator("p")).not.toContainText("counting fix");
@@ -196,5 +263,6 @@ test("overstated sessions are named, left out of compare setups, and flagged on 
   await expect(page.locator("#do-next-actions article").first()).toBeVisible();
   await expect(page.locator("#composition-overstated")).toBeHidden();
   await expect(page.locator("#compare-setups-left-out")).toBeHidden();
+  await expect(page.locator("#problem-conditions-caveat")).toBeHidden();
   await expect(page.locator("#condition-changes")).not.toContainText("counting fix");
 });

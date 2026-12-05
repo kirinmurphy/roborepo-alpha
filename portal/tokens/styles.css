@@ -317,6 +317,34 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .startup-inventory-rows .num { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #explore-startup-inventory { padding: var(--space-md) var(--space-md); }
 
+/* ── Copy agent prompt, at the foot of Do next ── */
+.agent-prompt-row { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.agent-prompt-help { margin: 0; font-size: var(--text-2xs); color: var(--dim); flex: 1 1 280px; }
+
+/* ── What goes with problems ── */
+.problem-conditions-panel { display: grid; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); }
+.problem-conditions { list-style: none; margin: 0; padding: 0; display: grid; }
+.problem-conditions[hidden] { display: none; }
+.problem-condition { display: grid; gap: var(--space-3xs); padding: var(--space-xs) 0; border-top: 1px solid var(--line); }
+.problem-condition:first-child { border-top: none; padding-top: 0; }
+.problem-condition-head { display: flex; align-items: baseline; gap: var(--space-sm); flex-wrap: wrap; }
+.problem-condition-head strong { color: var(--ink); font-size: var(--text-md); overflow-wrap: anywhere; }
+.problem-condition-kind { text-transform: uppercase; letter-spacing: .06em; font-size: var(--text-2xs); font-weight: 600; color: var(--dim); }
+.problem-condition-outcome { font-size: var(--text-xs); font-weight: 600; color: var(--warn); }
+.problem-condition-head button { margin-left: auto; font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none;
+  border: 1px solid var(--line); border-radius: 6px; padding: var(--space-3xs) var(--space-sm); cursor: pointer; white-space: nowrap; }
+.problem-condition-head button:hover:not(:disabled) { border-color: var(--accent); }
+.problem-condition-head button:disabled { color: var(--dim); cursor: not-allowed; }
+.problem-condition p { margin: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--dim); }
+.problem-condition .problem-condition-change { color: var(--ink); }
+.problem-condition .problem-condition-evidence { font-size: var(--text-2xs); white-space: nowrap; }
+.problem-conditions-empty { margin: 0; font-size: var(--text-xs); color: var(--dim); }
+.problem-conditions-fewer { margin: 0; font-size: var(--text-xs); color: var(--dim); }
+.problem-conditions-fewer[hidden] { display: none; }
+.problem-conditions-fewer strong { color: var(--ink); }
+.problem-conditions-sub { font-weight: 600; }
+.problem-conditions-panel .condition-ledger-note { margin: 0; }
+
 /* ── Compare setups ── */
 .setups-panel { padding: var(--space-xs) var(--space-md) var(--space-md); overflow-x: auto; }
 .setups-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }

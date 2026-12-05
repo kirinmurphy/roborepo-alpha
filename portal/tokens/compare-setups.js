@@ -1,4 +1,4 @@
-// Section 3, "Compare setups": harnesses and models side by side on token use per session and per
+// Explore's "Compare setups": harnesses and models side by side on token use per session and per
 // tool call. Association only: setups do different work, so the table never ranks them.
 import { conditionTemplate, setText } from "./conditions-dom.js";
 import { setupRows, overstatedCount } from "./report-model.js";

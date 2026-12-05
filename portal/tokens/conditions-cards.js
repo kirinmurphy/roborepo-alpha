@@ -3,8 +3,9 @@ import { conditionTemplate, setText } from "./conditions-dom.js";
 import { DIMENSION_NAMES, EVENT_NAMES, comparisonPresentation, changePresentation, conditionName, percent } from "./conditions-format.js";
 
 const MAX_PREVIEW_OUTCOMES = 3;
-// Which card a comparison dimension renders in. Harness and model are compared in the
-// "Compare setups" table instead, so they have no card here.
+// Which card a comparison dimension renders in. Harness and model are compared in Explore's
+// "Compare setups" table instead, so they have no card here; section 3 lists every dimension's
+// clear differences.
 const CARD_OF_DIMENSION = { repo: "repo", packages: "resources", skills: "resources" };
 
 export function renderConditionCards(report, inspect) {

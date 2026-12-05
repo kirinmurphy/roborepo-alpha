@@ -18,6 +18,7 @@ import { preserveViewState } from "./view-state.js";
 import { renderWhereTokensGo } from "./where-tokens-go.js";
 import { renderDoNext } from "./do-next.js";
 import { renderCompareSetups } from "./compare-setups.js";
+import { renderProblemConditions } from "./problem-conditions.js";
 import { createExplore, revealExplorePanel } from "./explore.js";
 import { buildAgentPrompt } from "./report-model.js";
 import { fmt, tokShort, esc } from "./token-format.js";
@@ -246,9 +247,10 @@ async function load(force) {
   // New report content must not undo what the user opened: expanded sections stay expanded.
   preserveViewState(document.getElementById("tokenscontent"), () => {
     renderMeta(data);
-    renderAgentPrompt(data);
+    renderAgentPrompt(data, force);
     renderWhereTokensGo(data);
     renderDoNext(data, { config, canRecord: setupReady, markTried: (action) => conditionsView.markTried(changeDraft(action, data)) });
+    renderProblemConditions(data, { canRecord: setupReady, markTried: (row) => conditionsView.markTried(conditionDraft(row, data)) });
     renderCompareSetups(data);
     conditionsView.render(data, setupReady);
     explore.render(data);
@@ -266,11 +268,24 @@ function changeDraft(action, data) {
   };
 }
 
-// The header's "Copy agent prompt": built from the same report fields as the first three sections.
-function renderAgentPrompt(data) {
+// "Mark as tried" on a section 3 row: its change to try, watching the problem it went with. A repo
+// row records against that repo; otherwise the page's scope decides, as for an action.
+function conditionDraft(row, data) {
+  const draft = changeDraft({ title: row.change, watching_kinds: [row.event_kind] }, data);
+  return row.dimension === "repo" ? { ...draft, repository_id: row.value } : draft;
+}
+
+// "Copy agent prompt", under Do next: built from the same report fields as the first three
+// sections. On a scoped page it is built when copied, beside the all-repos report fetched then, so
+// a poll never fetches that second report. The demo report ignores the scope, so its prompt does too.
+function renderAgentPrompt(data, mock) {
   const installed = activePresentedHarnesses(config || {}).map((harness) => harness.displayName || harness.id);
   const names = installed.length ? installed : [...new Set((data.harnesses || []).filter(Boolean))];
-  document.getElementById("agent-prompt-copy").copySource = buildAgentPrompt(data, names.length ? [formatHarnessList(names)] : []);
+  const harnessNames = names.length ? [formatHarnessList(names)] : [];
+  const scope = mock ? null : repositoryScope.promptScope(data);
+  document.getElementById("agent-prompt-copy").copySource = scope
+    ? async () => buildAgentPrompt(data, harnessNames, { ...scope, overall: await portalGetJson("/api/data").catch(() => null) })
+    : buildAgentPrompt(data, harnessNames);
 }
 
 // The splash says the setup-level thing (the markup's own copy) until a scope is empty, then names

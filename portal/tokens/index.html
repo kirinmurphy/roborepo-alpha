@@ -36,10 +36,9 @@
       </section>
       <div id="tokens-scope-unavailable" hidden></div>
       <div id="tokenscontent" hidden>
-        <!-- Frame of reference: the period, the counts it is drawn from, and the agent prompt. -->
+        <!-- Frame of reference: the period and the counts it is drawn from. -->
         <div class="t2-top">
           <div id="tokensmeta" class="t2-meta"></div>
-          <portal-copy-button id="agent-prompt-copy" label="Copy agent prompt" title="Copy a prompt built from the three sections below"></portal-copy-button>
         </div>
         <section class="t2-section" id="where-tokens-go">
           <header class="t2-sec-head">
@@ -60,20 +59,23 @@
           </header>
           <div class="t2-sec-body">
             <div id="do-next-actions" class="actions"></div>
+            <div class="agent-prompt-row">
+              <portal-copy-button id="agent-prompt-copy" label="Copy agent prompt" title="Copy a prompt built from the first three sections"></portal-copy-button>
+              <p id="agent-prompt-help" class="agent-prompt-help">Hands your agent where your tokens go, these changes and what goes with problems, and asks it what exactly to edit.</p>
+            </div>
           </div>
         </section>
-        <section class="t2-section" id="compare-setups" hidden>
+        <section class="t2-section" id="problem-conditions">
           <header class="t2-sec-head">
-            <h2 class="tier-head">Compare setups</h2><portal-info-icon data-doc-anchor="compare-setups" aria-label="About Compare setups" title="About this section"></portal-info-icon>
+            <h2 class="tier-head">What goes with problems</h2><portal-info-icon data-doc-anchor="what-goes-with-problems" aria-label="About What goes with problems" title="About this section"></portal-info-icon>
           </header>
           <div class="t2-sec-body">
-            <div class="panel setups-panel">
-              <table class="setups-table">
-                <thead><tr><th scope="col">Kind</th><th scope="col">Setup</th><th scope="col">Sessions</th><th scope="col">Median tokens per session</th><th scope="col">Tokens per tool call</th><th scope="col">Evidence</th></tr></thead>
-                <tbody id="compare-setups-rows"></tbody>
-              </table>
-              <p id="compare-setups-left-out" class="condition-ledger-note" hidden></p>
-              <p class="condition-ledger-note">Association only: setups do different work, so a lower figure is not proof that a setup is cheaper.</p>
+            <div class="panel problem-conditions-panel">
+              <ol id="problem-conditions-more" class="problem-conditions"></ol>
+              <p id="problem-conditions-empty" class="problem-conditions-empty" hidden></p>
+              <p id="problem-conditions-fewer-block" class="problem-conditions-fewer" hidden><span class="problem-conditions-sub">Goes with fewer problems:</span> <span id="problem-conditions-fewer"></span></p>
+              <p id="problem-conditions-caveat" class="condition-ledger-note" hidden></p>
+              <p class="condition-ledger-note">Association only: sessions with and without a condition do different work. Mark a change as tried, and the section below judges whether problems drop.</p>
             </div>
           </div>
         </section>
@@ -83,8 +85,19 @@
         </section>
         <!-- Everything else: detail behind the four sections above, closed until asked for. -->
         <details class="explore" id="explore" data-sec-key="explore">
-          <summary class="explore-summary"><span class="chev">▸</span><span class="explore-title">Explore</span><span class="explore-framing">Tool tables, spikes and loops, flagged tokens, problem sessions, packages and skills, startup inventory, full data</span></summary>
+          <summary class="explore-summary"><span class="chev">▸</span><span class="explore-title">Explore</span><span class="explore-framing">Compare setups, tool tables, spikes and loops, flagged tokens, problem sessions, packages and skills, startup inventory, full data</span></summary>
           <div class="explore-body">
+            <section class="explore-block" id="compare-setups" hidden>
+              <header class="explore-head"><h3>Compare setups</h3><portal-info-icon data-doc-anchor="compare-setups" aria-label="About Compare setups" title="About this section"></portal-info-icon></header>
+              <div class="panel setups-panel">
+                <table class="setups-table">
+                  <thead><tr><th scope="col">Kind</th><th scope="col">Setup</th><th scope="col">Sessions</th><th scope="col">Median tokens per session</th><th scope="col">Tokens per tool call</th><th scope="col">Evidence</th></tr></thead>
+                  <tbody id="compare-setups-rows"></tbody>
+                </table>
+                <p id="compare-setups-left-out" class="condition-ledger-note" hidden></p>
+                <p class="condition-ledger-note">Association only: setups do different work, so a lower figure is not proof that a setup is cheaper.</p>
+              </div>
+            </section>
             <section class="explore-block">
               <header class="explore-head"><h3>What loads at startup</h3><portal-info-icon data-doc-anchor="what-loads-at-startup" aria-label="About What loads at startup" title="About this section"></portal-info-icon></header>
               <div class="panel" id="explore-startup-inventory"></div>
@@ -173,6 +186,10 @@
         <details class="action-inventory" data-inventory hidden><summary>What loads at startup</summary><div data-inventory-body></div></details>
       </article>
     </template>
+    <template id="problem-condition-template">
+      <li class="problem-condition"><div class="problem-condition-head"><span class="problem-condition-kind" data-kind></span><strong data-name></strong><span class="problem-condition-outcome" data-outcome></span><button type="button" data-tried>Mark as tried</button></div><p><span class="problem-condition-change" data-change></span> <span class="problem-condition-evidence" data-evidence></span></p></li>
+    </template>
+    <template id="problem-condition-fewer-template"><span class="problem-condition-fewer"><span data-kind></span> <strong data-name></strong> (<span data-outcome></span>)</span></template>
     <template id="setup-row-template"><tr><td data-kind></td><th scope="row" data-setup></th><td class="num" data-sessions></td><td class="num" data-median></td><td class="num" data-per-call></td><td data-evidence></td></tr></template>
     <template id="startup-inventory-template"><div class="startup-inventory"><p class="startup-inventory-summary" data-summary></p><ol class="startup-inventory-rows" data-rows></ol><p class="startup-inventory-mcp" data-mcp hidden></p></div></template>
     <template id="startup-inventory-row-template"><li><a></a><span class="num" data-tokens></span></li></template>

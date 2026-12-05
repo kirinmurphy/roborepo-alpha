@@ -17,10 +17,10 @@ If the page asks you to turn on telemetry, enable it and run a session in an ins
 harness. Until the first capture arrives, the page may show a **simulated tracking report** built
 from sample data. Recording changes requires live telemetry.
 
-A typical visit: read **Where your tokens go**, pick a change under **Do next**, make it, and select
-**Mark as tried**. Later sessions show under **Did your change work** whether problems became less
-frequent. **Copy agent prompt**, at the top of the page, copies the first three sections as text
-you can paste into an agent session.
+A typical visit: read **Where your tokens go**, pick a change under **Do next** or
+**What goes with problems**, make it, and select **Mark as tried**. Later sessions show under
+**Did your change work** whether problems became less frequent. **Copy agent prompt**, under the
+**Do next** actions, copies the first three sections as text you can paste into an agent session.
 
 ## Where your tokens go
 
@@ -79,28 +79,49 @@ the problem to watch already filled in. Saving it starts a comparison under
 [Did your change work](#did-your-change-work). **Trim what loads every call** has no problem to
 watch: the change is recorded, and its effect shows in **Median startup context** instead.
 
-## Compare setups
+### Copy agent prompt
 
-One row for each harness and model, with its sessions, the median tokens per session, and tokens
-per tool call.
+**Copy agent prompt**, under the actions, copies where your tokens go, these actions, and
+[what goes with problems](#what-goes-with-problems) as text, and asks the agent what exactly to
+edit and how to check that it helped.
 
-| What you see | What it means |
+With a repo selected in **Viewing**, the prompt covers that repo only. It names the repo, sets the
+repo's sessions, tokens, median session and re-read share beside the figures for all repos, and
+asks the agent to list changes inside the repo (its instruction files, project skills, scripts and
+tests) apart from changes to your global setup. The all-repos figures are fetched when you copy, so
+copying can take a moment; if they cannot be loaded, the prompt says so and leaves out the
+comparison. With **Activity outside listed repos** selected, the prompt says so and has no repo to
+change.
+
+## What goes with problems
+
+The packages, skills, repos, harnesses and models whose sessions had clearly more or fewer problems
+(spikes, loops or read warnings) than sessions without them. Each row shows the counts it rests on:
+"3 of 68 sessions with it · 3 of 142 without" means 3 of the 68 sessions that had the condition had
+the problem, against 3 of the 142 that did not.
+
+A row appears only when the comparison has at least 10 sessions on each side, at least 3 sessions
+with the problem on each side, and rates more than 20% apart. Up to three rows that go with more
+problems lead, largest difference first. Each names a change to try:
+
+| Condition | Change to try |
 | --- | --- |
-| A figure | The setup has at least 10 sessions with token data. |
-| **More evidence needed** and a count | Fewer than 10 sessions. A median over so few would mislead, so only the count is shown. |
-| **Unknown** tokens per tool call | Every session in the row mixed several agents in captures recorded before agents were counted separately, so their tool-call counts cannot be trusted. |
+| Package or skill | Turn it off for a week |
+| Repo | Review what the repo loads: its instruction files and project skills |
+| Harness or model | Run similar tasks in another harness, or on another model |
 
-A session that used more than one model is counted under its harness but under no model, so the
-model rows can add up to fewer sessions than their harness row.
+**Mark as tried** opens the change form with that change, the problem to watch and, for a repo, the
+repo filled in, so [Did your change work](#did-your-change-work) can judge it. Conditions that go
+with fewer problems follow on one line; hover one for its counts.
 
-Claude Code sessions recorded before each model response was counted once are left out, and a line
-under the table says how many (see
-[Older Claude Code sessions read about twice too high](#older-claude-code-sessions-read-about-twice-too-high)).
-Until enough new sessions are recorded, a Claude Code row may show **More evidence needed**.
+A package and a skill with the same name show once, as the package. When nothing clears the rules,
+the section says how many comparisons still need sessions; their raw counts are under
+[Do problems follow a condition?](#do-problems-follow-a-condition).
 
-Read the table as an association. Setups do different work: a harness used for long refactors will
-show more tokens per session than one used for quick questions, whichever is more efficient.
-Tokens per tool call narrows that gap but does not close it, so the table never ranks setups.
+Read each row as an association: sessions with and without a condition do different work. Small
+counts like 3 against 3 are a reason to try a change and watch it, not proof of a cause. While the
+report holds Claude Code sessions recorded before each response was counted once, a line under the
+rows warns that spike comparisons include them.
 
 ## Did your change work
 
@@ -140,6 +161,29 @@ now.
 
 Closed until you open it. It holds the detail behind the four sections above; the headings from
 here to [What happened, in order](#what-happened-in-order) are the ones inside it.
+
+## Compare setups
+
+One row for each harness and model, with its sessions, the median tokens per session, and tokens
+per tool call.
+
+| What you see | What it means |
+| --- | --- |
+| A figure | The setup has at least 10 sessions with token data. |
+| **More evidence needed** and a count | Fewer than 10 sessions. A median over so few would mislead, so only the count is shown. |
+| **Unknown** tokens per tool call | Every session in the row mixed several agents in captures recorded before agents were counted separately, so their tool-call counts cannot be trusted. |
+
+A session that used more than one model is counted under its harness but under no model, so the
+model rows can add up to fewer sessions than their harness row.
+
+Claude Code sessions recorded before each model response was counted once are left out, and a line
+under the table says how many (see
+[Older Claude Code sessions read about twice too high](#older-claude-code-sessions-read-about-twice-too-high)).
+Until enough new sessions are recorded, a Claude Code row may show **More evidence needed**.
+
+Read the table as an association. Setups do different work: a harness used for long refactors will
+show more tokens per session than one used for quick questions, whichever is more efficient.
+Tokens per tool call narrows that gap but does not close it, so the table never ranks setups.
 
 ## What loads at startup
 
@@ -205,7 +249,8 @@ usually small: most tokens are re-read context, which no single tool result expl
 ## Do problems follow a condition?
 
 A condition is a repo, configured package, or available skill; harnesses and models are
-compared under [Compare setups](#compare-setups). A package and a skill it ships usually cover the
+compared under [Compare setups](#compare-setups). The comparisons here with a clear difference, from
+every dimension, also lead [What goes with problems](#what-goes-with-problems). A package and a skill it ships usually cover the
 same sessions, so they share one **Packages and skills** card and each name appears once. Each card
 compares the share of sessions with a problem when the condition is present against the share when
 it is absent:

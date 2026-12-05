@@ -19,7 +19,7 @@ test("every Tokens info icon names a section of the user guide", async ({ reques
   expect(guide.ok).toBe(true);
   expect(guide.title).toBe("Tokens page user guide");
   const anchors = tokensDocAnchors();
-  expect(anchors).toEqual(expect.arrayContaining(["where-your-tokens-go", "do-next", "compare-setups", "did-your-change-work", "what-loads-at-startup", "flagged-tokens", "tools-spikes-and-loops", "session-details"]));
+  expect(anchors).toEqual(expect.arrayContaining(["where-your-tokens-go", "do-next", "what-goes-with-problems", "compare-setups", "did-your-change-work", "what-loads-at-startup", "flagged-tokens", "tools-spikes-and-loops", "session-details"]));
   for (const anchor of anchors) expect(guide.html, `guide heading for ${anchor}`).toContain(`id="${anchor}"`);
   // Sections the page no longer has are gone from the guide too.
   for (const removed of ["identifiable-waste", "are-you-over-testing"]) expect(guide.html).not.toContain(`id="${removed}"`);

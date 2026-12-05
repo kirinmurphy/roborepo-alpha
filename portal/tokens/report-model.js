@@ -1,6 +1,7 @@
 // What the Tokens page shows, derived from the report and the config snapshot. Pure functions with
 // no DOM, so the page, the copied agent prompt and the checks all read the same values.
 import { tokShort, shareLabel } from "./token-format.js";
+import { comparisonPresentation, conditionName } from "./conditions-format.js";
 
 // The three things tokens are spent on, largest first is not assumed: the order is fixed so the
 // bar reads the same on every report. New context is fresh input plus what was written to cache.
@@ -90,15 +91,83 @@ export function setupFigure(row) {
   return `${tokShort(row.median_tokens)} per session`;
 }
 
-// The text behind "Copy agent prompt": the same composition, actions and setup table the page
-// shows in its first three sections, so the prompt and the page never disagree.
-export function buildAgentPrompt(report, harnessNames = []) {
+// Section 3, "What goes with problems": the condition comparisons that clear the evidence policy
+// and differ beyond the display band, across every dimension. A package and the skill it ships
+// usually cover the same sessions, so a name and problem kind appear once, as the package. Rows
+// that go with more problems lead, largest difference first, capped; each carries a change to try.
+export const MAX_PROBLEM_CONDITIONS = 3;
+const KIND_LABELS = { packages: "Package", skills: "Skill", repo: "Repo", harness: "Harness", model: "Model" };
+const DIMENSION_ORDER = ["packages", "skills", "repo", "harness", "model"];
+
+export function problemConditions(report) {
+  const displayNames = report?.harness_display_names ?? {};
+  const seen = new Set();
+  const more = [];
+  const fewer = [];
+  let waiting = 0;
+  const rows = [...(report?.conditions?.comparisons ?? [])]
+    .filter((row) => KIND_LABELS[row.dimension])
+    .sort((a, b) => DIMENSION_ORDER.indexOf(a.dimension) - DIMENSION_ORDER.indexOf(b.dimension));
+  for (const row of rows) {
+    const view = comparisonPresentation(row);
+    if (view.state === "thin") waiting += 1;
+    if (view.state !== "more" && view.state !== "fewer") continue;
+    const merged = row.dimension === "packages" || row.dimension === "skills" ? "resource" : row.dimension;
+    const key = `${merged}\0${row.value}\0${row.event_kind}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const name = row.dimension === "harness" ? displayNames[row.value] ?? row.value : conditionName(row);
+    const entry = {
+      dimension: row.dimension,
+      value: row.value,
+      kind: KIND_LABELS[row.dimension],
+      name,
+      event_kind: row.event_kind,
+      outcome: view.label,
+      evidence: `${row.with_affected} of ${row.with_condition} sessions with it · ${row.without_affected} of ${row.without_condition} without`,
+      relative_delta: row.relative_delta,
+      change: view.state === "more" ? changeToTry(row.dimension, name) : null,
+    };
+    (view.state === "more" ? more : fewer).push(entry);
+  }
+  const bySize = (a, b) => Math.abs(b.relative_delta) - Math.abs(a.relative_delta) || a.name.localeCompare(b.name);
+  return { more: more.sort(bySize).slice(0, MAX_PROBLEM_CONDITIONS), fewer: fewer.sort(bySize).slice(0, MAX_PROBLEM_CONDITIONS), waiting };
+}
+
+// What to try when a condition goes with more problems. Association only, so each is phrased as
+// an experiment the change comparison can then judge.
+function changeToTry(dimension, name) {
+  if (dimension === "packages") return `Turn off the ${name} package for a week`;
+  if (dimension === "skills") return `Turn off the ${name} skill for a week`;
+  if (dimension === "repo") return `Review what ${name} loads: its instruction files and project skills`;
+  if (dimension === "harness") return `Run similar tasks in a harness other than ${name}`;
+  return `Run similar tasks on a model other than ${name}`;
+}
+
+// The line a section 3 row and its prompt entry share.
+export function problemConditionLine(row) {
+  return `${row.kind.toLowerCase()} ${row.name}: ${row.outcome} (${row.evidence})`;
+}
+
+// The text behind "Copy agent prompt": the same composition, actions and conditions the page shows
+// in its first three sections, so the prompt and the page never disagree. `scope` is set on a page
+// scoped to one repo, or to activity outside listed repos: { name, outside, overall }, where
+// `overall` is the all-repos report, or null when it could not be loaded.
+export function buildAgentPrompt(report, harnessNames = [], scope = null) {
   const lines = [];
   const harnesses = harnessNames.length ? harnessNames.join(", ") : "my AI coding agent";
   lines.push(`I track token usage across my AI coding agent sessions (${harnesses}).`);
+  if (scope) lines.push(scope.outside
+    ? "This report covers only sessions outside my listed repos."
+    : `This report covers only my sessions in the repo ${scope.name}.`);
   lines.push("Below is a deterministic report from my own captures. Help me use fewer tokens without");
   lines.push("slowing my work down: for each recommended change, say exactly what to edit or do, and");
   lines.push("how I can check afterward that it helped.");
+  if (scope && !scope.outside) {
+    lines.push("Split your recommendations into two lists: changes inside this repo (its instruction");
+    lines.push("files, project skills, scripts and tests), and changes to my global setup, which affect");
+    lines.push("every repo. Prefer a change inside the repo when this repo differs from all repos.");
+  }
   lines.push("");
   lines.push("=== WHERE MY TOKENS GO ===");
   const all = report.composition?.all;
@@ -112,6 +181,7 @@ export function buildAgentPrompt(report, harnessNames = []) {
   if (overstated) lines.push(overstated);
   const startup = report.startup_context;
   if (startup?.median != null) lines.push(`Median startup context: ${tokShort(startup.median)} tokens (${startup.measured_sessions} sessions measured, ${startup.unknown_sessions} unknown).`);
+  if (scope) lines.push(...scopeComparison(report, scope));
   lines.push("");
   lines.push("=== DO NEXT (ranked by tokens at stake) ===");
   const actions = report.insights ?? [];
@@ -122,14 +192,36 @@ export function buildAgentPrompt(report, harnessNames = []) {
     lines.push(`   Evidence: ${action.evidence}`);
     lines.push(`   Change: ${action.change}`);
   });
-  const setups = setupRows(report);
-  if (setups.length) {
-    lines.push("");
-    lines.push("=== SETUPS (association only; tasks differ between setups) ===");
-    for (const row of setups) {
-      const perCall = row.tokens_per_tool_call == null ? "" : `, ${tokShort(row.tokens_per_tool_call)} per tool call`;
-      lines.push(`  - ${row.dimension} ${row.value}: ${row.enough ? `${row.sessions} sessions, median ${tokShort(row.median_tokens)} per session${perCall}` : setupFigure(row)}`);
-    }
-  }
+  lines.push("");
+  lines.push("=== WHAT GOES WITH PROBLEMS (association only; tasks differ between sessions) ===");
+  const conditions = problemConditions(report);
+  if (!conditions.more.length && !conditions.fewer.length) lines.push(`Nothing clearly goes with more or fewer problems yet; ${conditions.waiting} comparisons need more sessions.`);
+  for (const row of conditions.more) lines.push(`  - ${problemConditionLine(row)}. To try: ${row.change}.`);
+  for (const row of conditions.fewer) lines.push(`  - ${problemConditionLine(row)}.`);
   return lines.join("\n");
+}
+
+// The scoped report beside the all-repos one: sessions, tokens, median session and re-read share.
+function scopeComparison(report, scope) {
+  const here = scope.outside ? "outside listed repos" : "in this repo";
+  const lines = ["", `=== ${scope.outside ? "OUTSIDE LISTED REPOS" : "THIS REPO"} AGAINST ALL REPOS ===`];
+  const overall = scope.overall;
+  if (!overall) {
+    lines.push("The all-repos report could not be loaded, so there is no comparison.");
+    return lines;
+  }
+  const count = (value) => (value ?? []).length;
+  const share = (part, whole) => (whole > 0 ? ` (${shareLabel(part / whole)})` : "");
+  const sessions = count(report.sessions);
+  const allSessions = count(overall.sessions);
+  const tokens = report.composition?.all?.total ?? 0;
+  const allTokens = overall.composition?.all?.total ?? 0;
+  const reread = (totals) => compositionParts(totals)[0].share;
+  lines.push(`Sessions: ${sessions} ${here}, of ${allSessions} across all repos${share(sessions, allSessions)}.`);
+  lines.push(`Tokens: ${tokShort(tokens)} ${here}, of ${tokShort(allTokens)} across all repos${share(tokens, allTokens)}.`);
+  const median = report.composition?.concentration?.median_session_tokens;
+  const allMedian = overall.composition?.concentration?.median_session_tokens;
+  if (median != null && allMedian != null) lines.push(`Median session: ${tokShort(median)} ${here}, ${tokShort(allMedian)} across all repos.`);
+  lines.push(`Re-read context: ${shareLabel(reread(report.composition?.all))} of tokens ${here}, ${shareLabel(reread(overall.composition?.all))} across all repos.`);
+  return lines;
 }

@@ -110,7 +110,7 @@ test("condition signals lead to compact session evidence", async ({ page }) => {
   await expect(conditions).toContainText("More evidence needed");
   await expect(conditions).toContainText("loops: collecting");
   await expect(conditions).toContainText("demo-context-rules");
-  // Harness and model are compared in "Compare setups", so they have no card here.
+  // Harness and model are compared in Explore's "Compare setups" table, so they have no card here.
   await expect(conditions).not.toContainText("claude-opus-4-8");
   await expect(conditions).not.toContainText("Fewer with condition");
   await expect(conditions).toContainText("Cheaper");

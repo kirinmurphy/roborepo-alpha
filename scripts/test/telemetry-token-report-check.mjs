@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { deriveInsights, rankActions, actionLine } from "../cli/telemetry-insights.mjs";
 import { MAX_ACTIONS, ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
-import { setupRows, overstatedNote } from "../../portal/tokens/report-model.js";
+import { setupRows, overstatedNote, problemConditions, buildAgentPrompt, MAX_PROBLEM_CONDITIONS } from "../../portal/tokens/report-model.js";
 
 // What the report says about where tokens go and which changes to make first: the token split,
 // how concentrated usage is, startup context, and the ranked action list shared with the CLI.
@@ -40,6 +40,9 @@ testActionsAreRankedCappedAndFloored();
 testRetiredInsightsAreNotActions();
 testCommandLineReportPrintsTheSameActions();
 testOverstatedClaudeSessionsAreMarkedAndLeftOutOfSetups();
+testProblemConditionsLeadWithClearDifferences();
+testProblemConditionsSayWhatIsStillNeeded();
+testScopedPromptComparesTheRepoWithAllRepos();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -225,4 +228,90 @@ function testOverstatedClaudeSessionsAreMarkedAndLeftOutOfSetups() {
   assert.equal(rows.codex.sessions, 1);
   assert.match(overstatedNote({ ...report, harness_display_names: { claude: "Claude Code" } }), /^2 sessions from Claude Code recorded before .* about twice/, "harnesses are named from the report");
   assert.equal(overstatedNote(analyzeTelemetry([capture("only-new", { input: 10 }, counted)])), null);
+}
+
+// One comparison row as the conditions report returns it: `with`/`without` are [affected, total].
+function comparison(dimension, value, event_kind, [withAffected, withTotal], [withoutAffected, withoutTotal]) {
+  const withRate = withAffected / withTotal;
+  const withoutRate = withoutAffected / withoutTotal;
+  return {
+    dimension, value, event_kind, comparison_available: true, percent_available: true,
+    with_affected: withAffected, with_condition: withTotal, without_affected: withoutAffected, without_condition: withoutTotal,
+    with_rate: withRate, without_rate: withoutRate, relative_delta: (withRate - withoutRate) / withoutRate,
+    policy: { minimum_cohort: 10, minimum_events: 3, display_band: 0.2 },
+  };
+}
+
+function testProblemConditionsLeadWithClearDifferences() {
+  const report = {
+    harness_display_names: { alpha: "Alpha Agent" },
+    conditions: { comparisons: [
+      comparison("skills", "heavy-rules", "spike", [6, 20], [3, 30]),
+      comparison("packages", "heavy-rules", "spike", [6, 20], [3, 30]),
+      comparison("harness", "alpha", "loop", [9, 30], [3, 30]),
+      comparison("repo", "github.com/me/api", "read-warning", [8, 20], [4, 40]),
+      comparison("model", "big-model", "spike", [5, 20], [3, 30]),
+      comparison("packages", "other-pack", "spike", [5, 25], [4, 25]),
+      comparison("skills", "lean", "loop", [3, 30], [9, 30]),
+      comparison("packages", "within-band", "spike", [5, 50], [5, 55]),
+      { ...comparison("repo", "github.com/me/web", "spike", [1, 4], [2, 40]), percent_available: false, relative_delta: null },
+    ] },
+  };
+  const { more, fewer, waiting } = problemConditions(report);
+  assert.deepEqual(more.map((row) => [row.kind, row.name]), [["Repo", "api"], ["Harness", "Alpha Agent"], ["Package", "heavy-rules"]],
+    "largest difference first, capped; a package and its same-named skill show once, as the package; harnesses by display name");
+  const changeFor = (row) => problemConditions({ conditions: { comparisons: [row] } }).more[0].change;
+  assert.equal(changeFor(comparison("packages", "p", "spike", [6, 20], [3, 30])), "Turn off the p package for a week");
+  assert.equal(changeFor(comparison("skills", "s", "spike", [6, 20], [3, 30])), "Turn off the s skill for a week");
+  assert.equal(changeFor(comparison("repo", "github.com/me/api", "spike", [6, 20], [3, 30])), "Review what api loads: its instruction files and project skills");
+  assert.equal(more[1].change, "Run similar tasks in a harness other than Alpha Agent");
+  assert.equal(changeFor(comparison("model", "big-model", "spike", [6, 20], [3, 30])), "Run similar tasks on a model other than big-model");
+  assert.equal(more[0].evidence, "8 of 20 sessions with it · 4 of 40 without");
+  assert.deepEqual(fewer.map((row) => [row.name, row.change]), [["lean", null]], "a condition with fewer problems carries no change");
+  assert.equal(waiting, 1);
+  assert.ok(more.every((row) => row.name !== "within-band"), "a difference inside the display band is not shown");
+
+  const many = { conditions: { comparisons: Array.from({ length: 8 }, (_, index) => comparison("packages", `pack-${index}`, "spike", [6 + index, 20], [3, 30])) } };
+  assert.equal(problemConditions(many).more.length, MAX_PROBLEM_CONDITIONS);
+
+  const prompt = buildAgentPrompt({ ...report, composition: {} });
+  assert.match(prompt, /=== WHAT GOES WITH PROBLEMS/);
+  assert.ok(prompt.indexOf("repo api") < prompt.indexOf("harness Alpha Agent"), "the prompt lists section 3's rows in its order");
+  assert.match(prompt, /To try: Turn off the heavy-rules package for a week\./);
+  assert.doesNotMatch(prompt, /=== SETUPS/, "the harness and model table is no longer in the prompt");
+}
+
+function testProblemConditionsSayWhatIsStillNeeded() {
+  const thin = { ...comparison("repo", "github.com/me/web", "spike", [1, 4], [2, 40]), percent_available: false, relative_delta: null };
+  const report = { conditions: { comparisons: [thin, { ...thin, value: "github.com/me/api" }] } };
+  assert.deepEqual(problemConditions(report), { more: [], fewer: [], waiting: 2 });
+  assert.match(buildAgentPrompt({ ...report, composition: {} }), /Nothing clearly goes with more or fewer problems yet; 2 comparisons need more sessions\./);
+}
+
+function testScopedPromptComparesTheRepoWithAllRepos() {
+  const repoReport = analyzeTelemetry([
+    capture("r1", { input: 100, cache_read: 900 }), capture("r2", { input: 300, cache_read: 700 }),
+  ]);
+  const overall = analyzeTelemetry([
+    capture("r1", { input: 100, cache_read: 900 }), capture("r2", { input: 300, cache_read: 700 }),
+    capture("o1", { input: 2000 }), capture("o2", { input: 6000 }),
+  ]);
+  const unscoped = buildAgentPrompt(repoReport);
+  assert.doesNotMatch(unscoped, /this repo/i, "the all-repos prompt names no repo");
+
+  const scoped = buildAgentPrompt(repoReport, [], { outside: false, name: "api", overall });
+  assert.match(scoped, /This report covers only my sessions in the repo api\./);
+  assert.match(scoped, /changes inside this repo \(its instruction\nfiles, project skills, scripts and tests\), and changes to my global setup/);
+  assert.match(scoped, /=== THIS REPO AGAINST ALL REPOS ===/);
+  assert.match(scoped, /Sessions: 2 in this repo, of 4 across all repos \(50%\)\./);
+  assert.match(scoped, /Tokens: 2k in this repo, of 10k across all repos \(20%\)\./);
+  assert.match(scoped, /Re-read context: 80% of tokens in this repo, 16% across all repos\./);
+
+  const offline = buildAgentPrompt(repoReport, [], { outside: false, name: "api", overall: null });
+  assert.match(offline, /The all-repos report could not be loaded, so there is no comparison\./);
+
+  const outside = buildAgentPrompt(repoReport, [], { outside: true, overall });
+  assert.match(outside, /This report covers only sessions outside my listed repos\./);
+  assert.match(outside, /=== OUTSIDE LISTED REPOS AGAINST ALL REPOS ===/);
+  assert.doesNotMatch(outside, /changes inside this repo/, "outside activity has no repo to change");
 }

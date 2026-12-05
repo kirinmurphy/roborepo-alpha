@@ -311,10 +311,13 @@ every 5 seconds. See `docs/internal/portal-architecture.md` for the shared porta
 (loopback bind, mutation-token contract, route dispatch). Telemetry-specific pieces:
 
 - **Page modules** — `app.js` owns setup state, loading, polling and the session dialog. Each
-  section renders from its own module: `where-tokens-go.js`, `do-next.js`, `compare-setups.js`,
-  the `conditions-*.js` files for change records, and `explore.js` for the collapsed detail.
-  `report-model.js` derives what those modules show (token split, setup rows, startup inventory,
-  the copied agent prompt) with no DOM, so checks read the same values the page does.
+  section renders from its own module: `where-tokens-go.js`, `do-next.js`,
+  `problem-conditions.js` (section 3), the `conditions-*.js` files for change records, and
+  `explore.js` for the collapsed detail, which also holds `compare-setups.js`'s table.
+  `report-model.js` derives what those modules show (token split, section 3 rows, setup rows,
+  startup inventory, the copied agent prompt) with no DOM, so checks read the same values the page
+  does. On a repo-scoped page the prompt is a function the copy button awaits: it fetches the
+  unscoped `/api/data` only when copied, so report polling never doubles its requests.
 - **Startup inventory** — package sizes come from the `contextCost` estimate `/api/config` already
   returns for the Agents page; no second estimator. MCP servers are the ones the report saw in use.
 
