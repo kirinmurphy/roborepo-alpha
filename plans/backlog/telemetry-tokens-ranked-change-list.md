@@ -377,7 +377,8 @@ Phase 3: page
 
 - Rule checks in `scripts/test/telemetry-token-report-check.mjs`, each written to fail first:
   - three sessions at 100K tokens per tool call and one at 300K with 50 tool calls give
-    `long_sessions` 10M at stake, and the action is absent when every session is at the median;
+    `long_sessions` 10M at stake, and the action has status Checked when every session is at the
+    median;
   - a session with an untrusted tool-call count changes neither the median nor the sum;
   - an action below the floor has status Checked, and one whose rule lacks data has status Not
     measured with its reason;
