@@ -5,7 +5,9 @@ import { git } from "./plan-git.mjs";
 
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-export function reviewFreshness({ primary, markdown, tip, base, workingPath = primary, available = true }) {
+// `onBranch` says `tip` is a feature branch rather than the base branch itself; only then can a
+// merge of base be told apart from the branch's own work (see authoredSince).
+export function reviewFreshness({ primary, markdown, tip, base, workingPath = primary, available = true, onBranch = false }) {
   const parsed = parsePlanMarkdown(markdown);
   const result = parsed.review.result;
   const verdict = (state, reason, details = {}) => ({ state, reason, result, ...details });
@@ -37,12 +39,88 @@ export function reviewFreshness({ primary, markdown, tip, base, workingPath = pr
       return verdict("invalid", `the ${name} commit is not a resolvable full commit id`);
     }
   }
-  const changed = changedPaths(primary, result.commit, tip);
-  if (!changed) return verdict("unavailable", "the reviewed implementation could not be compared with the current tip");
-  if (changed.length) return verdict("stale", "implementation changed since review", { changedPaths: changed });
+  const since = implementationSince({ primary, from: result.commit, tip, base, onBranch });
+  if (since.failure) return verdict("unavailable", `the reviewed implementation could not be compared with the current tip: ${since.failure}`);
+  const walked = { authoredCommits: since.authored, overlapPaths: since.overlapPaths };
+  if (since.paths.length) return verdict("stale", "implementation changed since review", { changedPaths: since.paths, ...walked });
   const baseChanged = changedPaths(primary, result.baseCommit, base);
   if (!baseChanged) return verdict("unavailable", "the reviewed base could not be compared with the current base");
-  return verdict("fresh", null, { baseChangedPaths: baseChanged });
+  // Base reached the branch, so every base change since review arrived through the clean merges
+  // the walk accepted. Only a feature branch can say this: on base the check is trivially true.
+  const baseMerged = onBranch && git(primary, ["merge-base", "--is-ancestor", base, tip]).ok;
+  return verdict("fresh", null, { baseChangedPaths: baseChanged, baseMerged, ...walked });
+}
+
+// The implementation a reviewer has not seen between `from` and `tip`, as
+// { authored, paths, overlapPaths, offChain }, or { failure } naming why Git cannot compute it. On
+// a feature branch it is what authoredSince finds; on base every merge has a base parent, so the
+// plain diff stays the rule there.
+export function implementationSince({ primary, from, tip, base, onBranch }) {
+  if (onBranch) return authoredSince({ primary, from, tip, base });
+  const paths = changedPaths(primary, from, tip);
+  return paths ? { authored: [], paths, overlapPaths: [], offChain: false } : { failure: `git diff ${from} ${tip} failed` };
+}
+
+// Walks the first-parent commits after `from` up to `tip`. A clean base merge (a two-parent merge
+// whose second parent is on `base` and whose tree is exactly what `git merge-tree` produces for its
+// parents) adds nothing a person wrote; every other commit is authored, and contributes the paths
+// it changed. `overlapPaths` are the files a clean merge changed that the branch had also changed
+// against the merge base, which a scoped Validator pass reads.
+//
+// `offChain` marks a tip whose first-parent history no longer contains `from` (a reset or force
+// push): the approved code may be gone, so every path that differs from `from` is reported.
+function authoredSince({ primary, from, tip, base }) {
+  const chain = git(primary, ["rev-list", "--first-parent", tip]);
+  if (!chain.ok) return { failure: `git rev-list ${tip} failed` };
+  if (!chain.stdout.split("\n").includes(from)) {
+    const paths = changedPaths(primary, from, tip);
+    return paths ? { authored: [], paths, overlapPaths: [], offChain: true } : { failure: `git diff ${from} ${tip} failed` };
+  }
+  const commits = git(primary, ["rev-list", "--first-parent", "--reverse", `${from}..${tip}`]);
+  if (!commits.ok) return { failure: `git rev-list ${from}..${tip} failed` };
+  const authored = [];
+  const overlap = new Set();
+  for (const commit of commits.stdout.split("\n").filter(Boolean)) {
+    const judged = judgeCommit(primary, commit, base);
+    if (judged.failure) return judged;
+    if (judged.clean) judged.overlapPaths.forEach((file) => overlap.add(file));
+    else if (judged.paths.length) authored.push({ commit, paths: judged.paths });
+  }
+  const paths = [...new Set(authored.flatMap((item) => item.paths))].sort();
+  return { authored, paths, overlapPaths: [...overlap].sort(), offChain: false };
+}
+
+// One first-parent commit: { clean: true, overlapPaths } for a clean base merge, { clean: false,
+// paths } for authored work, or { failure } when Git cannot say. Every commit the walk visits comes
+// after `from`, so it has a first parent.
+function judgeCommit(primary, commit, base) {
+  const failed = (what) => ({ failure: `git ${what} failed for ${commit}` });
+  const line = git(primary, ["rev-list", "--parents", "-n", "1", commit]);
+  if (!line.ok) return failed("rev-list --parents");
+  const [, first, second, ...more] = line.stdout.split(" ");
+  if (!second || more.length || !git(primary, ["merge-base", "--is-ancestor", second, base]).ok) {
+    const paths = changedPaths(primary, first, commit);
+    return paths ? { clean: false, paths } : failed("diff");
+  }
+
+  // Exit 1 is a conflict. Modify/delete, rename, and binary conflicts leave no markers, so a
+  // resolution that kept Git's default tree is still a resolution someone chose.
+  const merged = git(primary, ["merge-tree", "--write-tree", "--name-only", "--no-messages", first, second]);
+  if (merged.status !== 0 && merged.status !== 1) {
+    return { failure: `git merge-tree --write-tree failed for ${commit} (Git 2.38 or later is required)${merged.stderr ? `: ${merged.stderr.split("\n")[0]}` : ""}` };
+  }
+  const [autoTree, ...conflicted] = merged.stdout.split("\n").filter(Boolean);
+  const resolved = changedPaths(primary, autoTree, commit);
+  if (!resolved) return failed("diff against the automatic merge");
+  if (merged.status === 1 || resolved.length) {
+    return { clean: false, paths: [...new Set([...conflicted, ...resolved])].sort() };
+  }
+  const brought = changedPaths(primary, first, commit);
+  const mergeBase = git(primary, ["merge-base", first, second]).stdout;
+  const branchOwn = mergeBase ? changedPaths(primary, mergeBase, first) : null;
+  if (!brought || !branchOwn) return failed("diff for the overlap with the branch's own work");
+  const own = new Set(branchOwn);
+  return { clean: true, overlapPaths: brought.filter((file) => own.has(file)) };
 }
 
 function changedPaths(primary, from, to) {

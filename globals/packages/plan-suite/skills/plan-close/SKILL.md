@@ -39,7 +39,7 @@ If the fast-forward is refused, because the local base branch has commits the re
 uncommitted edits in that checkout block it, stop and report the exact Git output. Never reset,
 rebase, stash, or create a merge commit to force it; those edits and commits belong to someone
 else. Merge only into the base branch: merging it into the plan's feature branch would move the
-branch tip past the reviewed commit and make the approval stale.
+branch past what its pull request merged.
 
 ## Inputs
 
@@ -189,14 +189,23 @@ Never run a check, check off an entry, or remove one here.
 
 ### 6. Confirm a fresh human approval
 
-Run `roborepo plans approval <plan> --json`. It reads `### Approval` under `## Review` and compares
-the reviewed implementation commit with the landed branch tip.
+Run `roborepo plans approval <plan> --json`. It reads `### Approval` under `## Review` and walks the
+branch's first-parent commits from the approved commit to the landed branch tip. A clean merge of
+the base branch (its tree is exactly what Git produced from its parents) keeps approval fresh; any
+other commit is authored work a human has not seen.
 
-- `fresh`: continue.
-- `stale`: the implementation changed after it was approved, for example when the base branch moved
-  before the merge. Refuse, name the changed paths, and direct the user to `/plan-review`.
-- `missing`, `not-approved`, or `invalid`: refuse and direct the user to `/plan-review`. Never write
-  or repair an approval here.
+- `fresh`: confirm the merged result passed. When the tip is past the approved commit, a
+  `### Verification` line must name the tip or a later commit with a passing gate run or green pull
+  request CI. Without one, refuse and direct the user to `/plan-review`, which records it without
+  asking them anything. Then continue.
+- `stale`: authored work landed after approval: a commit, or a merge whose conflicts were resolved by
+  hand. Refuse, name the `authoredCommits` and their `changedPaths`, and direct the user to
+  `/plan-review`, which reviews only those paths. A clean merge of base before the pull request
+  merged never makes it stale.
+- `missing` or `not-approved`: refuse and direct the user to `/plan-review`. Never write or repair an
+  approval here.
+- `invalid`: refuse. When the reason says Git 2.38 or later is required, tell the user to upgrade
+  Git, not to recreate the worktree; otherwise direct the user to `/plan-review`.
 - `unavailable`: the plan names a worktree whose branch cannot be resolved (the worktree was removed,
   or its HEAD is detached), so neither the approval nor the landing can be checked. Refuse, and ask
   the user to recreate the linked worktree with the same name on the plan's branch. Never compare
@@ -352,7 +361,7 @@ For unchecked `## Not tested` entries, quote or faithfully reproduce each entry 
 `Needs a person:` or `Blocked:` reason, and name `/plan-review` as the action that resolves it:
 only a person-only entry needs the user's own check, and review runs the rest. For `landed: unconfirmed`, name the branch/worktree, base branch,
 exact ancestry result, and the content-level check that is still needed. For a stale approval,
-name the approved commit, the branch tip, and the changed paths. Preserve all open issues in the
+name the approved commit, the branch tip, the authored commits, and the changed paths. Preserve all open issues in the
 plan's lifecycle folder; never check off a `## Not tested` entry here.
 
 End every blocked or refused report with: **Would you like help resolving any of these issues?**
