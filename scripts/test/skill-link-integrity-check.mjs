@@ -289,6 +289,17 @@ try {
     assert.throws(() => fs.lstatSync(staleLink), "update removes the orphan");
     assert.match(update.output, new RegExp(`removed: ${staleLink} `), "update prints the removal");
   }
+
+  // --- 10. A skill link that cannot be written fails the package enable ---
+  {
+    const home = seedHarnessHomes(makeTempDir("roborepo-skill-link-home-"));
+    const stateRoot = path.join(home, ".roborepo");
+    const skillsDir = path.join(home, ".claude", "skills");
+    fs.rmSync(skillsDir, { recursive: true, force: true });
+    fs.writeFileSync(skillsDir, "not a folder\n");
+    const enable = runNode([cli, "package", "enable", "telemetry"], envFor(home, stateRoot));
+    assert.notEqual(enable.status, 0, `enable reports the failed skill link:\n${enable.output}`);
+  }
 } finally {
   for (const dir of tempRoots) fs.rmSync(dir, { recursive: true, force: true });
 }
