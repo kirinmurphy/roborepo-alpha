@@ -102,6 +102,12 @@ function section(relativePath, heading) {
   return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
 }
 
+// Sentences of flattened text, without emphasis markers, split at sentence ends, list bullets, and
+// em-dash clauses.
+function sentences(text) {
+  return text.replace(/\*\*/g, "").split(/(?<=[.!?])\s+|\s+-\s+|\s+—\s+/).map((sentence) => sentence.trim()).filter(Boolean);
+}
+
 function assertLinks(text, target, message) {
   assert.ok(text.includes(target), message);
 }
@@ -163,7 +169,8 @@ function testReviewStaysReadOnly() {
   const validator = /^- \*\*Validator\*\*[^\n]*(?:\n(?!- |\s*\n)[^\n]*)*/m.exec(read(`${TECHNICAL_WRITING}/references/review-loop.md`))?.[0].replace(/\s+/g, " ") ?? "";
   assert.match(validator, /does not write|never (writes|rewrites|edits)|only (reports|output is a report)/i,
     "the Validator role must stay explicitly non-writing");
-  assert.match(validator, /\bonly (output is|produces|returns|reports)\b[^.]*\breport|\boutput is only (a |the )?report/i,
+  // The whole sentence is the report and nothing else: "a report and a separate score" fails.
+  assert.ok(sentences(validator).some((sentence) => /^(its )?only output is (a |the )?report( of (rule )?(violations|findings))?\.?$/i.test(sentence)),
     "the Validator's only output must be a report");
   assert.doesNotMatch(validator, /\b(rewrites|edits|revises) the (doc|document|draft)/i, "the Validator must not rewrite the document");
 }
@@ -176,9 +183,12 @@ function testCompletionGateIsVisibleFromTheEntryPoint() {
   const text = gate.replace(/\s+/g, " ");
   assert.match(text, /\b(do not|never) (present|deliver|call)\b[^.]*\bfinished\b[^.]*\buntil\b[^.]*\bloop\b/i,
     "the gate must make finishing wait until the Creator/Validator loop has run");
-  assert.match(text, /\b10[- ]pass cap\b|\bcap(ped)? (the loop )?at 10\b|\b10 (validator )?passes\b/i,
-    "the gate must name the 10-pass cap, not just its success condition");
-  assert.match(text, /\b(every|each) (validator )?pass\b[^.]*\b(surfaced|shown|reported)\b|\b(surface|show|report)\b[^.]*\b(every|each) (validator )?pass\b/i,
+  // Every cap the gate names is 10, and it names at least one: "at least 10 passes; the cap is 50" fails.
+  const caps = [...text.matchAll(/\b(\d+)[- ]pass cap\b|\bcap(?:ped)? (?:is |of |at )?(\d+)/gi)].map((match) => match[1] ?? match[2]);
+  assert.ok(caps.length > 0 && caps.every((cap) => cap === "10"), `the gate must name the 10-pass cap and no other (found: ${caps.join(", ") || "none"})`);
+  // A sentence that requires every pass to be shown, with no negation in it.
+  assert.ok(sentences(text).some((sentence) => /\b(every|each) (validator )?pass\b/i.test(sentence)
+      && /\b(surfaced|shown|reported)\b/i.test(sentence) && !/\b(not|never|no)\b|n't\b/i.test(sentence)),
     "the gate must require every pass to be observable");
 }
 
