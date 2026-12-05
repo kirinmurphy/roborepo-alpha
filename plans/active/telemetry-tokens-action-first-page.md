@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Build section 3 "What goes with problems", move Compare setups into Explore, move the prompt control under Do next, and build the repo-scoped prompt (the three open Phase 6 checklist items), then rerun the Validation Loop
+next_action: Run the Validation Loop over Phase 6 (commit 72031e81), fix what it finds, then read CI on pull request 106 and run /plan-execute to submit this plan for review
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -326,10 +326,10 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
 - Section 3, "What goes with problems", reads `conditions.comparisons` across every dimension and
   keeps the rows `comparisonPresentation` reads as more or fewer problems. A package and the skill
   it ships with the same name and problem show once, as the package. Rows that go with more
-  problems come first, largest difference first, at most five; each shows the counts with and
+  problems come first, largest difference first, at most three; each shows the counts with and
   without the condition, a change to try, and "Mark as tried", which prefills the change dialog
-  with that change, the page's repo scope and the problem kind. Rows that go with fewer problems
-  follow as one line each, with no control. With no such row, the section says how many
+  with that change, the page's repo scope (a repo row's own repo) and the problem kind. Rows that go
+  with fewer problems follow on one line, their counts in each entry's tooltip, with no control. With no such row, the section says how many
   comparisons still need sessions and points to Explore.
 - The change to try depends on the dimension: turn off the package or skill for a while, review
   what the repo loads, or try another harness or model on similar tasks. Copy never names a
@@ -365,10 +365,10 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
 - [x] Claude Code captures count each model response once; older Claude Code sessions are marked
   overstated, left out of Compare setups, and flagged on spike comparisons (user decision,
   2026-12-01)
-- [ ] Phase 6: section 3 "What goes with problems" with a change to try per row; Compare setups in
+- [x] Phase 6: section 3 "What goes with problems" with a change to try per row; Compare setups in
   Explore
-- [ ] Phase 6: "Copy agent prompt" at the foot of section 2; prompt's third block from section 3
-- [ ] Phase 6: repo-scoped prompt names the repo, compares it with all repos, and separates repo
+- [x] Phase 6: "Copy agent prompt" at the foot of section 2; prompt's third block from section 3
+- [x] Phase 6: repo-scoped prompt names the repo, compares it with all repos, and separates repo
   changes from global ones
 
 ## Validation
@@ -569,6 +569,13 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   (`portal-style-scale-check.mjs` passes), and the phone-width rules for the raw table, the data
   notice and the header are kept. Telemetry checks (correctness, token report, detector rules,
   capture, oracle core) and docs references pass; portal browser checks 123 of 123 pass
+- CI at f1ff6d1f (the merge of `main`): passed on ubuntu, macOS and the Windows installer
+- Phase 6 at 72031e81: `telemetry-token-report-check.mjs` (section 3 rows, merge, cap, change per
+  dimension, scoped prompt), correctness and detector-rule checks, `portal-style-scale-check.mjs`
+  and docs references pass; portal browser checks for the Tokens page, conditions and
+  documentation pass 20 of 20; `bash scripts/doctor.sh --quiet` passes. Seen in the page on the
+  user's real report: four rows' worth of conditions lead section 3, and on the roborepo-alpha page
+  the copied prompt names the repo and compares 138 of 156 sessions with all repos
 
 ## Decision Log
 
@@ -714,6 +721,11 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   user's data each rests on 3 problem sessions per side, and states those counts beside each row.
   Alternative: a stricter floor for this section, which would leave it empty on that data and
   differ from the rule the Explore cards and the change comparisons use.
+- 2026-12-05 (execution): Section 3 shows at most three conditions that go with more problems, and
+  those that go with fewer on one line. With five rows and a list, the "Explore" summary sat at
+  2,100 pixels on the demo report, past the two-screen budget the page check holds at 1,800.
+  Alternative: keep five rows and raise the budget, which drops Did your change work below the
+  second screen.
 - 2026-12-05 (execution): The repo-scoped prompt fetches the all-repos report when the prompt is
   copied, not on each render. Alternative: fetch on every report poll, which doubles report
   requests on a scoped page for a control used rarely.
