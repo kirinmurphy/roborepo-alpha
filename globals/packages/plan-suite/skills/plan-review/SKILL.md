@@ -147,7 +147,11 @@ when the branch has none, so CI starts on the merged result while the review che
 The base branch gained commits after review: `roborepo plans merge-readiness <plan> --json` fails
 its "reviewed base implementation is current" check, or `roborepo plans approval <plan> --json`
 reports `review.baseChangedPaths` while `review.baseMerged` is false. This holds after the human
-approved, too. Bring the base in and renew the evidence without asking first:
+approved, too. It also applies when a clean merge already landed but its evidence did not: the
+approval or Result is fresh, the tip is past the approved or reviewed commit, and no
+`### Verification` line names the tip or a later commit with a passing gate or green CI (a review
+interrupted after the push, or a `/plan-close` refusal for that line). Step 1 then merges nothing;
+run the rest. Bring the base in and renew the evidence without asking first:
 
 1. Run `roborepo plans sync-base --base <base> --json` from the plan's worktree, and resolve any
    conflict as above. When it reports `landed`, the pull request already merged: stop this path and

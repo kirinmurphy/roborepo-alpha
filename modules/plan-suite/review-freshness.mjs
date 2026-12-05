@@ -110,7 +110,10 @@ function judgeCommit(primary, commit, base) {
   // resolution that kept Git's default tree is still a resolution someone chose.
   const merged = git(primary, ["merge-tree", "--write-tree", "--name-only", "--no-messages", first, second]);
   if (merged.status !== 0 && merged.status !== 1) {
-    return { failure: `git merge-tree --write-tree failed for ${commit} (Git 2.38 or later is required)${merged.stderr ? `: ${merged.stderr.split("\n")[0]}` : ""}` };
+    // Git before 2.38 rejects `--write-tree` as a usage error (exit 129); other exits are real failures.
+    const tooOld = merged.status === 129 || /write-tree/.test(merged.stderr);
+    const detail = merged.stderr ? `: ${merged.stderr.split("\n")[0]}` : ` (exit ${merged.status ?? "timeout"})`;
+    return { failure: `git merge-tree --write-tree failed for ${commit}${tooOld ? " (Git 2.38 or later is required)" : ""}${detail}` };
   }
   const [autoTree, ...conflicted] = merged.stdout.split("\n").filter(Boolean);
   const resolved = changedPaths(primary, autoTree, commit);

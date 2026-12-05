@@ -158,6 +158,7 @@ export function mergeReadiness({ primary, record, base = "main" }) {
   // branch: the fresh review then means each of them arrived through a clean merge.
   const basePaths = approval.review.baseChangedPaths || [];
   const baseObserved = !basePaths.length ? "no implementation changes on base"
+    : approval.review.state !== "fresh" ? `review is ${approval.review.state}`
     : approval.review.baseMerged ? `${basePaths.length} base path${basePaths.length === 1 ? "" : "s"} merged cleanly since review`
       : basePaths.join("; ");
   check("reviewed base implementation is current", approval.review.state === "fresh" && (!basePaths.length || approval.review.baseMerged), baseObserved,

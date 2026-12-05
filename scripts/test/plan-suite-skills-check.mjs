@@ -507,7 +507,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     // keeps approval, and only hand-resolved changes go back to the human.
     "Never ask the human whether to merge the base branch in",
     "#### When only the base moved",
-    "This holds after the human approved, too. Bring the base in and renew the evidence without asking first",
+    "This holds after the human approved, too.",
+    "It also applies when a clean merge already landed but its evidence did not",
+    "Bring the base in and renew the evidence without asking first",
     "A merge that needed no hand resolution keeps a recorded approval and review Result fresh",
     "run a Validator pass scoped to those paths over the merged result",
     "Approval still `fresh`: ask the human nothing",
