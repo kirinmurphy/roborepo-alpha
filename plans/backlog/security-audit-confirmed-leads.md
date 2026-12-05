@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Answer the two design questions under Open questions (how hooks trust the development checkout, and how read-only Git scans neutralize filters), then run /plan-promote on this plan.
+next_action: Both design choices are decided; run /plan-promote on this plan to refine the checklist and move it to ready.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27"]
@@ -187,8 +187,9 @@ sandbox does not let an agent write `~/.gitconfig`.
   `scripts/cli/telemetry-capture.mjs`. The FOLLOW-UP comment in `git-exec.mjs` already names
   `telemetry-capture.mjs` as unmigrated; `plan-git.mjs` is a fourth copy it does not list.
 - Neutralize filter drivers defined in the repository's local config, for both read-only scans and
-  the `sync-base` merge. Git has no single switch for this; the recommended mechanism is an open
-  design question below.
+  the `sync-base` merge: list `filter.*` keys with `git config --local --get-regexp` and pass
+  `-c filter.<name>.clean=cat -c filter.<name>.smudge=cat -c filter.<name>.process=` for each.
+  Drivers from global config still run, so Git LFS (which installs its driver there) keeps working.
 
 Regression tests: `scripts/test/git-exec-identity-check.mjs` gains the lead-9 fixture (clean filter
 marker must not appear after `defaultRunGit` status); a new check runs `roborepo plans sync-base`
@@ -212,11 +213,14 @@ Two parts:
 1. **Validate `temporaryLocations`** in the three hooks that read it
    (`globals/harnesses/claude/hooks/repo-write-scope.mjs` and both copies of
    `protected-branch-push.mjs`): refuse an entry that is the home folder, an ancestor of it, or `/`,
-   and expand `~` and `~/` the same way in all three. This closes the cheapest escalation
-   whatever is chosen in part 2.
-2. **Stop trusting the live checkout.** The recommended option is in Open questions: hooks read a
-   snapshot of `agent-permissions.json` and the hook-loaded modules that `roborepo update` (an `ask`
-   rule) copies under the state root, instead of reading the checkout recorded in `app-root.json`.
+   and expand `~` and `~/` the same way in all three. This closes the cheapest escalation on its
+   own.
+2. **Stop trusting the live checkout.** `roborepo update`, which already has an `ask` rule, copies
+   `agent-permissions.json` and the modules hooks import (today `modules/retention/`) under the state
+   root. The five hooks that read `app-root.json` today (`repo-write-scope.mjs`, both copies of
+   `protected-branch-push.mjs`, Codex `permission-check.mjs`, and `prune-side-session-notes.mjs`)
+   read only that copy, never the checkout recorded there. A policy or hook-module edit in the development checkout
+   applies after the next `roborepo update`.
 
 Regression tests: `repo-write-scope-check.mjs` and `protected-branch-push-check.mjs` with a `~/`
 entry keep asking; for part 2, a check that edits the recorded checkout's manifest and asserts the
@@ -258,7 +262,7 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
 - [ ] C: neutralize repository-local filter drivers for scans and the sync-base merge (after the open question is answered); add marker fixtures
 - [ ] D: framing headers, URL scheme allowlist, remove `/api/insights-llm`; add route and UI checks
 - [ ] E1: validate `temporaryLocations` in the three hooks that read it
-- [ ] E2: implement the chosen app-root trust option
+- [ ] E2: copy the policy manifest and hook-loaded modules at `roborepo update`; point hooks at the copy
 - [ ] F: restrict `defaultEnabled` to bundled packages; show both fields in the install preview
 - [ ] Lower-priority hardening items
 - [ ] Rerun the confirmed-lead fixtures from Current state against the branch and record results
@@ -280,7 +284,8 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
 - Tightening hook allows can add prompts for commands people run often. The Validation list names
   the common ones to keep prompt-free.
 - Neutralizing filters can misreport dirty state, or break a `sync-base` merge, in a repository
-  whose filter driver is defined only in its local config; see Open questions.
+  whose filter driver is defined only in its local config. Such a repository is rare (Git LFS
+  configures its driver globally); the Decision Log records why this was accepted.
 - The hardened seam adds `--no-optional-locks` to plan-suite and telemetry Git calls; status reads
   then skip refreshing the index, which can make the next one slower.
 - Moving hooks to a snapshot (E2) means a manifest edit in the development checkout no longer takes
@@ -288,36 +293,17 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
 
 ## Open questions
 
-Design decisions:
-
-1. **How should hooks trust the development checkout (E2)?**
-   - **Snapshot at update (recommended):** `roborepo update` copies the manifest and hook-loaded
-     modules under the state root; hooks read only that copy. Gains: every policy change passes an
-     `ask` rule. Costs: a manifest edit needs an update before it applies.
-   - **Prompt on writes:** `repo-write-scope.mjs` asks before writes to the manifest and hook-loaded
-     modules in the recorded checkout. Gains: no new copy step. Costs: frequent prompts while
-     developing RoboRepo, and Bash writes from the sandbox (allowed inside the checkout) bypass it.
-2. **How should RoboRepo's Git calls neutralize repository-local filter drivers (C)?**
-   - **Override local-only drivers (recommended):** list `filter.*` keys with
-     `git config --local --get-regexp` and pass `-c filter.<name>.clean=cat -c
-     filter.<name>.smudge=cat -c filter.<name>.process=` for each. Drivers from global config (Git
-     LFS writes its driver there) still run. Gains: no agent-planted program runs, LFS works.
-     Costs: a repository whose real filter lives only in local config shows wrong dirty state, and
-     `sync-base` merges its files unfiltered.
-   - **Refuse when local drivers exist:** Runtime reports dirty state as unknown and `sync-base`
-     refuses with a message. Gains: never a wrong answer. Costs: those repositories lose both.
-
 Checks that need a person (harness or browser behavior an agent here cannot observe):
 
-3. Lead 4/5: in a Claude Code session with the generated settings, does a hook `allow` skip the
+1. Lead 4/5: in a Claude Code session with the generated settings, does a hook `allow` skip the
    prompt for a Bash call with `dangerouslyDisableSandbox: true`? Run
    `node -e "console.log(1)" --pretty tsc` with the sandbox disabled and note whether a prompt
    appears. The fix in A applies either way; the answer sets how urgent it is.
-4. Lead 12: in a session started under a git-tracked folder, does Claude Code's protected-path
+2. Lead 12: in a session started under a git-tracked folder, does Claude Code's protected-path
    prompt for `.zshrc` or `.claude/settings.json` still appear when the hook returns `allow`?
-5. Lead 6: can a sandboxed command reach `127.0.0.1:<port>` through the sandbox's HTTP proxy, and
+3. Lead 6: can a sandboxed command reach `127.0.0.1:<port>` through the sandbox's HTTP proxy, and
    can a Codex sandboxed exec connect to loopback? A yes reopens lead 6 (the portal token).
-6. Leads 8, 13, 14 in the developer's browser: does a `javascript:` link with `target=_blank` run in
+4. Leads 8, 13, 14 in the developer's browser: does a `javascript:` link with `target=_blank` run in
    the portal origin; can a public HTTPS page send a no-cors GET to `http://127.0.0.1:4317`; can it
    frame `/agents`? The fixes in D apply either way.
 
@@ -328,5 +314,16 @@ Checks that need a person (harness or browser behavior an agent here cannot obse
 - `manifests/inventory/agent-permissions.json`: update the `inspect-install` `description`, which
   says none of its commands mutate config, to match the narrowed list. No file under `docs/`
   describes these behaviors.
-- If E2 lands as a snapshot, the development guide for RoboRepo itself must say that manifest and
-  hook-module edits apply after `roborepo update`.
+- The repo-local guidance for developing RoboRepo itself must say that edits to
+  `agent-permissions.json` and hook-loaded modules apply after `roborepo update` (E2).
+
+## Decision Log
+
+- 2026-12-05 — **Hooks trust a copy, not the development checkout (E2).** The user chose this over
+  prompting on writes to the manifest and hook-loaded modules. Prompting would fire on ordinary
+  RoboRepo development, and sandboxed Bash writes inside the checkout would bypass it. Cost: those
+  edits apply only after `roborepo update`.
+- 2026-12-05 — **Neutralize only repository-local filter drivers (C).** The user chose this over
+  refusing to scan or merge when a repository defines local filter drivers. Global drivers such as
+  Git LFS keep working. Cost: a repository whose real filter lives only in local config shows wrong
+  dirty state and merges unfiltered.
