@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "update-main"
+  ],
+  "kind": "command",
+  "title": "update-main",
+  "description": "Fast-forward the primary checkout's default branch to the remote, refusing anything else",
+  "order": 50,
+  "usage": "roborepo delivery update-main [<remote>] [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "update-main"
+    ]
+  }
+}
