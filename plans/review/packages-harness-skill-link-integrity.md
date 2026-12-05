@@ -399,3 +399,29 @@ None.
 
 None in this plan. The Windows broken-link repair check is deferred to [[0pzhhong]] (see Decision
 Log, 2026-12-05 user decision).
+
+## Completion
+
+Landed through PR #125 on 2026-12-05. RoboRepo now refuses every skill-link write into a real home
+while its state folder sits in a temporary directory, `roborepo update` repairs a broken link at a
+RoboRepo skill's name, and `doctor --installed`, `skill prune-orphans`, and `update` count the same
+links as orphaned, with `update` removing them. The shell installer and Node resolve the state
+folder the same way, including relative and oddly spelled paths. All goals are met; the Windows
+installer's repair is verified by the Windows lifecycle plan instead.
+
+## Verification
+
+- Approved commit: c37a4bbbc7114cab75c16e7d2310889974b7b7a9 (fresh at close)
+- Absorbing commit: 4ce6f68809580c09a6e5028e873e03f926fbf002
+- The absorbing commit's files are identical to the approved commit (`git diff --stat` empty)
+- CI at 4ce6f688 on main: `check (ubuntu-latest)`, `check (macos-latest)`, `windows-installer` →
+  success
+- At the landed tree: `node scripts/test/skill-link-integrity-check.mjs` → ok (11 cases);
+  `node scripts/test/config-mutate-skill-characterization-check.mjs` → ok;
+  `node scripts/test/harness-write-guard-check.mjs` → ok
+- Docs of record checked against the landed code (review Validator pass 7, identical tree):
+  `docs/internal/test-scenarios.md`, `docs/user/reference/config-collision-handling.md`,
+  `docs/internal/skills-and-commands.md`, and both command-definition descriptions
+- Implementation review reused from the review's clean Validator pass 7 at c37a4bbb, whose tree is
+  the landed tree
+- Not verified here: the Windows installer replacing a dangling link (deferred to [[0pzhhong]])
