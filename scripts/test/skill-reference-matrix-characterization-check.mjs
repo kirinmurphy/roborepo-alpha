@@ -163,7 +163,8 @@ function testReviewStaysReadOnly() {
   const validator = /^- \*\*Validator\*\*[^\n]*(?:\n(?!- |\s*\n)[^\n]*)*/m.exec(read(`${TECHNICAL_WRITING}/references/review-loop.md`))?.[0].replace(/\s+/g, " ") ?? "";
   assert.match(validator, /does not write|never (writes|rewrites|edits)|only (reports|output is a report)/i,
     "the Validator role must stay explicitly non-writing");
-  assert.match(validator, /report/i, "the Validator's output must be a report");
+  assert.match(validator, /\bonly (output is|produces|returns|reports)\b[^.]*\breport|\boutput is only (a |the )?report/i,
+    "the Validator's only output must be a report");
   assert.doesNotMatch(validator, /\b(rewrites|edits|revises) the (doc|document|draft)/i, "the Validator must not rewrite the document");
 }
 
@@ -173,9 +174,12 @@ function testCompletionGateIsVisibleFromTheEntryPoint() {
   const gate = section(`${TECHNICAL_WRITING}/SKILL.md`, "## Completion Gate");
   assertLinks(gate, "references/review-loop.md", "the completion gate must point at the loop it requires");
   const text = gate.replace(/\s+/g, " ");
-  assert.match(text, /\b(do not|never) (present|deliver|call)\b[^.]*\bfinished\b/i, "the gate must state the condition that makes completion invalid");
-  assert.match(text, /\b10\b[- ]pass|pass cap/i, "the gate must name the loop's termination condition, not just its success condition");
-  assert.match(text, /surfaced|shown to the user|reported to the user/i, "the gate must require each pass to be observable");
+  assert.match(text, /\b(do not|never) (present|deliver|call)\b[^.]*\bfinished\b[^.]*\buntil\b[^.]*\bloop\b/i,
+    "the gate must make finishing wait until the Creator/Validator loop has run");
+  assert.match(text, /\b10[- ]pass cap\b|\bcap(ped)? (the loop )?at 10\b|\b10 (validator )?passes\b/i,
+    "the gate must name the 10-pass cap, not just its success condition");
+  assert.match(text, /\b(every|each) (validator )?pass\b[^.]*\b(surfaced|shown|reported)\b|\b(surface|show|report)\b[^.]*\b(every|each) (validator )?pass\b/i,
+    "the gate must require every pass to be observable");
 }
 
 // The scope mismatch this fixes: `write` authored documents under representation.md, but the

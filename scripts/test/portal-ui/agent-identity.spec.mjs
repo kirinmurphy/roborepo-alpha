@@ -156,24 +156,31 @@ test.describe("Agent GitHub account", () => {
       expect(response.ok()).toBe(true);
     }
   });
-  // Each cleanup step runs even when an earlier one fails, and the first failure is still reported.
+  // Each cleanup step runs even when an earlier one fails. The first failure is the one reported, and
+  // any later ones ride along with it, so a cleanup error never hides the removal error that caused it.
   test.afterAll(async () => {
-    try {
-      if (api) {
-        try {
-          const token = await portalTokenOf(api);
-          const { sources } = await (await api.get("/api/repositories/sources")).json();
-          for (const source of sources) {
-            const response = await api.post(`/api/repositories/sources/${source.id}/remove`, { headers: { "X-Cli-Portal-Token": token } });
-            expect(response.ok()).toBe(true);
-          }
-        } finally {
-          await api.dispose();
-        }
+    const failures = [];
+    const attempt = async (step) => {
+      try {
+        await step();
+      } catch (error) {
+        failures.push(error);
       }
-    } finally {
-      if (fx) removeFixtureContents(fx);
+    };
+    if (api) {
+      await attempt(async () => {
+        const token = await portalTokenOf(api);
+        const { sources } = await (await api.get("/api/repositories/sources")).json();
+        for (const source of sources) {
+          const response = await api.post(`/api/repositories/sources/${source.id}/remove`, { headers: { "X-Cli-Portal-Token": token } });
+          expect(response.ok()).toBe(true);
+        }
+      });
+      await attempt(() => api.dispose());
     }
+    if (fx) await attempt(() => removeFixtureContents(fx));
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, `cleanup failed: ${failures[0].message}`);
   });
 
   // Answers the account route with `accountNext()`, each repo route with `repoNext(name)` (or
