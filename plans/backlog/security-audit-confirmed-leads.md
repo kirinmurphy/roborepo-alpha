@@ -180,6 +180,9 @@ fails today.
 
 ### B. Command rules (leads 2, 3)
 
+In `manifests/inventory/agent-permissions.json`, a **behavior** is a named group of commands (for
+example `inspect-install`) that shares one bucket: `allow`, `ask` or `deny`.
+
 Invariant: a command in the `allow` bucket of `manifests/inventory/agent-permissions.json` is either
 read only, or a guarded command that validates its own target and runs no program the agent chose.
 Any other command that mutates and runs outside the sandbox needs an `ask` rule.
@@ -327,7 +330,7 @@ These are not confirmed leads. Do them after A–F if time allows; each names th
 | Audit the three areas the first security audit skipped (`x29i67oz`) | backlog | Unlanded, separate scope | Non-goal here; no shared files |
 | Audit Every Third-Party Package Before It Installs or Updates (`4qzo8h0s`) | backlog; its dependency Package Management Part 04 (`jdsobwn`) has completed | Unlanded, adjacent | Its reviewer runs before install; group F changes what an installed package may do. Whichever lands second keeps both the preview fields and the review step |
 | Audit Global Agent Permissions Management (`permva27`) | backlog | Unlanded, adjacent | It may redesign how permissions are presented; group B only moves commands between buckets and adds a check, which a redesign would carry over |
-| Git Exec Consolidation (`git-exec-consolidation`) | backlog | Unlanded, overlapping (plan-vs-plan) | Both migrate Git callers onto the hardened Git runner. This plan takes `plan-git.mjs` and the `telemetry-capture.mjs` calls; that plan should drop them when it is promoted |
+| Git Exec Consolidation (`git-exec-consolidation`) | backlog | Unlanded, overlapping (plan-vs-plan) | Both migrate Git callers onto the hardened Git runner. This plan takes `plan-git.mjs` and the `telemetry-capture.mjs` calls; that plan should drop the `telemetry-capture.mjs` calls when it is promoted (`plan-git.mjs` is not in its list) |
 | Approval Survives Clean Merges of the Base Branch (`d9ywaa8d`) | review, PR #126 open | Unlanded, no shared files | It changes how approval reads sync-base merges; it does not touch `plan-git.mjs` or `sync-base.mjs`'s Git runner |
 | Make the Tokens Page Lead With What to Change (`5c9yallm`) | active | Unlanded, same file | It edits token counting in `telemetry-capture.mjs`; group C edits only that file's Git calls. Expect a textual merge, not a behavior conflict |
 
@@ -351,13 +354,17 @@ developed. Implementation may reorder within a tier.
       `protected-branch-push-check.mjs`
 - [ ] B: narrow `inspect-install` to read-only leaves; move `plans validate` and `plans repair` to
       `plan-store-commands`; add `ask` rules for `telemetry disable`, `telemetry purge`,
-      `git worktrees discard`; settle `plans stop-servers` (check named under group B); add the
+      `git worktrees discard`; settle `plans stop-servers` (assert in
+      `scripts/test/plan-suite-commands-check.mjs`, or move it to `ask` and assert that in
+      `scripts/test/agent-permission-defaults-check.mjs`); add the
       allow-vs-excluded check to `scripts/test/agent-permission-defaults-check.mjs`
 - [ ] C1: move `plan-git.mjs` `git()` (60-second timeout) and the two `telemetry-capture.mjs` Git
       calls (1.5-second default) onto `runGitProcessSync`; `plan-sync-base-check.mjs` and
       `telemetry-capture-signals-check.mjs` still pass
 - [ ] C2: neutralize repository-local filter drivers in `runGitProcessSync`; add the lead-9, lead-2
-      and lead-10 fixtures and the signed-commit fixture to the three checks named under group C
+      and lead-10 fixtures and the signed-commit fixture to
+      `scripts/test/git-exec-identity-check.mjs`, `scripts/test/plan-sync-base-check.mjs` and
+      `scripts/test/telemetry-capture-signals-check.mjs`
 - [ ] F: `selectedRootIds` honors `defaultEnabled` only for built-in sources; the install preview
       shows `defaultEnabled` and `presentation.visibility`; extend `package-catalog-check.mjs`
 - [ ] D1: framing headers in `portal-routes-http.mjs` and removal of `/api/insights-llm`; extend
@@ -378,7 +385,8 @@ developed. Implementation may reorder within a tier.
 - [ ] Documentation updates listed under Documentation impact;
       `scripts/test/docs-reference-check.mjs` and `scripts/test/markdown-render-check.mjs` pass
 - [ ] Lower-priority hardening items, each with the check it names
-- [ ] Rerun the lead fixtures (see Validation) against the branch and record the results
+- [ ] Confirm each lead in the Validation list is encoded by one of the regression tests above, and
+      record the results; the scratch fixtures may be gone by then
 
 ## Validation
 
@@ -388,10 +396,10 @@ developed. Implementation may reorder within a tier.
   their source unchanged since.)
 - `npm test` and `npm run check` (`scripts/test/ci.sh`) pass (the change touches hooks, permission
   manifests and generated settings, so the full gate applies).
-- Rerunning the lead fixtures against the branch gives: no `allow` for any lead-4, 5, 11 or 12
-  payload; no marker for leads 1, 2, 9, 10; lead 3's apply prompts; lead 7's rules do not render;
-  lead 8's `javascript:` url is dropped and renders no anchor; `/agents` carries the framing
-  headers; GET `/api/insights-llm` spawns nothing.
+- The regression tests, which encode the lead fixtures, show on the branch: no `allow` for any
+  lead-4, 5, 11 or 12 payload; no marker for leads 1, 2, 9, 10; lead 3's apply prompts; lead 7's
+  rules do not render; lead 8's `javascript:` url is dropped and renders no anchor; `/agents`
+  carries the framing headers; GET `/api/insights-llm` spawns nothing.
 - Ordinary work keeps working without new prompts: `pnpm build`, `npx tsc --noEmit`, a plain
   feature-branch push, in-repo edits, `roborepo plans sync-base` in a real plan worktree, Runtime
   dirty state for a repo without filters.
