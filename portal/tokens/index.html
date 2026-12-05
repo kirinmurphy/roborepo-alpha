@@ -72,8 +72,9 @@
             <div class="panel problem-conditions-panel">
               <ol id="problem-conditions-more" class="problem-conditions"></ol>
               <p id="problem-conditions-empty" class="problem-conditions-empty" hidden></p>
+              <p id="problem-conditions-expected" class="problem-conditions-fewer" hidden></p>
               <p id="problem-conditions-fewer-block" class="problem-conditions-fewer" hidden><span class="problem-conditions-sub">Goes with fewer problems:</span> <span id="problem-conditions-fewer"></span></p>
-              <p class="condition-ledger-note">Association only: sessions with and without a condition do different work. Mark a change as tried, and the section below judges whether problems drop.</p>
+              <p class="condition-ledger-note">Association only: heavy work done on purpose goes with big sessions. Mark such a row Expected to hide it.</p>
             </div>
           </div>
         </section>
@@ -184,7 +185,13 @@
       </article>
     </template>
     <template id="problem-condition-template">
-      <li class="problem-condition"><div class="problem-condition-head"><span class="problem-condition-kind" data-kind></span><strong data-name></strong><span class="problem-condition-outcome" data-outcome></span><button type="button" data-tried>Mark as tried</button></div><p><span class="problem-condition-change" data-change></span> <span class="problem-condition-evidence" data-evidence></span></p></li>
+      <li class="problem-condition"><div class="problem-condition-head"><span class="problem-condition-kind" data-kind></span><strong data-name></strong><span class="problem-condition-outcome" data-outcome></span><span class="problem-condition-evidence" data-evidence></span><span class="problem-condition-buttons"><button type="button" data-sessions aria-expanded="false"></button><button type="button" data-expected title="Hide this row: the problems came from work you meant to do">Expected</button><button type="button" data-tried hidden>Mark as tried</button></span></div><p class="problem-condition-change" data-change></p><ul class="problem-condition-sessions" data-session-list hidden></ul></li>
+    </template>
+    <template id="problem-condition-session-template">
+      <li><button type="button"><span class="problem-condition-date" data-date></span> <span data-title></span> <span class="problem-condition-cause" data-cause></span></button></li>
+    </template>
+    <template id="problem-condition-expected-template">
+      <span class="problem-condition-marked"><strong data-name></strong> <button type="button">Undo</button></span>
     </template>
     <template id="problem-condition-fewer-template"><span class="problem-condition-fewer"><span data-kind></span> <strong data-name></strong> (<span data-outcome></span>)</span></template>
     <template id="setup-row-template"><tr><td data-kind></td><th scope="row" data-setup></th><td class="num" data-sessions></td><td class="num" data-median></td><td class="num" data-per-call></td><td data-evidence></td></tr></template>

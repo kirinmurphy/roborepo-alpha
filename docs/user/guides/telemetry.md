@@ -17,8 +17,8 @@ If the page asks you to turn on telemetry, enable it and run a session in an ins
 harness. Until the first capture arrives, the page may show a **simulated tracking report** built
 from sample data. Recording changes requires live telemetry.
 
-A typical visit: read **Where your tokens go**, pick a change under **Do next** or
-**What goes with problems**, make it, and select **Mark as tried**. Later sessions show under
+A typical visit: read **Where your tokens go**, pick a change under **Do next**, or open the sessions
+behind a row under **What goes with problems**, make the change, and select **Mark as tried**. Later sessions show under
 **Did your change work** whether problems became less frequent. **Copy agent prompt**, under the
 **Do next** actions, copies the first three sections as text you can paste into an agent session.
 
@@ -83,31 +83,41 @@ change.
 ## What goes with problems
 
 The packages, skills, repos, harnesses and models whose sessions had clearly more or fewer problems
-(spikes, loops or read warnings) than sessions without them. Each row shows the counts it rests on:
-"3 of 68 sessions with it · 3 of 142 without" means 3 of the 68 sessions that had the condition had
-the problem, against 3 of the 142 that did not.
+(spikes, loops or read warnings) than sessions without them. Each row is one line: the condition,
+how much more often the problem came with it, and the session counts, such as "6 vs 3 sessions".
+Hover the counts for the full comparison: "6 of 68 sessions with it · 3 of 142 without".
 
-A row appears only when the comparison has at least 10 sessions on each side, at least 3 sessions
-with the problem on each side, and rates more than 20% apart. Up to three rows that go with more
-problems lead, largest difference first. Each names a change to try:
+A row appears only when the comparison has at least 10 sessions on each side, rates more than 20%
+apart, and at least 5 sessions with the problem on the side that has more of it. Fewer than that is
+a handful of sessions, often one stretch of deliberate work, so the section says nothing stands out
+yet. Up to three rows that go with more problems lead, largest difference first.
 
-| Condition | Change to try |
-| --- | --- |
-| Package or skill | Turn it off for a week |
-| Repo | Review what the repo loads: its instruction files and project skills |
-| Harness or model | Run similar tasks in another harness, or on another model |
+A condition goes with problems; it does not cause them. So a row does not tell you to turn
+something off. Instead:
 
-**Mark as tried** opens the change form with that change, the problem to watch and, for a repo, the
-repo filled in, so [Did your change work](#did-your-change-work) can judge it. Up to three
-conditions that go with fewer problems follow on one line; hover one for its counts.
+- **N sessions** lists the sessions behind the row, each with its measured cause. Select one to
+  open it.
+- When most of those sessions share a measured cause, such as a large file read, the row names the
+  fix for that cause, and **Mark as tried** opens the change form with it, the problem to watch and,
+  for a repo, the repo, so [Did your change work](#did-your-change-work) can judge it.
+- When the causes are unknown or split, the row says to open the sessions before changing anything.
+- **Expected** hides a row whose problems came from work you meant to do, such as running an audit
+  across a whole app. The section lists hidden rows with **Undo**. The marks are kept in this
+  browser, and the copied agent prompt tells the agent not to recommend changing them.
 
-A package and a skill with the same name show once, as the package. When nothing clears the rules,
-the section says how many comparisons still need sessions. The raw counts for repos, packages and
-skills are under [Do problems follow a condition?](#do-problems-follow-a-condition); harness and
-model comparisons have no counts view of their own.
+Up to three conditions that go with fewer problems follow on one line; hover one for its counts.
+A package and a skill with the same name show once, as the package. The raw counts for repos,
+packages and skills are under [Do problems follow a condition?](#do-problems-follow-a-condition);
+harness and model comparisons have no counts view of their own.
 
-Read each row as an association: sessions with and without a condition do different work. Small
-counts like 3 against 3 are a reason to try a change and watch it, not proof of a cause.
+### What a spike is
+
+A spike is a turn whose token count grew far more than your usual turn: at least your average growth
+plus twice its usual spread, and never less than 50,000 tokens. Most of that growth is context the
+agent re-reads on every model call, so long, context-heavy work produces spikes naturally. A spike
+means "unusual for you", not "something went wrong". Its cause is named only when the size of the
+tool result before it was recorded: one large result (a file, a command's output, an MCP result), or
+context that grew over many turns.
 
 ## Did your change work
 

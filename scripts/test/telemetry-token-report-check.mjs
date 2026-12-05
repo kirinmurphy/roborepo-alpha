@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { deriveInsights, rankActions, actionLine } from "../cli/telemetry-insights.mjs";
 import { MAX_ACTIONS, ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
-import { setupRows, problemConditions, buildAgentPrompt, MAX_PROBLEM_CONDITIONS } from "../../portal/tokens/report-model.js";
+import { setupRows, problemConditions, buildAgentPrompt, conditionKey, MAX_PROBLEM_CONDITIONS, MIN_PROBLEM_SESSIONS } from "../../portal/tokens/report-model.js";
 
 // What the report says about where tokens go and which changes to make first: the token split,
 // how concentrated usage is, startup context, and the ranked action list shared with the CLI.
@@ -42,6 +42,9 @@ testCommandLineReportPrintsTheSameActions();
 testSetupRowsCompareEachHarness();
 testProblemConditionsLeadWithClearDifferences();
 testProblemConditionsSayWhatIsStillNeeded();
+testProblemConditionsNameAChangeOnlyFromAMeasuredCause();
+testProblemConditionsWaitForEnoughProblemSessions();
+testExpectedRowsLeaveThePageAndThePrompt();
 testScopedPromptComparesTheRepoWithAllRepos();
 console.log("telemetry token report checks passed");
 
@@ -247,13 +250,9 @@ function testProblemConditionsLeadWithClearDifferences() {
   const { more, fewer, waiting } = problemConditions(report);
   assert.deepEqual(more.map((row) => [row.kind, row.name]), [["Repo", "api"], ["Harness", "Alpha Agent"], ["Package", "heavy-rules"]],
     "largest difference first, capped; a package and its same-named skill show once, as the package; harnesses by display name");
-  const changeFor = (row) => problemConditions({ conditions: { comparisons: [row] } }).more[0].change;
-  assert.equal(changeFor(comparison("packages", "p", "spike", [6, 20], [3, 30])), "Turn off the p package for a week");
-  assert.equal(changeFor(comparison("skills", "s", "spike", [6, 20], [3, 30])), "Turn off the s skill for a week");
-  assert.equal(changeFor(comparison("repo", "github.com/me/api", "spike", [6, 20], [3, 30])), "Review what api loads: its instruction files and project skills");
-  assert.equal(more[1].change, "Run similar tasks in a harness other than Alpha Agent");
-  assert.equal(changeFor(comparison("model", "big-model", "spike", [6, 20], [3, 30])), "Run similar tasks on a model other than big-model");
+  assert.ok(more.every((row) => row.change === null && row.sessions.length === 0), "with no problem sessions on record there is no cause, so no change is named");
   assert.equal(more[0].evidence, "8 of 20 sessions with it · 4 of 40 without");
+  assert.equal(more[0].counts, "8 vs 4 sessions");
   assert.deepEqual(fewer.map((row) => [row.name, row.change]), [["lean", null]], "a condition with fewer problems carries no change");
   assert.equal(waiting, 1);
   assert.ok(more.every((row) => row.name !== "within-band"), "a difference inside the display band is not shown");
@@ -264,14 +263,76 @@ function testProblemConditionsLeadWithClearDifferences() {
   const prompt = buildAgentPrompt({ ...report, composition: {} });
   assert.match(prompt, /=== WHAT GOES WITH PROBLEMS/);
   assert.ok(prompt.indexOf("repo api") < prompt.indexOf("harness Alpha Agent"), "the prompt lists section 3's rows in its order");
-  assert.match(prompt, /To try: Turn off the heavy-rules package for a week\./);
+  assert.match(prompt, /No shared measured cause \(no sessions recorded\)\. Do not change this condition on this evidence alone/);
+  assert.doesNotMatch(prompt, /Turn off/, "a condition alone never becomes an instruction to turn it off");
   assert.doesNotMatch(prompt, /=== SETUPS/, "the harness and model table is no longer in the prompt");
+}
+
+// A problem ledger entry for one session: the condition it had and, for a spike, its measured cause.
+function ledgerEntry(sessionId, condition, cause, detail = null) {
+  return { kind: "spike", session_id: sessionId, harness: "alpha", ts: `2026-06-0${sessionId.length}T00:00:00.000Z`, cause, detail,
+    repository_label: "api", context: { conditions: [{ ...condition, present: true }] } };
+}
+
+function testProblemConditionsNameAChangeOnlyFromAMeasuredCause() {
+  const row = comparison("packages", "audit", "spike", [6, 20], [3, 30]);
+  const audit = { dimension: "packages", value: "audit" };
+  const withLedger = (ledger) => problemConditions({ sessions: [{ harness: "alpha", session_id: "s1", title: "Audit the app" }], conditions: { comparisons: [row], ledger } }).more[0];
+
+  const shared = withLedger([
+    ledgerEntry("s1", audit, "large-file-read", "read a line range, not the whole file"),
+    ledgerEntry("s22", audit, "large-file-read", "read a line range, not the whole file"),
+    ledgerEntry("s333", audit, "unknown"),
+    ledgerEntry("s4444", { dimension: "packages", value: "other" }, "large-file-read"),
+  ]);
+  assert.deepEqual(shared.sessions.map((session) => [session.session_id, session.cause_label]),
+    [["s333", "cause not recorded"], ["s22", "large file read"], ["s1", "large file read"]],
+    "only sessions that had the condition, newest first, one entry each");
+  assert.equal(shared.sessions.at(-1).title, "Audit the app");
+  assert.equal(shared.change, "Read a line range, not the whole file", "most sessions share a measured cause, so its fix is the change");
+  assert.deepEqual([shared.cause.count, shared.cause.of], [2, 3]);
+
+  const split = withLedger([
+    ledgerEntry("s1", audit, "large-file-read", "read a line range"),
+    ledgerEntry("s22", audit, "unknown"),
+    ledgerEntry("s333", audit, "unknown"),
+  ]);
+  assert.equal(split.change, null, "unknown causes outnumber the measured one, so nothing specific is named");
+
+  const repeat = withLedger([ledgerEntry("s1", audit, "unknown"), ledgerEntry("s1", audit, "context-accumulation", "start a fresh session")]);
+  assert.equal(repeat.sessions.length, 1, "a session with several spikes is one entry");
+  assert.equal(repeat.sessions[0].cause, "context-accumulation", "a measured cause wins over an unknown one for the same session");
+
+  const prompt = buildAgentPrompt({ composition: {}, conditions: { comparisons: [row], ledger: [ledgerEntry("s1", audit, "unknown"), ledgerEntry("s22", audit, "unknown")] } });
+  assert.match(prompt, /No shared measured cause \(2 cause not recorded\)/);
+}
+
+function testProblemConditionsWaitForEnoughProblemSessions() {
+  const below = comparison("packages", "small", "spike", [MIN_PROBLEM_SESSIONS - 1, 20], [3, 60]);
+  const report = { conditions: { comparisons: [below] } };
+  assert.equal(below.relative_delta > 0.2, true, "the fixture clears the shared policy and the display band");
+  assert.deepEqual([problemConditions(report).more.length, problemConditions(report).waiting], [0, 1], "below the section's bar a row waits");
+  const fewerBelow = comparison("skills", "lean", "loop", [3, 30], [MIN_PROBLEM_SESSIONS - 1, 30]);
+  assert.equal(problemConditions({ conditions: { comparisons: [fewerBelow] } }).fewer.length, 0, "a fewer row needs the bar on the side without it");
+}
+
+function testExpectedRowsLeaveThePageAndThePrompt() {
+  const heavy = comparison("packages", "audit", "spike", [9, 20], [3, 30]);
+  const next = comparison("repo", "github.com/me/api", "spike", [6, 20], [3, 30]);
+  const report = { composition: {}, conditions: { comparisons: [heavy, next] } };
+  const expected = new Set([conditionKey({ dimension: "packages", value: "audit", event_kind: "spike" })]);
+  const { more, expected: marked } = problemConditions(report, { expected });
+  assert.deepEqual(more.map((row) => row.name), ["api"]);
+  assert.deepEqual(marked.map((row) => row.name), ["audit"]);
+  const prompt = buildAgentPrompt(report, [], null, { expected });
+  assert.doesNotMatch(prompt, /- package audit:/);
+  assert.match(prompt, /I marked these as expected \(deliberate heavy work\), so do not recommend changing them: package audit\./);
 }
 
 function testProblemConditionsSayWhatIsStillNeeded() {
   const thin = { ...comparison("repo", "github.com/me/web", "spike", [1, 4], [2, 40]), percent_available: false, relative_delta: null };
   const report = { conditions: { comparisons: [thin, { ...thin, value: "github.com/me/api" }] } };
-  assert.deepEqual(problemConditions(report), { more: [], fewer: [], waiting: 2 });
+  assert.deepEqual(problemConditions(report), { more: [], expected: [], fewer: [], waiting: 2 });
   assert.match(buildAgentPrompt({ ...report, composition: {} }), /Nothing clearly goes with more or fewer problems yet; 2 comparisons need more sessions\./);
   // A package and its same-named skill wait once, as they show once.
   const shared = { conditions: { comparisons: [{ ...thin, dimension: "packages", value: "rules" }, { ...thin, dimension: "skills", value: "rules" }] } };

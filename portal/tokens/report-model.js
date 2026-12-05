@@ -67,20 +67,43 @@ export function startupInventory(config, report) {
   };
 }
 
-// Section 3, "What goes with problems": the condition comparisons that clear the evidence policy
-// and differ beyond the display band, across every dimension. A package and the skill it ships
-// usually cover the same sessions, so a name and problem kind appear once, as the package. Rows
-// that go with more problems lead, largest difference first, capped; each carries a change to try.
+// Section 3, "What goes with problems": the condition comparisons that clear the evidence policy,
+// differ beyond the display band, and have enough problem sessions behind them, across every
+// dimension. A package and the skill it ships usually cover the same sessions, so a name and problem
+// kind appear once, as the package. Rows that go with more problems lead, largest difference first,
+// capped. Each lists the problem sessions behind it with their measured cause, and names a change
+// only when most of those sessions share a measured cause: the condition alone says nothing about
+// why, and heavy work done on purpose (a whole-app audit) goes with big sessions naturally.
 export const MAX_PROBLEM_CONDITIONS = 3;
+// The shared policy computes a percentage from 3 problem sessions a side; that is enough to compare,
+// not enough to point at a condition, so this section waits for more on the side with the problems.
+export const MIN_PROBLEM_SESSIONS = 5;
 const KIND_LABELS = { packages: "Package", skills: "Skill", repo: "Repo", harness: "Harness", model: "Model" };
 const DIMENSION_ORDER = ["packages", "skills", "repo", "harness", "model"];
+const CAUSE_LABELS = {
+  "context-accumulation": "context grew over many turns",
+  "unbounded-bash-output": "large command output",
+  "large-file-read": "large file read",
+  "large-tool-output": "large tool output",
+  "mcp-bundle": "large MCP result",
+  "big-prompt": "large prompt",
+  unknown: "cause not recorded",
+};
 
-export function problemConditions(report) {
+// The key a row is marked "Expected" under: stable across reports for the same condition and problem.
+export function conditionKey(row) {
+  return `${row.dimension}\0${row.value}\0${row.event_kind}`;
+}
+
+// `expected` holds the conditionKey of rows the viewer marked as expected; those leave `more` for
+// `expected`, so they no longer take a place among the rows shown.
+export function problemConditions(report, { expected = new Set() } = {}) {
   const displayNames = report?.harness_display_names ?? {};
   const seen = new Set();
   const waitingKeys = new Set();
   const more = [];
   const fewer = [];
+  const marked = [];
   const rows = [...(report?.conditions?.comparisons ?? [])]
     .filter((row) => KIND_LABELS[row.dimension])
     .sort((a, b) => DIMENSION_ORDER.indexOf(a.dimension) - DIMENSION_ORDER.indexOf(b.dimension));
@@ -91,8 +114,15 @@ export function problemConditions(report) {
     if (view.state === "thin") waitingKeys.add(key);
     if (view.state !== "more" && view.state !== "fewer") continue;
     if (seen.has(key)) continue;
+    const problemSide = view.state === "more" ? row.with_affected : row.without_affected;
+    if (problemSide < MIN_PROBLEM_SESSIONS) {
+      waitingKeys.add(key);
+      continue;
+    }
     seen.add(key);
     const name = row.dimension === "harness" ? displayNames[row.value] ?? row.value : conditionName(row);
+    const sessions = view.state === "more" ? problemSessions(report, row) : [];
+    const cause = view.state === "more" ? sharedCause(sessions) : null;
     const entry = {
       dimension: row.dimension,
       value: row.value,
@@ -100,29 +130,78 @@ export function problemConditions(report) {
       name,
       event_kind: row.event_kind,
       outcome: view.label,
+      counts: `${row.with_affected} vs ${row.without_affected} sessions`,
       evidence: `${row.with_affected} of ${row.with_condition} sessions with it · ${row.without_affected} of ${row.without_condition} without`,
       relative_delta: row.relative_delta,
-      change: view.state === "more" ? changeToTry(row.dimension, name) : null,
+      sessions,
+      cause,
+      change: cause?.hint ? sentence(cause.hint) : null,
     };
-    (view.state === "more" ? more : fewer).push(entry);
+    if (view.state === "fewer") fewer.push(entry);
+    else if (expected.has(conditionKey(entry))) marked.push(entry);
+    else more.push(entry);
   }
   const bySize = (a, b) => Math.abs(b.relative_delta) - Math.abs(a.relative_delta) || a.name.localeCompare(b.name);
-  return { more: more.sort(bySize).slice(0, MAX_PROBLEM_CONDITIONS), fewer: fewer.sort(bySize).slice(0, MAX_PROBLEM_CONDITIONS), waiting: waitingKeys.size };
+  return {
+    more: more.sort(bySize).slice(0, MAX_PROBLEM_CONDITIONS),
+    expected: marked.sort(bySize),
+    fewer: fewer.sort(bySize).slice(0, MAX_PROBLEM_CONDITIONS),
+    waiting: waitingKeys.size,
+  };
 }
 
-// What to try when a condition goes with more problems. Association only, so each is phrased as
-// an experiment the change comparison can then judge.
-function changeToTry(dimension, name) {
-  if (dimension === "packages") return `Turn off the ${name} package for a week`;
-  if (dimension === "skills") return `Turn off the ${name} skill for a week`;
-  if (dimension === "repo") return `Review what ${name} loads: its instruction files and project skills`;
-  if (dimension === "harness") return `Run similar tasks in a harness other than ${name}`;
-  return `Run similar tasks on a model other than ${name}`;
+// The sessions with this condition that had this problem, one entry each, from the problem ledger.
+// A session's cause is its first measured one; "unknown" only when none of its problems has one.
+function problemSessions(report, row) {
+  const titles = new Map((report?.sessions ?? []).map((session) => [`${session.harness}\0${session.session_id}`, session.title ?? null]));
+  const bySession = new Map();
+  for (const item of report?.conditions?.ledger ?? []) {
+    if (item.kind !== row.event_kind) continue;
+    if (!item.context?.conditions?.some((condition) => condition.dimension === row.dimension && condition.value === row.value && condition.present)) continue;
+    const key = `${item.harness}\0${item.session_id}`;
+    const cause = problemCause(item);
+    const current = bySession.get(key);
+    if (current && (current.cause !== "unknown" || cause === "unknown")) continue;
+    bySession.set(key, {
+      session_id: item.session_id, harness: item.harness, title: titles.get(key) ?? null,
+      repo: item.repository_label ?? null, ts: item.ts, cause, cause_label: CAUSE_LABELS[cause] ?? cause.replaceAll("-", " "),
+      hint: cause === "unknown" ? null : item.detail ?? null,
+    });
+  }
+  return [...bySession.values()].sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
 }
+
+function problemCause(item) {
+  if (item.kind === "spike") return item.cause ?? "unknown";
+  if (item.kind === "loop") return item.tool ? `repeated ${item.tool} calls` : "repeated tool calls";
+  return item.warning_type ? item.warning_type.replaceAll("_", " ") : "unknown";
+}
+
+// The measured cause most of the row's sessions share, with the fix it points to; null when the
+// causes are unknown or split, because then there is nothing specific to change yet.
+function sharedCause(sessions) {
+  const counts = new Map();
+  for (const session of sessions) if (session.cause !== "unknown") counts.set(session.cause, (counts.get(session.cause) ?? 0) + 1);
+  const [cause, count] = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? [];
+  if (!cause || count * 2 < sessions.length) return null;
+  // A hint can open with its own cause ("Large document read — prefer a section-level lookup"); the
+  // row already names the cause, so only the fix after the dash is kept.
+  const hint = sessions.find((session) => session.cause === cause && session.hint)?.hint.split(" — ").at(-1) ?? null;
+  return { cause, label: CAUSE_LABELS[cause] ?? cause.replaceAll("-", " "), count, of: sessions.length, hint };
+}
+
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // The line a section 3 row and its prompt entry share.
 export function problemConditionLine(row) {
   return `${row.kind.toLowerCase()} ${row.name}: ${row.outcome} (${row.evidence})`;
+}
+
+// "2 cause not recorded, 1 large file read": the causes behind a row's sessions, most common first.
+function causeSummary(sessions) {
+  const counts = new Map();
+  for (const session of sessions) counts.set(session.cause_label, (counts.get(session.cause_label) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([label, count]) => `${count} ${label}`).join(", ") || "no sessions recorded";
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -130,8 +209,9 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 // The text behind "Copy agent prompt": the same composition, actions and conditions the page shows
 // in its first three sections, so the prompt and the page never disagree. `scope` is set on a page
 // scoped to one repo, or to activity outside listed repos: { name, outside, overall }, where
-// `overall` is the all-repos report, or null when it could not be loaded.
-export function buildAgentPrompt(report, harnessNames = [], scope = null) {
+// `overall` is the all-repos report, or null when it could not be loaded. `expected` holds the
+// section 3 rows the viewer marked as expected, as the page hides them.
+export function buildAgentPrompt(report, harnessNames = [], scope = null, { expected = new Set() } = {}) {
   const lines = [];
   const harnesses = harnessNames.length ? harnessNames.join(", ") : "my AI coding agent";
   lines.push(`I track token usage across my AI coding agent sessions (${harnesses}).`);
@@ -170,10 +250,16 @@ export function buildAgentPrompt(report, harnessNames = [], scope = null) {
   });
   lines.push("");
   lines.push("=== WHAT GOES WITH PROBLEMS (association only; tasks differ between sessions) ===");
-  const conditions = problemConditions(report);
+  const conditions = problemConditions(report, { expected });
   if (!conditions.more.length && !conditions.fewer.length) lines.push(`Nothing clearly goes with more or fewer problems yet; ${plural(conditions.waiting, "comparison")} ${conditions.waiting === 1 ? "needs" : "need"} more sessions.`);
-  for (const row of conditions.more) lines.push(`  - ${problemConditionLine(row)}. To try: ${row.change}.`);
+  for (const row of conditions.more) {
+    lines.push(`  - ${problemConditionLine(row)}.`);
+    lines.push(row.change
+      ? `    Most of these sessions share a cause (${row.cause.label}, ${row.cause.count} of ${row.cause.of}). To try: ${row.change}.`
+      : `    No shared measured cause (${causeSummary(row.sessions)}). Do not change this condition on this evidence alone; say what to look for in these sessions.`);
+  }
   for (const row of conditions.fewer) lines.push(`  - ${problemConditionLine(row)}.`);
+  if (conditions.expected.length) lines.push(`I marked these as expected (deliberate heavy work), so do not recommend changing them: ${conditions.expected.map((row) => `${row.kind.toLowerCase()} ${row.name}`).join(", ")}.`);
   return lines.join("\n");
 }
 

@@ -18,7 +18,7 @@ import { preserveViewState } from "./view-state.js";
 import { renderWhereTokensGo } from "./where-tokens-go.js";
 import { renderDoNext } from "./do-next.js";
 import { renderCompareSetups } from "./compare-setups.js";
-import { renderProblemConditions } from "./problem-conditions.js";
+import { renderProblemConditions, readExpected } from "./problem-conditions.js";
 import { createExplore, revealExplorePanel } from "./explore.js";
 import { buildAgentPrompt } from "./report-model.js";
 import { fmt, tokShort, esc } from "./token-format.js";
@@ -250,7 +250,7 @@ async function load(force) {
     renderAgentPrompt(data, force);
     renderWhereTokensGo(data);
     renderDoNext(data, { config, canRecord: setupReady, markTried: (action) => conditionsView.markTried(changeDraft(action, data)) });
-    renderProblemConditions(data, { canRecord: setupReady, markTried: (row) => conditionsView.markTried(conditionDraft(row, data)) });
+    renderProblemConditions(data, { canRecord: setupReady, openSession: openSessionModal, markTried: (row) => conditionsView.markTried(conditionDraft(row, data)) });
     renderCompareSetups(data);
     conditionsView.render(data, setupReady);
     explore.render(data);
@@ -282,11 +282,13 @@ function renderAgentPrompt(data, mock) {
   const installed = activePresentedHarnesses(config || {}).map((harness) => harness.displayName || harness.id);
   const names = installed.length ? installed : [...new Set((data.harnesses || []).filter(Boolean))];
   const harnessNames = names.length ? [formatHarnessList(names)] : [];
-  // The scope is read at copy time: the selector may learn the repo's name after this render.
+  // The scope and the Expected marks are read at copy time: the selector may learn the repo's name
+  // after this render, and a row may be marked after it.
   document.getElementById("agent-prompt-copy").copySource = async () => {
     const scope = mock ? null : repositoryScope.promptScope(data);
-    if (!scope) return buildAgentPrompt(data, harnessNames);
-    return buildAgentPrompt(data, harnessNames, { ...scope, overall: await portalGetJson("/api/data").catch(() => null) });
+    const options = { expected: readExpected() };
+    if (!scope) return buildAgentPrompt(data, harnessNames, null, options);
+    return buildAgentPrompt(data, harnessNames, { ...scope, overall: await portalGetJson("/api/data").catch(() => null) }, options);
   };
 }
 

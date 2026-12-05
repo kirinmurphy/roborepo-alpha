@@ -121,24 +121,35 @@ test("compare setups, in explore, shows a count instead of a figure below the mi
   await expect(enough.locator("[data-median]")).not.toHaveText("—");
 });
 
-// Section 3 on the demo report: the conditions with a clear difference, more problems first, each
-// with a change to try that "Mark as tried" carries into the change dialog.
-test("what goes with problems names a change to try per condition and marks it as tried", async ({ page }) => {
+// Section 3 on the demo report: the conditions with a clear difference, more problems first. Each
+// lists its sessions; a change is named because the demo's sessions share a measured cause, and
+// "Mark as tried" carries it into the change dialog. "Expected" hides a row until it is undone.
+test("what goes with problems lists each row's sessions, names a measured fix, and hides expected rows", async ({ page }) => {
   const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
+  await page.evaluate(() => localStorage.removeItem("roborepo.tokens.expected-conditions"));
+  await page.reload();
   const section = page.locator("#problem-conditions");
   const rows = section.locator("#problem-conditions-more > li");
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText("Model");
   await expect(rows.first()).toContainText("claude-opus-4-8");
   await expect(rows.first()).toContainText("more read warnings");
-  await expect(rows.first()).toContainText(/\d+ of \d+ sessions with it · \d+ of \d+ without/);
-  await expect(rows.first()).toContainText("To try: Run similar tasks on a model other than claude-opus-4-8.");
+  await expect(rows.first()).toContainText(/\d+ vs \d+ sessions/);
+  await expect(rows.first()).toContainText("large document read. To try: Prefer a section-level lookup over loading the whole file.");
+  await expect(rows.first()).not.toContainText("Turn off");
   await expect(section.locator("#problem-conditions-fewer")).toContainText("demo-context-rules");
-  await expect(section.locator("#problem-conditions-caveat")).toBeHidden();
 
-  const repoRow = rows.filter({ hasText: "payments-api" });
-  const change = "Review what payments-api loads: its instruction files and project skills";
+  const sessionList = rows.first().locator("[data-session-list]");
+  await expect(sessionList).toBeHidden();
+  await rows.first().locator("[data-sessions]").click();
+  await expect(sessionList).toBeVisible();
+  await expect(sessionList.locator("li").first()).toContainText("large document read");
+
+  // Session titles can name the repo too, so a row is found by its condition name.
+  const named = (name) => rows.filter({ has: page.locator("[data-name]", { hasText: new RegExp(`^${name}$`) }) });
+  const repoRow = named("payments-api");
+  const change = "Prefer a section-level lookup over loading the whole file";
   await repoRow.getByRole("button", { name: `Mark as tried: ${change}`, exact: true }).click();
   const dialog = page.locator("#condition-change-dialog");
   await expect(dialog).toBeVisible();
@@ -148,6 +159,16 @@ test("what goes with problems names a change to try per condition and marks it a
   await expect(dialog.locator('[name="watching"][value="read-warning"]')).toBeChecked();
   await expect(dialog.locator('[name="watching"][value="spike"]')).not.toBeChecked();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await repoRow.getByRole("button", { name: "Mark repo payments-api as expected and hide it" }).click();
+  await expect(named("payments-api")).toHaveCount(0);
+  const marked = section.locator("#problem-conditions-expected");
+  await expect(marked).toContainText("Marked expected: repo payments-api");
+  await page.reload();
+  await expect(marked).toContainText("repo payments-api", { timeout: 10_000 });
+  await marked.getByRole("button", { name: "Show repo payments-api again" }).click();
+  await expect(named("payments-api")).toHaveCount(1);
+  await expect(marked).toBeHidden();
 });
 
 // On a repo's page the prompt names the repo and sets it beside the report for all repos, fetched
