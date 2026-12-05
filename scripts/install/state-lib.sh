@@ -8,7 +8,11 @@ cli_state_dirname() {
 }
 
 cli_state_dir() {
-  echo "${ROBOREPO_STATE_ROOT:-${HOME}/$(cli_state_dirname)}"
+  local root="${ROBOREPO_STATE_ROOT:-${HOME}/$(cli_state_dirname)}"
+  # Node resolves a relative ROBOREPO_STATE_ROOT against the working directory; match it, or skill
+  # links would store a relative target that resolves inside the harness skills folder.
+  [[ "${root}" == /* ]] || root="${PWD}/${root#./}"
+  echo "${root}"
 }
 
 cli_state_file() {

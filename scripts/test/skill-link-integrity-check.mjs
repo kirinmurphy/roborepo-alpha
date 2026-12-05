@@ -309,7 +309,17 @@ try {
     assert.match(update.output, new RegExp(`removed: ${staleLink} `), "update prints the removal");
   }
 
-  // --- 10. A skill link that cannot be written fails the package enable ---
+  // --- 10. A relative state root still produces absolute, working links ---
+  {
+    const home = seedHarnessHomes(makeTempDir("roborepo-skill-link-home-"));
+    const result = spawnSync("bash", [repairScript], { env: envFor(home, ".roborepo-rel"), cwd: home, encoding: "utf8" });
+    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    const link = path.join(home, ".claude", "skills", "roborepo-support");
+    assert.ok(path.isAbsolute(fs.readlinkSync(link)), `${link} stores an absolute target`);
+    assert.ok(fs.existsSync(path.join(link, "SKILL.md")), `${link} resolves`);
+  }
+
+  // --- 11. A skill link that cannot be written fails the package enable ---
   {
     const home = seedHarnessHomes(makeTempDir("roborepo-skill-link-home-"));
     const stateRoot = path.join(home, ".roborepo");
