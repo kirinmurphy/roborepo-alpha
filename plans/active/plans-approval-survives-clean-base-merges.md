@@ -357,6 +357,7 @@ does not re-present the whole implementation. The approval is recorded with
 ### Findings
 - [x] plan-review had no route for a base sync before the human approved (approval missing or not-approved) — fixed (09e027fd)
 - [x] docs/internal/plan-suite-deferred-topics.md still listed clean base merges making approval stale as open — fixed (09e027fd)
+- [x] A fresh approval past a clean merge with no Verification line at the tip had no route back into When only the base moved — fixed (ee59497e)
 
 ### Verification
 - Gate at 61eec7cd: `npm run check` -> 430/430 CLI tests, 113/114 check suites passed
