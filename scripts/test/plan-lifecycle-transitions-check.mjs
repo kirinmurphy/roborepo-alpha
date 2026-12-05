@@ -10,6 +10,7 @@ import path from "node:path";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { reviewFreshness } from "../../modules/plan-suite/review-freshness.mjs";
+import { approvalFreshness } from "../../modules/plan-suite/review-gates.mjs";
 import { buildPlanSnapshot } from "../../modules/plan-suite/index.mjs";
 import { addRepositorySource } from "../cli/repository-sources.mjs";
 import { createPlanFixture, planDoc } from "./lib/plan-git-fixture.mjs";
@@ -50,6 +51,7 @@ try {
     "plans/backlog/test-ffwd.md": planDoc({ id: "ffwd0001" }),
     "plans/backlog/test-carry.md": planDoc({ id: "carry001" }),
     "plans/backlog/test-pushed.md": planDoc({ id: "push0001" }),
+    "plans/backlog/test-merges.md": planDoc({ id: "merge001" }),
     "plans/backlog/test-unexplained.md": planDoc({ id: "unexpl01", extra: "\n## Not tested\n\n- [ ] The portal lists plans in a browser.\n" }),
     "src/app.txt": "v1\n",
   });
@@ -311,6 +313,199 @@ try {
     closeEdits(planPath);
     const closed = approved(plans(root, "close", "late0001"), "close after a late approval");
     assert.equal(closed.landing.landed, true);
+  }
+
+  // ── approval freshness across merges of the base branch ──────────────────────────────────────
+  // After approval, a merge of base whose tree equals Git's own merge result keeps approval fresh;
+  // anything someone wrote (a commit, a hand-resolved conflict, a merge from elsewhere) makes it
+  // stale for just the paths it changed.
+  {
+    commit(root, "Files both sides will touch", {
+      "src/shared.txt": "1\n2\n3\n4\n5\n6\n7\n8\n",
+      "src/doomed.txt": "keep me\n",
+      "src/moved.txt": "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n",
+    });
+    const wt = toReview("merge001", "test-merges.md", "feat/merges");
+    const planPath = "plans/review/test-merges.md";
+    commit(wt.path, "Branch work on shared files", {
+      "src/shared.txt": "one\n2\n3\n4\n5\n6\n7\n8\n",
+      "src/moved.txt": "A\nb\nc\nd\ne\nf\ng\nh\ni\nj\n",
+    });
+    git(wt.path, "rm", "--quiet", "--", "src/doomed.txt");
+    git(wt.path, "commit", "--quiet", "-m", "Branch removes a file");
+    const reviewed = head(wt.path);
+    edit(planPath, (text) => `${text.trimEnd()}\n\n## Review\n\n### Result\n- Status: complete\n- Reviewed implementation commit: ${reviewed}\n- Base commit: ${head(root)}\n`);
+    approve(wt, "merge001");
+    const approval = (label) => json(plans(root, "approval", "merge001"), label);
+    const syncBase = () => git(wt.path, "merge", "--quiet", "--no-ff", "--no-edit", "main");
+    const baseCheck = (label) => json(plans(root, "merge-readiness", "merge001"), label).checks
+      .find((check) => check.name === "reviewed base implementation is current");
+    assert.equal(baseCheck("approved, base unchanged").ok, true, "a base with no implementation changes since review passes");
+
+    // The shape of the merges that forced a second review before: approve, then three clean merges.
+    for (const n of [1, 2, 3]) {
+      commit(root, `Base work ${n}`, { [`src/base-only-${n}.txt`]: `${n}\n` });
+      syncBase();
+    }
+    const clean = approval("three clean base merges");
+    assert.equal(clean.state, "fresh", `clean merges of base keep approval fresh: ${clean.reason}`);
+    assert.deepEqual(clean.authoredCommits, []);
+    assert.equal(clean.review.state, "fresh", "and keep the review Result fresh");
+    assert.equal(clean.review.baseMerged, true, "the current base reached the branch");
+    assert.deepEqual(clean.overlapPaths, [], "base touched no file the branch changed");
+    assert.equal(baseCheck("base merged cleanly").ok, true, "base changes that arrived through clean merges are current");
+    commit(root, "Base moves again after the sync", { "src/base-only-4.txt": "4\n" });
+    const behind = baseCheck("base moved after the sync");
+    assert.equal(behind.ok, false, "base changes not yet merged leave the review behind base");
+    assert.match(behind.fix, /sync-base/, "the fix is another synchronization, not a new approval");
+    assert.match(behind.observed, /src\/base-only-4\.txt/, "the base paths not yet merged are listed");
+    syncBase();
+
+    // Base reverting a change the branch already merged leaves no base paths since review, but the
+    // branch still holds the reverted change, so it is behind base until the next sync.
+    edit(planPath, (text) => text.replace(/- Base commit: [0-9a-f]+/, `- Base commit: ${head(root)}`));
+    commit(root, "Base change that will be reverted", { "src/base-only-7.txt": "7\n" });
+    syncBase();
+    git(root, "revert", "--no-edit", "HEAD");
+    const reverted = baseCheck("base reverted a merged change");
+    assert.equal(reverted.ok, false, `a reverted base change still in the branch is not current: ${reverted.observed}`);
+    assert.match(reverted.fix, /sync-base/);
+    assert.match(reverted.observed, /base moved after the branch last merged it/);
+    syncBase();
+    assert.equal(baseCheck("synchronized past the revert").ok, true, "the next sync makes it current again");
+
+    // A clean merge that changes a file the branch changed is still fresh, and names that file.
+    commit(root, "Base edits the far end of a shared file", { "src/shared.txt": "1\n2\n3\n4\n5\n6\n7\neight\n" });
+    syncBase();
+    const overlap = approval("clean merge of an overlapping file");
+    assert.equal(overlap.state, "fresh");
+    assert.deepEqual(overlap.overlapPaths, ["src/shared.txt"], "the overlap Validator pass gets the shared file");
+
+    // A base rename of a file the branch edited overlaps through the old name; the pass reads the new one.
+    git(root, "mv", "src/moved.txt", "src/moved-to.txt");
+    git(root, "commit", "--quiet", "-m", "Base renames a file the branch edited");
+    syncBase();
+    const renamed = approval("clean merge of a renamed file");
+    assert.equal(renamed.state, "fresh", `a clean rename merge keeps approval fresh: ${renamed.reason}`);
+    assert.ok(renamed.overlapPaths.includes("src/moved-to.txt"), `the renamed file is in the overlap: ${renamed.overlapPaths}`);
+
+    // Git before 2.38 has no `merge-tree --write-tree`; the check says so instead of guessing.
+    const spawnSync = childProcess.spawnSync;
+    try {
+      childProcess.spawnSync = (binary, args, options) => (binary === "git" && args.includes("merge-tree")
+        ? { status: 129, stdout: "", stderr: "error: unknown option `write-tree'\n" }
+        : spawnSync(binary, args, options));
+      syncBuiltinESMExports();
+      const record = { absolutePath: inStore(planPath), plan: { id: "merge001", relativePath: planPath, worktree: wt.name } };
+      const oldGit = approvalFreshness({ primary: root, record, base: "main" });
+      assert.equal(oldGit.state, "invalid", "approval cannot be judged without merge-tree");
+      assert.match(oldGit.reason, /Git 2\.38 or later is required/);
+      assert.equal(oldGit.review.state, "unavailable");
+      assert.match(oldGit.review.reason, /Git 2\.38 or later is required/);
+    } finally {
+      childProcess.spawnSync = spawnSync;
+      syncBuiltinESMExports();
+    }
+
+    // An authored commit after approval is stale for its own paths only.
+    commit(wt.path, "Branch work after approval", { "src/after.txt": "after\n" });
+    const authored = approval("authored commit after approval");
+    assert.equal(authored.state, "stale");
+    assert.deepEqual(authored.changedPaths, ["src/after.txt"], "base paths merged since approval are not listed");
+    assert.deepEqual(authored.authoredCommits.map((item) => item.commit), [head(wt.path)]);
+    assert.equal(authored.review.state, "stale", "the review Result goes stale by the same walk");
+    assert.deepEqual(authored.review.changedPaths, ["src/after.txt"]);
+    const authoredText = roborepo(["plans", "approval", "merge001"], { cwd: root }).stdout;
+    assert.match(authoredText, new RegExp(`authored: ${head(wt.path).slice(0, 12)}`), "text output names the authored commit");
+    approve(wt, "merge001");
+
+    // A hand-resolved content conflict is stale for the paths the resolution chose: the conflicted
+    // file, and any file it edited beyond what Git merged on its own.
+    commit(root, "Base edits the line the branch changed", { "src/shared.txt": "uno\n2\n3\n4\n5\n6\n7\neight\n" });
+    commit(root, "Base work beside the conflict", { "src/base-only-5.txt": "5\n" });
+    assert.notEqual(tryGit(wt.path, "merge", "--no-ff", "--no-edit", "main").status, 0, "the merge conflicts");
+    fs.writeFileSync(path.join(wt.path, "src/shared.txt"), "one and uno\n2\n3\n4\n5\n6\n7\neight\n");
+    fs.writeFileSync(path.join(wt.path, "src/base-only-5.txt"), "5, adjusted during the resolution\n");
+    git(wt.path, "add", "--", "src/shared.txt", "src/base-only-5.txt");
+    git(wt.path, "commit", "--quiet", "--no-edit");
+    const resolved = approval("hand-resolved conflict");
+    assert.equal(resolved.state, "stale");
+    const resolvedPaths = ["src/base-only-5.txt", "src/shared.txt"];
+    assert.deepEqual(resolved.changedPaths, resolvedPaths, "only what the resolution chose needs review, not the rest of the merge");
+    assert.deepEqual(resolved.authoredCommits, [{ commit: head(wt.path), paths: resolvedPaths }]);
+    assert.ok(resolvedPaths.every((file) => resolved.review.changedPaths.includes(file)), "the review Result goes stale for them too");
+    approve(wt, "merge001");
+
+    // A modify/delete conflict leaves no markers; keeping Git's default tree is still a resolution.
+    commit(root, "Base edits the file the branch removed", { "src/doomed.txt": "keep me, edited\n" });
+    assert.notEqual(tryGit(wt.path, "merge", "--no-ff", "--no-edit", "main").status, 0, "the merge conflicts");
+    git(wt.path, "add", "--", "src/doomed.txt");
+    git(wt.path, "commit", "--quiet", "--no-edit");
+    const defaultTree = approval("modify/delete conflict kept as Git left it");
+    assert.equal(defaultTree.state, "stale");
+    assert.deepEqual(defaultTree.changedPaths, ["src/doomed.txt"]);
+    assert.ok(defaultTree.review.changedPaths.includes("src/doomed.txt"));
+    approve(wt, "merge001");
+
+    // A merge from a branch that is not base is authored.
+    const side = worktree(root, "side/merges");
+    commit(side.path, "Work outside base", { "src/side.txt": "side\n" });
+    git(wt.path, "merge", "--quiet", "--no-ff", "--no-edit", "side/merges");
+    const fromSide = approval("merge from a non-base branch");
+    assert.equal(fromSide.state, "stale");
+    assert.deepEqual(fromSide.changedPaths, ["src/side.txt"]);
+    assert.ok(fromSide.review.changedPaths.includes("src/side.txt"));
+    approve(wt, "merge001");
+
+    // Dropping the approved commit and merging base cleanly does not look fresh.
+    const approvedTip = head(wt.path);
+    git(wt.path, "reset", "--quiet", "--hard", "HEAD~1");
+    commit(root, "Base work after the reset", { "src/base-only-6.txt": "6\n" });
+    syncBase();
+    const dropped = approval("approved commit dropped from the branch");
+    assert.equal(dropped.state, "stale", "the approved code is no longer on the branch");
+    assert.deepEqual(dropped.changedPaths, git(root, "diff", "--name-only", approvedTip, head(wt.path)).split("\n"),
+      "every path that differs from the approved commit is listed, as before");
+    assert.match(dropped.reason, /no longer on .*first-parent history/, "the report says why it is not scoped");
+    // The Result's reviewed commit predates the reset, so it is still on the branch.
+    assert.equal(dropped.review.state, "stale");
+    const staleBase = baseCheck("review stale");
+    assert.equal(staleBase.ok, false);
+    assert.match(staleBase.observed, /review is stale/, "a stale review is named, not reported as an unchanged base");
+    assert.doesNotMatch(staleBase.fix, /sync-base/, "synchronizing cannot clear a stale review");
+
+    // A branch replaced by unrelated history reaches a root commit, which is off the chain too.
+    const orphan = git(wt.path, "commit-tree", "HEAD^{tree}", "-m", "Unrelated history");
+    git(wt.path, "reset", "--quiet", "--hard", orphan);
+    const unrelated = approval("branch replaced by unrelated history");
+    assert.equal(unrelated.state, "stale", `a root commit on the walk is not a Git failure: ${unrelated.reason}`);
+    assert.match(unrelated.reason, /no longer on .*first-parent history/);
+
+    // A plan with no worktree is judged against base, where every merge has a base parent.
+    const onBase = path.join(fx.tmp, "drafts", "on-base.md");
+    commit(root, "Base work approved without a worktree", { "src/on-base.txt": "approved\n" });
+    fs.writeFileSync(onBase, `${planDoc({ id: "onbase01" })}\n## Review\n\n### Approval\n- Decision: approved\n- Reviewed implementation commit: ${head(root)}\n- Confirmed by: human\n`);
+    const baseRecord = { absolutePath: onBase, plan: { id: "onbase01", relativePath: "plans/review/on-base.md", worktree: "" } };
+    const outside = worktree(root, "outside/on-base");
+    commit(outside.path, "Unrelated pull request", { "src/unrelated-pr.txt": "pr\n" });
+    git(root, "merge", "--quiet", "--no-ff", "--no-edit", "outside/on-base");
+    const baseOnly = approvalFreshness({ primary: root, record: baseRecord, base: "main" });
+    assert.equal(baseOnly.state, "stale", "a merge on base is not a clean base merge for a plan built on base");
+    assert.deepEqual(baseOnly.changedPaths, ["src/unrelated-pr.txt"]);
+
+    // Same for a worktree that has the base branch itself checked out, however base is spelled.
+    const baseTree = worktree(root, "guard/base");
+    const guardDoc = path.join(fx.tmp, "drafts", "guard-base.md");
+    fs.writeFileSync(guardDoc, `${planDoc({ id: "guard001" })}\n## Review\n\n### Approval\n- Decision: approved\n- Reviewed implementation commit: ${head(baseTree.path)}\n- Confirmed by: human\n`);
+    const guardRecord = { absolutePath: guardDoc, plan: { id: "guard001", relativePath: "plans/review/guard-base.md", worktree: baseTree.name } };
+    const pr = worktree(root, "guard/pr");
+    commit(pr.path, "Another pull request", { "src/guard-pr.txt": "pr\n" });
+    git(baseTree.path, "merge", "--quiet", "--no-ff", "--no-edit", "guard/pr");
+    for (const spelled of ["guard/base", "heads/guard/base", "refs/heads/guard/base"]) {
+      const onItsBase = approvalFreshness({ primary: root, record: guardRecord, base: spelled });
+      assert.equal(onItsBase.state, "stale", `a merge on the checked-out base (${spelled}) is not a clean base merge`);
+      assert.deepEqual(onItsBase.changedPaths, ["src/guard-pr.txt"]);
+    }
   }
 
   // ── reopen: review → active on a scope change, retiring the approval; then back to review ────

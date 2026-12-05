@@ -227,6 +227,8 @@ function plansApprovalCommand(args) {
     // include the whole landed branch, so the text output gives only a count.
     const baseChanged = result.review.baseChangedPaths?.length || 0;
     if (baseChanged) console.log(`  changed on base since review: ${baseChanged} path${baseChanged === 1 ? "" : "s"} (list with --json)`);
+    // Clean merges of base are not listed: only commits someone wrote need another look.
+    for (const item of result.authoredCommits || []) console.log(`  authored: ${item.commit.slice(0, 12)} (${item.paths.length} path${item.paths.length === 1 ? "" : "s"})`);
     for (const changed of result.changedPaths || []) console.log(`  changed: ${changed}`);
   }
   if (result.state !== "fresh") process.exit(1);

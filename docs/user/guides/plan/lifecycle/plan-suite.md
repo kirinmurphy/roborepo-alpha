@@ -403,9 +403,14 @@ The review record looks like this:
 - Confirmed by: human
 ```
 
-Only you can approve; passing tests are not approval. An approval stays **fresh** while the branch's
-code still matches the commit you approved. Plan edits land on the plans branch, so they never make
-it stale, and a code change does. Check it with `roborepo plans approval <plan>`.
+Only you can approve; passing tests are not approval. An approval stays **fresh** while nothing
+lands on the branch after the commit you approved except clean merges of the base branch: merges
+whose result is exactly what Git produced on its own. Plan edits land on the plans branch, so they
+never make it stale. Anything someone wrote does: a code change, or a merge whose conflicts were
+resolved by hand. The stale report lists only those commits (`authoredCommits`) and the paths they
+changed, so a re-review covers just them. If the approved commit is no longer on the branch (after
+a reset or force-push), the report lists every path that differs from it instead, and says why.
+Check it with `roborepo plans approval <plan>`.
 
 For machine-readable evidence, `roborepo plans approval <plan> --json` reports review freshness
 under `review` and human approval under top-level `state`. It returns exit 1 while approval is
@@ -432,7 +437,10 @@ the assessed tips and grants no merge permission.
 `/plan-review` never merges your branch into the base branch. After approval, when merge readiness
 passes, CI passed at the reviewed commit, and its validator ended clean, it marks the pull request
 ready; otherwise the pull request stays a draft and the report says why. Merge the pull request
-yourself. If base moves again before you merge, run `/plan-review` again.
+yourself. If base moves again before you merge, run `/plan-review` again. When the merge of base is
+clean, it reruns the tests, checks any files both sides changed, waits for CI, and records that
+evidence without asking you anything. When a conflict had to be resolved by hand, it asks you to
+approve again, showing only the resolved changes.
 
 ## `/plan-close`
 

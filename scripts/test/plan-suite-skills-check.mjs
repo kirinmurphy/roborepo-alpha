@@ -503,11 +503,18 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "never returns to `ready/`",
     "Do not invoke either command yourself",
     "`/plan-close` never synchronizes",
-    // A base that moved after review or approval is synced and re-reviewed without a merge question.
+    // A base that moved after review or approval is synced without a merge question; a clean merge
+    // keeps approval, and only hand-resolved changes go back to the human.
     "Never ask the human whether to merge the base branch in",
     "#### When only the base moved",
-    "This holds after the human approved, too. Renew the review without asking first",
-    "The only question this path asks is the approval itself",
+    "This holds after the human approved, too.",
+    "It also applies when a clean merge already landed but its evidence did not",
+    "Bring the base in and renew the evidence without asking first",
+    "A merge that needed no hand resolution keeps a recorded approval and review Result fresh",
+    "run a Validator pass scoped to those paths over the merged result",
+    "Approval still `fresh`: ask the human nothing",
+    "showing only what changed since their approval",
+    "The only question this path can ask is that approval",
     "A complete review awaiting approval must include step 6's exact-commit approval question",
   ]);
   const resume = readPackageFile("plan-suite/skills/plan-review/references/resume-review.md");
@@ -517,6 +524,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "already closed",
     "Approval only",
     "review.baseChangedPaths",
+    "approval fresh after the sync",
+    "Keep the Result and approval, and ask nothing",
     "Record the existing answer immediately",
     "it does not close, merge, or waive tests",
   ]);
@@ -697,6 +706,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     }
   }
   includesAll("plan-close review", readSkill("plan-close"), [
+    // After a clean base merge this prose is the only check that the merged result passed.
+    "a `### Verification` line must name the tip or a later commit with a passing gate run or green pull request CI",
+    "A clean merge of base before the pull request merged never makes it stale",
     "Then run `implementation-review` over the plan-owned implementation",
     "makes the plan incomplete at the verdict",
     "`test-harness` decides which checks those are",

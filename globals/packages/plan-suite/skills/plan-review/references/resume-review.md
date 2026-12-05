@@ -46,7 +46,9 @@ an explicit human pause or deferral still stops the workflow.
 | Fresh complete review, approval missing or stale, unchanged base implementation | Approval only: show the reviewed commit, summarized evidence, and any recorded base failures; ask only for the missing human decision on this implementation. |
 | Same complete review, with an explicit human approval already available for that implementation | Record the existing answer immediately through step 6a; do not ask again. |
 | Changed implementation, changed requirements, or reopened findings | Review the changes and their effects on the acceptance criteria; run the affected checks, take the full gate from the CI result for the changed commit (the canonical completion gate locally, once, only when no CI result exists for it), and run a Validator pass before another complete Result. Preserve earlier review evidence as history. |
-| Base implementation changed before landing, approved or not | Follow step 2's When only the base moved: synchronize, retest, push, wait for CI, record the renewed Result, then ask for approval of the new commit. Never ask whether to synchronize; do not renew approval for implementation the human has not seen. |
+| Base implementation changed before landing, approval fresh after the sync, or fresh after an earlier clean merge with no `### Verification` line at the tip | Follow step 2's When only the base moved: the merge was clean, so renew only the evidence (tests, the overlap Validator pass when `overlapPaths` is non-empty, CI, a `### Verification` line at the new tip). Keep the Result and approval, and ask nothing. Never ask whether to synchronize. |
+| Base implementation changed before landing, approval stale after the sync | Follow step 2's When only the base moved: review every path in `authoredCommits[].paths` (or the full comparison when that list is empty), then ask for approval of the new commit, showing only those changes. Do not renew approval for implementation the human has not seen. |
+| Base implementation changed before landing, approval not yet given | Follow step 2's When only the base moved, judging by `review.state` after the sync: `fresh` keeps the Result and renews only the evidence; `stale` reviews `review.changedPaths` and records a new Result. Then ask for approval of the current tip through step 6. |
 | Missing, invalid, or unavailable evidence | Resolve the missing evidence below; do not guess a reviewed commit or a human answer. |
 
 Check the plan's current requirements, findings, and Not tested entries as well as the Git result.
@@ -61,6 +63,12 @@ commit remains in base's first-parent history. Otherwise run the repository's ca
 check, `roborepo plans landed <plan> --json`. Base changes made after landing do not require merging base into the old feature
 branch to recover its approval. Review freshness still compares the reviewed commit with that
 feature branch's current implementation; `/plan-close` separately checks the current landed work.
+
+A landed plan whose approval is fresh past a clean merge still needs the merged-result evidence that
+`/plan-close` requires: a `### Verification` line naming the tip or a later commit with a passing
+gate or green CI. When none exists, read the pull request's CI at its merged head (or run the
+canonical completion gate on the tip once when CI reported nothing there), and record the line with
+`roborepo plans save`. Merge nothing and ask the human nothing for it.
 
 ## Recover missing records
 
@@ -91,6 +99,6 @@ rather than replacing it.
 A missing approval after the branch merged is recorded the same way, as long as the plan's worktree
 still resolves to its branch: `plans approve` writes the plans branch, so nothing touches the code.
 Then run `roborepo plans approval <plan> --json` and require fresh approval and a complete, fresh
-review. If the worktree is gone, recreate it on the plan's branch first. A later implementation change
-makes the approval stale. Missing or incomplete records require repair, never an inferred human
+review. If the worktree is gone, recreate it on the plan's branch first. A later authored change (a commit or a hand-resolved merge) makes the approval stale; a clean merge
+of base does not. Missing or incomplete records require repair, never an inferred human
 answer. This records evidence; it does not close, merge, or waive tests.

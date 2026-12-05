@@ -362,8 +362,12 @@ How validation treats entries:
   `roborepo plans approve <plan> --commit <sha> --confirmed-by <who>`. A plan with no record reads as
   `missing`; a complete Result never changes that automatically. Record the answer's source in review
   prose so a retry can recover it.
-- An approval is fresh while the code is identical at the reviewed commit and at the feature branch's
-  tip. Plans-branch commits never touch it; a code change, including one a base merge brings in,
-  makes it stale. `/plan-close` refuses a stale approval.
+- An approval is fresh while every commit on the feature branch's first-parent path after the
+  reviewed commit is a clean merge of the base branch: a merge whose tree is exactly what Git
+  produces from its two parents. Plans-branch commits never touch it. Any other commit is authored
+  work, including a merge with hand-resolved conflicts, and makes it stale for the paths it changed.
+  A plan with no worktree compares the reviewed commit with base directly. `/plan-close` refuses a
+  stale approval, and after a clean merge requires a `### Verification` line showing the merged tip
+  passed.
 - `reviewed_commit` in the frontmatter is unrelated: it records when the plan document was last
   checked against the repository, not what a human accepted.

@@ -46,7 +46,6 @@ execute and spend more tokens per plan, so measure it on a real plan before tuni
 | --- | --- | --- |
 | Close changing code | `/plan-close` may fix gaps with code or tests, which land on `main` with no CI and no push | Stop close from changing code. Depends on where close commits land |
 | Validator proof | The preflight cannot tell whether the validation loop actually ran | Make it prove the loop ran |
-| Approval across base merges | A clean base merge makes approval stale | Owned by `d9ywaa8d` |
 | Review on active plans | The portal menu offers Review on active plans, which lets a plan skip execute's finish | Offer finishing execution until the delivery gate passes. Needs that gate to exist as computed state |
 
 ## Validator loop

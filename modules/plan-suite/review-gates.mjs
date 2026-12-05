@@ -12,7 +12,7 @@ import fs from "node:fs";
 import { domainError, lifecycleFindings, parseFrontmatter, parsePlanMarkdown } from "./index.mjs";
 import { LIFECYCLE_MODEL } from "./lifecycle-manifest.mjs";
 import { dirtyPaths, git, linkedWorktreeNamed } from "./plan-git.mjs";
-import { reviewFreshness } from "./review-freshness.mjs";
+import { implementationSince, reviewFreshness } from "./review-freshness.mjs";
 
 // An open Not tested entry may reach review, where the user confirms the checks only a person can
 // make. One with no reason an agent cannot clear it, or cleared with no evidence, may not: that
@@ -78,8 +78,11 @@ export function approvalFreshness({ primary, record, base }) {
   const approval = readApproval(markdown);
   const branch = worktree?.branch || null;
   const tipRef = branch ? `refs/heads/${branch}` : base;
+  // A worktree that has the base branch itself checked out is judged like a plan built on base:
+  // every merge there has a base parent, so the clean-merge walk would accept unrelated work.
+  const onBranch = Boolean(branch) && branch !== base.replace(/^(?:refs\/)?heads\//, "");
   const tip = git(primary, ["rev-parse", "--verify", "-q", `${tipRef}^{commit}`]).stdout;
-  const review = reviewFreshness({ primary, markdown, tip, base,
+  const review = reviewFreshness({ primary, markdown, tip, base, onBranch,
     workingPath: worktree?.path || primary, available: !record.plan.worktree || Boolean(branch) });
   const result = { plan: { id: record.plan.id, path: record.plan.relativePath }, branch, tip: tip || null, review, approval };
   // The plan records only its worktree's name, so without that worktree's branch the reviewed
@@ -95,11 +98,18 @@ export function approvalFreshness({ primary, record, base }) {
   if (!FULL_SHA.test(approval.commit || "")) return { ...result, state: "invalid", reason: "the reviewed implementation commit is not a full commit id" };
   if (!git(primary, ["cat-file", "-e", `${approval.commit}^{commit}`]).ok) return { ...result, state: "invalid", reason: `commit ${approval.commit} does not exist in this repository` };
   if (!tip) return { ...result, state: "invalid", reason: `${tipRef} does not resolve` };
-  const changed = git(primary, ["diff", "--name-only", approval.commit, tip]);
-  if (!changed.ok) return { ...result, state: "invalid", reason: `the approved commit could not be compared with ${tipRef}` };
-  const paths = changed.stdout.split("\n").filter(Boolean);
-  if (paths.length) return { ...result, state: "stale", reason: `implementation changed since approval`, changedPaths: paths.slice(0, 20), changedCount: paths.length };
-  return { ...result, state: "fresh", reason: null };
+  // Clean merges of base since approval add nothing a person wrote, so they keep it fresh; the
+  // merged result's checks are evidence the review skills require separately.
+  const since = implementationSince({ primary, from: approval.commit, tip, base, onBranch });
+  if (since.failure) return { ...result, state: "invalid", reason: `the approved commit could not be compared with ${tipRef}: ${since.failure}` };
+  const walked = { authoredCommits: since.authored, overlapPaths: since.overlapPaths };
+  if (since.paths.length) {
+    const reason = since.offChain
+      ? `the approved commit is no longer on ${tipRef}'s first-parent history`
+      : "implementation changed since approval";
+    return { ...result, state: "stale", reason, changedPaths: since.paths.slice(0, 20), changedCount: since.paths.length, ...walked };
+  }
+  return { ...result, state: "fresh", reason: null, ...walked };
 }
 
 // The `### Approval` record under `## Review` (review-record.mjs), or { present: false }.
@@ -147,8 +157,22 @@ export function mergeReadiness({ primary, record, base = "main" }) {
   check("branch tip is pushed", pushed.ok, pushed.observed, "push the branch, then rerun readiness");
   check("explicit approval is fresh", approval.state === "fresh", approval.reason || approval.state, "record explicit human approval of the current implementation");
   check("review is complete and fresh", approval.review.state === "fresh", approval.review.reason || approval.review.state, "complete review and required checks for the current implementation");
+  // Base changes since review are current when base itself reached the branch (the fresh review
+  // then means each arrived through a clean merge), or when there are none and the branch has not
+  // merged a base that the current one no longer leads to (a base that reverted what was merged).
+  // A review that is not fresh reports no base paths, so it is judged first.
+  const reviewFresh = approval.review.state === "fresh";
   const basePaths = approval.review.baseChangedPaths || [];
-  check("reviewed base implementation is current", approval.review.state === "fresh" && !basePaths.length, basePaths.join("; ") || "no implementation changes on base", "renew review against the current base implementation");
+  const { baseMerged, baseOutgrown } = approval.review;
+  const baseObserved = !reviewFresh ? `review is ${approval.review.state}, so the reviewed base cannot be judged`
+    : baseMerged ? (basePaths.length ? `${basePaths.length} base path${basePaths.length === 1 ? "" : "s"} merged cleanly since review` : "no implementation changes on base")
+      : basePaths.length ? basePaths.join("; ")
+        : baseOutgrown ? "base moved after the branch last merged it, though its content matches the reviewed base"
+          : "no implementation changes on base";
+  check("reviewed base implementation is current", reviewFresh && (baseMerged || (!basePaths.length && !baseOutgrown)), baseObserved,
+    reviewFresh
+      ? "run `roborepo plans sync-base` to merge the current base, then rerun readiness; a merge that needs hand resolution needs review of the resolved paths"
+      : "renew the review of the current implementation first (see the review check)");
   const status = worktree ? git(worktree.path, ["status", "--porcelain", "--untracked-files=all"]) : { ok: false };
   check("worktree is clean", status.ok && !status.stdout, status.stdout || (status.ok ? "clean" : "unavailable"), "commit all staged, unstaged, and untracked changes");
   const storeRoot = record.repository.root;

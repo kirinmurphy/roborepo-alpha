@@ -117,7 +117,7 @@ From the plan's worktree, run the repository's canonical base synchronization co
 `roborepo plans sync-base --base <base> --json`. It fetches the base branch's upstream, fast-forwards a stale
 local base, and merges the base into the feature branch, or does nothing when there is nothing new,
 so every review round runs it. It also merges nothing once the base has absorbed the branch (state
-`landed`): after the pull request merged, a merge-back would only make the approval stale. `/plan-execute` runs the same command when it hands the plan off, so
+`landed`): after the pull request merged, a merge-back adds nothing, because the work already landed. `/plan-execute` runs the same command when it hands the plan off, so
 this step merges only what the base gained since then. Invoking `/plan-review` authorizes this
 merge into the plan's own feature branch, as it does for `/plan-execute`, so the general rule to ask
 before a merge does not apply to it. Never ask the human whether to merge the base branch in.
@@ -132,34 +132,63 @@ before a merge does not apply to it. Never ask the human whether to merge the ba
 - Never merge the feature branch into the base branch. That merge is the user's, through a pull
   request.
 
-Synchronization that changes implementation content makes any recorded approval stale. That is
-expected: the review then covers the merged result.
+A merge that needed no hand resolution keeps a recorded approval and review Result fresh: its tree
+is exactly what Git produced from the two parents, so nobody wrote anything a human has not seen. A
+merge with hand-resolved conflicts is authored work, and makes approval stale for only the paths
+the resolution changed. `roborepo plans approval <plan> --json` lists those as `authoredCommits`
+and `changedPaths`. Either way the merged result still has to pass its checks (When only the base
+moved).
 
 When the merge committed, push it (see Push the feature branch), opening the pull request as a draft
 when the branch has none, so CI starts on the merged result while the review checks the work.
 
 #### When only the base moved
 
-A review or approval can go stale only because the base branch gained commits: `roborepo plans
-merge-readiness <plan> --json` fails its "reviewed base implementation is current" check, or
-`roborepo plans approval <plan> --json` reports `review.baseChangedPaths`. This holds after the
-human approved, too. Renew the review without asking first:
+The base branch gained commits after review: `roborepo plans merge-readiness <plan> --json` fails
+its "reviewed base implementation is current" check, or `roborepo plans approval <plan> --json`
+reports `review.baseChangedPaths` while `review.baseMerged` is false. This holds after the human
+approved, too. It also applies when a clean merge already landed but its evidence did not: the
+approval or Result is fresh, the tip is past the approved or reviewed commit, and no
+`### Verification` line names the tip or a later commit with a passing gate or green CI (a review
+interrupted after the push, or a `/plan-close` refusal for that line). Step 1 then merges nothing;
+run the rest. Bring the base in and renew the evidence without asking first:
 
 1. Run `roborepo plans sync-base --base <base> --json` from the plan's worktree, and resolve any
    conflict as above. When it reports `landed`, the pull request already merged: stop this path and
-   follow the resume reference's landed route instead.
+   follow the resume reference's landed route instead, which also records the missing
+   `### Verification` line.
 2. Rerun the plan's own tests and the tests that cover the files the branch changes
-   (`git diff <base>...HEAD --name-only`), and run a Validator pass over the merged result, as in
-   step 3, whether or not the merge had conflicts. Fix its **fix** findings as in step 5.
-3. Push the feature branch and wait for CI at the new head, by the shared reference's Watch CI
-   procedure.
-4. Record the renewed review with `roborepo plans save`: `### Result` with the new full reviewed
-   commit and base commit, and a `### Verification` line naming the sync, the tests rerun, and CI's
-   result at that commit.
-5. Ask the human to approve the new commit through step 6, naming what the base merge brought in. An
-   earlier approval stays as history; it does not carry over.
+   (`git diff <base>...HEAD --name-only`).
+3. Run `roborepo plans approval <plan> --json` and follow the row for what the merge was:
 
-The only question this path asks is the approval itself.
+   | Approval after the merge | What it means | Then |
+   | --- | --- | --- |
+   | `fresh` | Every merge was clean | When `overlapPaths` is non-empty, run a Validator pass scoped to those paths over the merged result, as in step 3, and fix its **fix** findings as in step 5. A fix is an authored commit, so it makes approval stale for the paths it touched. |
+   | `stale`, with `authoredCommits` | A conflict was resolved by hand, or a fix was committed | Run a Validator pass scoped to every path in `authoredCommits[].paths` (`changedPaths` shows at most 20) and fix its **fix** findings. |
+   | `stale`, `authoredCommits` empty | The approved commit left the branch's first-parent history (a reset or force-push), so the report is the full comparison | Review every path in `review.changedPaths` (or `git diff --name-only <approved commit> <tip>`) as in step 3, and fix its **fix** findings. |
+   | `missing` or `not-approved` | The human has not approved yet; judge by `review.state` instead | `review` `fresh`: every merge was clean, so keep the Result and run the overlap pass as in the `fresh` row. `review` `stale`: run a Validator pass scoped to `review.changedPaths`, fix its **fix** findings, and record a new Result in step 5. |
+
+4. Push the feature branch and wait for CI at the new head, by the shared reference's Watch CI
+   procedure.
+5. Record a `### Verification` line with `roborepo plans save`, naming the sync, the tests rerun, and
+   CI's result, each at the full tip commit. `/plan-close` refuses without it: after a clean merge it
+   is the only evidence that the merged result passes. When the review is stale, also record a new
+   `### Result` at the new commit and base commit.
+6. Approval still `fresh`: ask the human nothing. The recorded approval and Result still describe
+   every line someone wrote. Approval `stale`: ask the human to approve the new commit through step
+   6, showing only what changed since their approval. For each authored merge that is the resolved
+   hunks, `git diff <automatic merge tree> <merge commit>`, where the automatic tree is the first
+   line of `git merge-tree --write-tree <first parent> <second parent>`, plus the choice made for
+   each conflicted path that command lists after the tree:
+   `git diff <first parent> <merge commit> -- <conflicted paths>`. A modify/delete resolution that
+   kept Git's default tree shows nothing in the first diff, so the second is what shows it. For any
+   other authored commit, show its own diff. When approval went stale because the approved commit
+   left the branch, show the full comparison from the approved commit. Do not present the whole
+   implementation again otherwise. An earlier approval stays
+   as history; it does not carry over. Approval `missing` or `not-approved`: continue the review and
+   ask for approval of the current tip through step 6, as for any first approval.
+
+The only question this path can ask is that approval.
 
 ### 3. Check the work
 
@@ -369,7 +398,8 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    the review prose, saved with `plans save`. If the command
    fails, report approval received but not durably recorded; resume this step on the next run.
 2. Run `roborepo plans approval <plan> --json`; it must report `fresh`. Plans-branch commits never
-   affect it; any code change on the feature branch makes it stale.
+   affect it, nor does a clean merge of base; any authored commit on the feature branch, including a
+   hand-resolved merge, makes it stale.
 3. Before landing, run `roborepo plans merge-readiness <plan> --json` after recording approval.
    Require a clean worktree and committed fresh Result/Approval against the current reviewed base.
    It also refuses a branch tip that differs from its upstream, so a fix that was never pushed
@@ -383,8 +413,9 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    nothing to the feature branch and starts no CI run.
 5. Tell the user to merge the plan's pull request themselves, then run `/plan-close`. A pull
    request left a draft names why; GitHub merges it only once it is marked ready. If the base
-   branch moves before that merge, the user reruns `/plan-review`; `/plan-close` never
-   synchronizes, and it refuses a stale approval.
+   branch moves before that merge, the user reruns `/plan-review`, which merges it in and asks
+   nothing when the merge is clean; `/plan-close` never synchronizes, and it refuses a stale
+   approval.
 
 For an approval-only resumption or post-merge recovery, use the write location and verification
 procedure in `references/resume-review.md`; do not restart steps 1–5.
