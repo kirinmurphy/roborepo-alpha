@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { runGitProcessSync } from "../../modules/repositories/git-exec.mjs";
 import { stateDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir } from "./state-paths.mjs";
 import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measureLog } from "../../modules/retention/index.mjs";
 // Direct leaf-module import, not getHarnessProvider(...).adapters.transcripts.parse: this hot
@@ -400,9 +400,12 @@ function dedupe(values) {
 // source text. Returns null (not thrown) when cwd isn't a git repo or git is unavailable.
 // A clean tree has a fingerprint too (of the empty diff), so an edit after a test run on a clean tree
 // still reads as a change. Null only when git cannot answer (not a repository, no HEAD yet).
+// Capture runs inside a hook, in whatever repository the agent is working in, so its Git reads go
+// through the hardened runner: that repository's config cannot make them run a program, and a slow
+// repository costs the hook the runner's short timeout at most.
 function gitDiffFingerprint(cwd) {
-  const result = spawnSync("git", ["diff", "--stat", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  if (result.status !== 0) return null;
+  const result = runGitProcessSync(cwd, ["diff", "--stat", "HEAD"]);
+  if (!result.ok) return null;
   return hash(result.stdout.trim());
 }
 
@@ -605,8 +608,8 @@ async function buildAndCacheSnapshot(harness, model) {
 }
 
 function git(cwd, args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return result.status === 0 ? result.stdout.trim() : "";
+  const result = runGitProcessSync(cwd, args);
+  return result.ok ? result.stdout.trim() : "";
 }
 
 // The algorithm now lives in telemetry-schemas/hash.mjs, shared with every module that has to

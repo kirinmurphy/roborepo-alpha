@@ -12,13 +12,14 @@
 // listener discovery treats `lsof` (modules/developer-runtime/listeners.mjs): a missing or slow tool
 // degrades one field to null rather than failing the scan.
 //
-// FOLLOW-UP: three private `git()` copies predate this module and each lack a timeout and maxBuffer,
+// FOLLOW-UP: two private `git()` copies predate this module and each lack a timeout and maxBuffer,
 // so a hung git wedges the caller indefinitely:
-//   modules/plan-suite/index.mjs, scripts/cli/telemetry-capture.mjs, scripts/cli/telemetry-markers.mjs
+//   modules/plan-suite/index.mjs, scripts/cli/telemetry-markers.mjs
 // They are synchronous, which is why defaultRunGitSync exists — migrating them is mechanical but out
 // of scope here.
 
 import { execFile, spawnSync } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -99,8 +100,10 @@ export function defaultRunGitSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS } = {}
 }
 
 export async function runGitProcess(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input = null, binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false } = {}) {
+  const guard = repositoryProgramGuard(cwd);
+  if (guard.error) return guardFailure(guard);
   try {
-    const pending = execFileAsync("git", [...HARDENING_ARGS, ...args], execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig }));
+    const pending = execFileAsync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, overrides: guard.overrides }));
     pending.child.stdin.on("error", () => {});
     pending.child.stdin.end(input);
     const result = await pending;
@@ -117,7 +120,9 @@ export async function runGitProcess(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, inp
 }
 
 export function runGitProcessSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input = null, binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false } = {}) {
-  const result = spawnSync("git", [...HARDENING_ARGS, ...args], { ...execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig }), input });
+  const guard = repositoryProgramGuard(cwd);
+  if (guard.error) return guardFailure(guard);
+  const result = spawnSync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], { ...execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, overrides: guard.overrides }), input });
   if (result.error || result.status !== 0) {
     return {
       ok: false,
@@ -128,6 +133,136 @@ export function runGitProcessSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input
     };
   }
   return { ok: true, stdout: result.stdout ?? "", stderr: result.stderr ?? "", code: 0, error: null };
+}
+
+// --- Programs named by a repository's own config -----------------------------------------------
+//
+// An agent can write the config of the repository it works in, and Git runs the programs that
+// config names: filter drivers on `status` and `merge`, merge drivers, diff helpers, signing
+// programs. RoboRepo's Git calls run outside the agent's sandbox, so honoring those keys would run
+// an agent-chosen program as the developer. Every call therefore overrides the program-running keys
+// that come from the repository's local or worktree config (included files count: Git reports them
+// under the including file's scope). Keys from the developer's global config are left alone, so a
+// globally installed driver such as Git LFS keeps working. The cost falls on a repository whose
+// real filter or merge driver lives only in its local config: RoboRepo reads and merges it
+// unfiltered.
+//
+// core.hooksPath and core.fsmonitor are not listed here because HARDENING_ARGS already forces both.
+const PROGRAM_KEYS = "^(filter\\..+\\.(clean|smudge|process)|merge\\..+\\.driver|diff\\.external|diff\\..+\\.(textconv|command)|gpg\\.(.+\\.)?program|(commit|tag|push)\\.gpgsign|log\\.showsignature|merge\\.verifysignatures|include\\.path|includeif\\..+\\.path)$";
+// Git's own three-way text merge, written to %A as a merge driver must: what a path merges with
+// when its attribute names a driver that RoboRepo will not run.
+const BUILT_IN_MERGE_DRIVER = "git merge-file -q --marker-size=%L %A %O %B";
+// With any signing key in local config, RoboRepo's commits go unsigned and its reads verify
+// nothing, so neither a local gpg.program nor a local switch to the developer's own can run.
+const SIGNING_OFF = [["commit.gpgsign", "false"], ["tag.gpgsign", "false"], ["push.gpgsign", "false"], ["log.showsignature", "false"], ["merge.verifysignatures", "false"]];
+// Subcommands that run a local diff helper unless told not to, and the flags that tell them.
+const DIFF_HELPER_FLAGS = {
+  diff: ["--no-ext-diff", "--no-textconv"],
+  log: ["--no-ext-diff", "--no-textconv"],
+  show: ["--no-ext-diff", "--no-textconv"],
+  "diff-tree": ["--no-ext-diff", "--no-textconv"],
+  "diff-index": ["--no-ext-diff", "--no-textconv"],
+  "diff-files": ["--no-ext-diff", "--no-textconv"],
+  blame: ["--no-textconv"],
+};
+const NO_GUARD = Object.freeze({ overrides: [], diffHelpers: false, error: null });
+const guardCache = new Map();
+
+// The overrides for the repository holding `cwd`: { overrides: [[key, value]], diffHelpers, error }.
+// One `git config` listing per repository, reused until one of its config files changes. A
+// repository whose local config includes other files is listed on every call, because the included
+// files can change without the including file's timestamp moving. A listing that fails (a config
+// file Git cannot parse, a timeout) refuses the call rather than running it unguarded.
+function repositoryProgramGuard(cwd) {
+  const stamp = configStamp(cwd);
+  const cached = stamp && guardCache.get(stamp.key);
+  if (cached && cached.stamp === stamp.value) return cached.guard;
+  const listed = spawnSync("git", [...HARDENING_ARGS, "config", "--show-scope", "--includes", "-z", "--get-regexp", PROGRAM_KEYS], {
+    cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8", maxBuffer: GIT_MAX_BUFFER, stdio: ["ignore", "pipe", "pipe"], env: gitEnvironment(),
+  });
+  // Exit 1 is Git's "no key matched"; so is a folder that is no repository at all.
+  if (listed.status === 1 && !listed.error) return remember(stamp, NO_GUARD, false);
+  if (listed.status !== 0 || listed.error) {
+    return { overrides: [], diffHelpers: false, error: listed.error?.message ?? (listed.stderr || `git config exited ${listed.status}`).trim() };
+  }
+  const overrides = new Map();
+  let diffHelpers = false;
+  let includes = false;
+  // -z output: scope NUL key LF value NUL, repeated.
+  const fields = listed.stdout.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    if (fields[i] !== "local" && fields[i] !== "worktree") continue;
+    const key = fields[i + 1].split("\n")[0];
+    const filter = /^filter\.(.+)\.(?:clean|smudge|process)$/.exec(key);
+    const merge = /^merge\.(.+)\.driver$/.exec(key);
+    if (/^include(if\..+)?\.path$/.test(key)) includes = true;
+    else if (filter) {
+      // An empty command is no filter; `required` would turn that into a failure.
+      for (const [name, value] of [["clean", ""], ["smudge", ""], ["process", ""], ["required", "false"]]) overrides.set(`filter.${filter[1]}.${name}`, value);
+    } else if (merge) overrides.set(`merge.${merge[1]}.driver`, BUILT_IN_MERGE_DRIVER);
+    else if (key.startsWith("diff.")) diffHelpers = true;
+    else for (const [name, value] of SIGNING_OFF) overrides.set(name, value);
+  }
+  return remember(stamp, { overrides: [...overrides], diffHelpers, error: null }, includes);
+}
+
+function remember(stamp, guard, includes) {
+  if (stamp && !includes) guardCache.set(stamp.key, { stamp: stamp.value, guard });
+  else if (stamp) guardCache.delete(stamp.key);
+  return guard;
+}
+
+function guardFailure(guard) {
+  return { ok: false, stdout: "", stderr: guard.error, code: null, error: `could not read the repository's Git config, so no Git command was run: ${guard.error}` };
+}
+
+// The config files Git reads for the repository holding `cwd`, as a cache key and a value that
+// changes when any of them does. Null when the repository cannot be found by reading the
+// filesystem (no checkout, a bare repository), in which case nothing is cached.
+function configStamp(cwd) {
+  try {
+    let dir = path.resolve(cwd);
+    let dotGit = null;
+    for (;;) {
+      const candidate = path.join(dir, ".git");
+      if (fs.existsSync(candidate)) { dotGit = candidate; break; }
+      const up = path.dirname(dir);
+      if (up === dir) return null;
+      dir = up;
+    }
+    let gitDir = dotGit;
+    if (fs.statSync(dotGit).isFile()) {
+      const pointer = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, "utf8"));
+      if (!pointer) return null;
+      gitDir = path.resolve(dir, pointer[1].trim());
+    }
+    let commonDir = gitDir;
+    try {
+      commonDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, "commondir"), "utf8").trim());
+    } catch {}
+    const files = [...new Set([path.join(commonDir, "config"), path.join(commonDir, "config.worktree"), path.join(gitDir, "config.worktree")])];
+    const value = files.map((file) => {
+      try {
+        const stat = fs.statSync(file);
+        return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}:${stat.ino}`;
+      } catch {
+        return "-";
+      }
+    }).join("|");
+    return { key: gitDir, value };
+  } catch {
+    return null;
+  }
+}
+
+// `args` with the flags that keep a local diff helper from running, placed after the subcommand
+// (which may follow leading `-c name=value` options).
+function guardedArgs(args, guard) {
+  if (!guard.diffHelpers) return args;
+  let at = 0;
+  while (args[at] === "-c") at += 2;
+  const flags = DIFF_HELPER_FLAGS[args[at]];
+  return flags ? [...args.slice(0, at + 1), ...flags, ...args.slice(at + 1)] : args;
 }
 
 // `git rev-parse --local-env-vars`: variables that point Git at a specific repository, index, or
@@ -264,8 +399,17 @@ function parseConfigParameters(text) {
 
 const sqQuote = (text) => `'${text.replace(/'/g, "'\\''")}'`;
 
-function execOptions(cwd, timeoutMs, { binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false } = {}) {
+function execOptions(cwd, timeoutMs, { binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false, overrides = [] } = {}) {
   const env = gitEnvironment({ keepAgentGitConfig });
+  // The repository-program overrides ride as GIT_CONFIG pairs after any kept agent pairs: a pair
+  // carries any key (a driver name may hold `=`, which `-c` cannot), and it outranks every file.
+  let count = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
+  for (const [key, value] of overrides) {
+    env[`GIT_CONFIG_KEY_${count}`] = key;
+    env[`GIT_CONFIG_VALUE_${count}`] = value;
+    count += 1;
+  }
+  if (overrides.length > 0) env.GIT_CONFIG_COUNT = String(count);
   // Only explicit plumbing callers can choose a temporary index/object store. Ambient repository
   // variables remain stripped; callers must create and own these paths.
   for (const [key, value] of Object.entries(plumbing || {})) {

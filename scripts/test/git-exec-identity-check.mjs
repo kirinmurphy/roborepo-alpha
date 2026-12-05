@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentGitConfigPaths, runGitProcess, runGitProcessSync } from "../../modules/repositories/git-exec.mjs";
+import { spawnSync } from "node:child_process";
+import { agentGitConfigPaths, defaultRunGit, defaultRunGitSync, runGitProcess, runGitProcessSync } from "../../modules/repositories/git-exec.mjs";
 import { githubProvider } from "../../modules/forge/providers/github/index.mjs";
 import { fakeManifest, fakeProvider } from "./fixtures/forge-fake-provider/index.mjs";
 
@@ -133,6 +134,147 @@ try {
     assert.ok(withFake.has(path.join(stateRoot, "package-runtime", id, "gitconfig")), `${id}'s include under the state root is kept`);
   }
   assert.ok(![...agentGitConfigPaths()].some((entry) => entry.includes(fakeManifest.agent.packageId)), "the shipped list has no fake provider");
+
+  // --- A repository's own config never makes these calls run a program ----------------------------
+  //
+  // Every program-running key below is set in the repository's local config, a file it includes, or
+  // its worktree config, and points at a probe that records that it ran. Plain Git runs the probes;
+  // the runner must not.
+  {
+    setPairs([]);
+    const markers = path.join(root, "markers");
+    fs.mkdirSync(markers);
+    const ran = () => fs.readdirSync(markers).sort();
+    const reset = () => { for (const name of ran()) fs.rmSync(path.join(markers, name)); };
+    const script = (name, body) => {
+      const file = path.join(root, name);
+      fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      return file;
+    };
+    // Records its first argument, then passes its input through, as a filter must.
+    const probe = script("probe.sh", `: > "${markers}/$1"\nshift\nexec cat "$@"`);
+    const gpgProbe = script("gpg-probe.sh", `: > "${markers}/gpg"\nexit 1`);
+    // Stands in for gpg when the fixture creates its signed commit.
+    const signer = script("signer.sh", `cat > /dev/null\nprintf '\\n[GNUPG:] SIG_CREATED \\n' >&2\nprintf -- '-----BEGIN PGP SIGNATURE-----\\n\\nfixture\\n-----END PGP SIGNATURE-----\\n'`);
+    Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" });
+    const plain = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
+    const ok = (cwd, ...args) => {
+      const result = plain(cwd, ...args);
+      assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+      return result.stdout;
+    };
+    let clock = Date.now() / 1000 + 60;
+    // A changed timestamp makes Git re-read the file, which is when it runs a clean filter.
+    const touch = (dir, ...files) => { for (const file of files) fs.utimesSync(path.join(dir, file), clock, clock += 60); };
+
+    const work = path.join(root, "programs");
+    ok(root, "init", "-q", "-b", "main", work);
+    const files = { "a.txt": "one\ntwo\nthree\nfour\nfive\n", "notes.md": "notes\n", "out.log": "log\n", "x.late": "late\n", "y.eq": "eq\n" };
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(work, name), text);
+    fs.writeFileSync(path.join(work, ".gitattributes"), "*.txt filter=probe diff=probe merge=probe\n*.md filter=included\n*.log filter=perworktree\n*.late filter=late\n*.eq filter=a=b\n");
+    ok(work, "add", ".");
+    ok(work, "commit", "-q", "-m", "init");
+    ok(work, "switch", "-q", "-c", "side");
+    fs.writeFileSync(path.join(work, "a.txt"), "one on side\ntwo\nthree\nfour\nfive\n");
+    ok(work, "commit", "-q", "-am", "side");
+    ok(work, "switch", "-q", "main");
+    fs.writeFileSync(path.join(work, "a.txt"), "one\ntwo\nthree\nfour\nfive on main\n");
+    ok(work, "commit", "-q", "-am", "main");
+    ok(work, "-c", `gpg.program=${signer}`, "commit", "-q", "-S", "--allow-empty", "-m", "signed");
+
+    const included = path.join(root, "included.gitconfig");
+    fs.writeFileSync(included, `[filter "included"]\n\tclean = ${probe} included\n`);
+    for (const [key, value] of [
+      ["filter.probe.clean", `${probe} clean`],
+      ["filter.probe.smudge", `${probe} smudge`],
+      ["filter.probe.required", "true"],
+      ["filter.a=b.clean", `${probe} equals`],
+      ["diff.probe.textconv", `${probe} textconv`],
+      ["diff.external", `${probe} extdiff`],
+      ["merge.probe.driver", `${probe} merge %A`],
+      ["core.fsmonitor", `${probe} fsmonitor`],
+      ["gpg.program", gpgProbe],
+      ["log.showSignature", "true"],
+      ["commit.gpgSign", "true"],
+      ["include.path", included],
+      ["extensions.worktreeConfig", "true"],
+    ]) ok(work, "config", key, value);
+    ok(work, "config", "--worktree", "filter.perworktree.clean", `${probe} perworktree`);
+    const tracked = Object.keys(files);
+
+    // The fixture is armed: plain Git runs the probes for the same reads.
+    touch(work, ...tracked);
+    plain(work, "status", "--porcelain");
+    for (const name of ["clean", "equals", "fsmonitor", "included", "perworktree"]) assert.ok(ran().includes(name), `plain git status runs the ${name} probe`);
+    reset();
+    plain(work, "log", "-1");
+    assert.deepEqual(ran(), ["gpg"], "plain git log runs a local gpg.program on a signed commit when log.showSignature is set");
+    reset();
+
+    touch(work, ...tracked);
+    const status = await defaultRunGit(work, ["status", "--porcelain"]);
+    assert.equal(status.ok, true, status.error);
+    assert.equal(status.stdout, "", "with the filters off, unchanged files read as clean");
+    assert.deepEqual(ran(), [], "status runs no filter, fsmonitor, included or worktree-config program");
+    touch(work, ...tracked);
+    assert.equal(defaultRunGitSync(work, ["status", "--porcelain"]).ok, true);
+    assert.deepEqual(ran(), [], "the sync runner is guarded the same way");
+
+    // A file the including config pulls in can change without the config's own timestamp moving.
+    fs.appendFileSync(included, `[filter "late"]\n\tclean = ${probe} late\n`);
+    touch(work, ...tracked);
+    assert.equal((await defaultRunGit(work, ["status", "--porcelain"])).ok, true);
+    assert.deepEqual(ran(), [], "a filter added to an included file is neutralized on the next call");
+
+    fs.writeFileSync(path.join(work, "notes.md"), "notes, edited\n");
+    fs.writeFileSync(path.join(work, "a.txt"), "one\ntwo\nthree, edited\nfour\nfive on main\n");
+    const diff = runGitProcessSync(work, ["diff", "HEAD"]);
+    assert.match(diff.stdout, /\+three, edited/, "diff shows the built-in text diff");
+    for (const args of [["diff", "--stat", "HEAD"], ["-c", "color.ui=false", "diff", "HEAD"], ["show", "HEAD~1"], ["log", "-p", "-2"], ["log", "-1"]]) {
+      assert.equal(runGitProcessSync(work, args).ok, true, `git ${args.join(" ")}`);
+    }
+    assert.deepEqual(ran(), [], "diff, show and log run no textconv, external diff, or signature program");
+    ok(work, "checkout", "-q", "--", "a.txt", "notes.md");
+    reset();
+
+    // A merge whose file both sides changed would call the local merge driver, check files out
+    // through the smudge filter, and sign the merge commit.
+    const merged = runGitProcessSync(work, ["merge", "--no-edit", "side"], { timeoutMs: 30_000 });
+    assert.equal(merged.ok, true, `${merged.error}\n${merged.stderr}`);
+    assert.equal(fs.readFileSync(path.join(work, "a.txt"), "utf8"), "one on side\ntwo\nthree\nfour\nfive on main\n", "the built-in merge combined both sides");
+    assert.equal(runGitProcessSync(work, ["commit", "-q", "--allow-empty", "-m", "unsigned"], { keepAgentGitConfig: true }).ok, true);
+    assert.deepEqual(ran(), [], "merge and commit run no merge driver, filter, or signing program");
+
+    // The listing is reused until the repository's config changes; a key added later still counts.
+    const later = path.join(root, "later");
+    ok(root, "init", "-q", "-b", "main", later);
+    fs.writeFileSync(path.join(later, ".gitattributes"), "*.txt filter=probe\n");
+    fs.writeFileSync(path.join(later, "a.txt"), "a\n");
+    ok(later, "add", ".");
+    ok(later, "commit", "-q", "-m", "init");
+    assert.equal((await defaultRunGit(later, ["status", "--porcelain"])).ok, true);
+    ok(later, "config", "filter.probe.clean", `${probe} clean`);
+    touch(later, "a.txt");
+    assert.equal((await defaultRunGit(later, ["status", "--porcelain"])).ok, true);
+    assert.deepEqual(ran(), [], "a filter added after the first call is neutralized");
+    ok(later, "config", "--unset", "filter.probe.clean");
+
+    // A driver from the developer's global config is theirs, and keeps working (Git LFS lives there).
+    const globalConfig = path.join(root, "global.gitconfig");
+    fs.writeFileSync(globalConfig, `[filter "probe"]\n\tclean = ${probe} global\n`);
+    process.env.GIT_CONFIG_GLOBAL = globalConfig;
+    touch(later, "a.txt");
+    assert.equal((await defaultRunGit(later, ["status", "--porcelain"])).ok, true);
+    assert.deepEqual(ran(), ["global"], "a filter from global config still runs");
+    process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+    reset();
+
+    // A config the listing cannot read refuses the call instead of running it unguarded.
+    fs.appendFileSync(path.join(later, ".git", "config"), "[broken\n");
+    const refused = await defaultRunGit(later, ["status", "--porcelain"]);
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /could not read the repository's Git config/);
+  }
 
   console.log("git-exec identity check passed");
 } finally {

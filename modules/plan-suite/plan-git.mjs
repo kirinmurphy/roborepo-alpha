@@ -1,19 +1,22 @@
 // Code-branch helpers for the plan-suite operations that inspect or merge implementation checkouts:
 // base synchronization, the completion preflight, and approval freshness. Plan commits go through
-// plan-store.mjs instead. This wrapper preserves raw status
-// columns and uses a longer timeout than the repository executor's default polling reads.
+// plan-store.mjs instead. This wrapper runs on the hardened Git runner, so a checkout's own config
+// cannot make these calls run a program; it preserves raw status columns and uses a longer timeout
+// than the runner's default polling reads.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { runGitProcessSync } from "../repositories/git-exec.mjs";
 import { RESERVED_PLANS_BRANCH, RESERVED_PLANS_LOCK_REASON } from "../repositories/worktree-inventory.mjs";
 import { domainError } from "./index.mjs";
 
 const GIT_TIMEOUT_MS = 60_000;
 
-export function git(cwd, args) {
-  const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: GIT_TIMEOUT_MS });
+// `keepAgentGitConfig` is for the calls that create commits (merge, commit): from an agent shell
+// they are authored as the agent identity, as plan-store.mjs's commits are.
+export function git(cwd, args, { keepAgentGitConfig = false } = {}) {
+  const result = runGitProcessSync(cwd, args, { timeoutMs: GIT_TIMEOUT_MS, keepAgentGitConfig });
   // `raw` keeps leading whitespace, which porcelain status lines use as a status column.
-  return { ok: result.status === 0, status: result.status, raw: result.stdout || "", stdout: (result.stdout || "").trim(), stderr: (result.stderr || "").trim() };
+  return { ok: result.ok, status: result.code, raw: result.stdout || "", stdout: (result.stdout || "").trim(), stderr: (result.stderr || result.error || "").trim() };
 }
 
 export function gitOrThrow(cwd, args) {
