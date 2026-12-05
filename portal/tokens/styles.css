@@ -331,6 +331,8 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .problem-condition-head strong { color: var(--ink); font-size: var(--text-md); overflow-wrap: anywhere; }
 .problem-condition-kind { text-transform: uppercase; letter-spacing: .06em; font-size: var(--text-2xs); font-weight: 600; color: var(--dim); }
 .problem-condition-outcome { font-size: var(--text-xs); font-weight: 600; color: var(--warn); }
+.problem-condition-flag { font-size: var(--text-2xs); color: var(--dim); border: 1px dotted var(--line); border-radius: 999px; padding: 0 var(--space-xs); cursor: help; }
+.problem-condition-flag[hidden] { display: none; }
 .problem-condition-head button { margin-left: auto; font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none;
   border: 1px solid var(--line); border-radius: 6px; padding: var(--space-3xs) var(--space-sm); cursor: pointer; white-space: nowrap; }
 .problem-condition-head button:hover:not(:disabled) { border-color: var(--accent); }

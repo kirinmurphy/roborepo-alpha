@@ -282,10 +282,12 @@ function renderAgentPrompt(data, mock) {
   const installed = activePresentedHarnesses(config || {}).map((harness) => harness.displayName || harness.id);
   const names = installed.length ? installed : [...new Set((data.harnesses || []).filter(Boolean))];
   const harnessNames = names.length ? [formatHarnessList(names)] : [];
-  const scope = mock ? null : repositoryScope.promptScope(data);
-  document.getElementById("agent-prompt-copy").copySource = scope
-    ? async () => buildAgentPrompt(data, harnessNames, { ...scope, overall: await portalGetJson("/api/data").catch(() => null) })
-    : buildAgentPrompt(data, harnessNames);
+  // The scope is read at copy time: the selector may learn the repo's name after this render.
+  document.getElementById("agent-prompt-copy").copySource = async () => {
+    const scope = mock ? null : repositoryScope.promptScope(data);
+    if (!scope) return buildAgentPrompt(data, harnessNames);
+    return buildAgentPrompt(data, harnessNames, { ...scope, overall: await portalGetJson("/api/data").catch(() => null) });
+  };
 }
 
 // The splash says the setup-level thing (the markup's own copy) until a scope is empty, then names

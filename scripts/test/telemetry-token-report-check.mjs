@@ -43,6 +43,7 @@ testOverstatedClaudeSessionsAreMarkedAndLeftOutOfSetups();
 testProblemConditionsLeadWithClearDifferences();
 testProblemConditionsSayWhatIsStillNeeded();
 testScopedPromptComparesTheRepoWithAllRepos();
+testSpikeRowsAreMarkedWhileSessionsAreOverstated();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -269,6 +270,7 @@ function testProblemConditionsLeadWithClearDifferences() {
   assert.equal(more[0].evidence, "8 of 20 sessions with it · 4 of 40 without");
   assert.deepEqual(fewer.map((row) => [row.name, row.change]), [["lean", null]], "a condition with fewer problems carries no change");
   assert.equal(waiting, 1);
+  assert.ok([...more, ...fewer].every((row) => !row.inflated), "no row is marked while no session is overstated");
   assert.ok(more.every((row) => row.name !== "within-band"), "a difference inside the display band is not shown");
 
   const many = { conditions: { comparisons: Array.from({ length: 8 }, (_, index) => comparison("packages", `pack-${index}`, "spike", [6 + index, 20], [3, 30])) } };
@@ -286,6 +288,27 @@ function testProblemConditionsSayWhatIsStillNeeded() {
   const report = { conditions: { comparisons: [thin, { ...thin, value: "github.com/me/api" }] } };
   assert.deepEqual(problemConditions(report), { more: [], fewer: [], waiting: 2 });
   assert.match(buildAgentPrompt({ ...report, composition: {} }), /Nothing clearly goes with more or fewer problems yet; 2 comparisons need more sessions\./);
+  // A package and its same-named skill wait once, as they show once.
+  const shared = { conditions: { comparisons: [{ ...thin, dimension: "packages", value: "rules" }, { ...thin, dimension: "skills", value: "rules" }] } };
+  assert.equal(problemConditions(shared).waiting, 1);
+  assert.match(buildAgentPrompt({ ...shared, composition: {} }), /1 comparison needs more sessions\./);
+}
+
+function testSpikeRowsAreMarkedWhileSessionsAreOverstated() {
+  const report = {
+    harness_display_names: { alpha: "Alpha Agent" },
+    composition: { overstated: { sessions: 4, tokens: 8_000_000, harnesses: ["alpha"] } },
+    conditions: { comparisons: [
+      comparison("harness", "alpha", "spike", [9, 30], [3, 30]),
+      comparison("packages", "rules", "loop", [9, 30], [3, 30]),
+    ] },
+  };
+  const { more } = problemConditions(report);
+  assert.deepEqual(more.map((row) => [row.name, row.inflated]), [["Alpha Agent", true], ["rules", false]], "only spike rows are marked");
+  const prompt = buildAgentPrompt(report);
+  assert.match(prompt, /harness Alpha Agent: .*; spike counts run high, see below\)/);
+  assert.match(prompt, /Spike comparisons include 4 sessions from Alpha Agent recorded before each model response was counted once/);
+  assert.doesNotMatch(prompt, /Compare setups/, "the prompt has no setup table to point at");
 }
 
 function testScopedPromptComparesTheRepoWithAllRepos() {

@@ -120,8 +120,9 @@ the section says how many comparisons still need sessions; their raw counts are 
 
 Read each row as an association: sessions with and without a condition do different work. Small
 counts like 3 against 3 are a reason to try a change and watch it, not proof of a cause. While the
-report holds Claude Code sessions recorded before each response was counted once, a line under the
-rows warns that spike comparisons include them.
+report holds Claude Code sessions recorded before each response was counted once, each spike row is
+marked **spike counts run high**, and a line under the rows says why: those sessions' token jumps
+read about twice as large. The copied prompt carries the same mark.
 
 ## Did your change work
 

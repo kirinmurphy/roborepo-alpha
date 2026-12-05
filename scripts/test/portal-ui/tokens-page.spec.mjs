@@ -253,6 +253,9 @@ test("overstated sessions are named, left out of compare setups, and flagged on 
   await expect(page.locator("#composition-overstated")).toHaveText(/^3 sessions from Claude Code recorded before each model response was counted once/);
   await expect(page.locator("#compare-setups-left-out")).toHaveText(/^Left out: 3 sessions from Claude Code/);
   await expect(page.locator("#problem-conditions-caveat")).toHaveText(/^Spike comparisons include 3 sessions from Claude Code/);
+  const spikeRow = page.locator("#problem-conditions-more > li").filter({ hasText: "spiky-model" });
+  await expect(spikeRow.locator("[data-inflated]")).toBeVisible();
+  await expect(page.locator("#problem-conditions-more > li").filter({ hasText: "read warnings" }).first().locator("[data-inflated]")).toBeHidden();
   const verdicts = page.locator(`#change-${encodeURIComponent(change.marker.marker_id)} [data-change-verdicts] > *`);
   await expect(verdicts.nth(0).locator("p")).toContainText("can come from the counting fix");
   await expect(verdicts.nth(1).locator("p")).not.toContainText("counting fix");
