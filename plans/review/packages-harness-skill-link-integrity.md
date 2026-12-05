@@ -287,6 +287,10 @@ the test would write links there.
 - [x] `roborepo update`'s orphan step (dry-run relink projection, removal after install) had no
       automated test — fixed (aebd6076): case 9 drives `update --dry-run` and `update`
 - [x] `skill prune-orphans` help text still described the old cache-only rule — fixed (d8cca4fd)
+- [ ] (review, actionable fix) `scripts/doctor.sh` `check_managed_skill` and the stale-cache sweep
+      still expect `${HOME}/${STATE_DIRNAME}/skills`, so with a non-default `ROBOREPO_STATE_ROOT`
+      doctor fails the correct `roborepo-support` links the shell installer now writes into the
+      state root
 
 ### Verification
 
