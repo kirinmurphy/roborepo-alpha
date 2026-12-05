@@ -126,10 +126,13 @@ try {
     // A managed link already in place is not removed by an isolated disable either.
     const managed = path.join(home, ".claude", "skills", SKILL);
     fs.mkdirSync(path.dirname(managed), { recursive: true });
-    fs.symlinkSync(path.join(stateRoot, "skills", SKILL), managed);
+    const isolatedCache = path.join(stateRoot, "skills", SKILL);
+    fs.mkdirSync(isolatedCache, { recursive: true });
+    fs.symlinkSync(isolatedCache, managed);
     const disable = setSkill(env, SKILL, false);
     assert.notEqual(disable.status, 0, `an isolated disable refuses:\n${disable.output}`);
     assert.match(disable.output, GUARD_MESSAGE, "an isolated disable reports the guard's message");
+    assert.ok(fs.existsSync(isolatedCache), "a refused disable keeps the cache its link points at");
     fs.unlinkSync(managed);
 
     for (const entry of harnessEntries(home)) {

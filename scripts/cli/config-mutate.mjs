@@ -220,16 +220,17 @@ function applySkillInstalled(id, enabled, { dryRun, touched }) {
       touched.push(view.state === "linked" ? `link: ${target} -> ${cacheAbs}` : `ok: ${target}`);
     }
   } else {
+    const targets = HARNESS_SKILL_DIRS
+      .filter((dir) => fs.existsSync(path.dirname(dir)))
+      .map((dir) => path.join(dir, id))
+      .filter((target) => isManagedSkill(target));
+    // Check every harness entry before deleting the cache: a refusal after the delete would leave
+    // links pointing at nothing.
+    if (!dryRun) for (const target of targets) assertHarnessWriteAllowed(target);
     if (!dryRun) fs.rmSync(cacheAbs, { recursive: true, force: true });
     touched.push(`remove: ${cacheAbs}`);
-    for (const dir of HARNESS_SKILL_DIRS) {
-      if (!fs.existsSync(path.dirname(dir))) continue;
-      const target = path.join(dir, id);
-      if (!isManagedSkill(target)) continue;
-      if (!dryRun) {
-        assertHarnessWriteAllowed(target);
-        fs.rmSync(target, { recursive: true, force: true });
-      }
+    for (const target of targets) {
+      if (!dryRun) fs.rmSync(target, { recursive: true, force: true });
       touched.push(`remove: ${target}`);
     }
   }
