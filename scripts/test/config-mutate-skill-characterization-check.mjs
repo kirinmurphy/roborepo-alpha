@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Characterizes config-mutate.mjs's setSkillInstalled (skill linking), which resolves
-// harness skill dirs from provider manifests rather than a hardcoded Claude/Codex list. Pins the real
-// symlink-into-machine-cache behavior: enable materializes a shared skill into the machine-local
-// cache then symlinks each present harness's skill dir at it; disable removes both; a native
-// (non-managed) skill directory of the same name is left untouched (conflict, not overwrite).
+// Characterizes config-mutate.mjs's setSkillInstalled (skill linking), which resolves harness
+// skill dirs from provider manifests rather than a hardcoded Claude/Codex list. Pins two edges:
+// a harness whose home dir is absent is never created, and a native (non-managed) skill directory
+// of the same name keeps its contents. The enable/disable cache-link round trip is covered by the
+// "setSkillInstalled" asserts in scripts/test/test-cli.sh.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -35,30 +35,6 @@ try {
   fs.writeFileSync(path.join(skillDir, "SKILL.md"), "---\nname: __char_test_skill__\ndescription: Char test.\n---\n\nBody.\n");
 
   const enableExpr = `import(${JSON.stringify(path.join(appRoot, "scripts", "cli", "config-mutate.mjs"))}).then((m) => { const r = m.setSkillInstalled("__char_test_skill__", true); if (!r.ok) throw new Error(r.message); });`;
-  const disableExpr = `import(${JSON.stringify(path.join(appRoot, "scripts", "cli", "config-mutate.mjs"))}).then((m) => { const r = m.setSkillInstalled("__char_test_skill__", false); if (!r.ok) throw new Error(r.message); });`;
-
-  // --- Enable: both present harness skill dirs get a symlink into the machine-local cache ---
-  {
-    const home = makeHome();
-    try {
-      run(appRoot, home, enableExpr);
-      const claudeLink = path.join(home, ".claude", "skills", "__char_test_skill__");
-      const codexLink = path.join(home, ".codex", "skills", "__char_test_skill__");
-      assert.ok(fs.lstatSync(claudeLink).isSymbolicLink(), "claude skills dir gets a symlink");
-      assert.ok(fs.lstatSync(codexLink).isSymbolicLink(), "codex skills dir gets a symlink");
-      const cacheTarget = fs.readlinkSync(claudeLink);
-      assert.equal(fs.readlinkSync(codexLink), cacheTarget, "both harnesses link to the same machine-local cache entry");
-      assert.match(fs.readFileSync(path.join(cacheTarget, "SKILL.md"), "utf8"), /Char test\./, "cache holds a real copy of the skill source");
-
-      // --- Disable: both symlinks and the cache entry are removed ---
-      run(appRoot, home, disableExpr);
-      assert.equal(fs.existsSync(claudeLink), false, "claude symlink removed on disable");
-      assert.equal(fs.existsSync(codexLink), false, "codex symlink removed on disable");
-      assert.equal(fs.existsSync(cacheTarget), false, "machine-local cache entry removed on disable");
-    } finally {
-      fs.rmSync(home, { recursive: true, force: true });
-    }
-  }
 
   // --- Only present harness home dirs are touched (codex absent) ---
   {

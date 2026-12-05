@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Characterizes rules-render.mjs's per-harness behavior through provider rule
-// targets. Pins the genuine harness-specific special cases byte-for-byte: Codex's
-// AGENTS.override.md mirror write and the shared+harness fragment render order.
+// Characterizes rules-render.mjs's renderHomeRules through provider rule targets: Codex's
+// AGENTS.override.md is never created when absent, only present harness homes are written, and a
+// harness-scoped render touches only that harness. The mirror into an existing AGENTS.override.md
+// is covered by the "existing Codex override" asserts in scripts/test/test-cli.sh.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -30,22 +31,6 @@ function runRender(appRoot, home, extra = "") {
 
 const appRoot = makeAppRoot();
 try {
-  // --- Codex: AGENTS.override.md mirror, only when present before render ---
-  {
-    const home = makeHome();
-    try {
-      fs.writeFileSync(path.join(home, ".codex", "AGENTS.override.md"), "# my overrides\n\nuser content\n");
-      runRender(appRoot, home);
-      const agentsMd = fs.readFileSync(path.join(home, ".codex", "AGENTS.md"), "utf8");
-      assert.match(agentsMd, /# Generated Harness Rules|builtin-code-style/, "AGENTS.md gets the managed block");
-      const override = fs.readFileSync(path.join(home, ".codex", "AGENTS.override.md"), "utf8");
-      assert.match(override, /builtin-code-style/, "AGENTS.override.md, when present, also gets the managed block mirrored into it");
-      assert.match(override, /user content/, "AGENTS.override.md's pre-existing user content is preserved outside the managed block");
-    } finally {
-      fs.rmSync(home, { recursive: true, force: true });
-    }
-  }
-
   // --- Codex: no AGENTS.override.md present -> render must not create one ---
   {
     const home = makeHome();
@@ -60,7 +45,6 @@ try {
       fs.rmSync(home, { recursive: true, force: true });
     }
   }
-
 
   // --- Both harnesses render independently: only present home dirs get written ---
   {

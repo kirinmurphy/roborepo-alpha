@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const claudeHooks = path.join(repoRoot, "globals/system/hooks/claude");
@@ -72,11 +72,49 @@ gitOk(work, "remote", "set-head", "origin", "trunk");
 gitOk(work, "branch", "-q", "--set-upstream-to=origin/main");
 gitOk(work, "switch", "-q", "-c", "feat");
 
-function decide(command, { cwd = work, toolName = "Bash", env = {}, hookPath = hook, key = "command", event = "PreToolUse" } = {}) {
+// The source hook's decisions run in this process: a new node process per case was most of this
+// check's time. Installed copies, Codex's copy, and other events still run as the harness runs
+// them, and spawnedMatchesInProcess below keeps the stdin-to-decision path covered for the source.
+const { decideHookInput } = await import(pathToFileURL(hook).href);
+
+// Runs fn with process.env replaced in place, so os.homedir(), os.tmpdir() and the git processes
+// the hook starts all see the case's environment, then restores it.
+function withEnvironment(env, fn) {
+  const saved = { ...process.env };
+  for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
+  Object.assign(process.env, env);
+  try {
+    return fn();
+  } finally {
+    for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+    Object.assign(process.env, saved);
+  }
+}
+
+function decide(command, options = {}) {
+  const { hookPath = hook, event = "PreToolUse" } = options;
+  return hookPath === hook && event === "PreToolUse" ? decideInProcess(command, options) : decideSpawned(command, options);
+}
+
+function hookInput(command, { cwd = work, toolName = "Bash", key = "command", event = "PreToolUse" }) {
+  return { cwd, hook_event_name: event, tool_name: toolName, tool_input: { [key]: command } };
+}
+
+function hookEnvironment(env) {
+  return { ...gitEnv, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ...env };
+}
+
+function decideInProcess(command, options) {
+  const result = withEnvironment(hookEnvironment(options.env ?? {}), () => decideHookInput(hookInput(command, options)));
+  return result ? result.decision : "defer";
+}
+
+function decideSpawned(command, options = {}) {
+  const { hookPath = hook, event = "PreToolUse", env = {} } = options;
   const result = spawnSync(process.execPath, [hookPath], {
-    input: JSON.stringify({ cwd, hook_event_name: event, tool_name: toolName, tool_input: { [key]: command } }),
+    input: JSON.stringify(hookInput(command, options)),
     encoding: "utf8",
-    env: { ...gitEnv, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ...env },
+    env: hookEnvironment(env),
   });
   assert.equal(result.status, 0, `hook exited ${result.status}: ${result.stderr}`);
   if (!result.stdout.trim()) return "defer";
@@ -354,6 +392,12 @@ for (const command of manifest.behaviors.find((b) => b.id === "change-github-dir
 }
 for (const [command, expected] of cases) {
   assert.equal(decide(command), expected, command);
+}
+// The source hook run as a process, as the harness runs it, decides the same as the in-process call:
+// one case per decision.
+for (const decision of ["allow", "deny", "ask", "defer"]) {
+  const [command] = cases.find(([, expected]) => expected === decision);
+  assert.equal(decideSpawned(command), decision, `spawned hook: ${command}`);
 }
 // As the github-agent identity `gh api` is allowed: the package's Git config file is installed, the
 // hook's GH_CONFIG_DIR is exactly the identity's gh dir (or unset, under Codex), and the command does not change

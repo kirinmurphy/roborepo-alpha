@@ -39,7 +39,6 @@ assert.deepEqual(Object.keys(TRANSITION_RULES).sort(), LIFECYCLE_MODEL.transitio
 
 // The portal's copy-prompt actions are the suite commands a prompt may open with.
 assert.deepEqual([...PLAN_SUITE_COMMANDS].sort(), ["plan-archive", "plan-close", "plan-execute", "plan-promote", "plan-review", "plan-write"]);
-assert.ok(!PLAN_SUITE_COMMANDS.has("plan-start"), "the retired command is gone");
 const actions = (id) => LIFECYCLE_MODEL.state(id).actions.map((action) => action.command);
 assert.deepEqual(actions("backlog"), ["plan-promote", "plan-write", "plan-archive"]);
 assert.deepEqual(actions("ready"), ["plan-execute", "plan-promote", "plan-archive"]);
