@@ -630,7 +630,7 @@ while IFS=$'\t' read -r req_file req_scope; do
   check_file "${req_file}"
 done < <(source_files)
 # Derive the shared-skill list from package skill resources plus system support skills so this
-# never goes stale. The installer fans each skill into ~/.roborepo/skills/<n> and symlinks each
+# never goes stale. The installer fans each skill into <state root>/skills/<n> and symlinks each
 # present harness view there. An installed cache copy that differs from its source is stale: agents
 # read the old text until the next update refreshes it. That is a warning, not a failure, and it
 # prints even under --quiet because only the user can act on it.
