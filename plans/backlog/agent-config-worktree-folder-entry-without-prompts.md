@@ -1,0 +1,302 @@
+---
+id: k3tgtn8s
+next_action: Decide the two open questions (how users can switch the trust off, and whether cleanup keeps its wider folder), then run /plan-promote to prepare this plan for implementation.
+blocked_by: []
+depends_on: []
+related: ["46qth5z8", "b2sgiejd", "4zyo2woj"]
+reviewed_commit: 4ce6f68809580c09a6e5028e873e03f926fbf002
+worktree:
+---
+
+# Enter RoboRepo worktrees without a permission prompt in any harness
+
+## Summary
+
+RoboRepo's delivery and plan workflows put every worktree in one folder outside the repo, by
+default `~/.worktrees/<repo>`. In Claude Code, moving a session into one of those worktrees with
+`EnterWorktree` shows a permission prompt every time, about five times a day. It is the most
+frequent prompt left in the plan workflow.
+
+This plan makes that folder trusted in every harness RoboRepo supports. RoboRepo decides one
+worktree folder per repo and decides whether a given worktree may be entered. Each harness carries
+that decision out its own way: Codex through its sandbox workspace roots, Claude through a
+`PermissionRequest` hook, and opencode, once it is supported, through whatever its permission system
+offers. Entering any other folder keeps prompting.
+
+## Context
+
+### Terms
+
+| Term | Meaning |
+| --- | --- |
+| Worktree folder | The one folder a repo's linked worktrees go in, outside the repo. Today's rule text resolves it in three steps (see Current state) |
+| Registered worktree | A linked worktree Git lists for the repo, found from `<primary>/.git/worktrees/<name>/gitdir` |
+| Plan store worktree | The reserved, locked worktree `repo_plans` on branch `repo-plans`. It sits inside the worktree folder, and plan files change only through `roborepo plans` commands |
+| Harness provider | A harness's manifest (`globals/harnesses/<id>/provider.json`) and adapter (`scripts/harnesses/<id>/index.mjs`), as `docs/internal/harness-provider-interface.md` defines them |
+| Default and override | A platform behavior that runs for every provider unless the provider's adapter supplies its own method for it |
+
+### Why Claude prompts: verified evidence
+
+An investigation on December 3–5, 2026 read the Claude Code 2.1.330 binary bundled with the desktop
+app and ran live tests. Full notes: `worktree-entry-prompt-findings.md`, with the test script
+`test-worktree-entry-hooks.sh`, in the side-session notes of session `local_ef0e226d`.
+
+- `EnterWorktree` raises a hard-coded safety-check prompt for any target outside
+  `<repo>/.claude/worktrees/`. The check reads no setting or path list.
+- These do not lift it: `permissions.allow` rules, `additionalDirectories`, a symlinked
+  `.claude/worktrees`, and a `PreToolUse` hook that answers allow. Claude Code overrides the
+  `PreToolUse` answer and logs that the rule check objected.
+- A `PermissionRequest` hook matched on `EnterWorktree` that answers
+  `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
+  removed the prompt in all three runs:
+
+| Run | Result |
+| --- | --- |
+| No hook, headless default mode | Prompt |
+| `PreToolUse` allow, headless | Prompt; the hook fired and was overridden |
+| `PermissionRequest` allow, headless default mode | Entered the worktree, no prompt |
+| `PermissionRequest` allow, headless auto mode | Entered the worktree, no prompt |
+| `PermissionRequest` allow, desktop-app session | Entered the worktree; the transcript recorded `permissionDecision {decision: accept, source: hook, reasonCode: safetyCheck}` |
+
+### Current state
+
+Three pieces of code each know part of the worktree folder, and they disagree:
+
+| Code | What it returns | Used by |
+| --- | --- | --- |
+| `worktreeFolder()` and `configuredRoot()` in `scripts/cli/worktree-policy.mjs` | The plans config's `worktreeRoot` itself (`~/.worktrees`), else the folder the user confirmed for cleanup on the portal. No last fallback | Worktree cleanup (`scripts/cli/worktree-cleanup.mjs`, `worktree-observations.mjs`, `worktree-cleanup-optin.mjs`) |
+| `loadPermissionWorkspaceRootsForCwd()` in `scripts/harnesses/permission-workspace-roots.mjs` | `<worktreeRoot>/<worktreeRepoName>` plus any `workspaceRoots` entries in the plans config; nothing for a repo without a plan store | Codex, through its optional `permissions.workspaceRoots` adapter method |
+| `globals/system/rules/shared/09-deliver-finished-work.md` | Plan store `<worktreeRoot>/<worktreeRepoName>` → the portal-confirmed cleanup folder → `~/.worktrees/<repo name>` | Agents, as instructions |
+
+Other facts the design builds on:
+
+- `scripts/cli/permissions-render.mjs` (`permissionOptionsForProvider`) calls a provider's optional
+  `permissions.workspaceRoots({ cwd })` and `permissions.writablePaths({ cwd })` during
+  `roborepo update` and passes the results to that provider's `permissions.render`. Codex is the only
+  implementer.
+- Platform code already reads worktrees in-process, without spawning Git:
+  `repositoryGitDirs()` and `locateStore()` in `modules/plan-suite/plan-store.mjs` find a checkout's
+  common Git directory and its plan store worktree, and `linkedWorktrees()` in
+  `modules/repositories/worktree-inventory.mjs` lists the registered worktrees.
+  `repositoryFamily()` in `globals/harnesses/claude/hooks/repo-write-scope.mjs` keeps its own copy
+  of that logic, because installed hooks cannot import relative paths.
+- `repositoryRecordFor()`, which finds a repo's registry record, lives in
+  `scripts/cli/worktree-policy.mjs`, outside `modules/`.
+- Installed Claude hooks are copies under `~/.claude/hooks/`. A hook that needs platform code finds
+  the app root from `~/.roborepo/app-root.json` and imports the module from there:
+  `globals/system/hooks/claude/prune-side-session-notes.mjs` already does this.
+- Core Claude hooks are wired in `globals/harnesses/claude/hooks-claude.json` and
+  `generated/claude/settings.json`; `scripts/test/core-hook-wiring-check.mjs` asserts the two agree.
+- No opencode provider exists in the repo yet.
+
+## Goals
+
+- An agent in Claude or Codex enters a registered worktree of the current repo under that repo's
+  worktree folder without a permission prompt, from the CLI and the desktop app, in default and
+  auto mode.
+- Entering anything else still prompts: a folder outside the worktree folder, another repo's
+  worktree, an unregistered folder, and the plan store worktree.
+- One resolver answers "which folder is this repo's worktree folder", for plan and no-plan work
+  alike, and every consumer reads it.
+- The trust is a harness-neutral provider capability with a default and per-provider overrides, so
+  a new harness such as opencode gets it by supplying an adapter, not by editing platform code.
+
+## Non-goals
+
+- Moving worktrees into `.claude/worktrees/`, or launching sessions straight into a worktree. Both
+  are settled; see the Decision Log.
+- The `change_directory` re-filing problem and the hardcoded `.claude/worktrees` segment in
+  `isToolOwned`. Keep local agent work within useful boundaries: Claude (`46qth5z8`) owns both.
+- Building the opencode provider. This plan only leaves room for it.
+- Changing what worktree cleanup may delete. See Open questions.
+- Making `repo-write-scope.mjs` read the shared worktree reader. It runs on every Read, Write, and
+  Edit, and works today.
+
+## Proposed design
+
+### Flow
+
+```mermaid
+flowchart TD
+  A["Agent asks to enter folder T"] -->|"harness raises its permission check"| B["Provider adapter translates the request"]
+  B -->|"calls"| C["Platform: worktreeEntryDecision(cwd, T)"]
+  C -->|"reads"| D["Platform: resolveWorktreeFolder(repo)"]
+  C -->|"trusted"| E["Adapter answers allow in the harness's format"]
+  C -->|"not trusted or unsure"| F["Adapter gives no answer; the normal prompt shows"]
+```
+
+The platform owns both decisions. A provider adapter only translates its harness's input and
+output, so no harness gets a looser or stricter rule than another.
+
+### 1. One resolver for the worktree folder
+
+A new module, `modules/repositories/worktree-folder.mjs`, exports
+`resolveWorktreeFolder(primaryPath, { stateRoot })`. It returns `{ folder, source }`, or null when
+the repo cannot be read.
+
+| Order | Source | Folder |
+| --- | --- | --- |
+| 1 | `plan-store` | `<worktreeRoot>/<worktreeRepoName>` from `plans/plans-config.json`, using the plan store's own `storeRootFolder` expansion; `worktreeRepoName` defaults to the primary checkout's folder name |
+| 2 | `confirmed` | The folder the user confirmed for cleanup on the portal: the registry record's `worktreeCleanup.root`, found with `repositoryRecordFor` |
+| 3 | `default` | `~/.worktrees/<primary checkout folder name>` |
+
+Rules:
+
+- The folder is returned as a realpath when it exists, so it compares correctly with a resolved
+  target. A folder that does not exist yet is returned as written.
+- A candidate is skipped when it is the home folder, a filesystem root, or contains the primary
+  checkout. Trusting any of those would trust far more than worktrees. The next source applies.
+- The module depends only on `modules/`, so an installed hook can import it from the app root.
+  `repositoryRecordFor()` moves from `scripts/cli/worktree-policy.mjs` into
+  `modules/repositories/registry.mjs` for this, and its current callers import it from there.
+
+Consumers after this plan:
+
+| Consumer | Change |
+| --- | --- |
+| `permission-workspace-roots.mjs` (Codex) | Its first root comes from `resolveWorktreeFolder`. Extra `workspaceRoots` entries from the plans config stay. A repo without a plan store now gets a root too (source 2 or 3) |
+| `worktree-policy.mjs` (cleanup) | Unchanged behavior: cleanup keeps the plans config's `worktreeRoot` itself, pending the open question. Its plan-store read and the resolver share the plan store's helpers rather than parsing the config twice |
+| The rule text | Names the same three steps and says the folder is trusted |
+
+### 2. The entry decision
+
+The same module exports `worktreeEntryDecision({ cwd, target, stateRoot })`. It returns
+`{ trusted: true, folder }` only when all of these hold, and `{ trusted: false, reason }` otherwise:
+
+1. `cwd` resolves to a checkout of a Git repo, found with `repositoryGitDirs()`.
+2. `target`'s realpath equals the path of a registered worktree of that same repo, listed by
+   `linkedWorktrees()` without the reserved store worktree.
+3. `target` sits inside the folder `resolveWorktreeFolder` returns.
+4. `target` is not the plan store worktree that `locateStore()` returns. Step 2 already excludes it;
+   this check keeps the rule explicit if `linkedWorktrees()` changes.
+
+Any error, unreadable file, or path that does not resolve returns `trusted: false`. The function
+never spawns Git.
+
+### 3. The provider capability
+
+The trust becomes an adapter method on the existing `permissions` group, so it needs no new
+capability flag:
+
+| Provider | How it trusts the folder | Where |
+| --- | --- | --- |
+| Default (any provider without an override) | Platform adds `resolveWorktreeFolder`'s folder to the `workspaceRoots` it passes to `permissions.render` during `roborepo update` | `scripts/cli/permissions-render.mjs` |
+| Codex | Uses the default. Its own `workspaceRoots` method keeps only the extra plans-config entries | `scripts/harnesses/codex/index.mjs` |
+| Claude | Override: a runtime hook, since the safety check ignores every rendered setting. Its `permissions.trustWorktreeFolder` method returns nothing to render and names the hook | `scripts/harnesses/claude/index.mjs`, `globals/harnesses/claude/hooks/worktree-entry-trust.mjs` |
+| Gemini | Default. Whether its `render` turns workspace roots into a native setting is unverified, so Gemini may still prompt; this plan does not test it | `scripts/harnesses/gemini/` |
+| opencode | Not built. Its adapter supplies an override or uses the default once its permission mechanism is verified | — |
+
+The platform looks for `adapters.permissions.trustWorktreeFolder` and uses it instead of the default
+when present. `docs/internal/harness-provider-interface.md` documents the method in the
+"Provider-owned sandbox additions" section, and `scripts/test/delivery-synthetic-provider-check.mjs`
+proves a fabricated provider gets the default and one with an override does not.
+
+### 4. Claude's hook
+
+`globals/harnesses/claude/hooks/worktree-entry-trust.mjs` is wired as a core hook under
+`PermissionRequest` with matcher `EnterWorktree` in `hooks-claude.json` and
+`generated/claude/settings.json`. It installs to `~/.claude/hooks/provider/` through the existing
+manifest row.
+
+| Input | Output |
+| --- | --- |
+| `tool_input.path` passes `worktreeEntryDecision` with the hook's `cwd` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}` |
+| The decision is not trusted | No output, exit 0; Claude shows its normal prompt |
+| Input fails to parse, `path` is missing, or the app root or module cannot be loaded | No output, exit 0 |
+
+The hook finds the platform module through the same app-root lookup as
+`prune-side-session-notes.mjs`. It never answers deny: refusing is the prompt's job.
+
+### 5. Inventory and rule text
+
+| File | Change |
+| --- | --- |
+| `manifests/inventory/agent-permissions.json` | A behavior describing worktree-folder entry, its default, and how each harness enforces it; update `repo-write-boundary`'s Codex sentence to name the shared resolver. The exact form depends on the first open question |
+| `globals/system/rules/shared/09-deliver-finished-work.md` | Say that entering a worktree in the resolved folder needs no prompt, and that a prompt there means the folder is not the resolved one |
+| `globals/system/rules/claude/90-claude-specific.md` | Say `EnterWorktree({ path })` into the worktree folder is trusted by a hook, and a prompt means the target is outside it; do not work around it |
+
+## Implementation plan
+
+- [ ] Move `repositoryRecordFor()` into `modules/repositories/registry.mjs`.
+- [ ] Add `modules/repositories/worktree-folder.mjs` with `resolveWorktreeFolder` and
+      `worktreeEntryDecision`, and its check script.
+- [ ] Point `permission-workspace-roots.mjs` at the resolver, and add the default and override lookup
+      to `permissionOptionsForProvider`. Keep `codex-plans-store-grants-check.mjs` passing.
+- [ ] Share the plans-config read between `worktree-policy.mjs` and the resolver without changing
+      cleanup's folder.
+- [ ] Add `worktree-entry-trust.mjs`, wire it in `hooks-claude.json` and
+      `generated/claude/settings.json`, and add Claude's `trustWorktreeFolder` override.
+- [ ] Extend the synthetic provider check for the default and the override.
+- [ ] Update the inventory, the two rule files, and the docs listed under Documentation impact.
+- [ ] Run `roborepo update`, then enter a worktree under `~/.worktrees/roborepo/` from a fresh
+      desktop session and from `claude -p` in default and auto mode.
+
+## Validation
+
+Tests, each failing before the change and passing after:
+
+| Check | Asserts |
+| --- | --- |
+| New `scripts/test/worktree-folder-check.mjs` | Each resolver source wins in order; a home, root, or primary-containing folder is skipped; a missing folder is returned as written |
+| Same script, entry decision | Trusted: a registered worktree under the folder. Not trusted: the plan store worktree, an unregistered folder under the folder, another repo's worktree under the folder, a registered worktree outside the folder, a non-Git `cwd`, unreadable `.git` files |
+| New `scripts/test/worktree-entry-trust-hook-check.mjs` | Runs the hook as a subprocess on fixture repos: prints the exact allow JSON for the trusted case, prints nothing and exits 0 for every other case and for malformed input or a missing app root |
+| `scripts/test/core-hook-wiring-check.mjs` | The new `PermissionRequest` wiring agrees between source and generated settings |
+| `scripts/test/delivery-synthetic-provider-check.mjs` | A fabricated provider without an override gets the folder in `workspaceRoots`; one with an override does not |
+| `scripts/test/codex-plans-store-grants-check.mjs` | Codex still gets `<worktreeRoot>/<worktreeRepoName>` for a plan-store repo |
+
+Then the repo's health check, `bash scripts/doctor.sh --quiet`, and `npm run check` before push,
+because the work changes core hook wiring and generated settings.
+
+Live acceptance, after `roborepo update`:
+
+- A fresh desktop-app session in the primary checkout enters a registered worktree under
+  `~/.worktrees/roborepo/` with `EnterWorktree({ path })` and shows no prompt.
+- The same session asked to enter `~/.worktrees/roborepo/repo_plans` shows the prompt.
+- `claude -p` in default and auto mode, using the investigation's test script against the installed
+  hook, enters without a denial.
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A Claude Code update changes the `PermissionRequest` output format or stops running hooks for this safety check | The hook prints nothing on any doubt, so a format change brings back the prompt rather than allowing more. The live acceptance step is the regression check after a Claude update |
+| The portal-confirmed cleanup folder is broad, such as a projects folder holding many repos | The decision also requires a registered worktree of the current repo, and the resolver skips home, root, and primary-containing folders |
+| Codex's sandbox widens for repos without a plan store | Intended: those repos now get the same folder. The rendered root is the per-repo folder, never `~/.worktrees` itself |
+| The hook cannot find the app root on an npm install | Same lookup as existing hooks, which read the `app-root.json` the CLI records when it installs hooks; failure means the prompt shows |
+
+## Documentation impact
+
+| Doc | Update |
+| --- | --- |
+| `docs/internal/harness-provider-interface.md` | Document `permissions.trustWorktreeFolder`, its default, and each provider's choice |
+| `docs/internal/hooks-internals.md` | Add the `PermissionRequest` hook and why `PreToolUse` cannot do this |
+| `docs/user/reference/repositories.md` | Say where worktrees go and that entering them needs no prompt |
+| `docs/user/reference/config-control-panel.md` | Only if the first open question adds a user-facing setting |
+
+## Decision Log
+
+- 2026-12-05: Worktrees live outside the repo, in one harness-neutral folder, not under
+  `.claude/worktrees/`. Decided by the owner before this plan.
+- 2026-12-05: Entering a worktree mid-session stays the workflow. Launching sessions straight into a
+  worktree was rejected as less automatable. Decided by the owner.
+- 2026-12-05: Adapter pattern. The platform decides what is trusted, and each harness provider
+  carries it out its own way, with a default execution and a provider override where one exists.
+  Decided by the owner.
+- 2026-12-05: The hook only ever answers allow or nothing, never deny, so a bug can at worst bring
+  back today's prompt.
+- 2026-12-05: The entry decision reuses `repositoryGitDirs()`, `locateStore()`, and
+  `linkedWorktrees()` rather than a new worktree reader. `repo-write-scope.mjs` keeps its own copy:
+  switching it would put a dynamic import on the hottest hook for no behavior change.
+
+## Open questions
+
+- **How can a user switch the trust off?** Options: (a) a behavior in
+  `agent-permissions.json` with bucket `allow` that the hook and the default read, so the Config
+  panel can set it to `ask`; (b) always on, documented only. Recommended: (a). It matches how every
+  other permission is controlled. It may need a new behavior kind the Config panel can render, which
+  `/plan-promote` should check.
+- **Does cleanup keep its wider folder?** Cleanup acts in `worktreeRoot` itself (`~/.worktrees`),
+  while trust and the rule text use `<worktreeRoot>/<worktreeRepoName>`. Options: (a) leave cleanup
+  as it is; (b) narrow cleanup to the per-repo folder. Recommended: (a) in this plan, since it changes
+  what cleanup may delete; Automatic Worktree Cleanup as a Reversible Setting (`b2sgiejd`) is the
+  better home for (b).
