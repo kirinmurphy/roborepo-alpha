@@ -1,6 +1,6 @@
 ---
 id: d9ywaa8d
-next_action: Add the failing fixture to scripts/test/plan-lifecycle-transitions-check.mjs (approve, then a clean merge of a base commit that touches a file outside the branch, assert approval is fresh), then build the clean-merge walk in modules/plan-suite/review-freshness.mjs
+next_action: Run the Validation Loop over the implementation commit, then hand off the feature branch and submit the plan for review.
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "q6lj4w96", "vzgsx5vz", "i5mnkm7z", "pvgx8oh7"]
@@ -259,10 +259,10 @@ does not re-present the whole implementation. The approval is recorded with
 
 ## Implementation plan
 
-- [ ] In `scripts/test/plan-lifecycle-transitions-check.mjs`, add a fixture: approve at commit A,
+- [x] In `scripts/test/plan-lifecycle-transitions-check.mjs`, add a fixture: approve at commit A,
       merge a base commit that touches a file outside the branch, and assert approval and review are
       `fresh`. Confirm it fails before any code change.
-- [ ] Add fixtures for the other outcomes:
+- [x] Add fixtures for the other outcomes:
       - a hand-resolved content conflict gives `stale` with only the resolved path;
       - a modify/delete conflict resolved by keeping Git's default tree gives `stale` with that path;
       - an authored commit after approval gives `stale` with its paths;
@@ -271,18 +271,18 @@ does not re-present the whole implementation. The approval is recorded with
       - a plan with no worktree keeps today's diff, so a merge commit on base makes it `stale`;
       - a clean merge that changes a file the branch changed since its merge base lists it in
         `overlapPaths`.
-- [ ] Implement the first-parent walk helper in `modules/plan-suite/review-freshness.mjs`, with the
+- [x] Implement the first-parent walk helper in `modules/plan-suite/review-freshness.mjs`, with the
       precondition and scope above, returning `null` when `git merge-tree --write-tree` fails or is
       not supported.
-- [ ] Switch `approvalFreshness` and `reviewFreshness` to the helper, and add `authoredCommits`,
+- [x] Switch `approvalFreshness` and `reviewFreshness` to the helper, and add `authoredCommits`,
       `overlapPaths`, and `baseMerged` to their output.
-- [ ] Update `mergeReadiness`'s "reviewed base implementation is current" check and fix text as
+- [x] Update `mergeReadiness`'s "reviewed base implementation is current" check and fix text as
       described under Merge readiness, with a fixture for both pass conditions and for base moving
       again after a sync.
-- [ ] Update the `roborepo plans approval` text output in `scripts/cli/plans-command.mjs` to name
+- [x] Update the `roborepo plans approval` text output in `scripts/cli/plans-command.mjs` to name
       authored commits when stale.
-- [ ] Update the skill and doc files in the Skill changes table.
-- [ ] Run `npm run check`, because plan-suite skills are package outputs.
+- [x] Update the skill and doc files in the Skill changes table.
+- [x] Run `npm run check`, because plan-suite skills are package outputs.
 
 ## Validation
 
@@ -318,6 +318,23 @@ does not re-present the whole implementation. The approval is recorded with
   "Store plans on a dedicated Git branch" (`pvgx8oh7`) moved plans off code branches, so syncs no
   longer carry plan documents, and the `docs/plans/` exclusions this plan once needed are gone.
 
+- 2026-12-05: The walk helper reports `{ failure }` with the Git command that failed, instead of
+  `null`. Alternative: return `null` and let callers print a generic message. Chosen because the
+  plan requires the `invalid`/`unavailable` reason to name the Git failure or the Git 2.38
+  requirement, and only the helper knows which command failed.
+- 2026-12-05: `reviewFreshness` takes an `onBranch` flag from `approvalFreshness` rather than
+  inferring it from refs. Alternative: compare `tip` with `base` inside the function. Chosen
+  because the caller already knows whether the tip came from a linked worktree's branch, and a
+  branch that happens to equal base would otherwise switch rules.
+- 2026-12-05: An authored commit that changes no paths is left out of `authoredCommits`. It has
+  nothing to re-review, and listing it would make a stale-looking report for a fresh approval.
+- 2026-12-05: An authored commit followed by its revert now reads `stale` (before: `fresh`, since
+  the net diff was empty). Accepted as the plan's rule: both commits were written after approval,
+  and the error is conservative.
+- 2026-12-05: A tip that dropped the approved commit reports `stale` with reason "the approved
+  commit is no longer on <ref>'s first-parent history" and today's full path list, so the report
+  says why it is not scoped.
+
 ## Documentation impact
 
 | Doc of record | Expected update |
@@ -327,3 +344,18 @@ does not re-present the whole implementation. The approval is recorded with
 | `globals/packages/plan-suite/skills/plan-review/SKILL.md`, `references/resume-review.md` | Sync, "When only the base moved", and resume routes |
 | `globals/packages/plan-suite/skills/plan-close/SKILL.md` | Stale refusal wording |
 | `globals/packages/plan-suite/skills/plan-write/references/plan-schema.md` | Review section freshness bullet |
+
+## Not tested
+
+- [x] Git older than 2.38 reports `invalid` approval and `unavailable` review naming the Git
+      requirement. — Verified by agent 2026-12-05 at 61eec7cd: `node scripts/test/plan-lifecycle-transitions-check.mjs`
+      with `git merge-tree` stubbed to exit 129
+      (no real old Git on this machine) → passed.
+
+## Review
+
+### Findings
+
+### Verification
+- Gate at 61eec7cd: `npm run check` -> 430/430 CLI tests, 113/114 check suites passed
+- Base failure: `scripts/test/package-catalog-check.mjs` fails on `main` at c10d508b too ("tighten should be last in Code Conventions")
