@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Read CI on pull request 106 at 478af5fa; once it passes, run /plan-execute to submit this plan for review
+next_action: Read CI on pull request 106 at 7e17065a; once it passes, run /plan-execute to submit this plan for review. After the branch merges and the installed build is updated, delete the old Claude Code captures by the rule in the Decision Log (2026-12-05)
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -334,7 +334,7 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
 - The change to try depends on the dimension: turn off the package or skill for a while, review
   what the repo loads, or try another harness or model on similar tasks. Copy never names a
   harness; names come from the report.
-- Compare setups keeps its table and its note on overstated sessions, as an Explore block.
+- Compare setups keeps its table, as an Explore block.
 - "Copy agent prompt" moves from the header to the foot of section 2, with a line saying what it
   copies. The prompt's third block lists section 3's rows instead of the setup table.
 - On a page scoped to one repo, the prompt is built when copied: it names the repo, fetches the
@@ -342,6 +342,18 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   asks for changes inside the repo (its instruction files, project skills, scripts and tests)
   apart from changes to the global setup. Outside activity is named as such. The unscoped page's
   prompt is unchanged apart from the third block.
+
+### Phase 7: Drop the old Claude Code counts
+
+Added after the user's review of section 3 (Decision Log, 2026-12-05).
+
+- Nothing that only serves captures recorded before each model response was counted once stays:
+  the provider's `overstatedTotal`, `tokens_overstated` and `composition.overstated`, the
+  `details.usage_per_response` capture field and its cursor flag, the zero delta for a session
+  crossing the upgrade (report and oracle), and every page note, row mark, spike warning and doc
+  passage about them.
+- The captures themselves are deleted from the user's machine once the installed build counts each
+  response once (see the Decision Log for the rule).
 
 ## Implementation checklist
 
@@ -362,14 +374,13 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
 - [x] Phase 5: Explore's token-share lines and the merged package and skill card
 - [x] Phase 5: demo data and seed updated
 - [x] Documentation updated per Documentation impact
-- [x] Claude Code captures count each model response once; older Claude Code sessions are marked
-  overstated, left out of Compare setups, and flagged on spike comparisons (user decision,
-  2026-12-01)
+- [x] Claude Code captures count each model response once
 - [x] Phase 6: section 3 "What goes with problems" with a change to try per row; Compare setups in
   Explore
 - [x] Phase 6: "Copy agent prompt" at the foot of section 2; prompt's third block from section 3
 - [x] Phase 6: repo-scoped prompt names the repo, compares it with all repos, and separates repo
   changes from global ones
+- [x] Phase 7: handling for captures recorded under the old count removed from code, page and docs
 
 ## Validation
 
@@ -461,7 +472,9 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   stores one delta the size of its total. Mitigation: analysis does not read stored deltas, and
   the counter assignment joins that capture to the transcript's earlier counter. For Claude Code
   the re-read total is lower, because each response is now counted once, so it opens a second
-  counter instead; that capture gets a delta of 0 (see the Decision Log).
+  counter instead, and that capture's delta is the whole total. Mitigation: the old Claude Code
+  captures and cursors are deleted after the upgrade (Phase 7), so only a session left running
+  through that deletion shows it, once.
 
 ## Not tested
 
@@ -601,6 +614,10 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   revalidated; `/plan-review` runs its own Validator over it
 - Pass 8 fixes at 478af5fa: docs references pass; portal browser checks for the Tokens page and
   documentation pass 14 of 14
+- Phase 7 at 7e17065a: token report, transcript correctness, detector rules, capture v3, oracle,
+  conditions presentation, waste, docs references and style scale checks pass; Tokens page,
+  conditions and documentation browser tests 19/19. Phase 7 came after the eighth Validator pass
+  and was not validated by the loop; `/plan-review`'s Validator covers it.
 
 ## Decision Log
 
@@ -759,6 +776,23 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
 - 2026-12-05 (execution): The repo-scoped prompt fetches the all-repos report when the prompt is
   copied, not on each render. Alternative: fetch on every report poll, which doubles report
   requests on a scoped page for a control used rarely.
+- 2026-12-05 (user decision): Drop everything that serves captures recorded before each model
+  response was counted once, and delete those captures. Seeing the spike-row mark, the user wrote
+  that it "seems like something that is just for legacy support" and asked to "exclude everything
+  that will not be relevant on a fresh install" and "remove the older telemetry entries that
+  contribute to these legacy issues". This supersedes the 2026-12-01 decisions to mark those
+  sessions, leave them out of Compare setups and warn on spike comparisons, the zero delta for a
+  session crossing the upgrade, and the 2026-12-05 spike-row mark.
+- 2026-12-05 (execution): The deletion runs once, after this branch merges and the installed build
+  captures with it; before then the hooks still record the old count. Rule: in the Claude Code
+  spool, delete every session with a token capture that has no `counter` (the old build never
+  wrote it; this one always does when a capture has tokens), whole; and delete transcript cursors
+  without `modelCalls`. Dry run on 2026-12-05: 56 of 64 Claude Code sessions, 15,607 of 15,623
+  lines, 317 cursors. Codex captures were never affected and stay. Alternative: delete now, which
+  the old hooks would refill within the hour.
+- 2026-12-05 (execution): Kept the placement of captures that carry no `counter`, for Codex: it
+  serves records from before counters were labelled, but deleting it means deleting the Codex
+  history too, which the user did not ask for.
 
 ## Related plans
 
