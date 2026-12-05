@@ -216,19 +216,19 @@ covers its purpose.
 
 ## Implementation plan
 
-- [ ] Write the regression tests below first and confirm each fails on the current code.
-- [ ] Guard `linkSkillView`, `setSkillInstalled`'s disable branch, and `linkHarnessSkill` with
+- [x] Write the regression tests below first and confirm each fails on the current code.
+- [x] Guard `linkSkillView`, `setSkillInstalled`'s disable branch, and `linkHarnessSkill` with
       `assertHarnessWriteAllowed(target)`.
-- [ ] Run the guard script in `scripts/install/repair.sh` and `scripts/install/install-harness.sh`.
-- [ ] Point the shell installer's skill cache and relink patterns at `$(cli_state_dir)/skills`
+- [x] Run the guard script in `scripts/install/repair.sh`, `scripts/install/install-harness.sh`, and `scripts/build/link-global-skills.sh` (`skill sync-global`).
+- [x] Point the shell installer's skill cache and relink patterns at `$(cli_state_dir)/skills`
       (`link_global_skills`, `link_skill_item`, `link_skill_view`).
-- [ ] Let `linkSkillView`, `linkHarnessSkill`, and the shell `link_skill_view` replace a dangling
+- [x] Let `linkSkillView`, `linkHarnessSkill`, and the shell `link_skill_view` replace a dangling
       symlink.
-- [ ] Widen `findOrphanSkillLinks` to the shared definition and call it from `scripts/doctor.sh`.
-- [ ] Have `roborepo update` remove the orphans it finds (dry-run aware) and report them; drop
+- [x] Widen `findOrphanSkillLinks` to the shared definition and call it from `scripts/doctor.sh`.
+- [x] Have `roborepo update` remove the orphans it finds (dry-run aware) and report them; drop
       `printOrphanSkillHint`.
-- [ ] Remove `pruneSkillViews`.
-- [ ] Update `docs/internal/test-scenarios.md` and the docs listed under Documentation impact.
+- [x] Remove `pruneSkillViews`.
+- [x] Update `docs/internal/test-scenarios.md` and the docs listed under Documentation impact.
 
 ## Validation
 
@@ -305,3 +305,29 @@ None.
 - 2026-12-05 (user decision): The guard keeps recognizing only temporary directories. A state root
   elsewhere is not cleaned up automatically, so its links keep working, and step 2's heal repairs
   them if that folder is later deleted.
+- 2026-12-05: `scripts/build/link-global-skills.sh` (`roborepo skill sync-global`) also runs the
+  guard. Alternatives: leave it unguarded as the plan's writer table did. It calls
+  `link_global_skills`, whose cache now follows the state root, so leaving it out would have opened
+  a new path to the very link this plan prevents. The regression test covers it.
+- 2026-12-05: `setSkillInstalled` turns a guard refusal into `{ ok: false, message }` instead of
+  throwing. Alternatives: let it throw. Its callers (the portal skill toggle, package skill
+  components) already read `ok`/`message`, so a result keeps the portal's error toast instead of a
+  500.
+- 2026-12-05: `update --dry-run` reports an orphan whose skill the install step would link as
+  `would relink`, not `would remove`. Alternatives: list every orphan as a removal. A dry run skips
+  the install step, so without the projection it named the broken `telemetry-marker` links as
+  removals while the real update relinks them (seen in the end-to-end check).
+- 2026-12-05: The Windows installer (`scripts/install/install-windows.ps1`) is unchanged. It always
+  caches under `%USERPROFILE%\.roborepo` (it never reads `ROBOREPO_STATE_ROOT`), so it cannot link
+  into a temporary state root, and a dangling link fails `Test-Path`, so it falls through to the
+  forced `New-Item -ItemType SymbolicLink` and is replaced.
+- 2026-12-05: `linkSkillView` and `linkHarnessSkill` match the cache by `<cache>/` (with the
+  separator) rather than a bare prefix, so a sibling such as `skills-old/` is not mistaken for the
+  cache. A link there that dangles is still healed by the dangling rule.
+
+## Not tested
+
+- [ ] On Windows, a dangling `%USERPROFILE%\.claude\skills\<skill>` link is replaced by
+      `scripts/install/install-windows.ps1`: create the link to a missing folder, run the installer,
+      and expect the link to point at `%USERPROFILE%\.roborepo\skills\<skill>`. Needs a person: no
+      Windows machine or PowerShell is available to the agent.
