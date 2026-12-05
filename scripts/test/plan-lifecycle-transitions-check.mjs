@@ -387,21 +387,27 @@ try {
     assert.equal(authored.state, "stale");
     assert.deepEqual(authored.changedPaths, ["src/after.txt"], "base paths merged since approval are not listed");
     assert.deepEqual(authored.authoredCommits.map((item) => item.commit), [head(wt.path)]);
+    assert.equal(authored.review.state, "stale", "the review Result goes stale by the same walk");
+    assert.deepEqual(authored.review.changedPaths, ["src/after.txt"]);
     const authoredText = roborepo(["plans", "approval", "merge001"], { cwd: root }).stdout;
     assert.match(authoredText, new RegExp(`authored: ${head(wt.path).slice(0, 12)}`), "text output names the authored commit");
     approve(wt, "merge001");
 
-    // A hand-resolved content conflict is stale for the resolved path only.
+    // A hand-resolved content conflict is stale for the paths the resolution chose: the conflicted
+    // file, and any file it edited beyond what Git merged on its own.
     commit(root, "Base edits the line the branch changed", { "src/shared.txt": "uno\n2\n3\n4\n5\n6\n7\neight\n" });
     commit(root, "Base work beside the conflict", { "src/base-only-5.txt": "5\n" });
     assert.notEqual(tryGit(wt.path, "merge", "--no-ff", "--no-edit", "main").status, 0, "the merge conflicts");
     fs.writeFileSync(path.join(wt.path, "src/shared.txt"), "one and uno\n2\n3\n4\n5\n6\n7\neight\n");
-    git(wt.path, "add", "--", "src/shared.txt");
+    fs.writeFileSync(path.join(wt.path, "src/base-only-5.txt"), "5, adjusted during the resolution\n");
+    git(wt.path, "add", "--", "src/shared.txt", "src/base-only-5.txt");
     git(wt.path, "commit", "--quiet", "--no-edit");
     const resolved = approval("hand-resolved conflict");
     assert.equal(resolved.state, "stale");
-    assert.deepEqual(resolved.changedPaths, ["src/shared.txt"], "only the resolved path needs review");
-    assert.deepEqual(resolved.authoredCommits, [{ commit: head(wt.path), paths: ["src/shared.txt"] }]);
+    const resolvedPaths = ["src/base-only-5.txt", "src/shared.txt"];
+    assert.deepEqual(resolved.changedPaths, resolvedPaths, "only what the resolution chose needs review, not the rest of the merge");
+    assert.deepEqual(resolved.authoredCommits, [{ commit: head(wt.path), paths: resolvedPaths }]);
+    assert.ok(resolvedPaths.every((file) => resolved.review.changedPaths.includes(file)), "the review Result goes stale for them too");
     approve(wt, "merge001");
 
     // A modify/delete conflict leaves no markers; keeping Git's default tree is still a resolution.
@@ -412,6 +418,7 @@ try {
     const defaultTree = approval("modify/delete conflict kept as Git left it");
     assert.equal(defaultTree.state, "stale");
     assert.deepEqual(defaultTree.changedPaths, ["src/doomed.txt"]);
+    assert.ok(defaultTree.review.changedPaths.includes("src/doomed.txt"));
     approve(wt, "merge001");
 
     // A merge from a branch that is not base is authored.
@@ -421,6 +428,7 @@ try {
     const fromSide = approval("merge from a non-base branch");
     assert.equal(fromSide.state, "stale");
     assert.deepEqual(fromSide.changedPaths, ["src/side.txt"]);
+    assert.ok(fromSide.review.changedPaths.includes("src/side.txt"));
     approve(wt, "merge001");
 
     // Dropping the approved commit and merging base cleanly does not look fresh.
@@ -432,6 +440,9 @@ try {
     assert.equal(dropped.state, "stale", "the approved code is no longer on the branch");
     assert.deepEqual(dropped.changedPaths, git(root, "diff", "--name-only", approvedTip, head(wt.path)).split("\n"),
       "every path that differs from the approved commit is listed, as before");
+    assert.match(dropped.reason, /no longer on .*first-parent history/, "the report says why it is not scoped");
+    // The Result's reviewed commit predates the reset, so it is still on the branch.
+    assert.equal(dropped.review.state, "stale");
 
     // A plan with no worktree is judged against base, where every merge has a base parent.
     const onBase = path.join(fx.tmp, "drafts", "on-base.md");

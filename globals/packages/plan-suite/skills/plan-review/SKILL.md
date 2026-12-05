@@ -117,7 +117,7 @@ From the plan's worktree, run the repository's canonical base synchronization co
 `roborepo plans sync-base --base <base> --json`. It fetches the base branch's upstream, fast-forwards a stale
 local base, and merges the base into the feature branch, or does nothing when there is nothing new,
 so every review round runs it. It also merges nothing once the base has absorbed the branch (state
-`landed`): after the pull request merged, a merge-back would only make the approval stale. `/plan-execute` runs the same command when it hands the plan off, so
+`landed`): after the pull request merged, a merge-back adds nothing, because the work already landed. `/plan-execute` runs the same command when it hands the plan off, so
 this step merges only what the base gained since then. Invoking `/plan-review` authorizes this
 merge into the plan's own feature branch, as it does for `/plan-execute`, so the general rule to ask
 before a merge does not apply to it. Never ask the human whether to merge the base branch in.
@@ -160,6 +160,7 @@ approved, too. Bring the base in and renew the evidence without asking first:
    | --- | --- | --- |
    | `fresh` | Every merge was clean | When `overlapPaths` is non-empty, run a Validator pass scoped to those paths over the merged result, as in step 3, and fix its **fix** findings as in step 5. A fix is an authored commit, so it makes approval stale for the paths it touched. |
    | `stale`, with `authoredCommits` | A conflict was resolved by hand, or a fix was committed | Run a Validator pass scoped to `changedPaths` and fix its **fix** findings. |
+   | `missing` or `not-approved` | The human has not approved yet; judge by `review.state` instead | `review` `fresh`: every merge was clean, so keep the Result and run the overlap pass as in the `fresh` row. `review` `stale`: run a Validator pass scoped to `review.changedPaths`, fix its **fix** findings, and record a new Result in step 5. |
 
 4. Push the feature branch and wait for CI at the new head, by the shared reference's Watch CI
    procedure.
@@ -173,7 +174,8 @@ approved, too. Bring the base in and renew the evidence without asking first:
    hunks, `git diff <automatic merge tree> <merge commit>`, where the automatic tree is the first
    line of `git merge-tree --write-tree <first parent> <second parent>`; for any other authored
    commit, its own diff. Do not present the whole implementation again. An earlier approval stays
-   as history; it does not carry over.
+   as history; it does not carry over. Approval `missing` or `not-approved`: continue the review and
+   ask for approval of the current tip through step 6, as for any first approval.
 
 The only question this path can ask is that approval.
 

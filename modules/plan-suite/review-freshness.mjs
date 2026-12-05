@@ -42,7 +42,10 @@ export function reviewFreshness({ primary, markdown, tip, base, workingPath = pr
   const since = implementationSince({ primary, from: result.commit, tip, base, onBranch });
   if (since.failure) return verdict("unavailable", `the reviewed implementation could not be compared with the current tip: ${since.failure}`);
   const walked = { authoredCommits: since.authored, overlapPaths: since.overlapPaths };
-  if (since.paths.length) return verdict("stale", "implementation changed since review", { changedPaths: since.paths, ...walked });
+  if (since.paths.length) {
+    const reason = since.offChain ? "the reviewed commit is no longer on the branch's first-parent history" : "implementation changed since review";
+    return verdict("stale", reason, { changedPaths: since.paths, ...walked });
+  }
   const baseChanged = changedPaths(primary, result.baseCommit, base);
   if (!baseChanged) return verdict("unavailable", "the reviewed base could not be compared with the current base");
   // Base reached the branch, so every base change since review arrived through the clean merges
