@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { harnessHome, repoRoot, workspaceSkillsDir } from "./paths.mjs";
+import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 import { isMainModule } from "./roots.mjs";
 import { stateSkillsDir } from "./state-paths.mjs";
 import { listSourceSkills } from "./skill-files.mjs";
@@ -86,6 +87,7 @@ export function removeOrphanSkillLinks({ dryRun = false, orphans = findOrphanSki
       continue;
     }
     try {
+      assertHarnessWriteAllowed(orphan.linkPath);
       fs.unlinkSync(orphan.linkPath);
       console.log(`removed: ${orphan.linkPath} -> ${orphan.target} (target gone)`);
     } catch (error) {
@@ -115,6 +117,8 @@ export function skillPruneOrphans(args = []) {
   const failed = removeOrphanSkillLinks({ orphans });
   console.log("");
   console.log(`removed ${orphans.length - failed} orphaned skill link(s)`);
+  // The module adapter ignores a command's return value, so the exit status is set here.
+  if (failed) process.exitCode = 1;
   return failed === 0 ? 0 : 1;
 }
 

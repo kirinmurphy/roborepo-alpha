@@ -133,6 +133,15 @@ try {
     assert.notEqual(disable.status, 0, `an isolated disable refuses:\n${disable.output}`);
     assert.match(disable.output, GUARD_MESSAGE, "an isolated disable reports the guard's message");
     assert.ok(fs.existsSync(isolatedCache), "a refused disable keeps the cache its link points at");
+
+    // Nor does an isolated prune remove a dangling link at a RoboRepo skill name.
+    const danglingKnown = path.join(home, ".claude", "skills", "case-study");
+    fs.symlinkSync(path.join(home, "old-scratch", "skills", "case-study"), danglingKnown);
+    const prune = runNode([cli, "skill", "prune-orphans", "--apply"], env);
+    assert.notEqual(prune.status, 0, `an isolated prune refuses:\n${prune.output}`);
+    assert.match(prune.output, GUARD_MESSAGE, "an isolated prune reports the guard's message");
+    assert.ok(fs.lstatSync(danglingKnown).isSymbolicLink(), "an isolated prune leaves the link");
+    fs.unlinkSync(danglingKnown);
     fs.unlinkSync(managed);
 
     for (const entry of harnessEntries(home)) {
