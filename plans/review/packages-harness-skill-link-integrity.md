@@ -287,10 +287,19 @@ the test would write links there.
 - [x] `roborepo update`'s orphan step (dry-run relink projection, removal after install) had no
       automated test — fixed (aebd6076): case 9 drives `update --dry-run` and `update`
 - [x] `skill prune-orphans` help text still described the old cache-only rule — fixed (d8cca4fd)
-- [ ] (review, actionable fix) `scripts/doctor.sh` `check_managed_skill` and the stale-cache sweep
+- [x] (review, actionable fix) `scripts/doctor.sh` `check_managed_skill` and the stale-cache sweep
       still expect `${HOME}/${STATE_DIRNAME}/skills`, so with a non-default `ROBOREPO_STATE_ROOT`
       doctor fails the correct `roborepo-support` links the shell installer now writes into the
-      state root
+      state root — fixed in review (ce17a425); case 7 asserts doctor accepts those links
+- [x] (review, actionable fix) A relative `ROBOREPO_STATE_ROOT` resolved differently in the shell
+      (`cli_state_dir`, logical `$PWD`, no `..` collapse) and in Node, and a shell started by Node
+      from another folder re-resolved it — fixed in review (3dad3ef3): shell normalizes like
+      `path.resolve`, `roots.mjs` passes the resolved root to children; case 10 covers both
+- [x] (review, actionable fix) `scripts/doctor.sh` still declared the now-unused `STATE_DIRNAME` —
+      fixed in review (2601443e)
+- [x] (review, actionable fix) No test compared the shell's spelling of an absolute or HOME-derived
+      state root with Node's — fixed in review (e8428eb2, 885e46f3); case 10 now checks absolute,
+      relative, `/-n`, and trailing-slash HOME spellings
 
 ### Verification
 
@@ -306,6 +315,19 @@ the test would write links there.
 - End-to-end in a throwaway home: a seeded broken `telemetry-marker` link in `.claude` and `.codex`
   was relinked by one `roborepo update` with no `skip` line; `update --dry-run` listed it as
   `would relink`, the cache orphan as `would remove`, and removed nothing
+- Review sync: `roborepo plans sync-base` merged main a41408d8 (32ea6738) and later main 483dcbf3
+  (c37a4bbb), both without conflicts; `skill-link-integrity-check` stays registered in `test-cli.sh`
+- Review Validator passes (fresh-context subagent): pass 1 at 32ea6738, 1 actionable (fixed
+  ce17a425); pass 2 at ce17a425 clean (comment note fixed a7c88fc6); pass 3 at 52151e1b, 1
+  actionable (fixed 3dad3ef3); pass 4 at 7f934a99, 1 actionable (fixed 2601443e; absolute-root note
+  fixed e8428eb2); pass 5 at e8428eb2, 1 actionable test gap (fixed 885e46f3); pass 6 at 885e46f3
+  clean; pass 7 at c37a4bbb (after the base merge) clean
+- Each review fix's new assertion was run against the code before the fix and failed there
+- At c37a4bbb: `bash scripts/test/test-cli.sh --quiet` → 425 passed, 0 failed (outside the
+  sandbox); `node scripts/test/skill-link-integrity-check.mjs` → ok (11 cases);
+  `bash scripts/test/test-install-collisions.sh --quiet` → all passed at 885e46f3
+- CI on PR #125 at c37a4bbb: `check (ubuntu-latest)`, `check (macos-latest)`,
+  `windows-installer` → success
 
 ## Open questions
 
