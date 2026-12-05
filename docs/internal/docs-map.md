@@ -7,6 +7,7 @@ doc of record first; supporting docs should add context, not redefine the behavi
 
 | I need to... | Start here | Then read |
 | --- | --- | --- |
+| Know what RoboRepo is for and judge work against it | [Project Goals](project-goals.md) | [Friction Reduction Ledger](friction-reduction-ledger.md) |
 | Install roborepo on a machine | [First-Time Setup](../user/guides/first-time-setup.md) | [Install Workflows](../user/guides/install-workflows.md) |
 | Use roborepo day to day | [Daily Use](../user/guides/setup-and-daily-use.md) | [roborepo CLI Commands](../user/reference/roborepo-cli.md) |
 | Write, implement, and close plans | [Plan Suite Walkthrough](../user/guides/plan/lifecycle/plan-suite.md) | [Plans Portal Reference](../user/reference/plans-portal.md) |
