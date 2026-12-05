@@ -11,9 +11,10 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PAGES, PAGE_ROUTES, matchPortalPage, serializeInlineJson } from "../../scripts/cli/portal-server.mjs";
+import { PAGES, PAGE_ROUTES, matchPortalPage, serializeInlineJson, startPortalServer } from "../../scripts/cli/portal-server.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..");
@@ -110,5 +111,60 @@ assert.equal(matchPortalPage("/repositories/roborepo/extra"), null);
 const inlineJson = serializeInlineJson({ routeParams: { urlKey: "</script><script>alert(1)</script>" } });
 assert.equal(inlineJson.includes("</script>"), false, "decoded route parameters cannot end the inline manifest script");
 assert.deepEqual(JSON.parse(inlineJson), { routeParams: { urlKey: "</script><script>alert(1)</script>" } });
+
+
+// A real server on a free loopback port, with the handler a GET route once reached replaced by a
+// trap: no GET may spend LLM quota, pages refuse to be framed, and only the portal's own origin
+// and a named loopback host get through.
+{
+  let llmCalls = 0;
+  const log = console.log;
+  console.log = () => {};
+  const port = await new Promise((resolve) => {
+    const started = startPortalServer({ port: 0, loadInsightsLlm: () => { llmCalls += 1; return {}; }, onListening: (actual) => resolve({ actual, started }) });
+  }).finally(() => { console.log = log; });
+  const { actual, started: server } = port;
+  // Raw requests: fetch() will not send a chosen Host or omit it.
+  const request = (pathname, { method = "GET", headers = {}, host = `127.0.0.1:${actual}` } = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port: actual, path: pathname, method, setHost: false, headers: { ...(host ? { Host: host } : {}), ...headers } }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { body += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+  try {
+    const page = await request("/agents");
+    assert.equal(page.status, 200);
+    assert.match(page.headers["content-type"], /^text\/html/);
+    assert.equal(page.headers["content-security-policy"], "frame-ancestors 'none'", "a portal page refuses to render in a frame");
+    assert.equal(page.headers["x-frame-options"], "DENY", "and says so to browsers that only read X-Frame-Options");
+
+    const llm = await request("/api/insights-llm");
+    assert.equal(llm.status, 404, "GET /api/insights-llm is not a route");
+    assert.equal(llmCalls, 0, "and runs no AI CLI");
+
+    // Node answers 400 to an HTTP/1.1 request with no Host before the portal sees it; the portal's
+    // own check covers the HTTP/1.0 form. Either way the page is not served.
+    assert.ok([400, 403].includes((await request("/agents", { host: null })).status), "a request with no Host header is refused");
+    assert.equal((await request("/agents", { host: "evil.example" })).status, 403, "a non-loopback Host is refused");
+
+    // A mutation from another local origin stops at the origin check; the portal's own origin
+    // gets past it and stops at the token check instead.
+    const post = (origin) => request("/api/telemetry/markers", { method: "POST", headers: { Origin: origin, "Content-Length": "0" } });
+    for (const origin of [`http://127.0.0.1:${actual + 1}`, "http://localhost", "http://localhost:3000", "https://example.com"]) {
+      const refused = await post(origin);
+      assert.equal(refused.status, 403);
+      assert.match(refused.body, /cross-origin request rejected/, `a POST from ${origin} is refused as cross-origin`);
+    }
+    for (const origin of [`http://127.0.0.1:${actual}`, `http://localhost:${actual}`]) {
+      assert.match((await post(origin)).body, /portal token required/, `a POST from ${origin} passes the origin check`);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
 
 console.log("ok: portal page manifest (routes, default, nav order) checks passed");

@@ -824,7 +824,6 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
       spoolContext: sessionSpoolContext(req.id, readMarkers()),
       reportRows: sessionReportRows(req),
     }),
-    loadInsightsLlm: () => loadInsightsLlm(),
     loadMarkers: () => readMarkers(),
     createMarkerFromRequest: (body) => createMarkerFromPortalRequest(body),
     loadExperiments: () => experimentStatus(null),
@@ -1713,12 +1712,6 @@ export function runDeepRead(report, { timeout = 60000, ...selection } = {}) {
   if (result.status !== 0) return { ok: false, note: `${cli} exited ${result.status}: ${(result.stderr || "").trim().slice(0, 200)}`, cli };
   const text = (result.stdout || "").trim();
   return text ? { ok: true, text, cli } : { ok: false, note: `${cli} returned no output`, cli };
-}
-
-// Server closure: deeper-read on demand from the dashboard. Reads the spool through the incremental
-// store so it reflects live captures without re-parsing the whole file, mirroring loadAnalysis.
-function loadInsightsLlm() {
-  return runDeepRead(analyzeTelemetry(readSpoolEventsCached()));
 }
 
 // --- Portal marker/experiment/analysis request handlers ---------------------------------------
