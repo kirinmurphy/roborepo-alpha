@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudePermissions, renderCodexRules } from "../harnesses/permissions-render.mjs";
 import { renderGeminiPolicyRules } from "../harnesses/gemini/policy-toml.mjs";
+import { ROBOREPO_UNSANDBOXED_SUBCOMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -41,4 +42,50 @@ for (const subcommand of ["archive", "close"]) {
 }
 assert.ok(!claude.allow.includes("Bash(roborepo delivery:*)"));
 assert.ok(!claude.allow.includes("Bash(roborepo plans:*)"));
+
+// A roborepo command that runs outside the shell sandbox is allowed without a prompt only when
+// someone reviewed it: it belongs to a guarded behavior, whose commands each validate their own
+// target, or it is a read-only command listed here by name. Command definitions carry no read-only
+// flag, so the sandbox exclusion list stands in for "runs outside the sandbox". An allow rule and
+// an excluded entry overlap when either is a prefix of the other: `roborepo git` over
+// `git worktrees` let `git worktrees discard` run unprompted, and `plans` covers `plans sync-base`.
+const GUARDED_BEHAVIORS = new Set(["plan-store-commands", "plan-lifecycle", "guarded-delivery", "check-github-identity"]);
+const REVIEWED_READ_ONLY = new Set(["git worktrees archives"]);
+const isPrefix = (short, long) => short.length <= long.length && short.every((token, i) => long[i] === token);
+const excluded = ROBOREPO_UNSANDBOXED_SUBCOMMANDS.map((entry) => entry.split(" "));
+const unreviewed = [];
+for (const behavior of defaults.behaviors) {
+  if (behavior.kind !== "commands" || behavior.bucket !== "allow" || GUARDED_BEHAVIORS.has(behavior.id)) continue;
+  for (const [cli, ...tokens] of behavior.commands) {
+    if (cli !== "roborepo" || REVIEWED_READ_ONLY.has(tokens.join(" "))) continue;
+    assert.ok(claude.allow.includes(`Bash(roborepo ${tokens.join(" ")}:*)`), `${behavior.id} renders roborepo ${tokens.join(" ")}`);
+    for (const entry of excluded) {
+      if (isPrefix(tokens, entry) || isPrefix(entry, tokens)) {
+        unreviewed.push(`${behavior.id}: "roborepo ${tokens.join(" ")}" overlaps the unsandboxed "roborepo ${entry.join(" ")}"`);
+      }
+    }
+  }
+}
+assert.deepEqual(unreviewed, [], "an allowed roborepo command runs outside the sandbox without a review: narrow the rule to read-only commands, move it to a guarded behavior, or list it in REVIEWED_READ_ONLY");
+for (const id of GUARDED_BEHAVIORS) {
+  assert.equal(defaults.behaviors.find((behavior) => behavior.id === id)?.bucket, "allow", `${id} is a guarded allow behavior`);
+}
+// Commands that erase data or remove a worktree outside the sandbox prompt, on every harness, and
+// no allow rule is a prefix of them.
+for (const command of ["roborepo telemetry disable", "roborepo telemetry purge", "roborepo git worktrees discard"]) {
+  const tokens = command.split(" ");
+  assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
+  assert.ok(codex.includes(`pattern=${JSON.stringify(tokens).replaceAll(",", ", ")}, decision="prompt"`), `Codex prompts for ${command}`);
+  assert.ok(gemini.includes(`commandPrefix = "${command}"\ndecision = "ask_user"`), `Gemini asks for ${command}`);
+  for (const rule of claude.allow) {
+    const allowed = /^Bash\((.*):\*\)$/.exec(rule)?.[1].split(" ");
+    assert.ok(!allowed || !isPrefix(allowed, tokens), `${rule} must not cover ${command}`);
+  }
+}
+for (const command of ["roborepo telemetry", "roborepo git"]) {
+  assert.ok(!claude.allow.includes(`Bash(${command}:*)`), `${command} is not allowed as a whole namespace`);
+}
+for (const command of ["roborepo telemetry status", "roborepo telemetry report", "roborepo git inventory", "roborepo plans validate", "roborepo plans repair", "roborepo plans sync-base"]) {
+  assert.ok(claude.allow.includes(`Bash(${command}:*)`), `${command} stays allowed`);
+}
 console.log("agent-permission-defaults-check passed for Claude, Codex, and Gemini.");

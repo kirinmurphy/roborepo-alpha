@@ -294,18 +294,6 @@ priority = 500
 
 [[rule]]
 toolName = "run_shell_command"
-commandPrefix = "roborepo telemetry"
-decision = "allow"
-priority = 500
-
-[[rule]]
-toolName = "run_shell_command"
-commandPrefix = "roborepo git"
-decision = "allow"
-priority = 500
-
-[[rule]]
-toolName = "run_shell_command"
 commandPrefix = "roborepo index"
 decision = "allow"
 priority = 500
@@ -319,18 +307,6 @@ priority = 500
 [[rule]]
 toolName = "run_shell_command"
 commandPrefix = "roborepo version"
-decision = "allow"
-priority = 500
-
-[[rule]]
-toolName = "run_shell_command"
-commandPrefix = "roborepo plans validate"
-decision = "allow"
-priority = 500
-
-[[rule]]
-toolName = "run_shell_command"
-commandPrefix = "roborepo plans repair"
 decision = "allow"
 priority = 500
 
@@ -355,6 +331,36 @@ priority = 500
 [[rule]]
 toolName = "run_shell_command"
 commandPrefix = "roborepo package validate"
+decision = "allow"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo telemetry status"
+decision = "allow"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo telemetry report"
+decision = "allow"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo telemetry oracle"
+decision = "allow"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo git inventory"
+decision = "allow"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo git worktrees archives"
 decision = "allow"
 priority = 500
 
@@ -451,6 +457,18 @@ priority = 500
 [[rule]]
 toolName = "run_shell_command"
 commandPrefix = "roborepo plans landed"
+decision = "allow"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo plans validate"
+decision = "allow"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo plans repair"
 decision = "allow"
 priority = 500
 
@@ -601,6 +619,24 @@ priority = 500
 [[rule]]
 toolName = "run_shell_command"
 commandPrefix = "roborepo uninstall"
+decision = "ask_user"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo telemetry disable"
+decision = "ask_user"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo telemetry purge"
+decision = "ask_user"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "roborepo git worktrees discard"
 decision = "ask_user"
 priority = 500
 
