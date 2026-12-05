@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Run Validation Loop pass 8 over 2d30d9dd, fix what it finds, then read CI on pull request 106 and run /plan-execute to submit this plan for review
+next_action: Read CI on pull request 106 at 478af5fa; once it passes, run /plan-execute to submit this plan for review
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -495,6 +495,13 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
       light and dark themes, and the wording of each action. Steps: open `/tokens`, switch themes
       with the control in the footer, open Explore. Expected: nothing clipped or cramped, and each
       action says plainly what to change. Needs a person: human judgment of look, feel, and wording.
+- [ ] On Safari, "Copy agent prompt" on a repo's page copies the repo-scoped prompt. Steps: in
+      Safari, open `/tokens`, choose a repo under Viewing, select "Copy agent prompt" under Do next,
+      and paste. Expected: the pasted text starts by naming the repo and contains "THIS REPO AGAINST
+      ALL REPOS"; the button shows its copied check. Copying waits for the all-repos report, and
+      WebKit may refuse a clipboard write that late after the click. Blocked: no WebKit browser is
+      installed for the portal checks (`ls ~/Library/Caches/ms-playwright` lists only Chromium), so
+      the portal-ui run covers Chromium only.
 
 ## Review
 
@@ -541,6 +548,8 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   fixed (2d30d9dd): each such row is marked "spike counts run high", following the 2026-12-01
   decision that overstated sessions are flagged on spike comparisons
 - [x] `setupFigure` left unused once the prompt dropped the setup table — fixed (2d30d9dd)
+- [x] The guide did not say the "goes with fewer problems" line is capped at three — fixed
+  (478af5fa)
 
 ### Verification
 
@@ -586,6 +595,12 @@ Added after the user's review of the built page (Decision Log, 2026-12-05).
   escalation resolved under the 2026-12-01 user decision (see Findings), 2 notes (fixed)
 - Pass 7 fixes at 2d30d9dd: token report check (new spike-mark and waiting-count cases), portal
   browser checks 20 of 20, style scale and docs references pass
+- Validation pass 8 at 2d30d9dd (fresh-context subagent): 1 actionable finding to fix, 4 notes; the
+  finding and three notes fixed in 478af5fa, the Safari clipboard note recorded under Not tested.
+  Pass 8 is the loop's cap, so 478af5fa (guide wording and the page's waiting line) was not
+  revalidated; `/plan-review` runs its own Validator over it
+- Pass 8 fixes at 478af5fa: docs references pass; portal browser checks for the Tokens page and
+  documentation pass 14 of 14
 
 ## Decision Log
 
