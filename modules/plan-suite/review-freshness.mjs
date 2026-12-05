@@ -88,10 +88,10 @@ function authoredSince({ primary, from, tip, base }) {
   const listed = git(primary, ["rev-list", "--first-parent", "--reverse", `${from}..${tip}`]);
   if (!listed.ok) return { failure: `git rev-list ${from}..${tip} failed` };
   const commits = listed.stdout.split("\n").filter(Boolean);
+  // A root commit has no first parent, so a history unrelated to `from` reads as off the chain.
   const oldest = commits.length ? git(primary, ["rev-parse", "--verify", "-q", `${commits[0]}^1`]) : null;
-  if (oldest && !oldest.ok) return { failure: `git rev-parse ${commits[0]}^1 failed` };
   const tipCommit = commits.length ? null : git(primary, ["rev-parse", "--verify", "-q", `${tip}^{commit}`]);
-  const onChain = oldest ? oldest.stdout === from : tipCommit.stdout === from;
+  const onChain = oldest ? oldest.ok && oldest.stdout === from : tipCommit.stdout === from;
   if (!onChain) {
     const paths = changedPaths(primary, from, tip);
     return paths ? { authored: [], paths, overlapPaths: [], offChain: true } : { failure: `git diff ${from} ${tip} failed` };

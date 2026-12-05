@@ -358,6 +358,7 @@ try {
     const behind = baseCheck("base moved after the sync");
     assert.equal(behind.ok, false, "base changes not yet merged leave the review behind base");
     assert.match(behind.fix, /sync-base/, "the fix is another synchronization, not a new approval");
+    assert.match(behind.observed, /src\/base-only-4\.txt/, "the base paths not yet merged are listed");
     syncBase();
 
     // Base reverting a change the branch already merged leaves no base paths since review, but the
@@ -369,6 +370,7 @@ try {
     const reverted = baseCheck("base reverted a merged change");
     assert.equal(reverted.ok, false, `a reverted base change still in the branch is not current: ${reverted.observed}`);
     assert.match(reverted.fix, /sync-base/);
+    assert.match(reverted.observed, /base moved after the branch last merged it/);
     syncBase();
     assert.equal(baseCheck("synchronized past the revert").ok, true, "the next sync makes it current again");
 

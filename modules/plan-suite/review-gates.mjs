@@ -166,9 +166,9 @@ export function mergeReadiness({ primary, record, base = "main" }) {
   const { baseMerged, baseOutgrown } = approval.review;
   const baseObserved = !reviewFresh ? `review is ${approval.review.state}, so the reviewed base cannot be judged`
     : baseMerged ? (basePaths.length ? `${basePaths.length} base path${basePaths.length === 1 ? "" : "s"} merged cleanly since review` : "no implementation changes on base")
-      : baseOutgrown ? "the branch merged base commits that the current base no longer leads to"
-        : !basePaths.length ? "no implementation changes on base"
-          : basePaths.join("; ");
+      : basePaths.length ? basePaths.join("; ")
+        : baseOutgrown ? "base moved after the branch last merged it, though its content matches the reviewed base"
+          : "no implementation changes on base";
   check("reviewed base implementation is current", reviewFresh && (baseMerged || (!basePaths.length && !baseOutgrown)), baseObserved,
     reviewFresh
       ? "run `roborepo plans sync-base` to merge the current base, then rerun readiness; a merge that needs hand resolution needs review of the resolved paths"
