@@ -56,6 +56,11 @@ harness_present "${harness_id}" || {
   exit 0
 }
 
+# Refuse an isolated run (temporary state root, real HOME) before the first write, as main.sh does.
+if [[ "${dry_run}" -eq 0 ]]; then
+  node "${repo_root}/scripts/cli/harness-write-guard.mjs"
+fi
+
 # Resolve this harness's home dir from the one matching detected row.
 home_dir=""
 while IFS=$'\t' read -r id home _present _name _root_config_path _confidence; do

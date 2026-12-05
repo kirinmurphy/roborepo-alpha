@@ -2,7 +2,7 @@
   "path": ["maintenance", "repair", "skill-links"],
   "kind": "command",
   "title": "Repair skill links",
-  "description": "Remove harness skill links whose cache target no longer exists",
+  "description": "Remove RoboRepo skill links in harness skill folders whose target no longer exists",
   "order": 30,
   "usage": "roborepo maintenance repair skill-links [--apply]",
   "execution": {

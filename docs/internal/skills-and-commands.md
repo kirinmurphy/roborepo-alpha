@@ -215,9 +215,23 @@ Package-owned skills live at `globals/packages/<package>/skills/<name>/SKILL.md`
 The required base support skill remains a system skill at
 `globals/system/skills/roborepo-support/SKILL.md`.
 At install/update time, enabled shared skills are materialized into
-`~/.roborepo/skills/<name>` and each supporting harness's native skills dir symlinks to that cache entry:
+`<state root>/skills/<name>` (`~/.roborepo/skills/<name>` unless `ROBOREPO_STATE_ROOT` is set; the
+Node writers and the shell installer use the same cache) and each supporting harness's native
+skills dir symlinks to that cache entry:
 `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, and `~/.gemini/skills/<name>`. Roborepo-owned
 cache entries carry a `.builtin-managed` marker.
+
+Broken links are repaired rather than skipped. When a skill is installed and its harness entry is
+a symlink to a folder that no longer exists (left by an old or temporary cache), the link is
+replaced; a symlink to an existing folder elsewhere, or a real directory, is the user's and is
+reported as `skip (native skill)`. After the install step, `roborepo update` removes any remaining
+orphaned link and prints each removal (`--dry-run` lists them and removes nothing).
+
+An orphaned link is a dangling symlink in a harness skills folder that is RoboRepo's: its target
+lies inside the skill cache, or its name is a built-in, package, or workspace skill.
+`findOrphanSkillLinks` (`scripts/cli/skill-prune-orphans.mjs`) is the only definition, so
+`roborepo doctor --installed`, `roborepo skill prune-orphans`, and `update` count the same links.
+A dangling link with neither property belongs to the user and is never reported or removed.
 
 Roborepo manages only the skill names it owns. Skills created out-of-band (via
 native `init_skill.py` or `skill-installer`) at unrecognized names are left

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-readonly STATE_DIRNAME="${STATE_DIRNAME:-.roborepo}"  # single shell def lives in scripts/install/state-lib.sh (cli_state_dirname); JS twin: STATE_ROOT in scripts/cli/roots.mjs
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,7 +8,7 @@ source "${repo_root}/scripts/build/skill-lib.sh"  # provides list_source_skills 
 # shellcheck source=scripts/lib/manifests-data.sh
 source "${repo_root}/scripts/lib/manifests-data.sh"  # provides source_files (required-file checklist)
 # shellcheck source=scripts/install/state-lib.sh
-source "${repo_root}/scripts/install/state-lib.sh"  # provides read_install_repo
+source "${repo_root}/scripts/install/state-lib.sh"  # provides read_install_repo, cli_state_dir
 
 failed=0
 check_installed=0
@@ -143,13 +142,14 @@ check_active_file() {
   fi
 }
 
-# A builtin-managed skill is a symlink into the machine-local cache at ~/.roborepo/skills,
+# A builtin-managed skill is a symlink into the machine-local cache at <state root>/skills,
 # and that cache entry carries the '.builtin-managed' marker.
 check_managed_skill() {
   local repo_rel="$1"
   local home_path="$2"
   local expected="${repo_root}/${repo_rel}"
-  local cache_path="${HOME}/${STATE_DIRNAME}/skills/$(basename "${home_path}")"
+  local cache_path
+  cache_path="$(cli_state_dir)/skills/$(basename "${home_path}")"
 
   if [[ ! -L "${home_path}" ]]; then
     fail "${home_path} is not a builtin-managed skill symlink"
@@ -629,7 +629,7 @@ while IFS=$'\t' read -r req_file req_scope; do
   check_file "${req_file}"
 done < <(source_files)
 # Derive the shared-skill list from package skill resources plus system support skills so this
-# never goes stale. The installer fans each skill into ~/.roborepo/skills/<n> and symlinks each
+# never goes stale. The installer fans each skill into <state root>/skills/<n> and symlinks each
 # present harness view there. An installed cache copy that differs from its source is stale: agents
 # read the old text until the next update refreshes it. That is a warning, not a failure, and it
 # prints even under --quiet because only the user can act on it.
@@ -639,7 +639,7 @@ for skill_src in "${repo_root}"/globals/packages/*/skills/*/SKILL.md "${repo_roo
   [[ -e "${skill_src}" ]] || continue
   skill_name="$(basename "$(dirname "${skill_src}")")"
   check_file "${skill_src#${repo_root}/}"
-  skill_cache="${HOME}/${STATE_DIRNAME}/skills/${skill_name}"
+  skill_cache="$(cli_state_dir)/skills/${skill_name}"
   if [[ -e "${skill_cache}/.builtin-managed" ]] \
     && ! diff -rq -x '.builtin-managed' "$(dirname "${skill_src}")" "${skill_cache}" >/dev/null 2>&1; then
     stale_skill_caches+=("${skill_name}")
@@ -813,12 +813,6 @@ if [[ "${check_installed}" -eq 1 ]]; then
   done < <(harness_detected_rows)
   [[ "${drift_count}" -gt 0 ]] || ok "no unmanaged skills found in harness skill dirs"
 
-  # Orphan report: symlinks pointing at a cache entry that no longer exists. These are invisible to
-  # the drift sweep above, whose "${skills_home}"/*/ glob only matches directories that resolve — a
-  # dangling link never does. They are also invisible to check_managed_skill, which is driven by the
-  # list of skills roborepo expects rather than by what is actually on disk, so nothing enumerated
-  # an entry roborepo no longer knows about. A harness reading one of these finds no SKILL.md at
-  # all: it sees a name it cannot load and cannot describe.
   # Capability/path parity: a provider that declares a capability and supplies a path for it should
   # have that path on disk once installed. Gemini declared `slash-commands` with a `commands` path
   # and had no commands directory at all for its entire existence, while doctor passed 108 checks —
@@ -857,21 +851,30 @@ if [[ "${check_installed}" -eq 1 ]]; then
   fi
   [[ "${parity_count}" -gt 0 ]] || ok "declared harness capability paths all exist"
 
+  # Orphan report: RoboRepo skill links whose target no longer exists. These are invisible to the
+  # drift sweep above, whose "${skills_home}"/*/ glob only matches directories that resolve — a
+  # dangling link never does. They are also invisible to check_managed_skill, which is driven by the
+  # list of skills roborepo expects rather than by what is actually on disk. A harness reading one
+  # of these finds no SKILL.md at all: it sees a name it cannot load and cannot describe. The
+  # definition lives in skill-prune-orphans.mjs, so doctor reports exactly what the recommended
+  # prune command removes, and leaves the user's own dangling links alone.
   orphan_count=0
-  while IFS=$'\t' read -r _doctor_harness_id doctor_home_path _doctor_present _display_name _root_config_path _confidence; do
-    [[ -z "${doctor_home_path}" ]] && continue
-    skills_home="${doctor_home_path}/skills"
-    [[ -d "${skills_home}" ]] || continue
-    for skill_link in "${skills_home}"/*; do
-      skill_name="$(basename "${skill_link}")"
-      case "${skill_name}" in .*|'*') continue ;; esac
-      [[ -L "${skill_link}" ]] || continue
-      [[ -e "${skill_link}" ]] && continue  # resolves fine
-      echo "orphan: ${skill_link} -> $(readlink "${skill_link}") (target gone) — run: roborepo skill prune-orphans"
-      orphan_count=$((orphan_count + 1))
-    done
-  done < <(harness_detected_rows)
-  [[ "${orphan_count}" -gt 0 ]] || ok "no orphaned skill links found in harness skill dirs"
+  if command -v node >/dev/null 2>&1; then
+    # Captured first so a crash in the module fails doctor instead of reading as "no orphans". Only
+    # stdout is counted; stderr (a Node warning, or a crash's error) passes straight through.
+    if orphan_output="$(node "${repo_root}/scripts/cli/skill-prune-orphans.mjs")"; then
+      while IFS= read -r orphan_line; do
+        [[ -z "${orphan_line}" ]] && continue
+        echo "${orphan_line} — run: roborepo skill prune-orphans"
+        orphan_count=$((orphan_count + 1))
+      done <<< "${orphan_output}"
+      [[ "${orphan_count}" -gt 0 ]] || ok "no orphaned skill links found in harness skill dirs"
+    else
+      fail "orphaned skill link check could not run (scripts/cli/skill-prune-orphans.mjs)"
+    fi
+  else
+    ok "node unavailable; skipped orphaned skill link check"
+  fi
 fi
 
 while IFS=$'\t' read -r _doctor_harness_id warning; do

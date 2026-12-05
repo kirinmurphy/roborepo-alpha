@@ -17,6 +17,7 @@ import { enabledAgentIdentityProviderIds } from "./agent-identity-package.mjs";
 import { commandOverridesPath, stateSkillsDir } from "./state-paths.mjs";
 import { listHarnessProviders } from "../harnesses/registry.mjs";
 import { resolveHarnessPath } from "../harnesses/paths.mjs";
+import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 
 // Shared mutation core for the interactive config controls (terminal `onboard` + web POST endpoints).
 // Every function here is harness-agnostic and returns a plain { ok, message } result instead of
@@ -113,61 +114,28 @@ function ensureSkillCache(id, { dryRun = false } = {}) {
   return { ok: true, message: `copy: ${cacheAbs} <- ${srcAbs}` };
 }
 
+// A symlink is ours to replace when it points into the cache, or when it points at nothing: a link
+// to a missing folder cannot be a working user skill, and callers only reach here for a name they
+// are installing (a link left by an old or temporary cache is the usual case). A symlink to an
+// existing folder elsewhere, or a real directory, belongs to the user and is a conflict.
 function linkSkillView(cacheAbs, target, { dryRun = false } = {}) {
+  let stat = null;
   try {
-    const stat = fs.lstatSync(target);
-    if (stat.isSymbolicLink()) {
-      const current = fs.readlinkSync(target);
-      if (current === cacheAbs) return { state: "ok" };
-      if (current.startsWith(SKILLS_DIR)) {
-        if (!dryRun) {
-          fs.unlinkSync(target);
-          fs.symlinkSync(cacheAbs, target);
-        }
-        return { state: "linked" };
-      }
-      return { state: "conflict" };
-    }
-    return { state: "conflict" };
-  } catch {
-    if (!dryRun) {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.symlinkSync(cacheAbs, target);
-    }
-    return { state: "linked" };
+    stat = fs.lstatSync(target);
+  } catch {}
+  if (stat && !stat.isSymbolicLink()) return { state: "conflict" };
+  if (stat) {
+    const current = fs.readlinkSync(target);
+    if (current === cacheAbs) return { state: "ok" };
+    if (!current.startsWith(SKILLS_DIR + path.sep) && fs.existsSync(target)) return { state: "conflict" };
   }
-}
-
-function pruneSkillViews(dir, allowedNames = [], dryRun = false) {
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return;
+  if (!dryRun) {
+    assertHarnessWriteAllowed(target);
+    if (stat) fs.unlinkSync(target);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.symlinkSync(cacheAbs, target);
   }
-  const live = new Set(allowedNames);
-  for (const ent of entries) {
-    const link = path.join(dir, ent.name);
-    let target = null;
-    try {
-      const stat = fs.lstatSync(link);
-      if (!stat.isSymbolicLink()) continue;
-      target = fs.readlinkSync(link);
-    } catch {
-      continue;
-    }
-    if (!target.startsWith(SKILLS_DIR)) continue;
-    if (live.size > 0 && !live.has(ent.name)) {
-      if (!dryRun) fs.unlinkSync(link);
-      console.log(`prune: ${link} (not in base skill set)`);
-      continue;
-    }
-    const cacheName = path.basename(target);
-    if (!live.has(cacheName)) {
-      if (!dryRun) fs.unlinkSync(link);
-      console.log(`prune: ${link} (source removed)`);
-    }
-  }
+  return { state: "linked" };
 }
 
 // --------------------------------------------------------------------------- packages
@@ -225,8 +193,19 @@ export function setSkillInstalled(id, enabled, { dryRun = false } = {}) {
   const known = new Set([...packageSkillSources().keys(), ...listSourceSkills(SHARED_SKILLS_DIR)]);
   if (!known.has(id)) return { ok: false, message: `unknown skill: ${id}` };
 
-  const cacheAbs = skillCachePath(id);
   const touched = [];
+  try {
+    applySkillInstalled(id, enabled, { dryRun, touched });
+  } catch (err) {
+    for (const line of touched) console.log(line);
+    return { ok: false, message: String(err?.message || err) };
+  }
+  for (const line of touched) console.log(line);
+  return { ok: true, message: `${enabled ? "installed" : "removed"} skill: ${id}` };
+}
+
+function applySkillInstalled(id, enabled, { dryRun, touched }) {
+  const cacheAbs = skillCachePath(id);
   if (enabled) {
     const cacheResult = ensureSkillCache(id, { dryRun });
     touched.push(cacheResult.message);
@@ -241,19 +220,20 @@ export function setSkillInstalled(id, enabled, { dryRun = false } = {}) {
       touched.push(view.state === "linked" ? `link: ${target} -> ${cacheAbs}` : `ok: ${target}`);
     }
   } else {
+    const targets = HARNESS_SKILL_DIRS
+      .filter((dir) => fs.existsSync(path.dirname(dir)))
+      .map((dir) => path.join(dir, id))
+      .filter((target) => isManagedSkill(target));
+    // Check every harness entry before deleting the cache: a refusal after the delete would leave
+    // links pointing at nothing.
+    if (!dryRun) for (const target of targets) assertHarnessWriteAllowed(target);
     if (!dryRun) fs.rmSync(cacheAbs, { recursive: true, force: true });
     touched.push(`remove: ${cacheAbs}`);
-    for (const dir of HARNESS_SKILL_DIRS) {
-      if (!fs.existsSync(path.dirname(dir))) continue;
-      const target = path.join(dir, id);
-      if (!isManagedSkill(target)) continue;
+    for (const target of targets) {
       if (!dryRun) fs.rmSync(target, { recursive: true, force: true });
       touched.push(`remove: ${target}`);
     }
   }
-
-  for (const line of touched) console.log(line);
-  return { ok: true, message: `${enabled ? "installed" : "removed"} skill: ${id}` };
 }
 
 function packageSkillSource(id) {

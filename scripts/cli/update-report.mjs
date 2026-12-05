@@ -3,10 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { packageMode, repoRoot, harnessHome } from "./paths.mjs";
+import { packageMode, repoRoot, harnessHome, workspaceSkillsDir } from "./paths.mjs";
+import { loadPackageCatalog } from "./package-catalog.mjs";
+import { effectiveEnabledIds } from "./package-state.mjs";
+import { listSourceSkills } from "./skill-files.mjs";
 import { enabledPackagesPath, stateSkillsDir } from "./state-paths.mjs";
 import { buildLocalConfigRepairPlans } from "./local-config-repair.mjs";
-import { findOrphanSkillLinks } from "./skill-prune-orphans.mjs";
+import { findOrphanSkillLinks, removeOrphanSkillLinks } from "./skill-prune-orphans.mjs";
 
 const HARNESS_HOME = harnessHome;
 
@@ -27,7 +30,9 @@ export async function runUpdateWithReport(commandConfig, args) {
     if (!dryRun) await refreshLivePermissions({ verbose });
     const after = dryRun ? projectDryRunState(before) : snapshotInstallState();
     printUpdateReport(before, after, { verbose, installOutput, dryRun });
+    const orphanFailures = removeOrphanSkillLinksAfterUpdate({ dryRun });
     if (!dryRun) await printChangedHookReviewHint(before.hooks, after.hooks);
+    if (orphanFailures > 0) process.exit(1);
   }
   process.exit(result.status ?? 1);
 }
@@ -303,7 +308,6 @@ function printUpdateReport(before, after, { verbose = false, installOutput = "",
   console.log("Update change report:");
   printReportGroups(groups, { verbose, dryRun });
   printLocalConfigRepairHint();
-  printOrphanSkillHint();
 }
 
 function compareScalar(before, after, label) {
@@ -435,15 +439,42 @@ function uniqueChanges(entries) {
   return [...byLabel.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
 
-// Surfaced here as well as in doctor because a skill removed from the repo leaves its per-harness
-// pointer behind on the very run that removes it — update is where the user is standing when the
-// orphan appears, and a stale link is otherwise silent until someone runs doctor.
-function printOrphanSkillHint() {
-  const orphans = findOrphanSkillLinks();
-  if (!orphans.length) return;
+// A skill removed from RoboRepo leaves its per-harness link behind on the very run that removes it,
+// and a link into an old or temporary cache stays dangling until something replaces it. The install
+// step already relinked every orphan whose skill is still enabled, so what remains points at nothing
+// and is RoboRepo's (findOrphanSkillLinks): update removes it rather than leaving a hint. Returns
+// how many links could not be removed, which fails the update.
+function removeOrphanSkillLinksAfterUpdate({ dryRun }) {
+  let orphans = findOrphanSkillLinks();
+  if (!orphans.length) return 0;
   console.log("");
-  console.log(`Orphaned skill link(s) found (${orphans.map((orphan) => `${orphan.name}/${orphan.harness}`).join(", ")}).`);
-  console.log("Run: roborepo skill prune-orphans");
+  console.log("Orphaned skill links:");
+  if (dryRun) {
+    // A dry run skipped the install step, so orphans it would have relinked are still here.
+    const linked = skillsInstallLinks();
+    for (const orphan of orphans.filter((entry) => linked.has(entry.name))) {
+      console.log(`would relink: ${orphan.linkPath} -> ${path.join(stateSkillsDir, orphan.name)}`);
+    }
+    orphans = orphans.filter((entry) => !linked.has(entry.name));
+  }
+  return removeOrphanSkillLinks({ dryRun, orphans });
+}
+
+// The skills the install step links: the base support skill, every effectively enabled package's
+// skills, and, in package mode only (as the installer does), the workspace's skills.
+function skillsInstallLinks() {
+  const names = new Set(["roborepo-support", ...(packageMode ? listSourceSkills(workspaceSkillsDir) : [])]);
+  try {
+    const catalog = loadPackageCatalog();
+    const enabled = new Set(effectiveEnabledIds(catalog));
+    for (const pkg of catalog) {
+      if (!enabled.has(pkg.id)) continue;
+      for (const resource of pkg.resources || []) if (resource.type === "skill") names.add(resource.id);
+    }
+  } catch {
+    // Without a readable catalog the projection lists those orphans as removals instead.
+  }
+  return names;
 }
 
 function printLocalConfigRepairHint() {
