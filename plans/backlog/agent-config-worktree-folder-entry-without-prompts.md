@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Decide how this plan relates to the Claude worktree-entry plan 46qth5z8 (see Open questions), then run /plan-promote to prepare it for implementation.
+next_action: Decide how this plan relates to the Claude worktree-entry plan 46qth5z8 (see Open questions), then run /plan-promote to prepare it, including checking how Codex's sandbox handles the new worktree command.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj"]
@@ -8,17 +8,26 @@ reviewed_commit: 4ce6f68809580c09a6e5028e873e03f926fbf002
 worktree:
 ---
 
-# Enter RoboRepo worktrees without a permission prompt in any harness
+# Create and enter RoboRepo worktrees without a permission prompt in any harness
 
 ## Summary
 
 RoboRepo's delivery and plan workflows put every worktree in one folder outside the repo, by
-default `~/.worktrees/<repo>`. In Claude Code, moving a session into one of those worktrees with
-`EnterWorktree` shows a permission prompt every time, about five times a day. It is the most
-frequent prompt left in the plan workflow.
+default `~/.worktrees/<repo>`. Getting a session into a new worktree takes two steps in Claude Code,
+and each asks for approval today:
 
-This plan makes that folder trusted in every harness RoboRepo supports. RoboRepo decides one
-worktree folder per repo and decides whether a given worktree may be entered. Each harness carries
+1. **Creating it.** The agent runs `git worktree add`, which Claude's sandbox blocks, so it reruns
+   the command outside the sandbox. That needs a person's approval in default mode and the auto-mode
+   classifier's approval in auto mode, which can time out.
+2. **Entering it.** Moving the session in with `EnterWorktree` shows a permission prompt every
+   time, about five times a day. It is the most frequent prompt left in the plan workflow.
+
+Neither step can run unattended, so the plan-suite commands cannot yet run from a queue.
+
+This plan removes both approvals. A new `roborepo delivery worktree` command creates the worktree
+in the right folder with the same guards the rules describe today, and runs without approval like
+the other `roborepo delivery` commands. For entering, RoboRepo decides one worktree folder per repo
+and decides whether a given worktree may be entered. Each harness carries
 that decision out its own way: Codex through its sandbox workspace roots, Claude through a
 `PermissionRequest` hook, and opencode, once it is supported, through whatever its permission system
 offers. Entering any other folder keeps prompting.
@@ -35,7 +44,7 @@ offers. Entering any other folder keeps prompting.
 | Harness provider | A harness's manifest (`globals/harnesses/<id>/provider.json`) and adapter (`scripts/harnesses/<id>/index.mjs`), as `docs/internal/harness-provider-interface.md` defines them |
 | Default and override | A platform behavior that runs for every provider unless the provider's adapter supplies its own method for it |
 
-### Why Claude prompts: verified evidence
+### Why entering a worktree prompts in Claude: verified evidence
 
 An investigation on December 3–5, 2026 read the Claude Code 2.1.330 binary bundled with the desktop
 app and ran live tests. Full notes: `worktree-entry-prompt-findings.md`, with the test script
@@ -57,6 +66,25 @@ app and ran live tests. Full notes: `worktree-entry-prompt-findings.md`, with th
 | `PermissionRequest` allow, headless default mode | Entered the worktree, no prompt |
 | `PermissionRequest` allow, headless auto mode | Entered the worktree, no prompt |
 | `PermissionRequest` allow, desktop-app session | Entered the worktree; the transcript recorded `permissionDecision {decision: accept, source: hook, reasonCode: safetyCheck}` |
+
+### Why creating a worktree needs approval: verified evidence
+
+Checked on December 5, 2026, from this machine's Claude settings and transcripts:
+
+- `generated/claude/settings.json` runs Bash in Claude's native sandbox with
+  `autoAllowBashIfSandboxed`. The sandbox cannot write the repo's `.git/worktrees/` or
+  `~/.worktrees/roborepo/`: `touch` in either failed with "Operation not permitted". `git worktree
+  add` writes both, so it fails inside the sandbox.
+- `git worktree add` is in neither the sandbox's `excludedCommands` nor the `Bash(...)` allow rules.
+  Rerun outside the sandbox, it goes through the normal permission check: a prompt in default mode,
+  the auto-mode classifier in auto mode.
+- Since the native sandbox landed on November 22, every one of the 22 `git worktree add` calls into
+  `~/.worktrees/` in this repo's Claude transcripts ran outside the sandbox. One on December 2 failed
+  in auto mode because the classifier gave no verdict.
+- `roborepo delivery fetch`, `update-main`, and the other `roborepo delivery` commands are both in
+  `excludedCommands` and allowed by the `guarded-delivery` behavior in
+  `manifests/inventory/agent-permissions.json`, so they run without approval. There is no RoboRepo
+  command that creates a worktree; `roborepo git worktrees` only inspects, cleans up, and restores.
 
 ### Current state
 
@@ -91,6 +119,8 @@ Other facts the design builds on:
 
 ## Goals
 
+- An agent creates a new worktree in the repo's worktree folder with one RoboRepo command, without
+  approval, in Claude and Codex.
 - An agent in Claude or Codex enters a registered worktree of the current repo under that repo's
   worktree folder without a permission prompt, from the CLI and the desktop app, in default and
   auto mode.
@@ -209,12 +239,40 @@ manifest row.
 The hook finds the platform module through the same app-root lookup as
 `prune-side-session-notes.mjs`. It never answers deny: refusing is the prompt's job.
 
-### 5. Inventory and rule text
+### 5. Creating the worktree: `roborepo delivery worktree`
+
+A new command, defined in `manifests/platform/cli/command-definitions/delivery/worktree.command.json`
+and implemented beside the other delivery commands in `scripts/cli/delivery.mjs`:
+
+```text
+roborepo delivery worktree <branch> [<remote>] [--json]
+```
+
+It does what `09-deliver-finished-work.md` tells agents to do by hand today, as one guarded step:
+
+1. Refuse when the branch name exists locally or on the remote, or the target folder exists.
+2. Refresh the remote's tracking refs, as `roborepo delivery fetch` does.
+3. Run `git worktree add --no-track -b <branch> <folder>/<branch> <remote>/<default branch>`,
+   where `<folder>` comes from `resolveWorktreeFolder`.
+4. Print the worktree path and its Git administrative name, which `/plan-execute` passes to
+   `roborepo plans start --worktree`.
+
+It never moves the primary checkout and never reuses a worktree; deciding whether an existing
+worktree is safe to reuse stays with the agent and `/plan-execute`.
+
+Because it is a `roborepo delivery` command, adding it to the `guarded-delivery` behavior puts it
+in Claude's `excludedCommands` and allow rules on the next `roborepo update`, and in Codex's command
+rules the same way the other delivery commands get there. How Codex's sandbox treats
+`.git/worktrees/` writes from this command is not verified; `/plan-promote` should check it.
+
+### 6. Inventory and rule text
 
 | File | Change |
 | --- | --- |
+| `manifests/inventory/agent-permissions.json` | Add `roborepo delivery worktree` to the `guarded-delivery` behavior's commands |
 | `manifests/inventory/agent-permissions.json` | Update `repo-write-boundary`'s description: worktrees of the current repo in its worktree folder are entered without a prompt, Claude through a `PermissionRequest` hook and Codex through its workspace root from the shared resolver. No new setting; see the Decision Log |
-| `globals/system/rules/shared/09-deliver-finished-work.md` | Say that entering a worktree in the resolved folder needs no prompt, and that a prompt there means the folder is not the resolved one |
+| `globals/system/rules/shared/09-deliver-finished-work.md` | Replace the hand-run `git worktree add` steps and the folder table with `roborepo delivery worktree <branch>`. Say that entering the new worktree needs no prompt, and that a prompt means the target is outside the resolved folder |
+| `globals/packages/plan-suite/skills/plan-execute/SKILL.md` | Steps 5 and 10 create the worktree with `roborepo delivery worktree` instead of resolving the folder by hand |
 | `globals/system/rules/claude/90-claude-specific.md` | Say `EnterWorktree({ path })` into the worktree folder is trusted by a hook, and a prompt means the target is outside it; do not work around it |
 
 ## Implementation plan
@@ -227,11 +285,14 @@ The hook finds the platform module through the same app-root lookup as
 - [ ] Make `worktreeFolder()` and `configuredRoot()` in `worktree-policy.mjs` return the resolver's
       folder, and extend `scripts/test/worktree-lifecycle-check.mjs` so automatic cleanup is blocked
       for a worktree under `worktreeRoot` but outside `<worktreeRoot>/<worktreeRepoName>`.
+- [ ] Add `roborepo delivery worktree` and its command definition, add it to `guarded-delivery`,
+      and run `roborepo update` so Claude's settings exclude and allow it.
 - [ ] Add `worktree-entry-trust.mjs`, wire it in `hooks-claude.json` and
       `generated/claude/settings.json`, and add Claude's `trustWorktreeFolder` override.
 - [ ] Extend the synthetic provider check for the default and the override.
-- [ ] Update the inventory, the two rule files, and the docs listed under Documentation impact.
-- [ ] Run `roborepo update`, then enter a worktree under `~/.worktrees/roborepo/` from a fresh
+- [ ] Update the inventory, the two rule files, `/plan-execute`, and the docs listed under
+      Documentation impact.
+- [ ] Run `roborepo update`, then create and enter a worktree under `~/.worktrees/roborepo/` from a fresh
       desktop session and from `claude -p` in default and auto mode.
 
 ## Validation
@@ -245,6 +306,7 @@ Tests, each failing before the change and passing after:
 | New `scripts/test/worktree-entry-trust-hook-check.mjs` | Runs the hook as a subprocess on fixture repos: prints the exact allow JSON for the trusted case, prints nothing and exits 0 for every other case and for malformed input or a missing app root |
 | `scripts/test/core-hook-wiring-check.mjs` | The new `PermissionRequest` wiring agrees between source and generated settings |
 | `scripts/test/delivery-synthetic-provider-check.mjs` | A fabricated provider without an override gets the folder in `workspaceRoots`; one with an override does not |
+| New `scripts/test/delivery-worktree-check.mjs` | On a fixture repo with a remote: creates `<folder>/<branch>` from the remote default branch with no upstream; refuses an existing local branch, remote branch, or target folder; prints the path and administrative name |
 | `scripts/test/codex-plans-store-grants-check.mjs` | Codex still gets `<worktreeRoot>/<worktreeRepoName>` for a plan-store repo |
 
 Then the repo's health check, `bash scripts/doctor.sh --quiet`, and `npm run check` before push,
@@ -252,6 +314,8 @@ because the work changes core hook wiring and generated settings.
 
 Live acceptance, after `roborepo update`:
 
+- A fresh desktop-app session in default mode runs `roborepo delivery worktree <branch>` with no
+  approval prompt.
 - A fresh desktop-app session in the primary checkout enters a registered worktree under
   `~/.worktrees/roborepo/` with `EnterWorktree({ path })` and shows no prompt.
 - The same session asked to enter `~/.worktrees/roborepo/repo_plans` shows the prompt.
@@ -273,7 +337,9 @@ Live acceptance, after `roborepo update`:
 | --- | --- |
 | `docs/internal/harness-provider-interface.md` | Document `permissions.trustWorktreeFolder`, its default, and each provider's choice |
 | `docs/internal/hooks-internals.md` | Add the `PermissionRequest` hook and why `PreToolUse` cannot do this |
-| `docs/user/reference/repositories.md` | Say where worktrees go and that entering them needs no prompt |
+| `docs/user/reference/repositories.md` | Say where worktrees go, that `roborepo delivery worktree` creates them, and that entering them needs no prompt |
+| `docs/user/reference/roborepo-cli.md` | Add `roborepo delivery worktree` beside the other delivery commands |
+| `docs/user/reference/config-control-panel.md` | List the new command under Guarded feature delivery, where `update-main` is listed |
 
 ## Decision Log
 
@@ -292,6 +358,11 @@ Live acceptance, after `roborepo update`:
 - 2026-12-05: The trust is always on, with no setting to switch it off. The owner wants plan-suite
   commands to run unattended, and a prompt that shows after the worktree already exists confirms
   nothing. Quick changes are confirmed earlier, when the agent proposes working without a plan.
+- 2026-12-05: Worktree creation moves into a `roborepo delivery` command rather than allowing
+  `git worktree add` in the permission rules. An allow rule cannot limit where the worktree goes or
+  check the branch first, and the sandbox would still block the command; a RoboRepo command carries
+  the guards and runs outside the sandbox like the other delivery commands. Added at the owner's
+  request, so the plan-suite commands can run unattended.
 - 2026-12-05: Worktree cleanup uses the same per-repo folder as delivery and trust,
   `~/.worktrees/<repo name>` by default. The owner confirmed each repo's worktrees belong there; the
   wider `~/.worktrees` was an inconsistency, not a choice.
