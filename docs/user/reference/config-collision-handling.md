@@ -80,8 +80,9 @@ The `/agents` page therefore shows no chip for it; it marks only an `unwritten` 
 
 **Isolated runs.** A roborepo command whose state directory (`ROBOREPO_STATE_ROOT`) is in a
 temporary directory while `HOME` is your real home refuses to write harness config, including the
-skill links in each harness's skills folder (enabling a package or skill, the portal's skill
-toggle, workspace apply, `roborepo update`, and `roborepo maintenance repair`). Such a run would
+skill links in each harness's skills folder: enabling or disabling a package or skill, the
+portal's skill toggle, workspace apply, `roborepo update`, `roborepo maintenance repair`,
+`roborepo skill sync-global`, and `roborepo skill prune-orphans --apply`. Such a run would
 otherwise write your real `settings.json`, or link your real skills folders, to paths in scratch
 state that disappear when it is cleaned up, leaving skills that cannot load. Set `HOME` to an
 isolated directory as well when you isolate the state directory.
