@@ -27,10 +27,11 @@ _state_lib_normalize_path() {
       *) out+=("${part}") ;;
     esac
   done
-  if [[ "${#out[@]}" -eq 0 ]]; then echo "/"; return; fi
+  if [[ "${#out[@]}" -eq 0 ]]; then printf '/\n'; return; fi
+  # printf, not echo: a component such as "-n" would be read as an echo option.
   local joined
-  joined="$(IFS=/; echo "${out[*]}")"
-  echo "/${joined}"
+  joined="$(IFS=/; printf '%s' "${out[*]}")"
+  printf '/%s\n' "${joined}"
 }
 
 cli_state_file() {

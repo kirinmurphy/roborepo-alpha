@@ -339,6 +339,21 @@ try {
     assert.equal(probed.status, 0, probed.stderr);
     const { node: nodeRoot, shell: shellRoot } = JSON.parse(probed.stdout.trim().split("\n").pop());
     assert.equal(shellRoot, nodeRoot, "a child shell started elsewhere uses Node's resolved root");
+
+    // The shell on its own spells every root, absolute or relative, the way path.resolve does.
+    const realSub = fs.realpathSync(sub);
+    const spellings = [`${home2}//abs/./state/`, `${home2}/a/../b`, "/-n", "/-e/x", "rel/./x", "../up"];
+    for (const value of spellings) {
+      const out = spawnSync("bash", ["-c", 'set -euo pipefail; source "$0"; cli_state_dir', stateLib], {
+        env: { ...process.env, ROBOREPO_STATE_ROOT: value }, cwd: realSub, encoding: "utf8",
+      });
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(out.stdout.trim(), path.resolve(realSub, value), `cli_state_dir spells ${value} as Node does`);
+    }
+    const slashHome = spawnSync("bash", ["-c", 'set -euo pipefail; source "$0"; cli_state_dir', stateLib], {
+      env: { ...process.env, HOME: `${home2}/`, ROBOREPO_STATE_ROOT: "" }, encoding: "utf8",
+    });
+    assert.equal(slashHome.stdout.trim(), path.join(home2, ".roborepo"), "the default root collapses a trailing slash in HOME");
   }
 
   // --- 11. A skill link that cannot be written fails the package enable ---
