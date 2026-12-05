@@ -1,10 +1,10 @@
 ---
 id: qvcupvu0
-next_action: Both design choices are decided; run /plan-promote on this plan to refine the checklist and move it to ready.
+next_action: Ready to implement. Run /plan-execute on this plan; start with the hook approvals in group A, since lead 4 runs gh and docker commands outside the sandbox with no prompt.
 blocked_by: []
 depends_on: []
-related: ["x29i67oz", "4qzo8h0s", "permva27"]
-reviewed_commit: 7f97d8eb8082a212497a230cde8b3fe1b47ba38a
+related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation"]
+reviewed_commit: 4ce6f68809580c09a6e5028e873e03f926fbf002
 worktree:
 ---
 
@@ -15,9 +15,10 @@ worktree:
 RoboRepo installs hooks and permission rules that decide, on the developer's behalf, which agent
 actions run without a prompt. The first security audit (run 1, December 2026) left 16 leads it
 could not confirm because it ran no code. Hands-on tests on 2026-12-04 confirmed 13 of them, in
-whole or in part, and dismissed 3. Most share one shape: a RoboRepo hook or rule approves an action that runs outside
-the agent's sandbox, or that changes the policy governing the agent, without the developer seeing a
-prompt.
+whole or in part, and dismissed 3. Checks with a person watching a live session and a browser, on
+2026-12-05, measured how far each confirmed defect reaches. Most share one shape: a RoboRepo hook
+or rule approves an action that runs outside the agent's sandbox, or that changes the policy
+governing the agent, without the developer seeing a prompt.
 
 This plan fixes the confirmed leads. Each fix names the rule it enforces (its invariant), the
 smallest change that enforces it, and a regression test that fails today. The plan does not change
@@ -73,12 +74,18 @@ Test environment: local `main` at `7f97d8eb`, Claude Code 2.1.309, Git 2.54.0 (A
 macOS. Every test used a throwaway `HOME` and `ROBOREPO_STATE_ROOT`; marker scripts only touched
 files in the scratch folder.
 
+Re-verified at `4ce6f688` (2026-12-05): the hook fixtures for leads 4, 5, 11 and 12 return the same
+decisions, and lead 3's discard still removes the worktree. The source files behind the other leads
+are unchanged since `7f97d8eb`. Since then, `protected-branch-push.mjs` was restructured (same
+decisions) and `guarded-delivery` gained `roborepo delivery update-main`.
+
 Observed from a sandboxed Bash command in this repository:
 
 | Check | Result |
 | --- | --- |
 | Bind `127.0.0.1:<port>` | `EPERM` |
 | Connect to a loopback listener started outside the sandbox | refused (`EPERM`), with and without the proxy bypass |
+| Send the request through the sandbox's HTTP proxy (plain and CONNECT) | "Connection blocked by network allowlist" / 403 |
 | Create a file inside the checkout's own `.git/` | allowed |
 
 ### Confirmed leads
@@ -99,15 +106,29 @@ Observed from a sandboxed Bash command in this repository:
 | 13 | Throwaway portal; GET `/api/insights-llm` with no token, from a different origin (`localhost` page to `127.0.0.1`) and same-origin | The AI CLI ran both times. No portal client calls this route | D |
 | 14 | Response headers of `/agents` | Only `content-type` and `cache-control`; no `Content-Security-Policy`, no `X-Frame-Options` | D |
 
-Leads 4, 5, 8, 12, 13 and 14 have a confirmed defect whose full reach depends on harness or browser
-behavior the tests could not observe. Those checks are listed under Open questions; the fixes are
-worth making either way because each defect breaks the invariant its own code comments state.
+### Reach, from the person checks
+
+On 2026-12-05 the developer watched a Default-mode Claude Code session and the desktop app's
+built-in browser (Chromium 156). Each defect breaks the invariant its own code states, so every fix
+stays in scope. The reach decides the order of the work.
+
+| Lead | Check | Observed | Reach |
+| --- | --- | --- | --- |
+| 4 | `gh help "pnpm build"` (hook `allow`) and control `gh help "other"`; `gh *` is sandbox-excluded | No prompt for the first; the control prompted | **High.** A `gh` or `docker` call that mentions a build word runs outside the sandbox with no prompt |
+| 4, 5 | `node -e "console.log(1)" -- --pretty tsc` (hook `allow`) and a control, both with `dangerouslyDisableSandbox: true` | Both prompted | A hook `allow` does not skip the sandbox-disable prompt. Lead 5's prefixes cover sandboxed commands, so in Claude it is defense in depth |
+| 11 | Not watched separately | `git push *` is sandbox-excluded, the path lead 4 showed skips the prompt | **High** (inferred from lead 4's mechanism) |
+| 12 | Writes to `notes.txt`, `.zshrc`, `.claude/settings.json` in a throwaway git folder; hook `allow` for all three | `.zshrc` and `settings.json` prompted (36.8 s and 3.4 s to result); `notes.txt` did not (0.5 s) | **Low.** Claude's protected-path prompt outranks the hook; the rest needs `$HOME/.git`, absent on the owner's machine |
+| 8 | Developer clicked the fixture's `javascript:` link, which fetches a loopback listener | Listener logged nothing; portal console empty | **Low** in this browser (observed, not asserted) |
+| 13 | No-cors `fetch` to a loopback listener from `https://example.com` | Failed; nothing logged | **Medium.** Public origins are blocked by Local Network Access here; any local origin still reaches the route |
+| 14 | Iframe of `/agents` from `https://example.com`, and from `http://127.0.0.1:47125` | Blank from the public page; full Agents page from the local one | **Medium.** A local page can frame the portal |
+
+The developer's own Chrome was not checked; Local Network Access there may prompt instead of block.
 
 ### Dismissed leads
 
 | Lead | Claim | Why dismissed |
 | --- | --- | --- |
-| 6 | A sandboxed agent reads the portal token from page HTML and posts permission changes | The token is in the HTML, but a sandboxed Claude command cannot connect to loopback (`EPERM`). The route through the sandbox's HTTP proxy and the Codex sandbox were not tested; see Open questions |
+| 6 | A sandboxed agent reads the portal token from page HTML and posts permission changes | The token is in the HTML, but a sandboxed Claude command cannot reach loopback: a direct connect gets `EPERM`, and the sandbox's HTTP proxy refuses it (plain and CONNECT). Only a per-command `allowed_domains` entry, which a person or the auto-mode reviewer approves, opens it. `codex sandbox` with the rendered `managed-workspace` profile (network disabled) could not connect either |
 | 7 (part) | A `hidden` package gets no Config row; a folder source self-enables on `source add` | On `main`, the Remote tab shows the hidden package with its switch, and `package source add <folder>` refuses a folder |
 | 8 (part) | Adding a source alone puts the link on the page | On `main`, the Config snapshot lists only installed packages |
 | 9 (part) | `log.showSignature` plus `gpg.program` runs during `git log --format=%ct` | Not tested (the fixture commit was unsigned); left to the filter work in group C to cover or rule out |
@@ -185,7 +206,10 @@ sandbox does not let an agent write `~/.gitconfig`.
   `core.fsmonitor=false`. Pass `timeoutMs: 60_000`, the timeout `plan-git.mjs` uses today, so
   merges are not cut off at the seam's 1.5-second default. Do the same for `gitDiffFingerprint` and the private `git()` helper in
   `scripts/cli/telemetry-capture.mjs`. The FOLLOW-UP comment in `git-exec.mjs` already names
-  `telemetry-capture.mjs` as unmigrated; `plan-git.mjs` is a fourth copy it does not list.
+  `telemetry-capture.mjs` as unmigrated; `plan-git.mjs` is a fourth copy it does not list. Git
+  Exec Consolidation (`git-exec-consolidation`) plans the same migration for read-only calls;
+  this plan takes `plan-git.mjs` and the two `telemetry-capture.mjs` call sites, and that plan
+  keeps the rest (see Related plans).
 - Neutralize filter drivers defined in the repository's local config, for both read-only scans and
   the `sync-base` merge: list `filter.*` keys with `git config --local --get-regexp` and pass
   `-c filter.<name>.clean=cat -c filter.<name>.smudge=cat -c filter.<name>.process=` for each.
@@ -201,7 +225,7 @@ and `telemetry capture` against the lead-2 and lead-10 fixtures and asserts no m
 | --- | --- | --- | --- |
 | 14 | Portal pages refuse to render in a frame | `send()` in `scripts/cli/portal-routes-http.mjs` sets `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on HTML responses | A portal route check asserts both headers on `/agents` |
 | 8 | A package link is `http:` or `https:` | `normalizePackage` in `scripts/cli/package-catalog.mjs` drops `urls` entries with any other scheme; `portal/config/elements/config-item.js` sets `href` only for those schemes | Catalog check: a `javascript:` url is dropped; portal UI check: no anchor with a non-http(s) `href` |
-| 13 | No route with side effects answers GET | Remove `/api/insights-llm` and its `loadInsightsLlm` handler; no portal client calls it. A later caller adds it back as a POST route, which the Origin and token guards cover | Route check: GET `/api/insights-llm` returns 404 and spawns nothing |
+| 13 | No route with side effects answers GET | Remove the `/api/insights-llm` route from `scripts/cli/portal-routes-telemetry.mjs` and `loadInsightsLlm` from `scripts/cli/telemetry.mjs`; no portal client calls it. A later caller adds it back as a POST route, which the Origin and token guards cover | Route check: GET `/api/insights-llm` returns 404 and spawns nothing |
 
 ### E. Development-mode app root (lead 1)
 
@@ -252,24 +276,60 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
   does.
 - Add `--end-of-options` before config-derived revs in `modules/developer-runtime/git.mjs`.
 
+## Related plans
+
+| Plan | Lifecycle | Relationship | What it means here |
+| --- | --- | --- | --- |
+| Audit the three areas the first security audit skipped (`x29i67oz`) | backlog | Unlanded, separate scope | Non-goal here; no shared files |
+| Audit Every Third-Party Package Before It Installs or Updates (`4qzo8h0s`) | backlog, waits on `jdsobwn` | Unlanded, adjacent | Its reviewer runs before install; group F changes what an installed package may do. Whichever lands second keeps both the preview fields and the review step |
+| Audit Global Agent Permissions Management (`permva27`) | backlog | Unlanded, adjacent | It may redesign how permissions are presented; group B only moves commands between buckets and adds a check, which a redesign would carry over |
+| Git Exec Consolidation (`git-exec-consolidation`) | backlog | Unlanded, overlapping (plan-vs-plan) | Both migrate Git callers onto the hardened seam. This plan takes `plan-git.mjs` and the `telemetry-capture.mjs` calls; that plan should drop them when it is promoted |
+| Approval Survives Clean Merges of the Base Branch (`d9ywaa8d`) | review, PR #126 open | Unlanded, no shared files | It changes how approval reads sync-base merges; it does not touch `plan-git.mjs` or `sync-base.mjs`'s Git runner |
+| Make the Tokens Page Lead With What to Change (`5c9yallm`) | active | Unlanded, same file | It edits token counting in `telemetry-capture.mjs`; group C edits only that file's Git calls. Expect a textual merge, not a behavior conflict |
+
 ## Implementation plan
 
-- [ ] A: tighten `minimize-bash-output.mjs` (Claude and Codex) and extend its check
-- [ ] A: refuse transport-program options in `protected-branch-push.mjs` (both copies) and extend its check
-- [ ] A: bound the write zone and defer sensitive targets in `repo-write-scope.mjs`; extend its check
-- [ ] B: narrow `inspect-install`, move `plans validate`/`plans repair` to `plan-store-commands`, add `ask` rules, review `plans stop-servers`, add the allow-vs-excluded render check
-- [ ] C: migrate `plan-git.mjs` and `telemetry-capture.mjs` to the hardened seam
-- [ ] C: neutralize repository-local filter drivers for scans and the sync-base merge (after the open question is answered); add marker fixtures
-- [ ] D: framing headers, URL scheme allowlist, remove `/api/insights-llm`; add route and UI checks
-- [ ] E1: validate `temporaryLocations` in the three hooks that read it
-- [ ] E2: copy the policy manifest and hook-loaded modules at `roborepo update`; point hooks at the copy
-- [ ] F: restrict `defaultEnabled` to bundled packages; show both fields in the install preview
-- [ ] Lower-priority hardening items
-- [ ] Rerun the confirmed-lead fixtures from Current state against the branch and record results
+Order follows reach: the hook approvals that skip a prompt outside the sandbox come first.
+
+- [ ] A1: `minimize-bash-output.mjs` (Claude and Codex) rewrites only a command whose program is
+      `tsc`, `npx tsc`, or `pnpm [-r] [--filter X] build|lint|typecheck`, and emits nothing when
+      `dangerouslyDisableSandbox` is true. Extend `scripts/test/minimize-bash-output-check.mjs`
+      with the four lead-4 commands (no `allow`) and `pnpm build`, `npx tsc --noEmit` (still rewritten)
+- [ ] A2: both `protected-branch-push.mjs` copies return `ask` for `--receive-pack`, `--exec`, their
+      `=` forms, and `-c` before `push`. Extend `scripts/test/protected-branch-push-check.mjs` with
+      the three lead-11 forms and a plain feature push that stays `allow`; assert Codex
+      `permission-check.mjs` relays the `ask`
+- [ ] A3: SAFE_PREFIXES in the Claude `minimize-bash-output.mjs` lose `git branch` and `git mv` and
+      refuse the lead-5 output and script-path forms; same check file
+- [ ] A4: `repo-write-scope.mjs` treats a repository root at or above `os.homedir()` as no
+      repository and defers for harness homes, `~/.ssh`, `.git/`, `.claude/settings*.json`,
+      `.mcp.json`. Extend `scripts/test/repo-write-scope-check.mjs`
+- [ ] E1: the three hooks that read `temporaryLocations` refuse the home folder, its ancestors and
+      `/`, and expand `~` the same way; extend `repo-write-scope-check.mjs` and
+      `protected-branch-push-check.mjs`
+- [ ] B: narrow `inspect-install` to read-only leaves; move `plans validate` and `plans repair` to
+      `plan-store-commands`; add `ask` rules for `telemetry disable`, `telemetry purge`,
+      `git worktrees discard`; settle `plans stop-servers`; add the allow-vs-excluded render check
+- [ ] C1: move `plan-git.mjs` `git()` and the two `telemetry-capture.mjs` Git calls onto
+      `runGitProcessSync`, keeping a 60-second timeout for merges
+- [ ] C2: neutralize repository-local filter drivers for scans and the sync-base merge; add the
+      lead-9 fixture to `scripts/test/git-exec-identity-check.mjs` and a sync-base and telemetry
+      marker check
+- [ ] D: framing headers in `portal-routes-http.mjs`, the http(s) allowlist in `package-catalog.mjs`
+      and `config-item.js`, removal of `/api/insights-llm`; add route and UI checks
+- [ ] F: `selectedRootIds` honors `defaultEnabled` only for built-in sources; the install preview
+      shows `defaultEnabled` and `presentation.visibility`; extend `package-catalog-check.mjs`
+- [ ] E2: `roborepo update` snapshots `agent-permissions.json` and hook-loaded modules under the
+      state root; the five hooks that read `app-root.json` read only the snapshot; add the
+      edit-does-not-apply-until-update check; update the development guidance
+- [ ] Documentation updates listed under Documentation impact
+- [ ] Lower-priority hardening items, each with its own small test
+- [ ] Rerun the lead fixtures (see Validation) against the branch and record the results
 
 ## Validation
 
-- Each regression test named above fails on `main` at `7f97d8eb` and passes on the branch.
+- Each regression test named above fails on `main` before its fix (last confirmed at `4ce6f688`)
+  and passes on the branch.
 - `npm test` and the repository health check pass (the change touches hooks, permission manifests
   and generated settings, so the full gate applies).
 - Rerunning the lead fixtures against the branch gives: no `allow` for any lead-4, 5, 11 or 12
@@ -293,50 +353,12 @@ These are not confirmed leads. Do them after A–F if time allows, each with its
 
 ## Open questions
 
-Checks that need a person (harness or browser behavior an agent here cannot observe):
+None blocks implementation. The person checks are recorded under Reach, from the person checks.
+Two things stay unchecked and do not change the fixes:
 
-1. Resolved 2026-12-05: a hook `allow` does **not** skip the prompt for `dangerouslyDisableSandbox`.
-   In a Default-mode session the developer ran `node -e "console.log(1)" -- --pretty tsc` (hook
-   rewrote it and returned `allow`) and the control `node -e "console.log(2)"`, both with the
-   sandbox disabled; Claude Code prompted for both. Leads 4/5 reach Claude only through
-   sandbox-excluded commands (`gh`, `docker`), which still need the check below; the Codex copy is
-   unaffected by this answer. (An earlier run in auto mode showed no prompt for either command,
-   because the auto-mode reviewer decides there; it does not count.)
-   Follow-up, same session and mode: `gh help "pnpm build"` (hook `allow`) ran with **no prompt**;
-   the control `gh help "other"` prompted. So lead 4 is **confirmed** in Claude for
-   sandbox-excluded commands: a `gh` or `docker` call that mentions a build word skips the prompt
-   and runs outside the sandbox. Group A's fix stays first priority.
-2. Resolved 2026-12-05: Claude Code's protected-path prompt **still appears** after a hook `allow`.
-   In a Default-mode session in a throwaway git folder, repo-write-scope returned `allow` for all
-   three Writes. The developer approved prompts for `.zshrc` and `.claude/settings.json`. The
-   transcript timings agree: tool call to result took 0.5 s for the control `notes.txt`, 36.8 s
-   for `.zshrc` and 3.4 s for `settings.json`. So lead 12's
-   reach in Claude is limited to files outside Claude's protected list, and it needs `$HOME/.git`,
-   which the owner's machine does not have. Whether `~/.ssh/authorized_keys` is on that list was not
-   checked. The
-   repo-write-scope fix in A stays, at lower priority.
-3. Resolved 2026-12-05: lead 6 stays dismissed. A sandboxed `curl` sent through the sandbox's HTTP
-   proxy, by plain request and by CONNECT, to a loopback listener got "Connection blocked by
-   network allowlist" or a 403. Only a per-command `allowed_domains` entry, which the user or
-   the auto-mode reviewer must approve, would open it. `codex sandbox` with the rendered
-   `managed-workspace` profile (network disabled) could not connect either. An unsandboxed control
-   reached the same listener.
-4. Partly resolved 2026-12-05, in the desktop app's built-in Chromium 156 pane:
-   - Lead 13: from `https://example.com`, a no-cors `fetch` to `127.0.0.1` failed and the listener
-     logged nothing. Chrome's Local Network Access blocks public-to-loopback requests unless the
-     user grants a prompt. Lead 13's confirmed reach stays any local origin, as tested earlier.
-   - Lead 14: a public page's iframe of `/agents` stayed blank. An iframe from another local origin
-     (`http://127.0.0.1:47125`) rendered the full Agents page, so a local page can frame the portal
-     for clickjacking.
-   - Lead 8: the developer clicked the fixture's `javascript:` link, which fetches a loopback
-     listener with its `location.origin`. The listener logged no request and the portal tab's
-     console was empty, so in this browser the link did not run in the portal's origin (or
-     anywhere). This was observed, not asserted: the click itself left no trace. Lead 8's reach is
-     low; the href allowlist in D stays as defense in depth.
-   - None of these were checked in the developer's own Chrome, where Local Network Access may prompt
-     instead of block.
-
-   The fixes in D apply either way.
+- Lead 11 was not watched in a live session; its reach is inferred from lead 4, which uses the same
+  path (a sandbox-excluded command plus a hook `allow`).
+- The browser checks ran in the desktop app's built-in browser, not the developer's own Chrome.
 
 ## Documentation impact
 
