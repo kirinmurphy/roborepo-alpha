@@ -78,6 +78,12 @@ inside the tests. Pack the checkout once and use that local tarball for package 
       hooks or links, preserving unrelated user config and handling owned-file edits explicitly.
 - [ ] Cover uninstall and repeated uninstall. Assert managed state is removed, user-owned sentinels
       remain, and package removal deletes app files without deleting retained user resources.
+- [ ] Cover a broken skill link: create `%USERPROFILE%\.claude\skills\roborepo-support` as a
+      symlink to a folder that does not exist, run `scripts/install/install-windows.ps1`, and
+      assert the link now points at `%USERPROFILE%\.roborepo\skills\roborepo-support` and resolves.
+      The installer relies on a dangling link failing `Test-Path` and being replaced by the forced
+      `New-Item -ItemType SymbolicLink`; that replacement has never run on Windows (deferred here
+      from [[ryied5wx]]).
 - [ ] Add a path containing spaces, existing user configuration, and missing symlink permission
       cases. Check the documented failure/recovery behavior rather than skipping these cases.
 - [ ] Wire lifecycle scenarios into the shared Windows behavior job and its bounded failure
@@ -99,8 +105,8 @@ pwsh -File scripts/test/windows-installer-check.ps1
 ```
 
 Acceptance requires both checkout and package scenarios passing on Windows, including update,
-uninstall, idempotence, ownership, paths with spaces, expected prerequisite failure, and cleanup
-after failure. No prerequisite or lifecycle scenario may silently skip in the required CI job.
+uninstall, idempotence, ownership, repair of a broken skill link, paths with spaces, expected
+prerequisite failure, and cleanup after failure. No prerequisite or lifecycle scenario may silently skip in the required CI job.
 Run `npm run check` on the existing macOS/Linux matrix after shared lifecycle changes; a local
 PowerShell parser pass alone does not satisfy this plan.
 
