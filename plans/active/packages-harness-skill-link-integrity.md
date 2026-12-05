@@ -280,6 +280,19 @@ the test would write links there.
 | Doctor stops reporting dangling links that are not RoboRepo's | Intended: they are the user's; doctor recommends a command that would not touch them |
 | `doctor.sh` gains a Node call | It already runs inline Node for harness capability paths |
 
+## Review
+
+### Findings
+
+- [x] `roborepo update`'s orphan step (dry-run relink projection, removal after install) had no
+      automated test — fixed (aebd6076): case 9 drives `update --dry-run` and `update`
+
+### Verification
+
+- Validation pass 1 at 776ab6b8 (fresh-context subagent): 1 actionable finding, fixed in aebd6076;
+  its two notes (doctor reading a crashed orphan module as clean, update ignoring removal
+  failures) fixed in the same commit
+
 ## Open questions
 
 None.
