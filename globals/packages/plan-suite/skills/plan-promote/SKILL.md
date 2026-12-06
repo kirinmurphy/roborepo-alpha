@@ -109,8 +109,8 @@ Never ask the user to enable a package.
       prompt, when the plan does not meet the `ready/` requirements: fix them, save, and run it again.
     - **Not ready** (material questions remain): leave the plan where it is, and report what this run
       saved.
-15. After the promotion report, show the `/plan-execute` instruction for a promoted plan using its
-    store-relative path, such as `plans/ready/x.md`, ready to paste into a new session.
+15. Write the report (see Completion Result). Its next step, printed by the report command, is the
+    prompt that starts a promoted plan; write no other.
 16. Stop before implementation. Never invoke `/plan-execute` yourself.
 
 ## Decision Policy
@@ -159,40 +159,27 @@ stable reference for commands and frontmatter, not a name a person recognizes; t
 questions, review packets, and other prose in this run.
 
 Before writing the report, read `/plan-write`'s `references/completion-report.md` and follow its
-shape and its checker agent, which reads the report before the user does. What is specific to this
-command:
+shape and its checker agent, which reads the report before the user does. Run its report command
+with `--command plan-promote` and copy its status line, next step, and record; the next step is the
+prompt that starts this plan. What is specific to this command:
 
-- **Headline:** whether the plan moved to `ready/`, was refined in `ready/`, or stays in `backlog/`.
 - **What changed:** what the plan now promises that it did not before, in plain words: scope
-  corrected, stale claims fixed, decisions settled. Not a count of edits.
-- **Needs you:** each open question or blocker, with options and a recommendation, and each related
-  plan in conflict with this one, named by title, with what the conflict means for the reader.
-- **Not verified:** any claim this run could not check against the code, in one line each.
-- **Record:**
+  corrected, stale claims fixed, decisions settled. Not a count of edits. Say whether the plan was
+  refined in `ready/` when it was already there.
+- **Not verified:** follows What changed. Any claim this run could not check against the code, in
+  one line each.
+- **Needs you:** each open question or blocker that stops the next step, as an action with options
+  and a recommendation, and each related plan in conflict with this one, named by title, with what
+  the conflict means for the reader.
+- **Confirm or update:** defaults this run settled that the reader may change, as `Label: value`.
 
-```text
-Promotion result
-- Plan: "<title>" (<id>), <store-relative path>
-- Lifecycle: backlog -> ready | refined in ready | stays in backlog
-- Details: related-plan classifications, checks run, and files changed; ask for any of them here
-```
-
-Files changed, areas reviewed, the validator's output, related plans that need nothing from the
-reader, and the commit stay in the second layer, offered in one line. Name paired skills skipped or
-unavailable in one line.
-
-After the report of a promoted plan, show this snippet with the actual repository-relative plan path:
-
-````text
-Paste this instruction into a new session to start this plan:
-```text
-/plan-execute <plan document file>
-```
-````
+Files changed, areas reviewed, the validator's output, related-plan classifications, related plans
+that need nothing from the reader, and the commit are offered in one line and given when asked.
+Name paired skills skipped or unavailable in one line.
 
 A plan held in `backlog/` with changes needs no commit approval: a successful `roborepo plans save`
 in step 8 already committed it. Say the changes were saved only when that save succeeded, and offer
-the commit in the second layer. A refused save is a failure: report its reason, and that the edits
+the commit in one line, given when asked. A refused save is a failure: report its reason, and that the edits
 were not stored.
 
 ## Boundaries

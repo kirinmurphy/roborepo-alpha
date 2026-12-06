@@ -259,7 +259,7 @@ human accepted it.
    check still failing after its fix attempts keeps the plan in `active/` as a blocker.
 5. **Then submit:** run `roborepo plans submit <plan> --json`. It reruns the preflight and moves the
    plan to `review/` on the plans branch, starting no CI run. Mark the pull request ready by the
-   handoff's rule, and report that the plan awaits `/plan-review`.
+   handoff's rule. The report's next step is the one `roborepo plans report` prints.
 
 A check only a person can make, or one a tool blocked, stays open under `## Not tested` with its
 reason. It does not block completion; the user settles it in `/plan-review`, before approval.
@@ -292,8 +292,8 @@ A plan in `review/` returns here only to fix what review recorded.
    which decides on the scope change.
 5. Commit the fixes in the worktree and save the plan update. The plan stays in `review/`; never run a
    lifecycle transition in this mode. Hand off the feature branch (see Push and hand off the
-   feature branch), including its CI watch, then report CI's result and that `/plan-review` should
-   run again.
+   feature branch), including its CI watch, then report CI's result; the next step is the one
+   `roborepo plans report` prints.
 6. With no unchecked finding, finish an incomplete handoff instead: one whose branch is ahead of its
    remote or has no open pull request. Run the handoff, and never report it done without the PR.
 
@@ -480,7 +480,7 @@ Before the final report in every execution mode (start, resume, and review findi
 reporting checklist. It builds on `/plan-write`'s `references/completion-report.md`, the shape
 every plan command shares, including the checker agent that reads the report before the user does.
 Include all applicable reporting obligations, behavioral evidence or its stated limitation,
-verification results, blockers, and the next user command.
+verification results, blockers, and the next step the report command prints.
 
 ## Boundaries
 

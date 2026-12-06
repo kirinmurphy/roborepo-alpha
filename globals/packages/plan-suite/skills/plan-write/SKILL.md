@@ -135,11 +135,14 @@ These conditions must hold before a new plan can be called created. The full rul
 
 ## Completion Report
 
-Follow the shape in `references/completion-report.md`, and run its in-session self-check before
-delivering. What is specific to this command:
+Follow the shape in `references/completion-report.md`: run its report command with
+`--command plan-write`, copy its status line, next step, and record, and run its in-session
+self-check before delivering. What is specific to this command:
 
 - **What changed** says whether the plan was created, revised, or synced, and which edits came from
   the user's intent and which from repository evidence.
-- **Needs you** lists each open question in the plan with its options and a recommendation. For a
-  new plan, the next command is `/plan-promote`.
-- Name paired skills skipped or unavailable in one line; checks run belong in the Record offer.
+- **Needs you** lists each open question in the plan that must be answered before the next step,
+  as an action with its options and a recommendation.
+- **Confirm or update** lists the defaults this run chose, such as `Priority: unranked` or
+  `Filename prefix: plans, alternative: agent-config`.
+- Name paired skills skipped or unavailable in one line; checks run are offered in one line.
