@@ -198,6 +198,7 @@ try {
   // ── Help and the usage error list the same options ──────────────────────────────────────────
   const help = roborepo(["plans", "report", "--help"], { cwd: root });
   const usageLine = roborepo(["plans", "report", "back0001"], { cwd: root }).stderr.split("\n").find((line) => line.includes("plans report"));
+  assert.ok(usageLine, "the usage error prints the plans report line");
   assert.ok(help.stdout.includes(usageLine.trim()), "--help shows the usage line the command prints");
   assert.ok(help.stdout.includes("[--next plan-archive]"), "--help lists --next");
 
