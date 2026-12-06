@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
-import { hookSnapshotDir, writeHookSnapshot } from "./hook-snapshot.mjs";
+import { hookSnapshotDir, relocateAppliedPolicy, writeHookSnapshot } from "./hook-snapshot.mjs";
 
 export const stateDir = STATE_ROOT;
 
@@ -56,13 +56,15 @@ export function recordAppRoot() {
 // only refreshes an existing record: creating one is init's and the permission render's job, and
 // creating it here would bring the file back after uninstall removed it.
 //
-// It never touches the hook snapshot. This runs on every CLI call, including the commands agents
-// run without a prompt, so refreshing the snapshot here would copy an agent's edit of the
-// permission manifest into the policy hooks trust with nobody asked.
+// It never refreshes the hook snapshot's contents. This runs on every CLI call, including the
+// commands agents run without a prompt, so refreshing the snapshot here would copy an agent's edit
+// of the permission manifest into the policy hooks trust with nobody asked. It only moves the
+// applied-policy record's location along with this record's: the approved digests stay.
 export function refreshAppRootRecord() {
   try {
     const recorded = readJsonState(appRootRecordPath, null);
     if (recorded && recorded.appRoot !== appRoot) writeJsonState(appRootRecordPath, { appRoot });
+    relocateAppliedPolicy(stateDir, appRoot);
   } catch {
     // An unwritable state root must not block the command the user actually ran.
   }

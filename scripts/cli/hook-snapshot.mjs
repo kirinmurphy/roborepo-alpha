@@ -100,6 +100,29 @@ export function policyFileDigests(appRoot) {
   return digests;
 }
 
+// Points the applied-policy record at `appRoot` when the application folder has moved (npm
+// reinstalls under a new Node version), leaving the approved digests as they are. Every CLI run
+// calls this, as it does for app-root.json: a move changes where the policy files are, not what
+// was approved, so the push guard keeps comparing the right folder. A missing or unreadable record
+// is left alone; only a snapshot writer creates one.
+export function relocateAppliedPolicy(stateRoot, appRoot) {
+  const file = path.join(hookSnapshotDir(stateRoot), APPLIED_POLICY_FILENAME);
+  let record;
+  try {
+    record = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+  if (!record || typeof record !== "object" || record.appRoot === appRoot) return;
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify({ ...record, appRoot }, null, 2) + "\n");
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
 // Replaces the snapshot under `stateRoot` with a fresh copy from `appRoot`. Built beside the live
 // folder and swapped in, so a hook that runs meanwhile reads the old copy or the new one, never a
 // half-written manifest.

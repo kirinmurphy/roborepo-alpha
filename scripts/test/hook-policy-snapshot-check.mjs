@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   APPLIED_POLICY_FILENAME, HOOK_SNAPSHOT_DIRNAME, HOOK_SNAPSHOT_ENTRIES, POLICY_ENTRIES, POLICY_GUARDED_COMMANDS,
-  hookSnapshotDir, policyFileDigests, writeHookSnapshot,
+  hookSnapshotDir, policyFileDigests, relocateAppliedPolicy, writeHookSnapshot,
 } from "../cli/hook-snapshot.mjs";
 import { snapshotManifestPath } from "./lib/hook-snapshot.mjs";
 
@@ -257,6 +257,21 @@ try {
     // The update the developer approved records what it applied, and the next one runs unprompted.
     writeHookSnapshot(app, policyState);
     assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "defer", "after an approved update the next one needs no prompt");
+
+    // npm moves the application folder when it reinstalls under a new Node version. Every CLI run
+    // points the record at the new folder and keeps the approved digests, so an unchanged policy
+    // still needs no prompt, and an edit at the new location still asks.
+    const recordFile = path.join(hookSnapshotDir(policyState), APPLIED_POLICY_FILENAME);
+    const approved = JSON.parse(fs.readFileSync(recordFile, "utf8")).files;
+    const moved = path.join(tmp, "policy-app-moved");
+    fs.cpSync(app, moved, { recursive: true });
+    relocateAppliedPolicy(policyState, moved);
+    const relocated = JSON.parse(fs.readFileSync(recordFile, "utf8"));
+    assert.equal(relocated.appRoot, moved, "the record follows the application folder");
+    assert.deepEqual(relocated.files, approved, "and keeps the digests the last update applied");
+    assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "defer", "a moved, unchanged policy needs no prompt");
+    fs.appendFileSync(path.join(moved, "manifests/inventory/agent-permissions.json"), " ");
+    assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "ask", "an edit in the moved folder asks");
   }
 
   // --- With no snapshot a hook has no policy, whatever else names a checkout --------------------
