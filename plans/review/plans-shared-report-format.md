@@ -445,6 +445,7 @@ None. The read-through of real closing reports happens after landing; see the De
 - Validation pass 8 at 8db83321 (fresh-context subagent, covering 030b53e4..4743cac6 and the base merge): two actionable escalate findings (above), one note on the zero needs-you wording, fixed in d4f21f2f (response-output and plan-suite checks pass)
 - Validation: clean on pass 9 at d4f21f2f (fresh-context subagent, scoped to d4f21f2f and the plan text updated for the two decisions): no blocking or actionable findings; two plan-text notes fixed in the plan; two notes left (plans-portal.md:469 omits the completed/archived exception for a refused promotion; no test pins that exception)
 - CI green at d4f21f2ffcf08c60b0bb0e023a61f9a3732ef01c; the CodeRabbit thread on legacy registries is settled by main's b018e16e, merged in at 8db83321
+- Approval: the user answered "Approve d4f21f2f" to the approval question in the /plan-review session, 2026-12-06
 
 ### Result
 - Status: complete
