@@ -199,7 +199,7 @@ sequenceDiagram
     Rules->>Plugin: permission.evaluate (effect: ask)
     Plugin->>Core: {kind: "shell", command, cwd}
     Core-->>Plugin: allow, ask, deny, or defer
-    Plugin-->>Agent: allow or deny for a guarded row; no change otherwise
+    Plugin-->>Agent: allow or deny (nothing only when the core defers on an unguarded request)
 ```
 
 | OpenCode event | What the plugin does |
@@ -328,7 +328,7 @@ reports transcripts as unavailable on older Node 22 releases instead of failing.
 | Piece | Owner | Needed here? |
 | --- | --- | --- |
 | Safeguard core, bridge pattern, safeguard floor | "Safeguards Run on Every Harness" | Yes, hard dependency |
-| Provider delivery binding ("Separate Package Resource Semantics from Provider Delivery") | Its own plan | No: skills, commands, rules, and package hooks are loose files and a sidecar, and the plugin and `git-hooks/` folder are fixed RoboRepo files installed through `manifest.tsv` like the core hooks, not package resources |
+| Provider delivery binding ("Separate Package Resource Semantics from Provider Delivery") | Its own plan | No: skills, commands, rules, and package hooks are loose files and a sidecar, and the plugin, the safeguard core, and the `git-hooks/` folder are fixed RoboRepo files installed through `manifest.tsv` like the core hooks, not package resources |
 | Capability-derived targeting ("Capability-Derived Resource Targeting") | Its own plan | No: if it has not landed, add `opencode` to each package's enumerated harness list, as the Gemini provider did |
 | Session title by API instead of hook output | Proposed in the exploration | No: the plugin runs the existing title hook |
 | Transcript lookup behind providers | A separate quick change | No: `locate` and `parse` are already provider methods |
