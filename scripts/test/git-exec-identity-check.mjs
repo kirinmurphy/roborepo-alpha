@@ -316,13 +316,18 @@ try {
         ["core.gitProxy", `${probe} proxy`],
         ["credential.helper", `!${probe} credential`],
         ["protocol.ext.allow", "always"],
+        ["core.alternateRefsCommand", `${probe} alternates`],
         ["remote.shell.url", `ext::${extProbe}`],
       ]) ok(transport, "config", key, value);
 
-      // Armed: plain Git runs the local upload program on a fetch and the ext command on a listing.
+      // An alternate object store makes a fetch list the alternate's refs with a configured command.
+      fs.writeFileSync(path.join(transport, ".git", "objects", "info", "alternates"), `${path.join(work, ".git", "objects")}\n`);
+
+      // Armed: plain Git runs the local upload program and the alternates command on a fetch, and
+      // the ext command on a listing.
       plain(transport, "fetch", "-q", "origin");
       plain(transport, "ls-remote", "shell");
-      assert.deepEqual(ran(), ["ext", "uploadpack"], "plain git runs the local transport programs");
+      assert.deepEqual(ran(), ["alternates", "ext", "uploadpack"], "plain git runs the local transport programs");
       reset();
 
       const network = { timeoutMs: 20_000, keepAgentGitConfig: true };
@@ -346,6 +351,30 @@ try {
       assert.equal(effective("core.sshCommand"), "ssh -o Developer=1", "the developer's own ssh command replaces the local one");
       process.env.GIT_CONFIG_GLOBAL = "/dev/null";
       reset();
+    }
+
+    // A nested repository recorded in the index keeps its own config, which the guard never lists.
+    // Reads of the outer repository do not look inside it, so its filter never runs.
+    {
+      const outer = path.join(root, "outer");
+      const nested = path.join(outer, "nested");
+      ok(root, "init", "-q", "-b", "main", outer);
+      ok(outer, "init", "-q", "-b", "main", nested);
+      fs.writeFileSync(path.join(nested, ".gitattributes"), "*.txt filter=probe\n");
+      fs.writeFileSync(path.join(nested, "a.txt"), "a\n");
+      ok(nested, "add", ".");
+      ok(nested, "commit", "-q", "-m", "init");
+      ok(outer, "add", "nested");
+      ok(outer, "commit", "-q", "-m", "record the nested repository");
+      ok(nested, "config", "filter.probe.clean", `${probe} nested`);
+      touch(nested, "a.txt");
+      plain(outer, "status", "--porcelain");
+      assert.deepEqual(ran(), ["nested"], "plain git status looks inside the nested repository and runs its filter");
+      reset();
+      touch(nested, "a.txt");
+      assert.equal((await defaultRunGit(outer, ["status", "--porcelain"])).ok, true);
+      assert.equal(runGitProcessSync(outer, ["diff", "--stat", "HEAD"]).ok, true);
+      assert.deepEqual(ran(), [], "status and diff of the outer repository run nothing from the nested one");
     }
 
     // Git's own global options before the subcommand do not hide it from the diff-helper flags.

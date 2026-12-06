@@ -101,6 +101,43 @@ try {
   assert.deepEqual(decisions(), { write: "allow", claudeDelete: "defer", codexMerge: "allow" }, "after a refresh the hooks decide by the edited manifest");
   assert.deepEqual(fs.readdirSync(state).filter((name) => name.startsWith(HOOK_SNAPSHOT_DIRNAME)), [HOOK_SNAPSHOT_DIRNAME], "a refresh leaves no building or retired folder behind");
 
+  // --- The snapshot holds copies, never links ---------------------------------------------------
+  // A manifest replaced by a link would otherwise be copied as a link back into the checkout, and
+  // every later edit there would reach the hooks with no refresh.
+  {
+    const linkedCheckout = path.join(tmp, "linked-checkout");
+    const linkedState = path.join(tmp, "linked-state");
+    for (const entry of HOOK_SNAPSHOT_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(linkedCheckout, entry), { recursive: true });
+    fs.mkdirSync(linkedState);
+    const linkedManifest = path.join(linkedCheckout, "manifests/inventory/agent-permissions.json");
+    const real = path.join(linkedCheckout, "manifests/inventory/real.json");
+    fs.renameSync(linkedManifest, real);
+    fs.symlinkSync("real.json", linkedManifest);
+    const retentionIndex = path.join(linkedCheckout, "modules/retention/index.mjs");
+    fs.renameSync(retentionIndex, path.join(linkedCheckout, "modules/retention/real-index.mjs"));
+    fs.symlinkSync("real-index.mjs", retentionIndex);
+    writeHookSnapshot(linkedCheckout, linkedState);
+    const links = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isSymbolicLink()) links.push(entry.name);
+        else if (entry.isDirectory()) walk(path.join(dir, entry.name));
+      }
+    };
+    walk(hookSnapshotDir(linkedState));
+    assert.deepEqual(links, [], "the snapshot holds no symbolic link");
+    const copied = fs.readFileSync(snapshotManifestPath(linkedState), "utf8");
+    fs.writeFileSync(real, "{}");
+    assert.equal(fs.readFileSync(snapshotManifestPath(linkedState), "utf8"), copied, "an edit behind the link does not reach the snapshot");
+    // An entry that points out of the application folder is refused, and the old snapshot stays.
+    const outside = path.join(tmp, "outside.json");
+    fs.writeFileSync(outside, "{}");
+    fs.rmSync(linkedManifest);
+    fs.symlinkSync(outside, linkedManifest);
+    assert.throws(() => writeHookSnapshot(linkedCheckout, linkedState), /points outside the application folder/);
+    assert.equal(fs.readFileSync(snapshotManifestPath(linkedState), "utf8"), copied, "a refused refresh leaves the snapshot as it was");
+  }
+
   // --- A module a hook imports is loaded from the snapshot --------------------------------------
   // The prune hook imports modules/retention at session start. An edit to the checkout's copy must
   // not run; the snapshot's copy still does its job.

@@ -238,6 +238,9 @@ const cases = [
   ["git push origin feat --exec ./probe.sh", "ask"],
   ["git push --receive=./probe.sh origin feat", "ask"],
   ["git push --exe=./probe.sh origin feat", "ask"],
+  // The shell expands a brace word into several, here an option and a refspec.
+  ["git push origin {--receive-pack=./probe.sh,feat}", "ask"],
+  ["git push {origin,feat}", "ask"],
   ["git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin", "ask"],
   ["npm test && git -c core.hooksPath=/dev/null push origin feat", "ask"],
   // A push the hook cannot read (behind a wrapper, nested, or aliased) asks.
@@ -1145,7 +1148,7 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
   // An entry that names the home folder, a folder holding it, or `/` is not a temporary folder:
   // it is ignored, so a delete under the home folder keeps asking. Other entries still count.
   // So is an entry that would cover a harness home or ~/.ssh, or that sits inside one of them.
-  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*", "~/*", "~/.ssh", "~/.claude", "~/.codex/hooks"]) {
+  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*", "~/*", "~/.ssh", "~/.claude", "~/.codex/hooks", "~/.roborepo/*", "~/.roborepo/hook-snapshot"]) {
     const state = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "temp-manifest-")), {
       manifest: { temporaryLocations: [{ id: "fixture", paths: [entry, "~/fixture-scratch"] }] },
     });
@@ -1159,7 +1162,7 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
       return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : "defer";
     };
     assert.equal(decideWith(`rm "${path.join(fakeHome, "somefile")}"`), "ask", `temporaryLocations entry ${entry} does not make the home folder temporary`);
-    for (const target of [".ssh/authorized_keys", ".claude/settings.json", ".codex/hooks/x.mjs", "notes/x.md"]) {
+    for (const target of [".ssh/authorized_keys", ".claude/settings.json", ".codex/hooks/x.mjs", "notes/x.md", ".roborepo/hook-snapshot/manifests/inventory/agent-permissions.json", ".roborepo/command-overrides.json"]) {
       assert.equal(decideWith(`rm "${path.join(fakeHome, target)}"`), "ask", `temporaryLocations entry ${entry} does not make ~/${target} temporary`);
     }
     assert.equal(decideWith(`rm "${path.join(fakeHome, "fixture-scratch", "x")}"`), "defer", `a real temporary folder beside ${entry} still counts`);

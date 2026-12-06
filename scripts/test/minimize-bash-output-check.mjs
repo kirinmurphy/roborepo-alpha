@@ -127,6 +127,13 @@ const writesOrRuns = [
   "git log | sort ${X}",
   "git diff *",
   'git diff "unterminated',
+  // A quoted or escaped program name is still that program, and a brace word is several words.
+  "git log | sort'' -o F",
+  'git log | sort"" --compress-program=./x.sh',
+  "git log | uniq'' - F",
+  "git log | \\sort -o F",
+  "git diff {--output=F,HEAD}",
+  "git log | sort {-o,F}",
 ];
 for (const command of writesOrRuns) {
   assert.notEqual(decide(claudeHook, "Bash", "command", command), "allow", `Claude does not approve: ${command}`);

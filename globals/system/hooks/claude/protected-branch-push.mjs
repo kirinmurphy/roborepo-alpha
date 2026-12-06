@@ -708,7 +708,8 @@ function classifyPush(cwd, args) {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]
     if (/^[0-9]?>&[0-9]$/.test(arg)) continue // 2>&1 only merges output streams
-    if (/[$`]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell`)
+    // A brace word expands to several: `{--receive-pack=./p.sh,feat}` is an option and a refspec.
+    if (/[$`{}]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell`)
     if (arg === '--') {
       words.push(...args.slice(i + 1))
       break
@@ -932,6 +933,7 @@ function usableTemporaryLocations(folders, home) {
   // Folders an entry must not hold, and folders an entry must not sit inside.
   const homes = [...bases, ...under(['.ssh', '.claude', '.codex', '.roborepo'])].map((dir) => dir.split('/'))
   const closed = under(['.ssh', '.claude', '.codex'])
+  const managed = under(['.roborepo'])
   return folders
     .filter((folder) => typeof folder === 'string')
     .map((folder) => (folder === '~' ? home : folder.startsWith('~/') ? path.join(home, folder.slice(2)) : folder))
@@ -940,6 +942,8 @@ function usableTemporaryLocations(folders, home) {
     .filter((folder) => {
       const want = folder.split('/')
       if (closed.some((dir) => folder === dir || folder.startsWith(`${dir}/`))) return false
+      // Under ~/.roborepo only the scratch folder is temporary; the rest is RoboRepo's own state.
+      if (managed.some((dir) => folder.startsWith(`${dir}/`) && folder !== `${dir}/scratch` && !folder.startsWith(`${dir}/scratch/`))) return false
       return !homes.some((have) => have.length >= want.length
         && want.every((part, i) => (part === '*' ? have[i] !== '' : part === have[i])))
     })

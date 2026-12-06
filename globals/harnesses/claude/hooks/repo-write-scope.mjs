@@ -144,7 +144,10 @@ function reachesGuardedFolder(pattern) {
   const want = pattern.replace(/[\\/]+$/, '')
   const under = name => [home, realpath(home)].map(base => path.join(base, name))
   if (['.ssh', '.claude', '.codex', '.roborepo'].some(name => under(name).some(dir => inLocation(want, dir)))) return true
-  return ['.ssh', '.claude', '.codex'].some(name => under(name).some(dir => contains(dir, want)))
+  if (['.ssh', '.claude', '.codex'].some(name => under(name).some(dir => contains(dir, want)))) return true
+  // Under ~/.roborepo only the scratch folder is temporary; the rest is RoboRepo's own state,
+  // the hook snapshot included.
+  return under('.roborepo').some(dir => want.startsWith(dir + path.sep) && !contains(path.join(dir, 'scratch'), want))
 }
 
 // Whether the home folder is `dir` or sits below it. `dir` may be a temporary-location pattern.
@@ -171,7 +174,7 @@ function inLocation(pattern, target) {
 // Resolving both sides removes the discrepancy. A path that cannot be resolved (it does not exist
 // yet — the common case for a Write creating a new file) falls back to the lexical form, which is
 // what the walk already produced.
-function realpath(p) {
+function realpath(p, links = 0) {
   // Walk up to the nearest ancestor that exists, resolve that, then re-append the segments that do
   // not exist yet. A Write commonly targets a file — and sometimes whole directories — that are not
   // on disk, so resolving only the immediate parent is not enough.
@@ -181,11 +184,25 @@ function realpath(p) {
     try {
       return path.join(fs.realpathSync(dir), ...trailing)
     } catch {
+      // A link to a file that does not exist yet cannot be resolved by the system, but a write
+      // through it still lands where it points, so follow it by hand.
+      const linked = danglingLinkTarget(dir)
+      if (linked && links < 16) return realpath(path.join(linked, ...trailing), links + 1)
       const up = path.dirname(dir)
       if (up === dir) return p // reached the filesystem root without resolving anything
       trailing.unshift(path.basename(dir))
       dir = up
     }
+  }
+}
+
+// Where `file` points when it is a symbolic link, else null.
+function danglingLinkTarget(file) {
+  try {
+    if (!fs.lstatSync(file).isSymbolicLink()) return null
+    return path.resolve(path.dirname(file), fs.readlinkSync(file))
+  } catch {
+    return null
   }
 }
 

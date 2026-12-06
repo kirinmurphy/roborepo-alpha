@@ -64,8 +64,8 @@ const stripRedundantCd = s => {
 }
 
 // The words the shell would hand a program for `part`, with quotes and backslashes removed, or
-// null when the text holds something this cannot read exactly: an open quote, a variable, or a
-// glob. The checks below read these words, never the raw text: `"--output=F"`, `\--output=F` and
+// null when the text holds something this cannot read exactly: an open quote, a variable, a glob,
+// or a brace (`{--output=F,HEAD}` expands to two words). The checks below read these words, never the raw text: `"--output=F"`, `\--output=F` and
 // `--ou"t"put=F` all reach Git as the option `--output=F`.
 const shellWordsOf = part => {
   const out = []
@@ -90,7 +90,7 @@ const shellWordsOf = part => {
     } else if (/\s/.test(ch)) {
       if (word !== null) out.push(word)
       word = null
-    } else if (/[$*?[]/.test(ch)) {
+    } else if (/[$*?[{}]/.test(ch) || (ch === '~' && word === null)) {
       return null
     } else {
       word = (word ?? '') + ch
@@ -105,7 +105,10 @@ const shellWordsOf = part => {
 // programs below are read this closely; a part they cannot read exactly is not approved.
 const CHECKED_ARGUMENTS = new Set(['git', 'bash', 'sort', 'uniq'])
 const writesOrRuns = part => {
-  if (!CHECKED_ARGUMENTS.has(part.split(/\s+/)[0])) return false
+  // The program is named plainly, or the part is not approved: `sort'' -o F` still runs sort.
+  const program = part.split(/\s+/)[0]
+  if (!/^[A-Za-z0-9_./-]+$/.test(program)) return true
+  if (!CHECKED_ARGUMENTS.has(program)) return false
   const words = shellWordsOf(part)
   if (!words) return true
   const [name, ...args] = words

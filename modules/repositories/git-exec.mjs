@@ -65,6 +65,15 @@ const HARDENING_ARGS = [
   "core.fsmonitor=false",
   "-c",
   "merge.renormalize=false",
+  // A nested repository (a submodule, or any folder with its own .git recorded in the index) has
+  // its own config, which the program guard below never lists. Reads do not look inside one, and
+  // nothing recurses into one.
+  "-c",
+  "diff.ignoreSubmodules=all",
+  "-c",
+  "submodule.recurse=false",
+  "-c",
+  "fetch.recurseSubmodules=false",
   "--no-replace-objects",
   "--no-optional-locks",
 ];
@@ -91,7 +100,7 @@ export async function defaultRunGit(cwd, args, { timeoutMs = GIT_TIMEOUT_MS } = 
   return runGitProcess(cwd, args, { timeoutMs });
 }
 
-// Synchronous sibling with identical hardening, for callers that cannot await. Exists so the three
+// Synchronous sibling with identical hardening, for callers that cannot await. Exists so the
 // legacy `git()` helpers named above can be migrated without restructuring their call paths.
 export function defaultRunGitSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS } = {}) {
   const rejection = rejectDisallowed(args);
@@ -149,7 +158,7 @@ export function runGitProcessSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input
 // unfiltered.
 //
 // core.hooksPath and core.fsmonitor are not listed here because HARDENING_ARGS already forces both.
-const PROGRAM_KEYS = "^(filter\\..+\\.(clean|smudge|process)|merge\\..+\\.driver|diff\\.external|diff\\..+\\.(textconv|command)|gpg\\.(.+\\.)?program|(commit|tag|push)\\.gpgsign|log\\.showsignature|merge\\.verifysignatures|remote\\..+\\.(uploadpack|receivepack)|core\\.(sshcommand|gitproxy)|protocol\\.(.+\\.)?allow|credential\\.(.+\\.)?helper|include\\.path|includeif\\..+\\.path)$";
+const PROGRAM_KEYS = "^(filter\\..+\\.(clean|smudge|process)|merge\\..+\\.driver|diff\\.external|diff\\..+\\.(textconv|command)|gpg\\.(.+\\.)?program|(commit|tag|push)\\.gpgsign|log\\.showsignature|merge\\.verifysignatures|remote\\..+\\.(uploadpack|receivepack)|core\\.(sshcommand|gitproxy|alternaterefscommand)|protocol\\.(.+\\.)?allow|credential\\.(.+\\.)?helper|include\\.path|includeif\\..+\\.path)$";
 // A key that cannot be unset is replaced by the value the developer's own (global or system)
 // config gives it, or by Git's default. Git keeps the first `remote.<name>.uploadpack` and
 // `receivepack` it reads, so no later config can replace those two: the subcommands that would run
@@ -158,6 +167,8 @@ const TRANSPORT_FLAGS = {
   uploadpack: { flag: "--upload-pack=git-upload-pack", subcommands: ["fetch", "pull", "ls-remote", "clone"] },
   receivepack: { flag: "--receive-pack=git-receive-pack", subcommands: ["push"] },
 };
+// What Git itself runs to list an alternate's refs, as a command taking the alternate's path.
+const DEFAULT_ALTERNATE_REFS_COMMAND = "f() { git --git-dir=\"$1\" for-each-ref --format='%(objectname)'; }; f";
 // Git's protocol policy when nothing is configured: these always, `ext` never, the rest only
 // when the user named the URL.
 const ALWAYS_ALLOWED_PROTOCOLS = ["http", "https", "git", "ssh"];
@@ -180,7 +191,7 @@ const DIFF_HELPER_FLAGS = {
 const NO_GUARD = Object.freeze({ overrides: [], env: {}, flags: {}, error: null });
 const guardCache = new Map();
 
-// The overrides for the repository holding `cwd`: { overrides: [[key, value]], diffHelpers, error }.
+// The overrides for the repository holding `cwd`: { overrides: [[key, value]], env, flags, error }.
 // One `git config` listing per repository, reused until one of its config files changes. A
 // repository whose local config includes other files is listed on every call, because the included
 // files can change without the including file's timestamp moving. A listing that fails (a config
@@ -230,6 +241,7 @@ function repositoryProgramGuard(cwd) {
     else if (key.startsWith("diff.")) for (const [subcommand, added] of Object.entries(DIFF_HELPER_FLAGS)) addFlags(subcommand, added);
     else if (transport) for (const subcommand of TRANSPORT_FLAGS[transport[1]].subcommands) addFlags(subcommand, [TRANSPORT_FLAGS[transport[1]].flag]);
     else if (key === "core.sshcommand") overrides.set(key, ownValue(key, "ssh"));
+    else if (key === "core.alternaterefscommand") overrides.set(key, ownValue(key, DEFAULT_ALTERNATE_REFS_COMMAND));
     // The environment variable outranks every core.gitProxy entry, and an empty one means no proxy.
     else if (key === "core.gitproxy") env.GIT_PROXY_COMMAND = "";
     else if (protocol) {

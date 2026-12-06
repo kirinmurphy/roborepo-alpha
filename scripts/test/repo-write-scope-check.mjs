@@ -160,7 +160,7 @@ try {
   // keep working.
   // So is an entry that would cover a harness home or ~/.ssh (`~/*` covers every folder in the
   // home folder), or that sits inside ~/.ssh, ~/.claude or ~/.codex.
-  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*", "~/*", "~/.ssh", "~/.claude", "~/.codex/hooks", "~/.roborepo"]) {
+  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*", "~/*", "~/.ssh", "~/.claude", "~/.codex/hooks", "~/.roborepo", "~/.roborepo/*", "~/.roborepo/hook-snapshot"]) {
     const fixtureState = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "temp-manifest-")), {
       manifest: { ...manifest, temporaryLocations: [{ id: "fixture", harnesses: ["claude"], paths: [entry, "~/fixture-scratch"] }] },
     });
@@ -168,7 +168,7 @@ try {
     for (const target of [".zshrc", ".ssh/authorized_keys", "notes/x.md"]) {
       assert.equal(decide(repoA, path.join(fakeHome, target), env), "ask", `temporaryLocations entry ${entry} must not allow ~/${target}`);
     }
-    for (const target of [".claude/settings.json", ".codex/hooks/x.mjs", ".roborepo/hook-snapshot/manifests/inventory/agent-permissions.json"]) {
+    for (const target of [".claude/settings.json", ".codex/hooks/x.mjs", ".roborepo/hook-snapshot/manifests/inventory/agent-permissions.json", ".roborepo/command-overrides.json"]) {
       assert.notEqual(decide(repoA, path.join(fakeHome, target), env), "allow", `temporaryLocations entry ${entry} must not allow ~/${target}`);
     }
     assert.equal(decide(repoA, path.join(fakeHome, "fixture-scratch", "x.md"), env), "allow", `a real temporary folder beside ${entry} still counts`);
@@ -206,6 +206,13 @@ try {
     }
   }
   assert.equal(decide(repoA, path.join(repoA, ".git/config"), {}, "Read"), "allow", "reading .git/config inside the checkout is allowed");
+  // A link whose target does not exist yet is judged by where a write through it would land.
+  fs.symlinkSync(path.join(repoA, ".claude", "settings.local.json"), path.join(repoA, "link-to-settings"));
+  fs.symlinkSync(path.join(repoB, "not-there-yet.txt"), path.join(repoA, "link-to-sibling"));
+  fs.symlinkSync("src/not-there-yet.js", path.join(repoA, "link-inside"));
+  assert.equal(decide(repoA, path.join(repoA, "link-to-settings")), "defer", "a dangling link to Claude's settings defers");
+  assert.equal(decide(repoA, path.join(repoA, "link-to-sibling")), "ask", "a dangling link into another checkout asks");
+  assert.equal(decide(repoA, path.join(repoA, "link-inside")), "allow", "a dangling link that stays in the checkout is an ordinary file");
   for (const target of [".github/workflows/ci.yml", ".claude/skills/x/SKILL.md", "src/settings.json", ".gitignore"]) {
     assert.equal(decide(repoA, path.join(repoA, target)), "allow", `${target} inside the checkout is an ordinary file`);
   }

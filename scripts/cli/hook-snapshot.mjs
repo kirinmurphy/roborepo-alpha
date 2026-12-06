@@ -44,10 +44,19 @@ export function writeHookSnapshot(appRoot, stateRoot) {
     for (const entry of HOOK_SNAPSHOT_ENTRIES) {
       // An application folder without an entry (a trimmed test fixture) gets a snapshot without
       // it; the hook that wants it then finds nothing and decides nothing.
-      if (!fs.existsSync(path.join(appRoot, entry))) continue;
+      const source = path.join(appRoot, entry);
+      if (!fs.existsSync(source)) continue;
+      // The snapshot holds copies, never links: a link back into the application folder would let
+      // a later edit there change what hooks read with no refresh. An entry that is itself a link
+      // out of the application folder is not this application's policy, so it is refused.
+      const root = fs.realpathSync(appRoot);
+      const real = fs.realpathSync(source);
+      if (!real.startsWith(root + path.sep)) {
+        throw new Error(`hook snapshot: ${entry} points outside the application folder (${real})`);
+      }
       const destination = path.join(building, entry);
       fs.mkdirSync(path.dirname(destination), { recursive: true });
-      fs.cpSync(path.join(appRoot, entry), destination, { recursive: true });
+      fs.cpSync(source, destination, { recursive: true, dereference: true });
     }
     fs.rmSync(retired, { recursive: true, force: true });
     if (fs.existsSync(target)) fs.renameSync(target, retired);
