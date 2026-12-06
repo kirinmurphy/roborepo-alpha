@@ -27,20 +27,16 @@ only after it reports the repository initialized. Do not write the config yourse
 
 ## Paired Skills
 
-Load a paired skill only when its rules materially constrain the current work;
-do not wait to be asked for them by name. Reuse guidance already loaded in this conversation,
+Load these as the Load when column says; do not wait to be asked for them by name. Reuse guidance already loaded in this conversation,
 including applicable references. Read again only if the source changed, the task enters new subject matter, or the
 needed guidance is no longer available in context. A pairing does not invoke the paired skill's
-whole workflow or recursively load its dependencies; apply each trigger to the actual work.
+whole workflow or recursively load its dependencies.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
-| `technical-writing` | requires | Creating a plan or substantively revising requirements, design, or explanatory prose; not sync-only evidence updates | Section ordering, representation, anti-patterns, reader clarity, and the Creator/Validator loop. Knows nothing about lifecycle or frontmatter, so it never overrides a rule from this skill |
-| `code-style` | requires | The plan specifies where code goes: module boundaries, orchestration vs. execution, reuse | Ownership and layering constraints |
-| `test-harness` | requires | The plan proposes tests, verification commands, or a regression strategy; not recording existing test results | Test selection and observable-behavior assertions |
-
-Conditional triggers are subject matter, never plan size: a one-phase plan that specifies module
-placement still needs `code-style`.
+| `technical-writing` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync | Section ordering, representation, anti-patterns, reader clarity, and the Creator/Validator loop. Knows nothing about lifecycle or frontmatter, so it never overrides a rule from this skill |
+| `code-style` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync | Ownership and layering constraints |
+| `test-harness` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync | Test selection and observable-behavior assertions |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
@@ -51,6 +47,8 @@ skill skipped or unavailable. Do not load skills or check package state just to 
 non-applicable rows.
 
 ## Create, Revise, or Sync
+
+Load first, for Create or Revise: `technical-writing`, `code-style`, `test-harness`.
 
 `/plan-write` takes no mode. The request decides the work:
 

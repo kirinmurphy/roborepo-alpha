@@ -23,17 +23,19 @@ Resolve:
 
 ## Paired Skills
 
-Load these when the run calls for them; do not wait to be asked for them by name.
+Load these as the Load when column says; do not wait to be asked for them by name.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
-| `technical-writing` | requires | The reason needs more than one sentence | Section content and reader clarity |
+| `technical-writing` | requires | **Always**: every archive writes its reason | Section content and reader clarity |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
 Never ask the user to enable a package.
 
 ## Workflow
+
+Load first: `technical-writing`.
 
 ### 1. Confirm archiving is the right exit
 

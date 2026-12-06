@@ -46,23 +46,23 @@ resolve it.
 
 ## Paired Skills
 
-Load these by subject matter while implementing; do not wait to be asked for them by name.
+Load these as the Load when column says; do not wait to be asked for them by name.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
-| `implementation-review` | requires | Every Validator pass (see Validation Loop) | The review rubric, severities, finding classes, and report format |
-| `test-harness` | requires | The work adds or changes tests, verification commands, or fixtures | Test selection and observable-behavior assertions |
-| `code-style` | requires | The work places code: module boundaries, orchestration vs. execution, reuse | Ownership and layering constraints |
-| `feature-verification` | requires | Delivered UI, server, API, CLI, permission, or performance behavior needs a demonstration beyond routine test reporting | Select and show the fastest sufficient behavioral evidence; reuse existing captures and execution output |
+| `implementation-review` | requires | **Always**: every Validator pass in the Validation Loop applies it | The review rubric, severities, finding classes, and report format |
+| `test-harness` | requires | **Always**: every run selects and runs checks | Test selection and observable-behavior assertions |
+| `code-style` | requires | **Always**: every run places code or reviews where it was placed | Ownership and layering constraints |
+| `feature-verification` | requires | At `### Behavioral evidence handoff`, when delivered behavior needs a demonstration beyond routine test reporting | Select and show the fastest sufficient behavioral evidence; reuse existing captures and execution output |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
-a `recommends` row whose skill the session does not list is skipped and named once in the final report.
-Never ask the user to enable a package.
-
-State which paired skills applied and which did not — a skipped skill and a forgotten one look
-identical otherwise.
+a `recommends` row whose skill the session does not list is skipped and named once in the final
+report. Never ask the user to enable a package. State which paired skills applied and which did
+not — a skipped skill and a forgotten one look identical otherwise.
 
 ## Run Mode
+
+Load first: `implementation-review`, `test-harness`, `code-style`.
 
 Work until the plan runs out of unblocked tasks. A run ends only when every in-scope task is either
 done or blocked by an open question or external blocker.
