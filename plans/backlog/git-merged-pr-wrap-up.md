@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: The design is settled; run /plan-promote on this plan to refine its checklist and move it to ready.
+next_action: The plan is ready to build; run /plan-execute on this plan to start the wrap-up command and its two skills.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -52,7 +52,8 @@ version ships.
 - `roborepo git worktrees discard` and the portal's discard flow are unchanged. Only `/plan-close`
   stops using discard for leftovers.
 - `roborepo plans stop-servers` stays. The backlog plan "A current server is running whenever a plan
-  is ready to review" (kqgr1d65) builds on it, and `wrap-up` calls the same stop function.
+  is ready to review" (kqgr1d65) builds on it, and `wrap-up` calls its `stopPlanServers` in plan
+  mode, so anything that plan teaches `stop-servers` to stop also stops during wrap-up.
 - No automatic run after merge. The `post-merge` Git hook and the backlog plan "Automatic Worktree
   Cleanup as a Reversible Setting" (b2sgiejd) stay separate.
 
@@ -63,12 +64,14 @@ version ships.
 | Term | Meaning |
 | --- | --- |
 | Quick change | Work delivered through a pull request with no plan in the plan store |
+| Dependency-only package | A built-in package with no switch of its own; it is installed when a package that requires it is on |
 | Landing | Proof that a branch's work is in the base branch, including after a squash or rebase merge: merging the branch tip into some base commit changes no tree content |
 | Absorbing commit | The first base commit that landing finds holds the branch's work; `/plan-close` records it in the plan |
 | Primary checkout | The repo's main folder, the first entry `git worktree list` prints; linked worktrees hang off it |
 | Leftovers | Paths in a landed worktree that Git never tracked: app-made settings copies, drafts, screenshots |
 | Scratch folder | A folder from `roborepo scratch <name>`, deleted 14 days after its last change |
-| Repo post-merge commands | Commands a repo lists in a tracked file, run once after its pull requests merge |
+| Repo post-merge commands | Commands a repo lists in a tracked file, run by every wrap-up of one of its merged pull requests |
+| Branch mode, plan mode | How `wrap-up` finds its target: by a branch name (quick changes), or by a plan id (`/plan-close`) |
 
 ### Current behavior
 
@@ -104,7 +107,17 @@ The code under both columns is mostly shared already. The prose is not.
   - a base branch other than the remote's default.
 - The GitHub forge adapter, `githubPullRequests` in `modules/forge/providers/github/pull-requests.mjs`,
   finds open pull requests and reads one CI run by id. It has no lookup for a merged pull request
-  by branch, no read of the CI runs for a commit, and no remote branch deletion.
+  by branch, no read of the CI runs for a commit, and no remote branch deletion. Every
+  `pull-requests` method is listed in `FORGE_CAPABILITY_REQUIRED_METHODS` in
+  `modules/forge/contract.mjs`, which refuses a provider missing one at load, and the third
+  provider built by `scripts/test/delivery-synthetic-provider-check.mjs` implements that list.
+- Agents run `roborepo delivery update-main` and `roborepo plans stop-servers` without a permission
+  prompt because `manifests/inventory/agent-permissions.json` allows them; the files under
+  `generated/` are rebuilt from it.
+- The `post-merge` Git hook that "Automatic Worktree Cleanup as a Reversible Setting" (b2sgiejd)
+  extends already exists on `main` for repos without the plan suite. It runs guarded cleanup in the
+  background after any merge or pull in the primary checkout, so `updateMain`'s fast-forward can
+  start it while a wrap-up is running.
 - The local skill lives at
   `<workspace>/packages/merged-pr-wrapup/skills/merged-pr-wrapup/SKILL.md`, outside this repo.
   Nothing in this repo references it.
@@ -126,40 +139,47 @@ reports each mutating step without performing it.
 flowchart TD
   A[Resolve target: plan or branch] -->|branch owned by an unfinished plan| R1[Refuse: use /plan-close]
   A -->|target found| B[Update main: updateMain]
-  B -->|refused| B2[Report and continue against remote/base]
+  B -->|refused| B2[Report the refusal; check against remote/base instead]
   B -->|updated or up to date| C[Merge evidence]
-  B2 -->|then| C
+  B2 -->|reads evidence| C
   C -->|branch mode: PR not merged, wrong base, or late local commits| R2[Refuse, keep everything]
   C -->|evidence holds| D[Prove landing: inspectBranchLanding or planLanding]
   D -->|not landed| R2
   D -->|landed| E[Read CI for the merge or absorbing commit]
   E -->|a run failed| R2
   E -->|passed or in progress| F[Run repo post-merge commands from main]
-  F -->|always continues| G[Stop the worktree's dev servers]
+  F -->|reports each result, continues| G[Stop the worktree's dev servers]
   G -->|still running| R3[Keep worktree, report]
   G -->|stopped| H[Delete remote branch if it still exists]
   H -->|deleted or already gone| I[Guarded cleanup]
   I -->|kept: landed, untracked leftovers only| J[Move leftovers to scratch, rerun cleanup once]
   I -->|kept: tracked edits or other guard| R3
-  I -->|removed| K[Report: safe to archive]
+  I -->|removed| K[Report: safe to archive when every row is ok or skipped]
   J -->|removed| K
 ```
 
 | Step | Branch mode | Plan mode | Reused code |
 | --- | --- | --- | --- |
 | Resolve target | Worktree from `git worktree list`. Refuse when an unfinished plan's `worktree` names it | Plan's `worktree` and its branch | `buildRepositoryPlanSnapshot`, `findLinkedWorktree` |
-| Update main | Same | Same | `updateMain` |
+| Update main | Fast-forward the default branch | Fast-forward the plan's base | `updateMain`, changed: Git's fast-forward decides about local files, it fetches `base:base` itself when the primary checkout is on another branch, and it takes a base branch |
 | Merge evidence | Merged PR for the branch, its base is the default branch, local tip equals the PR head | Skipped: `/plan-close` already checked approval and landing | New forge method |
 | Prove landing | `inspectBranchLanding` | `planLanding`, which reuses the recorded absorbing commit | Existing |
-| CI on main | Runs for the merge commit | Runs for the absorbing commit | New forge method |
-| Repo post-merge commands | Same | Same | New, see below |
-| Stop servers | Same | Same | `stopCheckoutServers` |
+| CI on main | Runs for the merge commit | Runs for the absorbing commit, again: `/plan-close` step 1 reads CI for its verdict, and this is a last check before anything is removed | New forge method |
+| Repo post-merge commands | Run from the primary checkout | Same as branch mode | New, see below |
+| Stop servers | `stopCheckoutServers` on the worktree path | `stopPlanServers` for the plan | Existing |
 | Remote branch | Same | Same | New forge method |
 | Cleanup and leftovers | Same | Same | `cleanupWorktrees`, scratch store |
 
 Rules every step keeps:
 
-- Any refusal before the stop-servers step leaves the worktree, branch, and remote branch in place.
+- Steps that can refuse: resolve target, merge evidence, landing, and CI. Any of those refusals
+  leaves the worktree, branch, and remote branch in place. A refused update-main and a failed
+  post-merge command are reported and the run continues.
+- After the stop-servers step, two outcomes keep the worktree and local branch: servers still
+  running (checked before the remote branch is touched, so it is kept too), and cleanup's guard
+  keeping the worktree (the remote branch is already deleted by then, which is safe because landing
+  is proven). Both report that step as `refused`, with the running servers or the kept paths as
+  evidence.
 - A failed post-merge command is reported and does not stop the wrap-up, as a failed
   `roborepo update` does in the local skill today.
 - Leftovers move only when cleanup reports `state: landed` with untracked paths remaining. Any
@@ -168,8 +188,12 @@ Rules every step keeps:
   itself.
 - The remote branch is deleted only after landing is proven, and never when it is the default
   branch.
+- A step whose work is already done reports `skipped`: a worktree that is already gone (removed by
+  an earlier run or by the `post-merge` cleanup hook), a branch already deleted, servers already
+  stopped. This is what makes a rerun safe.
 - The JSON report has one row per step: `ok`, `skipped`, `refused`, or `failed`, with its evidence.
-  `safeToArchive` is true only when every row is `ok` or `skipped`. The text format prints the
+  `safeToArchive` is true only when every row is `ok` or `skipped`, so a failed post-merge command
+  holds the session open even after cleanup: the user still has a command to rerun. The text format prints the
   check lines the skills relay.
 
 ### Module placement
@@ -179,7 +203,8 @@ Rules every step keeps:
 | Wrap-up orchestration and report | `modules/delivery/wrap-up.mjs` | Beside `update-main.mjs`; it orders existing steps and holds little logic of its own |
 | Argument parsing and text output | `scripts/cli/delivery.mjs` | Where `update-main` is parsed |
 | Command definition | `manifests/platform/cli/command-definitions/delivery/wrap-up.command.json` | One file per command |
-| Merged-PR lookup, CI runs for a commit, remote branch deletion | `modules/forge/providers/github/pull-requests.mjs`, with the matching synthetic provider used by `scripts/test/delivery-synthetic-provider-check.mjs` | Every forge call goes through the provider contract |
+| Agent permission | `manifests/inventory/agent-permissions.json`, beside `delivery update-main`; regenerate `generated/` | Agents run it unprompted, like `update-main` and `plans stop-servers` today |
+| Merged-PR lookup, CI runs for a commit, remote branch deletion | `modules/forge/providers/github/pull-requests.mjs`, listed in `FORGE_CAPABILITY_REQUIRED_METHODS` in `modules/forge/contract.mjs`, with the matching synthetic provider in `scripts/test/delivery-synthetic-provider-check.mjs` | Every forge call goes through the provider contract |
 | Leftover move | `modules/delivery/wrap-up.mjs` | Only `wrap-up` uses it |
 | Repo post-merge commands: read and run | `modules/delivery/post-merge-commands.mjs` | A file format with its own validation and tests |
 
@@ -215,8 +240,9 @@ local `main`. RoboRepo's own copy:
 
 `plan-close` changes:
 
-- **First step:** replaces the hand-run fast-forward with `roborepo delivery update-main <remote>`.
-  The remote is still read from the base branch's upstream.
+- **First step:** replaces the hand-run fast-forward with
+  `roborepo delivery update-main <remote> --base <base>`. The remote is still read from the base
+  branch's upstream.
 - **Steps 9 and 10:** replaced by one step that loads `merged-pr-wrapup` and runs
   `wrap-up --plan <id>`.
 - **Leftovers:** the `worktrees discard` consent flow leaves `plan-close`. Untracked leftovers go to
@@ -227,25 +253,41 @@ local `main`. RoboRepo's own copy:
 
 ## Implementation plan
 
-- [ ] Add forge methods to the GitHub provider and the synthetic provider:
-  - find the merged pull request for a branch;
-  - list CI runs for a commit;
-  - delete a remote branch, skipping one that is already gone.
-- [ ] Extend `updateMain`, with tests in `scripts/test/delivery-update-main-check.mjs`:
-  - let Git's `merge --ff-only` decide instead of refusing on any untracked or uncommitted path;
-  - run `fetch <remote> <base>:<base>` itself when no checkout has base checked out;
-  - accept a base branch other than the remote's default.
-- [ ] Add `modules/delivery/post-merge-commands.mjs` with schema validation, and RoboRepo's own
-      `.roborepo/post-merge.json`.
-- [ ] Add `modules/delivery/wrap-up.mjs`, its argument parsing in `scripts/cli/delivery.mjs`, and
-      the command definition.
-- [ ] Add `scripts/test/delivery-wrap-up-check.mjs` (see Validation); `scripts/test/run-checks.mjs`
-      picks up every `*-check.mjs` file.
-- [ ] Add the `merged-pr-wrapup` and `quick-change-close` packages and skills. Port the
-      refusal-handling prose from the local skill and drop the steps the command now owns.
-- [ ] Update `plan-suite`'s `requires` and `plan-close/SKILL.md` as described under Skills and
+Tasks run in this order; each lands with its own tests.
+
+- [ ] Forge methods. Add three methods to the `pull-requests` capability: find the merged pull
+      request for a branch (number, base, head commit, merge commit), list CI runs for a commit,
+      and delete a remote branch (reporting `already-gone` instead of failing). List them in
+      `FORGE_CAPABILITY_REQUIRED_METHODS`, implement them in the GitHub provider and in the
+      synthetic third provider, and extend `scripts/test/delivery-synthetic-provider-check.mjs` to
+      call each one.
+- [ ] `updateMain`. Change `modules/delivery/update-main.mjs` and cover each case in
+      `scripts/test/delivery-update-main-check.mjs`:
+  - drop the refusal on any uncommitted or untracked path; `merge --ff-only --no-overwrite-ignore`
+    decides, and its refusal is reported as today;
+  - when the primary checkout has another branch checked out, run `fetch <remote> <base>:<base>`
+    itself instead of returning it as a command; report Git's refusal when another worktree has the
+    base branch checked out or the update is not a fast-forward;
+  - take an optional base branch, defaulting to the remote's default, and expose it as
+    `--base <branch>` on `roborepo delivery update-main`.
+- [ ] Repo post-merge commands. Add `modules/delivery/post-merge-commands.mjs` (read, validate, run
+      in order without a shell, capture exit code and the last lines of output), RoboRepo's own
+      `.roborepo/post-merge.json`, and `scripts/test/delivery-post-merge-commands-check.mjs` for a
+      missing file, an invalid file, and a failing command.
+- [ ] The `wrap-up` command. Add `modules/delivery/wrap-up.mjs` with every step and rule under
+      Proposed design, its parsing and text output in `scripts/cli/delivery.mjs`, the command
+      definition, and the agent permission with regenerated `generated/` outputs.
+- [ ] Wrap-up tests. Add `scripts/test/delivery-wrap-up-check.mjs` covering every Validation
+      scenario; `scripts/test/run-checks.mjs` picks up every `*-check.mjs` file.
+- [ ] Skills and packages. Add the `merged-pr-wrapup` and `quick-change-close` packages under
+      `globals/packages/`. Port the refusal-handling prose from the owner's local skill and drop the
+      steps the command now owns. Add a `skill-triggers.json` to each package whose cases keep
+      `/quick-change-close` and `/plan-close` apart. `scripts/test/package-catalog-check.mjs` and
+      `scripts/test/cli-command-catalog-check.mjs` pass.
+- [ ] `plan-close`. Add `merged-pr-wrapup` to `plan-suite`'s `requires`, and change
+      `globals/packages/plan-suite/skills/plan-close/SKILL.md` as described under Skills and
       packages.
-- [ ] Update the docs of record listed under Documentation impact.
+- [ ] Docs. Update every doc listed under Documentation impact.
 - [ ] After merge, remove the local `merged-pr-wrapup` package from the owner's workspace, then run
       `roborepo update` and confirm the built-in skill is the one installed.
 
@@ -266,7 +308,10 @@ the report says.
 | CI run failed for the merge commit | Refused before cleanup |
 | Post-merge command exits non-zero | Reported as `failed`; cleanup still runs; `safeToArchive: false` |
 | Invalid `.roborepo/post-merge.json` | Reported; no command runs |
-| Plan mode on a closed plan | Uses the recorded absorbing commit; cleanup runs; rerun reports each step `skipped` |
+| Plan mode on a closed plan | Uses the recorded absorbing commit; cleanup runs; a rerun reports each mutating step `skipped` and runs the post-merge commands again |
+| Worktree already removed before cleanup, as the `post-merge` cleanup hook can do | Cleanup step `skipped`; wrap-up succeeds |
+| Primary checkout has another branch checked out | Main updated through `fetch <remote> main:main`; the checked-out branch untouched |
+| Untracked file in the primary checkout that the fast-forward does not touch | Main updated; the file kept |
 | `--dry-run` | Every mutating step reported, nothing changed on disk or remote |
 
 Package checks: `scripts/test/package-catalog-check.mjs` passes with the two new packages, and
@@ -279,7 +324,8 @@ Acceptance:
 - `/quick-change-close` in a merged quick-change worktree leaves no worktree, local branch, or
   remote branch, and ends with the safe-to-archive line.
 - `/plan-close` on a merged plan produces the same cleanup through the same command.
-- Neither skill's prose contains a Git or `gh` command that `wrap-up` runs.
+- Neither skill's prose contains a Git or `gh` command that `wrap-up` runs; an assertion in
+  `scripts/test/delivery-wrap-up-check.mjs` searches both `SKILL.md` files for them.
 
 ## Risks
 
@@ -289,6 +335,14 @@ Acceptance:
 | A built-in `merged-pr-wrapup` and the local package share an id, so one shadows the other until the local one is removed | The catalog reports the shadowing. The removal task runs right after merge |
 | Repo post-merge commands run code a repo declares | They run only through `wrap-up`, and the report prints each command before it runs. Working in a repo already means running its code |
 | `wrap-up` runs from inside the worktree it removes | `cleanupWorktrees` already supports removing the current worktree and skips the caller's own process chain |
+| The fast-forward in the update-main step starts the `post-merge` cleanup hook, which can remove the worktree while `wrap-up` is still running | Both run the same guarded cleanup; `wrap-up` reports an already-removed worktree as `skipped`, and a Validation scenario covers it |
+
+## Related plans
+
+| Plan | Relationship | What it means here |
+| --- | --- | --- |
+| A current server is running whenever a plan is ready to review (kqgr1d65), backlog | Plan-vs-plan drift, not a blocker | It says `/plan-close` step 9 and `roborepo plans stop-servers` stay unchanged, and teaches `stop-servers` to also stop the servers it starts. This plan replaces step 9 with `wrap-up`, whose plan mode calls the same `stopPlanServers`, so that plan's servers still stop. Its prose naming step 9 needs updating when it is promoted; its lifecycle is unchanged |
+| Automatic Worktree Cleanup as a Reversible Setting (b2sgiejd), backlog | Independent, unlanded | It manages the `post-merge` Git hook; this plan only tolerates the hook running during a wrap-up. Neither waits for the other |
 
 ## Decision Log
 
@@ -298,8 +352,9 @@ Acceptance:
   both use `update-main`. The owner accepted these recommendations.
 - 2026-12-06: The remote branch is deleted when it still exists, for both callers. The owner's
   GitHub settings usually delete it already, but the behavior should not differ between callers.
-- 2026-12-06: `roborepo update` runs as a repo-declared post-merge command (option A), not from
-  skill prose. Of the options considered, only this one is deterministic.
+- 2026-12-06: `roborepo update` runs as a repo-declared post-merge command, not from skill
+  prose or a step hardcoded for RoboRepo. Only this choice is deterministic and repo-neutral.
+  Commands run on every wrap-up run, so a repo lists only commands that are safe to repeat.
 - 2026-12-06: `updateMain` lets Git's fast-forward refusal decide instead of refusing on any
   untracked or uncommitted path, for both callers. `merge --ff-only` already refuses when a local
   file would be overwritten. The owner accepted this recommendation.
@@ -307,6 +362,10 @@ Acceptance:
   The owner accepted this recommendation over recording a per-repo trust hash.
 - 2026-12-06: The shared skill keeps the name `merged-pr-wrapup`. The user-facing command is
   `/quick-change-close`, to match `/plan-close`.
+- 2026-12-06 (promotion): Plan mode stops servers through `stopPlanServers` rather than calling
+  `stopCheckoutServers` directly, so servers that kqgr1d65 records are stopped by `wrap-up` too.
+- 2026-12-06 (promotion): `update-main` gains `--base <branch>` so `/plan-close` can update a base
+  other than the remote's default, which its first step already supports today.
 
 ## Documentation impact
 
@@ -315,3 +374,5 @@ Acceptance:
 | `docs/user/reference/roborepo-cli.md` | Add `roborepo delivery wrap-up` beside `update-main`, and describe the `.roborepo/post-merge.json` format |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | `/plan-close` cleanup now runs through `wrap-up`: leftovers go to scratch and the remote branch is deleted |
 | `docs/user/guides/setup-and-daily-use.md` | Add `/quick-change-close` as the step after a quick change's pull request merges |
+| `docs/internal/cli-internals.md` | Under "Git host calls", add the three new `pull-requests` methods and `modules/delivery/wrap-up.mjs` |
+| `docs/internal/skills-and-commands.md` | Add `/quick-change-close` -> `quick-change-close`, and `merged-pr-wrapup` as a dependency of `plan-suite` |
