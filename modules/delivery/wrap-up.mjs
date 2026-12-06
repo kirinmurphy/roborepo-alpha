@@ -173,6 +173,10 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
     report.add("post-merge", "failed", `${POST_MERGE_FILE} is invalid, so no command ran: ${declared.errors.join("; ")}`, { errors: declared.errors });
   } else if (!declared.commands.length) {
     report.add("post-merge", "skipped", declared.found ? `${POST_MERGE_FILE} lists no commands` : `the repo has no ${POST_MERGE_FILE}`);
+  } else if (!dryRun && baseRef.startsWith("refs/remotes/")) {
+    // The commands run in the primary checkout, which still holds the old base when update-main was
+    // refused; running them there would apply what the merge replaced.
+    report.add("post-merge", "refused", `not run: ${base} was not updated, so the primary checkout still holds the files from before the merge; update ${base}, then rerun`, { commands: declared.commands });
   } else if (dryRun) {
     report.add("post-merge", "ok", `would run: ${declared.commands.map((command) => command.argv.join(" ")).join("; ")}`, { commands: declared.commands });
   } else {

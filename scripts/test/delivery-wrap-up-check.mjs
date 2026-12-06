@@ -239,6 +239,19 @@ try {
   assert.equal(git(scene.root, "symbolic-ref", "--short", "HEAD"), "topic", "the checked-out branch is untouched");
   console.log("✓ With another branch checked out in the primary checkout, main is updated and that branch untouched.");
 
+  // A refused update-main is reported, the run continues against origin/main, and the post-merge
+  // commands do not run against the primary checkout's old files.
+  scene = mergedScene("update-refused", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "refused-marker"))}, '')`] }] } });
+  write(path.join(scene.root, "feature.txt"), "in the way\n");
+  started.length = 0;
+  report = await run(scene, { onCommandStart: (command) => started.push(command.name) });
+  assertSteps(report, { "update-main": "refused", landing: "ok", "post-merge": "refused", cleanup: "ok" });
+  assert.match(step(report, "post-merge").summary, /main was not updated/);
+  assert.deepEqual(started, []);
+  assert.equal(fs.existsSync(path.join(tmp, "refused-marker")), false);
+  assert.equal(report.safeToArchive, false);
+  console.log("✓ A refused update-main is reported, landing is checked against origin/main, and post-merge commands wait.");
+
   // An untracked file in the primary checkout the fast-forward does not touch.
   scene = mergedScene("primary-untracked");
   write(path.join(scene.root, "mine.txt"), "mine\n");

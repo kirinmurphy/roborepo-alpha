@@ -26,10 +26,14 @@ The skill that loaded this one names the target:
    run. Relay them as they come.
 3. A post-merge command such as `roborepo update` writes under the home folder, which a sandboxed
    shell may refuse. When the `post-merge` row failed with a permission error ("Operation not
-   permitted", `EPERM`, `EACCES`), rerun the same wrap-up command outside the sandbox. Every step is
-   safe to repeat: work already done reports `skipped`.
+   permitted", `EPERM`, `EACCES`), rerun outside the sandbox. Every step is safe to repeat: work
+   already done reports `skipped`.
 4. Removing a worktree writes to the repo's `.git/worktrees`, which a sandbox may also refuse. A
    `cleanup` row that failed with a permission error gets the same rerun outside the sandbox.
+
+Run every rerun from the primary checkout (the `checkout` the `update-main` row's evidence names,
+or the first entry `git worktree list` prints), with the same explicit `--branch <branch>` or
+`--plan <id>` as the first run: the first run may already have removed the session's folder.
 
 Rerun at most once for a sandbox refusal. Never remove a worktree, delete a branch, or move files
 by hand to get past a refusal.
