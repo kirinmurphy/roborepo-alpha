@@ -119,7 +119,8 @@ folder). The plan states each fact itself so it does not depend on that note.
 - `roborepo update` detects OpenCode 2 and delivers rules, skills, commands, MCP servers, and
   permissions to `~/.config/opencode/`.
 - Every `deny` behavior in `manifests/inventory/agent-permissions.json` that applies to OpenCode is a
-  global OpenCode policy that no later config layer can loosen.
+  global OpenCode policy that no later config layer can loosen, except a person's `deny` on
+  `repo-write-boundary`, which renders as a `permissions` deny so temporary locations stay reachable.
 - The push guard and write scope run in OpenCode through the RoboRepo plugin, and their absence
   leaves pushes, deletes, and outside-repo access at "ask", never "allow".
 - The bash output minimizer rewrites agent shell commands in OpenCode as it does in Claude.
@@ -209,7 +210,7 @@ survives to be approved unattended.
 | --- | --- |
 | `deny` | `deny`, on any request (a branch move or a merge on a protected checkout, say) |
 | `ask` | `deny`, on any request, as on Codex (for example `git reset --hard` or `git clean -f` in a protected checkout, which no permission row covers). The person can still run the command themselves |
-| `allow` | On `external_directory`, `allow`: the core already applied the `repo-write-boundary` bucket and allows only the repo family and temporary locations under the default. On any other guarded row, `allow` when the row is raisable and its condition holds, else `deny`. On any other request, `allow` |
+| `allow` | On `external_directory`, `allow`: the core already applied the `repo-write-boundary` bucket and allows, under the default, reads of the repo family (current checkout, primary checkout, sibling worktrees), writes to the current checkout only, and the temporary locations. On any other guarded row, `allow` when the row is raisable and its condition holds, else `deny`. On any other request, `allow` |
 | `defer` (no opinion) | On a guarded row, `allow` when the row is raisable and its condition holds, else `deny`. On any other request, nothing: OpenCode's static result stands |
 
 A row is raisable when the renderer marked it so in the plugin's options, which it does when the
@@ -222,7 +223,7 @@ behaves as `deny`.
 | `git push` | The shell environment the plugin will add carries the full identity set: `GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN`, so the push runs as the bot with the pre-push backstop |
 | GitHub rows the bot identity lifts (`post-to-github`, `read-and-reply-on-github`) | The same full identity set is present, so `gh` cannot fall back to the person's token |
 | `rm`, `git rm` | Every path argument resolves inside the current repo or a `temporaryLocations` path |
-| `external_directory` (row `repo-write-boundary`, default `ask`) | None: a core `allow` passes even though the row is not raisable under the default. The core allows reads of the primary checkout and sibling worktrees and the temporary locations, and asks for other outside paths, which the plugin then denies. It defers when `repo-write-boundary` is `allow` (the plugin allows) and for paths under harness homes (the plugin allows only if the row is raisable, so under the default they are denied, where Claude leaves them to its static rules) |
+| `external_directory` (row `repo-write-boundary`, default `ask`) | None: a core `allow` passes even though the row is not raisable under the default. The core allows reads of the primary checkout and sibling worktrees and the temporary locations, and asks for other outside paths, which the plugin then denies. It defers when `repo-write-boundary` is `allow` (the plugin allows), and for paths under harness homes, for a working directory in no repo, and for a temporary location whose read or write gate is off. In those cases the plugin allows only if the row is raisable, so under the default they are denied, where Claude leaves them to its static rules |
 
 Failure handling:
 
@@ -424,9 +425,11 @@ until it passes the supported-harness guide says the `claude-agent` route is unv
      adds one (recommended: one declaration serves every provider).
    - Extend `config-patch` so a patch can address the RoboRepo plugin entry.
    Settle in `/plan-promote`.
-2. **Do the safeguard core and bridge shapes still match?** This plan uses the request shape,
-   `defer` decision, bridge wrapper, and `safeguards` block as "Safeguards Run on Every Harness"
-   describes them today. `/plan-promote` rechecks them against that plan's final version.
+. **How does the plugin tell a read from a write on `external_directory`?** The core needs
+   `kind: "file-read"` or `"file-write"`, and the answer decides whether a sibling worktree is
+   reachable. OpenCode passes the request's `source` to `permission.evaluate`; whether it names the
+   triggering tool is unverified. Recommendation: use the source tool when present and treat an
+   unknown source as a write (the stricter answer). Settle in `/plan-promote` with a live check.
 
 ## Documentation Impact
 
