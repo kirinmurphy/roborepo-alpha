@@ -278,6 +278,8 @@ as its own backlog plan.
       the catalog code — fixed (8bd2409a)
 - [x] `skill-reference-matrix-characterization-check.mjs`: the `/plan-write` pairing test's name and
       comment still described subject-matter triggers — fixed (8bd2409a)
+- [x] `plan-execute/SKILL.md` Preflight step 4 still chose Paired Skills rows by the plan's subject
+      matter, contradicting the Always rows (actionable, fix) — fixed in review (6df98148)
 
 ### Verification
 
@@ -290,3 +292,12 @@ as its own backlog plan.
   on `main` at 89384654 too.
 - Validation: clean on pass 2 at 8bd2409a (fresh-context subagent). Pass 1 at adf19c57 reported the
   two findings above plus a prose-wrapping note, all fixed in 8bd2409a.
+- Review sync 2026-12-06: `roborepo plans sync-base --base main` merged main 6f420d7f cleanly
+  (d55a961a, no conflicts). Targeted checks above plus `response-output-rules-check.mjs` passed at
+  d55a961a and again at 6bdd4310; `render-rules.sh --check` current; pre-push `doctor.sh --quiet`
+  passed (102 checks).
+- Base failure: `package-catalog-check.mjs` still fails with "tighten should be last in Code
+  Conventions" at 6bdd4310, as on `main`.
+- Review Validator pass 1 at d55a961a (fresh-context subagent): one actionable finding (above) and two
+  notes, a fence-matching gap in `skillSections` and "rewrites" vs "edits" in the user guide, both
+  fixed in review (6bdd4310, 6df98148).
