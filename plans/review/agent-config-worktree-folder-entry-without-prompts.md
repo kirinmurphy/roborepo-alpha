@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: "Finish /plan-review on PR #130: settle the two after-merge manual checks under Not tested, then ask for approval of the reviewed commit."
+next_action: "Ask the owner to approve PR #130 at its reviewed commit; after merge, /plan-close runs the two live checks and the case study in After merge."
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -409,7 +409,7 @@ examples, and at the case study below for the reasoning.
 - [x] Run `roborepo update`, then create and enter a worktree under `~/.worktrees/roborepo/` from a fresh
       desktop session and from `claude -p` in default and auto mode. — The `claude -p` runs passed
       with this branch's hook loaded through `--settings` (see Not tested); the installed-config and
-      desktop runs wait for the merged install and are open under Not tested.
+      desktop and Codex runs wait for the merged install; see After merge.
 
 ### After merge, before `/plan-close` completes
 
@@ -423,6 +423,20 @@ case study to a folder you chose once (`r39y8kgu`) has landed, `/plan-close` doe
 through it. It runs after merge because the case study describes landed code. This is a note
 rather than a checkbox so the completion preflight, which treats every unchecked task as
 unfinished, can still move the plan to review.
+
+`/plan-close` also has the owner run two live checks after the merged `roborepo update` from
+`main`, and confirms both before it completes this plan. They need the merged hook and allow rule in
+the owner's live `~/.claude` and `~/.codex`, so they cannot run before merge:
+
+1. Claude: in a fresh desktop-app session in default mode in the primary checkout, ask the agent to
+   run `roborepo delivery worktree <some-branch>` and then `EnterWorktree({ path })` into the path
+   it prints. Expected: no approval prompt for either step. Then ask it to `EnterWorktree` into
+   `~/.worktrees/roborepo/repo_plans`. Expected: Claude's "Enter the worktree at …?" prompt.
+2. Codex: in a fresh Codex session in default approval mode in the primary checkout, ask the agent
+   to run `roborepo delivery worktree <some-branch>` and then edit a file in the new worktree.
+   Expected: no prompt for either.
+
+A failure in either is a bug to fix in a follow-up change before `/plan-close` completes.
 
 ## Validation
 
@@ -510,20 +524,14 @@ Live acceptance, after `roborepo update`:
       "cannot open '.git/FETCH_HEAD': Operation not permitted". `roborepo delivery worktree` itself
       is not in the installed rules until the merged `roborepo update`, so `fetch`, from the same
       allow behavior, stood in for it.
-- [ ] After this merges and `roborepo update` runs from `main`: in a fresh desktop-app session in
-      default mode in the primary checkout, ask the agent to run `roborepo delivery worktree
-      <some-branch>` and then `EnterWorktree({ path })` into the path it prints. Expected: no
-      approval prompt for either step. Then ask it to `EnterWorktree` into
-      `~/.worktrees/roborepo/repo_plans`. Expected: Claude's "Enter the worktree at …?" prompt.
-      Needs a person: it needs the merged hook and allow rule installed in the live
-      `~/.claude`, an update of the user's own harness setup, and the prompt shows only in a
-      desktop session the user is driving.
-- [ ] After the same `roborepo update`: in a fresh Codex session in default approval mode in the
-      primary checkout, ask the agent to run `roborepo delivery worktree <some-branch>` and then
-      edit a file in the new worktree. Expected: no prompt for either. Needs a person: it needs the
-      merged rules installed in the live `~/.codex`, an update of the user's own harness setup.
 
 ## Decision Log
+
+- 2026-12-06 (user decision): The two live acceptance checks (a fresh desktop session and a fresh
+  Codex session after `roborepo update` from `main`) run after merge, before `/plan-close`
+  completes, as a note beside the case study, instead of as open `## Not tested` entries that block
+  approval. Both need the merged hook and allow rule in the owner's live harness homes. Rejected:
+  installing this branch into the live homes before merge to run them now.
 
 - 2026-12-06 (user decision): A cleanup folder that holds the main checkout is refused, option (a)
   of the escalated finding. The cleanup opt-in refuses such a folder with "keep this repo's
