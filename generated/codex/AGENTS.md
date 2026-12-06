@@ -53,7 +53,7 @@ edits you did not make. A branch that looks wrong for the task is still the one 
 
 Never check out a new branch in the primary checkout, and never move a checkout that has `main` or
 another protected branch checked out; a hook refuses both. Isolate work in a worktree instead:
-`git worktree add -b <name> <path> <base>` makes the branch without touching any checkout.
+`roborepo delivery worktree <name>` makes the branch in a new worktree without touching any checkout.
 
 Ask before creating a branch or worktree, even to isolate work or to commit. Delivering finished
 work (Deliver Finished Work) authorizes exactly one new worktree and its branch, without asking.
@@ -132,17 +132,22 @@ unfinished experiments, when the user asks to keep work local, or when the repos
 remote. Follow the active skill's delivery rules when it defines its own.
 
 Create a new worktree for the work; never check out a new or different branch in the primary
-checkout. Do it before the first edit: confirm the branch name is unused, refresh the remote with
-`roborepo delivery fetch <remote>`, then run
-`git worktree add --no-track -b <branch> <folder>/<branch> <remote>/<default branch>` and move the
-session into the new worktree. Starting from the remote default branch keeps unpublished local
-commits out of the pull request. Take the folder, without asking, from the first that applies:
+checkout. Do it before the first edit: run `roborepo delivery worktree <branch>`, then move the
+session into the worktree it prints. The command refuses a branch name already used locally or on
+the remote, refreshes the remote, and starts the branch from the remote default branch with no
+upstream, which keeps unpublished local commits out of the pull request. It runs without approval;
+never run `git worktree add` by hand for this. It puts the worktree in the repo's worktree folder,
+the first of these that applies:
 
 | Repo has | Worktree folder |
 | --- | --- |
 | A plan store | `<worktreeRoot>/<worktreeRepoName>` from `plans/plans-config.json` |
 | A worktree folder the user confirmed for cleanup on the portal's Home page | That folder |
 | Neither | `~/.worktrees/<repo name>` |
+
+Entering a worktree of this repo in that folder needs no permission prompt. A prompt means the
+target is outside the folder, not a worktree of this repo, or the plan store worktree: check the
+path rather than approving around it.
 
 A session that already runs in a linked worktree on a feature branch holding no other work, such as
 one the app made for the session, delivers from that worktree: create no second worktree or branch.
@@ -200,5 +205,9 @@ read and write, and subagents that skill starts prompt too.
 - Stable global Codex config is version-controlled in this repo.
 - Prefer editing tracked repo files instead of adding ad hoc files under `~/.codex`.
 - If useful config is added directly under `~/.codex`, capture it in the repo or update `scripts/sync-from-home.sh` / `scripts/install/main.sh`.
+- `roborepo delivery` commands, `roborepo delivery worktree` included, match an allow rule, so they
+  run outside the sandbox without a prompt. If one still fails on a sandbox error (`Operation not
+  permitted` on a `.git` path), request to run that same command outside the sandbox; never run the
+  raw `git worktree add` or `git fetch` it wraps instead.
 - In restricted Codex sandboxes, npm commands can fail writing `~/.npm/_logs`, and localhost tests can fail binding `127.0.0.1`; if that exact behavior blocks required verification, rerun once with escalation instead of repeating sandbox attempts.
 

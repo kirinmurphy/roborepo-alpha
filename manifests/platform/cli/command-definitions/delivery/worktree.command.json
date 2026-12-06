@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "worktree"
+  ],
+  "kind": "command",
+  "title": "worktree",
+  "description": "Create a new branch in a new worktree in the repo's worktree folder, from the remote's default branch",
+  "order": 60,
+  "usage": "roborepo delivery worktree <branch> [<remote>] [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "worktree"
+    ]
+  }
+}

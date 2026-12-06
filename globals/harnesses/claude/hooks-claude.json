@@ -52,5 +52,17 @@
         }
       ]
     }
+  ],
+  "PermissionRequest": [
+    {
+      "_comment": "Allows EnterWorktree into a registered worktree of the current repo inside its worktree folder; any other target keeps Claude's prompt. A PreToolUse allow cannot do this: Claude Code overrides it for the EnterWorktree safety check. See globals/harnesses/claude/hooks/worktree-entry-trust.mjs.",
+      "matcher": "EnterWorktree",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node \"$HOME/.claude/hooks/provider/worktree-entry-trust.mjs\""
+        }
+      ]
+    }
   ]
 }

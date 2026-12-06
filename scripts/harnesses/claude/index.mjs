@@ -144,6 +144,10 @@ export const claudeProvider = defineHarnessProvider({
       // Optional: the rules RoboRepo owns in the rendered `permissions` lists, so doctor can tell a
       // stale managed rule from one the user added (scripts/cli/install-drift.mjs).
       managedRules: (manifest, overrides) => claudeManagedRules(manifest, overrides),
+      // Claude's EnterWorktree safety check ignores every rendered setting, so worktree trust is
+      // carried at runtime by the PermissionRequest hook hooks/worktree-entry-trust.mjs, which asks
+      // the platform's worktreeEntryDecision. Nothing is rendered for it.
+      trustWorktreeFolder: () => [],
     },
   },
 });

@@ -67,6 +67,7 @@
       "Bash(roborepo delivery retry-ci:*)",
       "Bash(roborepo delivery request-review:*)",
       "Bash(roborepo delivery update-main:*)",
+      "Bash(roborepo delivery worktree:*)",
       "Bash(roborepo plans sync-base:*)",
       "Bash(roborepo plans stop-servers:*)",
       "Bash(roborepo scratch:*)",
@@ -227,6 +228,17 @@
           {
             "type": "command",
             "command": "node \"$HOME/.claude/hooks/write-guard.mjs\""
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "EnterWorktree",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/provider/worktree-entry-trust.mjs\""
           }
         ]
       }

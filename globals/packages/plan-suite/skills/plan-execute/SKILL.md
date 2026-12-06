@@ -88,24 +88,20 @@ done or blocked by an open question or external blocker.
    the repository's canonical plan validator (`roborepo plans validate <plan> --json`) for the
    deterministic document findings; it does not check the plan's claims against code, so step 2 still applies.
 4. Note which Paired Skills rows the plan's subject matter calls for, and which of those the session lists.
-5. Read `plans/plans-config.json` from the plans worktree. New worktrees resolve under
-   `<worktreeRoot>/<worktreeRepoName>/<branch>`, without asking. A repository with no plan store is
-   not set up: refusals name `roborepo plans init`, and `/plan-suite-init` runs it.
+5. Confirm the repository has a plan store; new worktrees go in `<worktreeRoot>/<worktreeRepoName>`
+   from its `plans/plans-config.json`, without asking. A repository with no plan store is not set
+   up: refusals name `roborepo plans init`, and `/plan-suite-init` runs it.
 6. Resolve the worktree policy.
 7. Inspect existing worktrees before creating another one.
 8. Reuse a worktree only when it clearly matches the repository and intended branch and is safe to continue.
 9. Refuse to reuse a dirty, ambiguous, unrelated, or conflicting worktree.
-10. Create an isolated feature worktree when a safe matching workspace does not exist.
-11. Use platform path APIs for `~` expansion and path joining so the same default resolves correctly
-    on macOS, Linux, and Windows.
-12. Keep absolute worktree paths out of repository plan documents.
-13. Record:
-    - worktree path;
-    - Git administrative worktree name;
-    - branch;
-    - base branch;
-    - starting commit.
-14. Update the plan only through `roborepo plans save`, by the "Plan store" rule in `/plan-write`'s
+10. Otherwise create one with `roborepo delivery worktree <branch>`, never `git worktree add` by
+    hand: it resolves the folder, refuses an existing branch or folder, starts from the remote
+    default branch, and prints the path and Git administrative worktree name.
+11. Keep absolute worktree paths out of repository plan documents.
+12. Record the worktree path, Git administrative worktree name, branch, base branch, and starting
+    commit.
+13. Update the plan only through `roborepo plans save`, by the "Plan store" rule in `/plan-write`'s
     `references/plan-schema.md`, from whichever checkout you are in. That includes Decision Log, Open
     Questions, and `## Not tested` entries. The plan is never a file on the feature branch.
 
@@ -145,8 +141,9 @@ checkout asks for permission on every file it edits in the worktree.
   once using the environment's standard mechanism, then make the worktree the session's working
   directory. Follow repository-local access instructions when they exist.
 
-This is part of the pre-implementation gate: one approval,
-then the run proceeds without questions.
+This is part of the pre-implementation gate. Entering a worktree of this repository in its worktree
+folder needs no approval where the harness trusts that folder; elsewhere it is one approval. Either
+way, the run then proceeds without questions.
 
 ## Implementation Workflow
 

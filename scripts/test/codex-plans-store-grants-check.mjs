@@ -32,8 +32,9 @@ try {
   const toml = render(repo);
 
   // ---------------------------------------------------------------- roots
-  const root = path.join(fixture.tmp, "worktree-root", "sample-repo");
-  assert.deepEqual(codex.adapters.permissions.workspaceRoots({ cwd: repo }), [root]);
+  // Codex renders the platform's default worktree trust; it has no roots method of its own.
+  const root = fs.realpathSync(path.join(fixture.tmp, "worktree-root", "sample-repo"));
+  assert.equal(codex.adapters.permissions.trustWorktreeFolder, undefined, "Codex uses the default");
   assert.ok(toml.includes(`[permissions.managed-workspace.workspace_roots]\n${JSON.stringify(root)} = true`));
 
   // ---------------------------------------------------------------- exact grants
@@ -65,7 +66,8 @@ try {
   assert.doesNotMatch(readOnly, /= "write"/, "a read-only profile grants no writes");
   const unset = render(fixture.repository("no-store", {}, { store: false }));
   assert.deepEqual(storeGrants(unset), [], "a repository with no store adds no grant");
-  assert.doesNotMatch(unset, /workspace_roots/, "a repository with no store adds no root");
+  const defaultRoot = path.join(fs.realpathSync(home), ".worktrees", "no-store");
+  assert.ok(unset.includes(`[permissions.managed-workspace.workspace_roots]\n${JSON.stringify(defaultRoot)} = true`), "a repository with no store gets its default worktree folder as a root");
   const outside = fs.mkdtempSync(path.join(fixture.tmp, "outside-"));
   const outsideToml = render(outside);
   assert.deepEqual(storeGrants(outsideToml), [], "outside a repository adds no grant");

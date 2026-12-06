@@ -1129,7 +1129,7 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
 // Agents never create and check out a branch in a primary checkout, whatever it has checked out, and
 // never move a checkout off a protected branch, primary or linked. Creating a branch without
 // checking it out (`git worktree add -b`, `git branch`) and file checkouts stay allowed. Every denial
-// names `git worktree add`.
+// names `roborepo delivery worktree`.
 const mainCommit = gitOk(onMain, "rev-parse", "HEAD");
 const branchMoveCases = [
   // The primary checkout on main.
@@ -1242,7 +1242,7 @@ const hookReason = (command, cwd, hookPath = hook) => {
 for (const [cwd, command, expected] of branchMoveCases) {
   assert.equal(decide(command, { cwd, env: temps }), expected, `${path.basename(cwd)}: ${command}`);
   assert.equal(decide(command, { cwd, env: temps, toolName: "exec_command", hookPath: codexHook, key: "cmd" }), expected, `Codex, ${path.basename(cwd)}: ${command}`);
-  if (expected === "deny") assert.match(hookReason(command, cwd), /git worktree add/, `the deny names git worktree add: ${command}`);
+  if (expected === "deny") assert.match(hookReason(command, cwd), /roborepo delivery worktree <branch>/, `the deny names roborepo delivery worktree: ${command}`);
 }
 assert.match(hookReason("git switch -c x", onFeature), /primary checkout/, "the creation deny names the primary checkout");
 assert.match(hookReason("git switch side", onMain), /protected branch "main"/, "the move deny names the branch");

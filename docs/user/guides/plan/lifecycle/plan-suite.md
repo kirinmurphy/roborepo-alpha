@@ -252,7 +252,7 @@ Starts, resumes, or fixes the implementation of a plan, depending on where the p
 
 | Plan is in | `/plan-execute` |
 | --- | --- |
-| `ready/` | Creates or safely reuses a worktree under the repository's configured `worktreeRoot`, runs `roborepo plans start` (records the worktree, moves the plan to `active/`, commits, and validates), then implements |
+| `ready/` | Creates (with `roborepo delivery worktree`) or safely reuses a worktree in the repository's worktree folder, `<worktreeRoot>/<worktreeRepoName>`, runs `roborepo plans start` (records the worktree, moves the plan to `active/`, commits, and validates), then implements |
 | `active/` | Resumes in the plan's worktree from the first open task |
 | `review/` | Fixes only the open findings a review sent back, usually after you decided a question and chose a separate chat for the work; the plan stays in `review/` |
 | `backlog/` | Refuses and points you to `/plan-promote` |
