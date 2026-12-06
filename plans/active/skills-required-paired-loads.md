@@ -277,6 +277,11 @@ gate as its own backlog plan.
 
 ### Findings
 
+- [x] `plan-suite-skills-check.mjs`: the catalog section header sat above the new check instead of
+      the catalog code — fixed (8bd2409a)
+- [x] `skill-reference-matrix-characterization-check.mjs`: the `/plan-write` pairing test's name and
+      comment still described subject-matter triggers — fixed (8bd2409a)
+
 ### Verification
 
 - Targeted checks at adf19c57: `plan-suite-skills-check.mjs`,
@@ -286,3 +291,5 @@ gate as its own backlog plan.
   `render-rules.sh --check` → current; `doctor.sh --quiet` → passed (101 checks).
 - Base failure: `package-catalog-check.mjs` fails with "tighten should be last in Code Conventions"
   on `main` at 89384654 too.
+- Validation: clean on pass 2 at 8bd2409a (fresh-context subagent). Pass 1 at adf19c57 reported the
+  two findings above plus a prose-wrapping note, all fixed in 8bd2409a.
