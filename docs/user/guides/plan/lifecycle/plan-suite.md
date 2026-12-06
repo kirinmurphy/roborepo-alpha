@@ -568,7 +568,7 @@ points: before its first step, or at a named step when that step's stated condit
 | `/plan-write` | `technical-writing`, `code-style`, `test-harness`, when creating or revising (not when only syncing) | — |
 | `/plan-promote` | `technical-writing`, `test-harness`, `code-style` | — |
 | `/plan-execute` | `implementation-review`, `test-harness`, `code-style`, `feature-verification` | — |
-| `/plan-review` | `implementation-review`, `test-harness`, `code-style` | `technical-writing`, when a fix rewrites requirements, design, or explanatory prose |
+| `/plan-review` | `implementation-review`, `test-harness`, `code-style` | `technical-writing`, when a fix edits requirements, design, or explanatory prose |
 | `/plan-close` | `implementation-review`, `test-harness`, `technical-writing` | — |
 | `/plan-archive` | `technical-writing` | — |
 

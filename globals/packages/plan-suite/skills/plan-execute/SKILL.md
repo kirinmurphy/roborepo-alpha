@@ -87,7 +87,7 @@ done or blocked by an open question or external blocker.
 3. Detect whether the plan has become stale or materially incomplete. Run
    the repository's canonical plan validator (`roborepo plans validate <plan> --json`) for the
    deterministic document findings; it does not check the plan's claims against code, so step 2 still applies.
-4. Note which Paired Skills rows the plan's subject matter calls for, and which of those the session lists.
+4. Confirm the session lists every Paired Skills row; name any it does not.
 5. Read `plans/plans-config.json` from the plans worktree. New worktrees resolve under
    `<worktreeRoot>/<worktreeRepoName>/<branch>`, without asking. A repository with no plan store is
    not set up: refusals name `roborepo plans init`, and `/plan-suite-init` runs it.
