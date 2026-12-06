@@ -440,8 +440,8 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - 2026-12-06: Transcript locate/parse stays out of this plan. The capability and adapter wrappers
   already exist; moving two hardcoded paths into the providers is an independent quick change.
 - 2026-12-06: No dependency on Capability-Derived Resource Targeting or provider delivery binding
-  (`7k3m9qd`): core hooks install through `manifest.tsv`, not packages. The OpenCode plan, which
-  delivers a plugin, depends on `7k3m9qd` itself.
+  (`7k3m9qd`): core hooks install through `manifest.tsv`, not packages. The OpenCode plan (`8tmvbh4c`) installs its plugin the
+  same way, so it does not need `7k3m9qd` either.
 - 2026-12-06: Push-guard, write-scope, native write boundary, and `ask` support come from a
   `safeguards` adapter group the provider's own code answers, and agent-shell environment from its
   `agentShell` adapter. The sandbox fact is computed from the resolved rows, not declared, because
