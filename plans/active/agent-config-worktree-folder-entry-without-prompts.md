@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
 reviewed_commit: 6d5608c7358f4ada52babe8229bc2a3774d4378f
-worktree:
+worktree: worktree-entry-without-prompts
 ---
 
 # Create and enter RoboRepo worktrees without a permission prompt in any harness
