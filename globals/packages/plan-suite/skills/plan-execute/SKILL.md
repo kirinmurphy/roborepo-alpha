@@ -53,7 +53,7 @@ Load these as the Load when column says; do not wait to be asked for them by nam
 | `implementation-review` | requires | **Always**: every Validator pass in the Validation Loop applies it | The review rubric, severities, finding classes, and report format |
 | `test-harness` | requires | **Always**: every run selects and runs checks | Test selection and observable-behavior assertions |
 | `code-style` | requires | **Always**: every run places code or reviews where it was placed | Ownership and layering constraints |
-| `feature-verification` | requires | At `### Behavioral evidence handoff`, when delivered behavior needs a demonstration beyond routine test reporting | Select and show the fastest sufficient behavioral evidence; reuse existing captures and execution output |
+| `feature-verification` | requires | **Always**: every run attempts `## Not tested` entries and assesses behavioral evidence | Select and show the fastest sufficient behavioral evidence; reuse existing captures and execution output |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final
@@ -62,7 +62,7 @@ not — a skipped skill and a forgotten one look identical otherwise.
 
 ## Run Mode
 
-Load first: `implementation-review`, `test-harness`, `code-style`.
+Load first: `implementation-review`, `test-harness`, `code-style`, `feature-verification`.
 
 Work until the plan runs out of unblocked tasks. A run ends only when every in-scope task is either
 done or blocked by an open question or external blocker.
@@ -210,13 +210,13 @@ then the run proceeds without questions.
 ### Behavioral evidence handoff
 
 Before handing off completed implementation or review fixes, assess what the user needs to see to
-understand the delivered behavior. When the `feature-verification` pairing applies, load it before
-selecting evidence and follow its workflow. Reuse relevant native probes, command output, browser
-captures, or measured results already produced; do not rerun passing work merely for presentation.
+understand the delivered behavior. When it needs a demonstration, select evidence with the
+`feature-verification` workflow. Reuse relevant native probes, command output, browser captures, or
+measured results already produced; do not rerun passing work merely for presentation.
 Show one primary evidence item in the final response, with a short walkthrough in the user's terms.
 Distinguish passed assertions, observed behavior, illustrative diagrams, and unavailable checks.
 
-Routine test-result reporting alone does not trigger the pairing. If it does not apply, state why
+Routine test-result reporting alone does not call for that workflow. When it is not used, state why
 in the handoff. If the skill is unavailable, report that limitation and still present the available
 evidence without widening execution permissions. A verification gap belongs in `## Not tested`;
 an explanatory diagram cannot close it.
@@ -307,8 +307,8 @@ gap is known: a check that was skipped, an assumption never exercised, a claim r
 evidence. Each entry is a checkbox stating what to check.
 
 Run every check an agent can run before submitting; the user is asked only for what an agent
-cannot do. Attempt each entry, loading `feature-verification` first for a UI, server, API, CLI,
-or performance entry, and write the missing test when a test can cover it. Then leave the entry in
+cannot do. Attempt each entry, using `feature-verification` for a UI, server, API, CLI, or
+performance entry, and write the missing test when a test can cover it. Then leave the entry in
 one of the states `/plan-write`'s `references/plan-schema.md` defines:
 
 | Outcome | Entry |
