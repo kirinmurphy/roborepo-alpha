@@ -134,6 +134,15 @@ const writesOrRuns = [
   "git log | \\sort -o F",
   "git diff {--output=F,HEAD}",
   "git log | sort {-o,F}",
+  // A name that only starts with a listed program is another program.
+  "ls/../x",
+  "ls-x",
+  "grep/x y",
+  "git status | cut/../x",
+  "git log | head.sh",
+  "git log | sort.exe -o F",
+  "git status-x",
+  "bash scripts/doctor.sh.evil",
 ];
 for (const command of writesOrRuns) {
   assert.notEqual(decide(claudeHook, "Bash", "command", command), "allow", `Claude does not approve: ${command}`);

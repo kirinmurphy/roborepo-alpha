@@ -7,6 +7,10 @@ import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
 
+// These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
+// refuse outside a check.
+process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES = "1";
+
 // `roborepo delivery update-main` runs from a linked worktree and fast-forwards the primary
 // checkout's main. Each case builds a fresh remote, primary checkout, and linked worktree.
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-update-main-")));

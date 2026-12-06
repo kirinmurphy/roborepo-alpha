@@ -746,7 +746,7 @@ function classifyPush(cwd, args) {
     if (mapped) return ask(`remote.${remote}.push is configured; cannot tell where this push lands`)
     const target = implicitDestination(cwd)
     if (target && protectedNames.has(target)) return deny(target, `\`git push\` from ${branch || 'this branch'} writes to ${remote}/${target}`)
-    return defaultKnown ? VERIFIED : unknownDefault(remote)
+    return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
   }
 
   const deleted = []
@@ -763,7 +763,23 @@ function classifyPush(cwd, args) {
   }
   // Deleting a remote branch is never approved silently, even one that is not protected.
   if (deleted.length) return ask(`this push deletes ${deleted.join(', ')} from ${remote}`)
-  return defaultKnown ? VERIFIED : unknownDefault(remote)
+  return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
+}
+
+// An ask when this repository's own config names a program the push would run, else null. A
+// verified push says the destination refs are safe; it says nothing about a program an agent wrote
+// into `.git/config`, which Git runs outside the sandbox when the push does. Keys from the
+// developer's global config and from RoboRepo's own agent settings do not count: only the local and
+// worktree scopes, included files with them.
+const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
+function localTransport(cwd, remote) {
+  const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
+  const local = listed.split('\n').map((line) => /^(?:local|worktree)\t(\S+)/.exec(line)?.[1]).find(Boolean)
+  if (local) return ask(`this repository's own Git config sets \`${local}\`, which names a program this push would run`)
+  // A helper address (`ext::sh -c …`) is a command line of its own.
+  const helper = git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
+  if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
+  return null
 }
 
 // REST paths and GraphQL mutations that merge. Agents never merge (merge-pull-requests), and the

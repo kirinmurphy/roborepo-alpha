@@ -44,12 +44,14 @@ const allow = (nextCommand, reason = 'Rewriting Bash command to a lower-noise fo
 //
 // SAFE = read-only inspection (grep/git status|diff|log/ls) or this repo's own maintenance
 // scripts. Nothing here writes a file, deletes a ref, or runs a program the command names.
+// Each name ends at a space or the end of the command: `ls/../x`, `sort.exe` and `ls-x` are other
+// programs, which a word boundary would let through.
 const SAFE_PREFIXES = [
-  /^grep\b/,
-  /^git (status|diff|log|show)\b/,
-  /^ls\b/,
-  /^bash scripts\/(doctor|verify-install)\.sh\b/,
-  /^bash scripts\/(test\/test-cli|test\/test-install-collisions|build\/link-skills|build\/render-rules)\.sh\b/,
+  /^grep(?=\s|$)/,
+  /^git (status|diff|log|show)(?=\s|$)/,
+  /^ls(?=\s|$)/,
+  /^bash scripts\/(doctor|verify-install)\.sh(?=\s|$)/,
+  /^bash scripts\/(test\/test-cli|test\/test-install-collisions|build\/link-skills|build\/render-rules)\.sh(?=\s|$)/,
   /^bash scripts\/install\//,
 ]
 
@@ -135,7 +137,7 @@ const writesOrRuns = part => {
 // when every command in it is safe: a pipeline of safe commands and read-only filters, with no
 // `;`, `&&`, `||`, background `&`, redirection, or substitution. A `|` inside quotes splits a
 // pattern apart, which only ever fails closed.
-const READ_ONLY_FILTERS = /^(head|tail|wc|sort|uniq|cut|grep)\b/
+const READ_ONLY_FILTERS = /^(head|tail|wc|sort|uniq|cut|grep)(?=\s|$)/
 const onlySafeCommands = s => !/[;&<>`\n]|\$\(|\|\|/.test(s)
   && s.split('|').every((part, i) => (i === 0 ? SAFE_PREFIXES : [...SAFE_PREFIXES, READ_ONLY_FILTERS]).some(re => re.test(part.trim()))
     && !writesOrRuns(part.trim()))

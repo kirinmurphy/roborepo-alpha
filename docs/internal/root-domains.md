@@ -104,6 +104,13 @@ disable, and a permission change. A hook with no snapshot has no policy: the Cla
 defers to the static rules, and the Codex permission hook denies shell commands until
 `roborepo update` writes one. `scripts/cli/hook-snapshot.mjs` lists what the snapshot holds.
 
+The snapshot covers the hooks' policy and imports, not the CLI. In development mode `roborepo`
+itself runs from the checkout: the telemetry hooks call `roborepo telemetry capture`, and commands
+such as `roborepo plans` are allowed and run outside the sandbox. An agent edit to `scripts/cli` or
+to a module the CLI loads therefore runs unsandboxed at the next hook or allowed command. This is
+accepted for development installs, where the person at the keyboard is developing RoboRepo; a
+package install is not affected, because its `appRoot` is not agent-writable.
+
 ## Two entry points, two modes
 
 A machine used for both daily work and RoboRepo development has two copies of the program.

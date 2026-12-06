@@ -757,6 +757,33 @@ assert.equal(decide("git push origin feat"), "ask", "a source-only refspec follo
 assert.equal(decide("git push origin feat:feat"), "allow", "an explicit destination does not");
 gitOk(work, "config", "--unset", "remote.origin.push");
 
+// A program this repository's own config would make the push run is never covered by the verified
+// allow: an agent can write `.git/config` from inside the sandbox, and the push runs outside it.
+for (const [key, value] of [
+  ["remote.origin.receivepack", "./probe.sh"],
+  ["remote.origin.uploadpack", "./probe.sh"],
+  ["core.sshCommand", "./probe.sh"],
+  ["core.gitProxy", "./probe.sh"],
+  ["core.alternateRefsCommand", "./probe.sh"],
+  ["credential.helper", "!./probe.sh"],
+  ["credential.https://example.com.helper", "!./probe.sh"],
+  ["protocol.ext.allow", "always"],
+  ["remote.origin.pushurl", "ext::./probe.sh"],
+]) {
+  gitOk(work, "config", key, value);
+  assert.equal(decide("git push origin feat"), "ask", `local ${key} takes the verified allow away`);
+  assert.equal(decide("git push"), "ask", `local ${key} takes it away from a bare push too`);
+  assert.equal(decide("git push origin feat", { toolName: "exec_command", hookPath: codexHook, key: "cmd" }), "deny", `Codex denies a push with local ${key}`);
+  gitOk(work, "config", "--unset", key);
+}
+// The same keys in the developer's own (global) config are theirs and change nothing.
+{
+  const globalConfig = path.join(tmp, "developer.gitconfig");
+  fs.writeFileSync(globalConfig, "[core]\n\tsshCommand = ssh -o Developer=1\n[credential]\n\thelper = developers-own\n");
+  assert.equal(decide("git push origin feat", { env: { GIT_CONFIG_GLOBAL: globalConfig } }), "allow", "global transport settings keep the verified allow");
+}
+assert.equal(decide("git push origin feat"), "allow", "with the keys unset the push is verified again");
+
 // pre-push backstop: git hands it the real destination refs.
 gitOk(work, "switch", "-q", "-c", "feature");
 gitOk(work, "commit", "-q", "--allow-empty", "-m", "work");

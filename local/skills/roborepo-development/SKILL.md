@@ -115,7 +115,15 @@ Everything else (the two symlink levels, the layer table) lives in
   (`scripts/cli/hook-snapshot.mjs`). Hooks never read `REPO_ROOT`, `app-root.json`, or their own
   location, so an agent's edit here cannot change what they allow. A check that runs a hook seeds a
   snapshot with `scripts/test/lib/hook-snapshot.mjs` and passes its state root. When a hook starts
-  importing another module folder, add it to `HOOK_SNAPSHOT_ENTRIES`.
+  importing another module folder, add it to `HOOK_SNAPSHOT_ENTRIES`. The snapshot does not cover
+  the CLI: in this checkout `roborepo` runs your working tree, hooks and allowed commands included,
+  so an agent edit under `scripts/cli` or `modules/` runs unsandboxed at the next one. That is an
+  accepted limit of development installs (`docs/internal/root-domains.md`).
+- **RoboRepo's own Git transfers need a hosted remote.** The Git runner
+  (`modules/repositories/git-exec.mjs`) refuses fetch, pull, push and `ls-remote` to a local path
+  or `file:` URL, because the receiving repository's hooks would run. A check whose fixture uses a
+  local bare origin sets `ROBOREPO_ALLOW_LOCAL_GIT_REMOTES=1` (`scripts/test/lib/plan-git-fixture.mjs`
+  does).
 - **`generated/` files are install baselines, not just fixtures.** `generated/<provider>/` is both the
   tracked artifact tests diff against AND `rootConfigBaseline` (`scripts/cli/paths.mjs`), which
   install/apply merges into each provider's live home (`scripts/cli/presets.mjs`).

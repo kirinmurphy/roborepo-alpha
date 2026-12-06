@@ -171,7 +171,13 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 A generic `git push` delegates to the sibling `protected-branch-push.mjs` process using the
 original payload, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent
 identity (`agentIdentityBucket`). An allow that skipped the guard would cover a push to a protected
-branch or one that names its own transport program (`--receive-pack`, `--exec`). Only explicit allow/deny results are accepted; missing, failed, timed-out,
+branch or one that names its own transport program (`--receive-pack`, `--exec`). The guard also
+withholds its allow when the repository's own Git config (local or worktree scope) names a program
+the push would run: `remote.<name>.receivepack` or `uploadpack`, `core.sshCommand`, `core.gitProxy`,
+`core.alternateRefsCommand`, a credential helper, a `protocol.*.allow` entry, or a helper push
+address such as `ext::`. Claude then asks and Codex denies; the same keys in your global config
+change nothing. A repository that sets one of them locally on purpose (a per-repo deploy key through
+`core.sshCommand`) prompts on every agent push. Only explicit allow/deny results are accepted; missing, failed, timed-out,
 or inconclusive results deny that matched push. Chained non-push commands cannot inherit approval.
 Other matching ask rules preserve confirmation, and any matching deny wins over allow or ask.
 

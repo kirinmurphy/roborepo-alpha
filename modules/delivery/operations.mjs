@@ -46,6 +46,7 @@ export async function fetchTrackingRefs(cwd, remote) {
   ], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
   // Git's fetch diagnostics quote the remote URL, and a URL path can carry a token that Git's
   // own credential stripping misses, so the refusal names the remote but not Git's output.
+  if (result.localRemote) throw new Error(result.error);
   if (!result.ok) {
     throw new Error(`Fetch from remote ${remote} failed (exit ${result.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`);
   }

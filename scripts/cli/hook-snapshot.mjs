@@ -31,6 +31,18 @@ export function hookSnapshotDir(stateRoot) {
   return path.join(stateRoot, HOOK_SNAPSHOT_DIRNAME);
 }
 
+// Copies a file or folder as plain files and folders: every link on the way is replaced by what
+// it points to. Written out here because `fs.cpSync`'s `dereference` does not follow a link nested
+// inside a copied folder on every supported Node version.
+function copyResolved(source, destination) {
+  if (fs.statSync(source).isDirectory()) {
+    fs.mkdirSync(destination, { recursive: true });
+    for (const name of fs.readdirSync(source)) copyResolved(path.join(source, name), path.join(destination, name));
+  } else {
+    fs.copyFileSync(source, destination);
+  }
+}
+
 // Replaces the snapshot under `stateRoot` with a fresh copy from `appRoot`. Built beside the live
 // folder and swapped in, so a hook that runs meanwhile reads the old copy or the new one, never a
 // half-written manifest.
@@ -56,7 +68,7 @@ export function writeHookSnapshot(appRoot, stateRoot) {
       }
       const destination = path.join(building, entry);
       fs.mkdirSync(path.dirname(destination), { recursive: true });
-      fs.cpSync(source, destination, { recursive: true, dereference: true });
+      copyResolved(source, destination);
     }
     fs.rmSync(retired, { recursive: true, force: true });
     if (fs.existsSync(target)) fs.renameSync(target, retired);

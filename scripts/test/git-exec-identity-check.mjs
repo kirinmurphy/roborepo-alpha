@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { agentGitConfigPaths, defaultRunGit, defaultRunGitSync, runGitProcess, runGitProcessSync } from "../../modules/repositories/git-exec.mjs";
+import { agentGitConfigPaths, defaultRunGit, defaultRunGitSync, isLocalGitRemote, runGitProcess, runGitProcessSync } from "../../modules/repositories/git-exec.mjs";
 import { githubProvider } from "../../modules/forge/providers/github/index.mjs";
 import { collectGitContext } from "../../modules/developer-runtime/git.mjs";
 import { fakeManifest, fakeProvider } from "./fixtures/forge-fake-provider/index.mjs";
@@ -330,6 +330,33 @@ try {
       assert.deepEqual(ran(), ["alternates", "ext", "uploadpack"], "plain git runs the local transport programs");
       reset();
 
+      // RoboRepo's own transfers refuse a local repository: its hooks would run on the receiving
+      // side, where nothing here can switch them off. This fixture's origin is one.
+      const receiving = path.join(bare, "hooks", "pre-receive");
+      fs.writeFileSync(receiving, `#!/bin/sh\n: > "${markers}/pre-receive"\n`, { mode: 0o755 });
+      for (const args of [["fetch", "-q", "origin"], ["push", "-q", "origin", "HEAD:main"], ["ls-remote", "origin"], ["pull", "-q", "origin", "main"], ["fetch", "-q", bare], ["push", "-q", `file://${bare}`, "HEAD:main"]]) {
+        const refused = runGitProcessSync(transport, args, { timeoutMs: 20_000 });
+        assert.equal(refused.ok, false, `git ${args.join(" ")} to a local repository is refused`);
+        assert.match(refused.error, /is the local repository .*whose own hooks would run/);
+      }
+      // A hosted address rewritten to a local one, or a local push address, is refused the same way.
+      ok(transport, "remote", "add", "hosted", "https://example.invalid/acme/repo.git");
+      ok(transport, "config", `url.${bare}.insteadOf`, "https://example.invalid/acme/repo.git");
+      assert.match(runGitProcessSync(transport, ["fetch", "-q", "hosted"]).error, /is the local repository/, "insteadOf to a local path is refused");
+      ok(transport, "config", "--unset", `url.${bare}.insteadOf`);
+      ok(transport, "config", "remote.hosted.pushurl", bare);
+      assert.match(runGitProcessSync(transport, ["push", "-q", "hosted", "HEAD:main"]).error, /is the local repository/, "a local pushurl is refused");
+      ok(transport, "remote", "remove", "hosted");
+      assert.equal(runGitProcessSync(transport, ["ls-remote", "--get-url", "origin"]).ok, true, "reading an address contacts nothing and is allowed");
+      assert.deepEqual(ran(), [], "no refused transfer reached the receiving repository's hook");
+      for (const [address, local] of [["/srv/repo.git", true], ["../repo", true], ["repo.git", true], ["file:///srv/repo.git", true], ["C:/repo", true],
+        ["https://github.com/a/b", false], ["git@github.com:a/b.git", false], ["github.com:a/b", false], ["ssh://host/x", false], ["ext::sh -c x", false]]) {
+        assert.equal(isLocalGitRemote(address), local, `${address} is ${local ? "" : "not "}a local repository`);
+      }
+      fs.rmSync(receiving);
+
+      // The rest of this block is about the sending side, so it lifts the refusal as checks do.
+      process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES = "1";
       const network = { timeoutMs: 20_000, keepAgentGitConfig: true };
       assert.equal(runGitProcessSync(transport, ["fetch", "-q", "origin"], network).ok, true, "fetch works with Git's own upload program");
       ok(transport, "commit", "-q", "--allow-empty", "-m", "second");
@@ -350,6 +377,7 @@ try {
       assert.deepEqual(helpers.slice(-2), ["", "developers-own"], "the local helper is reset and the developer's own re-added");
       assert.equal(effective("core.sshCommand"), "ssh -o Developer=1", "the developer's own ssh command replaces the local one");
       process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+      delete process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES;
       reset();
     }
 
@@ -375,6 +403,65 @@ try {
       assert.equal((await defaultRunGit(outer, ["status", "--porcelain"])).ok, true);
       assert.equal(runGitProcessSync(outer, ["diff", "--stat", "HEAD"]).ok, true);
       assert.deepEqual(ran(), [], "status and diff of the outer repository run nothing from the nested one");
+
+      // A `.gitmodules` in the working tree can ask Git to look inside after all; a file an agent
+      // can write must not be able to switch the protection off.
+      fs.writeFileSync(path.join(outer, ".gitmodules"), `[submodule "nested"]\n\tpath = nested\n\turl = ./nested\n\tignore = none\n`);
+      touch(nested, "a.txt");
+      plain(outer, "status", "--porcelain");
+      assert.deepEqual(ran(), ["nested"], "with ignore = none, plain git looks inside again");
+      reset();
+      touch(nested, "a.txt");
+      assert.equal(defaultRunGitSync(outer, ["status", "--porcelain"]).ok, true);
+      assert.equal(runGitProcessSync(outer, ["diff", "--stat", "HEAD"]).ok, true);
+      assert.equal(runGitProcessSync(outer, ["diff-index", "--name-only", "HEAD"]).ok, true);
+      assert.deepEqual(ran(), [], "a submodule ignore setting does not bring the nested filter back");
+      fs.rmSync(path.join(outer, ".gitmodules"));
+
+      // A moved pointer is still a change: callers that decide "clean" must see a nested
+      // repository whose commit differs from the one recorded.
+      ok(nested, "config", "--unset", "filter.probe.clean");
+      ok(nested, "commit", "-q", "--allow-empty", "-m", "moved");
+      assert.equal(runGitProcessSync(outer, ["diff", "--name-only", "HEAD"]).stdout.trim(), "nested", "diff reports the moved pointer");
+      assert.match(defaultRunGitSync(outer, ["status", "--porcelain"]).stdout, /nested/, "status reports the moved pointer");
+      ok(outer, "add", "nested");
+      assert.equal(runGitProcessSync(outer, ["diff", "--name-only", "HEAD"]).stdout.trim(), "nested", "and the staged pointer");
+    }
+
+    // A `.git` that is not a repository is skipped, as Git skips it: the listing is cached for
+    // the repository Git really reads, so a filter added later is still neutralized.
+    {
+      const holder = path.join(root, "holder");
+      const pkg = path.join(holder, "pkg");
+      ok(root, "init", "-q", "-b", "main", holder);
+      fs.mkdirSync(path.join(pkg, ".git"), { recursive: true });
+      fs.writeFileSync(path.join(holder, ".gitattributes"), "*.txt filter=probe\n");
+      fs.writeFileSync(path.join(pkg, "a.txt"), "a\n");
+      ok(holder, "add", ".gitattributes", "pkg/a.txt");
+      ok(holder, "commit", "-q", "-m", "init");
+      assert.equal(defaultRunGitSync(pkg, ["status", "--porcelain"]).ok, true);
+      ok(holder, "config", "filter.probe.clean", `${probe} clean`);
+      touch(pkg, "a.txt");
+      assert.equal(defaultRunGitSync(pkg, ["status", "--porcelain"]).ok, true);
+      assert.deepEqual(ran(), [], "a filter added after the first read from a folder with an empty .git is neutralized");
+    }
+
+    // A developer who signs every commit (global commit.gpgsign) must not have a local key
+    // command or format chosen for them: any local signing key switches signing off.
+    {
+      const signing = path.join(root, "signing");
+      ok(root, "init", "-q", "-b", "main", signing);
+      ok(signing, "commit", "-q", "--allow-empty", "-m", "init");
+      fs.writeFileSync(path.join(root, "signs.gitconfig"), "[commit]\n\tgpgsign = true\n");
+      process.env.GIT_CONFIG_GLOBAL = path.join(root, "signs.gitconfig");
+      for (const keys of [[["gpg.format", "ssh"], ["gpg.ssh.defaultKeyCommand", `${probe} keycommand`]], [["user.signingKey", "agent-chosen"], ["gpg.program", gpgProbe]]]) {
+        for (const [key, value] of keys) ok(signing, "config", key, value);
+        const committed = runGitProcessSync(signing, ["commit", "-q", "--allow-empty", "-m", "unsigned"], { keepAgentGitConfig: true });
+        assert.equal(committed.ok, true, `commit with local ${keys.map(([key]) => key).join(" and ")}: ${committed.stderr}`);
+        assert.deepEqual(ran(), [], `local ${keys.map(([key]) => key).join(" and ")} runs nothing on a commit`);
+        for (const [key] of keys) ok(signing, "config", "--unset", key);
+      }
+      process.env.GIT_CONFIG_GLOBAL = "/dev/null";
     }
 
     // Git's own global options before the subcommand do not hide it from the diff-helper flags.

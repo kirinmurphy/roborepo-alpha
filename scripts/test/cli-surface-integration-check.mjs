@@ -13,6 +13,10 @@ import { menuItems, menuTitle } from "../cli/interactive-menu-items.mjs";
 import { noticeForShortOutput } from "../cli/interactive-menu.mjs";
 import { repoRoot } from "../cli/paths.mjs";
 
+// These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
+// refuse outside a check.
+process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES = "1";
+
 const cliPath = path.join(repoRoot, "scripts", "cli", "main.mjs");
 // A plain `expect "text"` that times out or hits eof just moves on, so a script whose keypresses
 // land on the wrong menu row still exits 0 — after waiting out every timeout. Placed right after
