@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Ready to implement. Run /plan-execute on this plan; start with A1 and A2 in group A, since lead 4 runs gh and docker commands outside the sandbox with no prompt.
+next_action: Implementation is complete and pushed; /plan-execute is running its validation loop and handoff. If this session ended first, run /plan-execute on this plan again to resume from the Review record.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -380,53 +380,53 @@ then the low-reach ones (A3, A4, D2). E2 comes last although lead 1 is high reac
 closes its cheapest path, and E2 is the largest change and alters how RoboRepo itself is
 developed. Implementation may reorder within a tier.
 
-- [ ] A1: `minimize-bash-output.mjs` (Claude and Codex) rewrites only when one of today's build,
+- [x] A1: `minimize-bash-output.mjs` (Claude and Codex) rewrites only when one of today's build,
       lint or typecheck forms sits at the program position (list under group A), and its shared
       `allow()` helper emits nothing when `dangerouslyDisableSandbox` is true, for rewrites and the
       known-safe branch alike. Extend `scripts/test/minimize-bash-output-check.mjs` with the four
       lead-4 commands, and `pnpm build` and `git status` with `dangerouslyDisableSandbox: true` (no
       `allow`), and `pnpm build`, `npm run lint`, `yarn typecheck`, `next build`, `npx tsc --noEmit`
       (still rewritten)
-- [ ] A2: both `protected-branch-push.mjs` copies return `ask` for `--receive-pack`, `--exec`, and
+- [x] A2: both `protected-branch-push.mjs` copies return `ask` for `--receive-pack`, `--exec`, and
       their `=` forms. Extend `scripts/test/protected-branch-push-check.mjs` with
       the three lead-11 forms and a plain feature push that stays `allow`; make Codex
       `permission-check.mjs` consult the guard for `push-code` in either bucket, and assert in
       `scripts/test/codex-command-permission-check.mjs` that it answers `deny` for the three forms
       with and without the agent identity installed
-- [ ] E1: the three hooks that read `temporaryLocations` refuse the home folder, its ancestors and
+- [x] E1: the three hooks that read `temporaryLocations` refuse the home folder, its ancestors and
       `/`, and expand `~` the same way; extend `repo-write-scope-check.mjs` and
       `protected-branch-push-check.mjs`
-- [ ] B: narrow `inspect-install` to read-only leaves; move `plans validate` and `plans repair` to
+- [x] B: narrow `inspect-install` to read-only leaves; move `plans validate` and `plans repair` to
       `plan-store-commands`; add `ask` rules for `telemetry disable`, `telemetry purge`,
       `git worktrees discard`; settle `plans stop-servers` (assert in
       `scripts/test/plan-suite-commands-check.mjs`, or move it to `ask` and assert that in
       `scripts/test/agent-permission-defaults-check.mjs`); add the
       allow-vs-excluded check to `scripts/test/agent-permission-defaults-check.mjs`
-- [ ] C1: move `plan-git.mjs` `git()` (60-second timeout) and the two `telemetry-capture.mjs` Git
+- [x] C1: move `plan-git.mjs` `git()` (60-second timeout) and the two `telemetry-capture.mjs` Git
       calls (1.5-second default) onto `runGitProcessSync`, with `keepAgentGitConfig: true` for merge
       and commit (through a new options parameter) and `git()`'s return shape unchanged;
       `plan-sync-base-check.mjs` and `telemetry-capture-signals-check.mjs` still pass
-- [ ] C2: neutralize every program-running key from local or worktree config in the setup both
+- [x] C2: neutralize every program-running key from local or worktree config in the setup both
       Git runners share; add the lead-9, lead-2 and lead-10 fixtures, the signed-commit fixture, and
       the merge-driver, `commit.gpgSign` and `include.path` fixtures to
       `scripts/test/git-exec-identity-check.mjs`, `scripts/test/plan-sync-base-check.mjs` and
       `scripts/test/telemetry-capture-signals-check.mjs`
-- [ ] F: `selectedRootIds` honors `defaultEnabled` only for built-in and Local workspace sources;
+- [x] F: `selectedRootIds` honors `defaultEnabled` only for built-in and Local workspace sources;
       the install preview shows `defaultEnabled` and `presentation.visibility`; extend
       `scripts/test/package-default-enabled-check.mjs` and
       `scripts/test/package-source-git-check.mjs`
-- [ ] D1: framing headers in `portal-routes-http.mjs` and removal of `/api/insights-llm`; extend
+- [x] D1: framing headers in `portal-routes-http.mjs` and removal of `/api/insights-llm`; extend
       `portal-pages-check.mjs`
-- [ ] A3: `SAFE_PREFIXES` and `READ_ONLY_FILTERS` in the Claude `minimize-bash-output.mjs` lose
+- [x] A3: `SAFE_PREFIXES` and `READ_ONLY_FILTERS` in the Claude `minimize-bash-output.mjs` lose
       `git branch` and `git mv` and refuse the lead-5 output and script-path forms; extend
       `scripts/test/minimize-bash-output-check.mjs`,
       including the dropped `node scripts/cli/main.mjs` prefix
-- [ ] A4: `repo-write-scope.mjs` treats a repository root at or above `os.homedir()` as no
+- [x] A4: `repo-write-scope.mjs` treats a repository root at or above `os.homedir()` as no
       repository and defers for harness homes, `~/.ssh`, `.git/`, `.claude/settings*.json`,
       `.mcp.json`. Extend `scripts/test/repo-write-scope-check.mjs`
-- [ ] D2: the http(s) allowlist in `package-catalog.mjs` and `config-item.js`; extend
+- [x] D2: the http(s) allowlist in `package-catalog.mjs` and `config-item.js`; extend
       `package-catalog-check.mjs` and `portal-ui/package-sources.spec.mjs`
-- [ ] E2: `recordAppRoot` (never `refreshAppRootRecord`) also snapshots `agent-permissions.json` and
+- [x] E2: `recordAppRoot` (never `refreshAppRootRecord`) also snapshots `agent-permissions.json` and
       hook-loaded modules under the state root; the five hooks that read `app-root.json` read only
       the snapshot, dropping every other source named under group E; add the new
       `scripts/test/hook-policy-snapshot-check.mjs` (with a fresh-setup case: setup alone leaves a
@@ -437,11 +437,29 @@ developed. Implementation may reorder within a tier.
       `shared-target-rows-check.mjs`, `temporary-locations-check.mjs`; update
       `local/skills/roborepo-development/SKILL.md`; remove the snapshot on uninstall and add it to
       `OWNED_STATE_ENTRIES` so `scripts/test/managed-uninstall-check.mjs` passes
-- [ ] Documentation updates listed under Documentation impact;
+- [x] Documentation updates listed under Documentation impact;
       `scripts/test/docs-reference-check.mjs` and `scripts/test/markdown-render-check.mjs` pass
-- [ ] Lower-priority hardening items, each with the check it names
-- [ ] Confirm each lead in the Validation list is encoded by one of the regression tests above, and
+- [x] Lower-priority hardening items, each with the check it names
+- [x] Confirm each lead in the Validation list is encoded by one of the regression tests above, and
       record the results; the scratch fixtures may be gone by then
+
+Results, recorded 2026-12-05 at `a8e1c2ef`. Each test below passes on the branch and fails when run
+against `main`'s source (the branch's `scripts/test` over `origin/main`'s code, in a throwaway copy):
+
+| Leads | Regression test | First failing assertion on `main` |
+| --- | --- | --- |
+| 4, 5 | `minimize-bash-output-check.mjs` | "Claude does not approve: git log \| sort -o F" |
+| 11 | `protected-branch-push-check.mjs` | "git push --receive-pack=./probe.sh origin feat" |
+| 11 (Codex) | `codex-command-permission-check.mjs` | "without the agent identity: git push --receive-pack=./probe.sh origin feature" |
+| 12, 1 (temp entries) | `repo-write-scope-check.mjs` | fails; on `main` the hook does not read the snapshot fixture, so the first failure is a fixture one |
+| 2, 3 | `agent-permission-defaults-check.mjs` | fails at import: `main` does not export the sandbox exclusion list |
+| 9, signed commit | `git-exec-identity-check.mjs` | "status runs no filter, fsmonitor, included or worktree-config program" |
+| 2 | `plan-sync-base-check.mjs` | the no-marker assertion after the sync |
+| 10 | `telemetry-capture-signals-check.mjs` | "capture ran no program from the repository's config" |
+| 7 | `package-default-enabled-check.mjs`, `package-source-git-check.mjs` | import of `isDefaultEnabled`; the install preview's "manifest asks for" line |
+| 13, 14 | `portal-pages-check.mjs` | "a portal page refuses to render in a frame" |
+| 8 | `package-catalog-check.mjs`, `portal-ui/package-sources.spec.mjs` | passes on the branch; not run against `main` |
+| 1 | `hook-policy-snapshot-check.mjs` | "writeScope reads the hook-snapshot folder" |
 
 ## Validation
 
@@ -535,3 +553,74 @@ person checks. Three things stay unchecked and do not change the fixes:
   requiring an explicit enable for every non-bundled package. The developer writes workspace
   packages, and `roborepo package dev create --default-enabled=true --workspace` stays working.
   Only packages from added sources ignore their own `defaultEnabled`.
+- 2026-12-05 — **`plans stop-servers` stays in `allow` (B, agent).** It resolves the plan to its
+  linked worktree and signals only listeners whose working directory's Git top level is that
+  worktree. `plan-suite-commands-check.mjs` already asserts that a listener in the primary checkout
+  and one in a worktree nested inside it keep running, so no assertion was added. Alternative: move
+  it to `ask`, which would add a prompt to every `/plan-close` for no gain.
+- 2026-12-05 — **The three `ask` commands get their own behavior, `discard-local-data` (B, agent).**
+  Alternative: add them to `mutate-harness-config`. They erase data or remove a worktree, which is
+  not a config change, and a separate row lets a person set them apart on the Permissions tab.
+- 2026-12-05 — **`inspect-install` lists five read-only commands (B, agent):** `telemetry status`,
+  `telemetry report`, `telemetry oracle`, `git inventory`, `git worktrees archives`. Left out after
+  reading the handlers: `git remote-sync-check` (fetches, can push, writes a file) and
+  `telemetry export`, `mark` and `experiment` (write). Cost: `roborepo telemetry mark`, which the
+  telemetry-marker skill runs, now prompts in Claude; it is sandbox-excluded, so the plan's rule
+  for a command that mutates outside the sandbox applies to it.
+- 2026-12-05 — **How each program-running key is neutralized (C2, agent).** Filters: an empty
+  command plus `required=false` in place of the plan's `cat`, because an empty command spawns
+  nothing and `required` would otherwise fail the read. Merge drivers: `git merge-file`, Git's own
+  three-way text merge. Diff helpers: `--no-ext-diff --no-textconv` on `diff`, `log`, `show`,
+  `diff-tree`, `diff-index`, `diff-files`, and `--no-textconv` on `blame`, only when a local key
+  exists. Signing: any local signing key switches `commit`, `tag` and `push` signing,
+  `log.showSignature` and `merge.verifySignatures` off, since a local `gpg.program` cannot be unset.
+  The overrides travel as `GIT_CONFIG_KEY_n` pairs, which carry a driver name holding `=`. A
+  repository whose local config includes other files is listed on every call, because an included
+  file can change without the including file's timestamp moving. A listing that fails refuses the
+  Git call.
+- 2026-12-05 — **`gpg.program` does run on a plain `git log` (C, agent finding).** With
+  `log.showSignature` set and a signed commit, Git ran the local `gpg.program`; this settles the
+  third open question. The runner now turns signature display off whenever a signing key is local.
+- 2026-12-05 — **The snapshot is `<stateRoot>/hook-snapshot`, laid out like the app folder (E2,
+  agent).** `scripts/cli/hook-snapshot.mjs` owns the list of what it holds. `app-root.json` is
+  still written, though no hook reads it now; removing the record is left out as unrelated cleanup.
+- 2026-12-05 — **A4's guards apply to writes only (agent).** A Read of `.git/config` or
+  `.claude/settings.json` inside the checkout keeps its allow: deferring reads would add a prompt
+  to routine inspection and protects nothing. Alternative: defer both.
+- 2026-12-05 — **The Codex minimizer also refuses `with_escalated_permissions` and
+  `sandbox_permissions: "require_escalated"` (A1, agent).** These are the Codex tool-input forms of
+  asking to leave the sandbox as this agent knows them; they were not verified against the Codex
+  wire schema, and an unrecognized field only ever withholds an allow.
+- 2026-12-05 — **Lower-priority hardening (agent).** All four items are done. Node's HTTP server
+  already answers 400 to an HTTP/1.1 request with no `Host`; the portal's own check covers
+  HTTP/1.0. `setCommandBucket` also refuses a single quote and control characters.
+- 2026-12-05 — **`plan-lifecycle-transitions-check.mjs` finds its stubbed Git subcommand by name
+  (C1, agent).** The test from Approval Survives Clean Merges (`d9ywaa8d`) matched `args[2]`, which
+  moved when `git()` went onto the hardened runner.
+
+## Not tested
+
+- [x] A browser refuses to render a portal page in a frame. — Verified by agent 2026-12-05 at
+      a8e1c2ef: in the desktop app's built-in browser on the worktree portal, a script added an
+      iframe of `/agents` to the `/agents` page → the frame stayed empty and the console logged
+      "Framing 'http://127.0.0.1:4319/' violates the following Content Security Policy directive:
+      "frame-ancestors 'none'"".
+- [x] Each regression test fails on `main` before its fix. — Verified by agent 2026-12-05 at
+      a8e1c2ef: ran the branch's tests over `origin/main`'s source in a throwaway copy → all 12
+      test files failed (table under Implementation plan).
+- [ ] After `roborepo update`, a live Default-mode Claude Code session prompts for
+      `gh help "pnpm build"` (before this change it ran with no prompt) and still runs `pnpm build`
+      in a project that has that script with no prompt. Steps: run `roborepo update`, start a new
+      Claude Code session in any repo with a `build` script, ask it to run each command. Expected:
+      a permission prompt for the first, none for the second. Needs a person: only the developer
+      at the keyboard sees whether the harness, a third-party system the agent cannot observe from
+      inside its own session, showed a prompt.
+- [ ] In the same session, `roborepo git worktrees discard <a throwaway worktree> --scope all`
+      shows a permission prompt, and `roborepo telemetry status` runs with none. Expected: a prompt
+      for the first, none for the second. Needs a person: only the developer sees whether the
+      harness, a third-party system the agent cannot observe, showed a prompt.
+- [ ] After this merges and `roborepo update` has run on the developer's machine, a Codex session
+      runs `git status` without the denial "manifest not found". Steps: merge, pull `main`, run
+      `roborepo update`, start Codex, ask it to run `git status`. Expected: the command runs. Needs
+      a person: it uses the developer's real harness homes and Codex account, which an agent must
+      not use, and `roborepo update` is an action the permission rules reserve to the developer.
