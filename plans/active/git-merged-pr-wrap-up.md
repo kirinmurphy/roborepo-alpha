@@ -337,6 +337,15 @@ Acceptance:
       merge evidence #129 at 6f420d7ffe25, CI passed, remote branch "would delete", worktree and
       branch already gone, "Dry run: nothing was changed."
 
+## Review
+
+### Findings
+- [x] A rerun after the host auto-deleted the branch refused the remote-branch step on a stale tracking ref — fixed (9a92985a)
+- [x] `docs/user/reference/repositories.md` still described the removed `/plan-close` discard prompt — fixed (9a92985a)
+
+### Verification
+- Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
+
 ## Risks
 
 | Risk | Mitigation |
