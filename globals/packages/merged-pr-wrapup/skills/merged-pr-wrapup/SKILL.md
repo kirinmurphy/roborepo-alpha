@@ -52,6 +52,11 @@ The JSON report has one row per step, in order, each `ok`, `skipped`, `refused`,
 | `remote-branch` | The remote branch holds commits that never landed | It was kept; name its commit |
 | `cleanup` | The worktree was kept: tracked edits never reached the base, or a guard refused | The paths or guard reason it names, and that the user decides what to do with that work |
 
+A report of `{ "ok": false, "status": "error", "reason": … }` with no rows means a Git or Git host
+call failed partway, and steps before it may already have run. Report the reason. When it is a
+certificate error (`x509`, `tls: failed to verify certificate`), rerun outside the sandbox once;
+otherwise fix what it names and rerun, which is safe.
+
 A `cleanup` row that moved leftovers names the scratch folder; tell the user the files stay there
 for 14 days after its last change.
 

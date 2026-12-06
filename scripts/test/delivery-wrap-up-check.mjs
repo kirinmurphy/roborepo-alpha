@@ -92,6 +92,37 @@ try {
   assert.equal(report.safeToArchive, true);
   console.log("✓ A remote branch the host already deleted is skipped, and a rerun is still safe to archive.");
 
+  // Work pushed to the remote branch after the merge is kept: it is in neither the local tip, the
+  // merged head, nor main.
+  scene = mergedScene("pushed-after");
+  const pusher = path.join(tmp, "pusher-pushed-after");
+  git(tmp, "clone", "--quiet", "--branch", scene.branch, scene.origin, pusher);
+  fixture.commit(pusher, "Pushed after merge", { "after.txt": "after\n" });
+  git(pusher, "push", "--quiet", "origin", `HEAD:${scene.branch}`);
+  const pushed = git(pusher, "rev-parse", "HEAD");
+  report = await run(scene);
+  assertSteps(report, { "remote-branch": "refused", cleanup: "ok" });
+  assert.match(step(report, "remote-branch").summary, /which is not in main; it was kept/);
+  assert.equal(git(scene.origin, "rev-parse", `refs/heads/${scene.branch}`), pushed, "the remote branch still holds the pushed work");
+  assert.equal(report.safeToArchive, false);
+  console.log("✓ A remote branch holding work pushed after the merge is kept and reported.");
+
+  // A dev server that does not stop keeps the remote branch, worktree, and local branch.
+  scene = mergedScene("server-running");
+  report = await run(scene, { stop: async () => ({ ok: false, supported: true, warnings: [], servers: [{ pid: 4242, ports: [3000], result: "still-running" }] }) });
+  assertSteps(report, { servers: "refused", "remote-branch": "not-run", cleanup: "not-run" });
+  assert.match(step(report, "servers").summary, /a server did not stop \(pid 4242\)/);
+  assertKept(scene);
+  console.log("✓ A dev server that keeps running stops the wrap-up before anything is removed.");
+
+  // Branch mode never targets the base branch.
+  scene = mergedScene("base-target");
+  report = await wrapUp({ cwd: scene.root, branch: "main", deps: { forge: async () => null, stateRoot } });
+  assertSteps(report, { target: "refused", "update-main": "not-run" });
+  assert.match(step(report, "target").summary, /main is the default branch/);
+  assertKept(scene);
+  console.log("✓ Branch mode refuses the default branch.");
+
   // A failed CI run for the merge commit.
   scene = mergedScene("ci-failed");
   report = await run(scene, { runs: [{ id: 7, name: "check", status: "completed", conclusion: "failure", url: "https://example.test/runs/7" }] });
@@ -189,10 +220,16 @@ try {
   assert.equal(fs.readFileSync(path.join(tmp, "plan-count"), "utf8"), "xx", "the post-merge commands ran on both runs");
   console.log("✓ Plan mode reused the recorded absorbing commit and cleaned up; a rerun skipped each mutating step and ran the post-merge commands again.");
 
-  // Plan mode refuses a plan that has not closed.
+  // Plan mode refuses a plan it cannot find, and one that has not closed.
   report = await run(scene, { plan: "own-missing" });
   assertSteps(report, { target: "refused" });
-  console.log("✓ Plan mode refuses a plan it cannot find.");
+  write(path.join(planStore, "plans/review/open-plan.md"), planDoc({ id: "rev12345", worktree: "elsewhere" }));
+  git(planStore, "add", "plans/review/open-plan.md");
+  git(planStore, "commit", "--quiet", "-m", "review plan");
+  report = await run(scene, { plan: "rev12345" });
+  assertSteps(report, { target: "refused", "update-main": "not-run" });
+  assert.match(step(report, "target").summary, /is in review\/, not completed\/; \/plan-close closes it/);
+  console.log("✓ Plan mode refuses a plan it cannot find and one that is not closed.");
 
   // The GitHub adapter's three post-merge calls, against a fake gh on PATH.
   if (process.platform === "win32") {
