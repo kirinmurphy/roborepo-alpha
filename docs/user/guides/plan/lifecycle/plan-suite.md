@@ -96,25 +96,34 @@ them, though not a move hidden inside a script or alias
 ## What Each Command Reports
 
 Every plan command ends with a report written for you coming back later, without memory of the
-chat. It reads the same way for every command:
+chat. Plan commands and work delivered without a plan share one shape, set by the response output
+rules that the plan suite turns on. Sections with nothing to say are left out:
 
-1. a headline: the plan's title and what happened to it;
-2. one sentence on what the plan is for;
-3. what changed, described as things you would notice, with a screenshot or recording for a visible
-   change and a before/after diagram for a changed flow;
-4. what needs you: each decision with its options, where each leads, and a recommendation, and each
-   action with its exact command;
-5. a short record: where the plan is, its branch, and a link to the plan document.
+| Section | What it holds |
+| --- | --- |
+| Status line | ✅ the command reached its goal, 🟡 done and waiting only on your decision, or ⛔ not done; then how many items need you |
+| Plan summary | One sentence on what the plan is for |
+| Terms (skip if familiar) | One line for each term you may not know |
+| What changed | Things you would notice, as bullets or a diagram |
+| Needs you | Only what must be settled before the next step, each as an action |
+| Confirm or update | Defaults the command chose that you may change, as `Label: value` |
+| Next step | The prompt to paste into the next session |
+| Record | The plan's branch, its path when no prompt names it, and facts such as a pull request link |
 
-Any command, flag, or name in the report is explained beside it. Commit ids, check names, file
-lists, and validator passes are left out; ask in the chat when you want them. Decisions and review
-findings are also kept in the plan document.
+The status line, next-step prompt, and record come from `roborepo plans report`, which reads them
+from the plan store, so a report cannot claim a plan closed when it did not. The next-step prompt is
+the one the Plans page copies for the same plan and command.
+
+Facts appear as `Label: value`, features the work did not change are named but not explained, and
+retries or workarounds are left out. A diagram replaces prose for connected parts, a sequence, or a
+before/after; a screenshot appears only when the screen itself is the evidence. Commit ids, check
+names, and file lists are left out; ask in the chat when you want them.
 
 Before you see the report of `/plan-promote`, `/plan-execute`, `/plan-review`, or `/plan-close`, a
-separate agent that sees only the report checks that it answers what the plan is for, what changed,
-and what you must do, and flags any term it leaves unexplained. `/plan-write` and `/plan-archive`
-write shorter reports and run the same check themselves. A plan's next action, shown on the Plans
-page, follows the same standard: one sentence you can act on without the chat.
+separate agent that sees only the report lists any term it would have to ask about, and each one
+gains a line under Terms. `/plan-write` and `/plan-archive` run the same check themselves. A plan's
+next action, shown on the Plans page, follows the same standard: one sentence you can act on without
+the chat.
 
 ## Session Titles
 
@@ -544,7 +553,7 @@ Suite commands load helper skills, each from its own package. The suite declares
 
 | Package | Relationship | What it means for you |
 | --- | --- | --- |
-| `technical-writing`, `test-harness`, `implementation-review`, `code-style`, `feature-verification` | Included | Enabling `plan-suite` turns them on, and they stay on while it is on |
+| `technical-writing`, `test-harness`, `implementation-review`, `code-style`, `feature-verification`, `response-output` | Included | Enabling `plan-suite` turns them on, and they stay on while it is on |
 
 `implementation-review` holds the review rubric that `/plan-execute`, `/plan-review`, and
 `/plan-close` share. It has no toggle or command of its own: the Agents page lists it under

@@ -2,14 +2,16 @@
 
 Every plan command ends by writing a completion report in the chat: the message it writes when it
 stops, whether it finished, refused, or needs the user. Read this reference before writing one.
-Each command's own instructions add only what is specific to it; everything here applies to all of
-them, whether or not any general output rules are enabled.
+The response output rules define the closing report shape that plan and no-plan work share; the
+plan suite turns them on. This reference adds what is specific to plan commands, and each command's
+own instructions add only what is specific to it.
 
 ## Contents
 
 - The reader
+- The report command
 - Shape
-- No unintroduced terms
+- Terms
 - Visual evidence
 - Cold-reader check
 - What to leave out
@@ -18,81 +20,73 @@ them, whether or not any general output rules are enabled.
 ## The reader
 
 Write for a cold reader: the user coming back hours later from other work, or someone who never saw
-the session. They do not remember what the plan was for, have not watched the agent build anything,
-and may not know the domain. From the report alone they must be able to answer three questions:
+the session. From the first line they see whether the run reached its goal; from the rest, what
+changed for a person and what they must do. Keep it short: facts as `Label: value`, no process
+narration, and features the work did not change named rather than explained. Technical detail
+(commit ids, check names, files, Validator passes, the Decision Log) is offered in one line and
+given when asked; much of it is already in the plan document.
 
-1. What is this plan for?
-2. What changed, for a person using it?
-3. What must I do or decide?
+## The report command
 
-A report has two layers. The first is plain context the cold reader needs, and it is always shown.
-The second is technical detail (commit ids, check names, files, Validator passes, the Decision Log),
-offered in one line and given when asked. Part of it is already in the plan document, such as the
-Decision Log and a `## Review` record; the rest the session gives in the chat. When short and self-contained
-conflict, self-contained wins: a report that drops the one sentence a cold reader needs has saved
-nothing, because the reader has to ask anyway.
+Immediately before writing the report, run:
+
+```sh
+roborepo plans report <plan> --command <plan-command> --json
+```
+
+`<plan>` is the plan's `id`, which stays valid when a transition moves the file; pass the plan's
+current path only when it has no `id`. `<plan-command>` is this command's name, such as
+`plan-close`. Add `--outcome not-done` whenever this run did not reach its goal, even when the plan
+already sits in the command's goal folder: a refused revision of a saved plan, or a `/plan-execute`
+run on a review plan that stops because its worktree is missing. It lowers the status and never
+raises it. Pass `--base <branch>` when the base is not `main`.
+
+Copy its `statusLine`, `nextSteps`, and `record` unchanged. The status line marks the outcome ✅,
+🟡, or ⛔ and names the plan; each next step is a prompt to paste, with its label when it has one;
+the record holds the plan's path when no prompt carries it, and its branch. The only addition is
+the needs-you line under the status line. When the command exits 1 because the plan does not
+resolve, write the ⛔ status line yourself, with the reason and the path of any draft file.
 
 ## Shape
 
-In this order, skipping any section that would be empty. Separate sections with a `━` rule in a
-report longer than one screen.
+The response output rules' closing report, with these plan columns:
 
-1. **Headline.** One bold line naming the plan by its H1 title and what happened to it, with the
-   plan's id in parentheses on first mention only.
-2. **What this plan is for.** One sentence a cold reader understands. Write it fresh for this
-   reader rather than copying the plan's Summary, which was written for someone reading the plan.
-3. **What changed.** Each change as something a person would notice: what they can now do, what
-   behaves differently, what the command did to the plan. Outcome first; the mechanism only when
-   the reader needs it to act. Visual evidence goes here (see Visual evidence).
-4. **Needs you.** Everything the reader must do or decide, in the order to do it:
-   - each decision with its options, what each option leads to, and a recommendation;
-   - each action with why it matters and the exact command when there is one.
-   The last item is the next command, when there is one. When nothing needs the reader, say so.
-5. **Record.** A short lookup block: the plan's store-relative path, its lifecycle folder, the
-   branch when there is one, and a link to the plan document. End with a one-line offer of the
-   technical detail.
+| Section | In a plan report |
+| --- | --- |
+| Status line | The command's `statusLine`, then the needs-you line |
+| Plan summary | One sentence a cold reader understands on the plan's goal, never this run's outcome. Write it fresh rather than copying the plan's Summary |
+| Terms (skip if familiar) | One line per term, as Terms below describes |
+| What changed | Each change as something a person would notice, outcome first, as bullets or a diagram. Visual evidence goes here. Sections the command adds follow it |
+| Needs you | Only what must be settled before the next step, each as an action. A decision names its options and a recommendation |
+| Confirm or update | Defaults the run chose that the reader may change, such as a priority or filename prefix |
+| Next step | Each of the command's `nextSteps`, fenced, under its label |
+| Record | The command's `record`, plus one line for each fact the reader needs that no other section shows, such as a pull request link or a server left running |
 
-```text
-Record
-- Plan: "<title>" (<id>), <store-relative path>
-- Lifecycle: <where the plan is now>
-- Branch: <branch> | none
-- Details: decisions and findings the plan records are in the plan document; ask here for any detail
-```
+Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.
+Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.
 
-Add a Record line only for a non-default fact the prose did not state, such as a shareable link or
-a server left running.
+Lines other rules fix at the end of a reply, such as `Verified:` lines, follow the Record.
 
-## No unintroduced terms
+## Terms
 
-Every term, command, flag, plan id, file, or internal name in the report is either explained in
-plain words in the report itself or is common knowledge for a developer. A command or identifier
-appears only beside a plain description of what it does; the description comes first.
-
-Not self-contained:
-
-> Delivery refusals name the field that failed, such as `head commit is X, expected pushed head Y`.
-
-Self-contained:
-
-> When the new `roborepo delivery` commands refuse to open or update a pull request, the error now
-> says which value was wrong, for example the commit it found and the commit it expected.
-
-A term explained earlier in the session does not count: the reader returns to the report cold.
+Every term, command, flag, file, or internal name the reader may not know gets one line under Terms
+(skip if familiar), in plain words, and nothing is explained inline. Common developer knowledge and
+the plan's own title and id need no line. A term explained earlier in the session still needs one:
+the reader returns to the report cold.
 
 ## Visual evidence
 
-- A change visible in an interface comes with a screenshot or recording.
-- A change to a flow or sequence comes with a before/after diagram.
-- When such a change has neither, the report says why in one line.
+- A relationship among three or more parts, a sequence, or a before/after is a diagram, and the
+  prose it replaces is removed.
+- A screenshot appears only when the screen itself is the evidence, such as a visual defect. When
+  the reader can open the page, a link is enough.
 
 Reuse evidence `/plan-execute` or `feature-verification` already captured; do not capture it again
-for the report. Put images in the conversation, not only a path to them. A diagram illustrates; it
-never stands in for a check that did not run.
+for the report. A diagram illustrates; it never stands in for a check that did not run.
 
 ## Cold-reader check
 
-Before delivering the report, test it the way a cold reader would meet it.
+Before delivering the report, test its terms the way a cold reader would meet them.
 
 | Command | Check |
 | --- | --- |
@@ -104,25 +98,20 @@ task is reading comprehension. Give it only the drafted report, never the plan, 
 account of the session, with this instruction:
 
 ```text
-You are reading a report with no other context. Using only the report, answer:
-1. What is this plan for?
-2. What changed, for a person using it?
-3. What must the reader do or decide?
-Then list every term, command, flag, id, or name you would have to ask about before you could act
-on the report: one it uses without saying in plain words what it is or does. Do not list common
-developer knowledge, the plan's own title and id, or a term the report describes, even briefly.
-Do not guess from outside knowledge.
+You are reading a report with no other context. List every term, command, flag, id, or name you
+would have to ask about before you could act on the report: one it uses without a line in its
+Terms section. Do not list common developer knowledge or the
+plan's own title and id. Do not guess from outside knowledge.
 ```
 
-Compare its three answers with what the report was meant to say. If any answer is wrong or missing,
-or the term list is not empty, rewrite the report and check again. Allow at most two rewrites, then
-deliver; if the last check still flagged terms or wrong answers, say in one line which ones.
+Each flagged term gains a line under Terms; nothing is explained inline. Check again after the
+change. Allow at most two rewrites, then deliver; if the last check still flagged terms, say in one
+line which ones.
 
 **In-session self-check.** Where no subagent is available, and for the two commands that always use
-it, run the same test as a separate step: reread the report as if seeing it for the first time,
-answer the three questions from the report alone, and list each term beside the place in the report
-where it is introduced. A term with no such place is unexplained. Rewrite and repeat under the same
-two-rewrite cap.
+it, run the same test as a separate step: reread the report as if seeing it for the first time and
+list each term beside its line under Terms. A term with no line is unexplained. Rewrite and repeat
+under the same two-rewrite cap.
 
 The check is not shown to the user unless the cap was reached.
 
@@ -133,6 +122,7 @@ Unless it is the point of an exception or the reader needs it to act:
 - commit ids;
 - counts of tasks, decisions, findings, passes, or checks;
 - a passing gate, a clean validation pass, or a passing preflight;
+- retries, sandbox reruns, and tool workarounds;
 - file lists, Git status, validator output, and Decision Log entries;
 - anything already said earlier in the report.
 

@@ -24,6 +24,7 @@
     "managed-uninstall-check.mjs",
     "uninstall-process-isolation-check.mjs",
     "plan-suite-skills-check.mjs",
+    "plan-suite-report-check.mjs",
     "skill-package-boundaries-check.mjs",
     "backlog-order-check.mjs",
     "backlog-model-check.mjs",
