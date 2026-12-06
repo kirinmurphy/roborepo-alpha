@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: Read CI on pull request #135 at its head; when green, submit the plan for review with roborepo plans submit.
+next_action: Run /plan-review on this plan to review the wrap-up command, the two skills, and the fixes made after the validation loop's cap; then decide whether the remote-branch deletion should be conditional on the checked tip.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -367,6 +367,8 @@ Acceptance:
 - Validation pass 7 at 5f8c10c4 (fresh-context subagent): 1 actionable `fix` finding, fixed in ed13a970.
 - Validation pass 8 at ed13a970 (fresh-context subagent): 3 actionable `fix` findings, fixed in 642b747d. The loop ended at its eight-pass cap, so these fixes were not revalidated; `/plan-review` runs its own validator over them.
 - Checks at 642b747d (all exit 0): delivery-wrap-up (27 checks), delivery-operations, delivery-update-main, delivery-post-merge-commands, forge-provider-contract, worktree-lifecycle, plan-suite-commands, plan-suite-skills, cli-command-catalog, skill-trigger-fixtures, docs-reference; `bash scripts/doctor.sh --quiet` passed (103 checks); `git diff --check` clean.
+- CI fixes after the loop (not revalidated by a Validator; `/plan-review` covers them): 26874e34 skips wrap-up in the bare dry-run purity sweep; 6a1d57a3 rewords a test probe the main-module guard grep flagged; 9265556c expects `quick-change-close` in Development Workflows. Review-comment fixes in 99fb8006.
+- CI on PR #135 at 99fb8006: check (ubuntu-latest) pass, check (macos-latest) pass after one `roborepo delivery retry-ci` (the first attempt failed in an unrelated Portal UI Playwright teardown, `route.fetch: Test ended`, in a Tokens-page spec), windows-installer pass.
 
 ## Risks
 
