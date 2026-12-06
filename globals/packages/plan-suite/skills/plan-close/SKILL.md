@@ -363,7 +363,8 @@ exact ancestry result, and the content-level check that is still needed. For a s
 name the approved commit, the branch tip, the authored commits, and the changed paths. Preserve all open issues in the
 plan's lifecycle folder; never check off a `## Not tested` entry here.
 
-End every blocked or refused report with: **Would you like help resolving any of these issues?**
+End the Needs you section of every blocked or refused report with: **Would you like help resolving
+any of these issues?** Next step and Record follow it, as in every report.
 If the user says yes, help with the listed issues without silently changing their confirmation,
 approval, or merge decisions.
 

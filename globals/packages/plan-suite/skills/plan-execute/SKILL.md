@@ -483,7 +483,7 @@ Before the final report in every execution mode (start, resume, and review findi
 reporting checklist. It builds on `/plan-write`'s `references/completion-report.md`, the shape
 every plan command shares, including the checker agent that reads the report before the user does.
 Include all applicable reporting obligations, behavioral evidence or its stated limitation,
-verification results, blockers, and the next user command.
+verification results, blockers, and the next step the report command prints.
 
 ## Boundaries
 

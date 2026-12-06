@@ -109,8 +109,8 @@ Never ask the user to enable a package.
       prompt, when the plan does not meet the `ready/` requirements: fix them, save, and run it again.
     - **Not ready** (material questions remain): leave the plan where it is, and report what this run
       saved.
-15. After the promotion report, show the `/plan-execute` instruction for a promoted plan using its
-    store-relative path, such as `plans/ready/x.md`, ready to paste into a new session.
+15. Write the report (see Completion Result). Its next step, printed by the report command, is the
+    prompt that starts a promoted plan; write no other.
 16. Stop before implementation. Never invoke `/plan-execute` yourself.
 
 ## Decision Policy

@@ -608,6 +608,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "## Confirm or update",
   ]);
   assertNoOwnReportWording("plan-execute final-report.md", executeReport);
+  // The whole skill, not only its report section: a workflow step can carry a prompt of its own.
+  assert.ok(!readSkill("plan-promote").includes("show the `/plan-execute` instruction"), "plan-promote: no hand-written start prompt");
+  assert.ok(!readSkill("plan-execute").includes("the next user command"), "plan-execute: the next step comes from the report command");
   const closeSkill = readSkill("plan-close");
   const handOff = closeSkill.slice(closeSkill.indexOf("### 11. Hand off to dependent follow-up plans"), closeSkill.indexOf("## Refusal and blocker reporting"));
   assert.ok(!/`\/plan-(promote|execute|review) <path>`/.test(handOff), "plan-close: the follow-up prompt comes from the report command, not the skill");
