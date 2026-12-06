@@ -183,6 +183,16 @@ try {
     assert.deepEqual(hookList("POLICY_ENTRIES"), [...POLICY_ENTRIES], "the push guard's policy file list matches hook-snapshot.mjs");
     assert.deepEqual(hookList("POLICY_GUARDED_COMMANDS"), POLICY_GUARDED_COMMANDS.map((command) => [...command]), "and so does its guarded command list");
 
+    // Everything the installer copies from generated/ into a harness home is policy: a row added
+    // to the install manifest must come with a POLICY_ENTRIES entry.
+    const installed = fs.readFileSync(path.join(repoRoot, "manifests/platform/manifest.tsv"), "utf8").split("\n")
+      .filter((line) => line && !line.startsWith("#")).map((line) => line.split("\t")[2])
+      .filter((source) => source?.startsWith("generated/"));
+    assert.ok(installed.length > 0);
+    for (const source of installed) {
+      assert.ok(POLICY_ENTRIES.some((entry) => source === entry || source.startsWith(`${entry}/`)), `${source}, which the installer copies into a harness home, is in POLICY_ENTRIES`);
+    }
+
     const app = path.join(tmp, "policy-app");
     for (const entry of POLICY_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(app, entry), { recursive: true });
     const policyState = path.join(tmp, "policy-state");
@@ -231,10 +241,15 @@ try {
     // The hook wiring update merges into each harness's settings counts too: a new entry there
     // installs a hook.
     writeHookSnapshot(app, policyState);
-    for (const wiring of ["globals/harnesses/claude/hooks-claude.json", "globals/harnesses/codex/hooks-codex.json"]) {
+    // So does the pre-rendered harness config the installer merges into each harness home.
+    for (const wiring of [
+      "globals/harnesses/claude/hooks-claude.json", "globals/harnesses/codex/hooks-codex.json",
+      "generated/claude/settings.json", "generated/codex/config.toml", "generated/codex/hooks.json",
+      "generated/codex/rules/roborepo.rules", "generated/gemini/policies/generated-permissions.toml",
+    ]) {
       const file = path.join(app, wiring);
       const text = fs.readFileSync(file, "utf8");
-      fs.writeFileSync(file, text.replace("{", '{"agent-added":1,'));
+      fs.writeFileSync(file, `${text}\n# agent-added\n`);
       assert.match(guard(HOOKS.claudePush, "roborepo update").permissionDecisionReason, new RegExp(wiring.replaceAll(".", "\\.")), `an edit to ${wiring} asks`);
       fs.writeFileSync(file, text);
     }

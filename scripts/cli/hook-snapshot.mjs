@@ -46,6 +46,13 @@ export const POLICY_ENTRIES = Object.freeze([
   // entry added here would install a hook as surely as a new hook file.
   "globals/harnesses/claude/hooks-claude.json",
   "globals/harnesses/codex/hooks-codex.json",
+  // The pre-rendered harness config the installer merges or copies into each harness home
+  // (manifests/platform/manifest.tsv): permission rules and hook entries.
+  "generated/claude/settings.json",
+  "generated/codex/config.toml",
+  "generated/codex/hooks.json",
+  "generated/codex/rules",
+  "generated/gemini/policies",
 ]);
 // The record of what the snapshot's writer applied: { appRoot, files: { <relative path>: sha256 } }.
 export const APPLIED_POLICY_FILENAME = "applied-policy.json";

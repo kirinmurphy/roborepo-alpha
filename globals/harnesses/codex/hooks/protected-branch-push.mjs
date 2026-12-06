@@ -2182,6 +2182,11 @@ const POLICY_ENTRIES = [
   'globals/harnesses/codex/hooks',
   'globals/harnesses/claude/hooks-claude.json',
   'globals/harnesses/codex/hooks-codex.json',
+  'generated/claude/settings.json',
+  'generated/codex/config.toml',
+  'generated/codex/hooks.json',
+  'generated/codex/rules',
+  'generated/gemini/policies',
 ]
 const POLICY_GUARDED_COMMANDS = [['roborepo', 'update']]
 
