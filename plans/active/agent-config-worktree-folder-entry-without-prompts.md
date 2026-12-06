@@ -327,7 +327,9 @@ allow rule removes the approval, but the command still runs inside Codex's sandb
 `git fetch` and `git worktree add` both fail (see "Why Codex cannot create a worktree inside its
 sandbox").
 
-Codex gets past it by escalating, which the owner chose (see the Decision Log). The Codex rule
+Codex gets past it by escalating, which the owner chose (see the Decision Log). The live check on
+2026-12-06 found escalation unnecessary: an allowed command already ran outside Codex's sandbox (see
+the Decision Log entry of that date); the rule keeps escalation as the fallback. The Codex rule
 fragment `globals/system/rules/codex/90-codex-specific.md` tells Codex agents to ask to run
 `roborepo delivery` commands, including `roborepo delivery worktree`, outside the sandbox. The
 existing `guarded-delivery` allow rule in `rules/roborepo.rules` should then approve that request
@@ -629,3 +631,11 @@ Live acceptance, after `roborepo update`:
 ### Verification
 - Validation pass 1 at 864eaaa7 (fresh-context subagent): not clean; 3 fix findings fixed in
   c106bee3, 1 escalated.
+- Validation: clean on pass 2 at c106bee3 (fresh-context subagent). Its two notes: the plan body's
+  Codex escalation text (pointer added to section 5), and that the Codex rule's "run outside the
+  sandbox" rests on one `codex exec` run with approval `never`, which the open Codex entry under
+  Not tested confirms after merge.
+- Checks at c106bee3: worktree-lifecycle, protected-branch-push, docs-reference passed; pre-push ran
+  doctor (102 checks). A mutation run without the `default` guard in `worktreeFolder` made
+  worktree-lifecycle fail as intended. cli-surface-integration failed once on an interactive menu
+  assertion this diff does not touch, then passed on rerun and on origin/main code.
