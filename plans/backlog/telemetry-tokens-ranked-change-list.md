@@ -249,8 +249,11 @@ run's failure signature changed from the last failing run, and the metric alread
 full-suite runs where it did not. The rule and the metric share that one test, exported from
 `scripts/cli/telemetry-metrics.mjs` as `isFullSuite` is today.
 
-The rule sizes through the waste ledger (`scripts/cli/telemetry-waste.mjs`), so the actions'
-figures never count a token twice. The ledger files each capture under the category that
+The rule sizes through the waste ledger (`scripts/cli/telemetry-waste.mjs`), as `document_reads`
+and `redundant_test_runs` do, so those three figures never count a token twice among themselves.
+`oversized_tool_output` and `repeated_commands` size from their own detectors, so a capture can
+also appear in one of those figures. The figures are therefore not additive, and the page never
+sums them: the headline uses the largest action alone. The ledger files each capture under the category that
 nominates the most tokens for it, and breaks a tie by category order. The new category goes last
 in `WASTE_CATEGORIES`:
 
