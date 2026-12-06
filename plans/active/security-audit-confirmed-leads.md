@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Run validation pass 7 over f9eacd84 and eee5bda0 (the roborepo update gate), fix its findings, then push the feature branch, update PR 127, request a review, follow CI, and submit.
+next_action: Run validation pass 8 (the last the loop allows) over a22b6c3a and the base merge 81ff2a4f, fix its findings, then push the feature branch, update PR 127, request a review, follow CI, and submit.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -732,6 +732,8 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 
 - [x] C: a remote name Git resolves without `git remote` listing it (a rewrite rule, a folder, a legacy remote file) still reached a local repository — fixed (a1e89fb8)
 
+- [x] D: the hook wiring update merges into each harness's settings (`hooks-claude.json`, `hooks-codex.json`) was not part of the checked policy, so an added hook entry installed unprompted — fixed (a22b6c3a)
+
 ### Verification
 - Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
 - CI at a8e1c2ef: failed on both legs in `test-cli.sh` at "codex hooks: permission-check decides exec_command's cmd" and "does not allow a chained command", which seeded the hook's manifest through `install-state.json`; fixed in a0f58b08.
@@ -746,4 +748,6 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Validation pass 5 at 2700f9a2 (fresh-context subagent): 1 blocking, 1 actionable, both fixed in a1e89fb8: the pass-through for an unlisted remote name added in 2700f9a2 let Git resolve that name to a local repository; the doc's guarantee was wrong for those inputs until the fix. The same commit covers a local push default, `fetch.all` and an abbreviated `--all`, which the pass listed outside its scope.
 - Validation: clean on pass 6 at a1e89fb8 (fresh-context subagent): no blocking or actionable findings. Its one note (Git also tries `<name>.git` for an unlisted remote name) is fixed in f9eacd84, which no pass has revalidated.
 - Handoff, base merge: `roborepo plans sync-base --base main` merged `6d5608c7` cleanly as 9324cd09 (local, not pushed). On the merged tree `node scripts/build/render-agent-permissions.mjs --check` fails with drift in the Claude, Gemini and Codex rule files, because `6d5608c7` changed the manifest without re-rendering; `main` has the same drift. Resolved in eee5bda0 by the user's answer to Q5: the render check passes and `bash scripts/doctor.sh --quiet` passes.
-
+- Checks at eee5bda0: `node scripts/build/render-agent-permissions.mjs --check` current; `bash scripts/doctor.sh --quiet` passed; `npm test` → 425 passed, 0 failed.
+- Validation pass 7 at eee5bda0 (fresh-context subagent): 1 actionable, fixed in a22b6c3a; no blocking. Notes: package hooks are outside the checked policy (an agent decision); every `roborepo` command now runs the push guard's full walk; the loose `roborepo … update` match can over-ask while the policy differs; the first agent update after this lands prompts once. f9eacd84 had no findings.
+- Handoff, second base merge: `roborepo plans sync-base --base main` merged `89384654` (main's re-render of the permission files) and `b018e16e` as 81ff2a4f. Conflicts in the three generated permission files, resolved by re-rendering from the merged manifest, and in `scripts/cli/package-state.mjs`'s imports. Afterwards the package graph, lifecycle, default-enabled and git-source checks, the permission defaults and snapshot checks, and `doctor` passed.
