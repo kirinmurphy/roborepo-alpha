@@ -242,10 +242,10 @@ its path. The record the command returns therefore holds three kinds of line at 
 path, whenever no next-step prompt names this plan, which includes every plan in `completed/` or
 `archived/`; the branch of the linked worktree named in the plan's `worktree:` field, found with
 `findLinkedWorktree` in `modules/plan-suite/plan-git.mjs`, when that worktree exists; and, for a
-completed plan, one `Waiting: "<title>" (<id>), on <ids>` line per held dependent.
+completed plan, one `Waiting: "<title>" (<id>), on <ids or blockers>` line per held dependent.
 
-Under `plan-promote`, `--outcome not-done` also makes the next step another `/plan-promote`, since a
-refused promotion is not ready to execute.
+Under `plan-promote`, `--outcome not-done` also makes the next step another `/plan-promote`, except for a completed
+or archived plan, since a refused promotion is not ready to execute.
 
 The command's logic lives in a new module, `modules/plan-suite/report-lines.mjs`. It reuses the
 approval reader behind `roborepo plans approval`, which is why it takes `--base`.
@@ -443,6 +443,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - run-checks --filter plan-suite 7/7, response-output 1/1, skill 10/10, config rules --check current, skill audit exit 0 at 8db83321
 - run-checks --filter package 18/19 locally at 8db83321: package-catalog-check fails only because this machine's live package view lists the owner's local workspace packages after `tighten`; the branch touches no catalog file and CI (no local packages) is green at the same commit
 - Validation pass 8 at 8db83321 (fresh-context subagent, covering 030b53e4..4743cac6 and the base merge): two actionable escalate findings (above), one note on the zero needs-you wording, fixed in d4f21f2f (response-output and plan-suite checks pass)
+- Validation: clean on pass 9 at d4f21f2f (fresh-context subagent, scoped to d4f21f2f and the plan text updated for the two decisions): no blocking or actionable findings; two plan-text notes fixed in the plan; two notes left (plans-portal.md:469 omits the completed/archived exception for a refused promotion; no test pins that exception)
 
 ### Result
 - Status: pending
