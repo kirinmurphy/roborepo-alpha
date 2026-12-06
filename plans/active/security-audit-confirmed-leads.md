@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Resume with /plan-execute. Validation pass 2 fixes sit uncommitted in the worktree and are not yet verified (brace and quoted-program forms in the hooks, nested repositories and core.alternateRefsCommand in the Git runner, symlinks in the hook snapshot, dangling links and ~/.roborepo temp entries in the write guard). Run the affected checks, commit, push, record pass 2 under Review, then run pass 3. Two pass-2 findings need the user (a local push URL whose receiving hooks run; the list-then-run race in the Git runner) and belong under Open questions beside Q1 and Q2.
+next_action: Answer the four entries under Open questions (Q1 to Q4). Then run /plan-execute on this plan to apply the answers, finish validation and submit.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -513,7 +513,7 @@ person checks. Three things stay unchecked and do not change the fixes:
 - Whether `gpg.program` runs during RoboRepo's `git log` reads: settled, it does (see the Decision
   Log), and the runner now prevents it.
 
-Two decisions from validation pass 1 are open. Neither blocks an implementation task; each keeps
+Four decisions from validation passes 1 and 2 are open. Neither blocks an implementation task; each keeps
 one review finding open, so the plan stays in `active/` until they are answered.
 
 **Q1. Should the push guard ask when the repository's own config names a transport program?**
@@ -547,6 +547,34 @@ moved the five hooks' policy and imports to a snapshot; it does not cover the CL
 
 Blocked rather than decided: it changes how RoboRepo itself is developed or what the plan's Goals
 claim. Blocks: review finding 7.
+
+**Q3. A push or fetch whose URL comes from local config can reach a local repository whose own
+hooks run. Refuse it, or disarm the receiving side?** Evidence (validator pass 2, confirmed by
+running): with a local `remote.origin.pushurl`, or `url.<local path>.insteadOf`, the plan store's
+push went to a local repository and that repository's `pre-receive` hook ran. The runner's
+`core.hooksPath=/dev/null` applies to the sending side only.
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Refuse a fetch or push whose resolved URL is a local path or `file:` URL when local config supplied it (recommended) | No program on the receiving side can run; a real plan store lives on a hosted remote | A developer who keeps `origin` as a local bare repository can no longer use the plan store there; test fixtures need an explicit allowance |
+| B. For local URLs only, pass a `--receive-pack` and `--upload-pack` that turn the receiving side's hooks off | Local remotes keep working | Depends on the receiving Git honoring `-c core.hooksPath`; more moving parts to keep correct |
+| C. Leave it | Nothing changes | `roborepo plans save`, allowed and unsandboxed, can run an agent-written hook |
+
+Blocked rather than decided: A changes what remotes the plan store accepts, and B is a design with
+its own risks. Blocks: the open review finding that names Q3.
+
+**Q4. The Git runner lists a repository's config, then runs Git: two steps. Accept the gap between
+them, or close it?** Evidence (validator pass 2, confirmed by running): a background loop swapping
+`.git/config` between a clean and a filter-carrying version got the filter to run after 15
+`status` reads.
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Accept and document it (recommended) | It needs a sandboxed background process timed against RoboRepo's reads; the guard still closes every case where config is simply set | The guarantee is "not by setting config", not "never" |
+| B. Stop reading the working tree's config for these reads, by running Git against a private copy of the config | Closes the race | A second copy to keep in step; changes how every read finds its repository |
+
+Blocked rather than decided: B is a redesign of the runner, and A weakens the plan's stated
+invariant for group C. Blocks: the open review finding that names Q4.
 
 ## Documentation impact
 
@@ -680,8 +708,19 @@ claim. Blocks: review finding 7.
 - [x] E1: a wildcard or harness-home entry (`~/*`, `~/.ssh`) restored the escalation — fixed (a0f58b08)
 - [ ] E: the CLI that hooks and allowed commands run comes from the development checkout — escalated, see Open questions Q2
 - [x] Validation: the lead-8 tests were not shown failing on `main` — fixed (a0f58b08), see Not tested
+- [x] A3: a quoted program name (`sort'' -o F`) and brace words (`git diff {--output=F,HEAD}`) kept the allow — fixed (a433b067)
+- [x] A2: `git push origin {--receive-pack=./p.sh,feat}` was verified — fixed (a433b067)
+- [x] C: a nested repository recorded in the index ran its own filter on status and diff — fixed (a433b067): reads ignore submodules and nothing recurses into one
+- [x] C: a local `core.alternateRefsCommand` ran on fetch and push — fixed (a433b067)
+- [ ] C: a local push URL or `insteadOf` sends RoboRepo's push to a local repository whose hooks run — escalated, see Open questions Q3
+- [x] E2: the snapshot copied a symlinked manifest or module as a link back into the checkout — fixed (a433b067)
+- [ ] C: listing a repository's config and running Git are two steps a background process can race — escalated, see Open questions Q4
+- [x] A4: a dangling link (`notes.txt` to a not-yet-existing `.claude/settings.local.json`) was approved — fixed (a433b067)
 
 ### Verification
 - Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
 - CI at a8e1c2ef: failed on both legs in `test-cli.sh` at "codex hooks: permission-check decides exec_command's cmd" and "does not allow a chained command", which seeded the hook's manifest through `install-state.json`; fixed in a0f58b08.
+- Validation pass 2 at a0f58b08 (fresh-context subagent): 6 blocking, 2 actionable, 2 notes. Six fixed in a433b067; two escalated. The notes (a `~/.roborepo/*` temporary-location entry survived the filter; two comments misstated the code) are fixed in the same commit.
+- Checks at a433b067: `npm test` → 425 passed, 0 failed; 126 of 129 affected checks passed, and of the other three `claude-sandbox-enforcement-check.mjs` passed on a rerun (its first run hit the account's usage limit), `package-install-smoke.mjs` runs only through npm, and `package-catalog-check.mjs` reads the machine's real workspace packages.
+- CodeRabbit review requested at a433b067: started.
 
