@@ -1,6 +1,6 @@
 ---
 name: quick-change-close
-description: Use after a quick change's pull request has merged, when no plan owns the work, to confirm it landed and clean up: "/quick-change-close", "the PR merged, clean up", "wrap up the merged PR". Updates main, proves the merge, runs the repo's post-merge commands, removes the worktree and branches, then says whether the session is safe to archive. Do not use when a plan owns the work (use /plan-close), for pull requests that are still open, or for merging a pull request.
+description: Use after a quick change's pull request has merged, when no plan owns the work, to confirm it landed and clean up, as in "/quick-change-close", "the PR merged, clean up", or "wrap up the merged PR". Updates main, proves the merge, runs the repo's post-merge commands, removes the worktree and branches, then says whether the session is safe to archive. Do not use when a plan owns the work (use /plan-close), for pull requests that are still open, or for merging a pull request.
 ---
 
 # Quick Change Close

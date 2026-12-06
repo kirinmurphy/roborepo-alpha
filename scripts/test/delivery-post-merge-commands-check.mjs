@@ -84,8 +84,11 @@ function commit(repo, file, content) {
   git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", `Write ${file}`);
 }
 
+// An inherited GIT_DIR or GIT_WORK_TREE (a hook's environment) would point these fixture commands at
+// the invoking repository instead of the temporary one.
 function git(cwd, ...args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|PREFIX)$/.test(name)));
+  const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout.trim();
 }

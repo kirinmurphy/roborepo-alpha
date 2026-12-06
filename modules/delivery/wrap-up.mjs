@@ -110,8 +110,12 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   const protectedBranches = new Set([defaultBranch, base]);
   const target = plan ? await planTarget(primary, cwd, plan) : await branchTarget(primary, cwd, branch);
   report.target = target.public;
-  if (!plan && protectedBranches.has(target.public.branch)) {
-    target.refusal = `${target.public.branch} is ${target.public.branch === defaultBranch ? "the remote's default branch" : "the base branch"}; name the merged branch with --branch`;
+  // In plan mode too: a plan whose worktree has the base branch out must not lose that branch.
+  if (target.public?.branch && protectedBranches.has(target.public.branch)) {
+    const which = target.public.branch === defaultBranch ? "the remote's default branch" : "the base branch";
+    target.refusal = plan
+      ? `the plan's worktree has ${target.public.branch} checked out, which is ${which}; it is never removed`
+      : `${target.public.branch} is ${which}; name the merged branch with --branch`;
   }
   if (target.refusal) {
     report.add("target", "refused", target.refusal, target.evidence);
@@ -329,7 +333,13 @@ async function mergeEvidence({ primary, forge, target, base, tip }) {
 async function proveLanding({ primary, target, baseRef, tip, mergedPullRequest }) {
   if (!target.branch || !tip) {
     if (target.record && !target.worktreeName) return { status: "skipped", summary: "implemented on the base branch", evidence: { absorbingCommit: null } };
-    return { status: "skipped", summary: "the local branch is already gone", evidence: { absorbingCommit: target.recordedAbsorbingCommit ?? null } };
+    // With no local branch to check, the merged commit itself must still be in the base before the
+    // remote branch may be deleted: the base could have been reset since the merge.
+    const merged = mergedPullRequest?.mergeCommit?.oid || target.recordedAbsorbingCommit || null;
+    if (merged && (await git(primary, ["merge-base", "--is-ancestor", merged, baseRef])).code !== 0) {
+      return { status: "refused", summary: `the local branch is gone, and the merged commit ${short(merged)} is not in ${baseRef}`, evidence: { base: baseRef, absorbingCommit: merged } };
+    }
+    return { status: "skipped", summary: "the local branch is already gone", evidence: { absorbingCommit: merged } };
   }
   let landing;
   if (target.record) {
@@ -419,6 +429,8 @@ function cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, dryRun }
     stateRoot: d.stateRoot,
     apply: !dryRun,
     remove: target.worktree?.name ?? target.worktreeName ?? target.branch,
+    // A worktree name selects only that worktree, never another one whose branch has that name.
+    exactName: Boolean(target.worktree?.name ?? target.worktreeName),
     confirm: true,
     baseRef,
     ...(plan ? { plan: target.record.plan.id, base } : {}),

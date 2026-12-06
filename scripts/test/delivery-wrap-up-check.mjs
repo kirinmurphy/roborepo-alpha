@@ -189,6 +189,35 @@ try {
   assertKept(scene);
   console.log("✓ Branch mode refuses the default branch, also under another --base, and a branch the primary checkout has out.");
 
+  // With the local branch already gone, a merge commit the base no longer holds (the base was reset)
+  // refuses landing, and the remote branch is kept.
+  scene = mergedScene("base-reset");
+  git(scene.root, "worktree", "remove", scene.worktree.path);
+  git(scene.root, "branch", "-D", scene.branch);
+  git(scene.origin, "update-ref", "refs/heads/main", git(scene.root, "rev-parse", "main"));
+  report = await run(scene);
+  assertSteps(report, { landing: "refused", "remote-branch": "not-run" });
+  assert.match(step(report, "landing").summary, /merged commit .* is not in refs\/heads\/main/);
+  assert.equal(tryGit(scene.origin, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "the remote branch is kept");
+  console.log("✓ With the local branch gone, a merge commit the base no longer holds refuses before the remote branch is touched.");
+
+  // Cleanup selects the worktree by its own name, never another worktree whose branch has that name.
+  scene = mergedScene("exact");
+  const twinPath = path.join(tmp, "worktrees", "twin-exact");
+  git(scene.root, "worktree", "add", "--quiet", "-b", scene.worktree.name, twinPath, "main");
+  const twinSeed = path.join(tmp, "seed-exact");
+  fixture.commit(twinPath, "Twin work", { "twin.txt": "twin\n" });
+  git(twinPath, "push", "--quiet", "origin", `HEAD:${scene.worktree.name}`);
+  git(twinSeed, "fetch", "--quiet", "origin");
+  git(twinSeed, "merge", "--quiet", "--squash", `origin/${scene.worktree.name}`);
+  git(twinSeed, "commit", "--quiet", "-m", "Twin (#2)");
+  git(twinSeed, "push", "--quiet", "origin", "main");
+  report = await run(scene);
+  assertSteps(report, { cleanup: "ok" });
+  assertGone(scene);
+  assert.ok(fs.existsSync(twinPath), "the worktree whose branch shares the name is kept");
+  console.log("✓ Cleanup removes only the named worktree, not another whose branch has that name.");
+
   // A failed CI run for the merge commit.
   scene = mergedScene("ci-failed");
   report = await run(scene, { runs: [{ id: 7, name: "check", status: "completed", conclusion: "failure", url: "https://example.test/runs/7" }] });
@@ -312,6 +341,21 @@ try {
   report = await run(scene, { plan: "rev12345" });
   assertSteps(report, { target: "refused", "update-main": "not-run" });
   assert.match(step(report, "target").summary, /is in review\/, not completed\/; \/plan-close closes it/);
+  // A closed plan whose worktree has the base branch checked out is refused, so that branch is never removed.
+  git(scene.root, "push", "--quiet", "origin", "main:release");
+  const releaseTree = fixture.worktree(scene.root, "release-holder");
+  git(releaseTree.path, "switch", "--quiet", "--detach");
+  git(scene.root, "branch", "-D", "release-holder");
+  git(releaseTree.path, "switch", "--quiet", "-c", "release", "origin/release");
+  write(path.join(planStore, "plans/completed/on-base.md"), planDoc({ id: "bas12345", worktree: releaseTree.name, tasks: ["- [x] Build the thing."] }));
+  git(planStore, "add", "plans/completed/on-base.md");
+  git(planStore, "commit", "--quiet", "-m", "plan on base");
+  report = await wrapUp({ cwd: scene.root, plan: "bas12345", base: "release", deps: { forge: async () => null, stateRoot } });
+  assertSteps(report, { target: "refused", cleanup: "not-run" });
+  assert.match(step(report, "target").summary, /has release checked out, which is the base branch/);
+  assert.ok(fs.existsSync(releaseTree.path));
+  assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", "refs/heads/release").status, 0, "the release branch is kept");
+  console.log("✓ Plan mode refuses a plan whose worktree has the base branch out.");
   console.log("✓ Plan mode refuses a plan it cannot find and one that is not closed.");
 
   // The GitHub adapter's three post-merge calls, against a fake gh on PATH.

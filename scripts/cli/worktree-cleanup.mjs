@@ -18,8 +18,9 @@ import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../
 import { STATE_ROOT } from "./paths.mjs";
 
 // `baseRef` names the full ref landing is checked against, for a caller that already chose one (a
-// wrap-up that could not update the local base checks the remote branch instead).
-export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
+// wrap-up that could not update the local base checks the remote branch instead). `exactName` makes
+// `remove` match only a worktree's administrative name, never another worktree's branch.
+export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, exactName = false, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
   const mainPath = mainCheckout(cwd);
   if (!mainPath) throw new Error("a non-bare Git checkout is required");
   const gitDir = path.join(mainPath, ".git");
@@ -34,7 +35,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
   const selectedBranch = remove;
   const retrySelector = remove || scopedName;
   if (remove && !confirm) throw new Error("confirmed removal requires --confirm");
-  if (retrySelector && !worktrees.some((item) => !item.prunable && (item.branch === retrySelector || item.name === retrySelector))) {
+  if (retrySelector && !worktrees.some((item) => !item.prunable && (item.name === retrySelector || (!exactName && item.branch === retrySelector)))) {
     const retry = async () => [{ ...await retryBranchRetirement(mainPath, retrySelector, { apply, stateRoot }), legacyRecoveryPending: await legacyRecoveryCount(mainPath) }];
     if (!apply) return retry();
     const locked = await withCleanupLock(stateRoot, retry, { repositoryPath: mainPath });
@@ -47,7 +48,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
     const rows = [];
     for (const worktree of worktrees) {
       if (scopedName && worktree.name !== scopedName) continue;
-      if (selectedBranch && worktree.branch !== selectedBranch && worktree.name !== selectedBranch) continue;
+      if (selectedBranch && worktree.name !== selectedBranch && (exactName || worktree.branch !== selectedBranch)) continue;
       const kind = remove ? "confirmed" : "automatic";
       // A worktree named with --remove and --confirm may be the one this command runs from: that is
       // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
