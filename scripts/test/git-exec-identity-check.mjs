@@ -347,6 +347,23 @@ try {
       ok(transport, "config", "remote.hosted.pushurl", bare);
       assert.match(runGitProcessSync(transport, ["push", "-q", "hosted", "HEAD:main"]).error, /is the local repository/, "a local pushurl is refused");
       ok(transport, "remote", "remove", "hosted");
+      // A group of remotes is fetched member by member in child processes, which the address
+      // check and the upload-program flag do not reach; so is `--all`.
+      ok(transport, "remote", "add", "member", bare);
+      ok(transport, "remote", "add", "front", "https://example.invalid/acme/repo.git");
+      ok(transport, "config", "remote.member.uploadpack", upload);
+      ok(transport, "config", "remotes.front", "member");
+      for (const args of [["fetch", "-q", "front"], ["-c", "gc.auto=0", "fetch", "--prune", "front"], ["fetch", "-q", "--all"], ["fetch", "--multiple", "front", "member"]]) {
+        const refused = runGitProcessSync(transport, args, { timeoutMs: 20_000 });
+        assert.equal(refused.ok, false, `git ${args.join(" ")} is refused`);
+        assert.match(refused.error, /one named remote at a time/);
+      }
+      ok(transport, "config", "--unset", "remotes.front");
+      for (const name of ["member", "front"]) ok(transport, "remote", "remove", name);
+      // A name that is no remote at all is Git's to reject, not a "local repository".
+      const unknown = runGitProcessSync(transport, ["fetch", "-q", "no-such-remote"], { timeoutMs: 20_000 });
+      assert.equal(unknown.ok, false);
+      assert.doesNotMatch(unknown.error, /local repository/, "an unknown remote name fails as Git reports it");
       assert.equal(runGitProcessSync(transport, ["ls-remote", "--get-url", "origin"]).ok, true, "reading an address contacts nothing and is allowed");
       assert.deepEqual(ran(), [], "no refused transfer reached the receiving repository's hook");
       for (const [address, local] of [["/srv/repo.git", true], ["../repo", true], ["repo.git", true], ["file:///srv/repo.git", true], ["C:/repo", true],

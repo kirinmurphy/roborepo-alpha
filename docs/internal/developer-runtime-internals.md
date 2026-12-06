@@ -66,13 +66,17 @@ has to be a deliberate edit rather than an accident. Every invocation is hardene
   programs, the ssh command, a proxy command, credential helpers, the `ext` protocol). Keys from
   your global config are left alone, so Git LFS keeps working. A repository whose real filter or
   merge driver lives only in its local config is read and merged unfiltered.
-- A nested repository is never looked into (`diff.ignoreSubmodules=all`, no submodule recursion):
-  it has its own config, which the listing above does not cover. A superproject whose only change
-  is inside a submodule therefore reads as clean.
+- A nested repository's working tree is never read: `status` and the diff commands get
+  `--ignore-submodules=dirty`, and nothing recurses into one. It has its own config, which the
+  listing above does not cover. The flag is on the command line because a `submodule.<name>.ignore`
+  in `.gitmodules` outranks a config default. A moved submodule pointer still shows as a change;
+  an edit inside a submodule's working tree does not.
 - A fetch, pull, push, or `ls-remote` whose remote resolves to a local path or a `file:` URL is
   refused. The receiving repository's hooks would run as you, and the address a remote name reaches
   (`remote.<name>.url`, `pushurl`, `url.<base>.insteadOf`) is config an agent can write. The plan
-  store and delivery commands therefore need a hosted remote. Checks set
+  store and delivery commands therefore need a hosted remote. A fetch of several remotes at once
+  (a `remotes.<group>` name, `--all`) is refused as well, because Git fetches each member in a
+  child process these protections do not reach. Checks set
   `ROBOREPO_ALLOW_LOCAL_GIT_REMOTES=1`, since their fixtures use a local bare repository.
 
 One limit is accepted: the config listing and the Git call are two steps, so a process that

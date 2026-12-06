@@ -771,7 +771,7 @@ function classifyPush(cwd, args) {
 // into `.git/config`, which Git runs outside the sandbox when the push does. Keys from the
 // developer's global config and from RoboRepo's own agent settings do not count: only the local and
 // worktree scopes, included files with them.
-const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
+const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand|askpass)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
 function localTransport(cwd, remote) {
   const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
   const local = listed.split('\n').map((line) => /^(?:local|worktree)\t(\S+)/.exec(line)?.[1]).find(Boolean)

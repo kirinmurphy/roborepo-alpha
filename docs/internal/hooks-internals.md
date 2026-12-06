@@ -174,7 +174,7 @@ identity (`agentIdentityBucket`). An allow that skipped the guard would cover a 
 branch or one that names its own transport program (`--receive-pack`, `--exec`). The guard also
 withholds its allow when the repository's own Git config (local or worktree scope) names a program
 the push would run: `remote.<name>.receivepack` or `uploadpack`, `core.sshCommand`, `core.gitProxy`,
-`core.alternateRefsCommand`, a credential helper, a `protocol.*.allow` entry, or a helper push
+`core.alternateRefsCommand`, `core.askPass`, a credential helper, a `protocol.*.allow` entry, or a helper push
 address such as `ext::`. Claude then asks and Codex denies; the same keys in your global config
 change nothing. A repository that sets one of them locally on purpose (a per-repo deploy key through
 `core.sshCommand`) prompts on every agent push. Only explicit allow/deny results are accepted; missing, failed, timed-out,

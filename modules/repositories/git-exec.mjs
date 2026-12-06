@@ -392,6 +392,17 @@ function localRemoteRefusal(cwd, args) {
     });
     return result.status === 0 ? result.stdout.split("\n").filter(Boolean) : [];
   };
+  const refuse = (error) => ({ ok: false, stdout: "", stderr: error, code: null, error, localRemote: true });
+  // A fetch of several remotes at once (a `remotes.<group>` name, `--all`, `--multiple`) runs one
+  // child fetch per member. Those children get neither the address check below nor the flags that
+  // replace a local upload program, so RoboRepo fetches one named remote at a time.
+  const group = remote && read(["config", "--get-all", `remotes.${remote}`]).length > 0;
+  if (group || args.slice(at + 1).some((arg) => arg === "--all" || arg === "--multiple")) {
+    return refuse(`refusing git ${subcommand}: ${group ? `${remote} is a group of remotes` : "it names several remotes"}, and RoboRepo transfers with one named remote at a time.`);
+  }
+  // A name that is neither a configured remote nor an address is left for Git to reject: the
+  // address lookup below would only echo it back, and it would read as a local path.
+  if (remote && !/[\\/:]|^\./.test(remote) && !read(["remote"]).includes(remote)) return null;
   // The address Git would use, with `insteadOf` applied; for a push, every push address as well.
   const addresses = read(remote ? ["ls-remote", "--get-url", remote] : ["ls-remote", "--get-url"]);
   if (subcommand === "push") {
@@ -400,9 +411,9 @@ function localRemoteRefusal(cwd, args) {
   const local = addresses.find(isLocalGitRemote);
   if (!local) return null;
   const error = `refusing git ${subcommand}: ${remote ?? "the default remote"} is the local repository ${local}, whose own hooks would run. RoboRepo transfers only with a hosted remote.`;
-  // `localRemote` lets a caller that hides Git's own output (it can quote a URL with a token) still
-  // say why nothing ran: this message is RoboRepo's, and names only a path on this machine.
-  return { ok: false, stdout: "", stderr: error, code: null, error, localRemote: true };
+  // `localRemote` on the result lets a caller that hides Git's own output (it can quote a URL with
+  // a token) still say why nothing ran: this message is RoboRepo's, and names only a path here.
+  return refuse(error);
 }
 
 // `git rev-parse --local-env-vars`: variables that point Git at a specific repository, index, or

@@ -766,6 +766,7 @@ for (const [key, value] of [
   ["core.gitProxy", "./probe.sh"],
   ["core.alternateRefsCommand", "./probe.sh"],
   ["credential.helper", "!./probe.sh"],
+  ["core.askPass", "./probe.sh"],
   ["credential.https://example.com.helper", "!./probe.sh"],
   ["protocol.ext.allow", "always"],
   ["remote.origin.pushurl", "ext::./probe.sh"],
