@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: Answer the two open questions (how strict updating main is, and whether repo post-merge commands need trust), then run /plan-promote on this plan.
+next_action: The design is settled; run /plan-promote on this plan to refine its checklist and move it to ready.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -99,7 +99,8 @@ The code under both columns is mostly shared already. The prose is not.
   branch, and refuses three cases `/plan-close` handles today:
   - the primary checkout has another branch checked out (it returns a `fetch main:main` command
     instead of running it);
-  - any path in the primary checkout is uncommitted or untracked;
+  - any path in the primary checkout is uncommitted or untracked, even one a fast-forward would
+    not touch;
   - a base branch other than the remote's default.
 - The GitHub forge adapter, `githubPullRequests` in `modules/forge/providers/github/pull-requests.mjs`,
   finds open pull requests and reads one CI run by id. It has no lookup for a merged pull request
@@ -197,6 +198,7 @@ local `main`. RoboRepo's own copy:
 ```
 
 - Each command is an argv array run without a shell, from the primary checkout, in order.
+- The report prints each command before it runs. There is no separate trust step.
 - The report names each command with its exit code and the last lines of output.
 - A missing file means no commands. An invalid file is reported and runs nothing.
 - `roborepo update` writes under the home folder, which a sandboxed shell may refuse. The skill
@@ -229,8 +231,10 @@ local `main`. RoboRepo's own copy:
   - find the merged pull request for a branch;
   - list CI runs for a commit;
   - delete a remote branch, skipping one that is already gone.
-- [ ] Settle the open question on updating `main`, then extend `updateMain` to cover the cases
-      `/plan-close` relies on, with tests in `scripts/test/delivery-update-main-check.mjs`.
+- [ ] Extend `updateMain`, with tests in `scripts/test/delivery-update-main-check.mjs`:
+  - let Git's `merge --ff-only` decide instead of refusing on any untracked or uncommitted path;
+  - run `fetch <remote> <base>:<base>` itself when no checkout has base checked out;
+  - accept a base branch other than the remote's default.
 - [ ] Add `modules/delivery/post-merge-commands.mjs` with schema validation, and RoboRepo's own
       `.roborepo/post-merge.json`.
 - [ ] Add `modules/delivery/wrap-up.mjs`, its argument parsing in `scripts/cli/delivery.mjs`, and
@@ -283,27 +287,8 @@ Acceptance:
 | --- | --- |
 | `/plan-close` behavior changes for every repo with the plan suite: leftovers move to scratch instead of deletion after consent, and the remote branch gets deleted | Both are the owner's stated choice. Scratch keeps leftovers for 14 days, which is safer than the current permanent delete |
 | A built-in `merged-pr-wrapup` and the local package share an id, so one shadows the other until the local one is removed | The catalog reports the shadowing. The removal task runs right after merge |
-| Repo post-merge commands run code a repo declares | See open question 2 |
+| Repo post-merge commands run code a repo declares | They run only through `wrap-up`, and the report prints each command before it runs. Working in a repo already means running its code |
 | `wrap-up` runs from inside the worktree it removes | `cleanupWorktrees` already supports removing the current worktree and skips the caller's own process chain |
-
-## Open questions
-
-1. **How strict should updating `main` be?** `updateMain` refuses whenever the primary checkout has
-   any untracked or uncommitted path. `/plan-close` today lets Git's own fast-forward refusal decide.
-   - Keep the strict refusal for both: `wrap-up` continues against `<remote>/<base>`, but
-     `/plan-close` must stop until the user cleans the checkout, because its tests read local base.
-   - **Recommended:** let Git decide for both. `merge --ff-only` already refuses when a local file
-     would be overwritten, so nothing is lost, and the primary checkout's untracked files stop
-     blocking updates.
-
-   Either way, `updateMain` also gains the two cases it refuses today: running
-   `fetch <remote> <base>:<base>` itself when no checkout has base checked out, and taking a base
-   branch other than the remote's default.
-2. **Do repo post-merge commands need a trust step?** A cloned repo could list any command.
-   - **Recommended:** run them only when invoked through `wrap-up`, and print each command before
-     it runs. The user already runs that repo's code by working in it.
-   - Record a local trust hash of the file on first approval, and refuse when the file changes
-     until the user approves again. Safer, but adds a step on the first wrap-up in each repo.
 
 ## Decision Log
 
@@ -315,6 +300,11 @@ Acceptance:
   GitHub settings usually delete it already, but the behavior should not differ between callers.
 - 2026-12-06: `roborepo update` runs as a repo-declared post-merge command (option A), not from
   skill prose. Of the options considered, only this one is deterministic.
+- 2026-12-06: `updateMain` lets Git's fast-forward refusal decide instead of refusing on any
+  untracked or uncommitted path, for both callers. `merge --ff-only` already refuses when a local
+  file would be overwritten. The owner accepted this recommendation.
+- 2026-12-06: Repo post-merge commands need no trust step: `wrap-up` prints each one before it runs.
+  The owner accepted this recommendation over recording a per-repo trust hash.
 - 2026-12-06: The shared skill keeps the name `merged-pr-wrapup`. The user-facing command is
   `/quick-change-close`, to match `/plan-close`.
 
