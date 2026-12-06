@@ -150,8 +150,9 @@ The response output rules also gain these rules:
 roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--base <branch>] [--json]
 ```
 
-The agent runs it once, immediately before writing the report, and copies its lines unchanged. The
-command changes nothing in the store.
+The plan skill runs it once with `--json`, immediately before writing the report, and copies the
+returned status line, next-step prompts, and record lines unchanged. Without `--json` the command
+prints the same lines as text for a person. It changes nothing in the store.
 
 ```mermaid
 flowchart LR
@@ -171,10 +172,17 @@ state, such as a refused revision of a saved plan; it can lower the status and n
 | --- | --- | --- | --- |
 | `plan-write` | The plan is in the store | Saved | ⛔ Not saved |
 | `plan-promote` | The plan is in `ready/` | Ready | ⛔ Not promoted · stays in `<folder>` |
-| `plan-execute` | The plan is in `review/` | Submitted for review | ⛔ Not submitted · stays in `<folder>` |
-| `plan-review` | The approval is fresh for the branch tip | Approved | 🟡 Awaiting your approval, when the review result is complete; else ⛔ Review not complete |
+| `plan-execute` | The plan is in `review/` | Ready for review | ⛔ Not ready for review · stays in `<folder>` |
+| `plan-review` | The approval reader reports the approval `fresh` | Approved | 🟡 Awaiting your approval, when the reader reports the review `fresh` and the approval not `fresh`; else ⛔ Review not complete |
 | `plan-close` | The plan is in `completed/` | Closed | ⛔ Not closed · stays in `<folder>` |
 | `plan-archive` | The plan is in `archived/` | Archived | ⛔ Not archived · stays in `<folder>` |
+
+"Ready for review" covers both ways `/plan-execute` succeeds: submitting an active plan, and fixing
+review findings on a plan already in `review/`.
+
+A plan already in a final folder is reported as such, whatever command was named: `✅ Already
+closed` in `completed/` and `✅ Already archived` in `archived/`. The exceptions are the two
+commands whose goal is that folder, which print Closed and Archived.
 
 **Next step.** The prompt is built by `buildPrompt`, the function behind the Plans page's copy
 prompt, so a prompt from a report matches one copied from the portal: the command, a session title
@@ -184,7 +192,8 @@ line, and the plan's id and path.
 | --- | --- |
 | `backlog/` | `/plan-promote` for this plan |
 | `ready/` or `active/` | `/plan-execute` for this plan |
-| `review/`, approval not fresh | `/plan-review` for this plan |
+| `review/`, approval not fresh, no unchecked review finding | `/plan-review` for this plan |
+| `review/`, approval not fresh, an unchecked finding under the plan's `## Review` | Two prompts: `/plan-review` labelled "to continue the review", and `/plan-execute` labelled "to fix the open findings in a separate session" |
 | `review/`, approval fresh | `/plan-close` for this plan, labelled "after you merge the pull request" |
 | `completed/` | The prompt for each unfinished plan whose `depends_on` names this plan, by that plan's own row; none when there is no such plan |
 | `archived/`, or directly under `plans/` | None |
@@ -195,8 +204,8 @@ checks each follow-up's other prerequisites before recommending it.
 **Results.** When the plan resolves, the command exits 0 whatever the status, because the status is
 information and not a gate. When it does not resolve, the command exits 1 with the reason and
 prints nothing else; a `/plan-write` run whose first save was refused then writes `⛔ Not saved`
-itself, with the path of the draft file. `--json` returns the same three parts as fields, and the
-plan skills read that form.
+itself, with the path of the draft file. `--json` returns three fields: `statusLine`, `nextSteps` (a list of
+label and prompt pairs, empty when there is no next step), and `record` (a list of lines).
 
 The command's logic lives in a new module, `modules/plan-suite/report-lines.mjs`. It reuses the
 approval reader behind `roborepo plans approval`, which is why it takes `--base`.
@@ -283,6 +292,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 | Doc | Update |
 | --- | --- |
 | `docs/user/guides/plan/lifecycle/plan-suite.md`, "What Each Command Reports" | The new section order, the three marks, the Terms section, and the cold-reader check limited to terms |
+| `docs/user/guides/plan/lifecycle/plan-suite.md`, the table of packages the plan suite turns on | Add `response-output` |
 | `docs/user/reference/plans-portal.md`, CLI section | The `roborepo plans report` command |
 | `docs/user/reference/config-control-panel.md`, Chat-Time Output | Response output now defines the closing report shape, and the plan suite requires it. Recheck the sentence that calls the chat-time behaviors independent |
 
