@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Answer the two entries under Open questions (a push whose transport program comes from local Git config; the CLI itself running from the development checkout). Then run /plan-execute on this plan to apply the answers, finish validation and submit.
+next_action: Resume with /plan-execute. Validation pass 2 fixes sit uncommitted in the worktree and are not yet verified (brace and quoted-program forms in the hooks, nested repositories and core.alternateRefsCommand in the Git runner, symlinks in the hook snapshot, dangling links and ~/.roborepo temp entries in the write guard). Run the affected checks, commit, push, record pass 2 under Review, then run pass 3. Two pass-2 findings need the user (a local push URL whose receiving hooks run; the list-then-run race in the Git runner) and belong under Open questions beside Q1 and Q2.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
