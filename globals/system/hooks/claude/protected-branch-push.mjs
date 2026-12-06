@@ -2180,6 +2180,8 @@ const POLICY_ENTRIES = [
   'globals/system/git-hooks',
   'globals/harnesses/claude/hooks',
   'globals/harnesses/codex/hooks',
+  'globals/harnesses/claude/hooks-claude.json',
+  'globals/harnesses/codex/hooks-codex.json',
 ]
 const POLICY_GUARDED_COMMANDS = [['roborepo', 'update']]
 

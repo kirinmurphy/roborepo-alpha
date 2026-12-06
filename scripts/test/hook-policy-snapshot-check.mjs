@@ -228,6 +228,16 @@ try {
     assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "ask", "an edit to a permission hook's source asks too");
     fs.writeFileSync(path.join(app, "globals/system/hooks/claude/new-hook.mjs"), "");
     assert.match(guard(HOOKS.claudePush, "roborepo update").permissionDecisionReason, /new-hook\.mjs/, "and so does a new file");
+    // The hook wiring update merges into each harness's settings counts too: a new entry there
+    // installs a hook.
+    writeHookSnapshot(app, policyState);
+    for (const wiring of ["globals/harnesses/claude/hooks-claude.json", "globals/harnesses/codex/hooks-codex.json"]) {
+      const file = path.join(app, wiring);
+      const text = fs.readFileSync(file, "utf8");
+      fs.writeFileSync(file, text.replace("{", '{"agent-added":1,'));
+      assert.match(guard(HOOKS.claudePush, "roborepo update").permissionDecisionReason, new RegExp(wiring.replaceAll(".", "\\.")), `an edit to ${wiring} asks`);
+      fs.writeFileSync(file, text);
+    }
 
     // The update the developer approved records what it applied, and the next one runs unprompted.
     writeHookSnapshot(app, policyState);

@@ -101,8 +101,8 @@ checkout agents edit, so a hook that read `appRoot` would let an agent's edit ch
 with nobody asked. `recordAppRoot` (`scripts/cli/state-paths.mjs`) refreshes the snapshot, called
 by `roborepo init`, `roborepo update`, a package enable or disable, and a permission change. Agents
 may run `roborepo update` without a prompt, so the snapshot also records a digest of each policy
-file it applied (`applied-policy.json`): the manifest, the hook-loaded modules, and the source of
-the permission hooks. The push guard hook asks before `roborepo update` (Codex: refuses it) while
+file it applied (`applied-policy.json`): the manifest, the hook-loaded modules, the source of the
+permission hooks, and the hook wiring (`hooks-claude.json`, `hooks-codex.json`). The push guard hook asks before `roborepo update` (Codex: refuses it) while
 those files in `appRoot` differ from the record, so a merge that leaves the policy alone updates
 with no prompt and one that changes it, or an agent's edit, needs the developer. Gemini runs no such
 hook and keeps a prompt for `roborepo update`. The check and the copy are two steps: a background

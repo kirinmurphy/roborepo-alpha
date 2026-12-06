@@ -42,6 +42,10 @@ export const POLICY_ENTRIES = Object.freeze([
   "globals/system/git-hooks",
   "globals/harnesses/claude/hooks",
   "globals/harnesses/codex/hooks",
+  // Which hooks Claude and Codex run: update merges these into each harness's settings, so an
+  // entry added here would install a hook as surely as a new hook file.
+  "globals/harnesses/claude/hooks-claude.json",
+  "globals/harnesses/codex/hooks-codex.json",
 ]);
 // The record of what the snapshot's writer applied: { appRoot, files: { <relative path>: sha256 } }.
 export const APPLIED_POLICY_FILENAME = "applied-policy.json";
