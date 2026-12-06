@@ -146,10 +146,14 @@ Everything else (the two symlink levels, the layer table) lives in
   `bash scripts/doctor.sh --quiet` and `git diff --check` before final/push. `doctor.sh` is the
   provider-registry health gate; do not substitute narrower render/catalog checks when the change
   touches harness, provider, test, or CI plumbing.
-- **Prose-only edits** to a skill, rules file, package description, or doc: run the checks that
-  read the edited file (`git grep -l <path> -- scripts/test`), `roborepo skill triggers --check`
-  when a skill description changed, and `docs-reference-check.mjs` for docs. No `doctor.sh`, no
-  `npm run check`. Skill shape limits (500-line `SKILL.md` body, `## Contents` in references over
+- **Prose-only edits** to a skill, rules file, package description, or doc: run
+  `npm run check:prose` as the baseline. It runs the `prose` group in
+  `scripts/test/check-groups.json`, the rendered-rules check, and the skill audit in check mode;
+  it passes in Claude's sandbox, changes no file, and has an allow rule in every harness. Beside
+  it, run the checks that read the edited file (`git grep -l <path> -- scripts/test`),
+  `roborepo skill triggers --check` when a skill description changed, and
+  `docs-reference-check.mjs` for docs. No `doctor.sh`, no `npm run check`. A new check file that
+  reads skill or rule text and passes in the sandbox joins the `prose` group. Skill shape limits (500-line `SKILL.md` body, `## Contents` in references over
   100 lines, every reference linked) are enforced by `scripts/cli/skill-structure.mjs`.
 - **Full CI parity is expensive.** `npm run check` is the full local CI parity gate: main suite,
   install-collisions, package install, and Docker clean-machine checks when Docker is available.

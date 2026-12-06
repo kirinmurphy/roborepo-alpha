@@ -115,6 +115,20 @@
     "forge-provider-parity-check.mjs",
     "forge-host-scoping-check.mjs",
     "run-tmpdir-check.mjs",
-    "install-drift-check.mjs"
+    "install-drift-check.mjs",
+    "prose-checks-runner-check.mjs"
+  ],
+  "prose": [
+    "config-mutate-skill-characterization-check.mjs",
+    "plan-suite-skills-check.mjs",
+    "skill-link-integrity-check.mjs",
+    "skill-package-boundaries-check.mjs",
+    "skill-reference-matrix-characterization-check.mjs",
+    "skill-reference-observer-check.mjs",
+    "skill-structure-check.mjs",
+    "skill-trigger-fixtures-check.mjs",
+    "skill-trigger-fixtures-shipping-check.mjs",
+    "skill-visibility-count-file-check.mjs",
+    "response-output-rules-check.mjs"
   ]
 }

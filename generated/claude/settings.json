@@ -90,6 +90,7 @@
       "Bash(npm run build:*)",
       "Bash(npm run dev:*)",
       "Bash(npm run check:*)",
+      "Bash(npm run check:prose:*)",
       "Bash(npx tsc:*)",
       "Bash(npx next lint:*)",
       "Bash(npx eslint:*)",
