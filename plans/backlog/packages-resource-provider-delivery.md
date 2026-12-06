@@ -1,9 +1,9 @@
 ---
 id: 7k3m9qd
-next_action: Characterize Claude/Codex output and agree the target-set/delivery-plan boundary before migrating consumers or implementing Antigravity delivery.
+next_action: Characterize Claude/Codex output and agree the target-set/delivery-plan boundary before migrating consumers.
 blocked_by: []
 depends_on: []
-related: ["antigravity-cli-provider-integration", "harness-capability-derived-resource-targeting"]
+related: ["harness-capability-derived-resource-targeting"]
 reviewed_commit: 57f8f2199b6db87d829af8d41e387800518024c9
 ---
 
@@ -30,14 +30,13 @@ The package and harness systems already contain most of the ingredients needed f
 - Claude and Codex already hide provider-specific config formats and storage details behind adapter code.
 - `scripts/test/delivery-synthetic-provider-check.mjs` proves that artifact delivery can discover a synthetic provider instead of relying on a fixed provider list.
 
-Two existing backlog plans are adjacent but do not own this boundary:
+One existing backlog plan is adjacent but does not own this boundary:
 
 | Plan                                            | Owns                                       | Relationship to this plan                                                                                           |
 | ----------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `harness-capability-derived-resource-targeting` | Which providers should receive a resource  | Targeting happens before provider delivery; this plan consumes that decision and does not replace its resolver work |
-| `antigravity-cli-provider-integration`          | Retiring Gemini and adding Antigravity CLI | Antigravity should use this delivery boundary before its provider implementation commits to loose-file delivery     |
 
-The Antigravity plan already identifies its native plugin system as a possible better delivery target because a plugin can bundle skills, hooks, rules, MCP, and subagents. That is the concrete case this architecture must support without making `plugin` the universal meaning of a RoboRepo package.
+A harness's native plugin system can bundle skills, hooks, rules, MCP, and subagents, so it may be a better delivery target than loose files. That is the concrete case this architecture must support without making `plugin` the universal meaning of a RoboRepo package.
 
 ## Goals
 
@@ -56,7 +55,7 @@ The Antigravity plan already identifies its native plugin system as a possible b
 - Renaming `resources[]` to `contributions[]` or introducing a second semantic layer with the same purpose.
 - Designing a universal ontology for every possible agent-harness feature.
 - Reclassifying MCP as a generic tool protocol or hooks as a generic lifecycle ontology in this baseline.
-- Implementing Antigravity, DeepSeek, Pi, Hermes, Grok, or another new provider.
+- Implementing DeepSeek, Pi, Hermes, Grok, or another new provider.
 - Replacing the targeting work in `harness-capability-derived-resource-targeting`.
 - Delaying that plan's independent Codex permission-security fix; its per-command `ask` work can proceed separately.
 - Making provider adapters loadable from arbitrary workspace code. The trusted static registry remains the execution boundary.
@@ -82,7 +81,7 @@ The Antigravity plan already identifies its native plugin system as a possible b
         {
           "type": "slash-command",
           "name": "technical-writing",
-          "harnesses": ["claude", "codex", "gemini"]
+          "harnesses": ["claude", "codex"]
         }
       ]
     }
@@ -327,7 +326,6 @@ This phase validates the abstraction without adding a production provider.
 
 ### Phase 6 — Reconcile adjacent backlog work
 
-- [ ] Update `harness-antigravity-cli-integration.md` so provider implementation depends on this plan and re-evaluates native plugin delivery before committing to loose-file paths.
 - [ ] Keep `harness-capability-derived-resource-targeting.md` responsible for provider selection; update wording only where needed to describe delivery as the next stage.
 - [ ] Remove obsolete provider-specific delivery assumptions exposed by the migration, but leave broad package-schema cleanup to a separate plan.
 
@@ -382,6 +380,5 @@ No decision here should block the first four phases. Two naming/API choices can 
 Characterize Claude/Codex installed output first. Target eligibility is owned by
 [[harness-capability-derived-resource-targeting]]; this plan consumes its semantic target set and
 owns delivery planning/materialization. Agree both contracts before migrating package consumers.
-[[antigravity-cli-provider-integration]] should use the characterized delivery binding after its
-native-capability research; authentication/path research can proceed independently. Do not make
-Antigravity a prerequisite for the provider-neutral baseline.
+A later provider should use the characterized delivery binding after its own native-capability
+research. Do not make any new provider a prerequisite for the provider-neutral baseline.
