@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Implementation is complete and pushed; /plan-execute is running its validation loop and handoff. If this session ended first, run /plan-execute on this plan again to resume from the Review record.
+next_action: Answer the two entries under Open questions (a push whose transport program comes from local Git config; the CLI itself running from the development checkout). Then run /plan-execute on this plan to apply the answers, finish validation and submit.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -510,8 +510,43 @@ person checks. Three things stay unchecked and do not change the fixes:
 - Lead 11 was not watched in a live session; its reach is inferred from lead 4, which uses the same
   path (a sandbox-excluded command plus a hook `allow`).
 - The browser checks ran in the desktop app's built-in browser, not the developer's own Chrome.
-- Whether `gpg.program` runs during RoboRepo's `git log` reads; group C's signed-commit fixture
-  settles it.
+- Whether `gpg.program` runs during RoboRepo's `git log` reads: settled, it does (see the Decision
+  Log), and the runner now prevents it.
+
+Two decisions from validation pass 1 are open. Neither blocks an implementation task; each keeps
+one review finding open, so the plan stays in `active/` until they are answered.
+
+**Q1. Should the push guard ask when the repository's own config names a transport program?**
+Evidence (validator, confirmed by running the hook): with a local `remote.origin.receivepack`,
+`core.sshCommand`, `credential.helper` or an `ext::` push URL, a plain `git push origin feat` is
+still "verified" and the real push runs that program. An agent can write `.git/config` from inside
+the sandbox (see Current state), and `git push` runs outside it. A2 covers only what is written on
+the command line.
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. The hook lists the repository's local and worktree config before approving and asks when it sets `remote.<name>.receivepack`, `uploadpack`, `core.sshCommand`, `core.gitProxy`, a credential helper, `protocol.ext.allow`, or an `ext::` URL (recommended) | Closes lead 11 for config as well as options; one extra `git config` call per push | A repository that legitimately sets one of these locally (a per-repo deploy key through `core.sshCommand`) prompts on every agent push |
+| B. Leave it | No new prompts | A sandboxed `git config` followed by a push still runs an agent-chosen program outside the sandbox |
+| C. Deny agent writes to `.git/config` in the sandbox settings | Closes the route at its source | `git push -u`, `git branch --set-upstream-to` and `git remote add` write that file; agents use them constantly |
+
+Blocked rather than decided: it adds a prompt some repositories will see on every push, and which
+keys count is a permissions choice. Blocks: review finding 4.
+
+**Q2. In a development install, the CLI itself runs from the checkout agents edit. Accept that, or
+close it?** Evidence (validator, by reading): `roborepo` on a development machine links to the
+checkout's `bin/roborepo`; the telemetry hooks run `roborepo telemetry capture`, and
+`roborepo plans *` is allowed and sandbox-excluded. An agent edit to `scripts/cli` or
+`modules/plan-suite` therefore runs outside the sandbox at the next hook or plans command. E2
+moved the five hooks' policy and imports to a snapshot; it does not cover the CLI.
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Accept it for development installs and say so in the docs; plan the CLI question separately (recommended) | A package install is not affected: its app folder is not agent-writable. Only RoboRepo's own developers run from a checkout | Lead 1's code path stays open on those machines, by a different door |
+| B. Run hook-invoked and allowed unsandboxed commands from a snapshot of the whole CLI | Closes it | Every CLI edit would need `roborepo update` before it runs; a large change to how RoboRepo is developed |
+| C. In development mode, move `roborepo plans *` and the telemetry capture hook to `ask` | Small | The plan workflow would prompt at every step |
+
+Blocked rather than decided: it changes how RoboRepo itself is developed or what the plan's Goals
+claim. Blocks: review finding 7.
 
 ## Documentation impact
 
@@ -624,3 +659,29 @@ person checks. Three things stay unchecked and do not change the fixes:
       `roborepo update`, start Codex, ask it to run `git status`. Expected: the command runs. Needs
       a person: it uses the developer's real harness homes and Codex account, which an agent must
       not use, and `roborepo update` is an action the permission rules reserve to the developer.
+- [x] The two lead-8 tests fail on `main`. — Verified by agent 2026-12-05 at a0f58b08: ran both over
+      `origin/main`'s source in a throwaway copy → `package-catalog-check.mjs` fails at the import
+      of `webLinks`; the portal UI spec fails with the link's `href` received as
+      `javascript:document.title='ran'`.
+- [x] The full portal UI suite passes. — Verified by agent 2026-12-05 at a8e1c2ef:
+      `npm run test:portal-ui` → 312 passed, 12 failed; the 12 (`branch-protection`, one
+      `agent-identity`) fail only because the agent shell's `GH_CONFIG_DIR` reaches the fake `gh`,
+      and `env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN -u GH_HOST node
+      scripts/test/portal-ui/run.mjs branch-protection agent-identity` → 40 passed.
+
+## Review
+
+### Findings
+- [x] A3: quoting defeats the read-only argument checks (`git diff "--output=F"`, `sort \-o F`) — fixed (a0f58b08): the checks read the words the shell would pass, and a variable or glob is not approved
+- [x] A4: the guards are case-sensitive on a case-insensitive volume (`.GIT/config`) — fixed (a0f58b08)
+- [x] C: transport programs from local config run on fetch and push (`remote.<name>.uploadpack`, `receivepack`, `core.sshCommand`, `core.gitProxy`, `protocol.ext.allow`, credential helpers) — fixed (a0f58b08). `url.<base>.insteadOf` is left alone: it redirects a transfer and runs no program, and the remote URL it rewrites is itself repository config
+- [ ] A2: a push is still verified when the repository's own config names the transport program — escalated, see Open questions Q1
+- [x] A2: a Git global option before `push` other than `-c` kept the verified allow (`--exec-path`, `--git-dir`) — fixed (a0f58b08)
+- [x] E1: a wildcard or harness-home entry (`~/*`, `~/.ssh`) restored the escalation — fixed (a0f58b08)
+- [ ] E: the CLI that hooks and allowed commands run comes from the development checkout — escalated, see Open questions Q2
+- [x] Validation: the lead-8 tests were not shown failing on `main` — fixed (a0f58b08), see Not tested
+
+### Verification
+- Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
+- CI at a8e1c2ef: failed on both legs in `test-cli.sh` at "codex hooks: permission-check decides exec_command's cmd" and "does not allow a chained command", which seeded the hook's manifest through `install-state.json`; fixed in a0f58b08.
+
