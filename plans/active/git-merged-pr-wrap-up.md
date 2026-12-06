@@ -342,9 +342,12 @@ Acceptance:
 ### Findings
 - [x] A rerun after the host auto-deleted the branch refused the remote-branch step on a stale tracking ref — fixed (9a92985a)
 - [x] `docs/user/reference/repositories.md` still described the removed `/plan-close` discard prompt — fixed (9a92985a)
+- [x] Comments in `stop-servers.mjs`, `stop.mjs`, and the runtime internals doc said `/plan-close` stops servers through `roborepo plans stop-servers` — fixed (4b386821)
+- [x] No tests for the remote-branch guard, a server that keeps running, the base branch as target, or an unclosed plan — fixed (4b386821)
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
+- Validation pass 2 at 9a92985a (fresh-context subagent): 2 actionable `fix` findings, both fixed in 4b386821.
 
 ## Risks
 
