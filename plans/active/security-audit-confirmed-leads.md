@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: /plan-execute is finishing validation and the handoff for this plan. If that session ended first, run /plan-execute on this plan again to resume from the Review record.
+next_action: Answer Q5 under Open questions (main now allows roborepo update without a prompt, which undoes the hook snapshot guarantee). Then run /plan-execute on this plan to apply the answer, push the base merge, and finish the handoff and submit.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -514,7 +514,26 @@ person checks. Three things stay unchecked and do not change the fixes:
   Log), and the runner now prevents it.
 
 Validation passes 1 and 2 raised four decisions (Q1 to Q4). The user answered all four on
-2026-12-06; the answers are in the Decision Log, and no question is open.
+2026-12-06; the answers are in the Decision Log.
+
+**Q5 (open). `main` now allows `roborepo update` with no prompt. Keep that, or restore the prompt?**
+Evidence: the handoff's base merge on 2026-12-06 brought in `6d5608c7`, "Allow roborepo update
+without a permission prompt", which moves `roborepo update` from the `ask` behavior
+`mutate-harness-config` into the `allow` behavior `plan-store-commands`. `roborepo update` runs
+outside the sandbox and is the step that refreshes the hook snapshot. Group E's invariant is that an
+agent edit to the permission manifest takes effect "only through a step that prompts the developer";
+with `update` allowed, an agent can edit the manifest and run `roborepo update` itself. That commit
+also left the rendered permission files out of date, so `doctor` fails on the merged tree and the
+pre-push check refuses the push.
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. In this change, move `roborepo update` back to `ask`, re-render, and add a check that no command that refreshes the snapshot is in `allow` (recommended) | Restores the guarantee the user chose for E2 | Agents prompt again when they refresh generated config after a merge |
+| B. Keep `update` allowed and re-render | No prompt after a merge | E2 no longer protects a development install: an agent edit plus `roborepo update` changes hook policy unprompted |
+| C. Keep `update` allowed, but make it skip the snapshot refresh, with a separate prompting command for that | Both wishes met | New command and a design to settle; `update` no longer brings hooks fully up to date |
+
+Blocked rather than decided: it reverses a change someone made on `main` on purpose, or gives up a
+goal of this plan. Blocks: pushing the base merge, the handoff, and the submit.
 
 ## Documentation impact
 
@@ -700,3 +719,6 @@ Validation passes 1 and 2 raised four decisions (Q1 to Q4). The user answered al
 - Checks at 957d5631: every unit check (`node scripts/test/run-checks.mjs`) → 229 of 231 passed, and `npm test` → 425 passed, 0 failed. Of the two, `delivery-update-main-check.mjs` needed the local-remote allowance and passes with it in 957d5631; `package-catalog-check.mjs` reads the machine's real workspace packages.
 - Validation pass 4 at 957d5631 (fresh-context subagent): 1 blocking, 1 actionable, 2 notes, all fixed in 2700f9a2: a remote group in local config fetched its members in child processes the runner's protections did not reach (a fetch of several remotes is now refused); the Runtime internals doc still named the replaced submodule setting; the push guard did not count a local `core.askPass`; an unknown remote name was reported as a local repository.
 - Validation pass 5 at 2700f9a2 (fresh-context subagent): 1 blocking, 1 actionable, both fixed in a1e89fb8: the pass-through for an unlisted remote name added in 2700f9a2 let Git resolve that name to a local repository; the doc's guarantee was wrong for those inputs until the fix. The same commit covers a local push default, `fetch.all` and an abbreviated `--all`, which the pass listed outside its scope.
+- Validation: clean on pass 6 at a1e89fb8 (fresh-context subagent): no blocking or actionable findings. Its one note (Git also tries `<name>.git` for an unlisted remote name) is fixed in f9eacd84, which no pass has revalidated.
+- Handoff, base merge: `roborepo plans sync-base --base main` merged `6d5608c7` cleanly as 9324cd09 (local, not pushed). On the merged tree `node scripts/build/render-agent-permissions.mjs --check` fails with drift in the Claude, Gemini and Codex rule files, because `6d5608c7` changed the manifest without re-rendering; `main` has the same drift. See Q5.
+
