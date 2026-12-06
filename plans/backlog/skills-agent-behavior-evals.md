@@ -23,7 +23,7 @@ a JSON report per run.
 | Trigger | Each prompt in the packages' skill trigger fixtures | Which skill the agent invoked, aggregated into per-skill rates |
 | `/plan-close` scenarios | `/plan-close <id>` into a fixture repository | Where the plan file ends up, Git state, the tool-call stream, whether a fixture listener still runs, and whether the worktree still exists |
 
-Claude is the first harness. The runner talks to harnesses through adapters so Codex and Gemini can
+Claude is the first harness. The runner talks to harnesses through adapters so a Codex adapter can
 be added later. The gate costs money, needs an API key, and is non-deterministic, so it never runs
 inside `npm run check`.
 
@@ -41,8 +41,8 @@ inside `npm run check`.
 ## Non-goals
 
 - Running evals in CI or inside `npm run check`.
-- Codex and Gemini adapters. This plan defines the interface and leaves those two as stubs that
-  report `unsupported`.
+- A Codex adapter. This plan defines the interface and leaves Codex as a stub that reports
+  `unsupported`.
 - Scenario evals for `/plan-write`, `/plan-promote`, and `/plan-execute`, apart from the optional
   paired-skill scenario in Phase 5.
 - A model-as-judge. Every assertion in this plan is structural. A later plan may add a judge for
@@ -73,7 +73,7 @@ inside `npm run check`.
 | Landed check | Walks the base branch's first-parent commits after the fork and looks for one that absorbs the branch, so squash and rebase merges count as landed. Needs the branch's reflog; scans at most 500 commits. | `modules/repositories/worktree-landed.mjs` |
 | Worktree cleanup | `roborepo git worktrees cleanup [--plan <id>] [--apply]` removes landed worktrees behind guards | `scripts/cli/worktree-cleanup.mjs`, `modules/repositories/worktree-guards.mjs` |
 | Test discovery | `run-checks.mjs` runs every `scripts/test/*-check.mjs` it finds. `doctor.sh` fails when a file under `scripts/test/` is reached by no runner. | `scripts/test/run-checks.mjs`, `scripts/test/orphan-test-check.mjs` |
-| Agent CLIs | `claude`, `codex`, and `gemini` were not on `PATH` in the shell this plan was written from | `command -v` returned nothing |
+| Agent CLIs | `claude` and `codex` were not on `PATH` in the shell this plan was written from | `command -v` returned nothing |
 
 ### Constraints found in the code
 
@@ -164,7 +164,7 @@ scripts/eval/
   harness-adapters/
     index.mjs                # adapter registry
     claude.mjs               # detect, run, normalize
-    unsupported.mjs          # stub used for codex and gemini
+    unsupported.mjs          # stub used for codex
   trigger/
     cases.mjs                # maps loadSkillTriggerFixtures() output to { skill, prompt, kind }
     suite.mjs                # runs trigger cases
@@ -224,8 +224,8 @@ which. The suites see only `NormalizedRun`, so they never read a harness's nativ
 
 The Claude adapter is expected to run `claude -p <prompt> --output-format stream-json --verbose`
 with `--model`, `--allowedTools`, and a permission mode. **None of these flags has been checked
-against the installed CLI yet; Phase 0 confirms them.** Codex (`codex exec --json`) and Gemini
-(headless `-p`) adapters are stubs in this plan.
+against the installed CLI yet; Phase 0 confirms them.** The Codex adapter (`codex exec --json`) is a
+stub in this plan.
 
 ### Agent home
 
@@ -402,7 +402,7 @@ repair the agent made (constraint 8) is visible.
 
 ### Phase 1 — Runner skeleton
 
-- [ ] `harness-adapters/` with `claude.mjs` and the `unsupported.mjs` stub for codex and gemini.
+- [ ] `harness-adapters/` with `claude.mjs` and the `unsupported.mjs` stub for codex.
 - [ ] `config.mjs`, `agent-home.mjs`, `report.mjs`, and `run.mjs` with the skip path and `--require`.
 - [ ] `package.json` `eval` script and the `eval-reports/` ignore entry.
 - [ ] `eval-runner-check.mjs`: recorded transcripts normalize to the expected `NormalizedRun`; a
