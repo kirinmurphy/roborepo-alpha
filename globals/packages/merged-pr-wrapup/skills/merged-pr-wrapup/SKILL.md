@@ -46,7 +46,7 @@ The JSON report has one row per step, in order, each `ok`, `skipped`, `refused`,
 | `update-main` | Git refused the fast-forward; the run checked the remote branch instead and went on | The `command` in its evidence, for the user to run in the primary checkout |
 | `merge-evidence` | No merged pull request for this branch, the wrong base, or local commits made after its head | The commits named never reached the base branch: push them in a new pull request, then rerun |
 | `landing` | The branch's work is not in the base branch | Nothing was removed; name the branch, base, and reason |
-| `ci` | A CI run failed on the base branch for the merged commit | The failing runs and their links; nothing was removed |
+| `ci` | A CI run failed on the base branch for the merged commit, or CI could not be read from the Git host | The failing runs and their links, or the host's message; nothing was removed |
 | `post-merge` | A repo post-merge command failed, or the repo's `.roborepo/post-merge.json` is invalid | Each failed command with its exit code and last output lines; cleanup still ran |
 | `servers` | A dev server in the worktree did not stop | Its pid and ports; ask the user to stop it, then rerun |
 | `remote-branch` refused | The remote branch holds commits that never landed | It was kept; name its commit |

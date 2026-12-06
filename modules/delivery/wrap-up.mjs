@@ -265,7 +265,10 @@ async function planTarget(primary, cwd, selector) {
   }
   const name = record.plan.worktree || null;
   const found = name ? linkedWorktreeNamed(primary, name) : null;
-  const worktree = found && !found.reserved ? worktreeFor(primary, { name }) : null;
+  if (found?.reserved) {
+    return { public: { plan: planInfo }, refusal: `plan ${planInfo.id} names the reserved plans worktree ${name}, which never implements a plan; fix its worktree field` };
+  }
+  const worktree = found ? worktreeFor(primary, { name }) : null;
   const markdown = fs.readFileSync(record.absolutePath, "utf8");
   return {
     public: { plan: planInfo, branch: found?.branch ?? null, worktree: worktree ? { name, path: worktree.path } : name ? { name, path: null } : null },

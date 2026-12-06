@@ -146,6 +146,23 @@ try {
   assertKept(scene);
   console.log("✓ An unreachable host refuses the merge-evidence step and keeps everything.");
 
+  // CI that cannot be read from the host refuses before anything is removed.
+  scene = mergedScene("ci-unreadable");
+  report = await run(scene, { runsError: new Error("GitHub could not be reached") });
+  assertSteps(report, { ci: "refused", cleanup: "not-run" });
+  assert.match(step(report, "ci").summary, /could not be read from the Git host: GitHub could not be reached/);
+  assertKept(scene);
+  console.log("✓ CI that cannot be read refuses the ci step and keeps everything.");
+
+  // A merged head this repo never fetched (the host deleted the branch first) cannot be compared
+  // with the local branch, so the merge evidence is refused.
+  scene = mergedScene("head-unfetched");
+  report = await run(scene, { prHead: "0123456789abcdef0123456789abcdef01234567" });
+  assertSteps(report, { "merge-evidence": "refused", cleanup: "not-run" });
+  assert.match(step(report, "merge-evidence").summary, /is not in this repo .*compare them on the host/);
+  assertKept(scene);
+  console.log("✓ A merged head missing from this repo refuses the merge evidence and keeps everything.");
+
   // A dev server that does not stop keeps the remote branch, worktree, and local branch.
   scene = mergedScene("server-running");
   report = await run(scene, { stop: async () => ({ ok: false, supported: true, warnings: [], servers: [{ pid: 4242, ports: [3000], result: "still-running" }] }) });
@@ -353,13 +370,13 @@ function mergedScene(name, { store = false, postMerge = null, beforeMerge = null
 
 // A fake pull-request adapter: one merged pull request for the scene's branch, check runs as given,
 // and branch deletion in the bare origin.
-async function run(scene, { plan = null, dryRun = false, runs = [{ id: 1, name: "check", status: "completed", conclusion: "success", url: "https://example.test/runs/1" }], stop = null, stopPlan = null, onCommandStart = () => {}, onDelete = () => {}, deleteError = null, findError = null } = {}) {
+async function run(scene, { plan = null, dryRun = false, runs = [{ id: 1, name: "check", status: "completed", conclusion: "success", url: "https://example.test/runs/1" }], stop = null, stopPlan = null, onCommandStart = () => {}, onDelete = () => {}, deleteError = null, findError = null, runsError = null, prHead = null } = {}) {
   const pullRequests = {
     findMergedPullRequests: async (_cwd, _repo, branch) => { if (findError) throw findError; return branch === scene.branch ? [{
-      number: 1, headRefName: scene.branch, headRefOid: scene.head, baseRefName: "main", isCrossRepository: false,
+      number: 1, headRefName: scene.branch, headRefOid: prHead ?? scene.head, baseRefName: "main", isCrossRepository: false,
       state: "MERGED", url: "https://example.test/pull/1", mergeCommit: { oid: scene.merge }, mergedAt: "2026-12-06T00:00:00Z",
     }] : []; },
-    commitCheckRuns: async (_cwd, _repo, sha) => runs.map((item) => ({ ...item, headSha: sha })),
+    commitCheckRuns: async (_cwd, _repo, sha) => { if (runsError) throw runsError; return runs.map((item) => ({ ...item, headSha: sha })); },
     deleteBranch: async (_cwd, _repo, branch) => {
       if (deleteError) throw deleteError;
       onDelete(branch);

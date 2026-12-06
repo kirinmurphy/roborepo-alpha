@@ -492,9 +492,9 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | --- | --- | --- |
 | Target | Finds the worktree and branch | An unfinished plan names the worktree (it names `/plan-close <plan>`), or the plan is not closed |
 | Update main | Runs `update-main` | Never: a refusal is reported and the rest is checked against `<remote>/<base>` |
-| Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, another base, or local commits after its head |
+| Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, another base, local commits after its head, or the host could not be asked |
 | Landing | Proves the branch's work is in the base, after a squash or rebase too; plan mode verifies the plan's recorded absorbing commit | Not landed |
-| CI | Reads the base branch's runs for the merge or absorbing commit | A run failed |
+| CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host |
 | Post-merge commands | Runs the repo's `.roborepo/post-merge.json` commands from the primary checkout | Never: a failure is reported |
 | Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
 | Remote branch | Deletes the branch on the Git host when it still exists | Never: one holding commits that did not land is kept |
