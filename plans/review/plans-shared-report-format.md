@@ -402,16 +402,16 @@ owner reads the closing report of one run of each plan command and one no-plan d
   registry and its state root to a read-only store command for one edge case, a repo reached
   through a manually set alias, where the page shows the canonical record's name.
 
+- **The read-through of real closing reports is post-merge, not an approval gate** (user's answer,
+  2026-12-06: "Move to post-merge"). Real reports from all six plan commands and a no-plan delivery
+  exist only after the change lands, so the check could never be settled before approval. It stays
+  the owner read-through named under Validation: each report opens with a ✅, 🟡, or ⛔ status line
+  followed by its needs-you line, uses the section labels in order, and a plan report's status line
+  and next-step prompt match `roborepo plans report <plan> --command <command>`.
+
 ## Not tested
 
-- [ ] Agents follow the shared report shape in real sessions. After the change lands, read the
-      closing report of one run of each plan command (`/plan-write`, `/plan-promote`,
-      `/plan-execute`, `/plan-review`, `/plan-close`, `/plan-archive`) and of one no-plan delivery.
-      Expected: each opens with a ✅, 🟡, or ⛔ status line followed by its needs-you line, uses the
-      section labels in order, and a plan report's status line and next-step prompt match
-      `roborepo plans report <plan> --command <command>` for that plan. Needs a person: judging
-      real agent output across future sessions is the owner's read-through, which no script can
-      run on chat output.
+None. The read-through of real closing reports happens after landing; see the Decision Log.
 
 ## Review
 
