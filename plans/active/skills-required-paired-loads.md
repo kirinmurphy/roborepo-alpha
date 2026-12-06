@@ -1,6 +1,6 @@
 ---
 id: 7bedr7ra
-next_action: "Implementation is committed and pushed as draft PR #131; /plan-execute is running its Validation Loop and CI watch before submitting the plan for /plan-review."
+next_action: "Run /plan-review on this plan. Draft PR #131 is green at 09cb5f98; review settles the open question on loading feature-verification Always and the live /plan-promote check under Not tested."
 blocked_by: []
 depends_on: []
 related: ["ejsc769o", "k7p3m2q", "0jped168", "1kjuxqqi", "kw3zm7a0"]
@@ -209,7 +209,7 @@ exist) must each produce a finding.
       harness rules with `scripts/build/render-rules.sh` (`--check` confirms the generated outputs
       match).
 - [x] Update the Paired Skills section of `docs/user/guides/plan/lifecycle/plan-suite.md`.
-- [ ] Run the Validation checks.
+- [x] Run the Validation checks. — Targeted checks passed locally; full gate green in CI at 09cb5f98 (ubuntu, macos, windows-installer).
 
 ## Validation
 
