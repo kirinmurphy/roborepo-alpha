@@ -50,6 +50,13 @@ try {
   fs.mkdirSync(path.join(folder, "taken-folder"));
   assert.match(refusal(["taken-folder"], "existing folder").reason, /folder for taken-folder already exists/);
   assert.match(refusal(["bad..name"], "invalid name").reason, /not a valid branch name/);
+  fixture.git(repo, "checkout", "--quiet", "-b", "previous");
+  fixture.git(repo, "checkout", "--quiet", "main");
+  assert.match(refusal(["@{-1}"], "branch shorthand").reason, /shorthand for another branch/);
+  const elsewhere = fs.mkdtempSync(path.join(fixture.tmp, "elsewhere-"));
+  fs.symlinkSync(elsewhere, path.join(folder, "linked"));
+  assert.match(refusal(["linked/new"], "symlinked parent").reason, /outside the worktree folder through a symlink/);
+  assert.deepEqual(fs.readdirSync(elsewhere), [], "nothing is created through the symlink");
   assert.equal(fixture.tryGit(repo, "show-ref", "--verify", "--quiet", "refs/heads/taken-folder").status, 1, "a refusal creates no branch");
   assert.match(report(create(repo, "feat-c", "nowhere"), "unknown remote").reason, /Unknown configured remote/);
 

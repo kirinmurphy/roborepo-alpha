@@ -86,12 +86,16 @@ export async function createDeliveryWorktree(cwd, branch, { remote = "origin", s
   if (typeof branch !== "string" || !branch || branch.startsWith("-")) return refuse(`Expected a branch name, got ${JSON.stringify(String(branch ?? ""))}`);
   const format = await runGitProcess(cwd, ["check-ref-format", "--branch", branch], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (!format.ok) return refuse(`${JSON.stringify(branch)} is not a valid branch name`);
+  // Shorthand such as `@{-1}` passes the format check but names another branch, which the ref checks
+  // below would miss and `worktree add -b` would expand.
+  if (format.stdout.trim() !== branch) return refuse(`${JSON.stringify(branch)} is shorthand for another branch; pass the branch name itself`);
   const resolved = resolveWorktreeFolder(cwd, { stateRoot });
   if (!resolved) throw new Error("This directory is not inside a Git checkout");
   const target = path.join(resolved.folder, branch);
   const base = { branch, remote, folder: resolved.folder, folderSource: resolved.source, path: target };
   if (await refExists(cwd, `refs/heads/${branch}`)) return { ...base, ...refuse(`Branch ${branch} already exists locally`) };
   if (fs.existsSync(target)) return { ...base, ...refuse(`The folder for ${branch} already exists: ${target}`) };
+  if (!staysInFolder(target, resolved.folder)) return { ...base, ...refuse(`The folder for ${branch} would resolve outside the worktree folder through a symlink`) };
 
   await fetchTrackingRefs(cwd, remote);
   if (await refExists(cwd, `refs/remotes/${remote}/${branch}`)) return { ...base, ...refuse(`Branch ${branch} already exists on ${remote}`) };
@@ -102,6 +106,16 @@ export async function createDeliveryWorktree(cwd, branch, { remote = "origin", s
   const adminDir = await runGitProcess(target, ["rev-parse", "--absolute-git-dir"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (!adminDir.ok) throw new Error(`The worktree was created at ${target}, but its Git directory could not be read`);
   return { ...base, ok: true, status: "created", path: fs.realpathSync(target), name: path.basename(adminDir.stdout.trim()), startPoint };
+}
+
+// Whether `target`'s nearest existing parent inside the worktree folder still resolves inside it, so a
+// symlinked parent (`<folder>/feat` linking elsewhere) cannot place `feat/new` outside the folder.
+function staysInFolder(target, folder) {
+  let current = path.dirname(target);
+  while (current !== folder && current.startsWith(`${folder}${path.sep}`) && !fs.existsSync(current)) current = path.dirname(current);
+  if (!fs.existsSync(current)) return true;
+  const real = fs.realpathSync(current);
+  return real === folder || real.startsWith(`${folder}${path.sep}`);
 }
 
 // Remote URLs and paths can carry tokens in forms no redaction pattern reliably catches, and
