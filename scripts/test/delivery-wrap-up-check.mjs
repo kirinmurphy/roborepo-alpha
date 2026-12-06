@@ -119,9 +119,19 @@ try {
   scene = mergedScene("base-target");
   report = await wrapUp({ cwd: scene.root, branch: "main", deps: { forge: async () => null, stateRoot } });
   assertSteps(report, { target: "refused", "update-main": "not-run" });
-  assert.match(step(report, "target").summary, /main is the default branch/);
+  assert.match(step(report, "target").summary, /main is the remote's default branch/);
+  // --base naming another branch does not make the default branch a target.
+  report = await wrapUp({ cwd: scene.root, branch: "main", base: "release", deps: { forge: async () => null, stateRoot } });
+  assertSteps(report, { target: "refused" });
+  assert.match(step(report, "target").summary, /main is the remote's default branch/);
+  // A branch checked out in the primary checkout is refused rather than reported as having no worktree.
+  git(scene.root, "switch", "--quiet", "-c", scene.branch.replace("feature/", "primary-"));
+  report = await wrapUp({ cwd: scene.root, branch: scene.branch.replace("feature/", "primary-"), deps: { forge: async () => null, stateRoot } });
+  assertSteps(report, { target: "refused" });
+  assert.match(step(report, "target").summary, /is checked out in the primary checkout/);
+  git(scene.root, "switch", "--quiet", "main");
   assertKept(scene);
-  console.log("✓ Branch mode refuses the default branch.");
+  console.log("✓ Branch mode refuses the default branch, also under another --base, and a branch the primary checkout has out.");
 
   // A failed CI run for the merge commit.
   scene = mergedScene("ci-failed");

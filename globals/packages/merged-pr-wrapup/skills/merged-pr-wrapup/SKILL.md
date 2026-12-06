@@ -57,6 +57,10 @@ call failed partway, and steps before it may already have run. Report the reason
 certificate error (`x509`, `tls: failed to verify certificate`), rerun outside the sandbox once;
 otherwise fix what it names and rerun, which is safe.
 
+A `cleanup` row that names pending legacy recovery copies points at
+`roborepo git worktrees legacy-recovery`: relay it once, as a separate review the user can run
+later. Never migrate or delete those copies here.
+
 A `cleanup` row that moved leftovers names the scratch folder; tell the user the files stay there
 for 14 days after its last change.
 

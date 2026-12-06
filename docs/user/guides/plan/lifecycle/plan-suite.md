@@ -492,7 +492,8 @@ can stop them yourself with `roborepo plans stop-servers <plan>`; add `--dry-run
 stopping.
 
 A wrap-up failure leaves closure durable. An already-completed retry reruns the wrap-up without
-another closure commit; each step whose work is done reports `skipped`. See
+another closure commit; each step whose work is done reports `skipped`. Pending legacy recovery
+copies are named with `roborepo git worktrees legacy-recovery` for a separate review. See
 [worktree cleanup](../../../reference/repositories.md#worktree-states-and-cleanup) for the removal
 guards, and the [CLI reference](../../../reference/roborepo-cli.md) for each wrap-up step.
 

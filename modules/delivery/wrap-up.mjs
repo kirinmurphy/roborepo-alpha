@@ -101,10 +101,15 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   const forge = await d.forge({ primary, remote });
 
   // Target.
-  const base = requestedBase ?? await remoteDefaultBranch(primary, remote);
+  // The remote's default branch is never a target or deleted, whatever --base names.
+  const defaultBranch = await remoteDefaultBranch(primary, remote);
+  const base = requestedBase ?? defaultBranch;
+  const protectedBranches = new Set([defaultBranch, base]);
   const target = plan ? await planTarget(primary, cwd, plan) : await branchTarget(primary, cwd, branch);
   report.target = target.public;
-  if (!target.refusal && !plan && target.branch === base) target.refusal = `${base} is the default branch; name the merged branch with --branch`;
+  if (!plan && protectedBranches.has(target.public.branch)) {
+    target.refusal = `${target.public.branch} is ${target.public.branch === defaultBranch ? "the remote's default branch" : "the base branch"}; name the merged branch with --branch`;
+  }
   if (target.refusal) {
     report.add("target", "refused", target.refusal, target.evidence);
     return report.finish();
@@ -184,12 +189,15 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   if (servers.status === "refused") return report.finish();
 
   // Remote branch.
-  const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, tip, mergedHead: mergedPullRequest?.headRefOid ?? null, dryRun });
+  const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead: mergedPullRequest?.headRefOid ?? null, dryRun });
   report.add("remote-branch", deleted.status, deleted.summary, deleted.evidence);
 
   // Guarded cleanup, with untracked leftovers moved to scratch once.
   const cleaned = await cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, dryRun });
-  report.add("cleanup", cleaned.status, cleaned.summary, cleaned.evidence);
+  // Recovery copies an older cleanup kept are reviewed separately, never migrated here.
+  const pending = Math.max(0, ...(cleaned.evidence.rows || []).map((row) => row?.legacyRecoveryPending || 0));
+  if (pending) cleaned.summary += `; ${pending} legacy recovery cop${pending === 1 ? "y is" : "ies are"} pending review: roborepo git worktrees legacy-recovery`;
+  report.add("cleanup", cleaned.status, cleaned.summary, { ...cleaned.evidence, legacyRecoveryPending: pending });
   return report.finish();
 }
 
@@ -226,6 +234,10 @@ async function branchTarget(primary, cwd, requested) {
   const worktree = worktreeFor(primary, { branch });
   const name = worktree?.name ?? branch;
   const publicTarget = { branch, worktree: worktree ? { name: worktree.name, path: worktree.path } : null };
+  const primaryHead = await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  if (primaryHead.ok && primaryHead.stdout.trim() === branch) {
+    return { public: publicTarget, refusal: `${branch} is checked out in the primary checkout ${primary}; switch it to another branch, then rerun` };
+  }
   const claims = activeWorktreeNames(primary);
   if (claims.has(name)) {
     if (claims.unreadable) return { public: publicTarget, refusal: "the plans store could not be read, so it is unknown whether a plan owns this branch; run roborepo plans init, then retry" };
@@ -340,9 +352,9 @@ async function stopServers({ d, target, plan, primary, dryRun }) {
   return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}`, evidence: { servers } };
 }
 
-async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, tip, mergedHead, dryRun }) {
+async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead, dryRun }) {
   if (!target.branch) return { status: "skipped", summary: "the branch name is unknown because its worktree is gone", evidence: {} };
-  if (target.branch === base) return { status: "skipped", summary: `${target.branch} is the default branch; it is never deleted`, evidence: {} };
+  if (protectedBranches.has(target.branch)) return { status: "skipped", summary: `${target.branch} is the default or base branch; it is never deleted`, evidence: {} };
   if (!forge) return { status: "skipped", summary: "the remote is not on a Git host RoboRepo can delete branches on", evidence: {} };
   // The tracking ref is as of this run's fetch, which does not prune: after the host deleted the
   // branch it can still name the old tip. A remote branch holding commits that did not land is kept:
