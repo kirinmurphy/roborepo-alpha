@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Run the Validation Loop over commit 864eaaa7 on branch worktree-entry-without-prompts (draft PR open), fix its findings, then hand off and submit the plan to review.
+next_action: Answer the Open Question about confirmed cleanup folders that hold the checkout; then rerun /plan-execute to apply the answer, finish the Validation Loop, hand off PR #130, and submit to review.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -521,6 +521,27 @@ Live acceptance, after `roborepo update`:
       edit a file in the new worktree. Expected: no prompt for either. Needs a person: it needs the
       merged rules installed in the live `~/.codex`, an update of the user's own harness setup.
 
+## Open Questions
+
+- **A confirmed cleanup folder that holds the checkout itself is now ignored. Keep the opt-in
+  consistent with that, or let cleanup keep such a folder?** Evidence: the resolver skips any
+  candidate folder that contains the primary checkout (design section 1), so a folder confirmed on
+  Home that is the checkout's parent (worktrees kept beside the checkout) falls through to the
+  `default` source, and cleanup ignores `default`. The cleanup opt-in still accepts such a folder,
+  and Home's proposal (`proposedWorktreeFolder`) still proposes it, so a user who accepts it gets
+  no automatic cleanup and the offer returns. No repo on this machine has a confirmed folder today,
+  so nobody regresses yet.
+  - Option (a), recommended: the opt-in refuses a folder that holds the checkout, Home stops
+    proposing one, and Home says to keep worktrees in a folder of their own. One rule for the
+    folder everywhere, as the plan's one-resolver goal asks; repos that keep worktrees beside the
+    checkout cannot turn on automatic cleanup until they move them.
+  - Option (b): cleanup alone keeps a confirmed folder that holds the checkout, relying on its own
+    guards (it never removes the main checkout), while entry trust keeps the skip. Keeps cleanup
+    for sibling layouts, but the cleanup folder and the trusted folder then differ for those repos.
+  - Blocked rather than decided: it changes which folders a user can opt into, a product behavior
+    choice with a real argument on each side.
+  - Blocks: the pass-1 escalate finding under Review, and so the move to review.
+
 ## Decision Log
 
 - 2026-12-05: Worktrees live outside the repo, in one harness-neutral folder, not under
@@ -594,3 +615,17 @@ Live acceptance, after `roborepo update`:
 - 2026-12-06: `worktree-lifecycle-check.mjs`'s fixtures now keep worktrees in
   `<root>/trees/<repo>/`, the layout the per-repo cleanup folder expects. They sat beside the main
   checkout, which no per-repo folder can hold without also holding the checkout.
+
+## Review
+
+### Findings
+- [ ] A confirmed cleanup folder that holds the checkout is skipped while the opt-in still accepts
+      and Home still proposes it — escalated, see Open Questions
+- [x] No test proved the `default` folder alone never enables cleanup — fixed (c106bee3)
+- [x] The branch-move denial and the Claude and Codex hook docs still named a hand-run
+      `git worktree add` — fixed (c106bee3)
+- [x] `docs/internal/rules-parity-and-layering.md` described the old delivery steps — fixed (c106bee3)
+
+### Verification
+- Validation pass 1 at 864eaaa7 (fresh-context subagent): not clean; 3 fix findings fixed in
+  c106bee3, 1 escalated.
