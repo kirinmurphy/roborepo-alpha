@@ -97,7 +97,7 @@ left out, and each section after the status line starts with a labelled `━` se
 | Needs you, ending with the next command | Needs you | Only what must be settled before the next step, each as an action | Same |
 | None | Confirm or update | Defaults the work chose that the reader may change, as `Label: value`. Nothing here blocks the next step | Same |
 | None | Next step | Printed by the command | A fenced command with its arguments filled in, when one exists |
-| Record | Record | Printed by the command, plus non-default facts. Nothing the status line or next step already shows | Left out |
+| Record | Record | Printed by the command, plus one line for each fact the reader needs that no other section shows, such as a pull request link or a server left running | Left out |
 
 Sections a plan command adds today keep their place after What changed: Decisions worth knowing and
 Exceptions for `/plan-execute`, and Not verified for `/plan-promote`. Lines other rules fix at the
@@ -177,7 +177,7 @@ prints the same lines as text for a person. It changes nothing in the store.
 flowchart LR
   skill["Plan skill, at report time"] -->|runs| cmd["roborepo plans report"]
   cmd -->|reads the plan and its review record from| store["Plan store"]
-  cmd -->|reads the branch tip from| git["Git"]
+  cmd -->|reads the worktree's branch and tip from| git["Git"]
   cmd -->|builds the next-step prompt with| prompt["buildPrompt in modules/plan-suite/index.mjs"]
   cmd -->|returns status, next step, and record to| skill
 ```
@@ -228,8 +228,10 @@ itself, with the path of the draft file. `--json` returns three fields: `statusL
 label and prompt pairs, empty when there is no next step), and `record` (a list of lines).
 
 The status line the command prints holds the plan's title and id, and the next-step prompt holds
-its path. The record therefore holds only the branch, when the plan has one, and the plan's path
-when there is no next-step prompt.
+its path. The record the command returns therefore holds two things at most: the plan's path, whenever no
+next-step prompt names this plan, which includes every plan in `completed/` or `archived/`; and the
+branch of the linked worktree named in the plan's `worktree:` field, found with
+`findLinkedWorktree` in `modules/plan-suite/plan-git.mjs`, when that worktree exists.
 
 The command's logic lives in a new module, `modules/plan-suite/report-lines.mjs`. It reuses the
 approval reader behind `roborepo plans approval`, which is why it takes `--base`.
@@ -241,8 +243,8 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 | `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, the needs-you count that ends the status line, and the rules above. Remove the lines the new text replaces |
 | `scripts/test/response-output-rules-check.mjs` | Raise the line budget to at most 100, and assert the shape renders in every harness |
 | `globals/packages/plan-suite/package.config.json` | Add `response-output` to `requires`. A required package is turned on with its parent (`requiredClosure` in `scripts/cli/package-graph.mjs`) |
-| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section with the plan columns above, the instruction to run the command, and the needs-you count that ends the status line. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
-| Report sections of the six plan-command skills, and `plan-execute/references/final-report.md` | Remove headline wording, the next-command row, `/plan-promote`'s pasteable snippet, and `/plan-close`'s hand-off prompt wording; point to the command's output |
+| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section and Record block with the plan columns above, the instruction to run the command, and the needs-you count that ends the status line. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
+| Report sections of the six plan-command skills, and `plan-execute/references/final-report.md` | Remove headline wording, the next-command row, the Record lines for title, id, path, and lifecycle, `/plan-promote`'s pasteable snippet, and `/plan-close`'s hand-off prompt wording; point to the command's output. Split each Needs you instruction into Needs you and Confirm or update |
 | `globals/packages/feature-verification/skills/feature-verification/SKILL.md` | Make a diagram the default evidence for a relationship, sequence, or before/after, and a screenshot optional unless the screen is the evidence |
 | `local/skills/roborepo-development/SKILL.md` | Add a gate under "Operational judgment": a step with a defined procedure or a checkable answer is built as a command, hook, or test, citing goal 6 |
 
@@ -252,7 +254,8 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 
 - [ ] Write `scripts/test/plan-suite-report-check.mjs`. It runs the command against a fixture store
       and asserts the printed status line, prompt, record, and exit status for every row of both
-      tables, for `--outcome not-done`, and for a plan that does not resolve. Run it and see it fail.
+      tables, that the record holds the path only when no prompt names the plan and the branch only
+      when the linked worktree exists, for `--outcome not-done`, and for a plan that does not resolve. Run it and see it fail.
 - [ ] Add `modules/plan-suite/report-lines.mjs` and the `report` subcommand in
       `scripts/cli/plans-command.mjs`, including its usage text, until the check passes.
 - [ ] Add `manifests/platform/cli/command-definitions/internal/plans-report.command.json` and
@@ -270,8 +273,9 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 ### Phase 3: plan skills
 
 - [ ] Update `scripts/test/plan-suite-skills-check.mjs` to the new template wording, and to assert
-      that no plan skill carries its own headline or next-command wording, and that the template
-      states the needs-you count in the wording the response output rules use. See it fail.
+      that no plan skill carries its own headline or next-command wording, that the template
+      states the needs-you count in the wording the response output rules use, and that it defines
+      Confirm or update as `Label: value` items left out of that count. See it fail.
 - [ ] Rewrite the shared plan report template and its cold-reader check.
 - [ ] Update the report sections of the six plan-command skills and `final-report.md`.
 
@@ -295,7 +299,9 @@ Acceptance criteria:
 - Turning on the plan suite turns on the response output rules.
 - No plan-command skill contains its own headline wording or next-command snippet.
 - The shared plan report template and the response output rules both state the needs-you count
-  that ends the status line, in the same wording.
+  that ends the status line, in the same wording, and both define Confirm or update as items that
+  do not block the next step and are not counted.
+- The record the command returns never repeats the plan's title, id, or lifecycle folder.
 
 Checks to run:
 
