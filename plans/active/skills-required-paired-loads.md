@@ -1,6 +1,6 @@
 ---
 id: 7bedr7ra
-next_action: "Run /plan-execute on this plan. It rewrites the Load when conditions of the six plan-suite lifecycle skills, adds a Load first line to each, adds two sentences to the Skill Loading rule, and extends the plan-suite skills check. If the One Report Format plan (1kjuxqqi) has not merged yet, start from a base that includes it or expect to rebase: both edit the same six SKILL.md files and the same check script."
+next_action: "Implementation is committed and pushed as draft PR #131; /plan-execute is running its Validation Loop and CI watch before submitting the plan for /plan-review."
 blocked_by: []
 depends_on: []
 related: ["ejsc769o", "k7p3m2q", "0jped168", "1kjuxqqi", "kw3zm7a0"]
@@ -198,17 +198,17 @@ exist) must each produce a finding.
 
 ## Implementation checklist
 
-- [ ] Add the condition-form function and its failing fixtures to
+- [x] Add the condition-form function and its failing fixtures to
       `scripts/test/plan-suite-skills-check.mjs`; run it and confirm the six current skills fail.
-- [ ] Rewrite each lifecycle `requires` row's `Load when` per the Target conditions table.
-- [ ] Add the `Load first` line to the section after each lifecycle table.
-- [ ] Add the `technical-writing` load sentence to `plan-review`'s `### 5. Fix what has a clear fix`.
-- [ ] Replace each lifecycle table's lead-in sentence with the shared line, and remove
+- [x] Rewrite each lifecycle `requires` row's `Load when` per the Target conditions table.
+- [x] Add the `Load first` line to the section after each lifecycle table.
+- [x] Add the `technical-writing` load sentence to `plan-review`'s `### 5. Fix what has a clear fix`.
+- [x] Replace each lifecycle table's lead-in sentence with the shared line, and remove
       `plan-write`'s "Conditional triggers are subject matter" paragraph.
-- [ ] Add the two sentences to `globals/system/rules/shared/05-skill-loading.md` and regenerate the
+- [x] Add the two sentences to `globals/system/rules/shared/05-skill-loading.md` and regenerate the
       harness rules with `scripts/build/render-rules.sh` (`--check` confirms the generated outputs
       match).
-- [ ] Update the Paired Skills section of `docs/user/guides/plan/lifecycle/plan-suite.md`.
+- [x] Update the Paired Skills section of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [ ] Run the Validation checks.
 
 ## Validation
@@ -242,3 +242,47 @@ gate as its own backlog plan.
 - Each lifecycle `SKILL.md`: conditions, `Load first` line, lead-in, and anchors.
 - `docs/user/guides/plan/lifecycle/plan-suite.md`, `## Paired Skills`: how lifecycle commands load
   their paired skills.
+
+## Decision Log
+
+- **Base: `origin/main`, not the One Report Format branch (`1kjuxqqi`).** Alternatives: branch from
+  `plans-shared-report-format`. Starting from an unmerged branch would put its commits in this pull
+  request; the overlap is prose near the tables, so a later merge of the base resolves it.
+- **The Load first line names the Always rows plus rows anchored to the section that holds it.**
+  This generalizes `/plan-write`'s case (rows anchored to `## Create, Revise, or Sync`) into one rule
+  the check applies to every skill, instead of a `/plan-write` special case.
+- **`isAlwaysCondition` exported from `skill-package-boundaries.mjs`.** Alternatives: copy the
+  `Always` regex into the check. One definition keeps the boundary check and the new check from
+  disagreeing about what counts as `Always`.
+- **Dropped "apply each trigger to the actual work" from `/plan-write` and `/plan-review`'s lead-ins.**
+  It invites the subject-matter judgment this plan removes; the reuse sentences stay.
+- **Rewrote `skill-reference-matrix-characterization-check.mjs`'s `/plan-write` pairing test.** It
+  asserted the subject-matter triggers and the "subject matter, never plan size" paragraph this plan
+  removes; it now asserts the mode-anchored rows and the Load first line.
+- **`/plan-review`'s step-order assertion searches from `## Workflow`.** The table now quotes step
+  5's heading as an anchor, so a search from the top of the file found the table first.
+- **`/plan-execute`'s Paired Skills prose merged into one paragraph** to stay under the 500-line
+  `SKILL.md` limit after adding the Load first line.
+
+## Not tested
+
+- [ ] A live agent run of `/plan-promote` loads all three required skills before its first workflow
+      step. Steps: install this branch's skills (`roborepo update` from this worktree, or merge and
+      update), start a fresh session, run `/plan-promote` on a backlog plan, and read its first tool
+      calls. Expected: `technical-writing`, `test-harness`, and `code-style` load before step 1's
+      `roborepo plans validate`. Needs a person: installing this branch's skills changes the user's
+      live harness config, an action the user's rules reserve to the user.
+
+## Review
+
+### Findings
+
+### Verification
+
+- Targeted checks at adf19c57: `plan-suite-skills-check.mjs`,
+  `skill-reference-matrix-characterization-check.mjs`, `skill-package-boundaries-check.mjs`,
+  `agent-workflow-rules-check.mjs`, `plan-suite-check.mjs`, `plan-suite-commands-check.mjs`,
+  `plan-suite-findings-check.mjs`, `plan-session-title-check.mjs` → passed;
+  `render-rules.sh --check` → current; `doctor.sh --quiet` → passed (101 checks).
+- Base failure: `package-catalog-check.mjs` fails with "tighten should be last in Code Conventions"
+  on `main` at 89384654 too.
