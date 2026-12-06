@@ -14,6 +14,7 @@
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMainModule } from "../cli/roots.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..");
@@ -59,6 +60,6 @@ export function runSteps(steps, { log = console.log, logError = console.error } 
   return failed.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   process.exit(runSteps(PROSE_STEPS));
 }
