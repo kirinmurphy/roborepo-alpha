@@ -106,8 +106,8 @@ workflow owns those records and its validation and approval gates still apply.
 Run `roborepo plans preflight <plan> --json`.
 
 - **It fails:** report exactly which checks failed and what remains, and stop. The plan stays in
-  `active/`; the user resumes it with `/plan-execute`. Make no other change. Prompt for the
-  missing prerequisite or the handoff to `/plan-execute`; do not end with only the failed preflight.
+  `active/`. Make no other change. Name the missing prerequisite under Needs you; the next step is
+  the `/plan-execute` prompt the report command prints. Do not end with only the failed preflight.
 - **It passes:** run `roborepo plans submit <plan> --json`. It commits and pushes the move to
   `review/` on the plans branch.
 
