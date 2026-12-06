@@ -290,7 +290,10 @@ async function mergeEvidence({ primary, forge, target, base, tip }) {
   if (pr.state !== "MERGED") problems.push(`state is ${pr.state}, expected MERGED`);
   if (pr.baseRefName !== base) problems.push(`it merged into ${pr.baseRefName}, not ${base}`);
   if (!pr.mergeCommit?.oid) problems.push("the host reports no merge commit");
-  if (tip && tip !== pr.headRefOid) {
+  // A local tip behind the pull request's head (the host updated the branch, and the worktree never
+  // pulled) holds nothing the merge lacks; only commits after the head are refused.
+  const behindHead = tip && tip !== pr.headRefOid && (await git(primary, ["merge-base", "--is-ancestor", tip, pr.headRefOid])).code === 0;
+  if (tip && tip !== pr.headRefOid && !behindHead) {
     const late = await git(primary, ["log", "--oneline", "--no-decorate", `${pr.headRefOid}..${tip}`]);
     const lines = late.ok ? late.stdout.trim().split("\n").filter(Boolean) : [];
     problems.push(lines.length
@@ -425,7 +428,7 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
   if (dryRun && row?.eligible) return { status: "ok", summary: `would remove worktree ${row.path} and branch ${row.branch}`, evidence };
 
   // Leftovers: a landed worktree whose only remaining paths Git never tracked.
-  if (row?.state !== "landed" || !row.remainingPaths?.length) {
+  if (row?.state !== "landed" || row.preservation !== "remaining" || !row.remainingPaths?.length) {
     return { status: "refused", summary: `kept worktree ${worktree.path}: ${describeRow(row ?? {}) || "cleanup reported nothing"}`, evidence };
   }
   const tracked = await trackedPaths(worktree.path, row.remainingPaths);
@@ -437,7 +440,11 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
   if (dryRun) {
     return { status: "ok", summary: `would move ${row.remainingPaths.length} untracked leftover${row.remainingPaths.length === 1 ? "" : "s"} to scratch folder ${name}, then remove worktree ${row.path}`, evidence: { ...evidence, leftovers: row.remainingPaths } };
   }
-  const folder = openScratchFolder(scratchRoot(d.stateRoot), name);
+  // Each run gets its own subfolder, named for the repo and the time, so two worktrees with one name
+  // (in two repos, or across runs) never overwrite each other's leftovers.
+  const run = `${path.basename(primary)}-${new Date().toISOString().replace(/[:.]/g, "-")}`.replace(/[^A-Za-z0-9._-]/g, "-");
+  const folder = path.join(openScratchFolder(scratchRoot(d.stateRoot), name), run);
+  fs.mkdirSync(folder);
   const moved = moveLeftovers(worktree.path, row.remainingPaths, folder);
   evidence.leftovers = { folder, moved };
   [row] = await cleanupWorktrees(options);
@@ -469,7 +476,6 @@ function moveLeftovers(worktree, paths, folder) {
     const destination = path.join(folder, ...parts);
     try { fs.lstatSync(source); } catch { continue; }
     fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.rmSync(destination, { recursive: true, force: true });
     try {
       fs.renameSync(source, destination);
     } catch (error) {

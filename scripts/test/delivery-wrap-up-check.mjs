@@ -41,6 +41,22 @@ try {
   assertKept(scene);
   console.log("✓ A local commit made after the pull request's head is named, and everything is kept.");
 
+  // A local branch behind the pull request's head (the host updated it, the worktree never pulled)
+  // has nothing the merge lacks and is wrapped up; pending legacy recovery copies are named.
+  scene = mergedScene("behind", { beforeMerge: (s) => {
+    const updater = path.join(tmp, "updater-behind");
+    git(tmp, "clone", "--quiet", "--branch", s.branch, s.origin, updater);
+    s.head = fixture.commit(updater, "Applied suggestion", { "suggested.txt": "yes\n" });
+    git(updater, "push", "--quiet", "origin", `HEAD:${s.branch}`);
+  } });
+  git(scene.root, "update-ref", "refs/roborepo/abandoned/old-work", git(scene.root, "rev-parse", "main"));
+  report = await run(scene);
+  assertSteps(report, { "merge-evidence": "ok", landing: "ok", "remote-branch": "ok", cleanup: "ok" });
+  assert.match(step(report, "cleanup").summary, /1 legacy recovery copy is pending review: roborepo git worktrees legacy-recovery/);
+  assert.equal(step(report, "cleanup").evidence.legacyRecoveryPending, 1);
+  assertGone(scene);
+  console.log("✓ A local branch behind the merged head is wrapped up, and a pending legacy recovery copy is named.");
+
   // A worktree an unfinished plan names.
   scene = mergedScene("owned", { store: true });
   const storeRoot = fixture.storePath(scene.root);
@@ -55,13 +71,18 @@ try {
   console.log("✓ A worktree an unfinished plan owns is refused, naming /plan-close and the plan; nothing changed.");
 
   // Untracked leftovers are moved to scratch, keeping relative paths, and the worktree is removed.
+  // An earlier wrap-up's leftovers under the same worktree name are never overwritten.
   scene = mergedScene("leftovers");
   write(path.join(scene.worktree.path, "notes/draft.md"), "draft\n");
   write(path.join(scene.worktree.path, ".claude/settings.local.json"), "{}\n");
   fs.symlinkSync("notes/draft.md", path.join(scene.worktree.path, "link-to-draft"));
+  const earlier = path.join(stateRoot, "scratch", `wrapup-${scene.worktree.name}`, "other-repo-earlier");
+  write(path.join(earlier, ".claude/settings.local.json"), "earlier\n");
   report = await run(scene);
   assertSteps(report, { cleanup: "ok" });
-  const folder = path.join(stateRoot, "scratch", `wrapup-${scene.worktree.name}`);
+  assert.equal(fs.readFileSync(path.join(earlier, ".claude/settings.local.json"), "utf8"), "earlier\n", "earlier leftovers are kept");
+  const folder = step(report, "cleanup").evidence.leftovers.folder;
+  assert.equal(path.dirname(folder), path.dirname(earlier), "each run has its own subfolder");
   assert.equal(fs.readFileSync(path.join(folder, "notes/draft.md"), "utf8"), "draft\n");
   assert.equal(fs.readFileSync(path.join(folder, ".claude/settings.local.json"), "utf8"), "{}\n");
   assert.equal(fs.readlinkSync(path.join(folder, "link-to-draft")), "notes/draft.md", "a symlink moves as itself");
@@ -293,21 +314,23 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
 
 // A repository whose `feature/<name>` branch has its own commit, pushed, then squash-merged into
 // origin/main from a separate clone, as a host merge would. Returns the paths and commits.
-function mergedScene(name, { store = false, postMerge = null } = {}) {
+function mergedScene(name, { store = false, postMerge = null, beforeMerge = null } = {}) {
   const root = fixture.repository(`repo-${name}`, { "README.md": "fixture\n" }, { store });
   const origin = git(root, "remote", "get-url", "origin");
   const branch = `feature/${name}`;
   const worktree = fixture.worktree(root, branch);
   const files = { "feature.txt": `feature ${name}\n` };
   if (postMerge) files[".roborepo/post-merge.json"] = JSON.stringify(postMerge);
-  const head = fixture.commit(worktree.path, "Feature", files);
+  const scene = { root, origin, branch, worktree, head: fixture.commit(worktree.path, "Feature", files) };
   git(worktree.path, "push", "--quiet", "origin", `${branch}:${branch}`);
+  // A change the host makes to the pull request's branch before it merges, which the worktree never pulls.
+  if (beforeMerge) beforeMerge(scene);
   const seed = path.join(tmp, `seed-${name}`);
   git(tmp, "clone", "--quiet", origin, seed);
   git(seed, "merge", "--quiet", "--squash", `origin/${branch}`);
   git(seed, "commit", "--quiet", "-m", `Feature (#1)`);
   git(seed, "push", "--quiet", "origin", "main");
-  return { root, origin, branch, worktree, head, merge: git(seed, "rev-parse", "HEAD") };
+  return { ...scene, merge: git(seed, "rev-parse", "HEAD") };
 }
 
 // A fake pull-request adapter: one merged pull request for the scene's branch, check runs as given,

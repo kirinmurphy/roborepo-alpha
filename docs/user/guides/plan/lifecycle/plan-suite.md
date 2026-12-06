@@ -557,11 +557,13 @@ Suite commands load helper skills, each from its own package. The suite declares
 
 | Package | Relationship | What it means for you |
 | --- | --- | --- |
-| `technical-writing`, `test-harness`, `implementation-review`, `code-style`, `feature-verification`, `response-output` | Included | Enabling `plan-suite` turns them on, and they stay on while it is on |
+| `technical-writing`, `test-harness`, `implementation-review`, `code-style`, `feature-verification`, `response-output`, `merged-pr-wrapup` | Included | Enabling `plan-suite` turns them on, and they stay on while it is on |
 
 `implementation-review` holds the review rubric that `/plan-execute`, `/plan-review`, and
 `/plan-close` share. It has no toggle or command of its own: the Agents page lists it under
 **Included Packages** when you open the Development Planning Lifecycle card's Dependencies.
+`merged-pr-wrapup` is the same kind of package: the post-merge cleanup `/plan-close` and
+`/quick-change-close` share.
 
 The suite recommends nothing beyond what it includes. A command loads an included skill when the
 work calls for it, for example `feature-verification` only when delivered behavior needs a

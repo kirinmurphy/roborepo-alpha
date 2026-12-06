@@ -283,11 +283,11 @@ A package may list `requires: [pkgId, ...]` and `recommends: [pkgId, ...]`:
   without a toggle.
 
 For example, `plan-suite` (Development Planning Lifecycle) includes `technical-writing`,
-`test-harness`, `implementation-review`, `code-style`, `feature-verification`, and
-`response-output`, and has nothing
+`test-harness`, `implementation-review`, `code-style`, `feature-verification`,
+`response-output`, and `merged-pr-wrapup`, and has nothing
 left to recommend. `technical-writing` includes nothing and recommends `code-style` and
 `test-harness`. `react` includes `javascript-typescript`, which includes `code-style`. Turning on
-`plan-suite` turns on its six included packages; turning off `plan-suite` leaves `code-style` on
+`plan-suite` turns on its seven included packages; turning off `plan-suite` leaves `code-style` on
 while `javascript-typescript` is still on.
 
 A selectable included package with `catalog` visibility keeps its own row. Dependency-only
