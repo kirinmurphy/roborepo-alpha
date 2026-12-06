@@ -21,11 +21,12 @@ better, and do not capture anything decorative.
 
 | Change or question | Default evidence | Use more when |
 | --- | --- | --- |
-| Static UI | One screenshot, or before/after frames (`roborepo browser run`) | Other states matter |
+| A relationship, sequence, or before/after | A diagram: the inline visual tool in chat, Mermaid in files | Alternatives or tradeoffs need context |
+| Visual defect or appearance | One screenshot, or before/after frames (`roborepo browser run`) | Other states matter |
+| UI behavior the user can open | The browser check's result and a link to the page; a screenshot is optional | The screen itself is the evidence |
 | Interactive UI | Key frames; a short recording if sequence or motion matters | Stills cannot show the behavior |
 | Browser failure | The failure and a selective screenshot | A trace is needed to diagnose it |
 | Server, API, CLI | The executed command or request and its output, plus test results, run directly | An unexpected result needs diagnosis |
-| Architecture / workflow | A diagram: the inline visual tool in chat, Mermaid in files | Alternatives or tradeoffs need context |
 | Performance | Measured before/after values | A chart shows the trend better |
 | Simple or nonvisual work | A brief result and proportionate checks | A material question remains |
 
@@ -104,9 +105,9 @@ credentials, tokens, and private data out of frame.
 The user does not see your tool calls. Browser, computer-use, and shell work that happened out of
 sight did not happen as far as they can tell, so the report has to show it.
 
-- **Show the picture.** Put the primary screenshot or recording in the conversation with the
-  harness's file-sharing or image tool, rendered inline. A path alone is not evidence the user can
-  see. If this session cannot display files, say so, describe what the frame shows, and give the
+- **Show the picture** when the screen is the evidence. Put the screenshot or recording in the
+  conversation with the harness's file-sharing or image tool, rendered inline. A path alone is not
+  evidence the user can see. If this session cannot display files, say so, describe what the frame shows, and give the
   path. Never invent a URL.
 - **Name the walk-through** in one line, in the user's terms: "Opened Settings → turned on dark mode
   → reloaded → still dark." This applies to every browser or desktop tool, including the harness's
@@ -119,20 +120,29 @@ sight did not happen as far as they can tell, so the report has to show it.
 
 ## Completion responses
 
-A one-line result, the evidence shown, then what needs the user. Use the user's words for
-the feature, not file or function names they have not seen. Code-level detail waits until asked.
+The closing report's shape from the response output rules: the status line, the evidence under
+What changed, then the Record, with the check lines last. Use the user's words for the feature,
+not file or function names they have not seen. Code-level detail waits until asked.
 
 ```text
-Search now filters as you type.
+✅ Search now filters as you type
 
-[screenshot shown inline]
+Needs you: nothing
+
+━━ What changed ━━━━
 Opened the shop page → typed "tea" → list narrowed to 2 items
 
-✓ Browser check passed (2/2)
-◎ Empty-search state seen in the screenshot, not asserted
+━━ Record ━━━━
+Page: http://localhost:5173/shop (dev server left running)
 
-Nothing needs you. Want the code-level detail?
+✓ Browser check passed (2/2)
+◎ Empty-search state seen, not asserted
 ```
+
+Link a page only while its server is still running for the reader. `roborepo browser run --serve`
+stops the server it started, so after it either leave a server running or say the page is no
+longer available. A screenshot joins this only when the screen itself is the evidence, such as a
+layout or contrast defect; the reader can open the page for the rest.
 
 | Before | After |
 | --- | --- |

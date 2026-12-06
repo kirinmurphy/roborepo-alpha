@@ -130,6 +130,8 @@ export function packageBoundaryFindings(packages, { proseOnly = PROSE_ONLY_REFER
     }
     for (const kind of ["requires", "recommends"]) {
       for (const target of pkg[kind] || []) {
+        // A package that ships no skill, such as a rules-only one, has nothing a row could name.
+        if (!byId.get(target)?.skills.length) continue;
         if (!rowTargets.has(target)) findings.push(`${pkg.id} ${kind} ${target}, but no ${pkg.id} skill has a Paired Skills row for it`);
       }
     }

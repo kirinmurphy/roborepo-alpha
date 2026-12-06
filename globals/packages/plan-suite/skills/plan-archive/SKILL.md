@@ -73,9 +73,13 @@ cleanup command so its guards still apply. Never remove one by hand.
 
 Name the plan by its H1 title, with its id in parentheses on first mention only. Before writing the
 report, read `/plan-write`'s `references/completion-report.md`, follow its shape, and run its
-in-session self-check before delivering. What is specific to this command:
+in-session self-check before delivering. Run its report command with `--command plan-archive` and
+copy its status line, next steps, and record. Needs you holds only what the reader must settle
+before the next step, such as the reason a refused archive needs; defaults the run chose that the
+reader may change go under Confirm or update. What is specific to this command:
 
-Give the archive reason and identify any worktree or branch holding unmerged work. Name affected
+Give the archive reason. Name any worktree or branch holding unmerged work in the Record: archiving
+leaves it in place, so it needs no decision unless the user asked for its removal. Name affected
 dependencies when the reader needs to act. For a refusal, give every reason and the action that
 resolves it.
 

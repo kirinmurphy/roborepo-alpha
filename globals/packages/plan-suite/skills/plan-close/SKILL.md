@@ -174,8 +174,8 @@ Follow `references/verdict.md`:
 - **Incomplete or blocked after agent-resolvable repairs:** refuse. Name the remaining work, update
   the plan's tasks and `next_action` (written for a cold reader, as `/plan-write`'s
   `references/completion-report.md` describes), and leave it in `review/`.
-- **Superseded or abandoned:** stop and direct the user to `/plan-archive`, naming the reason you
-  found. `/plan-close` never archives.
+- **Superseded or abandoned:** stop and name the reason you found. The final report's next step is
+  the `/plan-archive` prompt (see Final Report). `/plan-close` never archives.
 - **Complete:** continue to step 5.
 
 ### 5. Confirm `## Not tested` is clear
@@ -331,9 +331,9 @@ snapshot using the repository's existing plan discovery. Find unfinished plans w
 contains the closed plan's stable id; do not infer a dependency from a numbered title or `related`.
 Use each plan's current lifecycle, title, path, dependencies, and blockers.
 
-In the final report, call out the next follow-up by its full title and current path and provide
-the matching instruction: `/plan-promote <path>` for backlog, `/plan-execute <path>` for ready or
-active, or `/plan-review <path>` for review. Check the other prerequisites before recommending
+`roborepo plans report` (see Final Report) prints a next-step prompt, built for the plan's current
+folder, for each follow-up whose other dependencies are completed and that has no blocker, and a
+`Waiting:` record line naming what holds each other one; copy both rather than writing your own. Check the other prerequisites before recommending
 that the user move on; closing one dependency does not establish that the follow-up is unblocked
 or ready. List remaining dependencies, explicit blockers, or uncertain landing when they prevent
 the next step. When several follow-ups qualify, list the choices and recommend an order supported
@@ -366,7 +366,8 @@ exact ancestry result, and the content-level check that is still needed. For a s
 name the approved commit, the branch tip, the authored commits, and the changed paths. Preserve all open issues in the
 plan's lifecycle folder; never check off a `## Not tested` entry here.
 
-End every blocked or refused report with: **Would you like help resolving any of these issues?**
+End the Needs you section of every blocked or refused report with: **Would you like help resolving
+any of these issues?** Next step and Record follow it, as in every report.
 If the user says yes, help with the listed issues without silently changing their confirmation,
 approval, or merge decisions.
 
@@ -374,8 +375,13 @@ approval, or merge decisions.
 
 Name the plan by its H1 title, with its id in parentheses on first mention only. Before writing the
 report, read `/plan-write`'s `references/completion-report.md` and follow its shape, its visual
-evidence rule, and its checker agent, which reads the report before the user does. What is specific
-to this command:
+evidence rule, and its checker agent, which reads the report before the user does. Run its report
+command with `--command plan-close` and copy its status line, next steps, and record; a closed plan's
+next steps are the prompts for the plans that depended on it. For a Superseded or Abandoned verdict,
+add `--outcome not-done --next plan-archive`, so the next step is the plan's `/plan-archive` prompt
+rather than a review or close prompt. Needs you holds only what stops
+closure or a follow-up; cleanup choices the reader may change go under Confirm or update. What is
+specific to this command:
 
 For a refusal, follow **Refusal and blocker reporting**. Give every reason with the evidence and
 the action that resolves it. For a closure that was already committed, say so and report any
