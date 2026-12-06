@@ -1,6 +1,6 @@
 ---
 id: 7bedr7ra
-next_action: "Run /plan-review on this plan. Draft PR #131 is green at 09cb5f98; review settles the open question on loading feature-verification Always and the live /plan-promote check under Not tested."
+next_action: "Run /plan-review on this plan. PR #131 now loads feature-verification on every /plan-execute run, as decided; the live /plan-promote check under Not tested still needs a person."
 blocked_by: []
 depends_on: []
 related: ["ejsc769o", "k7p3m2q", "0jped168", "1kjuxqqi", "kw3zm7a0"]
@@ -119,7 +119,7 @@ where that proves insufficient.
 | `plan-write` | `technical-writing`, `code-style`, `test-harness` | Create or Revise, under `## Create, Revise, or Sync`; not Sync | Every created plan needs a Proposed design and a Validation section; Sync is the only mode that writes no design or verification prose |
 | `plan-promote` | `technical-writing`, `test-harness`, `code-style` | `Always` | Promotion checks a plan's design and Validation section every time |
 | `plan-execute` | `implementation-review`, `test-harness`, `code-style` | `Always` | The Validation Loop always runs checks and reviews placed code |
-| `plan-execute` | `feature-verification` | Anchored to `### Behavioral evidence handoff` | That step already decides whether a demonstration is needed and already says to load the skill before selecting evidence |
+| `plan-execute` | `feature-verification` | `Always` | Every run attempts `## Not tested` entries and assesses behavioral evidence (user decision, 2026-12-06) |
 | `plan-review` | `implementation-review`, `test-harness`, `code-style` | `Always` | Step 3 (Check the work) always runs checks and reviews placement |
 | `plan-review` | `technical-writing` | Anchored to `### 5. Fix what has a clear fix`, when a fix edits requirements, design, or explanatory prose | Routine review records do not use it; only that step can |
 | `plan-close` | `implementation-review`, `test-harness`, `technical-writing` | `Always` | Every close writes the completion summary and `## Verification` |
@@ -235,31 +235,13 @@ exist) must each produce a finding.
 The owner decided on 2026-12-06 to ship this plan without the commit-time gate and to keep the gate
 as its own backlog plan.
 
-- **Should `/plan-execute` load `feature-verification` Always?** Raised by review on PR #131: the
-  row is anchored to `### Behavioral evidence handoff` but keeps "when delivered behavior needs a
-  demonstration", which is still a judgment, and the reviewer asks for the checker to fail any
-  anchored row with a trailing condition. Options:
-  - Keep the plan's design (anchored, with the step's condition). No extra load; leaves one
-    judgment call, the one the step already owned before this plan.
-  - Make `feature-verification` Always in `/plan-execute` and add it to the Load first line. Every
-    run already assesses evidence and attempts `## Not tested` entries, so it is nearly always used;
-    costs one more skill load per run.
-  - Also fail anchored rows with trailing conditions in the checker. This would force
-    `/plan-review`'s `technical-writing` row to Always too, against this plan's Target conditions.
-  Recommendation: the second option, without the checker change. Blocked rather than decided
-  because it changes the plan's Target conditions. Blocks no task: the implemented design is the
-  one the plan specifies.
-
-## Documentation impact
-
-- `globals/system/rules/shared/05-skill-loading.md` and the rule outputs generated from it: the two new
-  sentences.
-- Each lifecycle `SKILL.md`: conditions, `Load first` line, lead-in, and anchors.
-- `docs/user/guides/plan/lifecycle/plan-suite.md`, `## Paired Skills`: how lifecycle commands load
-  their paired skills.
-
 ## Decision Log
 
+- **User decision (2026-12-06): `/plan-execute` loads `feature-verification` Always.** Raised by
+  review on PR #131: the step-anchored row still left a judgment call. Alternatives: keep it anchored
+  with the step's condition; also make the checker reject any condition on an anchored row, which
+  would force `/plan-review`'s `technical-writing` row to Always. The user chose Always for
+  `feature-verification` only; the checker and `/plan-review` stay as designed.
 - **Base: `origin/main`, not the One Report Format branch (`1kjuxqqi`).** Alternatives: branch from
   `plans-shared-report-format`. Starting from an unmerged branch would put its commits in this pull
   request; the overlap is prose near the tables, so a later merge of the base resolves it.
