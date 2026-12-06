@@ -283,10 +283,11 @@ A package may list `requires: [pkgId, ...]` and `recommends: [pkgId, ...]`:
   without a toggle.
 
 For example, `plan-suite` (Development Planning Lifecycle) includes `technical-writing`,
-`test-harness`, `implementation-review`, `code-style`, and `feature-verification`, and has nothing
+`test-harness`, `implementation-review`, `code-style`, `feature-verification`, and
+`response-output`, and has nothing
 left to recommend. `technical-writing` includes nothing and recommends `code-style` and
 `test-harness`. `react` includes `javascript-typescript`, which includes `code-style`. Turning on
-`plan-suite` turns on its five included packages; turning off `plan-suite` leaves `code-style` on
+`plan-suite` turns on its six included packages; turning off `plan-suite` leaves `code-style` on
 while `javascript-typescript` is still on.
 
 A selectable included package with `catalog` visibility keeps its own row. Dependency-only
@@ -328,10 +329,13 @@ The panel renders these sections:
 - **Code Conventions** — auto-loaded skills (no command). Same skill-link toggle.
 - **Chat-Time Output** — response output (how the agent words every response: a one-line result
   first, short and scannable by default, visuals over prose, no unexplained internal names, and
-  plain evidence lines, with detail on request) plus the inline chat-note behaviors (impact awareness, skill
-  visibility), each a `rules` package merged into every managed harness. Each is
-  independent: a note behavior states its own placement and does not turn on response output. Each
-  is off until you enable it; toggling adds or removes the behavior's rules block.
+  plain evidence lines, with detail on request; it also defines the shape of the report that closes
+  delivered work or a plan command) plus the inline chat-note behaviors (impact awareness, skill
+  visibility), each a `rules` package merged into every managed harness. The note behaviors are
+  independent: each states its own placement and does not turn on response output. Each is off
+  until you enable it; toggling adds or removes the behavior's rules block. The Development Planning
+  Lifecycle requires response output, so turning it on turns response output on too, even if you
+  had turned response output off.
   Feature Verification also lives here: its skill has agents verify finished work themselves and
   show the evidence in the conversation (screenshots inline and the steps they took), and it unlocks `roborepo browser` for screenshots and recordings of local
   web apps. Playwright is installed only on first browser use, with your approval.

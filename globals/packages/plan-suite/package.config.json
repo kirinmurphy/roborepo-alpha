@@ -13,7 +13,8 @@
     "implementation-review",
     "test-harness",
     "code-style",
-    "feature-verification"
+    "feature-verification",
+    "response-output"
   ],
   "resources": [
     {

@@ -80,6 +80,11 @@ only([
   pkg("parent", { parent: "# Parent\n" }, { recommends: ["helper"] }),
   pkg("helper", { helper: "# Helper\n" }),
 ], /parent recommends helper, but no parent skill has a Paired Skills row for it/);
+// A required package that ships no skill (rules only) cannot be named in a Paired Skills row.
+assert.deepEqual(packageBoundaryFindings([
+  pkg("parent", { parent: "# Parent\n" }, { requires: ["rules-only"] }),
+  pkg("rules-only", {}),
+], { proseOnly: new Set() }), []);
 only([
   pkg("parent", { parent: table(["helper", "recommends", "The work touches helpers"]) }),
   pkg("helper", { helper: "# Helper\n" }),
