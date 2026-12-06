@@ -17,8 +17,10 @@ checks: the plan-suite, skill, and response-output check files, the rendered-rul
 skill audit. Agents build that set by hand as a shell loop, and the loop asks for permission
 every time it runs, including during `/plan-close`.
 
-This plan turns the set into one named command, `npm run check:prose`. The command runs only
-inside the OS sandbox, so Claude runs it without a prompt. It also changes nothing on disk.
+This plan turns the set into one named command, `npm run check:prose`, with one allow entry in
+the permissions manifest that renders an allow rule for every supported harness: Claude, Codex,
+and Gemini. The command changes nothing on disk, and it works inside a harness's sandbox, so a
+sandboxed harness can run it too.
 
 ## Context
 
@@ -30,7 +32,7 @@ roborepo config rules --check 2>&1 | tail -2
 roborepo skill audit >/dev/null 2>&1; echo "skill audit exit $?"
 ```
 
-| Part | Runs in the sandbox | Prompts | Why |
+| Part | Runs in Claude's sandbox | Prompts in Claude | Why |
 | --- | --- | --- | --- |
 | `node scripts/test/run-checks.mjs --filter …` | Yes | No | Sandboxed shell commands are allowed whatever their shape |
 | `roborepo config rules --check` | No | Yes | `roborepo config` is a whole-namespace entry in the ask group `mutate-harness-config` in `manifests/inventory/agent-permissions.json` |
@@ -68,7 +70,10 @@ Substring matching also picks up any new file whose name happens to contain `ski
 ## Goals
 
 - One command runs the prose-tier checks and exits nonzero when any of them fails.
-- Claude runs it without a permission prompt, with no new allow rule needed.
+- Claude, Codex, and Gemini all run it without a permission prompt, from one allow entry in
+  `manifests/inventory/agent-permissions.json`.
+- It passes inside a harness's OS sandbox (Claude's shell sandbox, Codex's sandbox), so no step
+  has to run outside it.
 - The command changes no tracked file.
 - The set of check files lives in one place a reviewer can read.
 
@@ -110,10 +115,19 @@ flowchart LR
 4. **A sandbox-safe temporary file** in `scripts/build/render-rules.sh`: create it with
    `mktemp "${TMPDIR:-/tmp}/render-rules.XXXXXX"` so it lands in the temp folder the sandbox
    allows.
-5. **An explicit allow entry** `["npm","run","check:prose"]` beside `["npm","run","check"]` in the
-   `commands.allow` list of `agent-permissions.json`, then re-render the generated Claude, Codex,
-   and Gemini permission files. Claude needs no entry because the sandbox already allows it;
-   Gemini runs no sandbox and would otherwise prompt.
+5. **One allow entry for every harness.** Add `["npm","run","check:prose"]` beside
+   `["npm","run","check"]` in the `commands.allow` list of `agent-permissions.json`, then
+   re-render the generated permission files. The existing `npm run check` entry shows the shape
+   each harness receives:
+
+   | Harness | Generated file | Rendered rule |
+   | --- | --- | --- |
+   | Claude | `generated/claude/settings.json` | `Bash(npm run check:*)` |
+   | Codex | `generated/codex/rules/roborepo.rules` | `prefix_rule(pattern=["npm", "run", "check"], decision="allow")` |
+   | Gemini | `generated/gemini/policies/generated-permissions.toml` | `commandPrefix = "npm run check"` |
+
+   The entry is explicit because no one has checked, harness by harness, whether the
+   `npm run check` rule also covers `npm run check:prose`.
 6. **Point agents at it.** Update the "Prose-only edits" bullet in
    `local/skills/roborepo-development/SKILL.md` to name `npm run check:prose` as the baseline
    check for skill, rule, and doc text edits in this repo.
@@ -134,8 +148,8 @@ orchestration of the same check files.
 
 ## Validation
 
-- `npm run check:prose` exits 0 on a clean checkout, run inside the sandbox with no permission
-  prompt.
+- `npm run check:prose` exits 0 on a clean checkout, run inside Claude's shell sandbox.
+- The three generated permission files each contain an allow rule for `npm run check:prose`.
 - `git status --short` is empty after the run.
 - A new check file, `scripts/test/prose-checks-runner-check.mjs`, proves:
   - the `prose` group in `check-groups.json` names only files that exist;
