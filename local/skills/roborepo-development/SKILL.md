@@ -70,6 +70,13 @@ Everything else (the two symlink levels, the layer table) lives in
 
 ## Operational judgment (not in the docs)
 
+- **Build checkable steps as code.** Before writing skill or rule text that tells a model to perform
+  a step, ask whether the step has a defined procedure or a checkable answer: a state to read, a
+  value to compute, a prompt to assemble. If it does, build it as a `roborepo` command, a hook, or a
+  test, and have the instructions run it and copy its output (`roborepo plans report` is the
+  pattern). Leave to the model only the judgment and orchestration no code can do. This is goal 6
+  in `docs/internal/project-goals.md`.
+
 - **Cross-harness behavior is parity in outcome, not parity in execution.** Put shared guarantees
   in the capability contract and provider adapters (`scripts/harnesses/contract.mjs`), rather than
   porting one provider's native mechanism to another. Check the registered providers before changing
