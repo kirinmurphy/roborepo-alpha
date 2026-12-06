@@ -364,6 +364,37 @@ try {
       const unknown = runGitProcessSync(transport, ["fetch", "-q", "no-such-remote"], { timeoutMs: 20_000 });
       assert.equal(unknown.ok, false);
       assert.doesNotMatch(unknown.error, /local repository/, "an unknown remote name fails as Git reports it");
+      // But Git resolves a name in more ways than `git remote` lists, and each of these reaches
+      // the local repository: a rewrite rule, a folder of that name, and the two legacy files.
+      const refusedAsLocal = (label, args = ["push", "backup", "HEAD:refs/heads/main"]) => {
+        for (const run of [args, ["fetch", "-q", "backup"]]) {
+          const result = runGitProcessSync(transport, run, { timeoutMs: 20_000 });
+          assert.equal(result.ok, false, `${label}: git ${run.join(" ")} is refused`);
+          assert.match(result.error, /is the local repository/, label);
+        }
+      };
+      ok(transport, "config", `url.${bare}.insteadOf`, "backup");
+      refusedAsLocal("an insteadOf rule for a bare name");
+      ok(transport, "config", "--unset", `url.${bare}.insteadOf`);
+      ok(transport, "clone", "-q", "--bare", bare, path.join(transport, "backup"));
+      refusedAsLocal("a folder named like the remote");
+      fs.rmSync(path.join(transport, "backup"), { recursive: true });
+      fs.mkdirSync(path.join(transport, ".git", "remotes"), { recursive: true });
+      fs.writeFileSync(path.join(transport, ".git", "remotes", "backup"), `URL: ${bare}\nPull: refs/heads/*:refs/remotes/backup/*\n`);
+      refusedAsLocal("a legacy .git/remotes file");
+      fs.rmSync(path.join(transport, ".git", "remotes"), { recursive: true });
+      fs.mkdirSync(path.join(transport, ".git", "branches"), { recursive: true });
+      fs.writeFileSync(path.join(transport, ".git", "branches", "backup"), `${bare}\n`);
+      refusedAsLocal("a legacy .git/branches file");
+      fs.rmSync(path.join(transport, ".git", "branches"), { recursive: true });
+      // A push with no remote named may go to the push default, and a fetch to every remote.
+      ok(transport, "config", "remote.pushDefault", bare);
+      assert.match(runGitProcessSync(transport, ["push"], { timeoutMs: 20_000 }).error, /is the local repository/, "a local push default is refused");
+      ok(transport, "config", "--unset", "remote.pushDefault");
+      ok(transport, "config", "fetch.all", "true");
+      assert.match(runGitProcessSync(transport, ["fetch", "-q"], { timeoutMs: 20_000 }).error, /one named remote at a time/, "fetch.all is refused");
+      ok(transport, "config", "--unset", "fetch.all");
+      assert.match(runGitProcessSync(transport, ["fetch", "-q", "--al"], { timeoutMs: 20_000 }).error, /one named remote at a time/, "an abbreviated --all is refused");
       assert.equal(runGitProcessSync(transport, ["ls-remote", "--get-url", "origin"]).ok, true, "reading an address contacts nothing and is allowed");
       assert.deepEqual(ran(), [], "no refused transfer reached the receiving repository's hook");
       for (const [address, local] of [["/srv/repo.git", true], ["../repo", true], ["repo.git", true], ["file:///srv/repo.git", true], ["C:/repo", true],

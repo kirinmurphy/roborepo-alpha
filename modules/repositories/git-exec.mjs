@@ -397,18 +397,29 @@ function localRemoteRefusal(cwd, args) {
   // child fetch per member. Those children get neither the address check below nor the flags that
   // replace a local upload program, so RoboRepo fetches one named remote at a time.
   const group = remote && read(["config", "--get-all", `remotes.${remote}`]).length > 0;
-  if (group || args.slice(at + 1).some((arg) => arg === "--all" || arg === "--multiple")) {
+  // Git accepts any unambiguous abbreviation of a long option (`--al`), and `fetch.all` makes a
+  // fetch with no remote named behave as `--all`.
+  const several = args.slice(at + 1).some((arg) => /^--(al|mu)/.test(arg)) || (!remote && read(["config", "--get", "fetch.all"])[0] === "true");
+  if (group || several) {
     return refuse(`refusing git ${subcommand}: ${group ? `${remote} is a group of remotes` : "it names several remotes"}, and RoboRepo transfers with one named remote at a time.`);
   }
-  // A name that is neither a configured remote nor an address is left for Git to reject: the
-  // address lookup below would only echo it back, and it would read as a local path.
-  if (remote && !/[\\/:]|^\./.test(remote) && !read(["remote"]).includes(remote)) return null;
-  // The address Git would use, with `insteadOf` applied; for a push, every push address as well.
-  const addresses = read(remote ? ["ls-remote", "--get-url", remote] : ["ls-remote", "--get-url"]);
+  // The address Git would use for the operand, with `insteadOf` applied. Git resolves a name in
+  // more ways than `git remote` lists (a rewrite rule, a legacy `.git/remotes` or `.git/branches`
+  // file, a folder of that name), so the answer is always taken from Git itself.
+  const resolve = (name) => read(name ? ["ls-remote", "--get-url", name] : ["ls-remote", "--get-url"]);
+  const addresses = resolve(remote);
   if (subcommand === "push") {
-    for (const name of remote ? [remote] : read(["remote"])) addresses.push(...read(["remote", "get-url", "--push", "--all", name]));
+    // Every push address as well; with no remote named, any remote may be the push default.
+    const names = remote ? [remote] : [...read(["remote"]), ...read(["config", "--get", "remote.pushDefault"])];
+    for (const name of names) addresses.push(...resolve(name), ...read(["remote", "get-url", "--push", "--all", name]));
   }
-  const local = addresses.find(isLocalGitRemote);
+  const local = addresses.find((address) => {
+    if (!isLocalGitRemote(address)) return false;
+    // A plain word Git only echoed back, with nothing of that name on disk, is no remote at all:
+    // Git rejects it itself, with a clearer message than "a local repository".
+    const plainWord = address === remote && !/[\\/]|^\./.test(address);
+    return !plainWord || fs.existsSync(path.resolve(cwd, address));
+  });
   if (!local) return null;
   const error = `refusing git ${subcommand}: ${remote ?? "the default remote"} is the local repository ${local}, whose own hooks would run. RoboRepo transfers only with a hosted remote.`;
   // `localRemote` on the result lets a caller that hides Git's own output (it can quote a URL with
