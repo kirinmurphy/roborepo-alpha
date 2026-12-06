@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Run /plan-review on PR #130: CodeRabbit's requested review had not arrived at handoff, and the CI fixture fix in 8e179dc2 has not been through a Validator pass.
+next_action: "Finish /plan-review on PR #130: settle the two after-merge manual checks under Not tested, then ask for approval of the reviewed commit."
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -621,6 +621,9 @@ Live acceptance, after `roborepo update`:
 - [x] The branch-move denial and the Claude and Codex hook docs still named a hand-run
       `git worktree add` — fixed (c106bee3)
 - [x] `docs/internal/rules-parity-and-layering.md` described the old delivery steps — fixed (c106bee3)
+- [x] `delivery worktree` had no success test for a nested branch name — fixed in review (d87958a4)
+- [x] `delivery worktree` blamed a submodule or separate Git directory on "not inside a Git checkout"
+      — fixed in review (d87958a4)
 
 ### Verification
 - Validation pass 1 at 864eaaa7 (fresh-context subagent): not clean; 3 fix findings fixed in
@@ -641,3 +644,13 @@ Live acceptance, after `roborepo update`:
   worktree-artifacts-check, whose fixtures kept worktrees directly under `worktreeRoot` instead of a
   per-repo folder; fixed in 8e179dc2, which the Validator has not reviewed. CI green at 8e179dc2
   (check on ubuntu-latest and macos-latest, windows-installer).
+- Review sync: main merged in cleanly (fafd74b1, no new base commits since 4eb6d0e3).
+- Review validation pass 1 at fafd74b1 (fresh-context subagent): clean. 8e179dc2's fixtures still
+  test what they did and match the per-repo folder; worktree-snapshot, worktree-artifacts,
+  worktree-folder, worktree-entry-trust-hook, delivery-worktree, worktree-lifecycle checks passed.
+- Review validation pass 2 over the CodeRabbit fixes (c6a33c6e, 91150c90, 94f68026, 9f99b0f8): 2
+  fix findings, fixed in d87958a4; two notes also fixed (d87958a4, 91897c7c).
+- Review validation pass 3 at 91897c7c: clean (notes only).
+- Checks at 91897c7c: worktree-folder, delivery-worktree, worktree-lifecycle, worktree-entry-trust-hook,
+  codex-plans-store-grants, delivery-synthetic-provider, agent-workflow-rules passed; doctor passed
+  (101 checks) at 9f99b0f8.
