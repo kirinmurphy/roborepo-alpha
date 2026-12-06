@@ -79,8 +79,9 @@ Mode is detected by looking for `.git` or `local/skills` in `appRoot`. `ROBOREPO
 
 ```text
 ~/.roborepo/                 stateRoot
-├── app-root.json            where the running app lives, for installed hooks to find its manifests
+├── app-root.json            where the running app lives
 ├── config-state/            per-harness applied config
+├── hook-snapshot/           the permission manifest and hook-loaded modules installed hooks read
 ├── install-state.json       which install last wrote to your home dir
 ├── presets/                 onboarding answers
 ├── package-runtime/         assets installed by enabled packages, per package id
@@ -93,6 +94,15 @@ Mode is detected by looking for `.git` or `local/skills` in `appRoot`. `ROBOREPO
     ├── overrides/
     └── workspace.json       marks the directory as a workspace
 ```
+
+Installed hooks read the permission manifest, and the modules they import, from `hook-snapshot/`
+and from nowhere else. Hooks run outside the agent's sandbox, and in development mode `appRoot` is a
+checkout agents edit, so a hook that read `appRoot` would let an agent's edit change its decisions
+with nobody asked. `recordAppRoot` (`scripts/cli/state-paths.mjs`) refreshes the snapshot, and only
+steps the developer approves call it: `roborepo init`, `roborepo update`, a package enable or
+disable, and a permission change. A hook with no snapshot has no policy: the Claude write-scope hook
+defers to the static rules, and the Codex permission hook denies shell commands until
+`roborepo update` writes one. `scripts/cli/hook-snapshot.mjs` lists what the snapshot holds.
 
 ## Two entry points, two modes
 

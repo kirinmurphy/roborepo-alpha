@@ -57,6 +57,11 @@ Bash chain:
   `cd <cwd> &&`, auto-allows a short list of known-safe read-only / repo-maintenance
   commands, denies `--watch`/`--verbose`/`--debug` flags, and tail-pipes noisy
   `lint`/`typecheck`/`build` output) so results stay small and don't flood context.
+  Each rewrite is also an approval, so it is kept narrow: a rewrite applies only when a build, lint,
+  or typecheck runner is the command's program (`pnpm build`, `npx tsc`), never when one is merely
+  mentioned in an argument; the read-only list refuses arguments that write a file or run a program
+  (`git diff --output`, `sort -o`, a script path with `..`); and a call that asks to leave the
+  sandbox (`dangerouslyDisableSandbox`) is never approved here.
 
 #### Write guard — PreToolUse: Write|Edit
 
@@ -163,8 +168,10 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 | `PreToolUse` | Emits allow/deny for classified commands; emits nothing for ordinary ask entries |
 | `PermissionRequest` | Approves only a verified generic push, denies classified forbidden requests, otherwise defers |
 
-The generic `git push` ask rule delegates to the sibling `protected-branch-push.mjs` process using
-the original payload. Only explicit allow/deny results are accepted; missing, failed, timed-out,
+A generic `git push` delegates to the sibling `protected-branch-push.mjs` process using the
+original payload, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent
+identity (`agentIdentityBucket`). An allow that skipped the guard would cover a push to a protected
+branch or one that names its own transport program (`--receive-pack`, `--exec`). Only explicit allow/deny results are accepted; missing, failed, timed-out,
 or inconclusive results deny that matched push. Chained non-push commands cannot inherit approval.
 Other matching ask rules preserve confirmation, and any matching deny wins over allow or ask.
 

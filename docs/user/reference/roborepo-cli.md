@@ -103,7 +103,7 @@ RoboRepo configuration in place. See [Uninstall](../guides/install-workflows.md#
 | `roborepo package reconcile` | Re-applies every enabled package, removes packages RoboRepo installed that are no longer enabled (for example a dependency no package includes any more), and drops stale entries for packages no longer in the catalog. Cleanup removes only packages RoboRepo recorded as installing, never one it did not install; like `package disable`, removing one takes out every entry its manifest lists. |
 | `roborepo package adopt-live [--dry-run]` | Detects externally installed package behavior and marks it enabled without reinstalling it. |
 | `roborepo package validate [id]` | Validates one package or the whole catalog against the manifest schema. |
-| `roborepo package dev create <id> [--kind=empty\|auto-skill\|skill-command\|standalone-command] [--description=...] [--default-enabled=true] [--workspace]` | Scaffolds a new package under `globals/packages/<id>/` (dev checkout) or `~/.roborepo/workspace/packages/<id>/` (package mode). `--workspace` writes to the workspace in a dev checkout too, so the package is a Local one. Refuses to overwrite an existing package. |
+| `roborepo package dev create <id> [--kind=empty\|auto-skill\|skill-command\|standalone-command] [--description=...] [--default-enabled=true] [--workspace]` | Scaffolds a new package under `globals/packages/<id>/` (dev checkout) or `~/.roborepo/workspace/packages/<id>/` (package mode). `--workspace` writes to the workspace in a dev checkout too, so the package is a Local one. `--default-enabled=true` turns the package on without an enable step; it works for built-in and Local packages, the only ones whose `defaultEnabled` RoboRepo honors. Refuses to overwrite an existing package. |
 | `roborepo package dev add-skill <package-id> <skill-id> [--command] [--description=...]` | Adds a skill to an existing package: its `SKILL.md`, its resource entry (with a slash command under `--command`, which installs only for built-in packages), and an empty trigger fixture to fill. Refuses a skill ID or command another package already claims, and leaves the package unchanged if the result does not validate. |
 
 Most users only need `list`, `inspect`, `enable`, and `disable`.
@@ -114,7 +114,9 @@ Packages come from **sources**. Two always exist: `builtin`, the library that sh
 and `local`, your workspace's packages folder. You can add a public GitHub repository; a folder of
 your own skills becomes the workspace instead (`roborepo workspace move`). A package is **available** when a source offers it, **installed** when RoboRepo
 has it, and **active** when it is enabled. Installing never enables, and refreshing a source never
-installs.
+installs. A package from a source you added cannot switch itself on: RoboRepo ignores its manifest's
+`defaultEnabled`, and the install preview shows that the manifest asked. Only built-in packages and
+your own Local packages can be on by default.
 
 | Command | What it does |
 | --- | --- |
