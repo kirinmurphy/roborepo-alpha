@@ -425,7 +425,10 @@ until it passes the supported-harness guide says the `claude-agent` route is unv
      adds one (recommended: one declaration serves every provider).
    - Extend `config-patch` so a patch can address the RoboRepo plugin entry.
    Settle in `/plan-promote`.
-. **How does the plugin tell a read from a write on `external_directory`?** The core needs
+2. **Do the safeguard core and bridge shapes still match?** This plan uses the request shape,
+   `defer` decision, bridge wrapper, and `safeguards` block as "Safeguards Run on Every Harness"
+   describes them today. `/plan-promote` rechecks them against that plan's final version.
+3. **How does the plugin tell a read from a write on `external_directory`?** The core needs
    `kind: "file-read"` or `"file-write"`, and the answer decides whether a sibling worktree is
    reachable. OpenCode passes the request's `source` to `permission.evaluate`; whether it names the
    triggering tool is unverified. Recommendation: use the source tool when present and treat an
