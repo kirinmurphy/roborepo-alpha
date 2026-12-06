@@ -346,11 +346,16 @@ Acceptance:
 - [x] No tests for the remote-branch guard, a server that keeps running, the base branch as target, or an unclosed plan — fixed (4b386821)
 - [x] `--branch <default> --base <other>` could target and delete the remote's default branch — fixed (4de94644)
 - [x] The legacy recovery notice `/plan-close` relayed was no longer shown — fixed (4de94644)
+- [x] Moving leftovers could overwrite an earlier wrap-up's leftovers under the same worktree name — fixed (5016c0fd)
+- [x] Two docs still listed six packages that `plan-suite` includes — fixed (5016c0fd)
+- [x] The legacy recovery notice had no test — fixed (5016c0fd)
+- [x] A local branch only behind the merged pull request's head was refused — decided and fixed (5016c0fd), see Decision Log
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
 - Validation pass 2 at 9a92985a (fresh-context subagent): 2 actionable `fix` findings, both fixed in 4b386821.
 - Validation pass 3 at 4b386821 (fresh-context subagent): 2 actionable `fix` findings, both fixed in 4de94644.
+- Validation pass 4 at 4de94644 (fresh-context subagent): 3 actionable `fix` findings and 1 the validator classed `escalate`; all fixed in 5016c0fd.
 
 ## Risks
 
@@ -419,6 +424,15 @@ Acceptance:
 - 2026-12-06 (execution): A dry run still refreshes the remote tracking refs (`fetch`), which is a
   cache, so its merge, landing, and CI evidence is current; it changes no branch, worktree, file, or
   remote.
+- 2026-12-06 (execution): Merge evidence accepts a local tip that is an ancestor of the merged pull
+  request's head, not only one equal to it. Alternatives: keep strict equality and tell the user to
+  pull first. Chosen because such a tip holds nothing the merge lacks (the host updated the branch,
+  as GitHub's "Update branch" or an applied suggestion does, and the worktree never pulled), while
+  commits after the head are still refused. The validator raised it as an escalation of the plan's
+  "local tip equals the PR head" rule; it changes no safety guarantee, so it was decided here.
+- 2026-12-06 (execution): Leftovers go to `wrapup-<worktree>/<repo>-<time>/` inside the scratch
+  folder, and a move never overwrites, so a worktree name reused across repos or runs cannot delete
+  leftovers still inside their 14 days.
 - 2026-12-06 (execution): Deferred out of the checklist: "After merge, remove the local
   `merged-pr-wrapup` package from the owner's workspace, then run `roborepo update` and confirm the
   built-in skill is the one installed." It can only run after this pull request merges, so no
