@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["glaslex3", "permva27", "qvcupvu0"]
 reviewed_commit: 6f420d7ffe25c093eb0124d01c9c0df9848c73e5
-worktree:
+worktree: agent-config-prose-check-command
 ---
 
 # Run the Prose Checks as One Command Without a Permission Prompt
