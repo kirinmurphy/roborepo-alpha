@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Answer the Open Question about confirmed cleanup folders that hold the checkout; then rerun /plan-execute to apply the answer, finish the Validation Loop, hand off PR #130, and submit to review.
+next_action: Answer the two Open Questions (confirmed cleanup folders that hold the checkout; the after-merge case-study checkbox), then rerun /plan-execute to apply them, hand off draft PR #130, and submit to review.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -543,6 +543,20 @@ Live acceptance, after `roborepo update`:
   - Blocked rather than decided: it changes which folders a user can opt into, a product behavior
     choice with a real argument on each side.
   - Blocks: the pass-1 escalate finding under Review, and so the move to review.
+
+- **The after-merge case-study task blocks the move to review. Turn it into a note, or keep it as
+  a checkbox?** Evidence: `roborepo plans preflight k3tgtn8s` refuses with "no unchecked task
+  outside Not tested", naming the case-study task under "After merge, before `/plan-close`
+  completes" (and the escalated finding above). The plan keeps that task unchecked on purpose
+  until the case study exists after merge, but the completion preflight treats every unchecked
+  task as unfinished, so the plan cannot reach `review/` while it is a checkbox.
+  - Option (a), recommended: rewrite it as a plain paragraph (no checkbox) that tells
+    `/plan-close` to write the case study, and let `/plan-close`'s own case-study step enforce it.
+  - Option (b): move it to the plan's `## Not tested` section with a reason, which the preflight
+    tolerates; it is not a test, so this bends that section's meaning.
+  - Blocked rather than decided: it changes how this plan's closing requirement is recorded, which
+    the owner set.
+  - Blocks: the move to review.
 
 ## Decision Log
 
