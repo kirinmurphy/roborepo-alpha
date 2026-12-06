@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Run validation pass 8 (the last the loop allows) over a22b6c3a and the base merge 81ff2a4f, fix its findings, then push the feature branch, update PR 127, request a review, follow CI, and submit.
+next_action: Rerun the unit checks that failed during the base merge on the final tree, then push the feature branch, update PR 127, request a review, follow CI, and submit.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -734,6 +734,8 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 
 - [x] D: the hook wiring update merges into each harness's settings (`hooks-claude.json`, `hooks-codex.json`) was not part of the checked policy, so an added hook entry installed unprompted — fixed (a22b6c3a)
 
+- [x] D: the pre-rendered harness config the installer merges into each harness home (`generated/claude/settings.json`, the Codex config, hooks and rules, the Gemini policies) was not part of the checked policy — fixed (307690d8), with a check that every `generated/` file the install manifest copies is covered
+
 ### Verification
 - Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
 - CI at a8e1c2ef: failed on both legs in `test-cli.sh` at "codex hooks: permission-check decides exec_command's cmd" and "does not allow a chained command", which seeded the hook's manifest through `install-state.json`; fixed in a0f58b08.
@@ -751,3 +753,4 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Checks at eee5bda0: `node scripts/build/render-agent-permissions.mjs --check` current; `bash scripts/doctor.sh --quiet` passed; `npm test` → 425 passed, 0 failed.
 - Validation pass 7 at eee5bda0 (fresh-context subagent): 1 actionable, fixed in a22b6c3a; no blocking. Notes: package hooks are outside the checked policy (an agent decision); every `roborepo` command now runs the push guard's full walk; the loose `roborepo … update` match can over-ask while the policy differs; the first agent update after this lands prompts once. f9eacd84 had no findings.
 - Handoff, second base merge: `roborepo plans sync-base --base main` merged `89384654` (main's re-render of the permission files) and `b018e16e` as 81ff2a4f. Conflicts in the three generated permission files, resolved by re-rendering from the merged manifest, and in `scripts/cli/package-state.mjs`'s imports. Afterwards the package graph, lifecycle, default-enabled and git-source checks, the permission defaults and snapshot checks, and `doctor` passed.
+- Validation pass 8 at 81ff2a4f (fresh-context subagent, the loop's last): 1 actionable, fixed in 307690d8; no blocking. It confirmed the base merge's resolution. The loop ended at its eight-pass cap; 307690d8 was not revalidated by a pass.
