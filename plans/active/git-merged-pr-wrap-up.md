@@ -350,12 +350,14 @@ Acceptance:
 - [x] Two docs still listed six packages that `plan-suite` includes — fixed (5016c0fd)
 - [x] The legacy recovery notice had no test — fixed (5016c0fd)
 - [x] A local branch only behind the merged pull request's head was refused — decided and fixed (5016c0fd), see Decision Log
+- [x] A Git host error while deleting the remote branch escaped the report and blocked cleanup — fixed (d22d5d74)
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
 - Validation pass 2 at 9a92985a (fresh-context subagent): 2 actionable `fix` findings, both fixed in 4b386821.
 - Validation pass 3 at 4b386821 (fresh-context subagent): 2 actionable `fix` findings, both fixed in 4de94644.
 - Validation pass 4 at 4de94644 (fresh-context subagent): 3 actionable `fix` findings and 1 the validator classed `escalate`; all fixed in 5016c0fd.
+- Validation pass 5 at 5016c0fd (fresh-context subagent): 1 actionable `fix` finding, fixed in d22d5d74.
 
 ## Risks
 
