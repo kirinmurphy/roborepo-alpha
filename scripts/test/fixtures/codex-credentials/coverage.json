@@ -14,5 +14,5 @@
     }
   ],
   "unverified": ["desktop session policy", "product structured-read tools", "browser", "MCP", "escalated processes", "Linux", "Windows"],
-  "unsupported": ["Gemini credential path denial", "Codex path-specific ask"]
+  "unsupported": ["Codex path-specific ask"]
 }

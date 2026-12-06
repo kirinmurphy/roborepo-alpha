@@ -4,7 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudePermissions, renderCodexRules } from "../harnesses/permissions-render.mjs";
-import { renderGeminiPolicyRules } from "../harnesses/gemini/policy-toml.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -12,7 +11,6 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const defaults = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifests/inventory/agent-permissions.json"), "utf8"));
 const claude = claudePermissions(defaults);
 const codex = renderCodexRules(defaults);
-const gemini = renderGeminiPolicyRules({}, defaults);
 const guarded = defaults.behaviors.filter((behavior) => ["guarded-delivery", "plan-lifecycle"].includes(behavior.id));
 assert.equal(guarded.length, 2);
 for (const behavior of guarded) {
@@ -20,7 +18,6 @@ for (const behavior of guarded) {
   for (const tokens of behavior.commands) {
     assert.ok(claude.allow.includes(`Bash(${tokens.join(" ")}:*)`));
     assert.ok(codex.includes(`pattern=${JSON.stringify(tokens).replaceAll(",", ", ")}, decision="allow"`));
-    assert.ok(gemini.includes(`commandPrefix = "${tokens.join(" ")}"\ndecision = "allow"`));
   }
 }
 for (const command of ["gh pr edit", "gh pr ready"]) {
@@ -41,4 +38,4 @@ for (const subcommand of ["archive", "close"]) {
 }
 assert.ok(!claude.allow.includes("Bash(roborepo delivery:*)"));
 assert.ok(!claude.allow.includes("Bash(roborepo plans:*)"));
-console.log("agent-permission-defaults-check passed for Claude, Codex, and Gemini.");
+console.log("agent-permission-defaults-check passed for Claude and Codex.");

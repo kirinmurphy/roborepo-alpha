@@ -33,9 +33,9 @@ fakebin="/tmp/rr-\${label}-fakebin"
 
 rm -rf "$home" "$state" "$workspace" "$cache" "$prefix" "$fakebin"
 mkdir -p "$home" "$state" "$workspace" "$cache" "$prefix" "$fakebin"
-mkdir -p "$home/.claude" "$home/.codex" "$home/.gemini"
+mkdir -p "$home/.claude" "$home/.codex"
 
-for harness in claude codex gemini; do
+for harness in claude codex; do
   cat > "$fakebin/$harness" <<'SH'
 #!/bin/sh
 echo "fake harness"
@@ -65,11 +65,9 @@ roborepo presets apply hooks
 
 claude_settings="$HOME/.claude/settings.json"
 codex_config="$HOME/.codex/config.toml"
-gemini_policy="$HOME/.gemini/policies/generated-permissions.toml"
 
 test -f "$claude_settings"
 test -f "$codex_config"
-test -f "$gemini_policy"
 
 assert_contains() {
   needle="$1"
@@ -128,19 +126,6 @@ assert.ok(!text.includes(process.env.HOME));
 renderPermissionsTo(process.env.HOME, options);
 assert.equal(fs.readFileSync(target, "utf8"), text);
 JS
-
-echo "clean-machine[$label]: assert Gemini permissions"
-assert_contains 'toolName = ["write_file", "replace"]' "$gemini_policy"
-assert_contains 'toolName = "read_file"' "$gemini_policy"
-# Gemini's Policy Engine has no path predicate, so the write-files gate is its only write rule.
-# write-scope and repo-scope must not add rules of their own: an extra write allow would be an
-# unscoped grant beyond what the gate states.
-write_rule_lines="$(grep -c 'write_file' "$gemini_policy" || true)"
-if [ "$write_rule_lines" != "1" ]; then
-  echo "FAIL: expected write_file in exactly one Gemini rule (the write-files gate), found $write_rule_lines" >&2
-  sed -n '1,160p' "$gemini_policy" >&2
-  exit 1
-fi
 
 echo "clean-machine[$label]: assert permission hook decisions"
 # Each hook runs through the exact command its harness config wires, so a missing script, a broken
@@ -202,7 +187,7 @@ assert_decision "Codex force push" deny "$codex_permission_hook" "$(shell_payloa
 assert_decision "Codex unclassified command" defer "$codex_permission_hook" "$(shell_payload "ls -la")"
 
 echo "clean-machine[$label]: assert no stale personal path scopes"
-for file in "$claude_settings" "$codex_config" "$gemini_policy"; do
+for file in "$claude_settings" "$codex_config"; do
   if grep -F "$HOME" "$file" >/dev/null; then
     echo "FAIL: projected permissions contain expanded sandbox HOME in $file" >&2
     exit 1

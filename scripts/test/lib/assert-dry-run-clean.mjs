@@ -104,7 +104,6 @@ export function dryRunRoots({ home, stateRoot, workspaceRoot }) {
   return [
     path.join(home, ".claude"),
     path.join(home, ".codex"),
-    path.join(home, ".gemini"),
     path.join(home, ".agents"),
     path.join(home, ".local", "bin"),
     stateRoot ?? path.join(home, ".roborepo"),

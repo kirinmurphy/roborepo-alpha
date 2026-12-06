@@ -22,7 +22,7 @@ and shows no files: it never reads another clone or worktree in its place.
   rules in full, plus each root skill's and command's name and description. **Total Usage** adds
   this machine's global startup context (the global page's Usage) and is colored on the same
   low/medium/high scale; Repo Usage is a plain number. An active harness whose repo files RoboRepo
-  cannot read yet (Gemini CLI today) is named below the table. **View Global Config**, at the right
+  cannot read yet is named below the table. **View Global Config**, at the right
   of the title, clears the repo filter, the same as choosing **All repos**.
 - **Agent Config.** Below the table, three sections list the repo's own files, in this order.
 - **Rules.** `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`, `AGENTS.md`, and `AGENTS.override.md`,
@@ -365,7 +365,7 @@ The panel renders these sections:
 
 ## Where Changes Go
 
-Every change writes your **live** harness config (`~/.claude`, `~/.codex`, `~/.gemini`), never the
+Every change writes your **live** harness config (`~/.claude` and `~/.codex`), never the
 repo template under `globals/`. Changes take effect the next time the harness starts a session.
 
 Package rows can show `enabled`, `configured`, `disabled`, `partial`, `external`, or `blocked`.
@@ -428,7 +428,6 @@ direct `gh api`, and force-push. With the GitHub agent identity on, `gh pr edit`
 | --- | --- |
 | Claude | Named command prefixes become `Bash(...:*)` allows, subject to native precedence and other configured rules |
 | Codex | Prefix rules allow the named commands, while filesystem, network, and approval controls still apply |
-| Gemini | Shell-command prefix policies express the same buckets through its Policy Engine |
 
 Rendering shows the intended policy. Live enforcement depends on the provider and session
 configuration. The defaults grant command permission within those controls. GitHub credentials
@@ -447,8 +446,8 @@ File access is two behaviors, not one, and they answer different questions:
 Both must pass. Setting `write-files` to `deny` shuts writing off everywhere regardless of scope;
 leaving it `allow` lets `write-scope` decide which paths are silent and which prompt.
 
-The gate exists separately because some harnesses cannot express path scoping at all (Gemini's
-Policy Engine), and falls back to the whole-tool decision there. `write-files` deliberately emits no
+The gate exists separately because some harnesses cannot express path scoping at all,
+and falls back to the whole-tool decision there. `write-files` deliberately emits no
 unscoped rule of its own: a bare `Write`/`Edit` entry out-ranks every path-scoped rule and would
 silently defeat the scoping.
 
@@ -457,8 +456,7 @@ silently defeat the scoping.
 `edit-plans-store` denies Claude's Write and Edit tools under any `repo_plans` folder, the plans store
 worktree. Plans change only through `roborepo plans` commands, which validate, commit, and push, and
 Claude's writes inside the repo's worktree family otherwise need no prompt. Reading stays allowed.
-Codex and Gemini render nothing for it: Codex's sandbox must let the CLI write there, and Gemini
-policies cannot match paths.
+Codex renders nothing for it: Codex's sandbox must let the CLI write there.
 
 ### Credential denylist
 
@@ -486,8 +484,7 @@ denies; `ask` also removes them and reports that path-specific prompting is unsu
 Native enforcement was verified on macOS with Codex CLI `0.163.0-alpha.11.2`, using synthetic
 files and freshly launched sandboxed commands. This covers commands and their descendants;
 desktop session tools, structured file tools, browser, MCP, and escalated processes remain
-unverified. Linux and Windows enforcement is unverified. Gemini cannot enforce this path boundary;
-Claude retains its tool permission rules. A rendered profile alone does not certify protection.
+unverified. Linux and Windows enforcement is unverified. Claude retains its tool permission rules. A rendered profile alone does not certify protection.
 
 Three public certificate-authority bundles are exempt inside Claude's shell sandbox (see below):
 `/private/etc/ssl/cert.pem`, `/opt/homebrew/etc/ca-certificates/cert.pem`, and
@@ -511,7 +508,7 @@ on it; `merge-pull-requests` does not, since `gh` runs outside it either way:
 
 | Behavior | Change | Why |
 | --- | --- | --- |
-| `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main` ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). Set it to `ask` if you run agents in Gemini, which has neither |
+| `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main` ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). |
 | `merge-pull-requests` (`gh pr merge`) | New, default `deny` (was part of `change-github-directly`) | Agents never merge a pull request; you merge on GitHub. With the protected-branch hook's merge guard, agents also never merge into `main` locally ([Merges into a protected branch](claude-hooks.md#merges-into-a-protected-branch)) |
 | `switch-branches` (`git checkout`, `git switch`) | Default stays `ask`; the commands now run outside the sandbox | So the prompt also appears in the desktop app. `git switch main` stays denied (`occupy-main`). In a checkout on a protected branch the protected-branch hook denies, rather than asks, moving it to another branch or commit, and it denies creating and checking out a branch in the primary checkout ([Branch moves in a protected checkout](claude-hooks.md#branch-moves-in-a-protected-checkout)) |
 

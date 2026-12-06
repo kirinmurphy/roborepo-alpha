@@ -71,8 +71,8 @@ let failed = false;
 for (const provider of listHarnessProviders()) {
   if (!provider.manifest.capabilities?.includes("permissions")) continue;
   // Only providers whose permissions live in a JSON root config express scope as parseable path
-  // rules. Codex encodes scope as a sandbox mode and Gemini as tool-name policy — neither embeds an
-  // absolute home path, so neither can drift in this way.
+  // rules. Codex encodes scope as a sandbox mode, which embeds no absolute home path, so it cannot
+  // drift in this way.
   if (provider.manifest.extensions?.app?.rootConfigFormat !== "json") continue;
   const rootRel = provider.manifest.paths?.rootConfig?.path?.replace(/^~\//, "");
   if (!rootRel) continue;

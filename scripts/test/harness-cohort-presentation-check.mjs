@@ -18,17 +18,16 @@ const { presentedHarnesses, activePresentedHarnesses, formatHarnessList, support
 const catalog = [
   { id: "claude", displayName: "Claude Code", rulesFile: "CLAUDE.md", settingsFile: "settings.json" },
   { id: "codex", displayName: "Codex", rulesFile: "AGENTS.md", settingsFile: "config.toml" },
-  { id: "gemini", displayName: "Gemini CLI", rulesFile: "GEMINI.md", settingsFile: "settings.json" },
 ];
 
 // --- Zero: nothing detected. The registered catalog is still fully populated, which is exactly the
-// trap — presenting it here would claim three installed harnesses on a bare machine. ---
+// trap — presenting it here would claim two installed harnesses on a bare machine. ---
 {
   const snap = { harnesses: catalog, machineHarnesses: [] };
   assert.deepEqual(presentedHarnesses(snap), [], "zero detected harnesses must present nothing");
   assert.equal(
     supportedHarnessNames(snap),
-    "Claude Code, Codex, and Gemini CLI",
+    "Claude Code and Codex",
     "the empty state still names supported providers, generated from the catalog",
   );
 }
@@ -66,19 +65,23 @@ const catalog = [
 // --- N, including a provider the catalog has never heard of. Order follows machineHarnesses. ---
 {
   const snap = {
-    harnesses: [...catalog, { id: "acme", displayName: "Acme Coder", rulesFile: "AGENT.md", settingsFile: "settings.json" }],
+    harnesses: [
+      ...catalog,
+      { id: "orbit", displayName: "Orbit CLI", rulesFile: "ORBIT.md", settingsFile: "settings.json" },
+      { id: "acme", displayName: "Acme Coder", rulesFile: "AGENT.md", settingsFile: "settings.json" },
+    ],
     machineHarnesses: [
-      { id: "gemini", displayName: "Gemini CLI", enabled: true, confidence: "confirmed" },
+      { id: "orbit", displayName: "Orbit CLI", enabled: true, confidence: "confirmed" },
       { id: "acme", displayName: "Acme Coder", enabled: true, confidence: "possible" },
       { id: "claude", displayName: "Claude Code", enabled: true, confidence: "confirmed" },
     ],
   };
   const presented = presentedHarnesses(snap);
-  assert.deepEqual(presented.map((h) => h.id), ["gemini", "acme", "claude"], "N is data-driven and order-preserving");
+  assert.deepEqual(presented.map((h) => h.id), ["orbit", "acme", "claude"], "N is data-driven and order-preserving");
   assert.equal(presented.find((h) => h.id === "acme").rulesFile, "AGENT.md");
   assert.equal(
     supportedHarnessNames(snap),
-    "Claude Code, Codex, Gemini CLI, and Acme Coder",
+    "Claude Code, Codex, Orbit CLI, and Acme Coder",
     "a newly registered provider appears in supported-provider copy without a markup edit",
   );
 }
@@ -99,7 +102,7 @@ const catalog = [
 // --- Older snapshot without machineHarnesses falls back to the catalog: showing the previous view
 // beats rendering an empty grid on a machine that does have harnesses. ---
 {
-  assert.equal(presentedHarnesses({ harnesses: catalog }).length, 3, "missing machineHarnesses falls back to catalog");
+  assert.equal(presentedHarnesses({ harnesses: catalog }).length, 2, "missing machineHarnesses falls back to catalog");
   assert.deepEqual(presentedHarnesses({}), [], "an empty snapshot presents nothing rather than throwing");
 }
 

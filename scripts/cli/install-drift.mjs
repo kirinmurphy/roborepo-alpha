@@ -8,7 +8,7 @@
 //     adapter; this renders the same thing in memory from the installed file. For a JSON root config
 //     (Claude's settings.json) only the owned parts count: permission rules the provider's
 //     `managedRules` names, the `sandbox` key, and hook entries the render adds. A text file the
-//     render owns whole (Gemini's policy file) counts on any difference.
+//     render owns whole counts on any difference.
 //   - Files install copies from the repo (manifest.tsv `managed_copy` and `managed_files` rows) and
 //     hook entries a `hook_fragment` row merges into a hooks file. Update applies a row through the
 //     install bundles (manifests/platform/presets.json): the defaults plus the ones the user
@@ -182,8 +182,8 @@ function fileDrift(root, rows, installed, renderedFiles) {
     const kind = /(^|\/)(git-)?hooks(\/|$)/.test(row.homeSub) ? "hook-file" : "file";
     if (row.kind === "managed_copy" || row.kind === "managed_files") {
       for (const { source, target } of sourceFiles(root, row)) {
-        // The permission render writes after install and wins (Gemini's policy file, Codex's
-        // rules file); compared above.
+        // The permission render writes after install and wins (Codex's rules
+        // file); compared above.
         if (renderedFiles.has(target)) continue;
         if (!isRegularFile(target)) {
           // A link or directory in the way is install's conflict to report, not a stale copy.

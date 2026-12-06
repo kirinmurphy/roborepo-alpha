@@ -82,7 +82,7 @@ echo "case 2: OK"
 echo "case 5: harness home exists, root config missing"
 fresh_env case5
 mkdir -p "/tmp/rr-case5-fakebin"
-for harness in claude codex gemini; do
+for harness in claude codex; do
   cat > "/tmp/rr-case5-fakebin/$harness" <<'SH'
 #!/bin/sh
 echo "fake harness"
@@ -90,14 +90,13 @@ SH
   chmod +x "/tmp/rr-case5-fakebin/$harness"
 done
 export PATH="/tmp/rr-case5-fakebin:$PATH"
-mkdir -p "$HOME/.claude" "$HOME/.codex" "$HOME/.gemini"
-# Deliberately no settings.json / config.toml / policies dir underneath any of them.
+mkdir -p "$HOME/.claude" "$HOME/.codex"
+# Deliberately no settings.json / config.toml underneath any of them.
 roborepo init
 roborepo doctor --quiet
 roborepo config permissions
 test -f "$HOME/.claude/settings.json" || { echo "FAIL: claude root config not created from a home-without-config start" >&2; exit 1; }
 test -f "$HOME/.codex/config.toml" || { echo "FAIL: codex root config not created from a home-without-config start" >&2; exit 1; }
-test -f "$HOME/.gemini/policies/generated-permissions.toml" || { echo "FAIL: gemini root config not created from a home-without-config start" >&2; exit 1; }
 echo "case 5: OK"
 
 # --- Case 7: partial/corrupt initialization state, resumed by a real installed binary.

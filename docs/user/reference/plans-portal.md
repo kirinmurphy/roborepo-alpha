@@ -402,9 +402,8 @@ When `plan-suite` is disabled:
 
 When enabled:
 
-- each of the seven plan skills is a manual skill with Markdown command wrappers for Claude,
-  Codex, and Gemini. Gemini CLI requires TOML custom commands, so its generated wrappers are not
-  usable native slash commands yet
+- each of the seven plan skills is a manual skill with Markdown command wrappers for Claude
+  and Codex
 - the Copy menu uses the lifecycle actions from the plans snapshot. It filters out **Update** and
   offers these commands
 

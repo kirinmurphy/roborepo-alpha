@@ -8,7 +8,7 @@ import { assessUsage } from "../../globals/packages/usage-statusline/scripts/usa
 // Usage snapshots come from the usage-statusline package's status-line integration, so a harness
 // has usage to show exactly when that package patches its config. Read from the package manifest
 // rather than listed here, so adding a harness to the package is the one edit that adds it to this
-// route, and a harness the package does not reach (Gemini CLI today) is absent.
+// route, and a harness the package does not reach is absent.
 //
 // Deliberately NOT telemetry-rate-limits: that capability describes parsing rate-limit headers out
 // of transcripts (Codex only), which is a different subsystem from the status-line snapshot store

@@ -768,12 +768,12 @@ assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_
 const slashNames = new Set(loadSlashCommandPlan().commands.map((c) => c.name));
 for (const id of Object.keys(SKILLS)) assert.ok(slashNames.has(id), `missing slash command: ${id}`);
 
-for (const harness of ["claude", "codex", "gemini"]) {
+for (const harness of ["claude", "codex"]) {
   for (const id of Object.keys(SKILLS)) {
     const generatedPath = path.join(repoRoot, "generated/packages", PLAN_SUITE_PACKAGE, harness, "commands", `${id}.md`);
     assert.ok(fs.existsSync(generatedPath), `missing generated command: ${generatedPath}`);
     const body = fs.readFileSync(generatedPath, "utf8");
-    assert.ok(body.includes(`/${harness === "claude" ? ".claude" : harness === "codex" ? ".codex" : ".gemini"}/skills/${id}/SKILL.md`),
+    assert.ok(body.includes(`/${harness === "claude" ? ".claude" : ".codex"}/skills/${id}/SKILL.md`),
       `${generatedPath} does not reference the correct SKILL.md read path`);
   }
 }

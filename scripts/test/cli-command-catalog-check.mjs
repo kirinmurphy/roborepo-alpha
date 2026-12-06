@@ -201,7 +201,6 @@ assert.ok(catalog.nodes.package.children.dev, "package dev is a separate namespa
   try {
     fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
     fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
-    fs.mkdirSync(path.join(home, ".gemini"), { recursive: true });
     fs.writeFileSync(path.join(home, ".claude", "settings.json"), "{}");
     fs.copyFileSync(
       path.join(repoRoot, "generated", "codex", "config.toml"),
@@ -258,10 +257,6 @@ assert.ok(catalog.nodes.package.children.dev, "package dev is a separate namespa
     assert.ok(
       fs.existsSync(path.join(home, ".claude", "hooks", "provider", "repo-write-scope.mjs")),
       "package-mode config permissions copies Claude hook scripts referenced by generated settings",
-    );
-    assert.ok(
-      fs.existsSync(path.join(home, ".gemini", "policies", "generated-permissions.toml")),
-      "package-mode config permissions writes Gemini live permissions",
     );
   } finally {
     fs.rmSync(home, { recursive: true, force: true });

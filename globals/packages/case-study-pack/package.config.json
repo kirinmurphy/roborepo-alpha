@@ -21,8 +21,7 @@
           "name": "case-study",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]

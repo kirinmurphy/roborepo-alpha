@@ -107,7 +107,7 @@
     "renamePaths": true,
     "note": "Tracked files/dirs whose PATHS contain a replaced token are git-mv'd (bin/roborepo, docs/user/reference/roborepo*.md, skill dirs, symlinks).",
     "symlinkAware": true,
-    "note_symlinkAware": ".claude/.codex/.gemini skill symlinks have their LINK TEXT rewritten, never followed."
+    "note_symlinkAware": ".claude/.codex skill symlinks have their LINK TEXT rewritten, never followed."
   },
   "backCompat": [
     "PERSISTED STATE: existing installs have real state under ~/.roborepo. Simplest strategy: migrate-on-first-run in scripts/cli/roots.mjs (if the new dir is missing and the old exists, rename it). No parallel-path compat layer.",

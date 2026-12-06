@@ -1,4 +1,4 @@
-// Path-based edits on a JSON root config (Claude and Gemini settings.json). Text in, text out: the
+// Path-based edits on a JSON root config (Claude's settings.json). Text in, text out: the
 // caller reads the file and writes the result through its own tracked writer. A path is an array
 // of keys, so a key containing a dot or "@" (enabledPlugins["caveman@caveman"]) needs no escaping.
 

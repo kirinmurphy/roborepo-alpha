@@ -108,8 +108,6 @@ Permissions sandbox cases should assert the generated or applied files directly:
 - No tracked or projected permission rule contains a contributor's absolute home path.
 - Repo scope is represented by hook wiring, not by `~/projects/**`.
 - Codex keeps the coarse sandbox expression instead of receiving unsupported path-scope rules.
-- Gemini names the write tools in exactly one rule, the `write-files` gate. Its Policy Engine has no
-  path predicate, so `write-scope` and `repo-scope` must not add rules of their own.
 
 Hook behavior can be tested by invoking hook scripts directly with JSON payloads inside the
 container. That is still deterministic and does not require a real interactive harness session.

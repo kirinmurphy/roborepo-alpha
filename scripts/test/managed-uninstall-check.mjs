@@ -334,7 +334,7 @@ function testUninstallWithConfirmedHarnesses() {
   const f = fixture();
   const binDir = path.join(f.home, "stub-bin");
   fs.mkdirSync(binDir, { recursive: true });
-  for (const exe of ["claude", "codex", "gemini"]) {
+  for (const exe of ["claude", "codex"]) {
     const stub = path.join(binDir, exe);
     fs.writeFileSync(stub, "#!/bin/sh\necho stub\n");
     fs.chmodSync(stub, 0o755);
