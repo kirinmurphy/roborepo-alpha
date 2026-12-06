@@ -85,7 +85,12 @@ try {
   report = await run(scene);
   assertSteps(report, { "remote-branch": "skipped", cleanup: "ok" });
   assert.equal(report.safeToArchive, true);
-  console.log("✓ A remote branch already deleted is skipped and the wrap-up succeeds.");
+  // The fetch does not prune, so the stale tracking ref must not make a rerun refuse.
+  assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${scene.branch}`).status, 0, "the stale tracking ref is removed");
+  report = await run(scene);
+  assertSteps(report, { "remote-branch": "skipped", cleanup: "skipped" });
+  assert.equal(report.safeToArchive, true);
+  console.log("✓ A remote branch the host already deleted is skipped, and a rerun is still safe to archive.");
 
   // A failed CI run for the merge commit.
   scene = mergedScene("ci-failed");

@@ -184,7 +184,7 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   if (servers.status === "refused") return report.finish();
 
   // Remote branch.
-  const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, tip, dryRun });
+  const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, tip, mergedHead: mergedPullRequest?.headRefOid ?? null, dryRun });
   report.add("remote-branch", deleted.status, deleted.summary, deleted.evidence);
 
   // Guarded cleanup, with untracked leftovers moved to scratch once.
@@ -340,23 +340,26 @@ async function stopServers({ d, target, plan, primary, dryRun }) {
   return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}`, evidence: { servers } };
 }
 
-async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, tip, dryRun }) {
+async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, tip, mergedHead, dryRun }) {
   if (!target.branch) return { status: "skipped", summary: "the branch name is unknown because its worktree is gone", evidence: {} };
   if (target.branch === base) return { status: "skipped", summary: `${target.branch} is the default branch; it is never deleted`, evidence: {} };
   if (!forge) return { status: "skipped", summary: "the remote is not on a Git host RoboRepo can delete branches on", evidence: {} };
-  // The tracking ref is as of this run's fetch. A remote branch holding commits that did not land is
-  // kept: someone pushed work after the merge.
-  const remoteTip = await revParse(primary, `refs/remotes/${remote}/${target.branch}`);
-  if (remoteTip && remoteTip !== tip) {
+  // The tracking ref is as of this run's fetch, which does not prune: after the host deleted the
+  // branch it can still name the old tip. A remote branch holding commits that did not land is kept:
+  // someone pushed work after the merge. Landed work is the local tip, the merged pull request's
+  // head, or anything in the base.
+  const trackingRef = `refs/remotes/${remote}/${target.branch}`;
+  const remoteTip = await revParse(primary, trackingRef);
+  if (remoteTip && remoteTip !== tip && remoteTip !== mergedHead) {
     const covered = async (ref) => ref && (await git(primary, ["merge-base", "--is-ancestor", remoteTip, ref])).code === 0;
-    if (!await covered(tip) && !await covered(baseRef)) {
+    if (!await covered(tip) && !await covered(mergedHead) && !await covered(baseRef)) {
       return { status: "refused", summary: `${remote}/${target.branch} is at ${short(remoteTip)}, which is not in ${base}; it was kept`, evidence: { remoteTip } };
     }
   }
   if (dryRun) return { status: "ok", summary: `would delete ${target.branch} on the remote if it still exists`, evidence: {} };
   const outcome = await forge.pullRequests.deleteBranch(primary, forge.repo, target.branch);
+  if (remoteTip) await git(primary, ["update-ref", "-d", trackingRef, remoteTip]);
   if (outcome === "already-gone") return { status: "skipped", summary: `${target.branch} was already deleted on the remote`, evidence: { outcome } };
-  await git(primary, ["update-ref", "-d", `refs/remotes/${remote}/${target.branch}`]);
   return { status: "ok", summary: `deleted ${target.branch} on the remote`, evidence: { outcome } };
 }
 

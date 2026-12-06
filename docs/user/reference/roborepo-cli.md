@@ -501,7 +501,8 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | Worktree and branch | The guarded cleanup; untracked leftovers move to `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change), then cleanup runs once more | Tracked edits never reached the base |
 
 A step whose work is already done reports `skipped`, so a rerun is safe. `--dry-run` runs every
-check and reports what each changing step would do. The text report prints one line per step and
+check and reports what each changing step would do; it refreshes the remote's tracking refs so its
+evidence is current, and changes no branch, worktree, file, or remote. The text report prints one line per step and
 ends with `Safe to archive this session` only when every step is `ok` or `skipped`; `--json` gives
 the same as `steps` rows (`ok`, `skipped`, `refused`, `failed`, or `not-run`) and `safeToArchive`.
 It exits 1 when a step refused or failed.
