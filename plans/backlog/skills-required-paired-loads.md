@@ -42,7 +42,7 @@ Open questions).
 | --- | --- |
 | Paired Skills table | The `## Paired Skills` section of a `SKILL.md`, with columns Skill, Relationship, Load when, Contributes. Parsed by `pairedSkillRows` in `scripts/cli/skill-package-boundaries.mjs` |
 | `requires` row | A row whose skill the parent package requires. It is always installed while the parent is on |
-| Anchored condition | A `Load when` that names a mode or step of the parent skill (`Create or Revise mode`, `Step 5`), so the agent checks which step it is in, not what the work is about |
+| Anchored condition | A `Load when` that quotes a mode or step heading of the parent skill (`## Create, Revise, or Sync`, `### 5. Fix what has a clear fix`), so the agent checks which step it is in, not what the work is about |
 | Lifecycle-committing command | A `roborepo plans` subcommand that writes the plan store: `save`, `promote`, `start`, `submit`, `reopen`, `close`, `archive`, `approve` |
 | Provider adapter | Harness-specific code under `scripts/harnesses/<harness>/`, exposed through a capability declared in `scripts/harnesses/contract.mjs` |
 
@@ -148,7 +148,7 @@ skill. The figure is a byte count divided by four, not a measured token count.
 - **Rule.** `05-skill-loading.md` gains two sentences: an `Always` row loads before the parent's first
   step, and context or effort cost is never a reason to skip a matching `requires` row.
 - **Table lead-in.** Each lifecycle table's opening sentence is replaced with one shared line, "Load
-  these as the Load when column says." Today the lead-ins differ and three invite judgment:
+  these as the Load when column says." Today the lead-ins differ, and every one but `plan-promote`'s invites judgment:
   `plan-close` and `plan-archive` say "Load these when the run calls for them", `plan-promote` says
   "Load these as part of the review", `plan-execute` says "Load these by subject matter while
   implementing", and `plan-write` and `plan-review` say "Load a paired skill only when its rules
