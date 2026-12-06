@@ -3,7 +3,7 @@
   "kind": "internal",
   "title": "Print a plan report's checked lines",
   "description": "Print the status line, next-step prompts, and record lines a plan command's closing report copies",
-  "usage": "roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--base <branch>] [--json]",
+  "usage": "roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--json]",
   "execution": {
     "adapter": "module",
     "module": "scripts/cli/plans-command.mjs",

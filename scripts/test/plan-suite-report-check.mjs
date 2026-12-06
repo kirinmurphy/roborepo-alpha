@@ -195,6 +195,12 @@ try {
   git(root, "worktree", "remove", "--force", path.join(fx.tmp, "worktrees", "feat-active"));
   assert.deepEqual(reportJson("actv0001", "plan-write").record, [], "no branch line once the linked worktree is gone");
 
+  // ── Help and the usage error list the same options ──────────────────────────────────────────
+  const help = roborepo(["plans", "report", "--help"], { cwd: root });
+  const usageLine = roborepo(["plans", "report", "back0001"], { cwd: root }).stderr.split("\n").find((line) => line.includes("plans report"));
+  assert.ok(help.stdout.includes(usageLine.trim()), "--help shows the usage line the command prints");
+  assert.ok(help.stdout.includes("[--next plan-archive]"), "--help lists --next");
+
   // ── Text output, usage errors, and a plan that does not resolve ─────────────────────────────
   const text = roborepo(["plans", "report", "revf0001", "--command", "plan-review"], { cwd: root });
   assert.equal(text.status, 0);
