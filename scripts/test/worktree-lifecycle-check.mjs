@@ -349,6 +349,7 @@ if (process.argv.includes("--temporary-cleanup-only")) {
 }
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-worktree-lifecycle-"));
+const trees = path.join(root, "trees");
 const restoreGitConfig = isolateGitConfig(root);
 
 function git(cwd, ...args) {
@@ -357,6 +358,7 @@ function git(cwd, ...args) {
   return result.stdout.trim();
 }
 
+// Each repository's worktrees go in <trees>/<repo name>, the folder its plans config resolves to.
 function repository(name) {
   const main = path.join(root, name);
   fs.mkdirSync(main, { recursive: true });
@@ -364,7 +366,7 @@ function repository(name) {
   fs.writeFileSync(path.join(main, "seed.txt"), "seed\n");
   git(main, "add", "seed.txt");
   git(main, "commit", "-qm", "seed");
-  const worktree = path.join(root, `${name}-work`);
+  const worktree = path.join(trees, name, `${name}-work`);
   git(main, "worktree", "add", "-q", "-b", "feature", worktree);
   return { main, worktree };
 }
@@ -538,7 +540,7 @@ try {
   {
     const { main, worktree } = repository("cleanup");
     const stateRoot = path.join(root, "cleanup-state");
-    const store = addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: root }), "active/story.md": "---\nid: story1\nworktree: cleanup-work\n---\n" });
+    const store = addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }), "active/story.md": "---\nid: story1\nworktree: cleanup-work\n---\n" });
     commit(worktree, "feature.txt", "feature\n");
     git(main, "merge", "--squash", "feature");
     git(main, "commit", "-qm", "landed feature");
@@ -562,6 +564,23 @@ try {
     assert.equal(locked.result.locked, true, "a second cleanup cannot enter the lock");
   }
   {
+    // Automatic removal acts only inside this repository's own folder, <worktreeRoot>/<repo name>,
+    // never anywhere under worktreeRoot, which holds every repository's worktrees.
+    const { main, worktree } = repository("narrow");
+    addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }) });
+    const stray = path.join(trees, "someone-else", "narrow-stray");
+    git(main, "worktree", "add", "-q", "-b", "stray", stray);
+    for (const [cwd, branch] of [[worktree, "feature"], [stray, "stray"]]) {
+      commit(cwd, `${branch}.txt`, `${branch}\n`);
+      git(main, "merge", "--squash", branch);
+      git(main, "commit", "-qm", `landed ${branch}`);
+    }
+    const rows = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "narrow-state"), apply: true, discover: async () => ({ instances: [] }) });
+    assert.equal(rows.find((row) => row.branch === "feature").action, "removed", rows.find((row) => row.branch === "feature").reason);
+    assert.match(rows.find((row) => row.branch === "stray").reason, /not in worktree folder/, "a worktree elsewhere under worktreeRoot is only suggested");
+    assert.equal(fs.existsSync(stray), true);
+  }
+  {
     // /plan-close commits the absorbing commit on local main and cleans up before anything is
     // pushed. Plan-scoped cleanup must check that same base, not `origin/HEAD`, which lags behind.
     const { main, worktree } = repository("unpushed-close");
@@ -571,7 +590,7 @@ try {
     git(main, "push", "-q", "-u", "origin", "main");
     git(main, "remote", "set-head", "origin", "main");
     const stateRoot = path.join(root, "unpushed-close-state");
-    const store = addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: root }) });
+    const store = addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }) });
     commit(worktree, "feature.txt", "feature\n");
     git(main, "merge", "--squash", "feature");
     git(main, "commit", "-qm", "landed feature");
@@ -749,12 +768,12 @@ try {
     const sender = path.join(root, "hook-pull-sender");
     git(root, "clone", "-q", "-b", "main", remote, receiver);
     git(root, "clone", "-q", "-b", "main", remote, sender);
-    const store = addPlansStore(receiver, { "plans-config.json": JSON.stringify({ worktreeRoot: root }), "active/story.md": "---\nid: hookstory\nworktree: hook-pull-feature\n---\n" });
-    const feature = path.join(root, "hook-pull-feature");
+    const store = addPlansStore(receiver, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }), "active/story.md": "---\nid: hookstory\nworktree: hook-pull-feature\n---\n" });
+    const feature = path.join(trees, "hook-pull-receiver", "hook-pull-feature");
     git(receiver, "worktree", "add", "-q", "-b", "feature", feature);
     commit(feature, "feature.txt", "feature\n");
     git(feature, "push", "-q", "-u", "origin", "feature");
-    const free = path.join(root, "hook-pull-free");
+    const free = path.join(trees, "hook-pull-receiver", "hook-pull-free");
     git(receiver, "worktree", "add", "-q", "-b", "free", free);
     commit(free, "free.txt", "free\n");
     git(free, "push", "-q", "-u", "origin", "free");
@@ -784,8 +803,8 @@ try {
     // A relative core.hooksPath resolves inside whichever working tree runs the hook, so the hook
     // installed for the main checkout fires for merges there and never for merges in a linked one.
     const { main, worktree } = repository("relative-hooks");
-    addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: root }) });
-    const done = path.join(root, "relative-hooks-done");
+    addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }) });
+    const done = path.join(trees, "relative-hooks", "relative-hooks-done");
     git(main, "worktree", "add", "-q", "-b", "done", done);
     commit(done, "done.txt", "done\n");
     git(main, "merge", "--squash", "done");
@@ -827,8 +846,8 @@ try {
     // Git exports GIT_DIR to a hook running in a linked worktree; the cleanup it starts must still
     // read each candidate worktree's own status.
     const { main, worktree } = repository("linked-hook");
-    addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: root }) });
-    const done = path.join(root, "linked-hook-done");
+    addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }) });
+    const done = path.join(trees, "linked-hook", "linked-hook-done");
     git(main, "worktree", "add", "-q", "-b", "done", done);
     commit(done, "done.txt", "done\n");
     git(main, "merge", "--squash", "done");
@@ -926,7 +945,7 @@ try {
   {
     // The reserved plans worktree is out of every cleanup path, and an unreadable store stops automatic removal.
     const { main, worktree } = repository("reserved-store");
-    const store = addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: root }) });
+    const store = addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }) });
     commit(worktree, "feature.txt", "feature\n");
     git(main, "merge", "--squash", "feature");
     git(main, "commit", "-qm", "landed feature");

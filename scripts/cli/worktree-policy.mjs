@@ -1,33 +1,33 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { rootId } from "../../modules/repositories/identity.mjs";
+import { resolveWorktreeFolder } from "../../modules/repositories/worktree-folder.mjs";
 import { parseFrontmatter } from "../../modules/plan-suite/index.mjs";
 import { LIFECYCLE_MODEL } from "../../modules/plan-suite/lifecycle-manifest.mjs";
 import { recordedAbsorbingCommit } from "../../modules/plan-suite/landing-gate.mjs";
-import { PLANS_DIR, locateStore, readStoreConfig, storeRootFolder } from "../../modules/plan-suite/plan-store.mjs";
+import { PLANS_DIR, locateStore } from "../../modules/plan-suite/plan-store.mjs";
 
 // What a repository's plans store and its registry record say cleanup may touch: the worktree folder
 // automatic removal stays inside, and the worktrees active plans still claim.
 
-// The folder automatic removal may act in. A repository's plans config names it for plan-suite
-// repositories; any other repository gets the folder its user confirmed when turning cleanup on.
-export function worktreeFolder(mainPath, record = null) {
-  return configuredRoot(mainPath) || recordedRoot(record);
+// The folder automatic removal may act in: the repository's worktree folder, but only when its plans
+// config names it or its user confirmed it when turning cleanup on. The fallback every repository
+// gets (`~/.worktrees/<repo name>`) is never enough on its own to remove anything.
+export function worktreeFolder(mainPath, record) {
+  const resolved = resolveWorktreeFolder(mainPath, { record: record ?? null });
+  if (!resolved || resolved.source === "default") return null;
+  return existingFolder(resolved.folder);
 }
 
+// The worktree folder the plans config names, or null for a repository whose folder comes from
+// anywhere else. The cleanup opt-in and Home's folder label tell the two apart.
 export function configuredRoot(mainPath) {
-  const store = locateStore(mainPath);
-  if (!store || store.missing) return null;
-  const config = readStoreConfig(store.root);
-  if (typeof config?.worktreeRoot !== "string" || !config.worktreeRoot) return null;
-  try { return fs.realpathSync(storeRootFolder(config, store.primary)); } catch { return null; }
+  const resolved = resolveWorktreeFolder(mainPath, { record: null });
+  return resolved?.source === "plan-store" ? existingFolder(resolved.folder) : null;
 }
 
-function recordedRoot(record) {
-  const root = record?.worktreeCleanup?.root;
-  if (!root) return null;
-  try { return fs.realpathSync(root); } catch { return null; }
+function existingFolder(folder) {
+  try { return fs.realpathSync(folder); } catch { return null; }
 }
 
 // The deepest folder holding every linked worktree a user would let cleanup touch. The desktop
@@ -49,14 +49,6 @@ function isToolOwned(worktreePath) {
 function isInside(candidate, root) {
   const relative = path.relative(root, candidate);
   return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-}
-
-// The registry record whose known checkouts include this main checkout. Root ids hash the realpath.
-export function repositoryRecordFor(registry, mainPath) {
-  let real;
-  try { real = fs.realpathSync(mainPath); } catch { return null; }
-  const id = rootId(real);
-  return Object.values(registry?.repositories || {}).find((record) => record.localRoots?.some((root) => root.rootId === id)) || null;
 }
 
 // The Plans parser, so a quoted `worktree: "name"` still joins and keeps its worktree protected.

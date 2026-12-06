@@ -10,6 +10,7 @@ import {
   validateRegistry,
 } from "./schema.mjs";
 import { allocateRepositoryUrlKey, validateRepositoryUrlKey } from "./url-key.mjs";
+import { rootId } from "./identity.mjs";
 
 import { LAST_SEEN_DEBOUNCE_MS } from "./config.mjs";
 import { devFixturesEnabled, withoutFixtureRepositories } from "./dev-fixtures.mjs";
@@ -20,6 +21,14 @@ export {
   resolveRegistryAlias,
   validateRegistry,
 };
+
+// The registry record whose known checkouts include this main checkout. Root ids hash the realpath.
+export function repositoryRecordFor(registry, mainPath) {
+  let real;
+  try { real = fs.realpathSync(mainPath); } catch { return null; }
+  const id = rootId(real);
+  return Object.values(registry?.repositories || {}).find((record) => record.localRoots?.some((root) => root.rootId === id)) || null;
+}
 
 export function registryPathFor(stateRoot) {
   return path.join(stateRoot, "repositories", "registry.json");

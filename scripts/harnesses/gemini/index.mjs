@@ -168,6 +168,9 @@ export const geminiProvider = defineHarnessProvider({
     configEdit: jsonConfigEdit,
     permissions: {
       render: renderGeminiPermissions,
+      // Gemini's policy has no workspace roots to render, so it has no worktree trust yet; entering
+      // a worktree prompts as before. Answering empty keeps its render the same from every folder.
+      trustWorktreeFolder: () => [],
     },
     hooks: {
       ...stubGroups.hooks,

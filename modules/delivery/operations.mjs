@@ -1,7 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { capabilityHostNames, forgeProviderById, providerForRemoteUrl } from "../forge/index.mjs";
 import { runGitProcess } from "../repositories/git-exec.mjs";
 import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
+import { resolveWorktreeFolder } from "../repositories/worktree-folder.mjs";
 
 // Delivery refuses any remote that no forge provider with pull requests parses before it reaches a
 // host call; the provider that parsed the remote makes every call that follows.
@@ -50,6 +53,55 @@ export async function fetchTrackingRefs(cwd, remote) {
     throw new Error(`Fetch from remote ${remote} failed (exit ${result.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`);
   }
   return `Refreshed refs/remotes/${remote}/*`;
+}
+
+// The remote's default branch, asked of the remote on every run: a fetch never refreshes the local
+// `refs/remotes/<remote>/HEAD`, so after the remote renames its default branch that symref still
+// names the old one. Any valid branch name is accepted except one Git would read as an option.
+export async function remoteDefaultBranch(cwd, remote) {
+  const listed = await runGitProcess(cwd, ["-c", "protocol.ext.allow=never", "ls-remote", "--symref", "--", remote, "HEAD"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
+  // Git's output can quote the remote URL, which can carry a token, so it is not printed.
+  if (!listed.ok) throw new Error(`Could not read the default branch of remote ${remote} (exit ${listed.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`);
+  const ref = /^ref: (refs\/heads\/[^\t\n]+)\tHEAD$/m.exec(listed.stdout)?.[1] ?? "";
+  const branch = ref.slice("refs/heads/".length);
+  const valid = ref && !branch.startsWith("-") && (await runGitProcess(cwd, ["check-ref-format", ref], { timeoutMs: GIT_NETWORK_TIMEOUT_MS })).ok;
+  if (!valid) throw new Error(`Could not determine the default branch of remote ${remote}`);
+  return branch;
+}
+
+async function refExists(cwd, ref) {
+  const result = await runGitProcess(cwd, ["show-ref", "--verify", "--quiet", ref], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  if (result.code === 0) return true;
+  if (result.code === 1) return false;
+  throw new Error(result.stderr || result.error || "git show-ref failed");
+}
+
+// Creates a new branch in a new linked worktree under the repository's worktree folder, started from
+// the remote's default branch with no upstream. It never reuses a branch, a remote branch, or a
+// folder: deciding whether an existing worktree is safe to continue in stays with the caller.
+// Returns a report for every outcome, `created` or `refused` with a reason; throws only when the
+// repository or remote cannot be read.
+export async function createDeliveryWorktree(cwd, branch, { remote = "origin", stateRoot = null } = {}) {
+  const refuse = (reason) => ({ ok: false, status: "refused", branch, remote, reason });
+  if (typeof branch !== "string" || !branch || branch.startsWith("-")) return refuse(`Expected a branch name, got ${JSON.stringify(String(branch ?? ""))}`);
+  const format = await runGitProcess(cwd, ["check-ref-format", "--branch", branch], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  if (!format.ok) return refuse(`${JSON.stringify(branch)} is not a valid branch name`);
+  const resolved = resolveWorktreeFolder(cwd, { stateRoot });
+  if (!resolved) throw new Error("This directory is not inside a Git checkout");
+  const target = path.join(resolved.folder, branch);
+  const base = { branch, remote, folder: resolved.folder, folderSource: resolved.source, path: target };
+  if (await refExists(cwd, `refs/heads/${branch}`)) return { ...base, ...refuse(`Branch ${branch} already exists locally`) };
+  if (fs.existsSync(target)) return { ...base, ...refuse(`The folder for ${branch} already exists: ${target}`) };
+
+  await fetchTrackingRefs(cwd, remote);
+  if (await refExists(cwd, `refs/remotes/${remote}/${branch}`)) return { ...base, ...refuse(`Branch ${branch} already exists on ${remote}`) };
+  const defaultBranch = await remoteDefaultBranch(cwd, remote);
+  const startPoint = `${remote}/${defaultBranch}`;
+  const added = await runGitProcess(cwd, ["worktree", "add", "--quiet", "--no-track", "-b", branch, target, `refs/remotes/${startPoint}`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  if (!added.ok) return { ...base, ...refuse(`git worktree add failed: ${added.stderr.trim() || added.error || `exit ${added.code}`}`) };
+  const adminDir = await runGitProcess(target, ["rev-parse", "--absolute-git-dir"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  if (!adminDir.ok) throw new Error(`The worktree was created at ${target}, but its Git directory could not be read`);
+  return { ...base, ok: true, status: "created", path: fs.realpathSync(target), name: path.basename(adminDir.stdout.trim()), startPoint };
 }
 
 // Remote URLs and paths can carry tokens in forms no redaction pattern reliably catches, and

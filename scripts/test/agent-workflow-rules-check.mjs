@@ -7,7 +7,9 @@
 //   session's own feature worktree when it already has one.
 // - The plan suite's Plan or No Plan section renders only where that package is enabled.
 // - The always-on branch-safety fragment states the workflow worktree exception.
-// - The Claude rule enters a linked worktree with `EnterWorktree`, not `change_directory`.
+// - The Claude rule enters a linked worktree with `EnterWorktree`, not `change_directory`, and knows
+//   a hook trusts entry into the repo's worktree folder.
+// - The Codex rule says guarded `roborepo delivery` commands, worktree creation included, are allowed.
 // - The Temporary Files rule, which plan edits rely on for their working copy, renders for every
 //   rules-capable harness and names the `roborepo scratch` folder.
 import assert from "node:assert/strict";
@@ -26,7 +28,10 @@ for (const clause of [
   "## Deliver Finished Work",
   "Skip this workflow for unfinished experiments, when the user asks to keep work local, or when the repository has no remote.",
   "Follow the active skill's delivery rules when it defines its own.",
-  "Starting from the remote default branch keeps unpublished local commits out of the pull request.",
+  "Do it before the first edit: run `roborepo delivery worktree <branch>`, then move the session into the worktree it prints.",
+  "starts the branch from the remote default branch with no upstream, which keeps unpublished local commits out of the pull request.",
+  "never run `git worktree add` by hand for this.",
+  "Entering a worktree of this repo in that folder needs no permission prompt.",
   "Stage only the paths or hunks from the requested work.",
   "Report the CI result and leave the merge to the user.",
 ]) {
@@ -75,6 +80,11 @@ assert.ok(fragmentException.includes("such as `/plan-execute`"), "the exception 
 const claude = normalize(renderRulesPreview("claude", []));
 assert.ok(claude.includes("enter a linked worktree of this repo with `EnterWorktree({ path })`"), "Claude enters worktrees with EnterWorktree");
 assert.ok(!/entering a worktree means calling `change_directory`/.test(claude), "Claude no longer directs agents to change_directory");
+assert.ok(claude.includes("A hook trusts `EnterWorktree({ path })` into a worktree of this repo in its worktree folder"), "Claude knows worktree entry is trusted");
+
+// ---- Codex runs guarded delivery commands outside its sandbox ----
+const codexRules = normalize(renderRulesPreview("codex", []));
+assert.ok(codexRules.includes("`roborepo delivery` commands, `roborepo delivery worktree` included, match an allow rule"), "Codex knows delivery commands are allowed");
 
 // ---- Temporary Files rule ----
 for (const harness of harnessIdsWithCapability("rules")) {

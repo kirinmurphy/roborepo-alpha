@@ -70,6 +70,25 @@ the home dir, and that root config files (`settings.json`, `config.toml`) are
 mutable machine-local copies needing the merge/export workflow. `settings.local.json`
 is exempt.
 
+#### Worktree entry trust — PermissionRequest: EnterWorktree
+
+**Trigger:** Claude is about to show a permission prompt for `EnterWorktree`.
+
+Runs `provider/worktree-entry-trust.mjs`. Claude Code raises a hard-coded safety-check prompt for
+any `EnterWorktree` target outside `<repo>/.claude/worktrees/`, and RoboRepo's worktrees live in
+the repo's worktree folder instead (`~/.worktrees/<repo name>` by default). The hook reads
+`tool_input.path` and `cwd`, asks the platform's `worktreeEntryDecision`
+(`modules/repositories/worktree-folder.mjs`, loaded from the app root in `~/.roborepo/app-root.json`),
+and answers `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
+only for a registered worktree of the same repo inside that folder. For anything else, and on any
+error, it prints nothing, so Claude shows its normal prompt. It never answers deny.
+
+Why `PermissionRequest` and not `PreToolUse`: for this safety check Claude Code overrides a
+`PreToolUse` allow and still prompts, and `permissions.allow` rules and `additionalDirectories`
+do not lift it either. A `PermissionRequest` allow does, in headless default and auto mode and in
+the desktop app (Claude Code 2.1.330). `scripts/test/worktree-entry-trust-hook-check.mjs` runs the
+installed copy as a subprocess against fixture repos.
+
 ---
 
 ### Reference notes
