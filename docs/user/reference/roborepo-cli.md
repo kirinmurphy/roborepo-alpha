@@ -498,7 +498,7 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | Post-merge commands | Runs the repo's `.roborepo/post-merge.json` commands from the primary checkout | Never: a failure is reported |
 | Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
 | Remote branch | Deletes the branch on the Git host when it still exists | Never: one holding commits that did not land is kept |
-| Worktree and branch | The guarded cleanup; untracked leftovers move to `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change), then cleanup runs once more | Tracked edits never reached the base |
+| Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base |
 
 A step whose work is already done reports `skipped`, so a rerun is safe. `--dry-run` runs every
 check and reports what each changing step would do; it refreshes the remote's tracking refs so its

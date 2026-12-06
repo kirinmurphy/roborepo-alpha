@@ -128,6 +128,24 @@ try {
   assert.equal(report.safeToArchive, false);
   console.log("✓ A remote branch holding work pushed after the merge is kept and reported.");
 
+  // The host refuses the deletion: that row fails, every earlier row stays in the report, and
+  // cleanup still runs.
+  scene = mergedScene("host-refuses", { postMerge: { schemaVersion: 1, commands: [{ name: "Passes", argv: [process.execPath, "-e", ""] }] } });
+  report = await run(scene, { deleteError: new Error("Cannot delete this protected branch") });
+  assertSteps(report, { "post-merge": "ok", "remote-branch": "failed", cleanup: "ok" });
+  assert.match(step(report, "remote-branch").summary, /refused to delete .*Cannot delete this protected branch/);
+  assert.equal(report.safeToArchive, false);
+  assert.equal(fs.existsSync(scene.worktree.path), false, "the worktree was still removed");
+  console.log("✓ A host that refuses the branch deletion fails only that row; the report is kept and cleanup still runs.");
+
+  // A host that cannot be reached for the merged pull request refuses before anything changes.
+  scene = mergedScene("host-down");
+  report = await run(scene, { findError: new Error("GitHub could not be reached") });
+  assertSteps(report, { "merge-evidence": "refused", cleanup: "not-run" });
+  assert.match(step(report, "merge-evidence").summary, /could not be asked .*GitHub could not be reached/);
+  assertKept(scene);
+  console.log("✓ An unreachable host refuses the merge-evidence step and keeps everything.");
+
   // A dev server that does not stop keeps the remote branch, worktree, and local branch.
   scene = mergedScene("server-running");
   report = await run(scene, { stop: async () => ({ ok: false, supported: true, warnings: [], servers: [{ pid: 4242, ports: [3000], result: "still-running" }] }) });
@@ -335,14 +353,15 @@ function mergedScene(name, { store = false, postMerge = null, beforeMerge = null
 
 // A fake pull-request adapter: one merged pull request for the scene's branch, check runs as given,
 // and branch deletion in the bare origin.
-async function run(scene, { plan = null, dryRun = false, runs = [{ id: 1, name: "check", status: "completed", conclusion: "success", url: "https://example.test/runs/1" }], stop = null, stopPlan = null, onCommandStart = () => {}, onDelete = () => {} } = {}) {
+async function run(scene, { plan = null, dryRun = false, runs = [{ id: 1, name: "check", status: "completed", conclusion: "success", url: "https://example.test/runs/1" }], stop = null, stopPlan = null, onCommandStart = () => {}, onDelete = () => {}, deleteError = null, findError = null } = {}) {
   const pullRequests = {
-    findMergedPullRequests: async (_cwd, _repo, branch) => branch === scene.branch ? [{
+    findMergedPullRequests: async (_cwd, _repo, branch) => { if (findError) throw findError; return branch === scene.branch ? [{
       number: 1, headRefName: scene.branch, headRefOid: scene.head, baseRefName: "main", isCrossRepository: false,
       state: "MERGED", url: "https://example.test/pull/1", mergeCommit: { oid: scene.merge }, mergedAt: "2026-12-06T00:00:00Z",
-    }] : [],
+    }] : []; },
     commitCheckRuns: async (_cwd, _repo, sha) => runs.map((item) => ({ ...item, headSha: sha })),
     deleteBranch: async (_cwd, _repo, branch) => {
+      if (deleteError) throw deleteError;
       onDelete(branch);
       return tryGit(scene.origin, "branch", "-D", branch).status === 0 ? "deleted" : "already-gone";
     },

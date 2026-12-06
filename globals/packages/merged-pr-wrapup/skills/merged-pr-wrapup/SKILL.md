@@ -49,7 +49,9 @@ The JSON report has one row per step, in order, each `ok`, `skipped`, `refused`,
 | `ci` | A CI run failed on the base branch for the merged commit | The failing runs and their links; nothing was removed |
 | `post-merge` | A repo post-merge command failed, or the repo's `.roborepo/post-merge.json` is invalid | Each failed command with its exit code and last output lines; cleanup still ran |
 | `servers` | A dev server in the worktree did not stop | Its pid and ports; ask the user to stop it, then rerun |
-| `remote-branch` | The remote branch holds commits that never landed | It was kept; name its commit |
+| `remote-branch` refused | The remote branch holds commits that never landed | It was kept; name its commit |
+| `remote-branch` failed | The Git host refused the deletion (a protected branch, missing permission, an outage); cleanup still ran | The host's message; the user deletes the branch on the host or leaves it |
+| `merge-evidence` names a head "not in this repo" | The host deleted the branch before it was fetched, so the local branch cannot be compared with the merged head | Compare the two on the host; push any later work in a new pull request, then rerun |
 | `cleanup` | The worktree was kept: tracked edits never reached the base, or a guard refused | The paths or guard reason it names, and that the user decides what to do with that work |
 
 A report of `{ "ok": false, "status": "error", "reason": … }` with no rows means a Git or Git host

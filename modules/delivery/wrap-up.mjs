@@ -283,7 +283,12 @@ async function planTarget(primary, cwd, selector) {
 
 async function mergeEvidence({ primary, forge, target, base, tip }) {
   if (!forge) return { refusal: "the remote is not on a Git host RoboRepo can read pull requests from, so the merge cannot be proven" };
-  const prs = await forge.pullRequests.findMergedPullRequests(primary, forge.repo, target.branch);
+  let prs;
+  try {
+    prs = await forge.pullRequests.findMergedPullRequests(primary, forge.repo, target.branch);
+  } catch (error) {
+    return { refusal: `the Git host could not be asked for the merged pull request: ${error.message}` };
+  }
   const pr = Array.isArray(prs) ? prs.find((item) => item.headRefName === target.branch && !item.isCrossRepository) : null;
   if (!pr) return { refusal: `no merged pull request from ${target.branch} was found` };
   const problems = [];
@@ -294,11 +299,14 @@ async function mergeEvidence({ primary, forge, target, base, tip }) {
   // pulled) holds nothing the merge lacks; only commits after the head are refused.
   const behindHead = tip && tip !== pr.headRefOid && (await git(primary, ["merge-base", "--is-ancestor", tip, pr.headRefOid])).code === 0;
   if (tip && tip !== pr.headRefOid && !behindHead) {
-    const late = await git(primary, ["log", "--oneline", "--no-decorate", `${pr.headRefOid}..${tip}`]);
+    const headKnown = (await git(primary, ["cat-file", "-e", `${pr.headRefOid}^{commit}`])).ok;
+    const late = headKnown ? await git(primary, ["log", "--oneline", "--no-decorate", `${pr.headRefOid}..${tip}`]) : { ok: false };
     const lines = late.ok ? late.stdout.trim().split("\n").filter(Boolean) : [];
-    problems.push(lines.length
-      ? `the local branch has commits made after the pull request's head ${short(pr.headRefOid)}, which never reached ${base}: ${lines.join("; ")}`
-      : `the local branch is at ${short(tip)}, not the pull request's head ${short(pr.headRefOid)}`);
+    problems.push(!headKnown
+      ? `the pull request's head ${short(pr.headRefOid)} is not in this repo (the host deleted the branch before it was fetched), so whether the local branch at ${short(tip)} holds more cannot be checked; compare them on the host`
+      : lines.length
+        ? `the local branch has commits made after the pull request's head ${short(pr.headRefOid)}, which never reached ${base}: ${lines.join("; ")}`
+        : `the local branch is at ${short(tip)}, not the pull request's head ${short(pr.headRefOid)}`);
   }
   if (problems.length) return { refusal: `pull request #${pr.number}: ${problems.join("; ")}`, details: { number: pr.number, url: pr.url, head: pr.headRefOid, tip } };
   return { pr };
@@ -326,7 +334,12 @@ async function proveLanding({ primary, target, baseRef, tip, mergedPullRequest }
 async function readCi({ forge, commit, cwd }) {
   if (!commit) return { status: "skipped", summary: "no merge or absorbing commit to read CI for", evidence: {} };
   if (!forge) return { status: "skipped", summary: "the remote is not on a Git host RoboRepo can read CI from", evidence: { commit } };
-  const runs = await forge.pullRequests.commitCheckRuns(cwd, forge.repo, commit);
+  let runs;
+  try {
+    runs = await forge.pullRequests.commitCheckRuns(cwd, forge.repo, commit);
+  } catch (error) {
+    return { status: "refused", summary: `CI for ${short(commit)} could not be read from the Git host: ${error.message}`, evidence: { commit } };
+  }
   const failed = runs.filter((run) => run.status === "completed" && FAILED_CONCLUSIONS.has(run.conclusion));
   const running = runs.filter((run) => run.status !== "completed");
   const evidence = { commit, runs: runs.map(({ id, name, status, conclusion, url }) => ({ id, name, status, conclusion, url })) };
@@ -372,7 +385,14 @@ async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRe
     }
   }
   if (dryRun) return { status: "ok", summary: `would delete ${target.branch} on the remote if it still exists`, evidence: {} };
-  const outcome = await forge.pullRequests.deleteBranch(primary, forge.repo, target.branch);
+  // A host that refuses (a protected branch, missing permission, an outage) fails this row only:
+  // landing is proven, so cleanup still runs, and the report keeps every row before it.
+  let outcome;
+  try {
+    outcome = await forge.pullRequests.deleteBranch(primary, forge.repo, target.branch);
+  } catch (error) {
+    return { status: "failed", summary: `the Git host refused to delete ${target.branch}: ${error.message}; delete it on the host, or leave it`, evidence: { error: error.message } };
+  }
   if (remoteTip) await git(primary, ["update-ref", "-d", trackingRef, remoteTip]);
   if (outcome === "already-gone") return { status: "skipped", summary: `${target.branch} was already deleted on the remote`, evidence: { outcome } };
   return { status: "ok", summary: `deleted ${target.branch} on the remote`, evidence: { outcome } };
@@ -438,7 +458,7 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
   }
   const name = `wrapup-${worktree.name}`.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 100);
   if (dryRun) {
-    return { status: "ok", summary: `would move ${row.remainingPaths.length} untracked leftover${row.remainingPaths.length === 1 ? "" : "s"} to scratch folder ${name}, then remove worktree ${row.path}`, evidence: { ...evidence, leftovers: row.remainingPaths } };
+    return { status: "ok", summary: `would move ${row.remainingPaths.length} untracked leftover${row.remainingPaths.length === 1 ? "" : "s"} to a new subfolder of scratch folder ${name}, then remove worktree ${row.path}`, evidence: { ...evidence, leftovers: row.remainingPaths } };
   }
   // Each run gets its own subfolder, named for the repo and the time, so two worktrees with one name
   // (in two repos, or across runs) never overwrite each other's leftovers.
