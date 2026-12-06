@@ -82,7 +82,7 @@ Skip empty sections; open each after the status line with a labelled rule: `━�
 Marks: ✅ the work reached its goal; 🟡 it is done and waits only on the reader's decision; ⛔ it
 did not reach its goal, and Needs you says what is missing.
 
-Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>` to its end.
+Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.
 Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.
 When a command prints a status line, next step, or record, copy its lines unchanged.
 

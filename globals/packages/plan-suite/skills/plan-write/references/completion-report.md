@@ -62,7 +62,7 @@ The response output rules' closing report, with these plan columns:
 | Next step | Each of the command's `nextSteps`, fenced, under its label |
 | Record | The command's `record`, plus one line for each fact the reader needs that no other section shows, such as a pull request link or a server left running |
 
-Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>` to its end.
+Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.
 Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.
 
 Lines other rules fix at the end of a reply, such as `Verified:` lines, follow the Record.

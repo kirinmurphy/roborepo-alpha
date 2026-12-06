@@ -638,7 +638,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   ]);
   // Plan and no-plan reports count what needs the reader the same way.
   for (const sentence of [
-    "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>` to its end.",
+    "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.",
     "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.",
   ]) {
     assert.ok(rules.includes(sentence), `response-output rules state: ${sentence}`);
