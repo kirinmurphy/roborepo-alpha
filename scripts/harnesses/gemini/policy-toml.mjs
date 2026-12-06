@@ -65,10 +65,14 @@ function renderShellCommandRule(pattern, bucket) {
 // has no sandbox network gate. shell-sandbox and network-hosts are Claude's sandbox intent; the
 // commands-only filter below skips them. providerManifest is
 // only consulted for the tools-kind tool-name mapping (see geminiToolNames above).
+//
+// A behavior whose allow relies on the push guard hook (`allowGuardedByHook`: `roborepo update`,
+// which the hook stops from applying an unapproved permission policy) keeps a prompt here, since
+// Gemini runs no such hook. A personal override still wins: the person chose it.
 export function renderGeminiPolicyRules(providerManifest, behaviorManifest, overrides = {}) {
   const behaviors = (behaviorManifest.behaviors ?? []).map((b) => ({
     ...b,
-    bucket: overrides.behaviors?.[b.id] ?? b.bucket,
+    bucket: overrides.behaviors?.[b.id] ?? (b.allowGuardedByHook && b.bucket === "allow" ? "ask" : b.bucket),
   }));
 
   const commandsByKey = new Map();

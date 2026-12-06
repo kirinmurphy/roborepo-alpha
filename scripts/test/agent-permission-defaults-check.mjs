@@ -7,6 +7,7 @@ import { claudePermissions, renderCodexRules } from "../harnesses/permissions-re
 import { renderGeminiPolicyRules } from "../harnesses/gemini/policy-toml.mjs";
 import { ROBOREPO_UNSANDBOXED_SUBCOMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
 import { setCommandBucket } from "../cli/config-mutate.mjs";
+import { POLICY_GUARDED_COMMANDS } from "../cli/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -54,9 +55,13 @@ const GUARDED_BEHAVIORS = new Set(["plan-store-commands", "plan-lifecycle", "gua
 const REVIEWED_READ_ONLY = new Set(["git worktrees archives"]);
 const isPrefix = (short, long) => short.length <= long.length && short.every((token, i) => long[i] === token);
 const excluded = ROBOREPO_UNSANDBOXED_SUBCOMMANDS.map((entry) => entry.split(" "));
+// A behavior whose allow the push guard hook gates (`allowGuardedByHook`) is reviewed when every
+// command it allows is one the hook guards.
+const hookGuards = (tokens) => POLICY_GUARDED_COMMANDS.some((command) => command.join(" ") === ["roborepo", ...tokens].join(" "));
 const unreviewed = [];
 for (const behavior of defaults.behaviors) {
   if (behavior.kind !== "commands" || behavior.bucket !== "allow" || GUARDED_BEHAVIORS.has(behavior.id)) continue;
+  if (behavior.allowGuardedByHook && behavior.commands.every(([cli, ...tokens]) => cli === "roborepo" && hookGuards(tokens))) continue;
   for (const [cli, ...tokens] of behavior.commands) {
     if (cli !== "roborepo" || REVIEWED_READ_ONLY.has(tokens.join(" "))) continue;
     assert.ok(claude.allow.includes(`Bash(roborepo ${tokens.join(" ")}:*)`), `${behavior.id} renders roborepo ${tokens.join(" ")}`);
@@ -71,6 +76,29 @@ assert.deepEqual(unreviewed, [], "an allowed roborepo command runs outside the s
 for (const id of GUARDED_BEHAVIORS) {
   assert.equal(defaults.behaviors.find((behavior) => behavior.id === id)?.bucket, "allow", `${id} is a guarded allow behavior`);
 }
+
+// The commands that apply the permission policy (they reach recordAppRoot, which refreshes the hook
+// snapshot) never run without a prompt unless the push guard hook gates them: with an agent edit
+// to the manifest or a hook in the application folder, an ungated allow would apply it with nobody
+// asked. This holds for every allowed behavior, the guarded ones above included.
+const POLICY_APPLYING = ["update", "init", "web", "setup", "config", "presets apply", "package enable", "package disable",
+  "package reconcile", "package adopt-live", "package manage", "package dev"].map((entry) => entry.split(" "));
+const ungated = [];
+for (const behavior of defaults.behaviors) {
+  if (behavior.kind !== "commands" || behavior.bucket !== "allow") continue;
+  for (const [cli, ...tokens] of behavior.commands) {
+    if (cli !== "roborepo") continue;
+    if (!POLICY_APPLYING.some((entry) => isPrefix(tokens, entry) || isPrefix(entry, tokens))) continue;
+    if (!behavior.allowGuardedByHook || !hookGuards(tokens)) ungated.push(`${behavior.id}: roborepo ${tokens.join(" ")}`);
+  }
+}
+assert.deepEqual(ungated, [], "an allowed command applies the permission policy without the push guard hook gating it");
+const update = defaults.behaviors.find((behavior) => behavior.commands?.some((command) => command.join(" ") === "roborepo update"));
+assert.equal(update?.bucket, "allow", "agents may run roborepo update without a prompt");
+assert.equal(update?.allowGuardedByHook, true, "the push guard hook gates it");
+assert.ok(claude.allow.includes("Bash(roborepo update:*)"), "Claude allows it; the hook asks while the policy differs");
+assert.ok(codex.includes('pattern=["roborepo", "update"], decision="allow"'), "Codex allows it; the hook refuses while the policy differs");
+assert.ok(gemini.includes('commandPrefix = "roborepo update"\ndecision = "ask_user"'), "Gemini, which runs no such hook, asks");
 // Commands that erase data or remove a worktree outside the sandbox prompt, on every harness, and
 // no allow rule is a prefix of them.
 for (const command of ["roborepo telemetry disable", "roborepo telemetry purge", "roborepo git worktrees discard"]) {

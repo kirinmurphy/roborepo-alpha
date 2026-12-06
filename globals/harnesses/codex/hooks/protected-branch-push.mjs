@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -2155,13 +2156,93 @@ function quotesClose(text) {
   return quote === null
 }
 
+// --- Applying a permission policy nobody approved --------------------------------------------
+// `roborepo update` runs outside the sandbox and installs the permission policy from the
+// application folder: the manifest, the modules hooks import, and the hooks' own source. In a
+// development install that folder is a checkout agents edit, so an agent could edit the policy and
+// apply it itself. Agents may run update without a prompt, so after a merge it brings everything up
+// to date; this asks first only when the policy in the application folder differs from the one
+// the last update applied, which the snapshot records file by file. A merge that leaves the policy
+// alone needs no prompt; one that changes it, or an agent's own edit, does.
+//
+// It matches the command loosely (the words in order, anywhere in the command), so a wrapper or a
+// chain cannot hide it; over-matching only asks while the policy differs. A sandboxed wrapper
+// cannot reach the state root anyway. The check and the update's own copy are two steps, so a
+// background process that swaps the files between them goes unseen; the snapshot then records the
+// swapped digests, and the next update asks.
+//
+// These lists are scripts/cli/hook-snapshot.mjs's POLICY_ENTRIES and POLICY_GUARDED_COMMANDS;
+// hook-policy-snapshot-check.mjs keeps them in step.
+const POLICY_ENTRIES = [
+  'manifests/inventory/agent-permissions.json',
+  'modules/retention',
+  'globals/system/hooks',
+  'globals/system/git-hooks',
+  'globals/harnesses/claude/hooks',
+  'globals/harnesses/codex/hooks',
+]
+const POLICY_GUARDED_COMMANDS = [['roborepo', 'update']]
+
+function policyFileDigests(appRoot) {
+  const digests = {}
+  const visit = (absolute, relative) => {
+    let stat
+    try {
+      stat = fs.statSync(absolute)
+    } catch {
+      return
+    }
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(absolute).sort()) visit(path.join(absolute, name), `${relative}/${name}`)
+    } else if (stat.isFile()) {
+      digests[relative] = crypto.createHash('sha256').update(fs.readFileSync(absolute)).digest('hex')
+    }
+  }
+  for (const entry of POLICY_ENTRIES) visit(path.join(appRoot, entry), entry)
+  return digests
+}
+
+function askPolicy(detail) {
+  if (forCodex) {
+    return {
+      decision: 'deny',
+      reason: `roborepo: ${detail}. Codex cannot ask you to confirm it, so agents may not run it. Check the changes, then run \`roborepo update\` yourself.`,
+    }
+  }
+  return { decision: 'ask', reason: `roborepo: ${detail}. Approve only if you expect these changes, such as a merged pull request that made them.` }
+}
+
+function classifyPolicyApply(text) {
+  const words = text.replace(/\\\n/g, '').replace(/['"\\{}]/g, '')
+  const guarded = POLICY_GUARDED_COMMANDS.some((command) =>
+    new RegExp(command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')).test(words))
+  if (!guarded) return null
+  const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
+  let applied = null
+  try {
+    applied = JSON.parse(fs.readFileSync(path.join(stateDir, 'hook-snapshot', 'applied-policy.json'), 'utf8'))
+  } catch {
+    // No record: an install from before the record existed, or none at all.
+  }
+  if (!applied || typeof applied.appRoot !== 'string' || !applied.files || typeof applied.files !== 'object') {
+    return askPolicy('`roborepo update` would apply the agent permission policy, and there is no record of the policy last applied to compare it with')
+  }
+  const current = policyFileDigests(applied.appRoot)
+  const changed = [...new Set([...Object.keys(applied.files), ...Object.keys(current)])]
+    .filter((file) => applied.files[file] !== current[file])
+    .sort()
+  if (changed.length === 0) return null
+  const shown = changed.slice(0, 5).join(', ') + (changed.length > 5 ? `, and ${changed.length - 5} more` : '')
+  return askPolicy(`\`roborepo update\` would apply agent permission changes not yet approved, in ${shown}`)
+}
+
 function stricter(a, b) {
   if (!a) return b
   if (!b) return a
   return a.decision === 'deny' ? a : b
 }
 
-const KEYWORDS = new RegExp(`\\b(push|${HOST_CLI_ENTRIES.map((entry) => entry.cli).join('|')}|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout)\\b`)
+const KEYWORDS = new RegExp(`\\b(push|${HOST_CLI_ENTRIES.map((entry) => entry.cli).join('|')}|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout|roborepo)\\b`)
 
 // Decides one hook input: { decision, reason }, or null to leave the call to the harness's own
 // rules. Everything a decision reads from the environment or caches is reset here, so a caller can
@@ -2200,6 +2281,7 @@ export function decideHookInput(input) {
   // A delete's, merge's, or gh/codex launch's ask or deny outranks a verified push, so the push allow
   // never covers it.
   let result = stricter(stricter(classifyCommand(text, cwd), classifyDeletes(text, cwd)), classifyLaunches(text))
+  result = stricter(result, classifyPolicyApply(text))
   // The walks read a body that a program reads (`node <<'EOF'`, `bash <<EOF`) as shell, so an
   // apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
   // the rest of the command could push, delete, or merge, ask.

@@ -40,9 +40,10 @@ export const appRootRecordPath = path.join(stateDir, "app-root.json");
 // What installed harness hooks read in place of the application folder: see hook-snapshot.mjs.
 export const hookSnapshotPath = hookSnapshotDir(stateDir);
 
-// Records the application folder and refreshes the hook snapshot from it. Called only from steps
-// the developer approves: init, the preset apply, and the permission render behind update, package
-// enable and disable, and permission changes. Installed hooks read the permission manifest and
+// Records the application folder and refreshes the hook snapshot from it. Called only from init,
+// the preset apply, and the permission render behind update, package enable and disable, and
+// permission changes. Agents may run update without a prompt; the push guard hook asks first when
+// the policy differs from what the snapshot records as applied (see hook-snapshot.mjs). Installed hooks read the permission manifest and
 // their modules from the snapshot alone, so a step that sets hooks up and skips this leaves them
 // with no policy: the Codex permission hook then denies every shell command.
 export function recordAppRoot() {

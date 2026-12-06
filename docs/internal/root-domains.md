@@ -98,9 +98,15 @@ Mode is detected by looking for `.git` or `local/skills` in `appRoot`. `ROBOREPO
 Installed hooks read the permission manifest, and the modules they import, from `hook-snapshot/`
 and from nowhere else. Hooks run outside the agent's sandbox, and in development mode `appRoot` is a
 checkout agents edit, so a hook that read `appRoot` would let an agent's edit change its decisions
-with nobody asked. `recordAppRoot` (`scripts/cli/state-paths.mjs`) refreshes the snapshot, and only
-steps the developer approves call it: `roborepo init`, `roborepo update`, a package enable or
-disable, and a permission change. A hook with no snapshot has no policy: the Claude write-scope hook
+with nobody asked. `recordAppRoot` (`scripts/cli/state-paths.mjs`) refreshes the snapshot, called
+by `roborepo init`, `roborepo update`, a package enable or disable, and a permission change. Agents
+may run `roborepo update` without a prompt, so the snapshot also records a digest of each policy
+file it applied (`applied-policy.json`): the manifest, the hook-loaded modules, and the source of
+the permission hooks. The push guard hook asks before `roborepo update` (Codex: refuses it) while
+those files in `appRoot` differ from the record, so a merge that leaves the policy alone updates
+with no prompt and one that changes it, or an agent's edit, needs the developer. Gemini runs no such
+hook and keeps a prompt for `roborepo update`. The check and the copy are two steps: a background
+process that swaps the files between them goes unseen until the next update. A hook with no snapshot has no policy: the Claude write-scope hook
 defers to the static rules, and the Codex permission hook denies shell commands until
 `roborepo update` writes one. `scripts/cli/hook-snapshot.mjs` lists what the snapshot holds.
 

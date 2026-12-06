@@ -7,15 +7,18 @@
 // edit to the permission manifest or to a module a hook imports would change the hooks' decisions
 // with nobody asked. The snapshot lives under the state root, where an agent's write prompts.
 //
-// It is written only by steps the developer approves (init, update, a package or permission
-// change), through recordAppRoot. Nothing that runs on every CLI call may write it: an allowed
-// command would then copy an agent's edits in with no prompt. So in a development checkout, an
-// edit to the manifest or to a hook-loaded module reaches the installed hooks after the next
-// `roborepo update`.
+// It is written only through recordAppRoot, by init, update, and a package or permission change.
+// Nothing that runs on every CLI call may write it: an allowed command would then copy an agent's
+// edits in with no prompt. Agents may run `roborepo update` without a prompt, so it records what it
+// applied (APPLIED_POLICY_FILENAME), and the push guard hook asks before an update while the
+// policy in the application folder differs from that record. So in a development checkout, an
+// edit to the manifest, a hook-loaded module, or a permission hook reaches the installed hooks
+// after the next `roborepo update`, which prompts for it.
 //
 // The folder mirrors the application folder's layout, so a hook resolves the same relative paths
 // under it. Hooks carry their own copy of the folder name and paths (they import only Node
 // built-ins); hook-policy-snapshot-check.mjs keeps the two in step.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -26,6 +29,28 @@ export const HOOK_SNAPSHOT_ENTRIES = Object.freeze([
   "manifests/inventory/agent-permissions.json",
   "modules/retention",
 ]);
+
+// Relative to the application folder: everything that decides what an agent may do without a
+// prompt. The permission manifest and the hook-loaded modules (the snapshot entries), and the
+// source of the hooks that decide permissions, which `roborepo update` installs. The snapshot
+// records a digest of each file, as it applied them, so a hook can tell whether a later command
+// would apply a policy nobody has approved. The push guard hook carries its own copy of this list;
+// hook-policy-snapshot-check.mjs keeps the two in step.
+export const POLICY_ENTRIES = Object.freeze([
+  ...HOOK_SNAPSHOT_ENTRIES,
+  "globals/system/hooks",
+  "globals/system/git-hooks",
+  "globals/harnesses/claude/hooks",
+  "globals/harnesses/codex/hooks",
+]);
+// The record of what the snapshot's writer applied: { appRoot, files: { <relative path>: sha256 } }.
+export const APPLIED_POLICY_FILENAME = "applied-policy.json";
+// The commands agents may run without a prompt that apply the policy: they reach recordAppRoot. The
+// push guard asks before one of them while the policy differs from the applied record, so a merge
+// that leaves the policy alone needs no prompt and one that changes it, or an agent's own edit,
+// does. A behavior that allows one of them sets `allowGuardedByHook`, and harnesses without that
+// hook (Gemini) render its allow as ask.
+export const POLICY_GUARDED_COMMANDS = Object.freeze([Object.freeze(["roborepo", "update"])]);
 
 export function hookSnapshotDir(stateRoot) {
   return path.join(stateRoot, HOOK_SNAPSHOT_DIRNAME);
@@ -41,6 +66,27 @@ function copyResolved(source, destination) {
   } else {
     fs.copyFileSync(source, destination);
   }
+}
+
+// A sha256 of every file under POLICY_ENTRIES, keyed by its path relative to `appRoot` with `/`
+// separators, links followed. A missing entry is left out, as the snapshot leaves it out.
+export function policyFileDigests(appRoot) {
+  const digests = {};
+  const visit = (absolute, relative) => {
+    let stat;
+    try {
+      stat = fs.statSync(absolute);
+    } catch {
+      return;
+    }
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(absolute).sort()) visit(path.join(absolute, name), `${relative}/${name}`);
+    } else if (stat.isFile()) {
+      digests[relative] = crypto.createHash("sha256").update(fs.readFileSync(absolute)).digest("hex");
+    }
+  };
+  for (const entry of POLICY_ENTRIES) visit(path.join(appRoot, entry), entry);
+  return digests;
 }
 
 // Replaces the snapshot under `stateRoot` with a fresh copy from `appRoot`. Built beside the live
@@ -70,6 +116,10 @@ export function writeHookSnapshot(appRoot, stateRoot) {
       fs.mkdirSync(path.dirname(destination), { recursive: true });
       copyResolved(source, destination);
     }
+    fs.writeFileSync(
+      path.join(building, APPLIED_POLICY_FILENAME),
+      JSON.stringify({ appRoot, files: policyFileDigests(appRoot) }, null, 2) + "\n",
+    );
     fs.rmSync(retired, { recursive: true, force: true });
     if (fs.existsSync(target)) fs.renameSync(target, retired);
     fs.renameSync(building, target);

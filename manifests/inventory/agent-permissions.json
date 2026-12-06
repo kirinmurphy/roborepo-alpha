@@ -620,10 +620,6 @@
       "commands": [
         [
           "roborepo",
-          "update"
-        ],
-        [
-          "roborepo",
           "plans",
           "init"
         ],
@@ -717,9 +713,24 @@
       "category": "files"
     },
     {
+      "id": "apply-roborepo-update",
+      "label": "Bring the install up to date",
+      "description": "roborepo update: re-applies generated config, hooks, and the permission policy from the application folder, so agents can bring a checkout's install up to date after a merge without a prompt. Where the push guard hook runs (Claude, Codex), it asks first when the permission policy or the hooks' source differs from what the last update applied: a merge that changed them, or an agent's own edit. Codex cannot ask, so there the agent is refused and the developer runs it. Harnesses without that hook (Gemini) keep a prompt.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "update"
+        ]
+      ],
+      "bucket": "allow",
+      "allowGuardedByHook": true,
+      "category": "configuration"
+    },
+    {
       "id": "mutate-harness-config",
       "label": "Change harness configuration",
-      "description": "roborepo namespaces that rewrite generated config or installed state (update, maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
+      "description": "roborepo namespaces that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
       "kind": "commands",
       "commands": [
         [

@@ -14,7 +14,10 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HOOK_SNAPSHOT_DIRNAME, HOOK_SNAPSHOT_ENTRIES, hookSnapshotDir, writeHookSnapshot } from "../cli/hook-snapshot.mjs";
+import {
+  APPLIED_POLICY_FILENAME, HOOK_SNAPSHOT_DIRNAME, HOOK_SNAPSHOT_ENTRIES, POLICY_ENTRIES, POLICY_GUARDED_COMMANDS,
+  hookSnapshotDir, policyFileDigests, writeHookSnapshot,
+} from "../cli/hook-snapshot.mjs";
 import { snapshotManifestPath } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -169,6 +172,66 @@ try {
     seedNotes();
     prune();
     assert.ok(fs.existsSync(marker), "after a refresh the hook runs the module the snapshot now holds");
+  }
+
+  // --- `roborepo update` applies only a policy someone approved ----------------------------------
+  // Agents may run update without a prompt. The push guard asks first (Codex: refuses) while the
+  // policy in the application folder differs from the one the last update applied.
+  {
+    const pushGuard = fs.readFileSync(HOOKS.claudePush, "utf8");
+    const hookList = (name) => JSON.parse(pushGuard.match(new RegExp(`const ${name} = (\\[[\\s\\S]*?\\])\\n`))[1].replaceAll("'", '"').replace(/,(\s*\])/g, "$1"));
+    assert.deepEqual(hookList("POLICY_ENTRIES"), [...POLICY_ENTRIES], "the push guard's policy file list matches hook-snapshot.mjs");
+    assert.deepEqual(hookList("POLICY_GUARDED_COMMANDS"), POLICY_GUARDED_COMMANDS.map((command) => [...command]), "and so does its guarded command list");
+
+    const app = path.join(tmp, "policy-app");
+    for (const entry of POLICY_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(app, entry), { recursive: true });
+    const policyState = path.join(tmp, "policy-state");
+    fs.mkdirSync(policyState);
+    const policyEnv = { ...env, ROBOREPO_STATE_ROOT: policyState };
+    const guard = (hook, command) => {
+      const result = spawnSync(process.execPath, [hook], {
+        input: JSON.stringify({ cwd: project, tool_name: "Bash", tool_input: { command } }), encoding: "utf8", env: policyEnv,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput : { permissionDecision: "defer" };
+    };
+
+    assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "ask", "with no record of an applied policy, update asks");
+    writeHookSnapshot(app, policyState);
+    const record = JSON.parse(fs.readFileSync(path.join(hookSnapshotDir(policyState), APPLIED_POLICY_FILENAME), "utf8"));
+    assert.equal(record.appRoot, app, "the snapshot records the application folder it applied");
+    assert.deepEqual(record.files, policyFileDigests(app), "and a digest of every policy file");
+    assert.ok(Object.keys(record.files).some((file) => file.startsWith("globals/system/hooks/")), "the hooks' own source is part of the policy");
+
+    for (const hook of [HOOKS.claudePush, HOOKS.codexPush]) {
+      assert.equal(guard(hook, "roborepo update").permissionDecision, "defer", "an unchanged policy leaves update to its allow rule");
+    }
+
+    const appManifest = path.join(app, "manifests/inventory/agent-permissions.json");
+    const original = fs.readFileSync(appManifest, "utf8");
+    fs.writeFileSync(appManifest, original.replace('"bucket": "deny"', '"bucket": "allow"'));
+    const asked = guard(HOOKS.claudePush, "roborepo update");
+    assert.equal(asked.permissionDecision, "ask", "an edited manifest makes Claude ask before update");
+    assert.match(asked.permissionDecisionReason, /manifests\/inventory\/agent-permissions\.json/, "and the prompt names the changed file");
+    const refused = guard(HOOKS.codexPush, "roborepo update");
+    assert.equal(refused.permissionDecision, "deny", "Codex cannot ask, so it refuses");
+    assert.match(refused.permissionDecisionReason, /run `roborepo update` yourself/);
+    for (const command of ["cd /tmp && roborepo update", "roborepo update --dry-run", "ROBOREPO_X=1 roborepo  update", "ro\\borepo up''date"]) {
+      assert.equal(guard(HOOKS.claudePush, command).permissionDecision, "ask", `asks for ${command}`);
+    }
+    assert.equal(guard(HOOKS.claudePush, "roborepo plans show x").permissionDecision, "defer", "a command that applies nothing is left alone");
+
+    fs.writeFileSync(appManifest, original);
+    assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "defer", "putting the file back clears the prompt");
+    const hookSource = path.join(app, "globals/harnesses/codex/hooks/permission-check.mjs");
+    fs.appendFileSync(hookSource, "\n// edited\n");
+    assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "ask", "an edit to a permission hook's source asks too");
+    fs.writeFileSync(path.join(app, "globals/system/hooks/claude/new-hook.mjs"), "");
+    assert.match(guard(HOOKS.claudePush, "roborepo update").permissionDecisionReason, /new-hook\.mjs/, "and so does a new file");
+
+    // The update the developer approved records what it applied, and the next one runs unprompted.
+    writeHookSnapshot(app, policyState);
+    assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "defer", "after an approved update the next one needs no prompt");
   }
 
   // --- With no snapshot a hook has no policy, whatever else names a checkout --------------------

@@ -112,7 +112,9 @@ Everything else (the two symlink levels, the layer table) lives in
 - **Installed hooks read a snapshot, not this checkout.** Edits to
   `manifests/inventory/agent-permissions.json` and to a module a hook imports (`modules/retention/`)
   reach the installed hooks only after `roborepo update`, which refreshes `~/.roborepo/hook-snapshot/`
-  (`scripts/cli/hook-snapshot.mjs`). Hooks never read `REPO_ROOT`, `app-root.json`, or their own
+  (`scripts/cli/hook-snapshot.mjs`). Agents run `roborepo update` without a prompt unless those
+  files, or the permission hooks' source (`POLICY_ENTRIES`), differ from what the last update
+  applied: then the push guard asks (Codex: refuses), so expect one prompt after editing them. Hooks never read `REPO_ROOT`, `app-root.json`, or their own
   location, so an agent's edit here cannot change what they allow. A check that runs a hook seeds a
   snapshot with `scripts/test/lib/hook-snapshot.mjs` and passes its state root. When a hook starts
   importing another module folder, add it to `HOOK_SNAPSHOT_ENTRIES`. The snapshot does not cover
