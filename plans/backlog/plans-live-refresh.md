@@ -105,7 +105,7 @@ Not built:
 
 - Is live refresh worth the watcher complexity given manual refresh already
   works for a single-user local portal?
-- Can every supporting harness (Claude, Codex, Gemini) give static no-argument command help without
+- Can every supporting harness (Claude and Codex) give static no-argument command help without
   hook-specific workarounds?
 
 ## Documentation impact
