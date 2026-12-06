@@ -47,6 +47,18 @@ try {
   } });
   assert.deepEqual(resolveWorktreeFolder(plain, { stateRoot }), { folder: confirmed, source: "confirmed" }, "a state root's registry supplies the confirmed folder");
 
+  // A directory that changed repositories keeps a stale localRoots entry in its old record; the
+  // current owner in the path index decides, so the old repository's folder never carries over.
+  const plainRoot = rootId(fs.realpathSync(plain));
+  const repointed = {
+    repositories: {
+      "git:example/old": { localRoots: [{ rootId: plainRoot }], worktreeCleanup: { root: confirmed } },
+      "git:example/new": { localRoots: [{ rootId: plainRoot }] },
+    },
+    localRootPaths: { [plainRoot]: { path: plain, repositoryId: "git:example/new" } },
+  };
+  assert.equal(resolveWorktreeFolder(plain, { registry: repointed }).source, "default", "a repointed checkout does not inherit the old repository's folder");
+
   // ---------------------------------------------------------------- resolver: too-broad folders give way
   for (const broad of [home, path.parse(home).root, path.dirname(plain), plain]) {
     assert.equal(resolveWorktreeFolder(plain, { record: { worktreeCleanup: { root: broad } } }).source, "default", `${broad} is too broad to trust`);
