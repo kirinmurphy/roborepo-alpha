@@ -48,7 +48,7 @@ not a green job that silently skips platform-specific work.
 - Making the existing `os-windows-provider-path-schema` plan or any other platform-specific repair
   disappear into this story; those plans remain responsible for their implementation changes.
 - Requiring contributors without Windows access to maintain a local VM or self-hosted runner.
-- Making the Windows job depend on real Claude, Codex, or Gemini installations; fake harnesses and
+- Making the Windows job depend on real Claude or Codex installations; fake harnesses and
   deterministic fixtures remain the default for configuration and lifecycle tests.
 
 ## Current state
