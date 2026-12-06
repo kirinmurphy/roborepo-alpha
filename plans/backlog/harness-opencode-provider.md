@@ -191,7 +191,7 @@ sequenceDiagram
 
 | OpenCode event | What the plugin does |
 | --- | --- |
-| `permission.evaluate` for `shell` | Calls the core's push decision (which also covers deletes in a checkout on a protected branch) and the `rm` condition in the guarded-request table below |
+| `permission.evaluate` for `shell` | Calls the core's push decision (which also covers deletes in a checkout on a protected branch) and applies the `git push`, GitHub-row (`gh`), and `rm` conditions in the guarded-request table below |
 | `permission.evaluate` for `read`, `edit`, `external_directory` | Calls the core's write-scope decision with `kind: "file-read"` or `"file-write"` |
 | `shell.create.before` | Adds the agent-shell environment; runs the minimizer hook as a `PreToolUse` for `Bash` and copies its `updatedInput.command` into the event's `command` |
 | `tool.execute.before` / `tool.execute.after` | Runs sidecar `PreToolUse` / `PostToolUse` hooks (telemetry) |
@@ -209,7 +209,7 @@ survives to be approved unattended.
 | --- | --- |
 | `deny` | `deny`, on any request (a branch move or a merge on a protected checkout, say) |
 | `ask` | `deny`, on any request, as on Codex (for example `git reset --hard` or `git clean -f` in a protected checkout, which no permission row covers). The person can still run the command themselves |
-| `allow` | `allow`, except that a guarded row also needs its condition in the table below, else `deny` |
+| `allow` | On a guarded row, `allow` when the row is raisable and its condition holds, else `deny`. On any other request, `allow` |
 | `defer` (no opinion) | On a guarded row, `allow` when the row is raisable and its condition holds, else `deny`. On any other request, nothing: OpenCode's static result stands |
 
 A row is raisable when the renderer marked it so in the plugin's options, which it does when the
