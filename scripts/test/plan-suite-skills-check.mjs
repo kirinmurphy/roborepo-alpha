@@ -762,10 +762,14 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
 function skillSections(body) {
   const lines = body.split("\n");
   const headings = [];
-  let fenced = false;
+  // The open fence's marker; a fence closes only on the same character at least as long, so a ```
+  // line inside a ~~~ block stays fenced.
+  let openFence = null;
   lines.forEach((line, index) => {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const match = !fenced && /^(#{2,4}) \S/.exec(line);
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence && !openFence) openFence = fence;
+    else if (fence && fence[0] === openFence[0] && fence.length >= openFence.length) openFence = null;
+    const match = !openFence && !fence && /^(#{2,4}) \S/.exec(line);
     if (match) headings.push({ heading: line.trim(), level: match[1].length, index });
   });
   return headings.map((section, i) => {
@@ -840,6 +844,8 @@ function pairedLoadFindings(body) {
     ["## Workflow does not open with a Load first line"], "a missing Load first line is a finding");
   assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `## Fenced`"]], `${anchoredFix}\n\`\`\`text\n## Fenced\n\`b\`\n\`\`\`\n`)),
     [unanchored("b")], "a heading inside a fenced block is not an anchor");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `## Fenced`"]], `${anchoredFix}\n~~~text\n\`\`\`\n## Fenced\n\`b\`\n~~~\n`)),
+    [unanchored("b")], "a ``` line inside a ~~~ block does not close it");
   // plan-write's shape: rows anchored to the section that holds the Load first line.
   assert.deepEqual(pairedLoadFindings(fixture([["a", "Create or Revise, under `## Modes`"]], "## Modes\n\nLoad first, for Create or Revise: `a`.\n")),
     [], "a row anchored to the first section is named by its Load first line");
