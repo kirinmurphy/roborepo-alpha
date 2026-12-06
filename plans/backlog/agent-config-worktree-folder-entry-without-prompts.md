@@ -224,7 +224,7 @@ Consumers after this plan:
 | Consumer | Change |
 | --- | --- |
 | `permission-workspace-roots.mjs` | Becomes the platform default described in section 3: its first root comes from `resolveWorktreeFolder`, and the extra `workspaceRoots` entries from the plans config stay. A repo without a plan store now gets a root too (source 2 or 3). The Codex adapter stops calling it |
-| `worktree-policy.mjs` (cleanup) | `worktreeFolder()` returns the resolver's folder. Today it returns the plans config's `worktreeRoot` itself (`~/.worktrees`, which holds every repo's worktrees), so automatic cleanup may remove a worktree of this repo from anywhere under `~/.worktrees`. After this, only from `~/.worktrees/<repo name>`. This only narrows what cleanup may touch, and every roborepo worktree already lives in the narrower folder. `configuredRoot()` follows, so the portal's cleanup opt-in shows the same folder |
+| `worktree-policy.mjs` (cleanup) | `worktreeFolder()` returns the resolver's folder. Today it returns the plans config's `worktreeRoot` itself (`~/.worktrees`, which holds every repo's worktrees), so automatic cleanup may remove a worktree of this repo from anywhere under `~/.worktrees`. After this, only from `~/.worktrees/<repo name>`. This only narrows what cleanup may touch, and every roborepo worktree already lives in the narrower folder. Cleanup still needs a folder from the `plan-store` or `confirmed` source. It ignores the `default` source, so a repo with no plan store and no confirmed folder still gets no automatic cleanup, as today. `configuredRoot()` returns the resolver's folder only when the source is `plan-store`, and null otherwise. Its callers depend on that: the cleanup opt-in (`worktree-cleanup-optin.mjs`) falls back to the user's confirmed folder when it is null, and `worktree-observations.mjs` labels the folder "From plans config" only when it is set. The `record` parameter of `worktreeFolder()` and the `recordedRoot()` helper are removed if the resolver's own registry lookup makes them unused |
 | The rule text | Names the same three steps and says the folder is trusted |
 
 ### 2. The entry decision
@@ -263,8 +263,11 @@ only one harness needs lives in that harness's provider: Claude's under
 | Gemini | Default, which has no effect: its render ignores `workspaceRoots` (checked). Gemini prompts as it does today; a Gemini override is separate work | — |
 | opencode | Not built. Its adapter supplies an override or uses the default once its permission mechanism is verified | — |
 
-The platform looks for `adapters.permissions.trustWorktreeFolder` and uses it instead of the default
-when present. `docs/internal/harness-provider-interface.md` documents the method in the
+Contract: `trustWorktreeFolder({ cwd })` returns the workspace roots the provider's
+`permissions.render` should receive for worktree trust. The platform's default returns the trusted
+roots above. Claude's override returns `[]`, because its hook carries the trust at runtime and its
+render ignores workspace roots. The platform looks for `adapters.permissions.trustWorktreeFolder`
+and calls it instead of the default when present. `docs/internal/harness-provider-interface.md` documents the method in the
 "Provider-owned sandbox additions" section, and `scripts/test/delivery-synthetic-provider-check.mjs`
 proves a fabricated provider gets the default and one with an override does not.
 
@@ -291,8 +294,10 @@ The hook finds the platform module through the same app-root lookup as
 
 ### 5. Creating the worktree: `roborepo delivery worktree`
 
-A new command, defined in `manifests/platform/cli/command-definitions/delivery/worktree.command.json`
-and implemented beside the other delivery commands in `scripts/cli/delivery.mjs`:
+A new command, defined in `manifests/platform/cli/command-definitions/delivery/worktree.command.json`.
+It follows the other delivery commands' split: `scripts/cli/delivery.mjs` parses arguments and
+prints the result, and the Git work lives in `modules/delivery/operations.mjs` beside
+`fetchTrackingRefs()`, which step 2 reuses instead of fetching again:
 
 ```text
 roborepo delivery worktree <branch> [<remote>] [--json]
@@ -366,11 +371,13 @@ examples, and at the case study below for the reasoning.
       `worktreeEntryDecision`, and its check script.
 - [ ] Point `permission-workspace-roots.mjs` at the resolver, make it the default that
       `permissionOptionsForProvider` applies unless the provider has a `trustWorktreeFolder`
-      override, and remove the Codex adapter's own `workspaceRoots` method. Keep
-      `codex-plans-store-grants-check.mjs` passing.
-- [ ] Make `worktreeFolder()` and `configuredRoot()` in `worktree-policy.mjs` return the resolver's
-      folder, and extend `scripts/test/worktree-lifecycle-check.mjs` so automatic cleanup is blocked
-      for a worktree under `worktreeRoot` but outside `<worktreeRoot>/<worktreeRepoName>`.
+      override, and remove the Codex adapter's own `workspaceRoots` method. Update
+      `codex-plans-store-grants-check.mjs`, which calls that method directly today, to assert the
+      roots in Codex's rendered config instead.
+- [ ] Make `worktreeFolder()` and `configuredRoot()` in `worktree-policy.mjs` read the resolver as
+      section 1 describes (cleanup ignores the `default` source; `configuredRoot()` is set only for
+      `plan-store`), remove what that leaves unused, and extend
+      `scripts/test/worktree-lifecycle-check.mjs` for both rules.
 - [ ] Add `roborepo delivery worktree` and its command definition, add it to `guarded-delivery`,
       and run `roborepo update` so Claude's settings exclude and allow it.
 - [ ] Add `worktree-entry-trust.mjs`, wire it in `hooks-claude.json` and
@@ -408,10 +415,14 @@ Tests, each failing before the change and passing after:
 | `scripts/test/core-hook-wiring-check.mjs` | The new `PermissionRequest` wiring agrees between source and generated settings |
 | `scripts/test/delivery-synthetic-provider-check.mjs` | A fabricated provider without an override gets the folder in `workspaceRoots`; one with an override does not |
 | New `scripts/test/delivery-worktree-check.mjs` | On a fixture repo with a remote: creates `<folder>/<branch>` from the remote default branch with no upstream; refuses an existing local branch, remote branch, or target folder; prints the path and administrative name |
-| `scripts/test/codex-plans-store-grants-check.mjs` | Codex still gets `<worktreeRoot>/<worktreeRepoName>` for a plan-store repo |
+| `scripts/test/codex-plans-store-grants-check.mjs` | Codex's rendered config still has `<worktreeRoot>/<worktreeRepoName>` for a plan-store repo, now from the default, and has `~/.worktrees/<repo name>` for a repo without a plan store |
+| `scripts/test/worktree-lifecycle-check.mjs` | Automatic cleanup is blocked for a worktree under `worktreeRoot` but outside `<worktreeRoot>/<worktreeRepoName>`, and for a repo whose only folder source is `default` |
 
-Then the repo's health check, `bash scripts/doctor.sh --quiet`, and `npm run check` before push,
-because the work changes core hook wiring and generated settings.
+Register each new check script in `scripts/test/check-groups.json` so CI runs it.
+
+This work changes core hook wiring, generated settings, and provider config, so it runs the tests
+above, then the repo's health check `bash scripts/doctor.sh --quiet`. CI runs the full gate on the
+pull request; the full local suite is not rerun.
 
 Live acceptance, after `roborepo update`:
 
