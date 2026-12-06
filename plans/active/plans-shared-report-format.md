@@ -391,7 +391,11 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - [x] `/plan-archive` copied only the status line and record, dropping the next step for a refused archive and leaving no plan path — fixed (5f301783)
 - [x] `/plan-promote` step 15 still told the agent to write its own `/plan-execute` prompt — fixed (ca44796c)
 - [x] `/plan-execute`'s Final Report paragraph still asked for "the next user command" — fixed (ca44796c)
+- [x] Report prompts named the repo by its checkout folder while the Plans page names it by its remote, so the two prompts differed in a renamed checkout — fixed (721bcc4e), with a fixture remote named differently from the folder
+- [x] The response output rules' "Introduce before you name" still implied explaining terms inline in a closing report — fixed (721bcc4e)
+- [x] `/plan-execute` steps still told the agent to write "awaits `/plan-review`" and "`/plan-review` should run again" itself — fixed (721bcc4e), with assertions added
 
 ### Verification
 - Validation pass 1 at 633d7d64 (fresh-context subagent): two actionable fixes, fixed in 5f301783; one note (plan-write's stale "Record offer" wording) also fixed there
 - Validation pass 2 at 5f301783 (fresh-context subagent): two actionable fixes, fixed in ca44796c with assertions added; one note (plan-close's closing question placed after Needs you) also fixed there
+- Validation pass 3 at ca44796c (fresh-context subagent): three actionable fixes, fixed in 721bcc4e; two notes (undefined "second layer" in plan-promote, the plans-portal row omitting `Already closed` and exit 2) also fixed there
