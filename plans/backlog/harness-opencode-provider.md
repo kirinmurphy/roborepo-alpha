@@ -182,7 +182,8 @@ RoboRepo installs one plugin folder, `~/.config/opencode/roborepo/plugin/`, and 
 plugin's options. It is RoboRepo code installed from RoboRepo files, built on the bridge pattern
 from "Safeguards Run on Every Harness". It has no decision logic of its own:
 
-- **Safeguard decisions** run the safeguard core from its installed folder in a child Node process
+- **Safeguard decisions** run the safeguard core from its installed folder, `~/.config/opencode/roborepo/safeguards/`, in a
+  child Node process
   with a time limit, as the bridge pattern prescribes.
 - **Everything else** (titles, telemetry, the minimizer) runs the hook commands listed in the hooks
   sidecar with Claude-shaped input on stdin, and applies their output.
@@ -339,12 +340,14 @@ Phase 1: provider and config delivery
 
 - [ ] Manifest `globals/harnesses/opencode/provider.json`: executable `opencode`, version gate
       refusing 1.x, home `~/.config/opencode`, paths for root config, rules, skills, commands, hooks
-      sidecar, and plugin folder (`~/.config/opencode/roborepo/`).
+      sidecar, and the RoboRepo folder `~/.config/opencode/roborepo/` that holds the plugin, the
+      safeguard core, and `git-hooks/`.
 - [ ] Adapter `scripts/harnesses/opencode/index.mjs`, including the `safeguards.describe()` group; register it in `scripts/harnesses/registry.mjs`;
       add `opencode` to `$KnownHarnessIds` in `scripts/install/install-windows.ps1`.
-- [ ] Install `globals/system/git-hooks` to `~/.config/opencode/roborepo/git-hooks/` and the plugin
-      to `~/.config/opencode/roborepo/plugin/` through `manifests/platform/manifest.tsv` rows in the
-      `base` bundle, as Claude's and Codex's core hooks are installed, so neither needs package
+- [ ] Install `globals/system/git-hooks` to `~/.config/opencode/roborepo/git-hooks/`, the safeguard
+      core folder from "Safeguards Run on Every Harness" to `~/.config/opencode/roborepo/safeguards/`,
+      and the plugin to `~/.config/opencode/roborepo/plugin/` through `manifests/platform/manifest.tsv`
+      rows in the `base` bundle, as Claude's and Codex's core hooks are installed, so neither needs package
       delivery; render the base `core.hooksPath` variables into the plugin's options.
 - [ ] Root config merge and render with the strict-JSON refusal; MCP adapter for `mcp.servers`.
 - [ ] Permission renderer for `permissions` and `policies` over the floor's resolved rows.
