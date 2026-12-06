@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Decide how Codex creates worktrees without approval (Open Questions), then rerun /plan-promote to move the plan to ready.
+next_action: Start implementation with /plan-execute. First confirm live that a Codex agent can run roborepo delivery worktree outside its sandbox without a prompt (design section 5); if not, apply the recorded fallback.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -107,7 +107,7 @@ Codex 0.166.0 also lets the agent ask to run a command outside the sandbox. Its 
 instructions, read from the binary, say such a request needs no approval when an allow rule
 matches: the agent runs the command "outside the sandbox" if a rule "allows it to run
 unrestricted". Whether a RoboRepo `prefix_rule(..., decision="allow")` line counts, and whether
-the agent asks for it reliably, was not tested with a live Codex agent. See Open Questions.
+the agent asks for it reliably, was not tested with a live Codex agent. Design section 5 says how this plan uses it and checks it.
 
 ### Current state
 
@@ -325,8 +325,20 @@ Two existing lists make a RoboRepo command run without approval, and the new com
 Both reach the live harness config on the next `roborepo update`. That covers Claude. In Codex the
 allow rule removes the approval, but the command still runs inside Codex's sandbox, where
 `git fetch` and `git worktree add` both fail (see "Why Codex cannot create a worktree inside its
-sandbox"). How Codex gets past that is an open question for the owner. Whatever the answer, the
-Codex-specific part lives in the Codex adapter, not in the command.
+sandbox").
+
+Codex gets past it by escalating, which the owner chose (see the Decision Log). The Codex rule
+fragment `globals/system/rules/codex/90-codex-specific.md` tells Codex agents to ask to run
+`roborepo delivery` commands, including `roborepo delivery worktree`, outside the sandbox. The
+existing `guarded-delivery` allow rule in `rules/roborepo.rules` should then approve that request
+without a prompt. No sandbox grant widens, and the command itself names no harness.
+
+This rests on Codex 0.166.0's built-in instructions, not on a test. `/plan-execute` confirms it
+first, before building on it: a live Codex agent in default approval mode runs
+`roborepo delivery worktree` on a fixture repo outside the sandbox with no prompt. If that fails,
+the fallback is to leave Codex creation out of this plan. Codex keeps today's approval for creating
+a worktree, entry still works through its workspace roots, the rule fragment says so, and a
+follow-up plan is proposed. Granting Git paths in Codex's sandbox is not the fallback.
 
 ### 6. Recording how to make an agent action run without approval
 
@@ -387,6 +399,9 @@ examples, and at the case study below for the reasoning.
       Documentation impact.
 - [ ] Add the "Letting agents run an action without approval" section to
       `local/skills/roborepo-development/SKILL.md`.
+- [ ] Before the Codex rule change, confirm live that a Codex agent escalates
+      `roborepo delivery worktree` without a prompt (design section 5). Then add the escalation
+      guidance to `globals/system/rules/codex/90-codex-specific.md`, or apply the fallback.
 - [ ] Run `roborepo update`, then create and enter a worktree under `~/.worktrees/roborepo/` from a fresh
       desktop session and from `claude -p` in default and auto mode.
 
@@ -433,6 +448,9 @@ Live acceptance, after `roborepo update`:
 - The same session asked to enter `~/.worktrees/roborepo/repo_plans` shows the prompt.
 - `claude -p` in default and auto mode, using the investigation's test script against the installed
   hook, enters without a denial.
+- A fresh Codex session in default approval mode runs `roborepo delivery worktree <branch>` with no
+  prompt, then works in the new worktree without a prompt. If the fallback applied instead, the
+  Codex session prompts only for creation and the rule fragment says why.
 
 ## Risks
 
@@ -441,6 +459,7 @@ Live acceptance, after `roborepo update`:
 | A Claude Code update changes the `PermissionRequest` output format or stops running hooks for this safety check | The hook prints nothing on any doubt, so a format change brings back the prompt rather than allowing more. The live acceptance step is the regression check after a Claude update |
 | The portal-confirmed cleanup folder is broad, such as a projects folder holding many repos | The decision also requires a registered worktree of the current repo, and the resolver skips home, root, and primary-containing folders |
 | Codex's sandbox widens for repos without a plan store | Intended: those repos now get the same folder. The rendered root is the per-repo folder, never `~/.worktrees` itself |
+| Codex stops approving an escalation request that matches an allow rule, or never supported it for RoboRepo's rules | The live check runs before the Codex rule change, and the fallback is recorded. Codex then prompts for creation as it does today; nothing wider is allowed |
 | The hook cannot find the app root on an npm install | Same lookup as existing hooks, which read the `app-root.json` the CLI records when it installs hooks; failure means the prompt shows |
 
 ## Related plans
@@ -451,24 +470,6 @@ Live acceptance, after `roborepo update`:
 | Automatic Worktree Cleanup as a Reversible Setting (`b2sgiejd`) | backlog | Plan-vs-plan conflict, settled by this plan. Its folder rule says plans config's `worktreeRoot` wins; this plan's Decision Log makes the cleanup folder `<worktreeRoot>/<worktreeRepoName>` and puts it in `resolveWorktreeFolder`. When `b2sgiejd` is promoted, its reconciler should read the resolver and its folder text needs that one change. This plan does not edit it |
 | Keep local agent work within useful boundaries: Codex — Part 2: Credential protection (`4zyo2woj`) | completed | Landed dependency: its reviewed commit is on `main`. Its Codex profile is what renders the workspace roots this plan feeds. No conflict |
 | Closing a plan writes its case study to a folder you chose once (`r39y8kgu`) | backlog | Optional: if it lands first, `/plan-close` writes this plan's case study. Not a dependency |
-
-## Open Questions
-
-### How does Codex create a worktree without approval?
-
-`roborepo delivery worktree` runs without approval in Claude once it is allowed and excluded from
-Claude's sandbox. In Codex it fails inside the sandbox (see the Codex evidence). Entry is not
-affected: Codex enters through its workspace roots either way. This question stops only the Codex
-half of the creation goal.
-
-| Option | What happens | Cost |
-| --- | --- | --- |
-| A. Escalate through the allow rule (recommended) | The Codex rule fragment (`globals/system/rules/codex/90-codex-specific.md`) tells Codex agents to run `roborepo delivery worktree` (and the other `roborepo delivery` commands) outside the sandbox. Codex's allow rule approves the request without a prompt | Nothing widens for other commands. Depends on Codex behavior read from its binary and not yet tested: `/plan-execute` must confirm it live, and fall back to C if it fails |
-| B. Grant Git paths in the Codex adapter | Codex's `writablePaths` adds the common Git directory's `worktrees/**`, `refs/heads/**`, `logs/refs/heads/**`, `refs/remotes/**`, `FETCH_HEAD`, and `objects/**` | Works, as tested. But every sandboxed Codex command, including raw `git branch -f main`, could then move or create local branches. Pushes stay guarded |
-| C. Leave Codex creation out of this plan | Codex keeps asking for approval to create a worktree, as today. A follow-up plan finds a Codex mechanism | The unattended queue works only in Claude until then |
-
-Recommendation: A, with C as the fallback if the live check fails. B trades a guard that holds
-for every command for one command's convenience.
 
 ## Documentation impact
 
@@ -514,3 +515,10 @@ for every command for one command's convenience.
 - 2026-12-05: Worktree cleanup uses the same per-repo folder as delivery and trust,
   `~/.worktrees/<repo name>` by default. The owner confirmed each repo's worktrees belong there; the
   wider `~/.worktrees` was an inconsistency, not a choice.
+- 2026-12-06: Codex creates worktrees by escalating: its rule fragment tells agents to run
+  `roborepo delivery` commands outside the sandbox, and the `guarded-delivery` allow rule approves
+  the request without a prompt. Rejected: granting the common Git directory's `worktrees/**`,
+  `refs/heads/**`, `refs/remotes/**`, `FETCH_HEAD`, and `objects/**` in Codex's sandbox. That
+  works, but it would let every sandboxed Codex command move local branches, including `main`.
+  If the live check fails, Codex creation leaves this plan and keeps today's approval. Decided by
+  the owner.
