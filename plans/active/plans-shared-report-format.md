@@ -410,6 +410,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - [x] The response output rules' Close bullet still told every reply, closing reports included, to end with what needs the reader, conflicting with Next step and Record coming last — fixed (f58f2f02)
 - [x] `/plan-execute`'s Confirm or update overlapped Decisions worth knowing, so one decision could land in both — fixed (f58f2f02)
 - [x] Which next step `/plan-close` shows when its verdict is Superseded or Abandoned — decided by the user (option A), added as `--next plan-archive` (adf14192)
+- [x] `roborepo plans report --help` did not list `--next plan-archive` — fixed (e3829cb1), with a check that help shows the command's usage line
 
 ### Verification
 - Validation pass 1 at 633d7d64 (fresh-context subagent): two actionable fixes, fixed in 5f301783; one note (plan-write's stale "Record offer" wording) also fixed there
@@ -417,3 +418,5 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - Validation pass 3 at ca44796c (fresh-context subagent): three actionable fixes, fixed in 721bcc4e; two notes (undefined "second layer" in plan-promote, the plans-portal row omitting `Already closed` and exit 2) also fixed there
 - Validation pass 4 at 721bcc4e (fresh-context subagent): two actionable fixes, fixed in f58f2f02; notes fixed there too (plan-review's closing question placed under Needs you, the plans-portal row's `Already closed` and `Already archived` cases, no Branch line for the reserved plans worktree); one note left as a Decision Log entry (repo name through a manually set alias)
 - Validation: clean on pass 5 at f58f2f02 (fresh-context subagent): no blocking or actionable fix findings; one escalated question; two notes fixed afterwards in c57de171 (prose only, not revalidated)
+- Validation pass 6 at adf14192 (fresh-context subagent, also covering c57de171): one actionable fix, fixed in e3829cb1 (a usage string and its test, not revalidated); two notes needing no change
+- Gates: run-checks --filter plan-suite 7/7 at adf14192; plan-suite-report-check ok, cli-command-catalog-check passed, doctor passed at e3829cb1
