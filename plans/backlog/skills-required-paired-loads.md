@@ -43,7 +43,7 @@ Open questions).
 | Paired Skills table | The `## Paired Skills` section of a `SKILL.md`, with columns Skill, Relationship, Load when, Contributes. Parsed by `pairedSkillRows` in `scripts/cli/skill-package-boundaries.mjs` |
 | `requires` row | A row whose skill the parent package requires. It is always installed while the parent is on |
 | Anchored condition | A `Load when` that names a mode or step of the parent skill (`Create or Revise mode`, `Step 5`), so the agent checks which step it is in, not what the work is about |
-| Lifecycle-committing command | A `roborepo plans` subcommand that writes the plan store: `save`, `promote`, `start`, `submit`, `close`, `archive`, `approve` |
+| Lifecycle-committing command | A `roborepo plans` subcommand that writes the plan store: `save`, `promote`, `start`, `submit`, `reopen`, `close`, `archive`, `approve` |
 | Provider adapter | Harness-specific code under `scripts/harnesses/<harness>/`, exposed through a capability declared in `scripts/harnesses/contract.mjs` |
 
 ### Current behavior
@@ -122,7 +122,7 @@ complete unnoticed.
 
 | Skill | Row | Target `Load when` | Why it is safe |
 | --- | --- | --- | --- |
-| `plan-write` | `technical-writing`, `code-style`, `test-harness` | `Create or Revise` (not Sync) | Every created plan needs a Proposed design and a Validation section; Sync is the only mode that writes no design or verification prose |
+| `plan-write` | `technical-writing`, `code-style`, `test-harness` | Create or Revise, under `## Create, Revise, or Sync`; not Sync | Every created plan needs a Proposed design and a Validation section; Sync is the only mode that writes no design or verification prose |
 | `plan-promote` | `technical-writing`, `test-harness`, `code-style` | `Always` | Promotion checks a plan's design and Validation section every time |
 | `plan-execute` | `implementation-review`, `test-harness`, `code-style` | `Always` | The Validation Loop always runs checks and reviews placed code |
 | `plan-execute` | `feature-verification` | Anchored to the Behavioral evidence handoff step | That step already decides whether a demonstration is needed |
@@ -146,16 +146,20 @@ skill. The figure is a byte count divided by four, not a measured token count.
 - **At the anchor.** An anchored row's step names the skill where it applies ("Load
   `feature-verification` before choosing evidence").
 - **Rule.** `05-skill-loading.md` gains two sentences: an `Always` row loads before the parent's first
-  step, and context or effort cost is never a reason to skip a matching `requires` row. The paired-skill
-  boilerplate in each lifecycle table drops "Load these when the run calls for them" in favor of
-  "Load these as the Load when column says."
+  step, and context or effort cost is never a reason to skip a matching `requires` row.
+- **Table lead-in.** Each lifecycle table's opening sentence is replaced with one shared line, "Load
+  these as the Load when column says." Today the lead-ins differ and three invite judgment:
+  `plan-close` and `plan-archive` say "Load these when the run calls for them", `plan-promote` says
+  "Load these as part of the review", `plan-execute` says "Load these by subject matter while
+  implementing", and `plan-write` and `plan-review` say "Load a paired skill only when its rules
+  materially constrain the current work".
 
 #### Repository check
 
 `scripts/test/plan-suite-skills-check.mjs` adds, for each lifecycle skill:
 
-- every `requires` row's `Load when` starts with `Always`, or names a mode or step heading that exists
-  in the same `SKILL.md`;
+- every `requires` row's `Load when` starts with `Always`, or quotes a mode or step heading that exists
+  in the same `SKILL.md` (for `/plan-write`, `## Create, Revise, or Sync`);
 - the first workflow step names exactly the `Always` rows (for `/plan-write`, the `Create or Revise`
   rows);
 - an anchored row's skill name appears in the anchored section's text.
@@ -188,7 +192,7 @@ sequenceDiagram
 | `paired-skill-gate` capability in `scripts/harnesses/contract.mjs` | Platform | Declares adapter methods `readHookInput`, `loadedSkills`, `denyOutput` |
 | `scripts/harnesses/claude/` adapter | Claude provider | Reads the `PreToolUse` payload and transcript: `Skill` tool calls and `<command-name>/plan-…</command-name>` prompts count as loads; writes the `permissionDecision: deny` output |
 | `scripts/harnesses/codex/` adapter | Codex provider | Reads of `<skills root>/<skill>/SKILL.md` count as loads (the same shell-read detection as the Codex skill-reference observer); deny output per Codex `PreToolUse`, if the spike confirms it |
-| `globals/packages/plan-suite/hooks-claude.json` (and `hooks-codex.json`) | Package | Registers the `PreToolUse` hook on Bash |
+| `globals/packages/plan-suite/hooks-claude.json`, and a new `hooks-codex.json` if the Codex adapter ships | Package | Registers the `PreToolUse` hook on Bash |
 
 Behavior:
 
@@ -230,7 +234,8 @@ layering, move the parser to a shared location first; decide this at promotion w
       confirming each anchor's heading name in its `SKILL.md`.
 - [ ] Add the first-step load list to each lifecycle skill (`/plan-write`: Create and Revise).
 - [ ] Name each anchored row's skill in its anchored step.
-- [ ] Replace "Load these when the run calls for them" with wording that points at the Load when column.
+- [ ] Replace each lifecycle table's lead-in sentence with the shared line that points at the Load
+      when column.
 - [ ] Add the two sentences to `globals/system/rules/shared/05-skill-loading.md` and regenerate the
       harness rules.
 - [ ] Extend `scripts/test/plan-suite-skills-check.mjs` with the three checks, each with a failing
@@ -244,7 +249,8 @@ layering, move the parser to a shared location first; decide this at promotion w
 - [ ] Add the `paired-skill-gate` capability to `scripts/harnesses/contract.mjs`.
 - [ ] Add the platform module and `roborepo plans skill-gate --harness <id>`.
 - [ ] Add the Claude adapter; add the Codex adapter if the spike confirms a deny path.
-- [ ] Register the hook in `globals/packages/plan-suite/hooks-claude.json` (and `hooks-codex.json`).
+- [ ] Register the hook in `globals/packages/plan-suite/hooks-claude.json`, and in a new
+      `hooks-codex.json` plus its `package.config.json` resource entry if the Codex adapter ships.
 - [ ] Add `scripts/test/plans-skill-gate-check.mjs`.
 
 ## Validation
@@ -287,5 +293,8 @@ layering, move the parser to a shared location first; decide this at promotion w
 - `globals/system/rules/shared/05-skill-loading.md` and the rule outputs generated from it: the two new
   sentences.
 - Each lifecycle `SKILL.md`: conditions, first step, and anchors.
-- Phase 2: `docs/` coverage of plan-suite hooks, if a hooks reference lists `plans session-title`, gains
-  `plans skill-gate`; `/plan-promote` confirms which doc lists package hooks.
+- `docs/user/guides/plan/lifecycle/plan-suite.md`: how lifecycle commands load their paired skills.
+- Phase 2: `docs/user/reference/claude-hooks.md` and `docs/user/reference/roborepo-cli.md` list
+  `plans skill-gate` beside `plans session-title`; `docs/internal/harness-provider-interface.md`
+  documents the `paired-skill-gate` capability; `docs/user/guides/harnesses/supported-harnesses.md`
+  says which harnesses have the gate.
