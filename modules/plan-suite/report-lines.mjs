@@ -1,0 +1,95 @@
+// `roborepo plans report`: the parts of a plan command's closing report that have a checkable
+// answer, read from the plan store and Git rather than from what the agent remembers. The status
+// line says whether the named command reached its goal; the next steps are the prompts the Plans
+// page copies for the same plan; the record names what no other line carries. Read-only.
+import { buildPrompt } from "./index.mjs";
+import { linkedWorktreeNamed } from "./plan-git.mjs";
+import { approvalFreshness } from "./review-gates.mjs";
+
+const MARKS = { done: "✅", waiting: "🟡", failed: "⛔" };
+
+// Each plan command's goal and the words for reaching it or not. `stays` adds the folder the plan
+// is actually in to the failure wording.
+const COMMAND_OUTCOMES = {
+  "plan-write": { goal: () => true, done: "Saved", failed: "Not saved", stays: false },
+  "plan-promote": { goal: ({ lifecycle }) => lifecycle === "ready", done: "Ready", failed: "Not promoted", stays: true },
+  "plan-execute": { goal: ({ lifecycle }) => lifecycle === "review", done: "Ready for review", failed: "Not ready for review", stays: true },
+  "plan-review": { goal: ({ approval }) => approval?.state === "fresh", done: "Approved", failed: "Review not complete", stays: false },
+  "plan-close": { goal: ({ lifecycle }) => lifecycle === "completed", done: "Closed", failed: "Not closed", stays: true },
+  "plan-archive": { goal: ({ lifecycle }) => lifecycle === "archived", done: "Archived", failed: "Not archived", stays: true },
+};
+
+export const REPORT_COMMANDS = Object.keys(COMMAND_OUTCOMES);
+export const REPORT_OUTCOMES = ["done", "not-done"];
+
+// `primary` is the code repository's main checkout, `record` the plan's snapshot record, and
+// `snapshot` the repository snapshot it came from (for the plans that depend on it).
+export function reportLines({ primary, snapshot, record, command, outcome = "done", base = "main" }) {
+  const { plan } = record;
+  const needsApproval = command === "plan-review" || plan.lifecycle === "review";
+  const approval = needsApproval ? approvalFreshness({ primary, record, base }) : null;
+  const statusLine = statusFor({ plan, command, outcome, approval });
+  const nextSteps = nextStepsFor({ primary, snapshot, record, approval, base });
+  const recordLines = [];
+  if (!nextSteps.some((step) => step.planId === plan.id && step.planPath === plan.relativePath)) recordLines.push(`Path: ${plan.relativePath}`);
+  const branch = linkedWorktreeNamed(primary, plan.worktree)?.branch;
+  if (branch) recordLines.push(`Branch: ${branch}`);
+  return {
+    statusLine,
+    nextSteps: nextSteps.map(({ label, prompt }) => ({ label, prompt })),
+    record: recordLines,
+  };
+}
+
+function statusFor({ plan, command, outcome, approval }) {
+  const spec = COMMAND_OUTCOMES[command];
+  const name = `"${plan.title}"${plan.id ? ` (${plan.id})` : ""}`;
+  const line = (mark, words, folder) => `**${MARKS[mark]} ${words}: ${name}**${folder ? ` · stays in ${folder}` : ""}`;
+  const failed = () => line("failed", spec.failed, spec.stays ? folderName(plan.lifecycle) : null);
+  // --outcome not-done can only lower a status: every case below that is not already a failure
+  // becomes the command's failure wording.
+  if (outcome === "not-done") return failed();
+  if (plan.lifecycle === "completed" && command !== "plan-close") return line("done", "Already closed");
+  if (plan.lifecycle === "archived" && command !== "plan-archive") return line("failed", "Already archived");
+  if (spec.goal({ lifecycle: plan.lifecycle, approval })) return line("done", spec.done);
+  if (command === "plan-review" && approval?.review?.state === "fresh") return line("waiting", "Awaiting your approval");
+  return failed();
+}
+
+// A plan directly under plans/ has no lifecycle folder; it is named by where it sits.
+function folderName(lifecycle) {
+  return lifecycle === "unclassified" ? "plans/" : lifecycle;
+}
+
+// The prompts for what comes next, each carrying the plan it names so the record can tell whether
+// a prompt already shows this plan's path.
+function nextStepsFor({ primary, snapshot, record, approval, base }) {
+  const { plan } = record;
+  if (plan.lifecycle === "completed") {
+    return snapshot.plans
+      .filter((other) => other.plan.dependencies.includes(plan.id) && !["completed", "archived"].includes(other.plan.lifecycle))
+      .flatMap((other) => {
+        const otherApproval = other.plan.lifecycle === "review" ? approvalFreshness({ primary, record: other, base }) : null;
+        return stepsByFolder(other, otherApproval).map((step) => ({
+          ...step,
+          label: `for "${other.plan.title}"${other.plan.id ? ` (${other.plan.id})` : ""}, which depended on this plan${step.label ? `, ${step.label}` : ""}`,
+        }));
+      });
+  }
+  return stepsByFolder(record, approval);
+}
+
+function stepsByFolder(record, approval) {
+  const { plan } = record;
+  const step = (command, label = null) => ({ label, prompt: buildPrompt(command, [record]), planId: plan.id, planPath: plan.relativePath });
+  if (plan.lifecycle === "backlog") return [step("plan-promote")];
+  if (plan.lifecycle === "ready" || plan.lifecycle === "active") return [step("plan-execute")];
+  if (plan.lifecycle === "review") {
+    if (approval?.state === "fresh") return [step("plan-close", "after you merge the pull request")];
+    if (plan.qa.openFindings > 0) {
+      return [step("plan-review", "to continue the review"), step("plan-execute", "to fix the open findings in a separate session")];
+    }
+    return [step("plan-review")];
+  }
+  return [];
+}

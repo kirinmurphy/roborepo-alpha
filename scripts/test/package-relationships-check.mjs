@@ -22,7 +22,8 @@ const run = (...args) => {
 };
 const roots = () => JSON.parse(fs.readFileSync(path.join(stateRoot, "enabled-packages.json"), "utf8")).packages;
 const status = (id) => JSON.parse(run("package", "status", id, "--json"));
-const REQUIRED = ["implementation-review", "technical-writing", "test-harness", "code-style", "feature-verification"];
+// response-output defines the closing report shape every plan command's report follows.
+const REQUIRED = ["implementation-review", "technical-writing", "test-harness", "code-style", "feature-verification", "response-output"];
 
 try {
   const out = run("package", "enable", "plan-suite");

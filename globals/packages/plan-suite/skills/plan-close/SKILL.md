@@ -329,9 +329,8 @@ snapshot using the repository's existing plan discovery. Find unfinished plans w
 contains the closed plan's stable id; do not infer a dependency from a numbered title or `related`.
 Use each plan's current lifecycle, title, path, dependencies, and blockers.
 
-In the final report, call out the next follow-up by its full title and current path and provide
-the matching instruction: `/plan-promote <path>` for backlog, `/plan-execute <path>` for ready or
-active, or `/plan-review <path>` for review. Check the other prerequisites before recommending
+`roborepo plans report` (see Final Report) prints each follow-up's prompt as a next step, built for
+the plan's current folder; copy those prompts rather than writing your own. Check the other prerequisites before recommending
 that the user move on; closing one dependency does not establish that the follow-up is unblocked
 or ready. List remaining dependencies, explicit blockers, or uncertain landing when they prevent
 the next step. When several follow-ups qualify, list the choices and recommend an order supported
@@ -372,8 +371,11 @@ approval, or merge decisions.
 
 Name the plan by its H1 title, with its id in parentheses on first mention only. Before writing the
 report, read `/plan-write`'s `references/completion-report.md` and follow its shape, its visual
-evidence rule, and its checker agent, which reads the report before the user does. What is specific
-to this command:
+evidence rule, and its checker agent, which reads the report before the user does. Run its report
+command with `--command plan-close` and copy its status line, next steps, and record; a closed plan's
+next steps are the prompts for the plans that depended on it. Needs you holds only what stops
+closure or a follow-up; cleanup choices the reader may change go under Confirm or update. What is
+specific to this command:
 
 For a refusal, follow **Refusal and blocker reporting**. Give every reason with the evidence and
 the action that resolves it. For a closure that was already committed, say so and report any

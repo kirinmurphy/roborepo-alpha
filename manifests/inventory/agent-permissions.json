@@ -688,6 +688,11 @@
         [
           "roborepo",
           "plans",
+          "report"
+        ],
+        [
+          "roborepo",
+          "plans",
           "landed"
         ]
       ],

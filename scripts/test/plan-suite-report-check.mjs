@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+// `roborepo plans report`: the status line, next-step prompts, and record lines a plan command's
+// closing report copies. Runs the real CLI against a fixture store holding a plan in every folder,
+// including review plans with no review, a review awaiting approval, open review findings, and a
+// fresh approval, so every row of the status and next-step tables is exercised.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { buildPlanSnapshot, buildPrompt } from "../../modules/plan-suite/index.mjs";
+import { addRepositorySource } from "../cli/repository-sources.mjs";
+import { createPlanFixture, planDoc } from "./lib/plan-git-fixture.mjs";
+
+const fx = createPlanFixture("roborepo-plan-report-");
+const { git, roborepo, json, repository, storePath, worktree, commit } = fx;
+const done = ["- [x] Build the thing."];
+
+try {
+  const root = repository("repo", {
+    "plans/backlog/test-back.md": planDoc({ id: "back0001", title: "Back" }),
+    "plans/backlog/test-follow.md": planDoc({ id: "foll0001", title: "Follow" }).replace("depends_on: []", "depends_on: [done0001]"),
+    "plans/ready/test-ready.md": planDoc({ id: "redy0001", title: "Ready one" }),
+    "plans/active/test-active.md": planDoc({ id: "actv0001", title: "Active one", worktree: "feat-active" }),
+    "plans/review/test-pending.md": planDoc({ id: "revp0001", title: "Pending", tasks: done, worktree: "feat-pending" }),
+    "plans/review/test-await.md": planDoc({ id: "reva0001", title: "Await", tasks: done, worktree: "feat-await" }),
+    "plans/review/test-findings.md": planDoc({ id: "revf0001", title: "Findings", tasks: done, worktree: "feat-findings" }),
+    "plans/review/test-fresh.md": planDoc({ id: "revo0001", title: "Fresh", tasks: done, worktree: "feat-fresh" }),
+    "plans/completed/test-done.md": planDoc({ id: "done0001", title: "Done", tasks: done, nextAction: "" }),
+    "plans/completed/test-old.md": planDoc({ id: "oldd0001", title: "Old", tasks: done, nextAction: "" }).replace("depends_on: []", "depends_on: [done0001]"),
+    "plans/archived/test-gone.md": planDoc({ id: "gone0001", title: "Gone" }),
+    "plans/test-loose.md": planDoc({ id: "loos0001", title: "Loose" }),
+    "plans/completed/test-lonely.md": planDoc({ id: "lone0001", title: "Lonely", tasks: done, nextAction: "" }),
+    "src/app.txt": "v1\n",
+  });
+  const store = storePath(root);
+  const base = git(root, "rev-parse", "HEAD");
+  const tips = {};
+  for (const name of ["feat-active", "feat-pending", "feat-await", "feat-findings", "feat-fresh"]) {
+    const wt = worktree(root, name);
+    tips[name] = commit(wt.path, `Implement ${name}`, { [`src/${name}.txt`]: `${name}\n` });
+  }
+
+  let drafts = 0;
+  const appendReview = (file, branch, findings) => {
+    const draft = path.join(fx.tmp, "drafts", String(drafts += 1), path.basename(file));
+    fs.mkdirSync(path.dirname(draft), { recursive: true });
+    const text = fs.readFileSync(path.join(store, file), "utf8").trimEnd();
+    fs.writeFileSync(draft, `${text}\n\n## Review\n\n### Result\n- Status: complete\n- Reviewed implementation commit: ${tips[branch]}\n- Base commit: ${base}\n\n### Findings\n${findings}\n`);
+    const saved = roborepo(["plans", "save", draft, "--json"], { cwd: root });
+    assert.equal(saved.status, 0, `save ${file}\n${saved.stdout}${saved.stderr}`);
+  };
+  appendReview("plans/review/test-await.md", "feat-await", "- [x] Checks passed");
+  appendReview("plans/review/test-findings.md", "feat-findings", "- [ ] Missing retry test");
+  appendReview("plans/review/test-fresh.md", "feat-fresh", "- [x] Checks passed");
+  const approve = roborepo(["plans", "approve", "revo0001", "--commit", tips["feat-fresh"], "--confirmed-by", "human", "--json"], { cwd: root });
+  assert.equal(approve.status, 0, `approve\n${approve.stdout}${approve.stderr}`);
+
+  const report = (plan, command, ...extra) => roborepo(["plans", "report", plan, "--command", command, ...extra, "--json"], { cwd: root });
+  const reportJson = (plan, command, ...extra) => {
+    const result = report(plan, command, ...extra);
+    assert.equal(result.status, 0, `report ${plan} ${command} exits 0 whatever the status\n${result.stdout}${result.stderr}`);
+    return json(result, `report ${plan} ${command}`);
+  };
+
+  // ── Status line: every --command against every folder ───────────────────────────────────────
+  const name = (title, id) => `"${title}" (${id})`;
+  const ok = (words, title, id) => `**✅ ${words}: ${name(title, id)}**`;
+  const no = (words, title, id, folder) => `**⛔ ${words}: ${name(title, id)}**${folder ? ` · stays in ${folder}` : ""}`;
+  const waiting = (title, id) => `**🟡 Awaiting your approval: ${name(title, id)}**`;
+  const status = {
+    back0001: {
+      "plan-write": ok("Saved", "Back", "back0001"),
+      "plan-promote": no("Not promoted", "Back", "back0001", "backlog"),
+      "plan-execute": no("Not ready for review", "Back", "back0001", "backlog"),
+      "plan-review": no("Review not complete", "Back", "back0001"),
+      "plan-close": no("Not closed", "Back", "back0001", "backlog"),
+      "plan-archive": no("Not archived", "Back", "back0001", "backlog"),
+    },
+    redy0001: {
+      "plan-write": ok("Saved", "Ready one", "redy0001"),
+      "plan-promote": ok("Ready", "Ready one", "redy0001"),
+      "plan-execute": no("Not ready for review", "Ready one", "redy0001", "ready"),
+      "plan-close": no("Not closed", "Ready one", "redy0001", "ready"),
+    },
+    actv0001: {
+      "plan-promote": no("Not promoted", "Active one", "actv0001", "active"),
+      "plan-execute": no("Not ready for review", "Active one", "actv0001", "active"),
+      "plan-review": no("Review not complete", "Active one", "actv0001"),
+    },
+    revp0001: {
+      "plan-execute": ok("Ready for review", "Pending", "revp0001"),
+      "plan-review": no("Review not complete", "Pending", "revp0001"),
+      "plan-close": no("Not closed", "Pending", "revp0001", "review"),
+    },
+    reva0001: { "plan-review": waiting("Await", "reva0001") },
+    revf0001: { "plan-review": no("Review not complete", "Findings", "revf0001"), "plan-execute": ok("Ready for review", "Findings", "revf0001") },
+    revo0001: {
+      "plan-review": ok("Approved", "Fresh", "revo0001"),
+      "plan-close": no("Not closed", "Fresh", "revo0001", "review"),
+      "plan-archive": no("Not archived", "Fresh", "revo0001", "review"),
+    },
+    done0001: {
+      "plan-close": ok("Closed", "Done", "done0001"),
+      "plan-write": ok("Already closed", "Done", "done0001"),
+      "plan-promote": ok("Already closed", "Done", "done0001"),
+      "plan-execute": ok("Already closed", "Done", "done0001"),
+      "plan-review": ok("Already closed", "Done", "done0001"),
+      "plan-archive": ok("Already closed", "Done", "done0001"),
+    },
+    gone0001: {
+      "plan-archive": ok("Archived", "Gone", "gone0001"),
+      "plan-write": no("Already archived", "Gone", "gone0001"),
+      "plan-close": no("Already archived", "Gone", "gone0001"),
+      "plan-execute": no("Already archived", "Gone", "gone0001"),
+    },
+    loos0001: {
+      "plan-promote": no("Not promoted", "Loose", "loos0001", "plans/"),
+      "plan-write": ok("Saved", "Loose", "loos0001"),
+    },
+  };
+  for (const [id, byCommand] of Object.entries(status)) {
+    for (const [command, expected] of Object.entries(byCommand)) {
+      assert.equal(reportJson(id, command).statusLine, expected, `${id} ${command}`);
+    }
+  }
+  for (const [id, command] of Object.entries({ revf0001: "plan-close", done0001: "plan-close", revo0001: "plan-review", reva0001: "plan-review", redy0001: "plan-promote" })) {
+    assert.match(reportJson(id, command, "--outcome", "not-done").statusLine, /^\*\*⛔ /, `--outcome not-done lowers ${id} ${command}`);
+  }
+  assert.equal(reportJson("redy0001", "plan-promote", "--outcome", "not-done").statusLine, no("Not promoted", "Ready one", "redy0001", "ready"));
+  assert.equal(reportJson("back0001", "plan-promote", "--outcome", "done").statusLine, no("Not promoted", "Back", "back0001", "backlog"),
+    "--outcome done never raises a status");
+  for (const id of ["back0001", "redy0001", "actv0001", "revp0001", "reva0001", "revf0001", "revo0001", "gone0001", "loos0001"]) {
+    assert.doesNotMatch(reportJson(id, "plan-close").statusLine, /✅/, `plan-close never reports ✅ for ${id}, which is not completed`);
+  }
+
+  // ── Next step: the Plans page's prompt for the same plan and command ────────────────────────
+  const stateRoot = path.join(fx.tmp, "portal-state");
+  addRepositorySource({ path: root, stateRoot });
+  const portal = buildPlanSnapshot({ stateRoot });
+  const portalPrompt = (id, command) => buildPrompt(command, [portal.plans.find((record) => record.plan.id === id)]);
+  const steps = {
+    back0001: [[null, "back0001", "plan-promote"]],
+    redy0001: [[null, "redy0001", "plan-execute"]],
+    actv0001: [[null, "actv0001", "plan-execute"]],
+    revp0001: [[null, "revp0001", "plan-review"]],
+    reva0001: [[null, "reva0001", "plan-review"]],
+    revf0001: [["to continue the review", "revf0001", "plan-review"], ["to fix the open findings in a separate session", "revf0001", "plan-execute"]],
+    revo0001: [["after you merge the pull request", "revo0001", "plan-close"]],
+    done0001: [['for "Follow" (foll0001), which depended on this plan', "foll0001", "plan-promote"]],
+    lone0001: [],
+    gone0001: [],
+    loos0001: [],
+  };
+  for (const [id, expected] of Object.entries(steps)) {
+    const actual = reportJson(id, "plan-write").nextSteps;
+    assert.deepEqual(actual, expected.map(([label, planId, command]) => ({ label, prompt: portalPrompt(planId, command) })), `${id} next steps`);
+  }
+  assert.match(reportJson("back0001", "plan-write").nextSteps[0].prompt, /^\/plan-promote\n\nSession title: \/plan-promote: Back\n.*plans\/backlog\/test-back\.md/s,
+    "the prompt carries the command, a session title, and the plan's path");
+
+  // ── Record: the path only when no prompt names the plan, the branch only when its worktree exists ──
+  const records = {
+    back0001: [],
+    actv0001: ["Branch: feat-active"],
+    revo0001: ["Branch: feat-fresh"],
+    done0001: ["Path: plans/completed/test-done.md"],
+    lone0001: ["Path: plans/completed/test-lonely.md"],
+    gone0001: ["Path: plans/archived/test-gone.md"],
+    loos0001: ["Path: plans/test-loose.md"],
+  };
+  for (const [id, expected] of Object.entries(records)) assert.deepEqual(reportJson(id, "plan-write").record, expected, `${id} record`);
+  for (const id of Object.keys(steps)) {
+    const lines = reportJson(id, "plan-close").record;
+    assert.ok(lines.every((line) => /^(Path|Branch): /.test(line)), `${id}: the record has no title, id, or lifecycle line`);
+  }
+  git(root, "worktree", "remove", "--force", path.join(fx.tmp, "worktrees", "feat-active"));
+  assert.deepEqual(reportJson("actv0001", "plan-write").record, [], "no branch line once the linked worktree is gone");
+
+  // ── Text output, usage errors, and a plan that does not resolve ─────────────────────────────
+  const text = roborepo(["plans", "report", "revf0001", "--command", "plan-review"], { cwd: root });
+  assert.equal(text.status, 0);
+  assert.match(text.stdout, /^\*\*⛔ Review not complete: "Findings" \(revf0001\)\*\*\n/);
+  assert.match(text.stdout, /Next step, to continue the review:\n\n\/plan-review\n/);
+  assert.match(text.stdout, /Branch: feat-findings/);
+  const missing = roborepo(["plans", "report", "nosuch01", "--command", "plan-close"], { cwd: root });
+  assert.equal(missing.status, 1, "a plan that does not resolve exits 1");
+  assert.equal(missing.stdout, "", "and prints nothing but the reason");
+  assert.match(missing.stderr, /No plan matches nosuch01/);
+  const missingJson = report("nosuch01", "plan-close");
+  assert.equal(missingJson.status, 1);
+  assert.equal(json(missingJson, "unresolved --json").ok, false);
+  assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-start"], { cwd: root }).status, 2, "an unknown command is a usage error");
+  assert.equal(roborepo(["plans", "report", "back0001"], { cwd: root }).status, 2, "--command is required");
+  assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-write", "--outcome", "maybe"], { cwd: root }).status, 2, "an unknown outcome is a usage error");
+  assert.equal(git(store, "status", "--porcelain"), "", "reporting changes nothing in the store");
+
+  console.log("plan-suite-report-check: ok");
+} finally {
+  fx.cleanup();
+}

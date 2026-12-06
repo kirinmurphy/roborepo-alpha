@@ -59,6 +59,7 @@
       "Bash(roborepo plans preflight:*)",
       "Bash(roborepo plans merge-readiness:*)",
       "Bash(roborepo plans approval:*)",
+      "Bash(roborepo plans report:*)",
       "Bash(roborepo plans landed:*)",
       "Bash(roborepo delivery fetch:*)",
       "Bash(roborepo delivery pr-body:*)",

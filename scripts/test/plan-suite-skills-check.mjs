@@ -537,7 +537,6 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   includesAll("plan-promote", promote, [
     "`roborepo plans promote <plan> --json`",
     "refuses, with the findings and a repair prompt",
-    "/plan-execute <plan document file>",
     "Never invoke `/plan-execute` yourself",
   ]);
 }
@@ -554,12 +553,6 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
       assert.ok(!skill.includes(phrase), `${id}: paired skills no longer run an enable-or-skip check ("${phrase}")`);
     }
     includesAll(`${id} plan naming`, skill, ["Name the plan by its H1 title, with its id in parentheses on first mention only"]);
-    if (["plan-promote", "plan-execute"].includes(id)) {
-      const report = id === "plan-execute"
-        ? readPackageFile("plan-suite/skills/plan-execute/references/final-report.md")
-        : skill;
-      includesAll(`${id} report names the plan`, report, ['- Plan: "<title>" (<id>), <store-relative path>']);
-    }
   }
 
   // Every plan command reads the one shared completion-report reference before reporting, and the
@@ -583,8 +576,17 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     includesAll(`${id} shared report`, report, [pointer]);
     const check = ["plan-write", "plan-archive"].includes(id) ? "in-session self-check" : "checker agent";
     includesAll(`${id} cold-reader check`, report, [check]);
-    if (id !== "plan-promote") assert.ok(!report.includes("```text"), `${id}: report has no fixed status template`);
-    assert.ok(!report.includes("where it applies"), `${id}: visual evidence is required, not optional`);
+    assertNoOwnReportWording(id, report);
+    includesAll(`${id} report splits what the reader owes`, report, ["Confirm or update"]);
+  }
+  // The status line, next-step prompt, and record come from `roborepo plans report`, so no command
+  // writes its own headline wording, next-command snippet, or Record lines for title, id, path, or
+  // lifecycle.
+  function assertNoOwnReportWording(id, report) {
+    for (const phrase of ["**Headline", "Headline:", "Submitted for review:", "Still active:", "Paste this instruction", "the next command is",
+      "The last row is the next command", "- Lifecycle:", '- Plan: "<title>"', "```text"]) {
+      assert.ok(!report.includes(phrase), `${id}: report carries its own wording ("${phrase}")`);
+    }
   }
   for (const id of ["javascript-typescript", "technical-writing"]) {
     includesAll(`${id} paired skills`, readSkill(id), ["| Skill | Relationship | Load when | Contributes |", "the paired-skill rule in Skill Loading", "Never ask the user to enable a package"]);
@@ -603,29 +605,40 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "This command runs the checker agent before delivering",
     "## Decisions worth knowing",
     "## Exceptions",
+    "## Confirm or update",
   ]);
+  assertNoOwnReportWording("plan-execute final-report.md", executeReport);
+  const closeSkill = readSkill("plan-close");
+  const handOff = closeSkill.slice(closeSkill.indexOf("### 11. Hand off to dependent follow-up plans"), closeSkill.indexOf("## Refusal and blocker reporting"));
+  assert.ok(!/`\/plan-(promote|execute|review) <path>`/.test(handOff), "plan-close: the follow-up prompt comes from the report command, not the skill");
+  includesAll("plan-close hand-off uses the report command", handOff, ["`roborepo plans report`", "Check the other prerequisites"]);
 
   const shared = readPackageFile("plan-suite/skills/plan-write/references/completion-report.md");
+  const rules = normalize(fs.readFileSync(path.join(repoRoot, "globals/packages/response-output/rules.md"), "utf8"));
   includesAll("shared completion report", shared, [
-    "1. **Headline.**",
-    "2. **What this plan is for.**",
-    "3. **What changed.**",
-    "4. **Needs you.**",
-    "5. **Record.**",
-    "1. What is this plan for?",
-    "2. What changed, for a person using it?",
-    "3. What must I do or decide?",
+    "roborepo plans report <plan> --command <plan-command> --json",
+    "Copy its `statusLine`, `nextSteps`, and `record` unchanged",
+    "| Status line |", "| Plan summary |", "| Terms (skip if familiar) |", "| What changed |",
+    "| Needs you |", "| Confirm or update |", "| Next step |", "| Record |",
     "Allow at most two rewrites, then deliver",
     "**In-session self-check.**",
     "| `/plan-promote`, `/plan-execute`, `/plan-review`, `/plan-close` | Checker agent |",
     "| `/plan-write`, `/plan-archive` | In-session self-check |",
     "Give it only the drafted report",
-    "## No unintroduced terms",
-    "A change visible in an interface comes with a screenshot or recording",
-    "A change to a flow or sequence comes with a before/after diagram",
-    "the report says why in one line",
+    "gains a line under Terms",
     "## `next_action`",
   ]);
+  // Plan and no-plan reports count what needs the reader the same way.
+  for (const sentence of [
+    "The status line ends with ` · needs you: <n>`, the number of items under Needs you, or ` · needs you: nothing`.",
+    "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.",
+  ]) {
+    assert.ok(rules.includes(sentence), `response-output rules state: ${sentence}`);
+    assert.ok(shared.includes(sentence), `the shared completion report states, in the rules' words: ${sentence}`);
+  }
+  for (const phrase of ["whether or not any general output rules are enabled", "self-contained wins", "A change visible in an interface comes with a screenshot"]) {
+    assert.ok(!shared.includes(phrase), `shared completion report no longer says "${phrase}"`);
+  }
 
   const close = readSkill("plan-close");
   const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Close", "### 9. Stop the worktree's servers", "### 10. Remove the closed worktree"]
@@ -734,7 +747,7 @@ validatePackageCatalog(catalog);
 
 const byId = new Map(catalog.map((pkg) => [pkg.id, pkg]));
 assert.ok(byId.has(PLAN_SUITE_PACKAGE), `catalog missing package: ${PLAN_SUITE_PACKAGE}`);
-assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).requires, ["technical-writing", "implementation-review", "test-harness", "code-style", "feature-verification"], `${PLAN_SUITE_PACKAGE} requires`);
+assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).requires, ["technical-writing", "implementation-review", "test-harness", "code-style", "feature-verification", "response-output"], `${PLAN_SUITE_PACKAGE} requires`);
 assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).recommends || [], [], `${PLAN_SUITE_PACKAGE} recommends nothing`);
 assert.deepEqual(byId.get("technical-writing").recommends, ["code-style", "test-harness"], "technical-writing recommends");
 assert.deepEqual(byId.get("implementation-review").recommends, ["code-style"], "implementation-review recommends");

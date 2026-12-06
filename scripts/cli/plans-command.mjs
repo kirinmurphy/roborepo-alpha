@@ -11,6 +11,7 @@ import { LIFECYCLE_MODEL } from "../../modules/plan-suite/lifecycle-manifest.mjs
 import { primaryCheckout } from "../../modules/plan-suite/plan-git.mjs";
 import { approvalFreshness, completionPreflight, mergeReadiness } from "../../modules/plan-suite/review-gates.mjs";
 import { planLanding } from "../../modules/plan-suite/landing-gate.mjs";
+import { REPORT_COMMANDS, REPORT_OUTCOMES, reportLines } from "../../modules/plan-suite/report-lines.mjs";
 import { syncBase } from "../../modules/plan-suite/sync-base.mjs";
 import { transitionPlan } from "../../modules/plan-suite/transition.mjs";
 import { stopPlanServers } from "../../modules/plan-suite/stop-servers.mjs";
@@ -28,6 +29,7 @@ const PLANS_USAGE = [
   "       roborepo plans start <plan> --worktree <name> [--base <branch>] [--json]",
   "       roborepo plans archive <plan> --reason <text> [--base <branch>] [--json]",
   "       roborepo plans preflight|approval|landed <plan> [--base <branch>] [--json]",
+  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--base <branch>] [--json]",
   "       roborepo plans sync-base [--continue] [--base <branch>] [--json]",
   "       roborepo plans stop-servers <plan> [--dry-run] [--json]",
   "       roborepo plans session-title --harness <id>   (hook: reads the hook input on stdin)",
@@ -50,6 +52,7 @@ export function plansCommand(args) {
   if (sub === "merge-readiness") return plansMergeReadinessCommand(rest);
   if (sub === "approval") return plansApprovalCommand(rest);
   if (sub === "landed") return plansLandedCommand(rest);
+  if (sub === "report") return plansReportCommand(rest);
   if (sub === "sync-base") return plansSyncBaseCommand(rest);
   if (sub === "stop-servers") return plansStopServersCommand(rest);
   if (sub === "session-title") return plansSessionTitleCommand(rest);
@@ -232,6 +235,33 @@ function plansApprovalCommand(args) {
     for (const changed of result.changedPaths || []) console.log(`  changed: ${changed}`);
   }
   if (result.state !== "fresh") process.exit(1);
+}
+
+// Exit status: 0 whenever the plan resolves, because the status line is information rather than a
+// gate; 1 with only the reason when it does not; 2 on a usage error. Read-only.
+function plansReportCommand(args) {
+  const { flags, positional } = parseArgs(args, ["command", "outcome", "base"]);
+  const outcome = flags.outcome || "done";
+  if (!positional[0] || !REPORT_COMMANDS.includes(flags.command) || !REPORT_OUTCOMES.includes(outcome)) {
+    console.error(PLANS_USAGE);
+    process.exit(2);
+  }
+  let result;
+  try {
+    const primary = primaryCheckout(process.cwd());
+    const snapshot = buildRepositoryPlanSnapshot({ cwd: process.cwd() });
+    const record = selectRepositoryPlan(snapshot, positional[0], { cwd: process.cwd() });
+    result = reportLines({ primary, snapshot, record, command: flags.command, outcome, base: flags.base || "main" });
+  } catch (err) {
+    return failDomain(err, flags.json);
+  }
+  if (flags.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+  console.log(result.statusLine);
+  for (const step of result.nextSteps) console.log(`\nNext step${step.label ? `, ${step.label}` : ""}:\n\n${step.prompt}`);
+  if (result.record.length) console.log(`\n${result.record.join("\n")}`);
 }
 
 // Exit status: 0 when the plan's branch landed on the base branch, 1 otherwise. Read-only.

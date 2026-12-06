@@ -456,8 +456,10 @@ when a push is refused: report the exact command under Needs you.
 
 Name the plan by its H1 title, with its id in parentheses on first mention only. Before writing the
 report, read `/plan-write`'s `references/completion-report.md` and follow its shape, its visual
-evidence rule, and its checker agent, which reads the report before the human does. The review
-packet from step 6 is this report's What changed and Needs you. What is specific to this command:
+evidence rule, and its checker agent, which reads the report before the human does. Run its report
+command with `--command plan-review` and copy its status line, next steps, and record. The review
+packet from step 6 is this report's What changed and Needs you; defaults the review settled that the
+human may change go under Confirm or update. What is specific to this command:
 
 Say which findings or manual checks prevent approval and what decision or action moves the plan
 forward. A pending, stale, or missing review ends with the next actionable question under
