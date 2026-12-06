@@ -456,3 +456,25 @@ None. The read-through of real closing reports happens after landing; see the De
 - Decision: approved
 - Reviewed implementation commit: d4f21f2ffcf08c60b0bb0e023a61f9a3732ef01c
 - Confirmed by: human
+
+## Completion summary
+
+Every closing report now has one shape, owned by the response output rules: a status line marked
+✅, 🟡, or ⛔ with a needs-you line under it, then Plan summary, Terms, What changed, Needs you,
+Confirm or update, Next step, and Record. The new `roborepo plans report` command prints a plan
+report's status line, next-step prompts (built the same way as the Plans page's copy prompt), and
+record from the plan store, and the six plan-command skills copy its output instead of writing
+their own headlines and prompts. The plan suite now requires the `response-output` package, the
+feature verification skill prefers diagrams and asks for screenshots only when the screen is the
+evidence, and the development skill tells agents to build checkable steps as code.
+
+## Verification
+
+- Main CI green at the merge commit 6f420d7ffe25c093eb0124d01c9c0df9848c73e5 (run 47677546337)
+- On main at 6f420d7f, 2026-12-06: `run-checks --filter plan-suite` 7/7, `--filter response-output` 1/1 (100-line budget, 3 harnesses), `--filter skill` 10/10, `roborepo config rules --check` current, `roborepo skill audit` exit 0
+- `roborepo plans report 1kjuxqqi --command plan-close --json` on main returned `⛔ Not closed` with `Stays in review`, the `/plan-close` prompt, and only a `Branch:` record line, as designed for a plan still in review
+- The landed tree is identical to the approved commit's tree (d710611a), so review-time validation and doc checks cover the landed code unchanged
+- Docs of record checked against the landed code: docs/user/guides/plan/lifecycle/plan-suite.md (Paired Skills row lists `response-output`), docs/user/reference/plans-portal.md (`plans report` row), docs/user/reference/config-control-panel.md (`plan-suite` includes `response-output`)
+- Approved commit: d4f21f2ffcf08c60b0bb0e023a61f9a3732ef01c (approval fresh)
+- Absorbing commit: 6f420d7ffe25c093eb0124d01c9c0df9848c73e5
+- Not verified: agents following the shape in real sessions, the owner's post-merge read-through named under Validation; plans-portal.md's `plans report` row omits that a refused promotion of a completed or archived plan gets no `/plan-promote` prompt, a review note left as is
