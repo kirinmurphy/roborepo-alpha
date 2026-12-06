@@ -731,7 +731,6 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   ]);
 }
 
-// --- package.config.json loads and validates through the real catalog ---
 // --- every lifecycle `requires` row loads Always or at a named step of its skill, and the Load
 // first line agrees with the table. An agent can argue its way out of a subject-matter condition
 // ("the plan proposes tests"); it cannot argue with "Always" or with the step it is in. ---
@@ -830,6 +829,7 @@ function pairedLoadFindings(body) {
   }
 }
 
+// --- package.config.json loads and validates through the real catalog ---
 const catalog = loadPackageCatalog({ includeUnavailable: true });
 validatePackageCatalog(catalog);
 

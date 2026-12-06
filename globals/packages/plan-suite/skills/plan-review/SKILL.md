@@ -74,10 +74,11 @@ Do not synchronize base, rerun the gate, or request approval again before applyi
 
 ## Paired Skills
 
-Load these as the Load when column says; do not wait to be asked for them by name. Reuse guidance already loaded in this conversation,
-including applicable references. Read again only if the source changed, the task enters new subject matter, or the
-needed guidance is no longer available in context. A pairing does not invoke the paired skill's
-whole workflow or recursively load its dependencies.
+Load these as the Load when column says; do not wait to be asked for them by name. Reuse guidance
+already loaded in this conversation, including applicable references. Read again only if the source
+changed, the task enters new subject matter, or the needed guidance is no longer available in
+context. A pairing does not invoke the paired skill's whole workflow or recursively load its
+dependencies.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |

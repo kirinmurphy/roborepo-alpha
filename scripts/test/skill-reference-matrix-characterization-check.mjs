@@ -41,7 +41,7 @@ testPlanWriteCreateRequiresSchemaAndNamespaceResolution();
 testPlanWriteCreateRunsBothValidationLayers();
 testRoutineRecordsDoNotCascade();
 testTechnicalWritingHasNoPlanDependencies();
-testPlanWriteNamesConditionalPairedSkillsAndTheirTriggers();
+testPlanWriteLoadsPairedSkillsAtItsModes();
 testBothSkillsInstructPairedLoadingWithoutBeingAsked();
 testEveryReferencedFileExists();
 testNoSkillAsksToEnableAPackage();
@@ -329,12 +329,10 @@ function testTechnicalWritingHasNoPlanDependencies() {
   }
 }
 
-// Conditional skills need their trigger written down. "Load when relevant" defers the judgment back
-// to the reader and is why these get skipped.
-function testPlanWriteNamesConditionalPairedSkillsAndTheirTriggers() {
+// Each paired row loads at a named mode, never on a judgment of what the plan is about: an agent
+// can talk itself out of "the plan proposes tests", not out of the mode it is in.
+function testPlanWriteLoadsPairedSkillsAtItsModes() {
   const skill = flat(`${PLAN_WRITE}/SKILL.md`);
-  // Each row loads at a named mode, never on a judgment of what the plan is about: an agent can
-  // talk itself out of "the plan proposes tests", not out of the mode it is in.
   for (const paired of ["technical-writing", "code-style", "test-harness"]) {
     assert.ok(skill.includes(`| \`${paired}\` | requires | Create or Revise, under \`## Create, Revise, or Sync\`; not Sync |`),
       `${paired} must load at plan-write's Create or Revise mode, not on a subject-matter condition`);
