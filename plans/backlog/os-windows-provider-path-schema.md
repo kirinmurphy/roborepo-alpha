@@ -16,8 +16,8 @@ provider switch. Add an environment-rooted path form only if supported native lo
 
 ## Context
 
-`scripts/install/install-windows.ps1::Resolve-ManifestHomeRoot` currently maps Claude, Codex, and
-Gemini to `USERPROFILE/.claude`, `USERPROFILE/.codex`, and `USERPROFILE/.gemini`. The earlier claim
+`scripts/install/install-windows.ps1::Resolve-ManifestHomeRoot` currently maps Claude and Codex
+to `USERPROFILE/.claude` and `USERPROFILE/.codex`. The earlier claim
 that it uses `APPDATA/Claude` was incorrect. This repository inspection does not establish which
 native versions require other Windows locations.
 
