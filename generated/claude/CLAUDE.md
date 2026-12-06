@@ -146,8 +146,8 @@ the first of these that applies:
 | A worktree folder the user confirmed for cleanup on the portal's Home page | That folder |
 | Neither | `~/.worktrees/<repo name>` |
 
-Entering a worktree of this repo in that folder needs no permission prompt in Claude and Codex. In
-those harnesses a prompt means the target is outside the folder, not a worktree of this repo, or the
+Entering a worktree of this repo in that folder needs no permission prompt in Claude and Codex.
+There a prompt means the target is outside the folder, or, in Claude, another repo's worktree or the
 plan store worktree: check the path rather than approving around it. Other harnesses still ask for
 every worktree, as before.
 
