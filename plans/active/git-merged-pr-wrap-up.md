@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
 reviewed_commit:
-worktree:
+worktree: git-merged-pr-wrap-up
 ---
 
 # One Command Wraps Up Every Merged Pull Request
