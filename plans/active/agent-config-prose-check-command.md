@@ -1,6 +1,6 @@
 ---
 id: 85symnc6
-next_action: Run /plan-execute on this plan. Start with the sandbox-safe temporary file in scripts/build/render-rules.sh, then add the 11-file `prose` group, the runner, and the `check:prose` allow entry.
+next_action: Implementation is committed on the branch agent-config-prose-check-command (draft PR kirinmurphy/roborepo-alpha#134); the Validation Loop runs next, then the completion preflight and submit.
 blocked_by: []
 depends_on: []
 related: ["glaslex3", "permva27", "qvcupvu0"]
@@ -170,18 +170,18 @@ orchestration of the same check files.
 
 ## Implementation plan
 
-- [ ] Make `scripts/build/render-rules.sh` create its temporary file under `$TMPDIR`, and confirm
+- [x] Make `scripts/build/render-rules.sh` create its temporary file under `$TMPDIR`, and confirm
       `bash scripts/build/render-rules.sh --check` passes inside Claude's sandbox.
-- [ ] Add the 11-file `prose` group to `scripts/test/check-groups.json`.
-- [ ] Add `scripts/test/run-prose-checks.mjs` with its exported step list and step runner, and the
+- [x] Add the 11-file `prose` group to `scripts/test/check-groups.json`.
+- [x] Add `scripts/test/run-prose-checks.mjs` with its exported step list and step runner, and the
       `check:prose` npm script.
-- [ ] Add `run-prose-checks.mjs` to `EXEMPT` in `scripts/test/orphan-test-check.mjs`, with a reason
+- [x] Add `run-prose-checks.mjs` to `EXEMPT` in `scripts/test/orphan-test-check.mjs`, with a reason
       like the one for `run-checks.mjs`. The orphan check scans every `.mjs` under `scripts/test/`,
       and no gate runner names this one.
-- [ ] Add `scripts/test/prose-checks-runner-check.mjs` and list it in the `ci` group.
-- [ ] Add `["npm","run","check:prose"]` to `commands.allow` and re-render the permission outputs
+- [x] Add `scripts/test/prose-checks-runner-check.mjs` and list it in the `ci` group.
+- [x] Add `["npm","run","check:prose"]` to `commands.allow` and re-render the permission outputs
       with `roborepo config permissions --render`.
-- [ ] Update the "Prose-only edits" bullet in the roborepo-development skill.
+- [x] Update the "Prose-only edits" bullet in the roborepo-development skill.
 
 ## Validation
 
@@ -223,3 +223,30 @@ orchestration of the same check files.
 - `local/skills/roborepo-development/SKILL.md`: the "Prose-only edits" bullet names
   `npm run check:prose` and the `prose` group.
 - No user-facing doc changes: the command exists only in the development checkout.
+
+## Not tested
+
+- [x] `npm run check:prose` exits 0 inside Claude's shell sandbox and leaves `git status --short`
+      unchanged. — Verified by agent 2026-12-06 at 9c5801bf: `npm run check:prose` in the Claude
+      sandbox → "prose checks: 3/3 passed"; `git status --short` showed the same file list before
+      and after the run.
+- [x] Codex allows `npm run check:prose` without a prompt. — Verified by agent 2026-12-06 at
+      9c5801bf: `codex execpolicy check --rules generated/codex/rules/roborepo.rules npm run
+      check:prose` → `"decision":"allow"`, matched prefix `["npm","run","check:prose"]`.
+- [ ] Gemini runs `npm run check:prose` without a prompt: in a Gemini CLI session in this repo with
+      the rendered policy installed, ask it to run `npm run check:prose`; expect it to run with no
+      approval request. The rendered rule (`commandPrefix = "npm run check:prose"`, allow) is
+      confirmed by `agent-permission-defaults-check.mjs`. Needs a person: the Gemini CLI is not
+      installed on this machine, a third-party system the agent cannot reach.
+
+## Decision Log
+
+- **Runner exposes `PROSE_STEPS` and `runSteps(steps, { log, logError })`.** Alternatives: a
+  `--steps` CLI flag for stubs, or testing only through a subprocess. Injected loggers let the
+  check assert the exact `ok:`/`FAIL:` lines without parsing child output, and no test-only flag
+  reaches the command line.
+- **The skill audit step runs `node --input-type=module -e` importing `scripts/cli/skill-audit.mjs`.**
+  Alternative: a small child script file under `scripts/test/`. The inline form adds no second
+  file the orphan check must exempt, and the check asserts its `["--check"]` argument directly.
+- **No doc beyond the roborepo-development skill changed.** `git grep` finds no doc under `docs/`
+  that describes check groups or `run-checks.mjs` groups.
