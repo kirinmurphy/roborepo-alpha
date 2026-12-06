@@ -34,9 +34,12 @@ Immediately before writing the report, run:
 roborepo plans report <plan> --command <plan-command> --json
 ```
 
-`<plan-command>` is this command's name, such as `plan-close`. Add `--outcome not-done` when the run
-failed without leaving the plan in its goal state, such as a refused revision of a saved plan; it
-lowers the status and never raises it. Pass `--base <branch>` when the base is not `main`.
+`<plan>` is the plan's `id`, which stays valid when a transition moves the file; pass the plan's
+current path only when it has no `id`. `<plan-command>` is this command's name, such as
+`plan-close`. Add `--outcome not-done` whenever this run did not reach its goal, even when the plan
+already sits in the command's goal folder: a refused revision of a saved plan, or a `/plan-execute`
+run on a review plan that stops because its worktree is missing. It lowers the status and never
+raises it. Pass `--base <branch>` when the base is not `main`.
 
 Copy its `statusLine`, `nextSteps`, and `record` unchanged. The status line marks the outcome ✅,
 🟡, or ⛔ and names the plan; each next step is a prompt to paste, with its label when it has one;

@@ -120,23 +120,27 @@ sight did not happen as far as they can tell, so the report has to show it.
 
 ## Completion responses
 
-A one-line result, the evidence shown, then what needs the user. Use the user's words for
-the feature, not file or function names they have not seen. Code-level detail waits until asked.
+The closing report's shape from the response output rules: the status line, the evidence under
+What changed, then the Record, with the check lines last. Use the user's words for the feature,
+not file or function names they have not seen. Code-level detail waits until asked.
 
 ```text
 ✅ Search now filters as you type · needs you: nothing
 
+━━ What changed ━━━━
 Opened the shop page → typed "tea" → list narrowed to 2 items
-Page: http://localhost:5173/shop
+
+━━ Record ━━━━
+Page: http://localhost:5173/shop (dev server left running)
 
 ✓ Browser check passed (2/2)
 ◎ Empty-search state seen, not asserted
-
-Want the code-level detail?
 ```
 
-A screenshot joins this only when the screen itself is the evidence, such as a layout or contrast
-defect; the reader can open the page for the rest.
+Link a page only while its server is still running for the reader. `roborepo browser run --serve`
+stops the server it started, so after it either leave a server running or say the page is no
+longer available. A screenshot joins this only when the screen itself is the evidence, such as a
+layout or contrast defect; the reader can open the page for the rest.
 
 | Before | After |
 | --- | --- |

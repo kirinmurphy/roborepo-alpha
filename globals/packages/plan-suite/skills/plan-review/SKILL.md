@@ -32,8 +32,8 @@ Before ending a response, apply the first matching outcome:
 | Review complete; explicit approval still needed | Present the evidence and ask for approval of the exact reviewed commit through step 6. |
 
 Never end a pending review without an actionable prompt to continue, unless the human explicitly
-chose to stop or defer. Use the harness's structured question tool when available; otherwise end
-with the question itself. A next-command suggestion or an offer such as "I can continue" is not
+chose to stop or defer. Use the harness's structured question tool when available; otherwise put
+the question itself last under Needs you, with Next step and Record after it. A next-command suggestion or an offer such as "I can continue" is not
 a prompt. For required manual checks, walk the human through them one at a time as step 6
 describes; never confirm one on their behalf.
 
