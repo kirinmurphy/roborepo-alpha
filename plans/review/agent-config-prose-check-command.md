@@ -1,6 +1,6 @@
 ---
 id: 85symnc6
-next_action: Review is done except one manual check: confirm Gemini runs npm run check:prose without a prompt (or decide to drop that check), then approve the reviewed commit through /plan-review.
+next_action: Review is complete at commit 53b4f7f6; the human approves it through /plan-review, then merges kirinmurphy/roborepo-alpha#134 and runs /plan-close.
 blocked_by: []
 depends_on: []
 related: ["glaslex3", "permva27", "qvcupvu0"]
@@ -233,11 +233,13 @@ orchestration of the same check files.
 - [x] Codex allows `npm run check:prose` without a prompt. — Verified by agent 2026-12-06 at
       9c5801bf: `codex execpolicy check --rules generated/codex/rules/roborepo.rules npm run
       check:prose` → `"decision":"allow"`, matched prefix `["npm","run","check:prose"]`.
-- [ ] Gemini runs `npm run check:prose` without a prompt: in a Gemini CLI session in this repo with
+- [x] Gemini runs `npm run check:prose` without a prompt: in a Gemini CLI session in this repo with
       the rendered policy installed, ask it to run `npm run check:prose`; expect it to run with no
       approval request. The rendered rule (`commandPrefix = "npm run check:prose"`, allow) is
       confirmed by `agent-permission-defaults-check.mjs`. Needs a person: the Gemini CLI is not
-      installed on this machine, a third-party system the agent cannot reach.
+      installed on this machine, a third-party system the agent cannot reach. — Dropped by the user
+      2026-12-06: answered "Drop it" when asked to settle this check (Gemini is being retired in
+      kirinmurphy/roborepo-alpha#132 and the rendered rule is test-covered).
 
 ## Decision Log
 
@@ -250,6 +252,10 @@ orchestration of the same check files.
   file the orphan check must exempt, and the check asserts its `["--check"]` argument directly.
 - **No doc beyond the roborepo-development skill changed.** `git grep` finds no doc under `docs/`
   that describes check groups or `run-checks.mjs` groups.
+- **The manual Gemini prompt check was dropped (user decision, 2026-12-06).** Alternative: run it
+  in a Gemini CLI session. The CLI is not installed here, Gemini is being retired in
+  kirinmurphy/roborepo-alpha#132, and `agent-permission-defaults-check.mjs` already asserts the
+  rendered Gemini allow rule.
 
 ## Review
 
@@ -271,6 +277,6 @@ orchestration of the same check files.
   shared `isMainModule` guard (runs when invoked directly, runs nothing when imported).
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: 53b4f7f6d341af1af40e8e78d62f4cb8f42d2259
 - Base commit: 6f420d7ffe25c093eb0124d01c9c0df9848c73e5
