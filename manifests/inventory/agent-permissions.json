@@ -612,6 +612,10 @@
       "commands": [
         [
           "roborepo",
+          "update"
+        ],
+        [
+          "roborepo",
           "plans",
           "init"
         ],
@@ -700,10 +704,6 @@
       "description": "roborepo namespaces that rewrite generated config or installed state (update, maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
       "kind": "commands",
       "commands": [
-        [
-          "roborepo",
-          "update"
-        ],
         [
           "roborepo",
           "maintenance"
