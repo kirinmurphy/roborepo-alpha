@@ -175,6 +175,18 @@ try {
     };
     assert.equal(check("git status"), "allow", "after init the Codex permission hook allows an allowed command");
     assert.equal(check("git push --force origin feature"), "deny", "and denies a denied one");
+
+    // The permission render behind `roborepo update`, a package enable or disable, and a permission
+    // change refreshes the snapshot too: it is how an existing install, and a development checkout
+    // after a manifest edit, gets a current one.
+    fs.rmSync(hookSnapshotDir(freshState), { recursive: true });
+    assert.equal(check("git status"), "deny", "with the snapshot gone the hook has no manifest");
+    const render = spawnSync(process.execPath, [
+      "--input-type=module", "-e",
+      `const { renderPermissionsToHome } = await import(${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}); renderPermissionsToHome({ overrides: { behaviors: {}, commands: {} }, cwd: ${JSON.stringify(project)} });`,
+    ], { cwd: repoRoot, env: freshEnv, encoding: "utf8" });
+    assert.equal(render.status, 0, `permission render failed:\n${render.stdout}${render.stderr}`);
+    assert.equal(check("git status"), "allow", "the permission render wrote the snapshot back");
   }
 
   console.log("hook-policy-snapshot-check passed");

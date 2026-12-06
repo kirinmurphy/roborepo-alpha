@@ -260,6 +260,31 @@ try {
     assert.deepEqual(ran(), [], "a filter added after the first call is neutralized");
     ok(later, "config", "--unset", "filter.probe.clean");
 
+    // Runtime polls every few seconds, so the listing must not be paid on every read: a `git` on
+    // PATH that records each call shows one listing for a run of reads, and another only after the
+    // repository's config changes.
+    {
+      const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+      const shimDir = path.join(root, "counting-git");
+      const calls = path.join(root, "git-calls.log");
+      fs.mkdirSync(shimDir);
+      fs.writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${calls}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+      const listings = () => fs.readFileSync(calls, "utf8").split("\n").filter((line) => line.includes("config --show-scope")).length;
+      const savedPath = process.env.PATH;
+      process.env.PATH = `${shimDir}${path.delimiter}${savedPath}`;
+      try {
+        // Touch the config so the first read below lists it afresh.
+        ok(later, "config", "roborepo.probe", "1");
+        for (let i = 0; i < 5; i += 1) assert.equal((await defaultRunGit(later, ["status", "--porcelain"])).ok, true);
+        assert.equal(listings(), 1, "five reads of an unchanged repository list its config once");
+        ok(later, "config", "roborepo.probe", "2");
+        assert.equal(defaultRunGitSync(later, ["status", "--porcelain"]).ok, true);
+        assert.equal(listings(), 2, "a config change is listed again on the next read");
+      } finally {
+        process.env.PATH = savedPath;
+      }
+    }
+
     // A driver from the developer's global config is theirs, and keeps working (Git LFS lives there).
     const globalConfig = path.join(root, "global.gitconfig");
     fs.writeFileSync(globalConfig, `[filter "probe"]\n\tclean = ${probe} global\n`);
