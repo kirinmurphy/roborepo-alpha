@@ -231,13 +231,17 @@ try {
   console.log("✓ A worktree removed mid-run is reported skipped and the wrap-up succeeds.");
 
   // The primary checkout has another branch checked out: main moves through fetch main:main.
-  scene = mergedScene("other-branch");
+  scene = mergedScene("other-branch", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "other-branch-marker"))}, '')`] }] } });
   git(scene.root, "switch", "--quiet", "-c", "topic");
   report = await run(scene);
-  assertSteps(report, { "update-main": "ok", cleanup: "ok" });
+  assertSteps(report, { "update-main": "ok", "post-merge": "refused", cleanup: "ok" });
   assert.equal(git(scene.root, "rev-parse", "main"), scene.merge);
   assert.equal(git(scene.root, "symbolic-ref", "--short", "HEAD"), "topic", "the checked-out branch is untouched");
-  console.log("✓ With another branch checked out in the primary checkout, main is updated and that branch untouched.");
+  assert.match(step(report, "post-merge").summary, /does not have main checked out/);
+  assert.equal(fs.existsSync(path.join(tmp, "other-branch-marker")), false, "no post-merge command ran against topic's files");
+  assert.equal(report.primary, scene.root, "the report names the primary checkout for a rerun");
+  assert.match(formatWrapUp(report), new RegExp(`Primary checkout: ${scene.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  console.log("✓ With another branch checked out in the primary checkout, main is updated, that branch untouched, post-merge commands wait, and the report names the checkout.");
 
   // A refused update-main is reported, the run continues against origin/main, and the post-merge
   // commands do not run against the primary checkout's old files.

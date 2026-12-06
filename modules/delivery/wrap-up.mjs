@@ -64,6 +64,7 @@ class Report {
   constructor({ mode, dryRun }) {
     this.mode = mode;
     this.dryRun = dryRun;
+    this.primary = null;
     this.target = null;
     this.steps = [];
   }
@@ -83,6 +84,7 @@ class Report {
       ok: this.steps.every((row) => row.status !== "refused" && row.status !== "failed"),
       mode: this.mode,
       dryRun: this.dryRun,
+      primary: this.primary,
       target: this.target,
       steps: this.steps,
       safeToArchive: settled && !this.dryRun,
@@ -98,6 +100,7 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   const d = { ...DEFAULTS, ...deps };
   const report = new Report({ mode: plan ? "plan" : "branch", dryRun });
   const primary = await primaryCheckout(cwd);
+  report.primary = primary;
   const forge = await d.forge({ primary, remote });
 
   // Target.
@@ -177,6 +180,10 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
     // The commands run in the primary checkout, which still holds the old base when update-main was
     // refused; running them there would apply what the merge replaced.
     report.add("post-merge", "refused", `not run: ${base} was not updated, so the primary checkout still holds the files from before the merge; update ${base}, then rerun`, { commands: declared.commands });
+  } else if (!dryRun && (await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout?.trim() !== base) {
+    // update-main moves the base through `fetch base:base` when the primary checkout has another
+    // branch out, so its files are that branch's, not the merged base's.
+    report.add("post-merge", "refused", `not run: the primary checkout ${primary} does not have ${base} checked out, so its files are not the merged ${base}; switch it to ${base}, then rerun`, { commands: declared.commands });
   } else if (dryRun) {
     report.add("post-merge", "ok", `would run: ${declared.commands.map((command) => command.argv.join(" ")).join("; ")}`, { commands: declared.commands });
   } else {
@@ -523,6 +530,7 @@ const LABELS = {
 
 export function formatWrapUp(report) {
   const lines = report.steps.map((row) => `${MARKS[row.status]} ${LABELS[row.step]}: ${row.summary}`);
+  if (report.primary) lines.push(`Primary checkout: ${report.primary}`);
   if (report.dryRun) lines.push("Dry run: nothing was changed.");
   else if (report.safeToArchive) lines.push("→ Safe to archive this session");
   else lines.push("→ Not safe to archive yet: settle the ✗ lines above, then rerun");
