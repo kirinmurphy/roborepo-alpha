@@ -903,10 +903,10 @@ function temporaryRoots() {
 }
 
 // Every folder in temporaryLocations, whichever harness it is for: a folder is temporary or not
-// regardless of who deletes in it. The manifest is found the way the repository-boundary hook finds
-// it: an explicit REPO_ROOT, the app root the CLI records at install, the development installer's
-// install state, then this file's own location walked back to the repository root. When none is
-// readable the list is empty, so deletes outside TMPDIR are judged like any other path.
+// regardless of who deletes in it. The manifest is read from the hook snapshot under the state
+// root, as the repository-boundary hook reads it, and from nowhere else: the application folder can
+// be a checkout agents edit. When it is not readable the list is empty, so deletes outside TMPDIR
+// are judged like any other path.
 function manifestTemporaryLocations() {
   const readJson = (file) => {
     try {
@@ -917,18 +917,9 @@ function manifestTemporaryLocations() {
   }
   const home = os.homedir()
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(home, '.roborepo')
-  const candidates = [
-    process.env.REPO_ROOT,
-    readJson(path.join(stateDir, 'app-root.json'))?.appRoot,
-    readJson(path.join(stateDir, 'install-state.json'))?.repo,
-    path.resolve(hookDir, '../../../..'),
-  ].filter((root) => typeof root === 'string' && root)
-  for (const root of candidates) {
-    const locations = readJson(path.join(root, 'manifests', 'inventory', 'agent-permissions.json'))?.temporaryLocations
-    if (!Array.isArray(locations)) continue
-    return usableTemporaryLocations(locations.flatMap((location) => location.paths ?? []), home)
-  }
-  return []
+  const locations = readJson(path.join(stateDir, 'hook-snapshot', 'manifests', 'inventory', 'agent-permissions.json'))?.temporaryLocations
+  if (!Array.isArray(locations)) return []
+  return usableTemporaryLocations(locations.flatMap((location) => location.paths ?? []), home)
 }
 
 // The listed folders with `~` expanded, without any entry that is not a temporary folder at all:

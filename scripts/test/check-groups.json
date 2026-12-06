@@ -40,6 +40,7 @@
     "pre-push-gate-check.mjs",
     "minimize-bash-output-check.mjs",
     "codex-command-permission-check.mjs",
+    "hook-policy-snapshot-check.mjs",
     "agent-permission-defaults-check.mjs",
     "github-agent-identity-render-check.mjs",
     "local-config-repair-render-check.mjs",

@@ -109,6 +109,13 @@ Everything else (the two symlink levels, the layer table) lives in
   when rendering live home rules. Agent permission outputs are rendered from
   `manifests/inventory/agent-permissions.json` by `scripts/build/render-agent-permissions.mjs`.
   Edit sources, re-render, then check. `doctor.sh` flags drift.
+- **Installed hooks read a snapshot, not this checkout.** Edits to
+  `manifests/inventory/agent-permissions.json` and to a module a hook imports (`modules/retention/`)
+  reach the installed hooks only after `roborepo update`, which refreshes `~/.roborepo/hook-snapshot/`
+  (`scripts/cli/hook-snapshot.mjs`). Hooks never read `REPO_ROOT`, `app-root.json`, or their own
+  location, so an agent's edit here cannot change what they allow. A check that runs a hook seeds a
+  snapshot with `scripts/test/lib/hook-snapshot.mjs` and passes its state root. When a hook starts
+  importing another module folder, add it to `HOOK_SNAPSHOT_ENTRIES`.
 - **`generated/` files are install baselines, not just fixtures.** `generated/<provider>/` is both the
   tracked artifact tests diff against AND `rootConfigBaseline` (`scripts/cli/paths.mjs`), which
   install/apply merges into each provider's live home (`scripts/cli/presets.mjs`).

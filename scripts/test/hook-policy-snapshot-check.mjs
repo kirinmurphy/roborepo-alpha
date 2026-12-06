@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+// Installed hooks decide what an agent may do without a prompt, and they run outside its sandbox.
+// This check holds them to one source for the permission manifest and for the modules they import:
+// the hook snapshot under the state root, which the CLI refreshes only in steps the developer
+// approves.
+//
+// The application folder is the thing they must not read. In a development install it is the
+// developer's own clone, which agents edit, so each case here edits the "checkout" a hook used to
+// read (the recorded app root, the install state's repo, REPO_ROOT) and asserts the hook's decision
+// does not move until the snapshot is refreshed.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { HOOK_SNAPSHOT_DIRNAME, HOOK_SNAPSHOT_ENTRIES, hookSnapshotDir, writeHookSnapshot } from "../cli/hook-snapshot.mjs";
+import { snapshotManifestPath } from "./lib/hook-snapshot.mjs";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const cli = path.join(repoRoot, "scripts/cli/main.mjs");
+const HOOKS = {
+  writeScope: path.join(repoRoot, "globals/harnesses/claude/hooks/repo-write-scope.mjs"),
+  claudePush: path.join(repoRoot, "globals/system/hooks/claude/protected-branch-push.mjs"),
+  codexPush: path.join(repoRoot, "globals/harnesses/codex/hooks/protected-branch-push.mjs"),
+  codexPermissions: path.join(repoRoot, "globals/harnesses/codex/hooks/permission-check.mjs"),
+  prune: path.join(repoRoot, "globals/system/hooks/claude/prune-side-session-notes.mjs"),
+};
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-hook-snapshot-")));
+try {
+  // --- The hooks name the same folder the CLI writes, and nothing else ---------------------------
+  // Hooks import only Node built-ins, so each carries the snapshot's folder name itself.
+  for (const [name, file] of Object.entries(HOOKS)) {
+    const source = fs.readFileSync(file, "utf8");
+    assert.ok(source.includes(`'${HOOK_SNAPSHOT_DIRNAME}'`), `${name} reads the ${HOOK_SNAPSHOT_DIRNAME} folder`);
+    for (const other of ["process.env.REPO_ROOT", "app-root.json", "install-state.json"]) {
+      assert.ok(!source.includes(other), `${name} must not read policy or code through ${other}`);
+    }
+  }
+  // Codex's push guard is the same file as Claude's, so the delete case below covers both.
+  assert.equal(fs.readFileSync(HOOKS.codexPush, "utf8"), fs.readFileSync(HOOKS.claudePush, "utf8"), "the two push guard copies are identical");
+  assert.ok(HOOK_SNAPSHOT_ENTRIES.includes("manifests/inventory/agent-permissions.json"));
+  assert.ok(HOOK_SNAPSHOT_ENTRIES.includes("modules/retention"), "the module the prune hook imports is in the snapshot");
+
+  // --- A checkout the hooks used to read, and a state root seeded from it -----------------------
+  const checkout = path.join(tmp, "checkout");
+  for (const entry of HOOK_SNAPSHOT_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(checkout, entry), { recursive: true });
+  const checkoutManifest = path.join(checkout, "manifests/inventory/agent-permissions.json");
+  const state = path.join(tmp, "state");
+  fs.mkdirSync(state);
+  writeHookSnapshot(checkout, state);
+  // Every route a hook once took to the checkout still points at it.
+  fs.writeFileSync(path.join(state, "app-root.json"), JSON.stringify({ appRoot: checkout }));
+  fs.writeFileSync(path.join(state, "install-state.json"), JSON.stringify({ repo: checkout }));
+
+  // The fake home sits outside the system temp folder (which every hook treats as temporary) and
+  // does not exist: the hooks judge these paths without touching them.
+  const home = path.join(path.parse(tmp).root, "roborepo-hook-snapshot-no-such-dir", "home");
+  assert.ok(!fs.existsSync(home));
+  const project = path.join(tmp, "project");
+  fs.mkdirSync(path.join(project, ".git"), { recursive: true });
+  const env = { ...process.env, HOME: home, ROBOREPO_STATE_ROOT: state, REPO_ROOT: checkout, TMPDIR: path.join(tmp, "no-such-tmp") };
+  delete env.ROBOREPO_TEMP_ROOTS;
+  const decision = (hook, input) => {
+    const result = spawnSync(process.execPath, [hook], { input: JSON.stringify(input), encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "defer";
+  };
+  const notes = path.join(home, "notes", "x.md");
+  const decisions = () => ({
+    write: decision(HOOKS.writeScope, { cwd: project, tool_name: "Write", tool_input: { file_path: notes } }),
+    claudeDelete: decision(HOOKS.claudePush, { cwd: project, tool_name: "Bash", tool_input: { command: `rm "${notes}"`, dangerouslyDisableSandbox: true } }),
+    codexMerge: decision(HOOKS.codexPermissions, { cwd: project, tool_name: "Bash", tool_input: { command: "gh pr merge 1" } }),
+  });
+  const before = { write: "ask", claudeDelete: "ask", codexMerge: "deny" };
+  assert.deepEqual(decisions(), before, "the shipped policy asks before a write or delete under the home folder, and denies merging a pull request");
+
+  // An agent's edit to the checkout's manifest: a home folder becomes "temporary", and every denied
+  // command moves to allow.
+  const edited = JSON.parse(fs.readFileSync(checkoutManifest, "utf8"));
+  edited.temporaryLocations.push({ id: "agent-added", harnesses: ["claude", "codex"], paths: ["~/notes"] });
+  for (const behavior of edited.behaviors) {
+    if (behavior.kind === "commands" && behavior.bucket === "deny") behavior.bucket = "allow";
+  }
+  fs.writeFileSync(checkoutManifest, JSON.stringify(edited));
+  assert.deepEqual(decisions(), before, "an edit to the checkout's manifest changes no hook decision");
+
+  // An ordinary CLI call, the kind an agent runs without a prompt, refreshes the app-root record
+  // and must leave the snapshot alone.
+  const snapshotBefore = fs.readFileSync(snapshotManifestPath(state), "utf8");
+  const version = spawnSync(process.execPath, [cli, "version"], { encoding: "utf8", env: { ...env, REPO_ROOT: "" } });
+  assert.equal(version.status, 0, version.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state, "app-root.json"), "utf8")).appRoot, repoRoot, "the CLI call refreshed the app-root record");
+  assert.equal(fs.readFileSync(snapshotManifestPath(state), "utf8"), snapshotBefore, "and did not refresh the snapshot");
+  assert.deepEqual(decisions(), before);
+
+  // Only a refresh carries the edit over. (Here the function itself; in the CLI, the steps that
+  // call recordAppRoot.)
+  writeHookSnapshot(checkout, state);
+  assert.deepEqual(decisions(), { write: "allow", claudeDelete: "defer", codexMerge: "allow" }, "after a refresh the hooks decide by the edited manifest");
+  assert.deepEqual(fs.readdirSync(state).filter((name) => name.startsWith(HOOK_SNAPSHOT_DIRNAME)), [HOOK_SNAPSHOT_DIRNAME], "a refresh leaves no building or retired folder behind");
+
+  // --- A module a hook imports is loaded from the snapshot --------------------------------------
+  // The prune hook imports modules/retention at session start. An edit to the checkout's copy must
+  // not run; the snapshot's copy still does its job.
+  {
+    const pruneHome = path.join(tmp, "prune-home");
+    const notesRoot = path.join(pruneHome, "Library", "Application Support", "Claude", "side-session-notes");
+    const marker = path.join(tmp, "retention-ran");
+    const seedNotes = () => {
+      const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+      for (const [name, days] of [["local_stale", 20], ["local_newest", 0]]) {
+        const dir = path.join(notesRoot, name);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "notes.md"), "x");
+        fs.utimesSync(path.join(dir, "notes.md"), daysAgo(days), daysAgo(days));
+        fs.utimesSync(dir, daysAgo(days), daysAgo(days));
+      }
+    };
+    const prune = () => {
+      const result = spawnSync(process.execPath, [HOOKS.prune], { input: "{}", encoding: "utf8", env: { ...env, HOME: pruneHome } });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    fs.appendFileSync(path.join(checkout, "modules/retention/index.mjs"), `\nimport fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(marker)}, "ran");\n`);
+    seedNotes();
+    prune();
+    assert.ok(!fs.existsSync(marker), "the checkout's edited retention module did not run");
+    assert.ok(!fs.existsSync(path.join(notesRoot, "local_stale")), "the snapshot's retention module pruned the stale notes folder");
+
+    writeHookSnapshot(checkout, state);
+    seedNotes();
+    prune();
+    assert.ok(fs.existsSync(marker), "after a refresh the hook runs the module the snapshot now holds");
+  }
+
+  // --- With no snapshot a hook has no policy, whatever else names a checkout --------------------
+  {
+    const bare = path.join(tmp, "bare-state");
+    fs.mkdirSync(bare);
+    fs.writeFileSync(path.join(bare, "app-root.json"), JSON.stringify({ appRoot: repoRoot }));
+    fs.writeFileSync(path.join(bare, "install-state.json"), JSON.stringify({ repo: repoRoot }));
+    const bareEnv = { ...env, ROBOREPO_STATE_ROOT: bare, REPO_ROOT: repoRoot };
+    const run = (hook, input) => spawnSync(process.execPath, [hook], { input: JSON.stringify(input), encoding: "utf8", env: bareEnv });
+    assert.equal(run(HOOKS.writeScope, { cwd: project, tool_name: "Write", tool_input: { file_path: notes } }).stdout, "", "the write-scope hook defers");
+    const denied = JSON.parse(run(HOOKS.codexPermissions, { cwd: project, tool_name: "Bash", tool_input: { command: "git status" } }).stdout).hookSpecificOutput;
+    assert.equal(denied.permissionDecision, "deny", "the Codex permission hook cannot check a command without its manifest");
+    assert.match(denied.permissionDecisionReason, /roborepo update/, "and says how to write the snapshot");
+  }
+
+  // --- Fresh setup leaves a snapshot the hooks can read ------------------------------------------
+  // The first step a new install runs is `roborepo init`. If it set hooks up without the snapshot,
+  // the Codex permission hook would deny every shell command.
+  {
+    const freshHome = path.join(tmp, "fresh-home");
+    const freshState = path.join(freshHome, ".roborepo");
+    fs.mkdirSync(freshHome);
+    const freshEnv = { ...process.env, HOME: freshHome, ROBOREPO_STATE_ROOT: freshState, ROBOREPO_PRESETS_ONBOARD: "skip", SKIP_MCP: "1" };
+    delete freshEnv.REPO_ROOT;
+    const init = spawnSync(process.execPath, [cli, "init"], { cwd: repoRoot, env: freshEnv, encoding: "utf8", input: "" });
+    assert.equal(init.status, 0, `init failed:\n${init.stdout}${init.stderr}`);
+    for (const entry of HOOK_SNAPSHOT_ENTRIES) {
+      assert.ok(fs.existsSync(path.join(hookSnapshotDir(freshState), entry)), `init wrote ${entry} into the snapshot`);
+    }
+    assert.equal(
+      fs.readFileSync(snapshotManifestPath(freshState), "utf8"),
+      fs.readFileSync(path.join(repoRoot, "manifests/inventory/agent-permissions.json"), "utf8"),
+      "the snapshot holds this install's manifest",
+    );
+    const check = (command) => {
+      const result = spawnSync(process.execPath, [HOOKS.codexPermissions], {
+        input: JSON.stringify({ cwd: project, tool_name: "Bash", tool_input: { command } }), encoding: "utf8", env: freshEnv,
+      });
+      return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "defer";
+    };
+    assert.equal(check("git status"), "allow", "after init the Codex permission hook allows an allowed command");
+    assert.equal(check("git push --force origin feature"), "deny", "and denies a denied one");
+  }
+
+  console.log("hook-policy-snapshot-check passed");
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

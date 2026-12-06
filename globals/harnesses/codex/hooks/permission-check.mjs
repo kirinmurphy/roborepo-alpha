@@ -8,36 +8,17 @@ import { fileURLToPath } from 'node:url'
 // The approval event may approve only a verified generic push. Routine allows must not
 // approve unrelated filesystem/network escalations, and personal ask overrides must still prompt.
 
-// The state root resolves the way the CLI's own does. The app root the CLI records there is what an
-// npm install depends on: this file runs as a copy under the harness home, so walking back from its
-// own location only finds the manifest in a development checkout.
+// The state root resolves the way the CLI's own does. The manifest is read from the hook snapshot
+// there, which the CLI refreshes only in steps the developer approves (init, update, a package or
+// permission change), and from nowhere else: not the application folder, an environment variable,
+// or this file's own location. In a development install those name a checkout agents edit, and an
+// agent edit to the manifest would then change what this hook allows with nobody asked.
 const stateDir =
   process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
 
-function candidateRepoRoots() {
-  const candidates = []
-  if (process.env.REPO_ROOT) candidates.push(process.env.REPO_ROOT)
-
-  for (const [file, key] of [['app-root.json', 'appRoot'], ['install-state.json', 'repo']]) {
-    try {
-      const value = JSON.parse(fs.readFileSync(path.join(stateDir, file), 'utf8'))[key]
-      if (typeof value === 'string' && value) candidates.push(value)
-    } catch {}
-  }
-
-  candidates.push(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..'))
-  return candidates
-}
-
-function hasPermissionManifest(root) {
-  return fs.existsSync(path.join(root, 'manifests', 'inventory', 'agent-permissions.json'))
-}
-
-const candidates = candidateRepoRoots()
-const repoRoot = candidates.find(hasPermissionManifest) || candidates[candidates.length - 1]
-const manifestPath = path.join(repoRoot, 'manifests', 'inventory', 'agent-permissions.json')
+const manifestPath = path.join(stateDir, 'hook-snapshot', 'manifests', 'inventory', 'agent-permissions.json')
 const overridesPath = path.join(stateDir, 'command-overrides.json')
-const permissionManifestFound = hasPermissionManifest(repoRoot)
+const permissionManifestFound = fs.existsSync(manifestPath)
 
 // Each forge provider with an agent account, by id, and the package that turns its identity on.
 // This hook runs standalone with only Node builtins, so it cannot load the forge registry; a check
@@ -171,7 +152,7 @@ function respond(decision, reason) {
 }
 
 if (!permissionManifestFound) {
-  respond('deny', `roborepo permissions: manifest not found at ${manifestPath}, so this command cannot be checked.`)
+  respond('deny', `roborepo permissions: manifest not found at ${manifestPath}, so this command cannot be checked. Run \`roborepo update\` in your own terminal to write it.`)
   process.exit(0)
 }
 

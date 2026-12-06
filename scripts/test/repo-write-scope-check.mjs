@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const hook = path.join(repoRoot, "globals/harnesses/claude/hooks/repo-write-scope.mjs");
@@ -34,11 +35,15 @@ fs.mkdirSync(path.join(repoA, ".git"), { recursive: true });
 fs.mkdirSync(path.join(repoB, ".git"), { recursive: true });
 fs.writeFileSync(path.join(worktree, ".git"), `gitdir: ${path.join(repoA, ".git/worktrees/wt")}\n`);
 
+// The hook reads the permission manifest from the snapshot under the state root, so every call
+// gets a state root that holds one unless a case passes its own.
+const defaultState = seedHookSnapshot(path.join(tmp, "default-state"));
+
 function decide(cwd, filePath, env = {}, toolName = "Write") {
   const result = spawnSync(process.execPath, [hook], {
     input: JSON.stringify({ cwd, tool_name: toolName, tool_input: { file_path: filePath } }),
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    env: { ...process.env, ROBOREPO_STATE_ROOT: defaultState, ...env },
   });
   assert.equal(result.status, 0, `hook exited ${result.status}: ${result.stderr}`);
   if (!result.stdout.trim()) return "defer";
@@ -154,13 +159,10 @@ try {
   // it would make every file under the home folder writable without a prompt. The other entries
   // keep working.
   for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*"]) {
-    const fixtureRoot = fs.mkdtempSync(path.join(tmp, "temp-manifest-"));
-    fs.mkdirSync(path.join(fixtureRoot, "manifests/inventory"), { recursive: true });
-    fs.writeFileSync(path.join(fixtureRoot, "manifests/inventory/agent-permissions.json"), JSON.stringify({
-      ...manifest,
-      temporaryLocations: [{ id: "fixture", harnesses: ["claude"], paths: [entry, "~/fixture-scratch"] }],
-    }));
-    const env = { ...homeEnv, REPO_ROOT: fixtureRoot };
+    const fixtureState = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "temp-manifest-")), {
+      manifest: { ...manifest, temporaryLocations: [{ id: "fixture", harnesses: ["claude"], paths: [entry, "~/fixture-scratch"] }] },
+    });
+    const env = { ...homeEnv, ROBOREPO_STATE_ROOT: fixtureState };
     for (const target of [".zshrc", ".ssh/authorized_keys", "notes/x.md"]) {
       assert.equal(decide(repoA, path.join(fakeHome, target), env), "ask", `temporaryLocations entry ${entry} must not allow ~/${target}`);
     }
@@ -204,8 +206,7 @@ try {
 
   // The allow follows the tool's gate and scope: switching either off hands the call back to the
   // static rules instead of approving it here.
-  const gateState = path.join(tmp, "gate-state");
-  fs.mkdirSync(gateState, { recursive: true });
+  const gateState = seedHookSnapshot(path.join(tmp, "gate-state"));
   const notesFile = path.join(appSupport, "side-session-notes", "s", "x.md");
   for (const [id, tool] of [["write-files", "Write"], ["write-scope", "Edit"], ["read-files", "Read"], ["read-scope", "Read"]]) {
     fs.writeFileSync(path.join(gateState, "command-overrides.json"), JSON.stringify({ behaviors: { [id]: "ask" } }));
@@ -231,6 +232,7 @@ try {
   const noToolName = spawnSync(process.execPath, [hook], {
     input: JSON.stringify({ cwd: realWorktree, tool_input: { file_path: path.join(realRepo, "README.md") } }),
     encoding: "utf8",
+    env: { ...process.env, ROBOREPO_STATE_ROOT: defaultState },
   });
   assert.equal(
     JSON.parse(noToolName.stdout).hookSpecificOutput.permissionDecision,
@@ -245,8 +247,7 @@ try {
   // The target has to be outside the repository AND outside scratch space to reach this path, so
   // it uses a home-relative path that is never written — only classified.
   const outsideEverything = path.join(os.homedir(), "roborepo-write-scope-probe.txt");
-  const stateDir = path.join(tmp, "state");
-  fs.mkdirSync(stateDir, { recursive: true });
+  const stateDir = seedHookSnapshot(path.join(tmp, "state"));
   const setOverride = (bucket) =>
     fs.writeFileSync(
       path.join(stateDir, "command-overrides.json"),
@@ -275,9 +276,9 @@ try {
     "setting repo-write-boundary to allow should disable the hook's decision entirely",
   );
 
-  // An installed hook is a copy under the harness home, so walking back from its own location finds
-  // no manifest. An npm install writes no install-state.json either; the app root the CLI records
-  // under the state root is the only route to the manifest, and without it the boundary defers.
+  // The snapshot under the state root is the hook's only route to the manifest, for an installed
+  // copy and for the source file alike. A recorded app root or install state names a checkout an
+  // agent may be editing, and REPO_ROOT is whatever the environment says, so none of them counts.
   const installedHook = path.join(tmp, "installed-home", ".claude", "hooks", "provider", "repo-write-scope.mjs");
   fs.mkdirSync(path.dirname(installedHook), { recursive: true });
   fs.copyFileSync(hook, installedHook);
@@ -287,14 +288,17 @@ try {
     const result = spawnSync(process.execPath, [installedHook], {
       input: JSON.stringify({ cwd: repoA, tool_name: "Write", tool_input: { file_path: outsideEverything } }),
       encoding: "utf8",
-      env: { ...process.env, REPO_ROOT: "", ROBOREPO_STATE_ROOT: packageState },
+      env: { ...process.env, REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: packageState },
     });
     if (!result.stdout.trim()) return "defer";
     return JSON.parse(result.stdout).hookSpecificOutput.permissionDecision;
   };
-  assert.equal(decideInstalled(), "defer", "a copied hook with no recorded app root has no manifest and must defer");
   fs.writeFileSync(path.join(packageState, "app-root.json"), JSON.stringify({ appRoot: repoRoot }));
-  assert.equal(decideInstalled(), "ask", "a copied hook should find the manifest through the recorded app root");
+  fs.writeFileSync(path.join(packageState, "install-state.json"), JSON.stringify({ repo: repoRoot }));
+  assert.equal(decideInstalled(), "defer", "with no snapshot the hook has no manifest and defers, whatever else names the checkout");
+  assert.equal(decide(repoA, outsideEverything, { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: packageState }), "defer", "the source file does not read the checkout it sits in either");
+  seedHookSnapshot(packageState);
+  assert.equal(decideInstalled(), "ask", "a copied hook finds the manifest in the snapshot");
 
   // Malformed input must never block a write. A hook that cannot parse its input has no basis for
   // a decision, and failing closed here would break writing on an unanticipated payload shape.

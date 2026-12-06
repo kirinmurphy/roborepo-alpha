@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // Claude's implementation of the platform's `repo-scope` behavior. Fires on Read/Write/Edit.
 //
@@ -63,11 +62,12 @@ try {
 // every other permission is. Reading it here is what keeps the platform the instructor and this
 // file merely the Claude-side enforcement.
 //
-// Resolution mirrors the Codex permission hook: an explicit env var, then the app root the CLI
-// records whenever it installs this hook, then the development installer's install state, then
-// this file's own location walked back to the repository root. This file runs as a copy under the
-// harness home, so the walk only finds a manifest when that copy is a link into a checkout; an npm
-// install depends on the recorded app root. The state root resolves the way the CLI's own does.
+// The manifest is read from one place: the hook snapshot under the state root, which the CLI
+// refreshes only in steps the developer approves (init, update, a package or permission change).
+// It is never read from the application folder, an environment variable, or this file's own
+// location: in a development install those name a checkout agents edit, and an agent edit to the
+// manifest would then change this hook's decisions with nobody asked. The state root resolves the
+// way the CLI's own does.
 function readJson(p, fallback) {
   try {
     return JSON.parse(fs.readFileSync(p, 'utf8'))
@@ -80,23 +80,12 @@ function readJson(p, fallback) {
 function loadPlatform() {
   const stateDir =
     process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
-  const candidates = []
-  if (process.env.REPO_ROOT) candidates.push(process.env.REPO_ROOT)
-  const recorded = readJson(path.join(stateDir, 'app-root.json'), {})
-  if (typeof recorded.appRoot === 'string' && recorded.appRoot) candidates.push(recorded.appRoot)
-  const state = readJson(path.join(stateDir, 'install-state.json'), {})
-  if (typeof state.repo === 'string' && state.repo) candidates.push(state.repo)
-  candidates.push(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..'))
-
-  for (const root of candidates) {
-    const manifest = readJson(path.join(root, 'manifests', 'inventory', 'agent-permissions.json'), null)
-    if (!manifest?.behaviors?.some(b => b.id === 'repo-write-boundary')) continue
-    const overrides = readJson(path.join(stateDir, 'command-overrides.json'), {})
-    return { manifest, overrides }
-  }
+  const manifest = readJson(path.join(stateDir, 'hook-snapshot', 'manifests', 'inventory', 'agent-permissions.json'), null)
   // Manifest unreadable: the platform has not stated an intent this hook can act on, so it does
   // not invent one — the static rules decide, exactly as if this hook were not installed.
-  return null
+  if (!manifest?.behaviors?.some(b => b.id === 'repo-write-boundary')) return null
+  const overrides = readJson(path.join(stateDir, 'command-overrides.json'), {})
+  return { manifest, overrides }
 }
 
 const platform = loadPlatform()

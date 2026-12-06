@@ -7,11 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const hook = path.join(repoRoot, "globals/harnesses/codex/hooks/permission-check.mjs");
 const home = path.join(os.tmpdir(), `roborepo-command-permission-${randomUUID()}`);
-const env = { ...process.env, HOME: home, REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: path.join(home, ".roborepo") };
+// The hook reads its manifest from the snapshot under the state root, so each state root here holds one.
+const env = { ...process.env, HOME: home, ROBOREPO_STATE_ROOT: seedHookSnapshot(path.join(home, ".roborepo")) };
 
 for (const [toolName, key] of [["Bash", "command"], ["exec_command", "cmd"]]) {
   for (const [command, expected] of [
@@ -67,7 +69,7 @@ for (const reviewer of ["user", "auto_review"]) {
 // The hook applies agentIdentityBucket when the GitHub agent identity package's Git config file is
 // installed under the state root, and the default buckets without it.
 {
-  const identityState = path.join(home, "identity-state");
+  const identityState = seedHookSnapshot(path.join(home, "identity-state"));
   const identityEnv = { ...env, ROBOREPO_STATE_ROOT: identityState };
   const decide = (command, hookEnv) => {
     const result = spawnSync(process.execPath, [hook], {
@@ -110,7 +112,7 @@ for (const reviewer of ["user", "auto_review"]) {
   git(work, "switch", "-q", "-c", "feature");
   const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
   for (const identity of [false, true]) {
-    const state = path.join(home, identity ? "push-identity-state" : "push-state");
+    const state = seedHookSnapshot(path.join(home, identity ? "push-identity-state" : "push-state"));
     if (identity) {
       const asset = path.join(state, "package-runtime", "github-agent-identity", "gitconfig");
       fs.mkdirSync(path.dirname(asset), { recursive: true });

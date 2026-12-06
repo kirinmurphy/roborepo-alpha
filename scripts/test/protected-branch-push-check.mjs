@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const claudeHooks = path.join(repoRoot, "globals/system/hooks/claude");
@@ -46,7 +47,8 @@ delete gitEnv.ROBOREPO_PROTECTED_BRANCHES;
 // The machine's own GitHub agent identity must not lift the gh api denial in the default cases, and a
 // token exported on the machine (or in CI) must not keep the agent cases from lifting it.
 for (const name of ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"]) delete gitEnv[name];
-gitEnv.ROBOREPO_STATE_ROOT = path.join(tmp, "default-state");
+// The hooks read the permission manifest from the snapshot under the state root.
+gitEnv.ROBOREPO_STATE_ROOT = seedHookSnapshot(path.join(tmp, "default-state"));
 // An agent shell carries the core.hooksPath override itself; the "human" git here must not.
 for (const key of Object.keys(gitEnv)) if (/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(key)) delete gitEnv[key];
 fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
@@ -668,7 +670,7 @@ for (const [command, expected] of [["git push origin feat", "allow"], ["git push
 const permissionHook = path.join(codexHooks, "permission-check.mjs");
 for (const event of ["PreToolUse", "PermissionRequest"]) {
   for (const [toolName, key] of [["Bash", "command"], ["exec_command", "cmd"]]) {
-    const options = { event, toolName, key, hookPath: permissionHook, env: { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: path.join(tmp, "permission-state") } };
+    const options = { event, toolName, key, hookPath: permissionHook, env: { ROBOREPO_STATE_ROOT: seedHookSnapshot(path.join(tmp, "permission-state")) } };
     for (const [command, expected] of [
       ["git push origin feat", "allow"],
       ["git push origin main", "deny"],
@@ -680,7 +682,7 @@ for (const event of ["PreToolUse", "PermissionRequest"]) {
   }
 }
 const overrideState = path.join(tmp, "push-override-state");
-fs.mkdirSync(overrideState);
+seedHookSnapshot(overrideState);
 for (const [tokens, bucket] of [
   [["git", "push"], "ask"],
   [["git", "push", "origin", "feat"], "ask"],
@@ -692,7 +694,7 @@ for (const [tokens, bucket] of [
   }));
   assert.equal(decide("git push origin feat", {
     hookPath: permissionHook, event: "PermissionRequest",
-    env: { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: overrideState },
+    env: { ROBOREPO_STATE_ROOT: overrideState },
   }), bucket === "deny" ? "deny" : "defer", "personal restrictions survive push approval");
 }
 
@@ -700,7 +702,7 @@ fs.writeFileSync(path.join(overrideState, "command-overrides.json"), JSON.string
 for (const command of ['git push origin "feat"', "git push origin feat && git push origin special"]) {
   assert.equal(decide(command, {
     hookPath: permissionHook, event: "PermissionRequest",
-    env: { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: overrideState },
+    env: { ROBOREPO_STATE_ROOT: overrideState },
   }), "defer", "only literal single pushes may receive automatic approval");
 }
 for (const bucket of ["ask", "deny"]) {
@@ -710,7 +712,7 @@ for (const bucket of ["ask", "deny"]) {
   }));
   assert.equal(decide("git push origin feat && git push origin special", {
     hookPath: permissionHook, event: "PermissionRequest",
-    env: { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: overrideState },
+    env: { ROBOREPO_STATE_ROOT: overrideState },
   }), "defer", "a later push must retain its native personal restriction");
 }
 
@@ -1136,13 +1138,11 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
   // An entry that names the home folder, a folder holding it, or `/` is not a temporary folder:
   // it is ignored, so a delete under the home folder keeps asking. Other entries still count.
   for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*"]) {
-    const root = fs.mkdtempSync(path.join(tmp, "temp-manifest-"));
-    fs.mkdirSync(path.join(root, "manifests/inventory"), { recursive: true });
-    fs.writeFileSync(path.join(root, "manifests/inventory/agent-permissions.json"), JSON.stringify({
-      temporaryLocations: [{ id: "fixture", paths: [entry, "~/fixture-scratch"] }],
-    }));
+    const state = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "temp-manifest-")), {
+      manifest: { temporaryLocations: [{ id: "fixture", paths: [entry, "~/fixture-scratch"] }] },
+    });
     const decideWith = (command) => {
-      const env = { ...gitEnv, HOME: fakeHome, TMPDIR: scratch, REPO_ROOT: root };
+      const env = { ...gitEnv, HOME: fakeHome, TMPDIR: scratch, ROBOREPO_STATE_ROOT: state };
       delete env.ROBOREPO_TEMP_ROOTS;
       const out = spawnSync(process.execPath, [hook], {
         input: JSON.stringify({ cwd: onFeature, tool_name: "Bash", tool_input: { command, dangerouslyDisableSandbox: true } }),
