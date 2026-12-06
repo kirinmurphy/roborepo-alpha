@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Pure dependency-graph helpers shared by package state and install bundles: required closure,
-// legacy-record root recovery, inverse relationships, and `requires`-only cycle detection.
+// inverse relationships, and `requires`-only cycle detection.
 import assert from "node:assert/strict";
 import {
-  dropRequiredIds,
   recommendedBy,
   recommendedClosure,
   requiredBy,
@@ -29,12 +28,6 @@ assert.deepEqual(requiredClosure(nodes, ["helper"]), ["helper"], "recommends nev
 assert.deepEqual(requiredClosure(nodes, ["ghost", "lonely"]), ["lonely"], "unknown roots are dropped");
 assert.deepEqual(requiredClosure([{ id: "x", requires: ["ghost"] }], ["x"]), ["x"],
   "an unknown dependency is skipped, not thrown");
-
-assert.deepEqual(dropRequiredIds(nodes, ["parent-a", "shared", "leaf", "lonely"]), ["parent-a", "lonely"],
-  "ids another listed id requires (directly or transitively) are dropped");
-assert.deepEqual(dropRequiredIds(nodes, ["parent-a", "shared"], { excluded: ["parent-a"] }), ["shared"],
-  "an excluded parent does not keep its dependency off the root list");
-assert.deepEqual(dropRequiredIds(nodes, ["shared", "leaf"]), ["shared"], "a mid-chain parent counts");
 
 assert.deepEqual(requiredBy(nodes, "shared").sort(), ["parent-a", "parent-b"]);
 assert.deepEqual(requiredBy(nodes, "shared", { activeIds: ["parent-b"] }), ["parent-b"],

@@ -427,16 +427,17 @@ for (const pkgId of packageIds) {
     ok("package", "disable", "dep-partial");
     ok("package", "disable", "dep-blocked");
 
-    // A version-1 registry listed dependencies as if they were chosen: reading one keeps the same
-    // effective set and drops the required ids from the roots; the next write stores version 2.
+    // A version-1 registry cannot tell a direct choice from a pulled-in dependency, so reading one
+    // keeps every listed id as a root; the next write stores version 2 with the child still a root.
     fs.writeFileSync(registryFile, JSON.stringify({ packages: ["dep-parent-a", "dep-shared", "dep-leaf", "dep-lonely"], disabled: [] }));
     assert.deepEqual(effective(), ["dep-leaf", "dep-lonely", "dep-parent-a", "dep-shared"], "upgrade leaves the effective set unchanged");
-    assert.deepEqual(stateScript("s.selectedRootIds(catalog).filter((id) => id.startsWith('dep-')).sort()"), ["dep-lonely", "dep-parent-a"]);
+    assert.deepEqual(stateScript("s.selectedRootIds(catalog).filter((id) => id.startsWith('dep-')).sort()"),
+      ["dep-leaf", "dep-lonely", "dep-parent-a", "dep-shared"], "a listed child of a listed parent stays a root");
     ok("package", "disable", "dep-lonely");
-    assert.deepEqual(registry().packages, ["dep-parent-a"], "the first write stores roots only");
+    assert.deepEqual(registry().packages, ["dep-parent-a", "dep-shared", "dep-leaf"], "the first write keeps the child roots");
     assert.equal(registry().schemaVersion, 2);
     ok("package", "disable", "dep-parent-a");
-    assert.deepEqual(effective(), [], "an upgraded dependency turns off with its last parent");
+    assert.deepEqual(effective(), ["dep-leaf", "dep-shared"], "a directly chosen dependency survives disabling its parent");
 
     // Live components do not make a dependency-only package a direct selection for adopt-live.
     fs.appendFileSync(path.join(tmp, ".claude", "CLAUDE.md"), "\n## Fixture rules dep-only\n");
