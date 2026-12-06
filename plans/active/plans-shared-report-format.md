@@ -383,3 +383,12 @@ owner reads the closing report of one run of each plan command and one no-plan d
       `roborepo plans report <plan> --command <command>` for that plan. Needs a person: judging
       real agent output across future sessions is the owner's read-through, which no script can
       run on chat output.
+
+## Review
+
+### Findings
+- [x] The checker-agent prompt let a term explained inline pass, so inline explanations stayed instead of moving to Terms — fixed (5f301783)
+- [x] `/plan-archive` copied only the status line and record, dropping the next step for a refused archive and leaving no plan path — fixed (5f301783)
+
+### Verification
+- Validation pass 1 at 633d7d64 (fresh-context subagent): two actionable fixes, fixed in 5f301783; one note (plan-write's stale "Record offer" wording) also fixed there
