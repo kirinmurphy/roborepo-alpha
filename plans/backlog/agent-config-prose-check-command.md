@@ -47,7 +47,7 @@ Two other facts shape the design:
 
   ```text
   $ bash scripts/build/render-rules.sh --check
-  mktemp: mkstemp failed on /var/folders/t6/…/T/tmp.QFMcKrJRFU: Operation not permitted
+  mktemp: mkstemp failed on <per-user-temp>/tmp.XXXXXXXXXX: Operation not permitted
   ```
 
   `bin/roborepo skill audit --check` and `run-checks.mjs` already pass inside the sandbox.
@@ -86,10 +86,10 @@ Substring matching also picks up any new file whose name happens to contain `ski
 
 ```mermaid
 flowchart LR
-  npm["npm run check:prose<br/>(sandboxed)"] --> runner["scripts/test/run-prose-checks.mjs"]
-  runner --> group["run-checks.mjs --group prose"]
-  runner --> rules["render-rules.sh --check"]
-  runner --> audit["skill-audit.mjs --check"]
+  npm["npm run check:prose<br/>(sandboxed)"] -->|invokes| runner["scripts/test/run-prose-checks.mjs"]
+  runner -->|runs| group["run-checks.mjs --group prose"]
+  runner -->|runs| rules["render-rules.sh --check"]
+  runner -->|runs| audit["skill-audit.mjs --check"]
 ```
 
 1. **A `prose` group** in `scripts/test/check-groups.json` lists the 17 files above by exact
