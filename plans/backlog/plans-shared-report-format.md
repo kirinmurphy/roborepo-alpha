@@ -19,8 +19,8 @@ plan command such as `/plan-close`, and work delivered without a plan.
 
 This plan gives every closing report one shape, owned by the response output rules. For plan
 commands, a new `roborepo plans report` command prints the three parts of a report that have a
-checkable answer: the status line, the next-step prompt, and the record (the plan's title, id,
-path, lifecycle folder, and branch). It reads them from the plan store, the `repo-plans` branch
+checkable answer: the status line, the next-step prompt, and the record (the plan's branch, and
+its path when no prompt carries it). It reads them from the plan store, the `repo-plans` branch
 that holds every plan, so they never depend on what the agent remembers.
 
 ## Context
@@ -94,18 +94,20 @@ left out, and each section after the status line starts with a labelled `━` se
 | What this plan is for | Plan summary | One sentence on the plan's goal, never the outcome of this run | Left out |
 | None | Terms (skip if familiar) | One line per term | One line per term |
 | What changed | What changed | Bullets or a diagram, then any sections the command adds | Bullets or a diagram |
-| Needs you, ending with the next command | Needs you | Decisions and actions, in order | Decisions and actions, in order |
+| Needs you, ending with the next command | Needs you | Only what must be settled before the next step, each as an action | Same |
+| None | Confirm or update | Defaults the work chose that the reader may change, as `Label: value`. Nothing here blocks the next step | Same |
 | None | Next step | Printed by the command | A fenced command with its arguments filled in, when one exists |
-| Record | Record | Printed by the command, plus non-default facts and the offer of detail | Left out |
+| Record | Record | Printed by the command, plus non-default facts. Nothing the status line or next step already shows | Left out |
 
 Sections a plan command adds today keep their place after What changed: Decisions worth knowing and
 Exceptions for `/plan-execute`, and Not verified for `/plan-promote`. Lines other rules fix at the
 end of a reply, such as `Verified:` lines, follow the Record.
 
-A plan report that fails to close:
+A plan report that fails to close. It has no Confirm or update section because nothing was left
+as a default:
 
 ```text
-**⛔ Not closed: "Approval survives clean merges"** · stays in review · needs you: 1
+**⛔ Not closed: "Approval survives clean merges" (a3f9c2k1)** · stays in review · needs you: 1
 
 ━━ Plan summary ━━━━━━━━━━━━━━━━━━━━
 Keeps a plan's approval valid after main is merged in cleanly.
@@ -117,15 +119,21 @@ Keeps a plan's approval valid after main is merged in cleanly.
 - Nothing was closed. The branch has two commits newer than the approval.
 
 ━━ Needs you ━━━━━━━━━━━━━━━━━━━━━━━
-1. Approval: stale, two commits are newer than it
+1. Approve the two commits made after your approval
 
 ━━ Next step ━━━━━━━━━━━━━━━━━━━━━━━
 <the prompt the command printed, in a fenced block>
 
 ━━ Record ━━━━━━━━━━━━━━━━━━━━━━━━━━
-- Plan: "Approval survives clean merges" (a3f9c2k1), plans/review/git-approval-clean-merges.md
-- Lifecycle: review
 - Branch: git-approval-clean-merges
+```
+
+A Confirm or update section, from a report that created a plan:
+
+```text
+━━ Confirm or update ━━━━━━━━━━━━━━━
+1. Priority: unranked
+2. Filename prefix: plans, alternative: agent-config
 ```
 
 Three marks carry the outcome:
@@ -138,7 +146,8 @@ Three marks carry the outcome:
 
 The status line carries the outcome of the run and the Plan summary carries the plan's goal; neither
 repeats the other. In plan and no-plan reports alike, the agent ends the status line with ` · needs you: <n>`, the
-number of items under Needs you, or ` · needs you: nothing`. The command does not print this part:
+number of items under Needs you, or ` · needs you: nothing`. Items under Confirm or update are not
+counted. The command does not print this part:
 its `statusLine` is copied unchanged and the count is added after it.
 
 The response output rules also gain these rules:
@@ -146,7 +155,7 @@ The response output rules also gain these rules:
 | Rule | Applies to |
 | --- | --- |
 | Retries, sandbox reruns, and tool workarounds are left out unless one left something for the reader to do | Every reply |
-| A fact or a Needs-you item is written as `Label: value`, such as `Priority: unranked`, without listing choices the reader already knows they have | Every reply |
+| A fact is written as `Label: value`, such as `Priority: unranked`, and a Needs-you item as an action, such as `Approve the two new commits`. Neither lists choices the reader already knows they have | Every reply |
 | An existing feature is named, not explained. A feature is explained only when this work changes how it behaves | Every reply |
 | Prose is cut to the fewest words that keep the context a cold reader needs | Every reply |
 | A term the reader may not know is explained once, in the Terms section | Closing reports |
@@ -217,6 +226,10 @@ information and not a gate. When it does not resolve, the command exits 1 with t
 prints nothing else; a `/plan-write` run whose first save was refused then writes `⛔ Not saved`
 itself, with the path of the draft file. `--json` returns three fields: `statusLine`, `nextSteps` (a list of
 label and prompt pairs, empty when there is no next step), and `record` (a list of lines).
+
+The status line the command prints holds the plan's title and id, and the next-step prompt holds
+its path. The record therefore holds only the branch, when the plan has one, and the plan's path
+when there is no next-step prompt.
 
 The command's logic lives in a new module, `modules/plan-suite/report-lines.mjs`. It reuses the
 approval reader behind `roborepo plans approval`, which is why it takes `--base`.
