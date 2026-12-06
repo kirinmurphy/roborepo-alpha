@@ -27,6 +27,7 @@ try {
   testCodexApplyPatchCountsAsEdit();
   testShellEditOnCleanTreeIsSinceLastTest();
   testCaptureRunsNoProgramFromRepositoryConfig();
+  testTelemetryFoldersAndFilesArePrivate();
   console.log("telemetry capture signals: checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -271,4 +272,22 @@ function testCaptureRunsNoProgramFromRepositoryConfig() {
   const record = spoolRecords().find((r) => r.session_id === base.session_id && r.event === "PreToolUse");
   assert.match(record.intervening.diff_fingerprint, /^[a-f0-9]+$/, "capture still fingerprints the diff");
   assert.deepEqual(ran(), [], "capture ran no program from the repository's config");
+}
+
+// The spool and collector record what ran in each session, so only this user can read them.
+function testTelemetryFoldersAndFilesArePrivate() {
+  if (process.platform === "win32") return;
+  const mode = (file) => fs.statSync(file).mode & 0o777;
+  const telemetry = path.join(tmp, ".roborepo/telemetry");
+  // A folder an earlier version left group- and world-readable is closed by the next capture.
+  for (const dir of ["spool", "collector"]) fs.chmodSync(path.join(telemetry, dir), 0o755);
+  fs.rmSync(path.join(telemetry, "spool", "claude.jsonl"), { force: true });
+  const base = { session_id: "sess-private-files", cwd: repoRoot };
+  capture(base, { event: "SessionStart" });
+  capture({ ...base, tool_name: "Bash", tool_use_id: "tu_m1", tool_input: { command: "npm test" } }, { event: "PreToolUse" });
+  for (const dir of ["spool", "collector"]) assert.equal(mode(path.join(telemetry, dir)), 0o700, `the ${dir} folder is private`);
+  assert.equal(mode(path.join(telemetry, "spool", "claude.jsonl")), 0o600, "a new spool file is private");
+  const collected = fs.readdirSync(path.join(telemetry, "collector"), { withFileTypes: true }).filter((entry) => entry.isFile());
+  assert.ok(collected.length > 0, "captures wrote collector files");
+  for (const entry of collected) assert.equal(mode(path.join(telemetry, "collector", entry.name)), 0o600, `collector file ${entry.name} is private`);
 }

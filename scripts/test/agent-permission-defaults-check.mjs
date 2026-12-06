@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { claudePermissions, renderCodexRules } from "../harnesses/permissions-render.mjs";
 import { renderGeminiPolicyRules } from "../harnesses/gemini/policy-toml.mjs";
 import { ROBOREPO_UNSANDBOXED_SUBCOMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
+import { setCommandBucket } from "../cli/config-mutate.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -87,5 +88,16 @@ for (const command of ["roborepo telemetry", "roborepo git"]) {
 }
 for (const command of ["roborepo telemetry status", "roborepo telemetry report", "roborepo git inventory", "roborepo plans validate", "roborepo plans repair", "roborepo plans sync-base"]) {
   assert.ok(claude.allow.includes(`Bash(${command}:*)`), `${command} stays allowed`);
+}
+
+// A personal command rule is written into each harness's own rule format, so a token that would
+// widen the rule (`*`) or end the string it is written into (a quote, a backslash, a control
+// character) is refused before anything is read or written.
+for (const tokens of [["*"], ["git", "*"], ["rm", "-rf*"], ["echo", 'a"b'], ["echo", "a'b"], ["echo", "a\\b"], ["echo", "a\nb"], ["echo", "a\u0000b"]]) {
+  for (const bucket of ["allow", "ask", "deny"]) {
+    const refused = setCommandBucket(tokens, bucket);
+    assert.equal(refused.ok, false, `${JSON.stringify(tokens)} is refused as a ${bucket} rule`);
+    assert.match(refused.message, /a permission rule cannot carry/);
+  }
 }
 console.log("agent-permission-defaults-check passed for Claude, Codex, and Gemini.");

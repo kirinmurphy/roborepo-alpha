@@ -1029,9 +1029,13 @@ function backupTelemetry() {
   return dest;
 }
 
+// Readable by this user only, as telemetry-capture.mjs creates them: both hold a record of what
+// ran in each session.
 function ensureTelemetryDirs() {
-  fs.mkdirSync(telemetrySpoolDir, { recursive: true });
-  fs.mkdirSync(telemetryCollectorDir, { recursive: true });
+  for (const dir of [telemetrySpoolDir, telemetryCollectorDir]) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(dir, 0o700);
+  }
 }
 
 function telemetryStatePath() {

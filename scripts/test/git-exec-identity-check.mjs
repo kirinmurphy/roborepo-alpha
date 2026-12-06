@@ -8,6 +8,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { agentGitConfigPaths, defaultRunGit, defaultRunGitSync, runGitProcess, runGitProcessSync } from "../../modules/repositories/git-exec.mjs";
 import { githubProvider } from "../../modules/forge/providers/github/index.mjs";
+import { collectGitContext } from "../../modules/developer-runtime/git.mjs";
 import { fakeManifest, fakeProvider } from "./fixtures/forge-fake-provider/index.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-git-identity-"));
@@ -274,6 +275,30 @@ try {
     const refused = await defaultRunGit(later, ["status", "--porcelain"]);
     assert.equal(refused.ok, false);
     assert.match(refused.error, /could not read the repository's Git config/);
+  }
+
+  // --- A ref named like an option is read as a revision ------------------------------------------
+  // Runtime builds revisions from the upstream a branch's config names. `refs/heads/--output=<file>`
+  // is a valid ref, and `git log` would treat it as its --output option and write the file.
+  {
+    setPairs([]);
+    const optionRepo = path.join(root, "option-ref");
+    const written = path.join(root, "written-by-log");
+    const git = (...args) => {
+      const result = spawnSync("git", args, { cwd: optionRepo, encoding: "utf8" });
+      assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+    };
+    fs.mkdirSync(optionRepo);
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "init");
+    git("update-ref", `refs/heads/--output=${written}`, "HEAD");
+    git("commit", "-q", "--allow-empty", "-m", "ahead of the upstream");
+    git("config", "branch.main.remote", ".");
+    git("config", "branch.main.merge", `refs/heads/--output=${written}`);
+    const context = await collectGitContext(optionRepo);
+    assert.equal(context.upstream, `--output=${written}`, "the fixture's upstream is named like an option");
+    assert.ok(!fs.existsSync(written), "no Git read treated the upstream's name as an option");
+    assert.ok(Number.isInteger(context.upstreamTipAt), "and the upstream was still read as a revision");
   }
 
   console.log("git-exec identity check passed");
