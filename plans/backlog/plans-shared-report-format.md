@@ -90,7 +90,7 @@ left out, and each section after the status line starts with a labelled `━` se
 
 | Today's plan report | New shape | Plan report | No-plan report |
 | --- | --- | --- | --- |
-| Headline | Status line | Printed by the command | Written from the marks below |
+| Headline | Status line | Printed by the command, then the needs-you count | Written from the marks below, then the needs-you count |
 | What this plan is for | Plan summary | One sentence on the plan's goal, never the outcome of this run | Left out |
 | None | Terms (skip if familiar) | One line per term | One line per term |
 | What changed | What changed | Bullets or a diagram, then any sections the command adds | Bullets or a diagram |
@@ -105,7 +105,7 @@ end of a reply, such as `Verified:` lines, follow the Record.
 A plan report that fails to close:
 
 ```text
-**⛔ Not closed: "Approval survives clean merges"** · stays in review · 1 thing needs you
+**⛔ Not closed: "Approval survives clean merges"** · stays in review · needs you: 1
 
 ━━ Plan summary ━━━━━━━━━━━━━━━━━━━━
 Keeps a plan's approval valid after main is merged in cleanly.
@@ -137,8 +137,9 @@ Three marks carry the outcome:
 | ⛔ | The work did not reach its goal. Needs you says what is missing |
 
 The status line carries the outcome of the run and the Plan summary carries the plan's goal; neither
-repeats the other. After the command's status line, the agent appends the number of items under
-Needs you, or "nothing needs you".
+repeats the other. In plan and no-plan reports alike, the agent ends the status line with ` · needs you: <n>`, the
+number of items under Needs you, or ` · needs you: nothing`. The command does not print this part:
+its `statusLine` is copied unchanged and the count is added after it.
 
 The response output rules also gain these rules:
 
@@ -226,7 +227,7 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 | `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, and the rules above. Remove the lines the new text replaces |
 | `scripts/test/response-output-rules-check.mjs` | Raise the line budget to at most 100, and assert the shape renders in every harness |
 | `globals/packages/plan-suite/package.config.json` | Add `response-output` to `requires`. A required package is turned on with its parent (`requiredClosure` in `scripts/cli/package-graph.mjs`) |
-| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section with the plan columns above and the instruction to run the command. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
+| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section with the plan columns above, the instruction to run the command, and the needs-you count that ends the status line. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
 | Report sections of the six plan-command skills, and `plan-execute/references/final-report.md` | Remove headline wording, the next-command row, `/plan-promote`'s pasteable snippet, and `/plan-close`'s hand-off prompt wording; point to the command's output |
 | `globals/packages/feature-verification/skills/feature-verification/SKILL.md` | Make a diagram the default evidence for a relationship, sequence, or before/after, and a screenshot optional unless the screen is the evidence |
 | `local/skills/roborepo-development/SKILL.md` | Add a gate under "Operational judgment": a step with a defined procedure or a checkable answer is built as a command, hook, or test, citing goal 6 |
@@ -278,6 +279,8 @@ Acceptance criteria:
   budget.
 - Turning on the plan suite turns on the response output rules.
 - No plan-command skill contains its own headline wording or next-command snippet.
+- The shared plan report template and the response output rules both state the needs-you count
+  that ends the status line, in the same wording.
 
 Checks to run:
 
