@@ -413,11 +413,19 @@ These default-allow behaviors cover the named workflow operations.
 | --- | --- |
 | `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery update-main` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
-| `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks |
+| `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |
+| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update; Gemini always asks |
 
 `roborepo scratch` checks the folder name, writes only under `~/.roborepo/scratch/`, and prunes
 scratch folders past the store's bounds without a prompt. The guarded delivery commands validate their repository, branch, and head targets before acting.
+
+These commands run outside the shell sandbox, so each one is allowed only because it checks what it
+acts on. Other `roborepo` commands are allowed only when they are read-only and listed by name
+(`telemetry status`, `telemetry report`, `telemetry oracle`, `git inventory`,
+`git worktrees archives`): a whole namespace such as `roborepo git` is never allowed. The
+`discard-local-data` behavior prompts for the three that erase data or remove a worktree:
+`telemetry disable`, `telemetry purge`, and `git worktrees discard`.
 The lifecycle commands retain their transition, synchronization, and process guards. The plan-store
 allow covers shell invocation. The archive and close skills still require their workflow approvals. Raw fetch and GitHub commands follow their
 existing policies: the prompts for `gh pr edit` and `gh pr ready`, and the denials for `gh pr merge`,

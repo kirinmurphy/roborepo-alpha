@@ -4,10 +4,21 @@
 // Default: no-store, correct for the token-bearing HTML pages and the live API JSON. Static-asset
 // handlers pass `headers` to override (ETag + no-cache) so browsers can revalidate CSS/JS with a
 // cheap 304 instead of re-downloading on every page nav.
+//
+// A portal page carries the token its own requests use and controls that change permissions, so it
+// never renders inside another page's frame: a framing page could lay its own content over those
+// controls and collect the clicks. Both headers say the same thing; older browsers read only the
+// second.
+const NO_FRAMING = {
+  "Content-Security-Policy": "frame-ancestors 'none'",
+  "X-Frame-Options": "DENY",
+};
+
 export function send(res, status, type, body, headers) {
   res.writeHead(status, {
     "Content-Type": type,
     "Cache-Control": "no-store",
+    ...(/^text\/html\b/i.test(type) ? NO_FRAMING : {}),
     ...headers,
   });
   res.end(body);

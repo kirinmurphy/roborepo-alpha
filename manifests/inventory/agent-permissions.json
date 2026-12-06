@@ -543,20 +543,12 @@
     {
       "id": "inspect-install",
       "label": "Inspect roborepo state",
-      "description": "Read-only roborepo namespaces (doctor, telemetry, git, index, config show, plans validate/repair, package list/inspect/status/validate). Safe to run unattended; none of them mutate config.",
+      "description": "Read-only roborepo commands (doctor, index, runtime, version, telemetry status/report/oracle, git inventory, git worktrees archives, package list/inspect/status/validate). Safe to run unattended: none of them changes config, data, or a checkout. Each telemetry and git command is listed by name, so one that changes state is never covered by its namespace.",
       "kind": "commands",
       "commands": [
         [
           "roborepo",
           "doctor"
-        ],
-        [
-          "roborepo",
-          "telemetry"
-        ],
-        [
-          "roborepo",
-          "git"
         ],
         [
           "roborepo",
@@ -569,16 +561,6 @@
         [
           "roborepo",
           "version"
-        ],
-        [
-          "roborepo",
-          "plans",
-          "validate"
-        ],
-        [
-          "roborepo",
-          "plans",
-          "repair"
         ],
         [
           "roborepo",
@@ -599,6 +581,32 @@
           "roborepo",
           "package",
           "validate"
+        ],
+        [
+          "roborepo",
+          "telemetry",
+          "status"
+        ],
+        [
+          "roborepo",
+          "telemetry",
+          "report"
+        ],
+        [
+          "roborepo",
+          "telemetry",
+          "oracle"
+        ],
+        [
+          "roborepo",
+          "git",
+          "inventory"
+        ],
+        [
+          "roborepo",
+          "git",
+          "worktrees",
+          "archives"
         ]
       ],
       "bucket": "allow",
@@ -607,13 +615,9 @@
     {
       "id": "plan-store-commands",
       "label": "Read and change plans",
-      "description": "The named roborepo plans commands: read, save, order, approve, lifecycle moves, and their gates. These are the only way plan files change: each one validates the change and commits it to the plans branch, so an agent needs neither direct writes to the plans worktree nor arbitrary Git commands there.",
+      "description": "The named roborepo plans commands: read, validate, repair, save, order, approve, lifecycle moves, and their gates. These are the only way plan files change: each one validates the change and commits it to the plans branch, so an agent needs neither direct writes to the plans worktree nor arbitrary Git commands there.",
       "kind": "commands",
       "commands": [
-        [
-          "roborepo",
-          "update"
-        ],
         [
           "roborepo",
           "plans",
@@ -693,15 +697,40 @@
           "roborepo",
           "plans",
           "landed"
+        ],
+        [
+          "roborepo",
+          "plans",
+          "validate"
+        ],
+        [
+          "roborepo",
+          "plans",
+          "repair"
         ]
       ],
       "bucket": "allow",
       "category": "files"
     },
     {
+      "id": "apply-roborepo-update",
+      "label": "Bring the install up to date",
+      "description": "roborepo update: re-applies generated config, hooks, and the permission policy from the application folder, so agents can bring a checkout's install up to date after a merge without a prompt. Where the push guard hook runs (Claude, Codex), it asks first when the permission policy or the hooks' source differs from what the last update applied: a merge that changed them, or an agent's own edit. Codex cannot ask, so there the agent is refused and the developer runs it. Harnesses without that hook (Gemini) keep a prompt.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "update"
+        ]
+      ],
+      "bucket": "allow",
+      "allowGuardedByHook": true,
+      "category": "configuration"
+    },
+    {
       "id": "mutate-harness-config",
       "label": "Change harness configuration",
-      "description": "roborepo namespaces that rewrite generated config or installed state (update, maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
+      "description": "roborepo namespaces that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
       "kind": "commands",
       "commands": [
         [
@@ -805,6 +834,32 @@
         [
           "roborepo",
           "uninstall"
+        ]
+      ],
+      "bucket": "ask",
+      "category": "configuration"
+    },
+    {
+      "id": "discard-local-data",
+      "label": "Discard local data",
+      "description": "roborepo commands that switch telemetry capture off, erase captured telemetry, or permanently remove a worktree (telemetry disable, telemetry purge, git worktrees discard). They run outside the shell sandbox and cannot be undone, so each one prompts.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "telemetry",
+          "disable"
+        ],
+        [
+          "roborepo",
+          "telemetry",
+          "purge"
+        ],
+        [
+          "roborepo",
+          "git",
+          "worktrees",
+          "discard"
         ]
       ],
       "bucket": "ask",

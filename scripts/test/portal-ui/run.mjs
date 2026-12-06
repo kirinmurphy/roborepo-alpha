@@ -91,6 +91,8 @@ const machineEnv = {
   GIT_COMMITTER_NAME: "Portal UI",
   GIT_COMMITTER_EMAIL: "portal-ui@example.invalid",
   ROBOREPO_STATE_ROOT: stateDir,
+  // Plan fixtures use a local bare repository as their origin.
+  ROBOREPO_ALLOW_LOCAL_GIT_REMOTES: "1",
   ...fakeGhEnv,
 };
 const server = spawn(

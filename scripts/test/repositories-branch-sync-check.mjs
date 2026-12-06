@@ -9,6 +9,10 @@ import { collectBranchSyncFacts } from "../../modules/repositories/branch-sync.m
 import { defaultRunGit } from "../../modules/repositories/git-exec.mjs";
 import { refreshRemote, pushBranchToUpstream } from "../../modules/repositories/git-remote-operations.mjs";
 
+// These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
+// refuse outside a check.
+process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES = "1";
+
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-branch-sync-"));
 isolateGitConfig(tempRoot);
 

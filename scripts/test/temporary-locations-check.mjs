@@ -7,6 +7,7 @@
 // an agent could fill it forever unseen. The list is read by the Claude read/write scopes, both shell
 // sandboxes, the repository-boundary hook, and the delete guard; this check fails when any of them
 // stops covering an entry, and when a retention-store entry disagrees with the retention registry.
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -100,7 +101,7 @@ try {
   const result = spawnSync(process.execPath, [path.join(repoRoot, "globals/system/hooks/claude/prune-side-session-notes.mjs")], {
     input: "{}",
     encoding: "utf8",
-    env: { ...process.env, HOME: fakeHome, REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: path.join(fakeHome, ".roborepo") },
+    env: { ...process.env, HOME: fakeHome, ROBOREPO_STATE_ROOT: seedHookSnapshot(path.join(fakeHome, ".roborepo")) },
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, "", "the prune hook prints nothing on stdout");
@@ -110,7 +111,7 @@ try {
   // No notes folder at all (Linux, or no side sessions yet) is a quiet no-op.
   fs.rmSync(notes, { recursive: true, force: true });
   const absent = spawnSync(process.execPath, [path.join(repoRoot, "globals/system/hooks/claude/prune-side-session-notes.mjs")], {
-    input: "{}", encoding: "utf8", env: { ...process.env, HOME: fakeHome, REPO_ROOT: repoRoot },
+    input: "{}", encoding: "utf8", env: { ...process.env, HOME: fakeHome, ROBOREPO_STATE_ROOT: path.join(fakeHome, ".roborepo") },
   });
   assert.equal(absent.status, 0);
   assert.equal(absent.stdout + absent.stderr, "");

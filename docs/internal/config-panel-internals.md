@@ -338,10 +338,16 @@ every provider renders them; `delete-files` and `switch-branches` depend on the 
 | `delete-files` | Default `ask` → `allow` | Claude's shell sandbox confines deletes; `protected-branch-push.mjs` asks (Codex: denies) before deletes and discarded work in a checkout on a protected branch. Gemini has neither |
 | `merge-pull-requests` | New, default `deny` | Split from `change-github-directly` so it shows as its own row; agents never merge into the base branch. The protected-branch hook's `HOST_CLIS.github.denied` list also names `pr merge`, for the flag-first form |
 | `push-code` | Default stays `ask`; `askDecidedByHook` | Claude renders no rule for its ask (`permissions-render.mjs`), because an ask rule outranks the protected-branch hook's allow of a verified push; the hook asks about the rest. Codex and Gemini render it as before. Under the GitHub agent identity, Claude keeps this default (no `git push` rule), while Codex renders its `agentIdentityBucket` (`allow`) |
+| `apply-roborepo-update` | New, default `allow`; `allowGuardedByHook` | `roborepo update`, split from `mutate-harness-config` so agents can update after a merge. `protected-branch-push.mjs` asks (Codex: refuses) while the permission policy in the application folder differs from what the last update applied (`hook-snapshot.mjs` `POLICY_ENTRIES`). Gemini runs no such hook, so its render keeps `ask` unless a personal override says otherwise |
 | `switch-branches` | Default stays `ask` | `git checkout *` and `git switch *` are now in `excludedCommands`, because the desktop app runs sandboxed commands without consulting ask rules. `protected-branch-push.mjs` denies, not asks, a move of a checkout on a protected branch and creating and checking out a branch in the primary checkout; its deny outranks this ask |
 
-`plan-store-commands` and `plan-lifecycle` (`roborepo plans sync-base` and `stop-servers`) together
-pre-approve every plans subcommand a plan workflow runs. A plans command that is piped or redirected stays sandboxed, cannot
+`plan-store-commands` (which includes `plans validate` and `plans repair`) and `plan-lifecycle`
+(`roborepo plans sync-base` and `stop-servers`) together pre-approve every plans subcommand a plan
+workflow runs. They are two of the four guarded allow behaviors whose commands run outside the shell
+sandbox; `guarded-delivery` and `check-github-identity` are the others.
+`agent-permission-defaults-check.mjs` fails when any other allowed `roborepo` command overlaps the
+sandbox exclusion list (`ROBOREPO_UNSANDBOXED_SUBCOMMANDS`) without being a read-only command it
+lists by name, so a new unsandboxed command prompts until someone reviews it. A plans command that is piped or redirected stays sandboxed, cannot
 lock the plans store, and prompts when retried outside the sandbox.
 
 ## Codex credential profiles
