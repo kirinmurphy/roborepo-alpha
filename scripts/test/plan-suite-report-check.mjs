@@ -230,7 +230,7 @@ try {
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-start"], { cwd: root }).status, 2, "an unknown command is a usage error");
   assert.equal(roborepo(["plans", "report", "back0001"], { cwd: root }).status, 2, "--command is required");
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-write", "--outcome", "maybe"], { cwd: root }).status, 2, "an unknown outcome is a usage error");
-  for (const extra of [["--outcome"], ["--outcome="], ["--next"], ["--base"]]) {
+  for (const extra of [["--outcome"], ["--outcome="], ["--next"], ["--base"], ["--base", "--json"], ["--outcome", "--json"]]) {
     assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-write", ...extra], { cwd: root }).status, 2, `${extra[0]} with no value is a usage error`);
   }
   assert.equal(git(store, "status", "--porcelain"), "", "reporting changes nothing in the store");

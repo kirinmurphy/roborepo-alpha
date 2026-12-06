@@ -242,8 +242,8 @@ function plansApprovalCommand(args) {
 // gate; 1 with only the reason when it does not; 2 on a usage error. Read-only.
 function plansReportCommand(args) {
   const { flags, positional } = parseArgs(args, ["command", "outcome", "base", "next"]);
-  // An option given without a value is a usage error, never its default.
-  const missingValue = ["command", "outcome", "base", "next"].some((name) => name in flags && !flags[name]);
+  // An option given without a value, or followed by another option, is a usage error, never its default.
+  const missingValue = ["command", "outcome", "base", "next"].some((name) => name in flags && (!flags[name] || flags[name].startsWith("--")));
   const outcome = flags.outcome ?? "done";
   const next = flags.next ?? null;
   if (missingValue || !positional[0] || !REPORT_COMMANDS.includes(flags.command) || !REPORT_OUTCOMES.includes(outcome) || (next !== null && !REPORT_NEXT.includes(next))) {
@@ -262,13 +262,14 @@ function plansReportCommand(args) {
     return reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main" });
   };
   let result;
-  // Another session can move a plan between the snapshot and a later read of its file; a fresh
-  // snapshot then finds it in its new folder.
+  // Another session can move a plan while it is read: between the snapshot and a later read of its
+  // file (ENOENT), or between the folder scans, which then miss it (PLAN_NOT_FOUND). A fresh
+  // snapshot finds it in its new folder; a plan that is really missing fails on the last attempt.
   for (let attempt = 1; !result; attempt += 1) {
     try {
       result = report();
     } catch (err) {
-      if (err?.code === "ENOENT" && attempt < 3) continue;
+      if (["ENOENT", "PLAN_NOT_FOUND"].includes(err?.code) && attempt < 3) continue;
       return failDomain(err, flags.json);
     }
   }
