@@ -1,6 +1,6 @@
 ---
 id: 1kjuxqqi
-next_action: Answer the open question on which next step /plan-close shows for a superseded or abandoned plan; then run /plan-execute on this plan to finish and submit it for review.
+next_action: Run /plan-review on this plan to review the shared report format and record approval.
 blocked_by: []
 depends_on: []
 related: ["9671042v", "kqgr1d65"]
@@ -348,27 +348,14 @@ owner reads the closing report of one run of each plan command and one no-plan d
 | An agent skips the command and writes its own status line | The owner's read-through after landing. A code check of chat output is outside this plan |
 | A user who turned `response-output` off has it turned on by the new requirement | Named in the Config Control Panel doc update |
 
-## Open Questions
-
-- **Which next step does `/plan-close` show when its verdict is Superseded or Abandoned?** For
-  those verdicts `plan-close/references/verdict.md` stops and sends the user to `/plan-archive`, but
-  the plan is still in `review/`, so `roborepo plans report --command plan-close` prints the
-  `/plan-review` prompt (approval not fresh) or the `/plan-close` prompt (approval fresh). Copied
-  unchanged, the report says "archive it" under Needs you and gives a review or close prompt under
-  Next step.
-  - Option A: add an option to the report command, such as `--next plan-archive`, that replaces the
-    next step with the `/plan-archive` prompt. Pro: the prompt stays code-built and pasteable. Con:
-    widens the command's interface for two rare verdicts.
-  - Option B: tell `/plan-close` to leave the Next step section out for these verdicts and name
-    `/plan-archive` under Needs you. Pro: no code change. Con: the one place a plan report writes
-    its own next command, which the plan exists to stop.
-  - Option C: accept the mismatch and record it. Con: a reader may review or close work meant to be
-    archived.
-  - Recommendation: A. Escalated rather than decided because it changes the report command's
-    interface and the plan's design does not cover it.
-  - Blocks: the unchecked review finding above, and so the move to review.
-
 ## Decision Log
+
+- **`/plan-close` gives a superseded or abandoned plan the `/plan-archive` prompt through
+  `--next plan-archive`** (user's answer, 2026-12-06: "A: add an option"). The plan is still in
+  `review/`, so the folder's next step would be a review or close prompt. The option replaces the
+  next steps with the plan's archive prompt, and none for a completed or archived plan.
+  Alternatives: leave Next step out and name `/plan-archive` under Needs you, or accept the
+  mismatch. Chosen so the prompt stays built by code.
 
 - **Status line format.** The command prints `**<mark> <words>: "<title>" (<id>)**`, adding
   ` · stays in <folder>` to the failure wording of commands whose goal is a folder. A plan directly
@@ -422,7 +409,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - [x] `/plan-execute` steps still told the agent to write "awaits `/plan-review`" and "`/plan-review` should run again" itself — fixed (721bcc4e), with assertions added
 - [x] The response output rules' Close bullet still told every reply, closing reports included, to end with what needs the reader, conflicting with Next step and Record coming last — fixed (f58f2f02)
 - [x] `/plan-execute`'s Confirm or update overlapped Decisions worth knowing, so one decision could land in both — fixed (f58f2f02)
-- [ ] Which next step `/plan-close` shows when its verdict is Superseded or Abandoned — escalated, see Open Questions
+- [x] Which next step `/plan-close` shows when its verdict is Superseded or Abandoned — decided by the user (option A), added as `--next plan-archive` (adf14192)
 
 ### Verification
 - Validation pass 1 at 633d7d64 (fresh-context subagent): two actionable fixes, fixed in 5f301783; one note (plan-write's stale "Record offer" wording) also fixed there
