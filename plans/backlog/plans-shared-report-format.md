@@ -160,7 +160,8 @@ roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] 
 ```
 
 The plan skill runs it once with `--json`, immediately before writing the report, and copies the
-returned status line, next-step prompts, and record lines unchanged. Without `--json` the command
+returned status line, next-step prompts, and record lines unchanged. The only addition is the
+needs-you count the agent appends to the status line, described under the shared shape. Without `--json` the command
 prints the same lines as text for a person. It changes nothing in the store.
 
 ```mermaid
@@ -224,7 +225,7 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 
 | Area | Change |
 | --- | --- |
-| `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, and the rules above. Remove the lines the new text replaces |
+| `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, the needs-you count that ends the status line, and the rules above. Remove the lines the new text replaces |
 | `scripts/test/response-output-rules-check.mjs` | Raise the line budget to at most 100, and assert the shape renders in every harness |
 | `globals/packages/plan-suite/package.config.json` | Add `response-output` to `requires`. A required package is turned on with its parent (`requiredClosure` in `scripts/cli/package-graph.mjs`) |
 | `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section with the plan columns above, the instruction to run the command, and the needs-you count that ends the status line. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
@@ -256,7 +257,8 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 ### Phase 3: plan skills
 
 - [ ] Update `scripts/test/plan-suite-skills-check.mjs` to the new template wording, and to assert
-      that no plan skill carries its own headline or next-command wording. See it fail.
+      that no plan skill carries its own headline or next-command wording, and that the template
+      states the needs-you count in the wording the response output rules use. See it fail.
 - [ ] Rewrite the shared plan report template and its cold-reader check.
 - [ ] Update the report sections of the six plan-command skills and `final-report.md`.
 
