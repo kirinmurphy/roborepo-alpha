@@ -1,10 +1,10 @@
 ---
 id: k3tgtn8s
-next_action: Run /plan-promote to prepare this plan for implementation, including checking how Codex's sandbox handles the new roborepo delivery worktree command.
+next_action: Decide how Codex creates worktrees without approval (Open Questions), then rerun /plan-promote to move the plan to ready.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
-reviewed_commit: 4ce6f68809580c09a6e5028e873e03f926fbf002
+reviewed_commit: 6d5608c7358f4ada52babe8229bc2a3774d4378f
 worktree:
 ---
 
@@ -86,6 +86,29 @@ Checked on December 5, 2026, from this machine's Claude settings and transcripts
   `manifests/inventory/agent-permissions.json`, so they run without approval. There is no RoboRepo
   command that creates a worktree; `roborepo git worktrees` only inspects, cleans up, and restores.
 
+### Why Codex cannot create a worktree inside its sandbox: verified evidence
+
+Checked on December 6, 2026, with Codex CLI 0.166.0's own sandbox (`codex sandbox`, macOS
+Seatbelt) on a fixture repo, in `workspace-write` mode with the worktree folder as a writable root
+and the primary checkout as the working directory:
+
+| Command | Result |
+| --- | --- |
+| `git worktree add --no-track -b feat-a <folder>/feat-a origin/main` | Fails: cannot create `.git/refs/heads/feat-a.lock` (Operation not permitted). Codex keeps `.git` read-only even inside a writable root |
+| `git fetch origin` | Fails: cannot open `.git/FETCH_HEAD` |
+| `git worktree add` with `.git/worktrees`, `.git/refs`, and `.git/logs` added as writable | Succeeds. Git warns that it cannot write `.git/packed-refs.lock` and exits 0, the same warning the plans store grants already accept |
+
+By default Codex runs a command its rules allow inside its sandbox. The repo shows this:
+`scripts/harnesses/codex/plans-store-grants.mjs` exists because `roborepo plans save`, which
+`rules/roborepo.rules` allows, failed in Codex on the store worktree's `index.lock` until its exact
+Git paths were granted. Run that way, `roborepo delivery worktree` would fail as above.
+
+Codex 0.166.0 also lets the agent ask to run a command outside the sandbox. Its built-in
+instructions, read from the binary, say such a request needs no approval when an allow rule
+matches: the agent runs the command "outside the sandbox" if a rule "allows it to run
+unrestricted". Whether a RoboRepo `prefix_rule(..., decision="allow")` line counts, and whether
+the agent asks for it reliably, was not tested with a live Codex agent. See Open Questions.
+
 ### Current state
 
 Three pieces of code each know part of the worktree folder, and they disagree:
@@ -101,7 +124,12 @@ Other facts the design builds on:
 - `scripts/cli/permissions-render.mjs` (`permissionOptionsForProvider`) calls a provider's optional
   `permissions.workspaceRoots({ cwd })` and `permissions.writablePaths({ cwd })` during
   `roborepo update` and passes the results to that provider's `permissions.render`. Codex is the only
-  implementer.
+  implementer, and Codex's render is the only one that reads `workspaceRoots`: Claude's and
+  Gemini's renders ignore the option.
+- `scripts/harnesses/permission-workspace-roots.mjs` sits in shared harness code but only the Codex
+  adapter calls it. The Codex render functions themselves (`renderCodexConfig`,
+  `renderCodexRules`) also live in the shared `scripts/harnesses/permissions-render.mjs`; that
+  older leak is not this plan's to move.
 - Platform code already reads worktrees in-process, without spawning Git:
   `repositoryGitDirs()` and `locateStore()` in `modules/plan-suite/plan-store.mjs` find a checkout's
   common Git directory and its plan store worktree, and `linkedWorktrees()` in
@@ -109,7 +137,10 @@ Other facts the design builds on:
   `repositoryFamily()` in `globals/harnesses/claude/hooks/repo-write-scope.mjs` keeps its own copy
   of that logic, because installed hooks cannot import relative paths.
 - `repositoryRecordFor()`, which finds a repo's registry record, lives in
-  `scripts/cli/worktree-policy.mjs`, outside `modules/`.
+  `scripts/cli/worktree-policy.mjs`, outside `modules/`. Its only other caller is
+  `scripts/cli/worktree-cleanup.mjs`.
+- `linkedWorktrees()` reads Git's administrative files and leaves out the reserved store worktree
+  unless asked. It spawns Git only for a reftable repo, to read a worktree's HEAD.
 - Installed Claude hooks are copies under `~/.claude/hooks/`. A hook that needs platform code finds
   the app root from `~/.roborepo/app-root.json` and imports the module from there:
   `globals/system/hooks/claude/prune-side-session-notes.mjs` already does this.
@@ -178,15 +209,21 @@ Rules:
   target. A folder that does not exist yet is returned as written.
 - A candidate is skipped when it is the home folder, a filesystem root, or contains the primary
   checkout. Trusting any of those would trust far more than worktrees. The next source applies.
-- The module depends only on `modules/`, so an installed hook can import it from the app root.
+- The module imports only from `modules/`, so an installed hook can import it from the app root.
   `repositoryRecordFor()` moves from `scripts/cli/worktree-policy.mjs` into
-  `modules/repositories/registry.mjs` for this, and its current callers import it from there.
+  `modules/repositories/registry.mjs` for this, and `worktree-cleanup.mjs` imports it from there.
+  Checked: everything `plan-store.mjs`, `registry.mjs`, and `worktree-inventory.mjs` import resolves
+  inside the app root. One path already leaves `modules/` (`modules/plan-suite/index.mjs` imports
+  `scripts/cli/markdown-render.mjs`, which imports nothing), and that is fine for a hook that loads
+  the module from the app root.
+- The module names no harness. Anything that only one harness needs lives in that harness's
+  provider (see section 3).
 
 Consumers after this plan:
 
 | Consumer | Change |
 | --- | --- |
-| `permission-workspace-roots.mjs` (Codex) | Its first root comes from `resolveWorktreeFolder`. Extra `workspaceRoots` entries from the plans config stay. A repo without a plan store now gets a root too (source 2 or 3) |
+| `permission-workspace-roots.mjs` | Becomes the platform default described in section 3: its first root comes from `resolveWorktreeFolder`, and the extra `workspaceRoots` entries from the plans config stay. A repo without a plan store now gets a root too (source 2 or 3). The Codex adapter stops calling it |
 | `worktree-policy.mjs` (cleanup) | `worktreeFolder()` returns the resolver's folder. Today it returns the plans config's `worktreeRoot` itself (`~/.worktrees`, which holds every repo's worktrees), so automatic cleanup may remove a worktree of this repo from anywhere under `~/.worktrees`. After this, only from `~/.worktrees/<repo name>`. This only narrows what cleanup may touch, and every roborepo worktree already lives in the narrower folder. `configuredRoot()` follows, so the portal's cleanup opt-in shows the same folder |
 | The rule text | Names the same three steps and says the folder is trusted |
 
@@ -202,20 +239,28 @@ The same module exports `worktreeEntryDecision({ cwd, target, stateRoot })`. It 
 4. `target` is not the plan store worktree that `locateStore()` returns. Step 2 already excludes it;
    this check keeps the rule explicit if `linkedWorktrees()` changes.
 
-Any error, unreadable file, or path that does not resolve returns `trusted: false`. The function
-never spawns Git.
+A relative `target` resolves against `cwd`. Any error, unreadable file, or path that does not
+resolve returns `trusted: false`. The function spawns no Git process of its own; it inherits
+`linkedWorktrees()`'s one exception for reftable repos. A worktree of a different repo nested
+inside the current one is not trusted, so entering it still prompts.
 
 ### 3. The provider capability
 
 The trust becomes an adapter method on the existing `permissions` group, so it needs no new
-capability flag:
+capability flag.
+
+Provider boundary: platform code (`modules/`, `scripts/cli/`, shared files under
+`scripts/harnesses/`) holds only the decision and the default, and names no harness. Logic that
+only one harness needs lives in that harness's provider: Claude's under
+`globals/harnesses/claude/` and `scripts/harnesses/claude/`, Codex's under
+`scripts/harnesses/codex/`. A provider changes the default only through its adapter's override.
 
 | Provider | How it trusts the folder | Where |
 | --- | --- | --- |
-| Default (any provider without an override) | Platform adds `resolveWorktreeFolder`'s folder to the `workspaceRoots` it passes to `permissions.render` during `roborepo update` | `scripts/cli/permissions-render.mjs` |
-| Codex | Uses the default. Its own `workspaceRoots` method keeps only the extra plans-config entries | `scripts/harnesses/codex/index.mjs` |
+| Default (any provider without an override) | Platform passes the trusted roots (`resolveWorktreeFolder`'s folder plus the plans config's extra `workspaceRoots`) to `permissions.render` as `workspaceRoots` during `roborepo update` | `scripts/cli/permissions-render.mjs`, reading `scripts/harnesses/permission-workspace-roots.mjs` |
+| Codex | Uses the default, which its render already turns into sandbox workspace roots. Its adapter drops its own `workspaceRoots` method, since the default now supplies the same roots | `scripts/harnesses/codex/index.mjs` |
 | Claude | Override: a runtime hook, since the safety check ignores every rendered setting. Its `permissions.trustWorktreeFolder` method returns nothing to render and names the hook | `scripts/harnesses/claude/index.mjs`, `globals/harnesses/claude/hooks/worktree-entry-trust.mjs` |
-| Gemini | Default. Whether its `render` turns workspace roots into a native setting is unverified, so Gemini may still prompt; this plan does not test it | `scripts/harnesses/gemini/` |
+| Gemini | Default, which has no effect: its render ignores `workspaceRoots` (checked). Gemini prompts as it does today; a Gemini override is separate work | — |
 | opencode | Not built. Its adapter supplies an override or uses the default once its permission mechanism is verified | — |
 
 The platform looks for `adapters.permissions.trustWorktreeFolder` and uses it instead of the default
@@ -229,6 +274,11 @@ proves a fabricated provider gets the default and one with an override does not.
 `PermissionRequest` with matcher `EnterWorktree` in `hooks-claude.json` and
 `generated/claude/settings.json`. It installs to `~/.claude/hooks/provider/` through the existing
 manifest row.
+
+`EnterWorktree`'s input schema names the target `path` (checked against the tool's schema in
+Claude Code; `name` is the other, mutually exclusive field, which creates a worktree under
+`.claude/worktrees/` and never reaches this check). A `PermissionRequest` hook receives the tool's
+input as `tool_input`, so the hook reads `tool_input.path`.
 
 | Input | Output |
 | --- | --- |
@@ -267,8 +317,11 @@ Two existing lists make a RoboRepo command run without approval, and the new com
 | `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs` | Which `roborepo` commands Claude runs outside its sandbox (`excludedCommands`) | Already covered: the list matches by prefix, and `delivery` is on it |
 | The `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json` (kind `commands`, bucket `allow`) | Whether the command needs approval: Claude's `Bash(...)` allow rules, and Codex's `permission-check.mjs` hook | Add `["roborepo", "delivery", "worktree"]` to its commands |
 
-Both reach the live harness config on the next `roborepo update`. How Codex's sandbox treats
-`.git/worktrees/` writes from this command is not verified; `/plan-promote` should check it.
+Both reach the live harness config on the next `roborepo update`. That covers Claude. In Codex the
+allow rule removes the approval, but the command still runs inside Codex's sandbox, where
+`git fetch` and `git worktree add` both fail (see "Why Codex cannot create a worktree inside its
+sandbox"). How Codex gets past that is an open question for the owner. Whatever the answer, the
+Codex-specific part lives in the Codex adapter, not in the command.
 
 ### 6. Recording how to make an agent action run without approval
 
@@ -284,9 +337,12 @@ agents run an action without approval", with the pattern this plan follows:
 3. Add it to a `commands` behavior in `manifests/inventory/agent-permissions.json`, usually an
    existing one with bucket `allow`. That one entry renders Claude's allow rule and Codex's command
    approval, and shows it in the Config panel.
-4. If it cannot run inside Claude's sandbox, add its subcommand to
-   `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` with the reason, unless a prefix already covers it. Never
-   exclude a command that launches other programs.
+4. Check each harness's sandbox separately, in that harness's provider. Claude: if the command
+   cannot run inside Claude's sandbox, add its subcommand to `ROBOREPO_UNSANDBOXED_SUBCOMMANDS`
+   in `scripts/harnesses/claude/sandbox-settings.mjs` with the reason, unless a prefix already
+   covers it; never exclude a command that launches other programs. Codex: an allowed command
+   still runs inside Codex's sandbox, so grant the exact paths it writes through the Codex
+   adapter's `writablePaths`, as `scripts/harnesses/codex/plans-store-grants.mjs` does.
 5. Run `roborepo update`, then run the command from a fresh session in default mode and confirm no
    prompt.
 
@@ -298,8 +354,8 @@ examples, and at the case study below for the reasoning.
 | File | Change |
 | --- | --- |
 | `manifests/inventory/agent-permissions.json` | Add `roborepo delivery worktree` to the `guarded-delivery` behavior's commands |
-| `manifests/inventory/agent-permissions.json` | Update `repo-write-boundary`'s description: worktrees of the current repo in its worktree folder are entered without a prompt, Claude through a `PermissionRequest` hook and Codex through its workspace root from the shared resolver. No new setting; see the Decision Log |
-| `globals/system/rules/shared/09-deliver-finished-work.md` | Replace the hand-run `git worktree add` steps and the folder table with `roborepo delivery worktree <branch>`. Say that entering the new worktree needs no prompt, and that a prompt means the target is outside the resolved folder |
+| `manifests/inventory/agent-permissions.json` | Update `repo-write-boundary`'s description: worktrees of the current repo in its worktree folder are entered without a prompt in harnesses that support it. The description names no harness or mechanism; `docs/internal/harness-provider-interface.md` says how each provider does it. No new setting; see the Decision Log |
+| `globals/system/rules/shared/09-deliver-finished-work.md` | Replace the hand-run `git worktree add` steps and the folder table with `roborepo delivery worktree <branch>`. Say that entering the new worktree needs no prompt, and that a prompt means the target is outside the resolved folder. The shared rule names no harness tool; `EnterWorktree` stays in the Claude rule below |
 | `globals/packages/plan-suite/skills/plan-execute/SKILL.md` | Steps 5 and 10 create the worktree with `roborepo delivery worktree` instead of resolving the folder by hand |
 | `globals/system/rules/claude/90-claude-specific.md` | Say `EnterWorktree({ path })` into the worktree folder is trusted by a hook, and a prompt means the target is outside it; do not work around it |
 
@@ -308,8 +364,10 @@ examples, and at the case study below for the reasoning.
 - [ ] Move `repositoryRecordFor()` into `modules/repositories/registry.mjs`.
 - [ ] Add `modules/repositories/worktree-folder.mjs` with `resolveWorktreeFolder` and
       `worktreeEntryDecision`, and its check script.
-- [ ] Point `permission-workspace-roots.mjs` at the resolver, and add the default and override lookup
-      to `permissionOptionsForProvider`. Keep `codex-plans-store-grants-check.mjs` passing.
+- [ ] Point `permission-workspace-roots.mjs` at the resolver, make it the default that
+      `permissionOptionsForProvider` applies unless the provider has a `trustWorktreeFolder`
+      override, and remove the Codex adapter's own `workspaceRoots` method. Keep
+      `codex-plans-store-grants-check.mjs` passing.
 - [ ] Make `worktreeFolder()` and `configuredRoot()` in `worktree-policy.mjs` return the resolver's
       folder, and extend `scripts/test/worktree-lifecycle-check.mjs` so automatic cleanup is blocked
       for a worktree under `worktreeRoot` but outside `<worktreeRoot>/<worktreeRepoName>`.
@@ -374,11 +432,38 @@ Live acceptance, after `roborepo update`:
 | Codex's sandbox widens for repos without a plan store | Intended: those repos now get the same folder. The rendered root is the per-repo folder, never `~/.worktrees` itself |
 | The hook cannot find the app root on an npm install | Same lookup as existing hooks, which read the `app-root.json` the CLI records when it installs hooks; failure means the prompt shows |
 
+## Related plans
+
+| Plan | Lifecycle | Relationship |
+| --- | --- | --- |
+| Keep local agent work within useful boundaries: Claude (`46qth5z8`) | backlog | Waits on this plan for its `change_directory` count only. It owns `isToolOwned` and the other Claude leaks in platform code; this plan adds no new one. No conflict |
+| Automatic Worktree Cleanup as a Reversible Setting (`b2sgiejd`) | backlog | Plan-vs-plan conflict, settled by this plan. Its folder rule says plans config's `worktreeRoot` wins; this plan's Decision Log makes the cleanup folder `<worktreeRoot>/<worktreeRepoName>` and puts it in `resolveWorktreeFolder`. When `b2sgiejd` is promoted, its reconciler should read the resolver and its folder text needs that one change. This plan does not edit it |
+| Keep local agent work within useful boundaries: Codex — Part 2: Credential protection (`4zyo2woj`) | completed | Landed dependency: its reviewed commit is on `main`. Its Codex profile is what renders the workspace roots this plan feeds. No conflict |
+| Closing a plan writes its case study to a folder you chose once (`r39y8kgu`) | backlog | Optional: if it lands first, `/plan-close` writes this plan's case study. Not a dependency |
+
+## Open Questions
+
+### How does Codex create a worktree without approval?
+
+`roborepo delivery worktree` runs without approval in Claude once it is allowed and excluded from
+Claude's sandbox. In Codex it fails inside the sandbox (see the Codex evidence). Entry is not
+affected: Codex enters through its workspace roots either way. This question stops only the Codex
+half of the creation goal.
+
+| Option | What happens | Cost |
+| --- | --- | --- |
+| A. Escalate through the allow rule (recommended) | The Codex rule fragment (`globals/system/rules/codex/90-codex-specific.md`) tells Codex agents to run `roborepo delivery worktree` (and the other `roborepo delivery` commands) outside the sandbox. Codex's allow rule approves the request without a prompt | Nothing widens for other commands. Depends on Codex behavior read from its binary and not yet tested: `/plan-execute` must confirm it live, and fall back to C if it fails |
+| B. Grant Git paths in the Codex adapter | Codex's `writablePaths` adds the common Git directory's `worktrees/**`, `refs/heads/**`, `logs/refs/heads/**`, `refs/remotes/**`, `FETCH_HEAD`, and `objects/**` | Works, as tested. But every sandboxed Codex command, including raw `git branch -f main`, could then move or create local branches. Pushes stay guarded |
+| C. Leave Codex creation out of this plan | Codex keeps asking for approval to create a worktree, as today. A follow-up plan finds a Codex mechanism | The unattended queue works only in Claude until then |
+
+Recommendation: A, with C as the fallback if the live check fails. B trades a guard that holds
+for every command for one command's convenience.
+
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/internal/harness-provider-interface.md` | Document `permissions.trustWorktreeFolder`, its default, and each provider's choice |
+| `docs/internal/harness-provider-interface.md` | Document `permissions.trustWorktreeFolder`, its default, and each provider's choice. Update "Provider-owned sandbox additions", which says Codex implements `workspaceRoots` itself |
 | `docs/internal/hooks-internals.md` | Add the `PermissionRequest` hook and why `PreToolUse` cannot do this |
 | `docs/user/reference/repositories.md` | Say where worktrees go, that `roborepo delivery worktree` creates them, and that entering them needs no prompt |
 | `local/skills/roborepo-development/SKILL.md` | New section on letting agents run an action without approval (design section 6) |
