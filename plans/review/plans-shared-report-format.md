@@ -411,6 +411,8 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - [x] `/plan-execute`'s Confirm or update overlapped Decisions worth knowing, so one decision could land in both — fixed (f58f2f02)
 - [x] Which next step `/plan-close` shows when its verdict is Superseded or Abandoned — decided by the user (option A), added as `--next plan-archive` (adf14192)
 - [x] `roborepo plans report --help` did not list `--next plan-archive` — fixed (e3829cb1), with a check that help shows the command's usage line
+- [ ] The status line no longer ends with ` · stays in <folder>` and ` · needs you: <n>`: 4743cac6 moved both to a second line (`report-lines.mjs:56`, `response-output/rules.md:85`, `completion-report.md:65`), while the design, failed-close example, acceptance criterion, and Decision Log still describe one line — escalated to the human
+- [ ] The record can now hold `Waiting: "<title>" (<id>), on <ids>` lines and held dependents get no prompt (030b53e4), and `--outcome not-done` under plan-promote gives `/plan-promote` for a `ready/` plan; the acceptance criterion ("only path and branch") and the next-step table still say otherwise — escalated to the human
 
 ### Verification
 - Validation pass 1 at 633d7d64 (fresh-context subagent): two actionable fixes, fixed in 5f301783; one note (plan-write's stale "Record offer" wording) also fixed there
@@ -421,3 +423,12 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - Validation pass 6 at adf14192 (fresh-context subagent, also covering c57de171): one actionable fix, fixed in e3829cb1 (a usage string and its test, not revalidated); two notes needing no change
 - Validation: clean on pass 7 at e3829cb1 (fresh-context subagent): no blocking or actionable fix findings; one note (an unclear failure message in the help check) fixed afterwards, the other (substring match) left as is
 - Gates: run-checks --filter plan-suite 7/7 at adf14192; plan-suite-report-check ok, cli-command-catalog-check passed, doctor passed at e3829cb1
+- Base sync at 8db833217e93e6a3720f6ea70e9c523fad27024b: clean merge of main 89384654c8f92a4e1014619bea6e4f4302b78c20, pushed; CI green at 8db833217e93e6a3720f6ea70e9c523fad27024b
+- run-checks --filter plan-suite 7/7, response-output 1/1, skill 10/10, config rules --check current, skill audit exit 0 at 8db83321
+- run-checks --filter package 18/19 locally at 8db83321: package-catalog-check fails only because this machine's live package view lists the owner's local workspace packages after `tighten`; the branch touches no catalog file and CI (no local packages) is green at the same commit
+- Validation pass 8 at 8db83321 (fresh-context subagent, covering 030b53e4..4743cac6 and the base merge): two actionable escalate findings (above), one note on the zero needs-you wording tied to the first
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 8db833217e93e6a3720f6ea70e9c523fad27024b
+- Base commit: 89384654c8f92a4e1014619bea6e4f4302b78c20
