@@ -258,9 +258,9 @@ Tasks run in this order; each lands with its own tests.
 - [x] Forge methods. Add three methods to the `pull-requests` capability: find the merged pull
       request for a branch (number, base, head commit, merge commit), list CI runs for a commit,
       and delete a remote branch (reporting `already-gone` instead of failing). List them in
-      `FORGE_CAPABILITY_REQUIRED_METHODS`, implement them in the GitHub provider and in the
-      synthetic third provider, and extend `scripts/test/delivery-synthetic-provider-check.mjs` to
-      call each one.
+      `FORGE_CAPABILITY_REQUIRED_METHODS`, implement them in the GitHub provider, and cover them in
+      `scripts/test/forge-provider-contract-check.mjs` and with a fake `gh` in
+      `scripts/test/delivery-wrap-up-check.mjs` (see the Decision Log).
 - [x] `updateMain`. Change `modules/delivery/update-main.mjs` and cover each case in
       `scripts/test/delivery-update-main-check.mjs`:
   - drop the refusal on any uncommitted or untracked path; `merge --ff-only --no-overwrite-ignore`
@@ -344,10 +344,13 @@ Acceptance:
 - [x] `docs/user/reference/repositories.md` still described the removed `/plan-close` discard prompt — fixed (9a92985a)
 - [x] Comments in `stop-servers.mjs`, `stop.mjs`, and the runtime internals doc said `/plan-close` stops servers through `roborepo plans stop-servers` — fixed (4b386821)
 - [x] No tests for the remote-branch guard, a server that keeps running, the base branch as target, or an unclosed plan — fixed (4b386821)
+- [x] `--branch <default> --base <other>` could target and delete the remote's default branch — fixed (4de94644)
+- [x] The legacy recovery notice `/plan-close` relayed was no longer shown — fixed (4de94644)
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
 - Validation pass 2 at 9a92985a (fresh-context subagent): 2 actionable `fix` findings, both fixed in 4b386821.
+- Validation pass 3 at 4b386821 (fresh-context subagent): 2 actionable `fix` findings, both fixed in 4de94644.
 
 ## Risks
 
@@ -410,8 +413,9 @@ Acceptance:
 - 2026-12-06 (execution): `merged-pr-wrapup` is `risk: medium`, like `implementation-review`. It must
   stay `invocation: auto` so the callers can load it, and `roborepo skill audit` flags auto with high
   risk; the command's own guards carry the risk.
-- 2026-12-06 (execution): Branch mode refuses when the branch is the base branch, so the default
-  branch can never be the target of a cleanup or a remote deletion.
+- 2026-12-06 (execution): Branch mode refuses the remote's default branch and the base branch, and a
+  branch the primary checkout has checked out, so neither can be the target of a cleanup or a
+  remote deletion, whatever `--base` names.
 - 2026-12-06 (execution): A dry run still refreshes the remote tracking refs (`fetch`), which is a
   cache, so its merge, landing, and CI evidence is current; it changes no branch, worktree, file, or
   remote.
