@@ -1,8 +1,8 @@
 ---
 id: 8tmvbh4c
-next_action: Wait for the safeguards-on-every-harness plan to land, then run /plan-promote on this plan to settle how the bot-identity environment reaches the plugin and to rerun the five live checks under "Unverified behavior"
+next_action: Wait until "Safeguards Run on Every Harness" (cngtkkqx) is completed, then run /plan-promote on this plan to choose where the bot-identity variables live and to rerun the first four live checks under "Unverified behavior"
 blocked_by: []
-depends_on: ["harness-safeguards-every-harness"]
+depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
 reviewed_commit: 89384654
 worktree:
@@ -22,8 +22,9 @@ owner is considering, both drive OpenCode.
 The provider delivers rules, skills, commands, MCP servers, and permissions the way the other
 providers do. Unlike Gemini, it also delivers RoboRepo's safeguards: the push guard, write scope,
 the GitHub bot identity, telemetry capture, session titles, and token and cost transcripts. OpenCode
-runs hooks only as in-process plugins, so RoboRepo ships one plugin that plays the part of
-Claude-style command hooks and runs the same hook scripts.
+runs hooks only as in-process plugins, so RoboRepo ships one plugin. The plugin calls the
+harness-neutral safeguard core for push and write decisions, and runs RoboRepo's other hook
+commands (titles, telemetry) the way Claude would.
 
 Guardrails are not weakened to make OpenCode fit. Where OpenCode cannot enforce a safeguard, the
 rendered permissions fall back to asking. The provider also turns off OpenCode's per-repo config,
@@ -45,9 +46,12 @@ both doubles the config and permission renderers for an old format. Version 1 is
   (`scripts/harnesses/<id>/index.mjs`). `docs/internal/harness-provider-interface.md` describes the
   contract.
 - The safeguards are command hooks that read Claude-shaped JSON on stdin and answer with
-  `hookSpecificOutput.permissionDecision`. Examples: `globals/system/hooks/claude/protected-branch-push.mjs`
-  and `globals/system/hooks/claude/write-guard.mjs`. Codex runs copies under
-  `globals/harnesses/codex/hooks/`. Gemini runs none of them.
+  `hookSpecificOutput.permissionDecision`: the push guard
+  (`globals/system/hooks/claude/protected-branch-push.mjs`, which also asks before deletes in a
+  checkout on a protected branch), write scope (`globals/harnesses/claude/hooks/repo-write-scope.mjs`),
+  and the bash output minimizer (`globals/system/hooks/claude/minimize-bash-output.mjs`, which
+  rewrites a command through `updatedInput`). Codex runs copies under `globals/harnesses/codex/hooks/`.
+  Gemini runs none of them.
 - The bot identity and the git pre-push backstop reach agent shells only as environment variables
   (`GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GH_CONFIG_DIR`, cleared `GH_TOKEN` and `GITHUB_TOKEN`).
   `globals/packages/github-agent-identity/package.config.json` patches them into Claude's `env` and
@@ -58,15 +62,23 @@ both doubles the config and permission renderers for an old format. Version 1 is
 - Telemetry capture is a hook fragment per harness (`globals/packages/telemetry/hooks-<id>.json`)
   that calls `roborepo telemetry capture --harness <id> --event <event>`.
 - The JSON config editor (`scripts/harnesses/config-edit/json.mjs`) uses strict `JSON.parse` and
-  writes plain JSON, so it cannot keep comments. RoboRepo has no runtime dependencies.
+  writes plain JSON, so it cannot keep comments. RoboRepo has no runtime dependencies, and
+  `package.json` requires Node `>=22`.
 - Nothing in the repository mentions OpenCode. OpenCode is not installed on the owner's machine.
 
-### The safeguards groundwork this plan depends on
+### What "Safeguards Run on Every Harness" provides
 
-A separate plan, "Safeguards on Every Harness" (`harness-safeguards-every-harness`, not yet written),
-splits the push guard and write-scope logic from the hook protocol and adds a declarative safeguard
-floor: a provider declares which safeguards it can enforce, and the permission renderer tightens
-whatever is missing. This plan consumes both and does not rebuild them.
+This plan depends on "Safeguards Run on Every Harness" (`cngtkkqx`, backlog), which is planned but
+not built. It provides three things this plan uses as its stated contract:
+
+| Piece | What it is |
+| --- | --- |
+| Safeguard core | One push decision and one write-scope decision, taking `{kind, command, filePath, cwd, sandboxBypassRequested}` and returning `allow`, `ask`, `deny`, or `defer` (no opinion) |
+| In-process bridge pattern | A fail-closed wrapper and a stub-host conformance test for hooks that are code modules. The real OpenCode plugin stays in this plan |
+| Safeguard floor | A `safeguards` manifest block `{pushGuard, writeScope, osSandbox, agentShellEnv}`; the permission renderer tightens `push-code`, `delete-files`, and `repo-write-boundary` where a safeguard is missing, and never loosens a row |
+
+If that plan changes these shapes during its own promotion, `/plan-promote` on this plan adjusts the
+plugin design to match (see Open Questions).
 
 ## OpenCode 2 Facts This Plan Relies On
 
@@ -104,10 +116,11 @@ folder). The plan states each fact itself so it does not depend on that note.
 
 - `roborepo update` detects OpenCode 2 and delivers rules, skills, commands, MCP servers, and
   permissions to `~/.config/opencode/`.
-- Every hard deny in `manifests/inventory/agent-permissions.json` is a global OpenCode policy that no
-  later config layer can loosen.
-- The push guard, write scope, and bash output minimizer run in OpenCode through the RoboRepo plugin,
-  and fail to "ask" rather than to "allow" when the plugin is missing.
+- Every `deny` behavior in `manifests/inventory/agent-permissions.json` that applies to OpenCode is a
+  global OpenCode policy that no later config layer can loosen.
+- The push guard and write scope run in OpenCode through the RoboRepo plugin, and their absence
+  leaves pushes, deletes, and outside-repo access at "ask", never "allow".
+- The bash output minimizer rewrites agent shell commands in OpenCode as it does in Claude.
 - Agent shells in OpenCode get the GitHub bot identity and the git pre-push backstop.
 - Telemetry captures OpenCode sessions, and the Tokens page reads OpenCode's token and cost data.
 - Plan-workflow sessions in OpenCode get stage titles.
@@ -121,7 +134,7 @@ folder). The plan states each fact itself so it does not depend on that note.
 - `session-launch`, `session-resume`, and `telemetry-rate-limits`. OpenCode supports headless runs
   (`opencode run --format json`), but these capabilities can follow once the provider exists.
 - Detecting the OpenCode desktop app.
-- An OS sandbox. OpenCode has none; the safeguard floor covers the gap.
+- An OS sandbox. OpenCode has none; the safeguard floor and the static rules below cover the gap.
 - Cloudroom's cloud threads, which run without RoboRepo config at all.
 
 ## Proposed Design
@@ -143,78 +156,92 @@ folder). The plan states each fact itself so it does not depend on that note.
 | `session-title` | Plan-suite's `UserPromptSubmit` hook, run by the plugin | The existing `readHookInput` and `hookOutput` contract holds; the plugin supplies the input and applies the output |
 | `agentShell` (optional group) | Plugin options in `opencode.json` | See "Agent shell environment" |
 
+The manifest's `safeguards` block declares `pushGuard: true`, `writeScope: true`,
+`osSandbox: false`, and `agentShellEnv: true`.
+
 ### The RoboRepo plugin
 
 RoboRepo installs one plugin folder, `~/.config/opencode/roborepo/plugin/`, and lists it in
 `opencode.json` (`"plugins": [{ "package": "./roborepo/plugin", "options": … }]`). It sits outside
 `plugins/` because OpenCode auto-loads that folder, and the config entry is what carries the
-plugin's options. The plugin has no decision logic of its own: it translates OpenCode events into the
-hook input the safeguard core expects, runs the hook commands listed in the sidecar, and translates
-their answers back.
+plugin's options. It is RoboRepo code installed from RoboRepo files, built on the bridge pattern
+from "Safeguards Run on Every Harness". It has no decision logic of its own:
+
+- **Safeguard decisions** import the safeguard core from its installed folder and call it in
+  process.
+- **Everything else** (titles, telemetry, the minimizer) runs the hook commands listed in the hooks
+  sidecar with Claude-shaped input on stdin, and applies their output.
 
 ```mermaid
 sequenceDiagram
     participant Agent as OpenCode agent loop
     participant Rules as permissions and policies
     participant Plugin as RoboRepo plugin
-    participant Hook as Hook command (push guard, write scope, title, telemetry)
+    participant Core as Safeguard core
     Agent->>Rules: tool call (e.g. shell "git push")
-    Rules-->>Agent: policy deny ends here
+    Rules-->>Agent: a policy deny ends here
     Rules->>Plugin: permission.evaluate (effect: ask)
-    Plugin->>Hook: hook input on stdin
-    Hook-->>Plugin: allow, ask, or deny
-    Plugin-->>Agent: deny, ask, or allow (raised from ask only when the hook allowed)
+    Plugin->>Core: {kind: "shell", command, cwd}
+    Core-->>Plugin: allow, ask, deny, or defer
+    Plugin-->>Agent: deny, ask, or allow (allow only from the rules below)
 ```
 
-| OpenCode event | Hook event run | Purpose |
-| --- | --- | --- |
-| `permission.evaluate` | `PreToolUse` (guarding hooks) | Push guard, write scope, delete guard |
-| `tool.execute.before` / `tool.execute.after` | `PreToolUse` / `PostToolUse` (non-guarding) | Telemetry |
-| `shell.create.before` | none | Adds the agent-shell environment; applies the minimizer's command rewrite |
-| `session.prompt` | `UserPromptSubmit` | Stage title through `ctx.session.update`; telemetry |
-| session created / idle events | `SessionStart` / `Stop` | Telemetry, note pruning |
+| OpenCode event | What the plugin does |
+| --- | --- |
+| `permission.evaluate` for `shell` | Calls the core's push decision (which also covers deletes in a checkout on a protected branch) and the delete rule under "Permission mapping" |
+| `permission.evaluate` for `read`, `edit`, `external_directory` | Calls the core's write-scope decision with `kind: "file-read"` or `"file-write"` |
+| `shell.create.before` | Adds the agent-shell environment; runs the minimizer hook as a `PreToolUse` for `Bash` and copies its `updatedInput.command` into the event's `command` |
+| `tool.execute.before` / `tool.execute.after` | Runs sidecar `PreToolUse` / `PostToolUse` hooks (telemetry) |
+| `session.prompt` | Runs sidecar `UserPromptSubmit` hooks; a returned `sessionTitle` becomes `ctx.session.update({sessionID, title})` |
+| Session created / idle events | Runs sidecar `SessionStart` / `Stop` hooks |
 
-Hook input follows the normalized protocol the safeguards plan defines. If that plan keeps
-Claude's JSON shape as the protocol, the plugin emits Claude's shape.
+When the plugin may raise a static `ask` to `allow`:
+
+| Request | Raised to `allow` only when |
+| --- | --- |
+| `git push` | The core allows **and** the shell environment the plugin will add carries `GIT_CONFIG_KEY_1` and `GH_CONFIG_DIR`, so the push runs as the bot with the pre-push backstop |
+| `rm`, `git rm` | Every path argument resolves inside the current repo or a `temporaryLocations` path, and the core's protected-branch check passes |
+| `external_directory` | The core's write-scope decision allows |
 
 Failure handling, chosen so every failure lands on "ask" or "deny":
 
 | Failure | Result |
 | --- | --- |
 | Plugin fails to load (OpenCode skips it silently) | Static rules stay at `ask` for push, delete, and outside-repo access; hard denies are policies |
-| Hook command cannot start, times out, or prints invalid output | Plugin returns `deny` for guarded actions |
+| Core import fails, a hook command cannot start, times out, or prints invalid output | The bridge returns `deny` for the guarded request |
 | Plugin throws inside `permission.evaluate` | OpenCode's evaluation crashes and the tool does not run |
-| Unattended run (`--auto`) | Plugin answers `deny`, never `ask`, for a blocked action |
+| Unattended run | `opencode run --auto` approves every `ask` automatically, so for a request the core denies the plugin answers `deny`, never `ask` |
 
 ### Permission mapping
 
-The renderer reads `manifests/inventory/agent-permissions.json` and the safeguard floor for a
-provider that declares no OS sandbox.
+The renderer reads `manifests/inventory/agent-permissions.json` after the safeguard floor has run.
 
 | Behavior bucket | OpenCode rendering |
 | --- | --- |
-| `deny` (`rewrite-history`, `occupy-main`, `merge-pull-requests`, `change-github-directly`, `set-up-github-identity`, `read-secrets`, `edit-plans-store`, and others) | `policies` entries `tool.use` deny, e.g. `shell:git push --force*`, `read:<secret path>`. No later layer can loosen them, and no plugin runs first |
+| `deny` that applies to OpenCode (`rewrite-history`, `occupy-main`, `merge-pull-requests`, `change-github-directly`, `read-and-reply-on-github`, `set-up-github-identity`, `read-secrets`, `edit-plans-store`) | `policies` entries `tool.use` deny, e.g. `shell:git push --force*`, `read:<secret path>`. No later layer can loosen them, and no plugin runs first |
 | `allow` (`commit-code`, `read-github`, `run-wrapped-commands`, and others) | `permissions` allow rules for the command globs |
 | `ask` (`pull-code`, `switch-branches`, `post-to-github`, `mutate-harness-config`) | `permissions` ask rules |
-| `push-code` (ask, decided by the push guard) | Static `ask`; the plugin raises it to `allow` when the push guard allows, and to `deny` when the guard denies |
-| `delete-files` (allow only because Claude's sandbox bounds it) | Static `ask` by the safeguard floor; the plugin raises it to `allow` inside the repo or a temporary location when the protected-branch check passes |
+| `push-code` (ask, decided by the push guard) | Static `ask`; the plugin raises it as in the table above |
+| `delete-files` | Static `ask` on OpenCode even though the floor leaves it alone when `writeScope` is declared, because write scope covers file tools, not shell `rm`; the plugin raises it as above |
 | `repo-write-boundary`, `read-scope`, `write-scope` | `external_directory` ask for `*`, then allow for the `temporaryLocations` paths; `read` and `edit` allow inside the project. This replaces OpenCode's allow-by-default outside access |
-| `sandbox-shell`, `go-online`, `reach-allowed-hosts`, `reach-claude-log-upload` | Not rendered: Claude-only or Codex-only, and the floor records them as not enforceable |
+| Claude-only or Codex-only rows (`sandbox-shell`, `go-online`, `reach-allowed-hosts`, `reach-claude-log-upload`) | Not rendered; OpenCode's `webfetch` and `websearch` keep their defaults |
 
 Rule order: broad defaults first, specific rules after, because the last match wins.
 
 ### Repo-level OpenCode config is turned off
 
-The owner chose to have OpenCode ignore per-repo config (2026-12-06). RoboRepo runs
+The owner chose to have OpenCode ignore per-repo config (2026-12-06). During update RoboRepo runs
 `opencode service set env OPENCODE_DISABLE_PROJECT_CONFIG 1` and
-`opencode service set env OPENCODE_DISABLE_CLAUDE_CODE 1` during update, and
-`opencode service unset env <NAME>` for both on uninstall. A cloned repo can then neither loosen permissions nor remove the plugin nor load its own
-plugins. The cost: OpenCode ignores repos' `.opencode/`, `.claude/`, and `.agents/` skills,
-commands, MCP servers, and plugins, including RoboRepo's project-scope skill folders, so the provider
-declares no project skill directory. Project `AGENTS.md` handling under this switch is checked live.
+`opencode service set env OPENCODE_DISABLE_CLAUDE_CODE 1`, and on uninstall
+`opencode service unset env <NAME>` for both. A cloned repo can then neither loosen permissions nor
+remove the plugin nor load its own plugins. The cost: OpenCode ignores repos' `.opencode/`,
+`.claude/`, and `.agents/` skills, commands, MCP servers, and plugins, including RoboRepo's
+project-scope skill folders, so the provider declares no project skill directory. Project
+`AGENTS.md` handling under this switch is checked live.
 
-`roborepo doctor` reads the service environment back with `opencode service get env <NAME>` and reports a missing switch as a failed
-safeguard, because a server started without it accepts repo config.
+`roborepo doctor` reads the service environment back with `opencode service get env <NAME>` and
+reports a missing switch as a failed safeguard, because a server started without it accepts repo
+config.
 
 ### Agent shell environment
 
@@ -230,11 +257,9 @@ The plugin adds the bot identity variables in `shell.create.before`, from its ow
 ```
 
 `agentShell.envValue` reads `plugins[<roborepo entry>].options.env.<NAME>`. The identity package's
-`config-patch` resources address config by key paths, and this entry sits in an array, so
-`/plan-promote` must pick one of two placements: extend `config-patch` to address the RoboRepo
-plugin entry, or take the variables from a harness-neutral agent-shell declaration if the safeguards
-plan adds one. Until the bot environment is confirmed in a live run, the push guard never raises a
-push to `allow`, so pushes stay at `ask`.
+`config-patch` resources address config by key paths, and this entry sits in an array, so the
+variables need a placement decision (Open Questions). Until the variables are present, the push rule
+above never raises a push to `allow`, so pushes stay at `ask`.
 
 ### Models and sign-ins
 
@@ -251,17 +276,18 @@ models through their APIs, OpenRouter, or OpenCode's Go plan.
 `transcripts.parse` opens the database read-only with `node:sqlite` and returns the same `stats`
 shape the other providers return, built from `session_v2` totals and per-message `session_message`
 JSON. Schema drift (OpenCode has 72 migrations) returns empty stats, never a throw, and a fixture
-test pins the columns read.
+test pins the columns read. `node:sqlite` loads without a flag from Node 22.13, so the provider
+reports transcripts as unavailable on older Node 22 releases instead of failing.
 
 ### Shared groundwork versus OpenCode-specific work
 
 | Piece | Owner | Needed here? |
 | --- | --- | --- |
-| Safeguard core, hook protocol, safeguard floor | `harness-safeguards-every-harness` | Yes, hard dependency |
-| Provider delivery binding (`7k3m9qd`) | Its own plan | No: skills, commands, rules, and hooks are loose files and a sidecar, and the plugin is one fixed RoboRepo asset |
-| Capability-derived targeting | `harness-capability-derived-resource-targeting` | No: if it has not landed, add `opencode` to each package's enumerated harness list, as the Gemini provider did |
+| Safeguard core, bridge pattern, safeguard floor | "Safeguards Run on Every Harness" | Yes, hard dependency |
+| Provider delivery binding ("Separate Package Resource Semantics from Provider Delivery") | Its own plan | No: skills, commands, rules, and hooks are loose files and a sidecar, and the plugin is one fixed RoboRepo asset |
+| Capability-derived targeting ("Capability-Derived Resource Targeting") | Its own plan | No: if it has not landed, add `opencode` to each package's enumerated harness list, as the Gemini provider did |
 | Session title by API instead of hook output | Proposed in the exploration | No: the plugin runs the existing title hook |
-| Transcript lookup behind providers | Proposed in the exploration | No: `locate` and `parse` are already provider methods |
+| Transcript lookup behind providers | A separate quick change | No: `locate` and `parse` are already provider methods |
 | The plugin, permission and MCP renderers, SQLite reader, service-environment switches | This plan | Yes |
 
 ## Implementation Plan
@@ -270,27 +296,31 @@ Phase 1: provider and config delivery
 
 - [ ] Manifest `globals/harnesses/opencode/provider.json`: executable `opencode`, version gate
       refusing 1.x, home `~/.config/opencode`, paths for root config, rules, skills, commands, hooks
-      sidecar, and plugin folder (`~/.config/opencode/roborepo/`).
+      sidecar, and plugin folder (`~/.config/opencode/roborepo/`), and the `safeguards` block.
 - [ ] Adapter `scripts/harnesses/opencode/index.mjs`; register it in `scripts/harnesses/registry.mjs`;
       add `opencode` to `$KnownHarnessIds` in `scripts/install/install-windows.ps1`.
 - [ ] Root config merge and render with the strict-JSON refusal; MCP adapter for `mcp.servers`.
-- [ ] Permission renderer for `permissions` and `policies`, with the floor's tightening.
+- [ ] Permission renderer for `permissions` and `policies`, including the static `delete-files` ask.
 - [ ] Rules, skills, and commands through platform code; command check for `` !`…` ``.
 - [ ] If capability-derived targeting has not landed, add `opencode` to enumerated package targets.
+- [ ] Update `delete-files` and other OpenCode-relevant descriptions in
+      `manifests/inventory/agent-permissions.json`, which the portal shows to the user.
 
 Phase 2: plugin and safeguards
 
 - [ ] The plugin under `globals/harnesses/opencode/plugin/`, delivered to
-      `~/.config/opencode/roborepo/plugin/`, with the event table and failure table above.
-- [ ] Hooks sidecar read, write, merge, and unmerge; core hook fragment `hooks-opencode.json`.
-- [ ] Agent-shell environment through plugin options, after `/plan-promote` picks the placement.
+      `~/.config/opencode/roborepo/plugin/`, with the event, raise, and failure tables above.
+- [ ] Hooks sidecar read, write, merge, and unmerge; core hook fragment `hooks-opencode.json` with
+      the minimizer.
+- [ ] Agent-shell environment through plugin options, once the placement is chosen.
 - [ ] Service-environment switches on update and uninstall; doctor check that reads them back.
 - [ ] Session title: plan-suite `hooks-opencode.json` and the provider's `sessionTitle` adapter.
 
 Phase 3: telemetry
 
 - [ ] `globals/packages/telemetry/hooks-opencode.json` and `wireCaptureHooks`.
-- [ ] `transcripts.locate` and `parse` over `opencode.db`, with a schema fixture.
+- [ ] `transcripts.locate` and `parse` over `opencode.db`, with a schema fixture and the Node
+      version check.
 
 Phase 4: docs
 
@@ -301,12 +331,13 @@ Phase 4: docs
 | Check | Proves |
 | --- | --- |
 | `scripts/test/delivery-synthetic-provider-check.mjs`, `config-synthetic-provider-check.mjs`, `telemetry-synthetic-provider-check.mjs` pass unchanged | No new fixed-provider assumption |
-| A renderer test feeds the permissions inventory and asserts every `deny` behavior appears as a `tool.use` policy and `push-code`, `delete-files`, and `external_directory` render as `ask` | The floor holds when the plugin is absent |
+| A renderer test feeds the permissions inventory and asserts every OpenCode-applicable `deny` behavior appears as a `tool.use` policy, and `push-code`, `delete-files`, and `external_directory` render as `ask` | The floor holds when the plugin is absent |
 | The rendered `opencode.json` validates against OpenCode's published config schema, vendored with its version | OpenCode will not drop the file as malformed and fall back to allow-all |
-| Plugin unit tests with a stubbed host: guard allow raises ask to allow; guard deny, a crashed hook, a timeout, and invalid output all return deny | The plugin fails closed |
+| The bridge conformance test from "Safeguards Run on Every Harness", run against the OpenCode plugin with a stubbed host: core allow plus bot variables raises ask to allow; core allow without them stays ask; core deny, a failed core import, a crashed hook, a timeout, and invalid output all return deny | The plugin fails closed and raises only by the stated rules |
+| A plugin test feeds `shell.create.before` a command the minimizer rewrites and asserts the rewritten command and the added variables | Minimizer and agent-shell environment reach the shell |
 | SQLite fixture test for `parse`, including a missing column | Transcripts degrade without throwing |
 | `npm test` and `bash scripts/doctor.sh` | Provider, registry, and paths are coherent |
-| A live run in a throwaway home (portal-sandbox skill), no real credentials | The five checks under "Unverified behavior" |
+| A live run in a throwaway home (portal-sandbox skill), no real credentials | The first four checks under "Unverified behavior" |
 
 ## Risks
 
@@ -317,20 +348,23 @@ Phase 4: docs
 | One invalid key makes OpenCode drop the whole config | Schema validation in tests, pinned to a tested OpenCode version |
 | OpenCode 2 releases two to three times a week | Version gate, schema fixture, and characterization tests that fail on drift |
 | Telemetry reads a schema that changed | Empty stats instead of an error; the fixture fails first in CI |
+| Node 22 releases before 22.13 lack unflagged `node:sqlite` | Transcripts report unavailable on those versions; nothing else depends on it |
 
 ### Unverified behavior
 
 Each was checked only in source. Running the downloaded OpenCode binary was blocked during this
-investigation; `/plan-promote` reruns them in a throwaway home (portal-sandbox skill,
-`OPENCODE_CONFIG_DIR` and `XDG_*` pointed at a scratch folder, no sign-in).
+investigation. Checks 1–4 need no account: `/plan-promote` runs them in a throwaway home
+(portal-sandbox skill, `OPENCODE_CONFIG_DIR` and `XDG_*` pointed at a scratch folder, no sign-in).
+Check 5 needs the owner's Claude sign-in, so the owner runs it; it does not block promotion, and
+until it passes the supported-harness guide says the `claude-agent` route is unverified.
 
-| Behavior | Cheapest check |
-| --- | --- |
-| `shell.create.before` env reaches the shell and `git config --get include.path` sees it | Plugin sets `X=1`; `opencode run --format json 'echo $X'` |
-| A plugin raising `ask` to `allow` and a throwing `permission.evaluate` behave as the source says | Ten-line plugin; `opencode run --format json 'run git status'` |
-| `opencode service set env` persists across service restarts and `--standalone` honours it | Set the switch, restart the service, then `opencode debug config` inside a folder that has an `opencode.json` |
-| Project `AGENTS.md` still loads with project config off | Same folder, ask the agent for a phrase only that file contains |
-| Every tool call made under the `claude-agent` provider goes through OpenCode's permissions and plugin | Read `claude-agent/tools/pending.ts`; then a live run by the owner, who holds the Claude sign-in |
+| # | Behavior | Cheapest check |
+| --- | --- | --- |
+| 1 | `shell.create.before` env reaches the shell and `git config --get include.path` sees it | Plugin sets `X=1`; `opencode run --format json 'echo $X'` |
+| 2 | A plugin raising `ask` to `allow` and a throwing `permission.evaluate` behave as the source says | Ten-line plugin; `opencode run --format json 'run git status'` |
+| 3 | `opencode service set env` persists across service restarts and `--standalone` honours it | Set the switch, restart the service, then `opencode debug config` inside a folder that has an `opencode.json` |
+| 4 | Project `AGENTS.md` still loads with project config off | Same folder, ask the agent for a phrase only that file contains |
+| 5 | Every tool call made under the `claude-agent` provider goes through OpenCode's permissions and plugin | Read `claude-agent/tools/pending.ts` in OpenCode's source; then the owner runs one session through `claude-agent` and asks for `git push` to `main` |
 
 ## Decision Log
 
@@ -338,19 +372,27 @@ investigation; `/plan-promote` reruns them in a throwaway home (portal-sandbox s
   owner over keeping repo config with an inspector warning, keeping it with pushes denied, or an
   admin-installed config floor. Reason: a cloned repo could otherwise loosen ask rules and remove
   RoboRepo's plugin without any prompt.
+- 2026-12-06: `delete-files` renders as a static `ask` on OpenCode regardless of the floor, because
+  write scope does not cover shell deletes and OpenCode has no OS sandbox. Raised with the
+  safeguards plan's author so the floor can cover it generically.
 - 2026-12-05: OpenCode 2 only; Antigravity and oh-my-pi are not built now (exploration).
 
 ## Open Questions
 
-- Placement of the bot-identity variables in the plugin entry: extend `config-patch`, or take them
-  from the safeguards plan's agent-shell declaration. Recommendation: the declaration, if the
-  safeguards plan adds one; settle in `/plan-promote`.
+1. **Where do the bot-identity variables live?** The identity package addresses config by key
+   paths, and the plugin entry sits in an array.
+   - Take them from a harness-neutral agent-shell declaration, if "Safeguards Run on Every Harness"
+     adds one (recommended: one declaration serves every provider).
+   - Extend `config-patch` so a patch can address the RoboRepo plugin entry.
+   Settle in `/plan-promote`.
+2. **Do the safeguard core and bridge shapes still match?** This plan uses the request shape,
+   `defer` decision, bridge wrapper, and `safeguards` block as "Safeguards Run on Every Harness"
+   describes them today. `/plan-promote` rechecks them against that plan's final version.
 
 ## Documentation Impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/guides/harnesses/supported-harnesses.md` | Add OpenCode: what RoboRepo manages, what it leaves to the user (models and sign-ins), that repo-level OpenCode config is ignored, and which launches carry the switch |
-| `docs/internal/harness-provider-interface.md` | Add OpenCode to the hooks-read table and the provider list; describe the in-process plugin as the hooks runner |
-| `manifests/inventory/agent-permissions.json` descriptions | Replace Gemini-only floor wording with the floor's per-provider statement where it names OpenCode |
-| `docs/internal/hooks-internals.md` | The plugin's event mapping and failure handling |
+| `docs/user/guides/harnesses/supported-harnesses.md` | Add OpenCode: what RoboRepo manages, what it leaves to the user (models and sign-ins), that repo-level OpenCode config is ignored, which launches carry the switch, and the status of the `claude-agent` route |
+| `docs/internal/harness-provider-interface.md` | Add OpenCode to the hooks-read table and the provider list; describe the plugin as the hooks runner |
+| `docs/internal/hooks-internals.md` | The plugin's event mapping, raise rules, and failure handling |
