@@ -1,8 +1,8 @@
 ---
 id: j5rvawzh
-next_action: Run /plan-promote on this plan to check it against the repository and move it to ready; answer its one open question (confirm the new sizing of the long-sessions action) first
+next_action: Wait for the counting-corrections plan (b0i6t311) to merge, then run /plan-promote on this plan to check it against the repository and move it to ready
 blocked_by: []
-depends_on: []
+depends_on: ["b0i6t311"]
 related: ["5c9yallm", "nl40n9vr", "f0j4j8y2", "k8mngttv"]
 reviewed_commit:
 worktree:
@@ -17,11 +17,13 @@ changes to make. Each row is a change, sized by the tokens it could remove, with
 record that it was tried and a status that says whether it worked. The numbers that explain a row
 appear only when the reader opens it.
 
-The page cannot be built on today's numbers alone, so the plan has three parts, in order:
+The plan has two parts, in order:
 
-1. Bring an earlier experiment's work onto a fresh branch, for its corrected token measurements.
-2. Size each change by a figure it could actually remove, and judge each by its own measure.
-3. Replace the experiment's page with the list.
+1. Size each change by a figure it could actually remove, and judge each by its own measure.
+2. Build the list page on those.
+
+The page is designed and checked against demo data that shows every state an action can be in.
+Correct counting of real captures is a separate plan, [[b0i6t311]], which this one builds on.
 
 ## Context
 
@@ -58,8 +60,9 @@ useful.
 
 Plan [[5c9yallm]] rebuilt the page in nine phases on the experiment branch. Its measurement work
 is sound and reviewed. Its page went through four rounds of rework and is still a set of report
-sections. The owner chose to treat that branch as an experiment: this plan starts a new branch
-from `main`, brings the experiment's work over as its base, and replaces the page.
+sections. The owner chose to treat that branch as an experiment. Its counting corrections land
+through [[b0i6t311]]; this plan starts from `main` after that, brings over the rest of the
+experiment as a base, and replaces the page.
 
 ## Goals
 
@@ -71,6 +74,8 @@ from `main`, brings the experiment's work over as its base, and replaces the pag
 - A row the reader opened stays open when the report refreshes.
 - Page copy names no harness; names come from the report.
 - The supporting data stays reachable behind one collapsed "All data" control.
+- The demo report shows an action in every status, so the page can be judged without real
+  captures.
 
 ## Non-goals
 
@@ -80,7 +85,8 @@ from `main`, brings the experiment's work over as its base, and replaces the pag
 - Causal claims. Verdicts stay association-only, as [[k8mngttv]] established.
 - Time-range, harness and model scope controls. Those stay in [[nl40n9vr]].
 - Detecting that a rule or skill file changed. That stays in [[f0j4j8y2]].
-- New detectors. The six action rules the experiment has are the candidate set.
+- Actions about how often the agent needs the user, and about differences between harnesses.
+  They are listed under Later actions with what each still needs.
 
 ## Current state
 
@@ -91,19 +97,15 @@ Code on `main` was read at `4ce6f688`; the experiment at `6979a0a9`.
 - `portal/tokens/index.html` renders nine sections: Identifiable waste, Action items, Investigate,
   Do problems follow a condition, What happened in order, When did problems happen, Your changes,
   Agent-ready prompt, and Full data.
-- The capture and analysis code on `main` has the measurement faults plan [[5c9yallm]] documents:
-  loops flagged by tool name alone, spikes blamed on results with no recorded size, false spikes
-  and wrong tool-call counts when a session has several counters, and Claude Code totals about
-  two times too high because one model response is counted once per transcript entry.
-- Captures on `main` carry no context size and no model-call count.
-- The installed `roborepo` on the owner's machine runs from the `main` checkout, so every stored
-  capture has these faults until a corrected build is installed.
+- The capture and analysis code on `main` miscounts tokens and records no context size or
+  model-call count. Plan [[b0i6t311]] corrects that and adds the report fields this plan reads:
+  the token split, tokens per tool call and startup context. This plan assumes it has merged.
 
 ### The experiment
 
 The experiment's report was run against the owner's spool on 2026-12-05: 154 sessions with token
 data, 2.82B tokens, 2026-10-24 to 2026-12-05. The figures illustrate the problems. Claude Code
-totals in them are overstated, as above.
+totals in them are about two times too high, the fault [[b0i6t311]] corrects.
 
 | Finding | Evidence |
 | --- | --- |
@@ -179,7 +181,7 @@ The figures in the sketch are illustrative.
 | Footer | "Copy agent prompt" and the collapsed "All data" | Always |
 
 The experiment's cap of three actions (`MAX_ACTIONS`) is removed: the floor already limits the
-list, and six rules cannot produce a long one.
+list, and seven rules cannot produce a long one.
 
 A row is one line: the change as an instruction, its tokens at stake and share, and its control or
 status. Opening a row shows:
@@ -236,12 +238,33 @@ and appear under All data.
 | `long_sessions` | For each session whose tokens per tool call is above the median across sessions: its tool calls multiplied by the amount above the median. Summed | New metric, tokens per tool call: a cohort's tokens divided by its tool calls, pooled across its sessions |
 | `startup_context` | Unchanged: startup context multiplied by model calls, summed over sessions that have both | New metric, startup context: the median across a cohort's sessions that measured it |
 | `redundant_test_runs` | Unchanged: the waste ledger's testing total | Existing metric `test.full_suite_without_intervening_edit` |
+| `repeated_failing_runs`, new | A new waste-ledger category: the deltas of the full-suite runs the metric beside this counts, where the ledger has not already filed the capture elsewhere | Existing metric `test.full_suite_unchanged_failure_signature` |
 | `oversized_tool_output` | Unchanged: the deltas of spikes with a measured oversized result | Problem kind: spike |
 | `document_reads` | Unchanged: the waste ledger's reads total | Problem kind: read warning |
 | `repeated_commands` | Unchanged: the loops' repeated tokens | Problem kind: loop |
 
-The `long_sessions` action fires whenever its tokens at stake reach the floor. The
-`LONG_SESSION_COUNT` and `LONG_SESSION_SHARE` constants, and `excess_over_median`, are removed.
+`repeated_failing_runs` is the one new rule. Its instruction is to reproduce a failure with a
+targeted test before running the full suite again. Captures already record whether a failing
+run's failure signature changed from the last failing run, and the metric already counts the
+full-suite runs where it did not. The rule and the metric share that one test, exported from
+`scripts/cli/telemetry-metrics.mjs` as `isFullSuite` is today.
+
+The rule sizes through the waste ledger (`scripts/cli/telemetry-waste.mjs`), so the actions'
+figures never count a token twice. The ledger files each capture under the category that
+nominates the most tokens for it, and breaks a tie by category order. The new category goes last
+in `WASTE_CATEGORIES`:
+
+| The failing rerun is also | Filed under | Why |
+| --- | --- | --- |
+| A redundant test run or part of a loop | That category | Both nominate the capture's full delta, and the tie goes to the earlier category |
+| A spike | `repeated_failing_runs` | A spike nominates only its excess over the threshold, which is less than the full delta |
+
+The metric counts every such run whatever the ledger did with it, so a verdict can cover a few
+runs the figure leaves out.
+
+The `long_sessions` action fires whenever its tokens at stake reach the floor.
+`LONG_SESSION_SHARE` and `excess_over_median` are removed. `LONG_SESSION_COUNT` stays for the
+concentration figure, which moves under All data.
 Its title becomes an instruction about cost per step.
 
 A session's tokens per tool call, and the rule for when its tool-call count can be trusted,
@@ -312,11 +335,38 @@ derives the sized actions, and `scripts/cli/telemetry-analyze.mjs` then builds t
 report that holds the marker verdicts. Sizing stays in the first step. Status is attached in the
 second, after the verdicts exist, by a function exported from `telemetry-insights.mjs`.
 
+### Later actions
+
+These candidates serve the owner's wider aim: use fewer tokens, have the agent need the user
+less, and see where harnesses behave differently. None is built by this plan. Each becomes a row
+on this page once its rule exists.
+
+| Candidate action | Signal | What it still needs |
+| --- | --- | --- |
+| Give the agent a standing answer | Sessions with many short follow-up prompts | A rule for which prompts count as follow-ups; prompts are captured today |
+| Pre-approve commands you always allow | The same permission prompt answered repeatedly | Capture of permission prompts, which no capture records today |
+| Shorten discovery | Share of a session's tokens spent before its first edit | A rule over the phase each capture already records |
+| Turn off an MCP server you rarely use | A server loaded in sessions that never call it | Which servers a session loaded; captures record only the servers it called |
+| Use the setup that does this work for less | One harness or model costing more per tool call on similar work | A way to call two sessions similar; the comparison table under All data shows the raw figures meanwhile |
+
 ### Starting point
 
-The new branch starts from `main`. Its first commit brings over every change the experiment
-made, so the measurement work arrives with its checks, and the experiment's page, guide and
-documentation checks run together as a working base.
+The new branch starts from `main` after [[b0i6t311]] has merged. Its first commit brings over
+what remains of the experiment, so its page, guide and documentation checks run together as a
+working base:
+
+- its remaining `portal/` changes;
+- the action list in `scripts/cli/telemetry-insights.mjs`, its constants in `policy.mjs`, and the
+  command-line report's printing of actions in `scripts/cli/telemetry.mjs`;
+- the cases of `scripts/test/telemetry-token-report-check.mjs` that check the action ranking or
+  import a `portal/tokens/` module;
+- the page's browser specs and the screenshot selector in `scripts/dev/docs-screenshots.mjs`;
+- the removal of the session dialog's testing line in
+  `scripts/cli/telemetry-session-findings.mjs`;
+- the edit to the headline assertion in
+  `scripts/test/telemetry-conditions-presentation-check.mjs`;
+- its guide, reference and screenshot changes for the page, the page parts of
+  `docs/internal/telemetry-internals.md`, and the screenshot's alt text in `README.md`.
 
 Phase 3 then replaces the page. These go, with everything only they use (templates, styles,
 series and flag helpers, and their checks):
@@ -344,13 +394,14 @@ titles, evidence and hints name no harness command; the "context-accumulation" h
 
 Phase 1: starting point
 
-- [ ] Create the branch from `main` and bring over every change the experiment made; the
-  telemetry checks and the experiment's page and documentation checks pass
+- [ ] Create the branch from `main` after [[b0i6t311]] has merged and bring over what remains of
+  the experiment; the telemetry checks and the experiment's page and documentation checks pass
 
 Phase 2: sizing and verdicts
 
 - [ ] Checks written first for the new `long_sessions` sizing, then the rule; remove
-  `excess_over_median`, the two `LONG_SESSION_*` constants and `MAX_ACTIONS`
+  `excess_over_median`, `LONG_SESSION_SHARE` and `MAX_ACTIONS`
+- [ ] Checks written first for `repeated_failing_runs`, then the rule
 - [ ] Register the tokens-per-tool-call and startup-context metrics on the session rollup
 - [ ] `action_kind` on the marker schema and the marker route
 - [ ] Each active marker with a metric carries its metric verdict in the report, with the
@@ -370,7 +421,8 @@ Phase 3: page
 - [ ] All data holds the tables, comparison cards, change cards and "+ Mark a change"
 - [ ] "Copy agent prompt" lists To do and Trying, and leaves out hidden actions
 - [ ] Remove the modules listed under Starting point and everything only they use
-- [ ] Demo data shows an action in To do, Trying, Done and Not measured
+- [ ] Demo data shows an action in each status (To do, Trying, Done, Checked, Not measured), one
+  returned to To do with a note, and each verdict word
 - [ ] Documentation updated per Documentation impact
 
 ## Validation
@@ -380,6 +432,10 @@ Phase 3: page
     `long_sessions` 10M at stake, and the action has status Checked when every session is at the
     median;
   - a session with an untrusted tool-call count changes neither the median nor the sum;
+  - two full-suite runs failing with one signature put the second run's delta at stake under
+    `repeated_failing_runs`, a run with a changed signature adds nothing, a run with no edit
+    before it is counted under `redundant_test_runs` alone, and one that is also a spike is
+    counted once, under `repeated_failing_runs`;
   - an action below the floor has status Checked, and one whose rule lacks data has status Not
     measured with its reason;
   - a marker with `action_kind` and 4 sessions after it gives "Collecting: 4 of 10";
@@ -406,7 +462,7 @@ Phase 3: page
 - `node scripts/test/run-checks.mjs --filter telemetry` passes, including the oracle checks.
 - `scripts/test/portal-ui/tokens-page.spec.mjs`, rewritten, by role and name on the demo report:
   - the headline and the To do list are visible without scrolling at 1280 by 900;
-  - the Done and "Not measured yet" lines show the demo's entries;
+  - every status and every verdict word appears on the demo report;
   - no heading renders for an empty group, checked on a report with one action and no markers;
   - "Mark as tried" on a row saves a change and moves the row to Trying;
   - an opened row is still open after a new report version arrives;
@@ -418,26 +474,23 @@ Phase 3: page
   `telemetry-documentation.spec.mjs` are updated in the same change for the moved cards and the
   changed guide anchors.
 - `bash scripts/doctor.sh --quiet` passes.
-- The change touches a capture schema, a marker schema and installed capture code, so CI's full
-  gate decides; it is not rerun locally.
+- The change touches the marker schema, so CI's full gate decides; it is not rerun locally.
 
 ## Documentation impact
 
 | Document | Update |
 | --- | --- |
 | `docs/user/guides/telemetry.md` | Rewrite the experiment's Tokens page walkthrough for the list, the row detail, the statuses and All data. The page's info icons open guide sections by anchor, so anchors change together |
-| `docs/user/reference/telemetry.md` | Each action's status, the status on change comparisons, the marker field `action_kind`, the new long-sessions sizing, the zero-after rule and the two new metrics. The experiment's entries for its other report and capture fields arrive with the first commit |
+| `docs/user/reference/telemetry.md` | The actions with their tokens at stake and status, the status on change comparisons, the marker field `action_kind`, the zero-after rule and the two new metrics |
 | `docs/internal/telemetry-internals.md` | The action sizing, how a status is derived from the two kinds of verdict, and the status mapping's new home in place of `changePresentation` |
 | `docs/images/tokens.png` | Regenerate |
 | `README.md` | Update the alt text of the Tokens screenshot |
 
 ## Risks
 
-- **Stored captures stay wrong until the corrected build is installed.** Claude Code totals
-  recorded before then are about two times too high, and no session has a startup context.
-  Mitigation: after merge and install, the old Claude Code captures are deleted, as the owner
-  approved under plan [[5c9yallm]]; until sessions accumulate, startup sits on the "Not measured
-  yet" line.
+- **Demo data can flatter the page.** A page judged only on demo data may read badly on real
+  captures, where most groups are empty. Mitigation: one check renders a report with a single
+  action and no markers, and the owner's real report is opened once before review.
 - **The largest action may never leave To do.** Some sessions always cost more per tool call than
   the median, so `long_sessions` can stay at or above the floor after a change that worked.
   Mitigation: its figure shrinks as the gap closes, and its row carries the last verdict.
@@ -446,27 +499,33 @@ Phase 3: page
 - **A tool call is not a model call.** Tokens per tool call rises when a session makes several
   model calls per tool call. Mitigation: the row's evidence says "per tool call", and the figure
   is compared only with the same figure in other sessions.
-- **The first commit is large.** It brings 65 files from the experiment. Mitigation: they
-  were reviewed under plan [[5c9yallm]] and arrive with their checks; the pull request description
-  separates brought-over work from new work.
+- **The first commit is large.** It brings the experiment's page, about 30 files. Mitigation: it
+  arrives with its checks, and the pull request description separates brought-over work from new
+  work.
+- **The failing-rerun signal is coarse.** The capture's flag compares a failing run with the
+  last failing test, lint or typecheck run of any scope, and a failing run with no readable
+  signature is stored as unchanged. Mitigation: the row's evidence says how many runs it rests
+  on, and the sessions behind it are one click away.
 - **A verdict can credit the wrong change.** Two changes recorded close together share their
   after-sessions. Mitigation: the association-only wording stays on every verdict.
-
-## Open questions
-
-- **Sizing of the long-sessions action.** Under plan [[5c9yallm]] the owner chose "tokens the
-  largest sessions spent beyond the median session", because a context-size measure had nothing to
-  rank old sessions by. This plan replaces it with tokens per tool call above the median, which
-  old sessions do have. Options: adopt the new sizing (recommended: it estimates a saving, not a
-  ceiling, and shrinks when the change works), or keep the earlier one, which stays near two
-  thirds of all tokens whatever the reader does.
 
 ## Decision Log
 
 - 2026-12-05: Start from `main` and treat the experiment branch as a source to bring work from,
   by the owner's decision. Plan [[5c9yallm]] and pull request 106 are not finished.
 - 2026-12-05: Sizing, verdicts and the page ship as one plan, by the owner's decision.
-- 2026-12-05: Three actions with a continuous measure are judged through the existing metric
+- 2026-12-05: The counting corrections moved out to [[b0i6t311]], by the owner's decision: they
+  are a capture problem, independent of how the output is presented.
+- 2026-12-05: The page is designed and checked on demo data covering every state, by the owner's
+  decision. Real captures matter once the actions are settled.
+- 2026-12-05: `long_sessions` is sized by tokens per tool call above the median, replacing
+  "tokens the largest sessions spent beyond the median session" chosen under plan [[5c9yallm]].
+  The owner left the specifics open and asked that actions be the ones the data supports. The new
+  figure estimates a saving and shrinks when the change works; the earlier one stays near two
+  thirds of all tokens whatever the reader does.
+- 2026-12-05: `repeated_failing_runs` is added because its signal and its metric already exist.
+  The other candidates wait under Later actions for a rule or a capture they lack.
+- 2026-12-05: Four actions with a continuous measure are judged through the existing metric
   comparison, and the three problem-count actions keep the problem-kind comparison with a
   zero-after rule. Both mechanisms exist; a single new one would duplicate them.
   `oversized_tool_output` is judged by spike frequency because the existing result-size metric is
