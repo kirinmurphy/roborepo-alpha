@@ -1,6 +1,6 @@
 ---
 id: 1kjuxqqi
-next_action: Start Phase 1 with /plan-execute; write the failing report-command check before adding the command.
+next_action: Implementation is committed on branch plans-shared-report-format; run /plan-review on this plan to review it and record approval.
 blocked_by: []
 depends_on: []
 related: ["9671042v", "kqgr1d65"]
@@ -259,39 +259,39 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 
 ### Phase 1: the report command
 
-- [ ] Write `scripts/test/plan-suite-report-check.mjs`. It runs the command against a fixture store
+- [x] Write `scripts/test/plan-suite-report-check.mjs`. It runs the command against a fixture store
       and asserts the printed status line, prompt, record, and exit status for every row of both
       tables, that the record holds the path only when no prompt names the plan and the branch only
       when the linked worktree exists, for `--outcome not-done`, and for a plan that does not resolve. Run it and see it fail.
-- [ ] Add `modules/plan-suite/report-lines.mjs` and the `report` subcommand in
+- [x] Add `modules/plan-suite/report-lines.mjs` and the `report` subcommand in
       `scripts/cli/plans-command.mjs`, including its usage text, until the check passes.
-- [ ] Add `manifests/platform/cli/command-definitions/internal/plans-report.command.json` and
+- [x] Add `manifests/platform/cli/command-definitions/internal/plans-report.command.json` and
       re-render the permission outputs that list `roborepo plans approval`:
       `generated/claude/settings.json` and `generated/gemini/policies/generated-permissions.toml`.
 
 ### Phase 2: the shared shape
 
-- [ ] Update `scripts/test/response-output-rules-check.mjs` for the budget and the shape, and see
+- [x] Update `scripts/test/response-output-rules-check.mjs` for the budget and the shape, and see
       it fail.
-- [ ] Rewrite `globals/packages/response-output/rules.md` within the budget until it passes.
-- [ ] Add `response-output` to the plan suite's `requires`, with an assertion in
+- [x] Rewrite `globals/packages/response-output/rules.md` within the budget until it passes.
+- [x] Add `response-output` to the plan suite's `requires`, with an assertion in
       `scripts/test/package-relationships-check.mjs` that turning on the plan suite turns it on.
 
 ### Phase 3: plan skills
 
-- [ ] Update `scripts/test/plan-suite-skills-check.mjs` to the new template wording, and to assert
+- [x] Update `scripts/test/plan-suite-skills-check.mjs` to the new template wording, and to assert
       that no plan skill carries its own headline or next-command wording, that the template
       states the needs-you count in the wording the response output rules use, and that it defines
       Confirm or update as `Label: value` items left out of that count. See it fail.
-- [ ] Rewrite the shared plan report template and its cold-reader check.
-- [ ] Update the report sections of the six plan-command skills and `final-report.md`: every
+- [x] Rewrite the shared plan report template and its cold-reader check.
+- [x] Update the report sections of the six plan-command skills and `final-report.md`: every
       removal and the Needs you split listed in the Package and skill changes table.
 
 ### Phase 4: evidence and development guidance
 
-- [ ] Update the feature verification skill's evidence table and completion example.
-- [ ] Add the determinism gate to the development skill.
-- [ ] Update the docs listed under Documentation impact.
+- [x] Update the feature verification skill's evidence table and completion example.
+- [x] Add the determinism gate to the development skill.
+- [x] Update the docs listed under Documentation impact.
 
 ## Validation
 
@@ -347,3 +347,39 @@ owner reads the closing report of one run of each plan command and one no-plan d
 | The harness tells the agent to explain sandbox failures, so the narration rule may hold in reports and not mid-run | Mid-run behavior is observed after landing, not promised |
 | An agent skips the command and writes its own status line | The owner's read-through after landing. A code check of chat output is outside this plan |
 | A user who turned `response-output` off has it turned on by the new requirement | Named in the Config Control Panel doc update |
+
+## Decision Log
+
+- **Status line format.** The command prints `**<mark> <words>: "<title>" (<id>)**`, adding
+  ` · stays in <folder>` to the failure wording of commands whose goal is a folder. A plan directly
+  under `plans/` is named `plans/`. Alternatives: the title outside the bold, or the lifecycle
+  label instead of the folder. Chosen because it matches the plan's own failed-close example
+  exactly.
+- **`--outcome not-done` lowers every status, including `Already closed`.** It always yields the
+  named command's failure wording. Alternative: leave the final-folder statuses untouched. Chosen
+  because the plan says the flag can lower and never raise, with no exception.
+- **The report reads the local store without fetching the remote.** Alternative: refresh like
+  `plans show`. Chosen because the skills run it right after their own store commands, which are the
+  freshest state, and a refresh takes the store lock and can fail offline; `plans approval` reads
+  locally the same way.
+- **The cold-reader check lists terms only.** The checker no longer answers the three
+  comprehension questions; a flagged term gains a line under Terms. Alternative: keep the questions
+  and add the Terms rule. Chosen because the plan limits the check to terms, and the status line now
+  carries the outcome the first question checked.
+- **The package boundary audit skips required packages that ship no skill.** Adding
+  `response-output` to the plan suite's `requires` made `roborepo skill audit` warn that no plan
+  skill has a Paired Skills row for it, but a rules-only package has no skill a row could name.
+  Alternatives: leave the warning, or add a row naming a skill that does not exist. Chosen because
+  the warning was wrong for every rules-only package, and a fixture in
+  `skill-package-boundaries-check.mjs` now pins it.
+
+## Not tested
+
+- [ ] Agents follow the shared report shape in real sessions. After the change lands, read the
+      closing report of one run of each plan command (`/plan-write`, `/plan-promote`,
+      `/plan-execute`, `/plan-review`, `/plan-close`, `/plan-archive`) and of one no-plan delivery.
+      Expected: each opens with a ✅, 🟡, or ⛔ status line ending in ` · needs you: <n>`, uses the
+      section labels in order, and a plan report's status line and next-step prompt match
+      `roborepo plans report <plan> --command <command>` for that plan. Needs a person: judging
+      real agent output across future sessions is the owner's read-through, which no script can
+      run on chat output.
