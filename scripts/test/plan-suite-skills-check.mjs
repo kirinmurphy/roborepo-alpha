@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { loadPackageCatalog, validatePackageCatalog } from "../cli/package-catalog.mjs";
 import { loadSlashCommandPlan } from "../cli/slash-commands.mjs";
+import { isAlwaysCondition, pairedSkillRows } from "../cli/skill-package-boundaries.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cli = path.join(repoRoot, "scripts/cli/main.mjs");
@@ -421,8 +422,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "After opening a pull request, run `roborepo delivery request-review`",
   ]);
   assert.ok(!/coderabbit/i.test(deliveryRule), "the delivery rule names no reviewer");
+  // Searched from `## Workflow` on: the Paired Skills table quotes step 5's heading as an anchor.
+  const workflowAt = review.indexOf("## Workflow");
   const order = ["### 1. Confirm implementation is complete", "### 2. Synchronize the base branch", "### 3. Check the work", "### 4. Record the review", "### 5. Fix what has a clear fix", "### 6. Present the review", "#### 6a.", "#### 6b.", "#### 6c."]
-    .map((heading) => review.indexOf(heading));
+    .map((heading) => review.indexOf(heading, workflowAt));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-review: preflight, sync, check, record, fix, present, then the three outcomes");
   // A finding is fixed in the same session by consequence, not by kind of change; only a choice
   // between alternatives, a requirement change, or an unspecified contract change waits for the human.
@@ -726,6 +729,104 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "roborepo plans config namespaces <file.json> --json",
     "run `roborepo update`",
   ]);
+}
+
+// --- every lifecycle `requires` row loads Always or at a named step of its skill, and the Load
+// first line agrees with the table. An agent can argue its way out of a subject-matter condition
+// ("the plan proposes tests"); it cannot argue with "Always" or with the step it is in. ---
+
+// `##`–`####` headings of a SKILL.md, each with the text it owns up to the next heading of the same
+// or a higher level. Lines inside fenced code blocks are not headings: plan-review's review record
+// template carries `## Review` lines that belong to the template, not to the skill.
+function skillSections(body) {
+  const lines = body.split("\n");
+  const headings = [];
+  let fenced = false;
+  lines.forEach((line, index) => {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const match = !fenced && /^(#{2,4}) \S/.exec(line);
+    if (match) headings.push({ heading: line.trim(), level: match[1].length, index });
+  });
+  return headings.map((section, i) => {
+    const end = headings.slice(i + 1).find((later) => later.level <= section.level)?.index ?? lines.length;
+    return { ...section, text: lines.slice(section.index + 1, end).join("\n") };
+  });
+}
+
+const backticked = (text) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+
+// Findings for one raw SKILL.md body. A row is anchored when its `Load when` quotes a heading of the
+// same skill in backticks, hashes included. The section right after `## Paired Skills` opens with a
+// `Load first` line naming the Always rows plus any row anchored to that section itself (plan-write
+// anchors its rows to its Create, Revise, or Sync section); every other anchored section names its
+// skill in its own text.
+function pairedLoadFindings(body) {
+  const sections = skillSections(body);
+  const byHeading = new Map(sections.map((section) => [section.heading, section]));
+  const tableAt = sections.findIndex((section) => section.heading === "## Paired Skills");
+  const firstSection = tableAt < 0 ? undefined : sections.slice(tableAt + 1).find((section) => section.level === 2);
+  const findings = [];
+  const loadFirst = [];
+  for (const row of (pairedSkillRows(body) || []).filter((candidate) => candidate.relationship === "requires")) {
+    if (isAlwaysCondition(row.when)) {
+      loadFirst.push(row.skill);
+      continue;
+    }
+    const anchor = backticked(row.when).find((name) => byHeading.has(name));
+    if (!anchor) {
+      findings.push(`\`${row.skill}\`: Load when is neither Always nor anchored to a heading of this skill`);
+    } else if (anchor === firstSection?.heading) {
+      loadFirst.push(row.skill);
+    } else if (!backticked(byHeading.get(anchor).text).includes(row.skill)) {
+      findings.push(`\`${row.skill}\`: anchored to \`${anchor}\`, which does not name it`);
+    }
+  }
+  const firstLine = firstSection?.text.split("\n").find((line) => line.trim()) ?? "";
+  const named = /^Load first\b/.test(firstLine) ? backticked(firstLine) : null;
+  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  if (named === null && loadFirst.length) {
+    findings.push(`${firstSection?.heading ?? "the section after ## Paired Skills"} does not open with a Load first line`);
+  } else if (named !== null && !same(named, loadFirst)) {
+    findings.push(`Load first line names ${named.join(", ") || "nothing"}; the table loads first ${loadFirst.join(", ") || "nothing"}`);
+  }
+  return findings;
+}
+
+{
+  const table = (rows) => [
+    "## Paired Skills",
+    "",
+    "| Skill | Relationship | Load when | Contributes |",
+    "| --- | --- | --- | --- |",
+    ...rows.map(([skill, when]) => `| \`${skill}\` | requires | ${when} | x |`),
+    "",
+  ].join("\n");
+  const anchoredFix = "## Workflow\n\nLoad first: `a`.\n\n### 5. Fix\n\nLoad `b` before editing prose.\n";
+  const fixture = (rows, rest = anchoredFix) => `# Skill\n\n${table(rows)}\n${rest}`;
+  const valid = [["a", "**Always**: every run"], ["b", "At `### 5. Fix`, when a fix edits prose"]];
+  const unanchored = (skill) => `\`${skill}\`: Load when is neither Always nor anchored to a heading of this skill`;
+
+  assert.deepEqual(pairedLoadFindings(fixture(valid)), [], "a valid fixture has no findings");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["c", "The plan proposes tests"]], "## Workflow\n\nLoad first: `a`.\n")),
+    [unanchored("c")], "an unanchored row is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load first: `a`.", "Load first: nothing."))),
+    ["Load first line names nothing; the table loads first a"], "a name missing from the Load first line is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `### 6. Missing`"]])),
+    [unanchored("b")], "an anchor naming no heading is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load `b`", "Load it"))),
+    ["`b`: anchored to `### 5. Fix`, which does not name it"], "an anchored section that does not name its skill is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load first: `a`.\n\n", ""))),
+    ["## Workflow does not open with a Load first line"], "a missing Load first line is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `## Fenced`"]], `${anchoredFix}\n\`\`\`text\n## Fenced\n\`b\`\n\`\`\`\n`)),
+    [unanchored("b")], "a heading inside a fenced block is not an anchor");
+  // plan-write's shape: rows anchored to the section that holds the Load first line.
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "Create or Revise, under `## Modes`"]], "## Modes\n\nLoad first, for Create or Revise: `a`.\n")),
+    [], "a row anchored to the first section is named by its Load first line");
+
+  for (const id of ["plan-write", "plan-promote", "plan-execute", "plan-review", "plan-close", "plan-archive"]) {
+    const body = fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "skills", id, "SKILL.md"), "utf8");
+    assert.deepEqual(pairedLoadFindings(body), [], `${id}: required paired skills must load Always or at a named step`);
+  }
 }
 
 // --- package.config.json loads and validates through the real catalog ---

@@ -74,18 +74,18 @@ Do not synchronize base, rerun the gate, or request approval again before applyi
 
 ## Paired Skills
 
-Load a paired skill only when its rules materially constrain the current work;
-do not wait to be asked for them by name. Reuse guidance already loaded in this conversation,
-including applicable references. Read again only if the source changed, the task enters new subject matter, or the
-needed guidance is no longer available in context. A pairing does not invoke the paired skill's
-whole workflow or recursively load its dependencies; apply each trigger to the actual work.
+Load these as the Load when column says; do not wait to be asked for them by name. Reuse guidance
+already loaded in this conversation, including applicable references. Read again only if the source
+changed, the task enters new subject matter, or the needed guidance is no longer available in
+context. A pairing does not invoke the paired skill's whole workflow or recursively load its
+dependencies.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
 | `implementation-review` | requires | **Always**: step 3's Validator pass | The review rubric, severities, finding classes, and report format |
-| `test-harness` | requires | Judging test coverage, running checks, or deciding whether a gap needs a test | Test selection and observable-behavior assertions |
-| `code-style` | requires | Reviewing where code was placed: module boundaries, orchestration vs. execution, reuse | Ownership and layering constraints |
-| `technical-writing` | requires | Authoring or substantially revising explanatory documentation, requirements, or design prose during a fix | Section content and reader clarity |
+| `test-harness` | requires | **Always**: step 3 runs the checks and judges coverage | Test selection and observable-behavior assertions |
+| `code-style` | requires | **Always**: step 3 reviews where code was placed | Ownership and layering constraints |
+| `technical-writing` | requires | At `### 5. Fix what has a clear fix`, when a fix edits requirements, design, or explanatory prose | Section content and reader clarity |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
@@ -100,6 +100,8 @@ records, and checklist updates do not trigger `technical-writing` or `plan-write
 workflow owns those records and its validation and approval gates still apply.
 
 ## Workflow
+
+Load first: `implementation-review`, `test-harness`, `code-style`.
 
 ### 1. Confirm implementation is complete (active plans only)
 
@@ -275,6 +277,8 @@ save` leaves any prior approval intact as historical evidence.
 Fix every finding classed **fix** in this session, code included, without asking the human. A separate
 session for a fix whose answer is obvious costs a round and a full re-review and buys nothing; what independence
 protects is the human's decision, and escalated findings still go to them.
+
+Before a fix edits requirements, design, or explanatory prose, load `technical-writing`.
 
 For each finding fixed here:
 
