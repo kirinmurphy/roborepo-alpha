@@ -43,7 +43,7 @@ try {
   const commands = [
     { name: "Fails", argv: [node, "-e", "console.log('one'); console.error('two'); process.exit(3)"] },
     { name: "Writes a marker", argv: [node, "-e", `require('fs').writeFileSync(${JSON.stringify(marker)}, process.cwd())`] },
-    { name: "Shell text stays an argument", argv: [node, "-e", "console.log(process.argv[1])", "$(echo hi) && exit 9"] },
+    { name: "Shell text stays an argument", argv: [node, "-e", "console.log(process.argv.at(-1))", "$(echo hi) && exit 9"] },
     { name: "Missing program", argv: [path.join(root, "no-such-program")] },
   ];
   commit(repo, POST_MERGE_FILE, JSON.stringify({ schemaVersion: 1, commands }));
