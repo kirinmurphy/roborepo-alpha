@@ -123,7 +123,7 @@ These change what [[j5rvawzh]] builds, and are part of this plan:
 | Length of the list | No cap: seven kinds, one row each | At most three rows per kind, largest first, and one line counting the rest |
 | "Copy agent prompt" | The To do actions in order | Token actions in order, then interruption actions in order, each with its amount and unit |
 
-The six actions that have one row each keep an empty subject, so their markers and stored state
+The seven actions that have one row each keep an empty subject, so their markers and stored state
 stay valid.
 
 ### Judging each action
@@ -140,9 +140,11 @@ not.
 | Turn off an MCP server you rarely use | Existing: startup context, from [[j5rvawzh]] |
 
 An action with a subject is judged on that subject, so two repeated instructions marked as tried
-get separate verdicts. The metric receives the subject through the extra argument `computeMetric`
-already accepts: the prompt hash for an instruction, the repo for the map action, the setup or
-the server for the last two.
+get separate verdicts. `computeMetric` already accepts an extra argument a subject can travel
+in, but `compareAcrossMarker` in `scripts/cli/telemetry-compare.mjs` passes it only the markers.
+This plan adds a subject option to `compareAcrossMarker` and forwards it. The prompt hash and the
+server travel that way. A repo or a setup needs no new option: `compareAcrossMarker`'s existing
+cohort filter narrows the sessions to it.
 
 ### Where the code goes
 
@@ -163,7 +165,7 @@ Draft. The checklist is refined after the open questions are answered.
 
 - [ ] Repeated-instruction rule, sized in interruptions, with its metric and checks
 - [ ] Units, per-unit floors and the action subject in sizing, status, markers and the
-  command-line report
+  command-line report; a subject option on `compareAcrossMarker`
 - [ ] "Fewer interruptions" sub-list on the page; rows, hidden and open state keyed by kind and
   subject
 - [ ] Discovery-share rule, with its metric and checks
