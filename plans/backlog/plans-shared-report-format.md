@@ -1,9 +1,9 @@
 ---
 id: 1kjuxqqi
-next_action: Run /plan-promote on this plan to check it against the repo and move it to Ready.
+next_action: Start Phase 1 with /plan-execute; write the failing report-command check before adding the command.
 blocked_by: []
 depends_on: []
-related: []
+related: ["9671042v", "kqgr1d65"]
 reviewed_commit: f9cebea27c9c0264abe7c1815c6d95895356f42a
 worktree:
 ---
@@ -56,6 +56,13 @@ Problems the owner reported, each traced to a cause:
 The owner also asked that the repo-local development skill tell agents to build a step as code
 whenever the step has a checkable answer. `docs/internal/project-goals.md` states this as goal 6;
 `local/skills/roborepo-development/SKILL.md` does not mention it.
+
+Two related plans touch the same files:
+
+| Plan | State | Relationship |
+| --- | --- | --- |
+| Plan reports a reader can understand after time away (9671042v) | Completed; its template is the current `completion-report.md` | Landed dependency. This plan supersedes two of its rules: "self-contained wins" over short, and the template applying without the response output rules. Its cold-reader check stays, limited to terms. No lifecycle cleanup is needed |
+| A current server is running whenever a plan is ready to review (kqgr1d65) | Backlog, not landed | Both edit `plan-execute/references/final-report.md`. Compatible: its `Server:` line becomes one of the Record lines for "a server left running". Whichever lands second rebases onto the other's wording |
 
 Two checks pin the current wording and budget: `scripts/test/plan-suite-skills-check.mjs` and
 `scripts/test/response-output-rules-check.mjs`. The second holds the response output rules to 78
@@ -327,7 +334,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 | Doc | Update |
 | --- | --- |
 | `docs/user/guides/plan/lifecycle/plan-suite.md`, "What Each Command Reports" | The new section order and labels, the three marks, the Terms section, the `Label: value` form, and the cold-reader check limited to terms |
-| `docs/user/guides/plan/lifecycle/plan-suite.md`, the table of packages the plan suite turns on | Add `response-output` |
+| `docs/user/guides/plan/lifecycle/plan-suite.md`, the Included row of the Paired Skills table | Add `response-output` |
 | `docs/user/reference/plans-portal.md`, CLI section | The `roborepo plans report` command |
 | `docs/user/reference/config-control-panel.md`, the passage listing what `plan-suite` includes | Add `response-output` and correct the count of included packages |
 | `docs/user/reference/config-control-panel.md`, Chat-Time Output | Response output now defines the closing report shape, and the plan suite requires it. Recheck the sentence that calls the chat-time behaviors independent |
