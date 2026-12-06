@@ -232,8 +232,23 @@ exist) must each produce a finding.
 
 ## Open questions
 
-None. The owner decided on 2026-12-06 to ship this plan without the commit-time gate and to keep the
-gate as its own backlog plan.
+The owner decided on 2026-12-06 to ship this plan without the commit-time gate and to keep the gate
+as its own backlog plan.
+
+- **Should `/plan-execute` load `feature-verification` Always?** Raised by review on PR #131: the
+  row is anchored to `### Behavioral evidence handoff` but keeps "when delivered behavior needs a
+  demonstration", which is still a judgment, and the reviewer asks for the checker to fail any
+  anchored row with a trailing condition. Options:
+  - Keep the plan's design (anchored, with the step's condition). No extra load; leaves one
+    judgment call, the one the step already owned before this plan.
+  - Make `feature-verification` Always in `/plan-execute` and add it to the Load first line. Every
+    run already assesses evidence and attempts `## Not tested` entries, so it is nearly always used;
+    costs one more skill load per run.
+  - Also fail anchored rows with trailing conditions in the checker. This would force
+    `/plan-review`'s `technical-writing` row to Always too, against this plan's Target conditions.
+  Recommendation: the second option, without the checker change. Blocked rather than decided
+  because it changes the plan's Target conditions. Blocks no task: the implemented design is the
+  one the plan specifies.
 
 ## Documentation impact
 
