@@ -172,8 +172,8 @@ Follow `references/verdict.md`:
 - **Incomplete or blocked after agent-resolvable repairs:** refuse. Name the remaining work, update
   the plan's tasks and `next_action` (written for a cold reader, as `/plan-write`'s
   `references/completion-report.md` describes), and leave it in `review/`.
-- **Superseded or abandoned:** stop and direct the user to `/plan-archive`, naming the reason you
-  found. `/plan-close` never archives.
+- **Superseded or abandoned:** stop and name the reason you found. The final report's next step is
+  the `/plan-archive` prompt (see Final Report). `/plan-close` never archives.
 - **Complete:** continue to step 5.
 
 ### 5. Confirm `## Not tested` is clear
@@ -374,7 +374,9 @@ Name the plan by its H1 title, with its id in parentheses on first mention only.
 report, read `/plan-write`'s `references/completion-report.md` and follow its shape, its visual
 evidence rule, and its checker agent, which reads the report before the user does. Run its report
 command with `--command plan-close` and copy its status line, next steps, and record; a closed plan's
-next steps are the prompts for the plans that depended on it. Needs you holds only what stops
+next steps are the prompts for the plans that depended on it. For a Superseded or Abandoned verdict,
+add `--outcome not-done --next plan-archive`, so the next step is the plan's `/plan-archive` prompt
+rather than a review or close prompt. Needs you holds only what stops
 closure or a follow-up; cleanup choices the reader may change go under Confirm or update. What is
 specific to this command:
 

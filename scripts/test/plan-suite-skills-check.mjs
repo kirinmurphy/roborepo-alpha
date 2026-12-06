@@ -617,6 +617,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   const handOff = closeSkill.slice(closeSkill.indexOf("### 11. Hand off to dependent follow-up plans"), closeSkill.indexOf("## Refusal and blocker reporting"));
   assert.ok(!/`\/plan-(promote|execute|review) <path>`/.test(handOff), "plan-close: the follow-up prompt comes from the report command, not the skill");
   includesAll("plan-close hand-off uses the report command", handOff, ["`roborepo plans report`", "Check the other prerequisites"]);
+  // A superseded or abandoned plan is still in review, so only the --next option gives it the archive prompt.
+  includesAll("plan-close archive verdicts take the archive prompt from the report command", closeSkill, ["`--outcome not-done --next plan-archive`"]);
+  includesAll("plan-close verdict table names --next", readPackageFile("plan-suite/skills/plan-close/references/verdict.md"), ["`--next plan-archive`"]);
 
   const shared = readPackageFile("plan-suite/skills/plan-write/references/completion-report.md");
   const rules = normalize(fs.readFileSync(path.join(repoRoot, "globals/packages/response-output/rules.md"), "utf8"));
@@ -670,7 +673,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "canonical landed check",
     "`roborepo plans approval <plan> --json`",
     "`roborepo plans close <plan> --json`",
-    "direct the user to `/plan-archive`",
+    "the `/plan-archive` prompt",
     "never as passed",
     "add a missing regression test",
     "rerun the affected checks",

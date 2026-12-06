@@ -11,7 +11,7 @@ import { LIFECYCLE_MODEL } from "../../modules/plan-suite/lifecycle-manifest.mjs
 import { primaryCheckout } from "../../modules/plan-suite/plan-git.mjs";
 import { approvalFreshness, completionPreflight, mergeReadiness } from "../../modules/plan-suite/review-gates.mjs";
 import { planLanding } from "../../modules/plan-suite/landing-gate.mjs";
-import { REPORT_COMMANDS, REPORT_OUTCOMES, reportLines } from "../../modules/plan-suite/report-lines.mjs";
+import { REPORT_COMMANDS, REPORT_NEXT, REPORT_OUTCOMES, reportLines } from "../../modules/plan-suite/report-lines.mjs";
 import { syncBase } from "../../modules/plan-suite/sync-base.mjs";
 import { transitionPlan } from "../../modules/plan-suite/transition.mjs";
 import { stopPlanServers } from "../../modules/plan-suite/stop-servers.mjs";
@@ -30,7 +30,7 @@ const PLANS_USAGE = [
   "       roborepo plans start <plan> --worktree <name> [--base <branch>] [--json]",
   "       roborepo plans archive <plan> --reason <text> [--base <branch>] [--json]",
   "       roborepo plans preflight|approval|landed <plan> [--base <branch>] [--json]",
-  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--base <branch>] [--json]",
+  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--json]",
   "       roborepo plans sync-base [--continue] [--base <branch>] [--json]",
   "       roborepo plans stop-servers <plan> [--dry-run] [--json]",
   "       roborepo plans session-title --harness <id>   (hook: reads the hook input on stdin)",
@@ -241,9 +241,10 @@ function plansApprovalCommand(args) {
 // Exit status: 0 whenever the plan resolves, because the status line is information rather than a
 // gate; 1 with only the reason when it does not; 2 on a usage error. Read-only.
 function plansReportCommand(args) {
-  const { flags, positional } = parseArgs(args, ["command", "outcome", "base"]);
+  const { flags, positional } = parseArgs(args, ["command", "outcome", "base", "next"]);
   const outcome = flags.outcome || "done";
-  if (!positional[0] || !REPORT_COMMANDS.includes(flags.command) || !REPORT_OUTCOMES.includes(outcome)) {
+  const next = flags.next ?? null;
+  if (!positional[0] || !REPORT_COMMANDS.includes(flags.command) || !REPORT_OUTCOMES.includes(outcome) || (next !== null && !REPORT_NEXT.includes(next))) {
     console.error(PLANS_USAGE);
     process.exit(2);
   }
@@ -254,7 +255,7 @@ function plansReportCommand(args) {
     const record = selectRepositoryPlan(snapshot, positional[0], { cwd: process.cwd() });
     // The Plans page names a repo by its registry display name, so the report's prompts do too.
     const repositoryName = identifyRepositoryRoot(primary)?.displayName || snapshot.repository.name;
-    result = reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, base: flags.base || "main" });
+    result = reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main" });
   } catch (err) {
     return failDomain(err, flags.json);
   }

@@ -161,6 +161,22 @@ try {
     "the prompt carries the command, a session title, and the plan's path");
   assert.match(reportJson("back0001", "plan-write").nextSteps[0].prompt, /in repository `report-remote-name`/, "the repo is named by its remote, as on the Plans page");
 
+  // ── --next plan-archive: a superseded or abandoned plan's next step is archiving it ──────────
+  for (const id of ["back0001", "actv0001", "reva0001", "revf0001", "revo0001"]) {
+    assert.deepEqual(reportJson(id, "plan-close", "--next", "plan-archive").nextSteps, [{ label: null, prompt: portalPrompt(id, "plan-archive") }],
+      `${id}: --next plan-archive replaces the folder's next steps`);
+  }
+  for (const id of ["done0001", "gone0001"]) {
+    assert.deepEqual(reportJson(id, "plan-close", "--next", "plan-archive").nextSteps, [], `${id}: a completed or archived plan cannot be archived`);
+  }
+  for (const id of ["actv0001", "revo0001"]) {
+    const plain = reportJson(id, "plan-close", "--outcome", "not-done");
+    const archived = reportJson(id, "plan-close", "--outcome", "not-done", "--next", "plan-archive");
+    assert.equal(archived.statusLine, plain.statusLine, `${id}: --next leaves the status line alone`);
+    assert.deepEqual(archived.record, plain.record, `${id}: --next leaves the record alone`);
+  }
+  assert.equal(report("back0001", "plan-close", "--next", "plan-review").status, 2, "--next takes only plan-archive");
+
   // ── Record: the path only when no prompt names the plan, the branch only when its worktree exists ──
   const records = {
     back0001: [],

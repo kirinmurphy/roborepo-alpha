@@ -21,16 +21,20 @@ const COMMAND_OUTCOMES = {
 
 export const REPORT_COMMANDS = Object.keys(COMMAND_OUTCOMES);
 export const REPORT_OUTCOMES = ["done", "not-done"];
+// Next steps a command can ask for in place of the ones the plan's folder gives. `/plan-close`
+// uses `plan-archive` when it finds a plan superseded or abandoned: the plan is still in review,
+// but its next step is archiving it.
+export const REPORT_NEXT = ["plan-archive"];
 
 // `primary` is the code repository's main checkout, `record` the plan's snapshot record, and
 // `snapshot` the repository snapshot it came from (for the plans that depend on it).
 // `repositoryName` is the name the Plans page shows for the repo, so prompts match its copies.
-export function reportLines({ primary, snapshot, record, repositoryName, command, outcome = "done", base = "main" }) {
+export function reportLines({ primary, snapshot, record, repositoryName, command, outcome = "done", base = "main", next = null }) {
   const { plan } = record;
   const needsApproval = command === "plan-review" || plan.lifecycle === "review";
   const approval = needsApproval ? approvalFreshness({ primary, record, base }) : null;
   const statusLine = statusFor({ plan, command, outcome, approval });
-  const nextSteps = nextStepsFor({ primary, snapshot, record, approval, base, repositoryName });
+  const nextSteps = next ? requestedSteps(record, next, repositoryName) : nextStepsFor({ primary, snapshot, record, approval, base, repositoryName });
   const recordLines = [];
   if (!nextSteps.some((step) => step.planId === plan.id && step.planPath === plan.relativePath)) recordLines.push(`Path: ${plan.relativePath}`);
   // The reserved plans worktree never implements a plan, so a plan naming it has no branch to show.
@@ -81,10 +85,21 @@ function nextStepsFor({ primary, snapshot, record, approval, base, repositoryNam
   return stepsByFolder(record, approval, repositoryName);
 }
 
-function stepsByFolder(record, approval, repositoryName) {
+// A plan already completed or archived cannot be archived, so it gets no step.
+function requestedSteps(record, next, repositoryName) {
+  if (["completed", "archived"].includes(record.plan.lifecycle)) return [];
+  return [stepFor(record, repositoryName)(next)];
+}
+
+function stepFor(record, repositoryName) {
   const { plan } = record;
   const named = repositoryName ? { ...record, repository: { ...record.repository, name: repositoryName } } : record;
-  const step = (command, label = null) => ({ label, prompt: buildPrompt(command, [named]), planId: plan.id, planPath: plan.relativePath });
+  return (command, label = null) => ({ label, prompt: buildPrompt(command, [named]), planId: plan.id, planPath: plan.relativePath });
+}
+
+function stepsByFolder(record, approval, repositoryName) {
+  const { plan } = record;
+  const step = stepFor(record, repositoryName);
   if (plan.lifecycle === "backlog") return [step("plan-promote")];
   if (plan.lifecycle === "ready" || plan.lifecycle === "active") return [step("plan-execute")];
   if (plan.lifecycle === "review") {
