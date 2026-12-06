@@ -364,8 +364,7 @@ text differs from save's, so it is not shared with `planSaveChange`.
 - [ ] Add `rename` to the subcommands `scripts/test/agent-permission-defaults-check.mjs` asserts
       are allowed.
 - [ ] Regenerate the tracked permission files with `roborepo config permissions --render` and
-      commit them: `generated/claude/settings.json`, `generated/codex/rules/roborepo.rules`, and
-      `generated/gemini/policies/generated-permissions.toml`.
+      commit them: `generated/claude/settings.json` and `generated/codex/rules/roborepo.rules`.
 - [ ] Run `roborepo update` and confirm the installed Claude settings allow `roborepo plans rename`.
 
 ### Wording and docs
