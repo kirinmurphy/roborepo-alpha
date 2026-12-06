@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: The plan is ready to build; run /plan-execute on this plan to start the wrap-up command and its two skills.
+next_action: Run the validation loop over the implementation, then push its fixes and submit the plan for review.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -255,13 +255,13 @@ local `main`. RoboRepo's own copy:
 
 Tasks run in this order; each lands with its own tests.
 
-- [ ] Forge methods. Add three methods to the `pull-requests` capability: find the merged pull
+- [x] Forge methods. Add three methods to the `pull-requests` capability: find the merged pull
       request for a branch (number, base, head commit, merge commit), list CI runs for a commit,
       and delete a remote branch (reporting `already-gone` instead of failing). List them in
       `FORGE_CAPABILITY_REQUIRED_METHODS`, implement them in the GitHub provider and in the
       synthetic third provider, and extend `scripts/test/delivery-synthetic-provider-check.mjs` to
       call each one.
-- [ ] `updateMain`. Change `modules/delivery/update-main.mjs` and cover each case in
+- [x] `updateMain`. Change `modules/delivery/update-main.mjs` and cover each case in
       `scripts/test/delivery-update-main-check.mjs`:
   - drop the refusal on any uncommitted or untracked path; `merge --ff-only --no-overwrite-ignore`
     decides, and its refusal is reported as today;
@@ -270,26 +270,24 @@ Tasks run in this order; each lands with its own tests.
     base branch checked out or the update is not a fast-forward;
   - take an optional base branch, defaulting to the remote's default, and expose it as
     `--base <branch>` on `roborepo delivery update-main`.
-- [ ] Repo post-merge commands. Add `modules/delivery/post-merge-commands.mjs` (read, validate, run
+- [x] Repo post-merge commands. Add `modules/delivery/post-merge-commands.mjs` (read, validate, run
       in order without a shell, capture exit code and the last lines of output), RoboRepo's own
       `.roborepo/post-merge.json`, and `scripts/test/delivery-post-merge-commands-check.mjs` for a
       missing file, an invalid file, and a failing command.
-- [ ] The `wrap-up` command. Add `modules/delivery/wrap-up.mjs` with every step and rule under
+- [x] The `wrap-up` command. Add `modules/delivery/wrap-up.mjs` with every step and rule under
       Proposed design, its parsing and text output in `scripts/cli/delivery.mjs`, the command
       definition, and the agent permission with regenerated `generated/` outputs.
-- [ ] Wrap-up tests. Add `scripts/test/delivery-wrap-up-check.mjs` covering every Validation
+- [x] Wrap-up tests. Add `scripts/test/delivery-wrap-up-check.mjs` covering every Validation
       scenario; `scripts/test/run-checks.mjs` picks up every `*-check.mjs` file.
-- [ ] Skills and packages. Add the `merged-pr-wrapup` and `quick-change-close` packages under
+- [x] Skills and packages. Add the `merged-pr-wrapup` and `quick-change-close` packages under
       `globals/packages/`. Port the refusal-handling prose from the owner's local skill and drop the
       steps the command now owns. Add a `skill-triggers.json` to each package whose cases keep
       `/quick-change-close` and `/plan-close` apart. `scripts/test/package-catalog-check.mjs` and
       `scripts/test/cli-command-catalog-check.mjs` pass.
-- [ ] `plan-close`. Add `merged-pr-wrapup` to `plan-suite`'s `requires`, and change
+- [x] `plan-close`. Add `merged-pr-wrapup` to `plan-suite`'s `requires`, and change
       `globals/packages/plan-suite/skills/plan-close/SKILL.md` as described under Skills and
       packages.
-- [ ] Docs. Update every doc listed under Documentation impact.
-- [ ] After merge, remove the local `merged-pr-wrapup` package from the owner's workspace, then run
-      `roborepo update` and confirm the built-in skill is the one installed.
+- [x] Docs. Update every doc listed under Documentation impact.
 
 ## Validation
 
@@ -326,6 +324,18 @@ Acceptance:
 - `/plan-close` on a merged plan produces the same cleanup through the same command.
 - Neither skill's prose contains a Git or `gh` command that `wrap-up` runs; an assertion in
   `scripts/test/delivery-wrap-up-check.mjs` searches both `SKILL.md` files for them.
+
+## Not tested
+
+- [x] The GitHub provider's three new calls work against GitHub itself. — Verified by agent 2026-12-06 at
+      3662f89c: `findMergedPullRequests` on kirinmurphy/roborepo-alpha returned [] for an
+      unmerged branch, `gh pr list --state merged` listed #129 with its merge commit, `commitCheckRuns`
+      on 6f420d7ffe25 → one `CI` run, completed, success; `deleteBranch` on a branch that does not exist →
+      `already-gone`.
+- [x] A real end-to-end dry run reads the host and changes nothing. — Verified by agent 2026-12-06 at
+      3662f89c: `roborepo delivery wrap-up --branch plans-shared-report-format --dry-run` →
+      merge evidence #129 at 6f420d7ffe25, CI passed, remote branch "would delete", worktree and
+      branch already gone, "Dry run: nothing was changed."
 
 ## Risks
 
@@ -366,6 +376,40 @@ Acceptance:
   `stopCheckoutServers` directly, so servers that kqgr1d65 records are stopped by `wrap-up` too.
 - 2026-12-06 (promotion): `update-main` gains `--base <branch>` so `/plan-close` can update a base
   other than the remote's default, which its first step already supports today.
+- 2026-12-06 (execution): The forge test the plan named, `scripts/test/delivery-synthetic-provider-check.mjs`,
+  builds a third harness provider, not a forge provider. The three new `pull-requests` methods are
+  instead covered by `scripts/test/forge-provider-contract-check.mjs` (a provider missing one is
+  refused at load) and by a fake `gh` in `scripts/test/delivery-wrap-up-check.mjs` that asserts the
+  exact calls. Writing a forge synthetic provider would duplicate the contract check.
+- 2026-12-06 (execution): The forge methods are `findMergedPullRequests` (a list, newest first, like
+  `findPullRequests`), `commitCheckRuns`, and `deleteBranch`. GitHub deletes through
+  `gh api --hostname <host> --method DELETE repos/<owner>/<name>/git/refs/heads/<branch>`, reporting
+  HTTP 422 "Reference does not exist" as `already-gone`, so every call stays pinned to the host.
+- 2026-12-06 (execution): `wrap-up` takes `--base <branch>` like `update-main`, so `/plan-close` passes
+  the base its first step already resolved instead of `wrap-up` assuming the remote's default.
+- 2026-12-06 (execution): Report rows after a stopping refusal carry a fifth status, `not-run`, so a
+  reader sees where the run stopped; `safeToArchive` is false whenever one is present.
+- 2026-12-06 (execution): The remote-branch step keeps a remote branch whose tip is in neither the
+  local branch nor the base (work pushed after the merge) and reports it `refused`, rather than
+  deleting it on the strength of the local branch's landing proof.
+- 2026-12-06 (execution): `cleanupWorktrees` takes an optional `baseRef`, and `wrap-up` passes the ref
+  its landing step used. Without it, a dry run or a refused update-main checked cleanup's landing
+  against a local base that had not moved, and kept a landed worktree as not absorbed.
+- 2026-12-06 (execution): `merged-pr-wrapup` is `risk: medium`, like `implementation-review`. It must
+  stay `invocation: auto` so the callers can load it, and `roborepo skill audit` flags auto with high
+  risk; the command's own guards carry the risk.
+- 2026-12-06 (execution): Branch mode refuses when the branch is the base branch, so the default
+  branch can never be the target of a cleanup or a remote deletion.
+- 2026-12-06 (execution): A dry run still refreshes the remote tracking refs (`fetch`), which is a
+  cache, so its merge, landing, and CI evidence is current; it changes no branch, worktree, file, or
+  remote.
+- 2026-12-06 (execution): Deferred out of the checklist: "After merge, remove the local
+  `merged-pr-wrapup` package from the owner's workspace, then run `roborepo update` and confirm the
+  built-in skill is the one installed." It can only run after this pull request merges, so no
+  implementation session can finish it; the completion preflight's rule is to record such a task
+  here and remove it. The owner does it after merge: move
+  `<workspace>/packages/merged-pr-wrapup` out of the workspace, run `roborepo update`, then
+  `roborepo skill inspect merged-pr-wrapup` names the built-in source.
 
 ## Documentation impact
 
