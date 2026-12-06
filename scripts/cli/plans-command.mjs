@@ -250,10 +250,13 @@ function plansReportCommand(args) {
     console.error(PLANS_USAGE);
     process.exit(2);
   }
+  // A path stops naming the plan once it moves, so a retry reselects it by its id.
+  let selector = positional[0];
   const report = () => {
     const primary = primaryCheckout(process.cwd());
     const snapshot = buildRepositoryPlanSnapshot({ cwd: process.cwd() });
-    const record = selectRepositoryPlan(snapshot, positional[0], { cwd: process.cwd() });
+    const record = selectRepositoryPlan(snapshot, selector, { cwd: process.cwd() });
+    selector = record.plan.id || selector;
     // The Plans page names a repo by its registry display name, so the report's prompts do too.
     const repositoryName = identifyRepositoryRoot(primary)?.displayName || snapshot.repository.name;
     return reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main" });
