@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Rerun the unit checks that failed during the base merge on the final tree, then push the feature branch, update PR 127, request a review, follow CI, and submit.
+next_action: Read CI at 7453ea0f; when green, run the completion preflight and submit, leaving PR 127 a draft (the validation loop ended at its cap).
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -754,3 +754,6 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Validation pass 7 at eee5bda0 (fresh-context subagent): 1 actionable, fixed in a22b6c3a; no blocking. Notes: package hooks are outside the checked policy (an agent decision); every `roborepo` command now runs the push guard's full walk; the loose `roborepo … update` match can over-ask while the policy differs; the first agent update after this lands prompts once. f9eacd84 had no findings.
 - Handoff, second base merge: `roborepo plans sync-base --base main` merged `89384654` (main's re-render of the permission files) and `b018e16e` as 81ff2a4f. Conflicts in the three generated permission files, resolved by re-rendering from the merged manifest, and in `scripts/cli/package-state.mjs`'s imports. Afterwards the package graph, lifecycle, default-enabled and git-source checks, the permission defaults and snapshot checks, and `doctor` passed.
 - Validation pass 8 at 81ff2a4f (fresh-context subagent, the loop's last): 1 actionable, fixed in 307690d8; no blocking. It confirmed the base merge's resolution. The loop ended at its eight-pass cap; 307690d8 was not revalidated by a pass.
+- Checks at 307690d8: the 46 unit checks that failed in a run overlapping the base merge all passed on the final tree (`package-catalog-check.mjs` with an isolated `ROBOREPO_STATE_ROOT` and `ROBOREPO_WORKSPACE_ROOT`, as it reads the machine's workspace packages).
+- Handoff push at 307690d8; PR body updated. `roborepo delivery request-review` printed "CodeRabbit: review started", but CodeRabbit answered on the pull request that it was rate-limited, so no review ran.
+- CI at 307690d8: failed on both legs in the npm install smoke check: `hook-snapshot/applied-policy.json` held the versioned npm install path, which the coupling scan allows only in state pointer files. Fixed in 7453ea0f: every CLI run moves the record with the install folder (keeping the approved digests), and the scan lists it as a pointer file; `npm run test:package-install` passes. This CI fix was not revalidated by a Validator pass.
