@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Answer Q5 under Open questions (main now allows roborepo update without a prompt, which undoes the hook snapshot guarantee). Then run /plan-execute on this plan to apply the answer, push the base merge, and finish the handoff and submit.
+next_action: Run validation pass 7 over f9eacd84 and eee5bda0 (the roborepo update gate), fix its findings, then push the feature branch, update PR 127, request a review, follow CI, and submit.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -443,6 +443,11 @@ developed. Implementation may reorder within a tier.
 - [x] Confirm each lead in the Validation list is encoded by one of the regression tests above, and
       record the results; the scratch fixtures may be gone by then
 
+- [x] Q5 (D): the snapshot records the policy it applied; the push guard asks before
+      `roborepo update` while the application folder's policy differs; `apply-roborepo-update`
+      behavior with `allowGuardedByHook` (Gemini keeps `ask`); re-render the generated permission
+      files; extend `hook-policy-snapshot-check.mjs` and `agent-permission-defaults-check.mjs`
+
 Results, recorded 2026-12-05 at `a8e1c2ef`. Each test below passes on the branch and fails when run
 against `main`'s source (the branch's `scripts/test` over `origin/main`'s code, in a throwaway copy):
 
@@ -516,24 +521,8 @@ person checks. Three things stay unchecked and do not change the fixes:
 Validation passes 1 and 2 raised four decisions (Q1 to Q4). The user answered all four on
 2026-12-06; the answers are in the Decision Log.
 
-**Q5 (open). `main` now allows `roborepo update` with no prompt. Keep that, or restore the prompt?**
-Evidence: the handoff's base merge on 2026-12-06 brought in `6d5608c7`, "Allow roborepo update
-without a permission prompt", which moves `roborepo update` from the `ask` behavior
-`mutate-harness-config` into the `allow` behavior `plan-store-commands`. `roborepo update` runs
-outside the sandbox and is the step that refreshes the hook snapshot. Group E's invariant is that an
-agent edit to the permission manifest takes effect "only through a step that prompts the developer";
-with `update` allowed, an agent can edit the manifest and run `roborepo update` itself. That commit
-also left the rendered permission files out of date, so `doctor` fails on the merged tree and the
-pre-push check refuses the push.
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. In this change, move `roborepo update` back to `ask`, re-render, and add a check that no command that refreshes the snapshot is in `allow` (recommended) | Restores the guarantee the user chose for E2 | Agents prompt again when they refresh generated config after a merge |
-| B. Keep `update` allowed and re-render | No prompt after a merge | E2 no longer protects a development install: an agent edit plus `roborepo update` changes hook policy unprompted |
-| C. Keep `update` allowed, but make it skip the snapshot refresh, with a separate prompting command for that | Both wishes met | New command and a design to settle; `update` no longer brings hooks fully up to date |
-
-Blocked rather than decided: it reverses a change someone made on `main` on purpose, or gives up a
-goal of this plan. Blocks: pushing the base merge, the handoff, and the submit.
+Q5, raised at the handoff's base merge (`main` allowed `roborepo update` with no prompt), was
+answered by the user on 2026-12-06; the answer is in the Decision Log.
 
 ## Documentation impact
 
@@ -555,6 +544,10 @@ goal of this plan. Blocks: pushing the base merge, the handoff, and the submit.
 - `local/skills/roborepo-development/SKILL.md`, the repo-local guidance for developing RoboRepo
   itself, must say that edits to `agent-permissions.json` and hook-loaded modules apply after
   `roborepo update` (E2).
+
+- Q5 (D): `docs/internal/root-domains.md`, `docs/internal/config-panel-internals.md`,
+  `docs/user/reference/config-control-panel.md` and `local/skills/roborepo-development/SKILL.md`
+  describe the applied-policy record and when `roborepo update` prompts.
 
 ## Decision Log
 
@@ -641,6 +634,31 @@ goal of this plan. Blocks: pushing the base merge, the handoff, and the submit.
   pointer still shows as a change; an edit inside a submodule's working tree does not. The first
   attempt, `diff.ignoreSubmodules=all`, hid pointer changes too and was replaced.
 
+- 2026-12-06 — **Q5, user decision: agents run `roborepo update` without a prompt unless it
+  would apply a permission policy nobody approved (option D).** `main` (`6d5608c7`) allowed
+  `roborepo update` so a merged-PR skill can bring the install up to date after every merge. The
+  user turned down restoring the prompt (A: friction on every merge), keeping the allow as is (B:
+  an agent could edit the manifest and apply it), and splitting the snapshot refresh out of update
+  (C: update would no longer bring the install fully up to date), and asked for the check to sit
+  where the change is applied. The snapshot records a digest of every policy file it applied; the
+  push guard asks before `roborepo update` (Codex: refuses) while the application folder's files
+  differ. Cost: one prompt after a merge that changes the policy; Codex users run that update
+  themselves; the check and the copy are two steps a background process can race, as accepted for
+  Q4. Implemented in eee5bda0.
+- 2026-12-06 — **What D counts as the policy (agent).** The manifest and hook-loaded modules (the
+  snapshot entries), plus the source of the hooks that decide permissions:
+  `globals/system/hooks`, `globals/system/git-hooks`, `globals/harnesses/claude/hooks`,
+  `globals/harnesses/codex/hooks`. `roborepo update` installs those hooks, so an edit to one would
+  otherwise change hook decisions unprompted. Package hooks (`skill-visibility`, `usage-statusline`)
+  are left out: they decide no permission. Alternative: the snapshot entries only, which leaves the
+  hooks' own source open.
+- 2026-12-06 — **`roborepo update` gets its own behavior, `apply-roborepo-update`, flagged
+  `allowGuardedByHook` (agent).** `main` had put it in `plan-store-commands`, which the sandbox
+  check treats as reviewed, so the check passed unseen. A flag on its own behavior lets the Gemini
+  render keep `ask` (Gemini runs no hook) and lets `agent-permission-defaults-check.mjs` require
+  that every allowed policy-applying command is one the hook gates. The hook finds the application
+  folder in the snapshot's own record, not `app-root.json`, which hooks must not read.
+
 ## Not tested
 
 - [x] A browser refuses to render a portal page in a frame. — Verified by agent 2026-12-05 at
@@ -667,6 +685,13 @@ goal of this plan. Blocks: pushing the base merge, the handoff, and the submit.
       `roborepo update`, start Codex, ask it to run `git status`. Expected: the command runs. Needs
       a person: it uses the developer's real harness homes and Codex account, which an agent must
       not use, and `roborepo update` is an action the permission rules reserve to the developer.
+- [ ] After this merges and `roborepo update` has run once in your own terminal, an agent's
+      `roborepo update` in a live Claude Code session runs with no prompt; after you change one
+      word in a `description` in `manifests/inventory/agent-permissions.json` in the primary
+      checkout, the agent's next `roborepo update` shows a prompt that names that file. Revert the
+      edit afterwards. Expected: no prompt, then a prompt. Needs a person: only the developer sees
+      whether the harness, a third-party system the agent cannot observe from inside its own
+      session, showed a prompt.
 - [x] The two lead-8 tests fail on `main`. — Verified by agent 2026-12-05 at a0f58b08: ran both over
       `origin/main`'s source in a throwaway copy → `package-catalog-check.mjs` fails at the import
       of `webLinks`; the portal UI spec fails with the link's `href` received as
@@ -720,5 +745,5 @@ goal of this plan. Blocks: pushing the base merge, the handoff, and the submit.
 - Validation pass 4 at 957d5631 (fresh-context subagent): 1 blocking, 1 actionable, 2 notes, all fixed in 2700f9a2: a remote group in local config fetched its members in child processes the runner's protections did not reach (a fetch of several remotes is now refused); the Runtime internals doc still named the replaced submodule setting; the push guard did not count a local `core.askPass`; an unknown remote name was reported as a local repository.
 - Validation pass 5 at 2700f9a2 (fresh-context subagent): 1 blocking, 1 actionable, both fixed in a1e89fb8: the pass-through for an unlisted remote name added in 2700f9a2 let Git resolve that name to a local repository; the doc's guarantee was wrong for those inputs until the fix. The same commit covers a local push default, `fetch.all` and an abbreviated `--all`, which the pass listed outside its scope.
 - Validation: clean on pass 6 at a1e89fb8 (fresh-context subagent): no blocking or actionable findings. Its one note (Git also tries `<name>.git` for an unlisted remote name) is fixed in f9eacd84, which no pass has revalidated.
-- Handoff, base merge: `roborepo plans sync-base --base main` merged `6d5608c7` cleanly as 9324cd09 (local, not pushed). On the merged tree `node scripts/build/render-agent-permissions.mjs --check` fails with drift in the Claude, Gemini and Codex rule files, because `6d5608c7` changed the manifest without re-rendering; `main` has the same drift. See Q5.
+- Handoff, base merge: `roborepo plans sync-base --base main` merged `6d5608c7` cleanly as 9324cd09 (local, not pushed). On the merged tree `node scripts/build/render-agent-permissions.mjs --check` fails with drift in the Claude, Gemini and Codex rule files, because `6d5608c7` changed the manifest without re-rendering; `main` has the same drift. Resolved in eee5bda0 by the user's answer to Q5: the render check passes and `bash scripts/doctor.sh --quiet` passes.
 
