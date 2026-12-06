@@ -37,7 +37,7 @@ recurs after this plan lands.
 | Paired Skills table | The `## Paired Skills` section of a `SKILL.md`, with columns Skill, Relationship, Load when, Contributes. Parsed by `pairedSkillRows` in `scripts/cli/skill-package-boundaries.mjs` |
 | `requires` row | A row whose skill the parent package requires. It is always installed while the parent is on |
 | Anchored condition | A `Load when` that quotes a mode or step heading of the parent skill (`## Create, Revise, or Sync`, `### 5. Fix what has a clear fix`), so the agent checks which step it is in, not what the work is about |
-| Load first line | A line beginning `Load first:` that names, in backticks, the skills to load before any other work |
+| Load first line | A line beginning `Load first` that names, in backticks, the skills to load before any other work. It reads `Load first:`, or `Load first, for <modes>:` when the loads depend on the parent's mode |
 
 ### Current behavior
 
@@ -159,15 +159,21 @@ skill. The token figure is the byte count divided by four, not a measured count.
 - **Table lead-in.** Each lifecycle table's opening sentence becomes one shared line: "Load these as
   the Load when column says; do not wait to be asked for them by name." `plan-write` and
   `plan-review` keep their sentences on reusing guidance already in context, which are about reuse,
-  not about whether to load.
+  not about whether to load. `plan-write`'s paragraph beginning "Conditional triggers are subject
+  matter, never plan size" is removed: once rows are mode-anchored, it describes conditions that no
+  longer exist.
 
 ### Repository check
 
 `scripts/test/plan-suite-skills-check.mjs` gains one function that takes a `SKILL.md` body and
-returns findings, run over the six lifecycle skills:
+returns findings, run over the six lifecycle skills. It reads the raw file text, not the
+whitespace-normalized text the script's `readSkill` returns, and ignores lines inside fenced code
+blocks: `plan-review`'s `### 4. Record the review` holds a fenced template whose `## Review` and
+`### Findings` lines are not headings of the skill.
 
-- every `requires` row's `Load when` starts with `Always`, or quotes a `##`–`####` heading that
-  exists in the same `SKILL.md`;
+- every `requires` row's `Load when` starts with `Always`, or contains a `##`–`####` heading of the
+  same `SKILL.md` in backticks, hashes included, exactly as written (`` `### 5. Fix what has a clear
+  fix` ``);
 - the section directly after `## Paired Skills` opens with a `Load first` line whose backticked
   names equal the `Always` rows (for `/plan-write`, the rows anchored to `## Create, Revise, or
   Sync`);
@@ -197,9 +203,11 @@ exist) must each produce a finding.
 - [ ] Rewrite each lifecycle `requires` row's `Load when` per the Target conditions table.
 - [ ] Add the `Load first` line to the section after each lifecycle table.
 - [ ] Add the `technical-writing` load sentence to `plan-review`'s `### 5. Fix what has a clear fix`.
-- [ ] Replace each lifecycle table's lead-in sentence with the shared line.
+- [ ] Replace each lifecycle table's lead-in sentence with the shared line, and remove
+      `plan-write`'s "Conditional triggers are subject matter" paragraph.
 - [ ] Add the two sentences to `globals/system/rules/shared/05-skill-loading.md` and regenerate the
-      harness rules.
+      harness rules with `scripts/build/render-rules.sh` (`--check` confirms the generated outputs
+      match).
 - [ ] Update the Paired Skills section of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [ ] Run the Validation checks.
 
