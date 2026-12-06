@@ -14,12 +14,14 @@ worktree:
 
 When an agent finishes a piece of work, its closing report should show in one line whether the work
 succeeded, keep the body short, and end with the exact prompt to paste into the next session. Today
-that is true only in part, and plan work and no-plan work follow two separate templates.
+that is true only in part, and two separate templates govern the two kinds of work: work run by a
+plan command such as `/plan-close`, and work delivered without a plan.
 
 This plan gives every closing report one shape, owned by the response output rules. For plan
-commands, a new `roborepo plans report` command prints the status line, the next-step prompt, and
-the record lines from the plan store, so those lines are exact and never depend on what the agent
-remembers.
+commands, a new `roborepo plans report` command prints the three parts of a report that have a
+checkable answer: the status line, the next-step prompt, and the record (the plan's title, id,
+path, lifecycle folder, and branch). It reads them from the plan store, the `repo-plans` branch
+that holds every plan, so they never depend on what the agent remembers.
 
 ## Context
 
@@ -34,21 +36,26 @@ shape it today:
 
 The plan template states that it applies "whether or not any general output rules are enabled",
 because the `plan-suite` package does not require the `response-output` package. The two formats
-are therefore maintained separately and have drifted.
+are maintained separately.
 
-Problems the owner reported, each traced to a cause in the repo:
+The plan template includes a cold-reader check. Before `/plan-promote`, `/plan-execute`,
+`/plan-review`, and `/plan-close` deliver a report, a separate agent reads only the draft and lists
+every term it would have to ask about; the report is rewritten until the list is empty, at most
+twice. `/plan-write` and `/plan-archive` run the same test in the session.
+
+Problems the owner reported, each traced to a cause:
 
 | Problem | Cause |
 | --- | --- |
-| The next session's prompt has to be assembled by hand | Only `/plan-promote` prints a pasteable prompt with the plan path. The other plan skills name the next command without the path |
-| A failed `/plan-close` is slow to tell apart from a successful one | Only `/plan-execute` has fixed headline wording. No report marks success and refusal differently |
-| Reports are long | The shared template says a self-contained report wins over a short one, and its cold-reader check rewrites the report inline for every unexplained term |
-| Reports narrate process, such as a command retried outside the sandbox | No rule forbids it. The Claude Code harness instructs the agent to explain each sandbox failure |
-| Diagrams are rare | The response output rules ask for one only "when structure carries the point". The plan template asks for one only for "a change to a flow or sequence" |
+| The next session's prompt has to be assembled by hand | `/plan-promote` prints a pasteable prompt for the plan it promoted, and `/plan-close` prints one for plans that depended on the closed plan. No other report carries the plan's path in a prompt |
+| A failed `/plan-close` is slow to tell apart from a successful one | `/plan-execute` has fixed headline wording and `/plan-promote` names three outcomes. No report marks success and refusal differently |
+| Reports are long | The template says a self-contained report wins over a short one, and the cold-reader check adds an inline explanation for every flagged term |
+| Reports narrate process, such as a command retried outside the sandbox | The response output rules forbid narrating tool calls and defer "the path you took", but do not name retries and workarounds. Outside the repo, the Claude Code harness's own instructions tell the agent to explain each sandbox failure |
+| Diagrams are rare, and screenshots are required where the owner can open the page | The rules ask for a diagram only "when structure carries the point". The plan template asks for one only for "a change to a flow or sequence", and requires a screenshot for every visible change |
 
-The cold-reader check is a step in the shared plan template. Before four plan commands deliver a
-report, a separate agent reads only the draft report and lists every term it would have to ask
-about. The other two commands run the same test in the session.
+The owner also asked that the repo-local development skill tell agents to build a step as code
+whenever the step has a checkable answer. `docs/internal/project-goals.md` states this as goal 6;
+`local/skills/roborepo-development/SKILL.md` does not mention it.
 
 Two checks pin the current wording and budget: `scripts/test/plan-suite-skills-check.mjs` and
 `scripts/test/response-output-rules-check.mjs`. The second holds the response output rules to 78
@@ -57,20 +64,20 @@ lines, and the file is 78 lines long today.
 ## Goals
 
 - A reader sees whether the work succeeded from the first line of a closing report.
-- Every closing report that has a next step ends with a prompt that can be pasted as written.
+- Every closing report that has a next step carries a prompt that can be pasted as written.
 - Plan reports and no-plan reports share one section order and one set of section labels.
-- The status line, next-step prompt, and record lines of a plan report come from a command, not
-  from the agent's memory of the session.
-- Closing reports are shorter: no process narration, and term explanations are gathered in one
-  skippable section.
+- The status line, next-step prompt, and record of a plan report come from a command.
+- Closing reports are shorter: no process narration, term explanations gathered in one skippable
+  section, and screenshots only where the screen is the evidence.
 - A diagram replaces prose whenever the content is a relationship, a sequence, or a before/after.
+- The development skill directs agents to build checkable steps as code.
 
 ## Non-goals
 
 - Changing what any plan command does, checks, or refuses.
-- Changing conversational replies. The shape applies to closing reports only.
-- Printing status lines from the `roborepo delivery` commands for no-plan work. No-plan reports
-  follow the rule text.
+- Changing the shape of conversational replies. The shape applies to closing reports only.
+- Printing status lines from the `roborepo delivery` commands. No-plan reports follow the rule text.
+- Changing `/plan-suite-init`'s report, which describes a repository and no plan.
 - Storing reports anywhere. They remain chat output.
 
 ## Proposed design
@@ -78,17 +85,21 @@ lines, and the file is 78 lines long today.
 ### The shared shape
 
 The response output rules define the shape of a closing report. Sections with nothing to say are
-left out. Each section after the status line starts with a labelled `━` separator.
+left out, and each section after the status line starts with a labelled `━` separator.
 
-| # | Section | Plan report | No-plan report |
+| Today's plan report | New shape | Plan report | No-plan report |
 | --- | --- | --- | --- |
-| 1 | Status line | Printed by `roborepo plans report` | Written by the agent from the vocabulary below |
-| 2 | What this plan is for | One sentence | Left out |
-| 3 | Terms (skip if familiar) | One line per term | One line per term |
-| 4 | What changed | A few bullets, or a diagram | A few bullets, or a diagram |
-| 5 | Needs you | Decisions and actions, in order | Decisions and actions, in order |
-| 6 | Next step | Printed by `roborepo plans report` | A fenced command with its arguments filled in, when one exists |
-| 7 | Record | Printed by `roborepo plans report`, plus any non-default fact | Left out |
+| Headline | Status line | Printed by the command | Written from the marks below |
+| What this plan is for | What this plan is for | One sentence | Left out |
+| None | Terms (skip if familiar) | One line per term | One line per term |
+| What changed | What changed | Bullets or a diagram, then any sections the command adds | Bullets or a diagram |
+| Needs you, ending with the next command | Needs you | Decisions and actions, in order | Decisions and actions, in order |
+| None | Next step | Printed by the command | A fenced command with its arguments filled in, when one exists |
+| Record | Record | Printed by the command, plus non-default facts and the offer of detail | Left out |
+
+Sections a plan command adds today keep their place after What changed: Decisions worth knowing and
+Exceptions for `/plan-execute`, and Not verified for `/plan-promote`. Lines other rules fix at the
+end of a reply, such as `Verified:` lines, follow the Record.
 
 A plan report that fails to close:
 
@@ -108,7 +119,7 @@ Keeps a plan's approval valid after main is merged in cleanly.
 1. Review the two new commits and approve them.
 
 ━━ Next step ━━━━━━━━━━━━━━━━━━━━━━━
-/plan-review plans/review/git-approval-clean-merges.md
+<the prompt the command printed, in a fenced block>
 
 ━━ Record ━━━━━━━━━━━━━━━━━━━━━━━━━━
 - Plan: "Approval survives clean merges" (a3f9c2k1), plans/review/git-approval-clean-merges.md
@@ -120,102 +131,115 @@ Three marks carry the outcome:
 
 | Mark | Meaning |
 | --- | --- |
-| ✅ | The work reached its goal. Anything under Needs you is optional or a later step |
+| ✅ | The work reached its goal |
 | 🟡 | The work is done and waits only on the reader's decision |
 | ⛔ | The work did not reach its goal. Needs you says what is missing |
 
-Rules that apply to every closing report:
+The response output rules also gain these rules:
 
-- No process narration. Retries, sandbox reruns, tool workarounds, and the order the agent worked
-  in are left out unless one left something for the reader to do.
-- A term the reader may not know is explained once, in the Terms section, and used plainly
-  elsewhere.
-- A diagram is required when the report describes three or more parts and how they connect, a
-  sequence of steps, or a before/after. The prose it replaces is removed.
-- A screenshot is required only when the screen itself is the evidence, such as a visual defect.
-  For other interface changes it is optional.
+| Rule | Applies to |
+| --- | --- |
+| Retries, sandbox reruns, and tool workarounds are left out unless one left something for the reader to do | Every reply |
+| A term the reader may not know is explained once, in the Terms section | Closing reports |
+| A diagram is required for three or more connected parts, a sequence of steps, or a before/after, and the prose it replaces is removed | Every reply |
+| A screenshot is required only when the screen itself is the evidence, such as a visual defect | Closing reports |
 
 ### The `roborepo plans report` command
 
-`roborepo plans report <plan> --command <plan-command> [--json]` reads the plan store and prints the
-lines of a plan report that have a checkable answer. The agent runs it once, immediately before
-writing the report, and copies its lines unchanged.
+```sh
+roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--base <branch>] [--json]
+```
+
+The agent runs it once, immediately before writing the report, and copies its lines unchanged. The
+command changes nothing in the store.
 
 ```mermaid
 flowchart LR
   skill["Plan skill, at report time"] -->|runs| cmd["roborepo plans report"]
-  cmd -->|reads lifecycle and title from| store["Plan store"]
-  cmd -->|reads next actions from| manifest["manifests/platform/plan-lifecycle.json"]
-  cmd -->|reads review and approval state from| approval["Review record"]
-  cmd -->|prints status, next step, record to| skill
-  skill -->|writes the remaining sections into| report["Closing report"]
+  cmd -->|reads the plan and its review record from| store["Plan store"]
+  cmd -->|reads the branch tip from| git["Git"]
+  cmd -->|builds the next-step prompt with| prompt["buildPrompt in modules/plan-suite/index.mjs"]
+  cmd -->|returns status, next step, and record to| skill
 ```
 
-The status line compares where the plan is with the state the named command aims for:
+**Status line.** The command prints ✅ only when the store shows the goal state for the named plan
+command. `--outcome not-done` lets the agent report a run that failed without leaving the goal
+state, such as a refused revision of a saved plan; it can lower the status and never raise it. The
+⛔ wording names the folder the plan is actually in.
 
-| `--command` | ✅ when | ✅ wording | Otherwise |
+| `--command` | Goal state | ✅ wording | Otherwise |
 | --- | --- | --- | --- |
 | `plan-write` | The plan is in the store | Saved | ⛔ Not saved |
-| `plan-promote` | The plan is in `ready/` | Ready | ⛔ Not promoted · stays in backlog |
-| `plan-execute` | The plan is in `review/` | Submitted for review | ⛔ Still active |
-| `plan-review` | The approval is fresh for the branch tip | Approved | 🟡 Awaiting your approval, when the review result is complete; ⛔ Review not complete |
-| `plan-close` | The plan is in `completed/` | Closed | ⛔ Not closed · stays in review |
-| `plan-archive` | The plan is in `archived/` | Archived | ⛔ Not archived |
+| `plan-promote` | The plan is in `ready/` | Ready | ⛔ Not promoted · stays in `<folder>` |
+| `plan-execute` | The plan is in `review/` | Submitted for review | ⛔ Not submitted · stays in `<folder>` |
+| `plan-review` | The approval is fresh for the branch tip | Approved | 🟡 Awaiting your approval, when the review result is complete; else ⛔ Review not complete |
+| `plan-close` | The plan is in `completed/` | Closed | ⛔ Not closed · stays in `<folder>` |
+| `plan-archive` | The plan is in `archived/` | Archived | ⛔ Not archived · stays in `<folder>` |
 
-The next-step prompt is the plan command for the plan's current state, followed by the plan's
-store-relative path:
+**Next step.** The prompt is built by `buildPrompt`, the function behind the Plans page's copy
+prompt, so a prompt from a report matches one copied from the portal: the command, a session title
+line, and the plan's id and path.
 
 | Plan is in | Next-step prompt |
 | --- | --- |
-| `backlog/` | `/plan-promote <path>` |
-| `ready/` | `/plan-execute <path>` |
-| `active/` | `/plan-execute <path>` |
-| `review/`, approval not fresh | `/plan-review <path>` |
-| `review/`, approval fresh | `/plan-close <path>`, labelled "after you merge the pull request" |
-| `completed/` or `archived/` | None |
+| `backlog/` | `/plan-promote` for this plan |
+| `ready/` or `active/` | `/plan-execute` for this plan |
+| `review/`, approval not fresh | `/plan-review` for this plan |
+| `review/`, approval fresh | `/plan-close` for this plan, labelled "after you merge the pull request" |
+| `completed/` | The prompt for each unfinished plan whose `depends_on` names this plan, by that plan's own row; none when there is no such plan |
+| `archived/`, or directly under `plans/` | None |
 
-The record lines are the plan's title, id, store-relative path, lifecycle folder, and branch.
+The `completed/` row keeps what `/plan-close` does today in its hand-off step. The skill still
+checks each follow-up's other prerequisites before recommending it.
 
-The command lives beside the other plan commands in `scripts/cli/plans-command.mjs`, with its
-logic in a new module under `modules/plan-suite/`. It reuses the lifecycle manifest and the
-approval reader that `roborepo plans approval` already uses. It changes nothing in the store.
+**Results.** When the plan resolves, the command exits 0 whatever the status, because the status is
+information and not a gate. When it does not resolve, the command exits 1 with the reason and
+prints nothing else; a `/plan-write` run whose first save was refused then writes `⛔ Not saved`
+itself, with the path of the draft file. `--json` returns the same three parts as fields, and the
+plan skills read that form.
+
+The command's logic lives in a new module, `modules/plan-suite/report-lines.mjs`. It reuses the
+approval reader behind `roborepo plans approval`, which is why it takes `--base`.
 
 ### Package and skill changes
 
 | Area | Change |
 | --- | --- |
-| `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, the no-narration rule, the Terms section, and the diagram trigger. Remove the lines the new section replaces |
-| `scripts/test/response-output-rules-check.mjs` | Raise the line budget to at most 100, and assert the new section renders in every harness |
-| `globals/packages/plan-suite/package.config.json` | Add `response-output` to `requires` |
-| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section with the plan-specific rows above and the instruction to run `roborepo plans report`. Drop the statement that it applies without the general output rules. Narrow the cold-reader check: a flagged term goes into the Terms section, and the check confirms the status line and next step are present |
-| Each plan skill's report section, and `plan-execute/references/final-report.md` | Remove headline wording and the next-command row; point to the command's output. Remove the pasteable snippet from `plan-promote`, which the command now prints |
-| `globals/packages/feature-verification/skills/feature-verification/SKILL.md` | Make the diagram the default evidence for a relationship, sequence, or before/after, and a screenshot optional unless the screen is the evidence |
-| `local/skills/roborepo-development/SKILL.md` | Add a gate under "Operational judgment": a step with a defined procedure or a checkable answer is built as a command, hook, or test, not as instructions for a model, citing goal 6 in `docs/internal/project-goals.md` |
+| `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, and the four rules above. Remove the lines the new text replaces |
+| `scripts/test/response-output-rules-check.mjs` | Raise the line budget to at most 100, and assert the shape renders in every harness |
+| `globals/packages/plan-suite/package.config.json` | Add `response-output` to `requires`. A required package is turned on with its parent (`requiredClosure` in `scripts/cli/package-graph.mjs`) |
+| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section with the plan columns above and the instruction to run the command. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
+| Report sections of the six plan-command skills, and `plan-execute/references/final-report.md` | Remove headline wording, the next-command row, `/plan-promote`'s pasteable snippet, and `/plan-close`'s hand-off prompt wording; point to the command's output |
+| `globals/packages/feature-verification/skills/feature-verification/SKILL.md` | Make a diagram the default evidence for a relationship, sequence, or before/after, and a screenshot optional unless the screen is the evidence |
+| `local/skills/roborepo-development/SKILL.md` | Add a gate under "Operational judgment": a step with a defined procedure or a checkable answer is built as a command, hook, or test, citing goal 6 |
 
 ## Implementation plan
 
 ### Phase 1: the report command
 
-- [ ] Add the report module under `modules/plan-suite/` with the status and next-step tables above.
-- [ ] Add `roborepo plans report` to `scripts/cli/plans-command.mjs`, with text and `--json` output.
-- [ ] Register the command wherever the other `roborepo plans` subcommands are registered and
-      documented.
-- [ ] Add a check under `scripts/test/` covering every row of both tables, including a plan the
-      command cannot find.
+- [ ] Write `scripts/test/plan-suite-report-check.mjs`. It runs the command against a fixture store
+      and asserts the printed status line, prompt, record, and exit status for every row of both
+      tables, for `--outcome not-done`, and for a plan that does not resolve. Run it and see it fail.
+- [ ] Add `modules/plan-suite/report-lines.mjs` and the `report` subcommand in
+      `scripts/cli/plans-command.mjs`, including its usage text, until the check passes.
+- [ ] Add `manifests/platform/cli/command-definitions/internal/plans-report.command.json` and
+      re-render the permission outputs that list `roborepo plans approval`:
+      `generated/claude/settings.json` and `generated/gemini/policies/generated-permissions.toml`.
 
 ### Phase 2: the shared shape
 
-- [ ] Rewrite `globals/packages/response-output/rules.md` to carry the shared shape within the new
-      budget.
-- [ ] Update `scripts/test/response-output-rules-check.mjs` for the budget and the new section.
-- [ ] Confirm what `roborepo update` does for an install that has `plan-suite` on and
-      `response-output` off, then add `response-output` to the plan suite's `requires`.
+- [ ] Update `scripts/test/response-output-rules-check.mjs` for the budget and the shape, and see
+      it fail.
+- [ ] Rewrite `globals/packages/response-output/rules.md` within the budget until it passes.
+- [ ] Add `response-output` to the plan suite's `requires`, with an assertion in
+      `scripts/test/package-relationships-check.mjs` that turning on the plan suite turns it on.
 
 ### Phase 3: plan skills
 
-- [ ] Rewrite the shared plan report template and narrow its cold-reader check.
-- [ ] Update the report section of all seven plan skills and `final-report.md`.
-- [ ] Update `scripts/test/plan-suite-skills-check.mjs` to the new wording.
+- [ ] Update `scripts/test/plan-suite-skills-check.mjs` to the new template wording, and to assert
+      that no plan skill carries its own headline or next-command wording. See it fail.
+- [ ] Rewrite the shared plan report template and its cold-reader check.
+- [ ] Update the report sections of the six plan-command skills and `final-report.md`.
 
 ### Phase 4: evidence and development guidance
 
@@ -227,14 +251,15 @@ approval reader that `roborepo plans approval` already uses. It changes nothing 
 
 Acceptance criteria:
 
-- `roborepo plans report` prints the expected status line and next-step prompt for a plan in each
-  lifecycle folder and for each `--command` value, and its check passes.
-- A plan report written by each of the seven plan commands starts with the command's status line
-  and, when a next step exists, ends its Next step section with the command's prompt.
+- For a plan in each lifecycle folder and each `--command` value, `roborepo plans report` prints the
+  status line and next-step prompt the tables give.
+- `roborepo plans report --command plan-close` never prints ✅ for a plan outside `completed/`.
+- The next-step prompt for a plan equals the prompt the Plans page copies for the same plan and
+  command.
 - The response output rules render the shared shape in Claude, Codex, and Gemini, within the line
   budget.
 - Turning on the plan suite turns on the response output rules.
-- No plan skill contains its own headline wording or next-command snippet.
+- No plan-command skill contains its own headline wording or next-command snippet.
 
 Checks to run:
 
@@ -248,29 +273,24 @@ roborepo skill audit
 roborepo doctor
 ```
 
-The change touches package defaults and generated rules, so CI runs the full gate.
+The change touches package defaults and generated outputs, so CI runs the full gate.
 
-Not checkable by a script: whether agents follow the shape in real sessions. After the change
-lands, the owner reads the closing report of one run of each plan command and one no-plan delivery.
+No script can check whether agents follow the shape in real sessions. After the change lands, the
+owner reads the closing report of one run of each plan command and one no-plan delivery.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/guides/plan/lifecycle/plan-suite.md`, "What Each Command Reports" | The new section order, the three marks, the Terms section, and the narrowed check |
+| `docs/user/guides/plan/lifecycle/plan-suite.md`, "What Each Command Reports" | The new section order, the three marks, the Terms section, and the cold-reader check limited to terms |
 | `docs/user/reference/plans-portal.md`, CLI section | The `roborepo plans report` command |
-| `docs/user/reference/config-control-panel.md`, Chat-Time Output | Response output now defines the closing report shape, and the plan suite requires it |
+| `docs/user/reference/config-control-panel.md`, Chat-Time Output | Response output now defines the closing report shape, and the plan suite requires it. Recheck the sentence that calls the chat-time behaviors independent |
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| The response output rules load in every session, so more lines cost tokens in every session | Hold the file to the raised budget, and remove the lines the new section replaces before adding any |
-| The Claude Code harness tells the agent to explain sandbox failures, so the no-narration rule may be followed in reports but not mid-run | The rule targets closing reports and progress updates. Mid-run behavior is observed after landing, not promised |
-| An agent skips `roborepo plans report` and writes its own status line | The cold-reader check confirms the status line and next step are present. The owner's read-through after landing covers the rest |
-| Requiring `response-output` changes installs that have it turned off | Phase 2 confirms the update behavior before the manifest changes |
-
-## Open questions
-
-- Should the `roborepo delivery` commands print the status line for no-plan work in a later plan?
-  This plan leaves no-plan reports to the rule text.
+| The response output rules load in every session, so added lines cost tokens in every session | Hold the file to the raised budget, and remove the lines the new text replaces before adding any |
+| The harness tells the agent to explain sandbox failures, so the narration rule may hold in reports and not mid-run | Mid-run behavior is observed after landing, not promised |
+| An agent skips the command and writes its own status line | The owner's read-through after landing. A code check of chat output is outside this plan |
+| A user who turned `response-output` off has it turned on by the new requirement | Named in the Config Control Panel doc update |
