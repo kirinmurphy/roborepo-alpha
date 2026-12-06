@@ -1,6 +1,6 @@
 ---
 id: 1kjuxqqi
-next_action: Run /plan-review on this plan to review the shared report format and record approval.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["9671042v", "kqgr1d65"]
