@@ -70,7 +70,12 @@ function primaryCheckout(checkoutPath) {
   if (typeof checkoutPath !== "string" || !checkoutPath) return null;
   const git = repositoryGitDirs(checkoutPath);
   if (!git?.commonDir) return null;
-  return realpathOr(path.dirname(git.commonDir));
+  // The primary checkout is the Git directory's parent only when its `.git` is that directory. A
+  // submodule or a separate Git directory keeps it elsewhere, and its parent is some other folder
+  // whose plans config must not be read, so those layouts get no folder.
+  const common = realpathOr(git.commonDir);
+  const primary = realpathOr(path.dirname(common));
+  return realpathOr(path.join(primary, ".git")) === common ? primary : null;
 }
 
 function planStoreFolder(primary) {

@@ -65,6 +65,17 @@ try {
   }
   assert.equal(resolveWorktreeFolder(path.join(fixture.tmp, "not-a-repo-anywhere")), null, "outside a Git checkout there is no folder");
 
+  // A checkout whose Git directory lives elsewhere (a submodule, `--separate-git-dir`) has no folder:
+  // the Git directory's parent is not the checkout, and its plans config is not this repository's.
+  const separate = path.join(fixture.tmp, "separate-checkout");
+  fixture.git(fixture.tmp, "init", "--quiet", "--separate-git-dir", path.join(fixture.tmp, "separate.git"), separate);
+  assert.equal(resolveWorktreeFolder(separate), null, "a separate Git directory is not read as a checkout");
+
+  // `worktreeRepoName` in the plans config names the folder under `worktreeRoot`.
+  const renamed = fixture.repository("renamed", {}, { store: false });
+  fixture.initStore(renamed, "custom-name");
+  assert.equal(path.basename(resolveWorktreeFolder(renamed).folder), "custom-name", "the plans config's worktreeRepoName is honored");
+
   // ---------------------------------------------------------------- resolver: same answer from a linked worktree
   const plannedFeature = addWorktree(planned, plannedFolder, "feature");
   assert.deepEqual(resolveWorktreeFolder(plannedFeature), resolveWorktreeFolder(planned));
