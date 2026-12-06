@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Answer the two Open Questions (confirmed cleanup folders that hold the checkout; the after-merge case-study checkbox), then rerun /plan-execute to apply them, hand off draft PR #130, and submit to review.
+next_action: Run the Validation Loop over the decision fixes, hand off draft PR #130 (base merge, body, review request, CI watch), then submit the plan to review.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -413,16 +413,16 @@ examples, and at the case study below for the reasoning.
 
 ### After merge, before `/plan-close` completes
 
-- [ ] Write a case study with the `case-study` skill about how RoboRepo builds its list of actions
-      agents may run outside the sandbox without approval. Subject: the decision to wrap each such
-      action in a guarded `roborepo` command, recorded once in `agent-permissions.json` and the
-      sandbox exclusion list, and rendered for each harness, instead of allowing raw commands per
-      harness. Use this plan's worktree creation and entry as the main example, and cite the
-      merged code. Save it where the owner keeps case studies; if Closing a plan writes its case
-      study to a folder you chose once (`r39y8kgu`) has landed, `/plan-close` does this step.
-
-This runs after merge because the case study describes landed code. The task stays unchecked until
-the case study exists, so `/plan-close` cannot complete the plan without it.
+`/plan-close` writes a case study with the `case-study` skill before it completes this plan. Subject:
+how RoboRepo builds its list of actions agents may run outside the sandbox without approval: the
+decision to wrap each such action in a guarded `roborepo` command, recorded once in
+`agent-permissions.json` and the sandbox exclusion list, and rendered for each harness, instead of
+allowing raw commands per harness. Use this plan's worktree creation and entry as the main example,
+and cite the merged code. Save it where the owner keeps case studies; if Closing a plan writes its
+case study to a folder you chose once (`r39y8kgu`) has landed, `/plan-close` does this step
+through it. It runs after merge because the case study describes landed code. This is a note
+rather than a checkbox so the completion preflight, which treats every unchecked task as
+unfinished, can still move the plan to review.
 
 ## Validation
 
@@ -523,42 +523,22 @@ Live acceptance, after `roborepo update`:
       edit a file in the new worktree. Expected: no prompt for either. Needs a person: it needs the
       merged rules installed in the live `~/.codex`, an update of the user's own harness setup.
 
-## Open Questions
-
-- **A confirmed cleanup folder that holds the checkout itself is now ignored. Keep the opt-in
-  consistent with that, or let cleanup keep such a folder?** Evidence: the resolver skips any
-  candidate folder that contains the primary checkout (design section 1), so a folder confirmed on
-  Home that is the checkout's parent (worktrees kept beside the checkout) falls through to the
-  `default` source, and cleanup ignores `default`. The cleanup opt-in still accepts such a folder,
-  and Home's proposal (`proposedWorktreeFolder`) still proposes it, so a user who accepts it gets
-  no automatic cleanup and the offer returns. No repo on this machine has a confirmed folder today,
-  so nobody regresses yet.
-  - Option (a), recommended: the opt-in refuses a folder that holds the checkout, Home stops
-    proposing one, and Home says to keep worktrees in a folder of their own. One rule for the
-    folder everywhere, as the plan's one-resolver goal asks; repos that keep worktrees beside the
-    checkout cannot turn on automatic cleanup until they move them.
-  - Option (b): cleanup alone keeps a confirmed folder that holds the checkout, relying on its own
-    guards (it never removes the main checkout), while entry trust keeps the skip. Keeps cleanup
-    for sibling layouts, but the cleanup folder and the trusted folder then differ for those repos.
-  - Blocked rather than decided: it changes which folders a user can opt into, a product behavior
-    choice with a real argument on each side.
-  - Blocks: the pass-1 escalate finding under Review, and so the move to review.
-
-- **The after-merge case-study task blocks the move to review. Turn it into a note, or keep it as
-  a checkbox?** Evidence: `roborepo plans preflight k3tgtn8s` refuses with "no unchecked task
-  outside Not tested", naming the case-study task under "After merge, before `/plan-close`
-  completes" (and the escalated finding above). The plan keeps that task unchecked on purpose
-  until the case study exists after merge, but the completion preflight treats every unchecked
-  task as unfinished, so the plan cannot reach `review/` while it is a checkbox.
-  - Option (a), recommended: rewrite it as a plain paragraph (no checkbox) that tells
-    `/plan-close` to write the case study, and let `/plan-close`'s own case-study step enforce it.
-  - Option (b): move it to the plan's `## Not tested` section with a reason, which the preflight
-    tolerates; it is not a test, so this bends that section's meaning.
-  - Blocked rather than decided: it changes how this plan's closing requirement is recorded, which
-    the owner set.
-  - Blocks: the move to review.
-
 ## Decision Log
+
+- 2026-12-06 (user decision): A cleanup folder that holds the main checkout is refused, option (a)
+  of the escalated finding. The cleanup opt-in refuses such a folder with "keep this repo's
+  worktrees in a folder of their own", and Home's proposal (`proposedWorktreeFolder`) never
+  proposes one, so the opt-in agrees with the resolver, which skips such a folder. Rejected:
+  option (b), letting cleanup alone keep such a folder, which would bring back a second folder rule.
+  The owner's criteria: least friction, no security issue, least code.
+- 2026-12-06 (user decision): The after-merge case study is a note `/plan-close` acts on, not a
+  checkbox, option (a). The completion preflight treats every unchecked task as unfinished, so the
+  checkbox would have kept the plan out of review. Rejected: moving it under Not tested, which is
+  not a test.
+- 2026-12-06 (user decision): Automatic cleanup stays on the narrow per-repo folder
+  (`<worktreeRoot>/<repo name>`) rather than keeping the wider `worktreeRoot` for cleanup only. A
+  stray worktree in another repo's folder is then only suggested, but the removal guards are the
+  same either way, and the narrow folder needs no second folder rule.
 
 - 2026-12-05: Worktrees live outside the repo, in one harness-neutral folder, not under
   `.claude/worktrees/`. Decided by the owner before this plan.
@@ -635,8 +615,8 @@ Live acceptance, after `roborepo update`:
 ## Review
 
 ### Findings
-- [ ] A confirmed cleanup folder that holds the checkout is skipped while the opt-in still accepts
-      and Home still proposes it — escalated, see Open Questions
+- [x] A confirmed cleanup folder that holds the checkout is skipped while the opt-in still accepts
+      and Home still proposes it — owner chose option (a); fixed (see Decision Log, 2026-12-06)
 - [x] No test proved the `default` folder alone never enables cleanup — fixed (c106bee3)
 - [x] The branch-move denial and the Claude and Codex hook docs still named a hand-run
       `git worktree add` — fixed (c106bee3)
