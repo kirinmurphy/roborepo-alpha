@@ -300,9 +300,9 @@ The plugin adds the agent-shell variables in `shell.create.before`, from its own
   identity on), because Git reads only pairs below the count. The recount in
   `scripts/cli/package-config-patches.mjs` already does this for a keyed group of variables; both
   answers to Open Question 1 present the plugin's `options.env` to it as such a group.
- Until the identity variables are placed, pushes the
-guard verifies run as the person, as on Claude without the identity package, and the plugin denies
-`gh` writes.
+
+Until the identity variables are placed, pushes the guard verifies run as the person, as on Claude
+without the identity package, and the plugin denies `gh` writes.
 
 ### Models and sign-ins
 
