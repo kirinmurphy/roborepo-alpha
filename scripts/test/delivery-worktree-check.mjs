@@ -57,8 +57,16 @@ try {
   fs.symlinkSync(elsewhere, path.join(folder, "linked"));
   assert.match(refusal(["linked/new"], "symlinked parent").reason, /outside the worktree folder through a symlink/);
   assert.deepEqual(fs.readdirSync(elsewhere), [], "nothing is created through the symlink");
+  fs.symlinkSync(path.join(fixture.tmp, "gone"), path.join(folder, "dangling"));
+  assert.match(refusal(["dangling"], "dangling symlink at the target").reason, /folder for dangling already exists/);
+  assert.match(refusal(["dangling/new"], "dangling symlinked parent").reason, /outside the worktree folder through a symlink/);
   assert.equal(fixture.tryGit(repo, "show-ref", "--verify", "--quiet", "refs/heads/taken-folder").status, 1, "a refusal creates no branch");
   assert.match(report(create(repo, "feat-c", "nowhere"), "unknown remote").reason, /Unknown configured remote/);
+
+  // ---------------------------------------------------------------- nested branch names
+  const nested = report(create(repo, "team/feat-n"), "create a nested branch");
+  assert.equal(nested.status, "created");
+  assert.equal(nested.path, path.join(folder, "team", "feat-n"), "a nested name makes its parent folder inside the worktree folder");
 
   // ---------------------------------------------------------------- plain output
   const plain = fixture.roborepo(["delivery", "worktree", "feat-d"], { cwd: repo });

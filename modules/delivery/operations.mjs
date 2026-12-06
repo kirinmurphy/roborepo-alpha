@@ -90,11 +90,11 @@ export async function createDeliveryWorktree(cwd, branch, { remote = "origin", s
   // below would miss and `worktree add -b` would expand.
   if (format.stdout.trim() !== branch) return refuse(`${JSON.stringify(branch)} is shorthand for another branch; pass the branch name itself`);
   const resolved = resolveWorktreeFolder(cwd, { stateRoot });
-  if (!resolved) throw new Error("This directory is not inside a Git checkout");
+  if (!resolved) throw new Error("This directory is not a Git checkout whose .git folder holds its repository (a submodule or a separate Git directory gets no worktree folder)");
   const target = path.join(resolved.folder, branch);
   const base = { branch, remote, folder: resolved.folder, folderSource: resolved.source, path: target };
   if (await refExists(cwd, `refs/heads/${branch}`)) return { ...base, ...refuse(`Branch ${branch} already exists locally`) };
-  if (fs.existsSync(target)) return { ...base, ...refuse(`The folder for ${branch} already exists: ${target}`) };
+  if (pathPresent(target)) return { ...base, ...refuse(`The folder for ${branch} already exists: ${target}`) };
   if (!staysInFolder(target, resolved.folder)) return { ...base, ...refuse(`The folder for ${branch} would resolve outside the worktree folder through a symlink`) };
 
   await fetchTrackingRefs(cwd, remote);
@@ -112,10 +112,17 @@ export async function createDeliveryWorktree(cwd, branch, { remote = "origin", s
 // symlinked parent (`<folder>/feat` linking elsewhere) cannot place `feat/new` outside the folder.
 function staysInFolder(target, folder) {
   let current = path.dirname(target);
-  while (current !== folder && current.startsWith(`${folder}${path.sep}`) && !fs.existsSync(current)) current = path.dirname(current);
-  if (!fs.existsSync(current)) return true;
-  const real = fs.realpathSync(current);
+  while (current !== folder && current.startsWith(`${folder}${path.sep}`) && !pathPresent(current)) current = path.dirname(current);
+  if (!pathPresent(current)) return true;
+  let real;
+  // A dangling symlink has no real path; refuse rather than let Git follow it.
+  try { real = fs.realpathSync(current); } catch { return false; }
   return real === folder || real.startsWith(`${folder}${path.sep}`);
+}
+
+// Whether anything, a dangling symlink included, sits at `target`. `fs.existsSync` follows links.
+function pathPresent(target) {
+  try { fs.lstatSync(target); return true; } catch { return false; }
 }
 
 // Remote URLs and paths can carry tokens in forms no redaction pattern reliably catches, and
