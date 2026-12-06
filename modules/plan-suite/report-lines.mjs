@@ -34,7 +34,9 @@ export function reportLines({ primary, snapshot, record, repositoryName, command
   const needsApproval = command === "plan-review" || plan.lifecycle === "review";
   const approval = needsApproval ? approvalFreshness({ primary, record, base }) : null;
   const statusLine = statusFor({ plan, command, outcome, approval });
-  const nextSteps = next ? requestedSteps(record, next, repositoryName) : nextStepsFor({ primary, snapshot, record, approval, base, repositoryName });
+  const { steps: nextSteps, waiting } = next
+    ? { steps: requestedSteps(record, next, repositoryName), waiting: [] }
+    : nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome });
   const recordLines = [];
   if (!nextSteps.some((step) => step.planId === plan.id && step.planPath === plan.relativePath)) recordLines.push(`Path: ${plan.relativePath}`);
   // The reserved plans worktree never implements a plan, so a plan naming it has no branch to show.
@@ -43,7 +45,7 @@ export function reportLines({ primary, snapshot, record, repositoryName, command
   return {
     statusLine,
     nextSteps: nextSteps.map(({ label, prompt }) => ({ label, prompt })),
-    record: recordLines,
+    record: [...recordLines, ...waiting],
   };
 }
 
@@ -55,6 +57,8 @@ function statusFor({ plan, command, outcome, approval }) {
   // --outcome not-done can only lower a status: every case below that is not already a failure
   // becomes the command's failure wording.
   if (outcome === "not-done") return failed();
+  // A save succeeds in any folder, including a correction to a closed or archived plan.
+  if (command === "plan-write") return line("done", spec.done);
   if (plan.lifecycle === "completed" && command !== "plan-close") return line("done", "Already closed");
   if (plan.lifecycle === "archived" && command !== "plan-archive") return line("failed", "Already archived");
   if (spec.goal({ lifecycle: plan.lifecycle, approval })) return line("done", spec.done);
@@ -68,21 +72,42 @@ function folderName(lifecycle) {
 }
 
 // The prompts for what comes next, each carrying the plan it names so the record can tell whether
-// a prompt already shows this plan's path.
-function nextStepsFor({ primary, snapshot, record, approval, base, repositoryName }) {
+// a prompt already shows this plan's path. `waiting` holds record lines for dependents of a closed
+// plan that cannot start yet.
+function nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome }) {
   const { plan } = record;
-  if (plan.lifecycle === "completed") {
-    return snapshot.plans
-      .filter((other) => other.plan.dependencies.includes(plan.id) && !["completed", "archived"].includes(other.plan.lifecycle))
-      .flatMap((other) => {
-        const otherApproval = other.plan.lifecycle === "review" ? approvalFreshness({ primary, record: other, base }) : null;
-        return stepsByFolder(other, otherApproval, repositoryName).map((step) => ({
-          ...step,
-          label: `for "${other.plan.title}"${other.plan.id ? ` (${other.plan.id})` : ""}, which depended on this plan${step.label ? `, ${step.label}` : ""}`,
-        }));
-      });
+  if (plan.lifecycle === "completed") return dependentSteps({ primary, snapshot, plan, base, repositoryName });
+  // A promotion that held the plan back did not make it ready, whatever folder it is in, so the
+  // next step is another promotion rather than execution.
+  if (command === "plan-promote" && outcome === "not-done" && plan.lifecycle !== "archived") {
+    return { steps: [stepFor(record, repositoryName)("plan-promote")], waiting: [] };
   }
-  return stepsByFolder(record, approval, repositoryName);
+  return { steps: stepsByFolder(record, approval, repositoryName), waiting: [] };
+}
+
+// A dependent gets a prompt only once nothing else holds it: every other plan it depends on is
+// completed and it has no blocker. The rest are named in the record with what they wait on.
+function dependentSteps({ primary, snapshot, plan, base, repositoryName }) {
+  const completed = new Set(snapshot.plans.filter((other) => other.plan.lifecycle === "completed").map((other) => other.plan.id));
+  const steps = [];
+  const waiting = [];
+  for (const other of snapshot.plans) {
+    if (!other.plan.dependencies.includes(plan.id) || ["completed", "archived"].includes(other.plan.lifecycle)) continue;
+    const name = `"${other.plan.title}"${other.plan.id ? ` (${other.plan.id})` : ""}`;
+    const holds = [
+      ...other.plan.dependencies.filter((id) => id !== plan.id && !completed.has(id)),
+      ...(other.plan.blockers || []),
+    ];
+    if (holds.length) {
+      waiting.push(`Waiting: ${name}, on ${holds.join(", ")}`);
+      continue;
+    }
+    const otherApproval = other.plan.lifecycle === "review" ? approvalFreshness({ primary, record: other, base }) : null;
+    for (const step of stepsByFolder(other, otherApproval, repositoryName)) {
+      steps.push({ ...step, label: `for ${name}, which depended on this plan${step.label ? `, ${step.label}` : ""}` });
+    }
+  }
+  return { steps, waiting };
 }
 
 // A plan already completed or archived cannot be archived, so it gets no step.

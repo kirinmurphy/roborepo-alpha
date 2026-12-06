@@ -329,8 +329,9 @@ snapshot using the repository's existing plan discovery. Find unfinished plans w
 contains the closed plan's stable id; do not infer a dependency from a numbered title or `related`.
 Use each plan's current lifecycle, title, path, dependencies, and blockers.
 
-`roborepo plans report` (see Final Report) prints each follow-up's prompt as a next step, built for
-the plan's current folder; copy those prompts rather than writing your own. Check the other prerequisites before recommending
+`roborepo plans report` (see Final Report) prints a next-step prompt, built for the plan's current
+folder, for each follow-up whose other dependencies are completed and that has no blocker, and a
+`Waiting:` record line naming what holds each other one; copy both rather than writing your own. Check the other prerequisites before recommending
 that the user move on; closing one dependency does not establish that the follow-up is unblocked
 or ready. List remaining dependencies, explicit blockers, or uncertain landing when they prevent
 the next step. When several follow-ups qualify, list the choices and recommend an order supported

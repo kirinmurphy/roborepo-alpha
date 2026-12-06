@@ -18,6 +18,9 @@ try {
   const root = repository("repo", {
     "plans/backlog/test-back.md": planDoc({ id: "back0001", title: "Back" }),
     "plans/backlog/test-follow.md": planDoc({ id: "foll0001", title: "Follow" }).replace("depends_on: []", "depends_on: [done0001]"),
+    // Dependents of done0001 that something else still holds: another unfinished plan, a blocker.
+    "plans/backlog/test-wait.md": planDoc({ id: "wait0001", title: "Wait" }).replace("depends_on: []", "depends_on: [done0001, back0001]"),
+    "plans/backlog/test-held.md": planDoc({ id: "held0001", title: "Held" }).replace("depends_on: []", "depends_on: [done0001]").replace("blocked_by: []", "blocked_by: [vendor-key]"),
     "plans/ready/test-ready.md": planDoc({ id: "redy0001", title: "Ready one" }),
     "plans/active/test-active.md": planDoc({ id: "actv0001", title: "Active one", worktree: "feat-active" }),
     "plans/review/test-pending.md": planDoc({ id: "revp0001", title: "Pending", tasks: done, worktree: "feat-pending" }),
@@ -100,7 +103,7 @@ try {
     },
     done0001: {
       "plan-close": ok("Closed", "Done", "done0001"),
-      "plan-write": ok("Already closed", "Done", "done0001"),
+      "plan-write": ok("Saved", "Done", "done0001"),
       "plan-promote": ok("Already closed", "Done", "done0001"),
       "plan-execute": ok("Already closed", "Done", "done0001"),
       "plan-review": ok("Already closed", "Done", "done0001"),
@@ -108,7 +111,7 @@ try {
     },
     gone0001: {
       "plan-archive": ok("Archived", "Gone", "gone0001"),
-      "plan-write": no("Already archived", "Gone", "gone0001"),
+      "plan-write": ok("Saved", "Gone", "gone0001"),
       "plan-close": no("Already archived", "Gone", "gone0001"),
       "plan-execute": no("Already archived", "Gone", "gone0001"),
     },
@@ -128,6 +131,8 @@ try {
   assert.equal(reportJson("redy0001", "plan-promote", "--outcome", "not-done").statusLine, no("Not promoted", "Ready one", "redy0001", "ready"));
   assert.equal(reportJson("back0001", "plan-promote", "--outcome", "done").statusLine, no("Not promoted", "Back", "back0001", "backlog"),
     "--outcome done never raises a status");
+  assert.equal(reportJson("gone0001", "plan-write", "--outcome", "not-done").statusLine, no("Not saved", "Gone", "gone0001"),
+    "a failed save of an archived plan is still a failure");
   for (const id of ["back0001", "redy0001", "actv0001", "revp0001", "reva0001", "revf0001", "revo0001", "gone0001", "loos0001"]) {
     assert.doesNotMatch(reportJson(id, "plan-close").statusLine, /✅/, `plan-close never reports ✅ for ${id}, which is not completed`);
   }
@@ -161,6 +166,12 @@ try {
     "the prompt carries the command, a session title, and the plan's path");
   assert.match(reportJson("back0001", "plan-write").nextSteps[0].prompt, /in repository `report-remote-name`/, "the repo is named by its remote, as on the Plans page");
 
+  // ── A held promotion is promoted again, not executed ───────────────────────────────────────
+  assert.deepEqual(reportJson("redy0001", "plan-promote", "--outcome", "not-done").nextSteps, [{ label: null, prompt: portalPrompt("redy0001", "plan-promote") }],
+    "a ready plan the promotion held back gets the promote prompt");
+  assert.deepEqual(reportJson("redy0001", "plan-promote").nextSteps, [{ label: null, prompt: portalPrompt("redy0001", "plan-execute") }],
+    "a promoted plan gets the execute prompt");
+
   // ── --next plan-archive: a superseded or abandoned plan's next step is archiving it ──────────
   for (const id of ["back0001", "actv0001", "reva0001", "revf0001", "revo0001"]) {
     assert.deepEqual(reportJson(id, "plan-close", "--next", "plan-archive").nextSteps, [{ label: null, prompt: portalPrompt(id, "plan-archive") }],
@@ -182,7 +193,8 @@ try {
     back0001: [],
     actv0001: ["Branch: feat-active"],
     revo0001: ["Branch: feat-fresh"],
-    done0001: ["Path: plans/completed/test-done.md"],
+    // Dependents something else still holds get no prompt; the record says what they wait on.
+    done0001: ["Path: plans/completed/test-done.md", 'Waiting: "Held" (held0001), on vendor-key', 'Waiting: "Wait" (wait0001), on back0001'],
     lone0001: ["Path: plans/completed/test-lonely.md"],
     gone0001: ["Path: plans/archived/test-gone.md"],
     loos0001: ["Path: plans/test-loose.md"],
@@ -190,7 +202,7 @@ try {
   for (const [id, expected] of Object.entries(records)) assert.deepEqual(reportJson(id, "plan-write").record, expected, `${id} record`);
   for (const id of Object.keys(steps)) {
     const lines = reportJson(id, "plan-close").record;
-    assert.ok(lines.every((line) => /^(Path|Branch): /.test(line)), `${id}: the record has no title, id, or lifecycle line`);
+    assert.ok(lines.every((line) => /^(Path|Branch|Waiting): /.test(line)), `${id}: the record has no title, id, or lifecycle line`);
   }
   git(root, "worktree", "remove", "--force", path.join(fx.tmp, "worktrees", "feat-active"));
   assert.deepEqual(reportJson("actv0001", "plan-write").record, [], "no branch line once the linked worktree is gone");
@@ -218,6 +230,9 @@ try {
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-start"], { cwd: root }).status, 2, "an unknown command is a usage error");
   assert.equal(roborepo(["plans", "report", "back0001"], { cwd: root }).status, 2, "--command is required");
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-write", "--outcome", "maybe"], { cwd: root }).status, 2, "an unknown outcome is a usage error");
+  for (const extra of [["--outcome"], ["--outcome="], ["--next"], ["--base"]]) {
+    assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-write", ...extra], { cwd: root }).status, 2, `${extra[0]} with no value is a usage error`);
+  }
   assert.equal(git(store, "status", "--porcelain"), "", "reporting changes nothing in the store");
 
   console.log("plan-suite-report-check: ok");
