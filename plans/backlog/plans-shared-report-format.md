@@ -49,7 +49,7 @@ Problems the owner reported, each traced to a cause:
 | --- | --- |
 | The next session's prompt has to be assembled by hand | `/plan-promote` prints a pasteable prompt for the plan it promoted, and `/plan-close` prints one for plans that depended on the closed plan. No other report carries the plan's path in a prompt |
 | A failed `/plan-close` is slow to tell apart from a successful one | `/plan-execute` has fixed headline wording and `/plan-promote` names three outcomes. No report marks success and refusal differently |
-| Reports are long | The template says a self-contained report wins over a short one, and the cold-reader check adds an inline explanation for every flagged term |
+| Reports are long | The template says a self-contained report wins over a short one, and the cold-reader check adds an inline explanation for every flagged term. No rule tells the agent to state a fact as a label and value, or to leave an existing feature unexplained |
 | Reports narrate process, such as a command retried outside the sandbox | The response output rules forbid narrating tool calls and defer "the path you took", but do not name retries and workarounds. Outside the repo, the Claude Code harness's own instructions tell the agent to explain each sandbox failure |
 | Diagrams are rare, and screenshots are required where the owner can open the page | The rules ask for a diagram only "when structure carries the point". The plan template asks for one only for "a change to a flow or sequence", and requires a screenshot for every visible change |
 
@@ -67,8 +67,9 @@ lines, and the file is 78 lines long today.
 - Every closing report that has a next step carries a prompt that can be pasted as written.
 - Plan reports and no-plan reports share one section order and one set of section labels.
 - The status line, next-step prompt, and record of a plan report come from a command.
-- Closing reports are shorter: no process narration, term explanations gathered in one skippable
-  section, and screenshots only where the screen is the evidence.
+- Closing reports are shorter: facts as `Label: value`, no process narration, no explanation of
+  features the work did not change, term explanations gathered in one skippable section, and
+  screenshots only where the screen is the evidence.
 - A diagram replaces prose whenever the content is a relationship, a sequence, or a before/after.
 - The development skill directs agents to build checkable steps as code.
 
@@ -90,7 +91,7 @@ left out, and each section after the status line starts with a labelled `━` se
 | Today's plan report | New shape | Plan report | No-plan report |
 | --- | --- | --- | --- |
 | Headline | Status line | Printed by the command | Written from the marks below |
-| What this plan is for | What this plan is for | One sentence | Left out |
+| What this plan is for | Plan summary | One sentence on the plan's goal, never the outcome of this run | Left out |
 | None | Terms (skip if familiar) | One line per term | One line per term |
 | What changed | What changed | Bullets or a diagram, then any sections the command adds | Bullets or a diagram |
 | Needs you, ending with the next command | Needs you | Decisions and actions, in order | Decisions and actions, in order |
@@ -104,9 +105,9 @@ end of a reply, such as `Verified:` lines, follow the Record.
 A plan report that fails to close:
 
 ```text
-**⛔ Not closed: "Approval survives clean merges"** · stays in review
+**⛔ Not closed: "Approval survives clean merges"** · stays in review · 1 thing needs you
 
-━━ What this plan is for ━━━━━━━━━━━
+━━ Plan summary ━━━━━━━━━━━━━━━━━━━━
 Keeps a plan's approval valid after main is merged in cleanly.
 
 ━━ Terms (skip if familiar) ━━━━━━━━
@@ -116,7 +117,7 @@ Keeps a plan's approval valid after main is merged in cleanly.
 - Nothing was closed. The branch has two commits newer than the approval.
 
 ━━ Needs you ━━━━━━━━━━━━━━━━━━━━━━━
-1. Review the two new commits and approve them.
+1. Approval: stale, two commits are newer than it
 
 ━━ Next step ━━━━━━━━━━━━━━━━━━━━━━━
 <the prompt the command printed, in a fenced block>
@@ -135,11 +136,18 @@ Three marks carry the outcome:
 | 🟡 | The work is done and waits only on the reader's decision |
 | ⛔ | The work did not reach its goal. Needs you says what is missing |
 
+The status line carries the outcome of the run and the Plan summary carries the plan's goal; neither
+repeats the other. After the command's status line, the agent appends the number of items under
+Needs you, or "nothing needs you".
+
 The response output rules also gain these rules:
 
 | Rule | Applies to |
 | --- | --- |
 | Retries, sandbox reruns, and tool workarounds are left out unless one left something for the reader to do | Every reply |
+| A fact or a Needs-you item is written as `Label: value`, such as `Priority: unranked`, without listing choices the reader already knows they have | Every reply |
+| An existing feature is named, not explained. A feature is explained only when this work changes how it behaves | Every reply |
+| Prose is cut to the fewest words that keep the context a cold reader needs | Every reply |
 | A term the reader may not know is explained once, in the Terms section | Closing reports |
 | A diagram is required for three or more connected parts, a sequence of steps, or a before/after, and the prose it replaces is removed | Every reply |
 | A screenshot is required only when the screen itself is the evidence, such as a visual defect | Closing reports |
@@ -215,7 +223,7 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 
 | Area | Change |
 | --- | --- |
-| `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, and the four rules above. Remove the lines the new text replaces |
+| `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, and the rules above. Remove the lines the new text replaces |
 | `scripts/test/response-output-rules-check.mjs` | Raise the line budget to at most 100, and assert the shape renders in every harness |
 | `globals/packages/plan-suite/package.config.json` | Add `response-output` to `requires`. A required package is turned on with its parent (`requiredClosure` in `scripts/cli/package-graph.mjs`) |
 | `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section with the plan columns above and the instruction to run the command. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
@@ -292,7 +300,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/guides/plan/lifecycle/plan-suite.md`, "What Each Command Reports" | The new section order, the three marks, the Terms section, and the cold-reader check limited to terms |
+| `docs/user/guides/plan/lifecycle/plan-suite.md`, "What Each Command Reports" | The new section order and labels, the three marks, the Terms section, the `Label: value` form, and the cold-reader check limited to terms |
 | `docs/user/guides/plan/lifecycle/plan-suite.md`, the table of packages the plan suite turns on | Add `response-output` |
 | `docs/user/reference/plans-portal.md`, CLI section | The `roborepo plans report` command |
 | `docs/user/reference/config-control-panel.md`, the passage listing what `plan-suite` includes | Add `response-output` and correct the count of included packages |
