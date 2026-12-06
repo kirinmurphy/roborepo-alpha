@@ -85,7 +85,7 @@ provider's manifest (`globals/harnesses/<id>/provider.json`):
 | --- | --- | --- | --- |
 | Claude hook sources | `globals/system/hooks/claude/` (`write-guard.mjs`, `minimize-bash-output.mjs`) | Claude-only hook scripts live in the system tree, while Claude's `repo-write-scope.mjs` lives in `globals/harnesses/claude/hooks/`, so core Claude hooks have two source homes | `manifests/platform/manifest.tsv` rows map each source folder to its install destination (`hooks` and `hooks/provider`) |
 | Agent worktree folders | `scripts/cli/worktree-policy.mjs` `isToolOwned` | The path segment `/.claude/worktrees/`, where Claude's `EnterWorktree` creates worktrees. Cleanup uses it to keep app-owned worktrees from widening the proposed cleanup folder | None yet |
-| Agent process names | `modules/developer-runtime/provenance.mjs` `AGENT_PATTERNS` | The `claude` and `codex` process names. Runtime walks a dev server's parent processes to label which agent launched it; Gemini is absent, so a server Gemini launched gets no label | Every manifest declares `detection.executables` and `displayName` |
+| Agent process names | `modules/developer-runtime/provenance.mjs` `AGENT_PATTERNS` | The `claude` and `codex` process names. Runtime walks a dev server's parent processes to label which agent launched it; a provider registered later is absent, so a server it launched gets no label | Every manifest declares `detection.executables` and `displayName` |
 
 `docs/internal/harness-provider-interface.md` shows the manifest extension key as `roborepo`. The
 manifests and their readers use `app`.
@@ -115,7 +115,7 @@ manifests and their readers use `app`.
 - Changing the worktree rule or plan-execute's wording. `vzgsx5vz` owns the rule, and plan-execute's
   tool-neutral text stays.
 - Re-filing existing sidebar sessions. No tool changes a session's project folder after it starts.
-- Codex or Gemini equivalents of the hook. Neither has a tool that re-files a session.
+- A Codex equivalent of the hook. Codex has no tool that re-files a session.
 - A user-configurable worktree-entry behavior. Re-filing a session under a worktree is never wanted,
   so this is core wiring rather than a package or an `agent-permissions.json` bucket.
 - Moving `globals/system/rules/<id>/`. The provider interface doc names it as the per-provider rules
@@ -185,7 +185,7 @@ does not wait.
       manifest. Extend `scripts/test/worktree-lifecycle-check.mjs` with a synthetic provider's
       folder.
 - [ ] Agent process names: no provenance test exists today. Add one that fails while a process named
-      `gemini` resolves to no label and passes once it resolves to Gemini's `displayName`, then
+      `acme` (a synthetic provider) resolves to no label and passes once it resolves to that provider's `displayName`, then
       derive the patterns from manifests.
 - [ ] Extend `scripts/test/delivery-synthetic-provider-check.mjs` or
       `scripts/test/telemetry-synthetic-provider-check.mjs` where the worktree-folder and
