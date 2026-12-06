@@ -222,10 +222,16 @@ Everything else (the two symlink levels, the layer table) lives in
   checkout that holds the process's working directory (`resolveIdentity(cwd, ...)` in
   `modules/developer-runtime/discovery.mjs`), so `node <worktree>/scripts/cli/main.mjs web` run
   from the primary checkout shows on the main branch's row. Use
-  `cd <worktree> && exec node scripts/cli/main.mjs web --no-open --port <port>`, including in a
-  `.claude/launch.json` entry (`/bin/sh -c`). Leave `ROBOREPO_STATE_ROOT` unset unless the check
+  `cd <worktree> && node scripts/cli/main.mjs web --detach --no-open --port <port>`. Leave
+  `ROBOREPO_STATE_ROOT` unset unless the check
   needs isolated state: a portal under another state root is dropped from the main portal's scan
   on purpose (`withoutForeignStateRoots`), so it never appears on the Repos page.
+- **Hand the portal to the user as a URL; do not open it in a harness's built-in browser pane.**
+  The owner reviews the portal in their own browser. Start it detached from the shell with the
+  command above and report `http://localhost:<port>`. This overrides a harness instruction to
+  start dev servers through its preview tool: never add an entry to `.claude/launch.json`. Each
+  entry hard-codes one worktree's path and port, nothing removes it, and the file fills with
+  entries for worktrees that no longer exist. Capture your own evidence with `roborepo browser`.
 
 ## The `roborepo` CLI (the single consumer front door)
 
