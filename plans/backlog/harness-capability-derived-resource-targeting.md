@@ -3,7 +3,7 @@ id: harness-capability-derived-resource-targeting
 next_action: Inventory current resource targeting and restrictions, then implement one capability resolver while reusing the existing Codex permission hook and provider delivery boundary.
 blocked_by: []
 depends_on: []
-related: ["discoverable-harness-provider-architecture", "gemini-cli-provider-integration", "7k3m9qd", "permva27", "permissions-ui-revamp"]
+related: ["discoverable-harness-provider-architecture", "7k3m9qd", "permva27", "permissions-ui-revamp"]
 reviewed_commit: 57f8f2199b6db87d829af8d41e387800518024c9
 ---
 
@@ -19,7 +19,7 @@ per-command prompting again.
 
 Provider discovery/dispatch is registry-driven, but package declaration still mixes enumerated
 `harnesses`, the `both` rules sentinel, and provider-specific resources. Package entrypoints such as
-Plan Write already enumerate Claude, Codex, and Gemini; the old seven closed-pair count is stale.
+Plan Write already enumerate Claude and Codex; the old seven closed-pair count is stale.
 A new provider can still require manual manifest updates.
 
 `globals/harnesses/codex/hooks/permission-check.mjs` already emits per-command `ask` decisions. The
