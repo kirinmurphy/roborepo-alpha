@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["ejsc769o", "k7p3m2q", "0jped168", "1kjuxqqi", "kw3zm7a0"]
 reviewed_commit: b018e16e
-worktree:
+worktree: skills-required-paired-loads
 ---
 
 # Agents Load Every Required Paired Skill
