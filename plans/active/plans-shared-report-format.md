@@ -372,6 +372,12 @@ owner reads the closing report of one run of each plan command and one no-plan d
   Alternatives: leave the warning, or add a row naming a skill that does not exist. Chosen because
   the warning was wrong for every rules-only package, and a fixture in
   `skill-package-boundaries-check.mjs` now pins it.
+- **The report names the repo from the checkout's identity, not a registry lookup.** It uses the
+  same rule the registry uses to set a repo's display name (the last segment of the remote id), so
+  its prompts match the Plans page for repos registered by source refresh, Runtime discovery, or a
+  rename. Alternative: read the registry record and resolve aliases. Not chosen: it adds the
+  registry and its state root to a read-only store command for one edge case, a repo reached
+  through a manually set alias, where the page shows the canonical record's name.
 
 ## Not tested
 
@@ -394,8 +400,11 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - [x] Report prompts named the repo by its checkout folder while the Plans page names it by its remote, so the two prompts differed in a renamed checkout — fixed (721bcc4e), with a fixture remote named differently from the folder
 - [x] The response output rules' "Introduce before you name" still implied explaining terms inline in a closing report — fixed (721bcc4e)
 - [x] `/plan-execute` steps still told the agent to write "awaits `/plan-review`" and "`/plan-review` should run again" itself — fixed (721bcc4e), with assertions added
+- [x] The response output rules' Close bullet still told every reply, closing reports included, to end with what needs the reader, conflicting with Next step and Record coming last — fixed (f58f2f02)
+- [x] `/plan-execute`'s Confirm or update overlapped Decisions worth knowing, so one decision could land in both — fixed (f58f2f02)
 
 ### Verification
 - Validation pass 1 at 633d7d64 (fresh-context subagent): two actionable fixes, fixed in 5f301783; one note (plan-write's stale "Record offer" wording) also fixed there
 - Validation pass 2 at 5f301783 (fresh-context subagent): two actionable fixes, fixed in ca44796c with assertions added; one note (plan-close's closing question placed after Needs you) also fixed there
 - Validation pass 3 at ca44796c (fresh-context subagent): three actionable fixes, fixed in 721bcc4e; two notes (undefined "second layer" in plan-promote, the plans-portal row omitting `Already closed` and exit 2) also fixed there
+- Validation pass 4 at 721bcc4e (fresh-context subagent): two actionable fixes, fixed in f58f2f02; notes fixed there too (plan-review's closing question placed under Needs you, the plans-portal row's `Already closed` and `Already archived` cases, no Branch line for the reserved plans worktree); one note left as a Decision Log entry (repo name through a manually set alias)
