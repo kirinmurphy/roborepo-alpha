@@ -418,7 +418,8 @@ function localRemoteRefusal(cwd, args) {
     // A plain word Git only echoed back, with nothing of that name on disk, is no remote at all:
     // Git rejects it itself, with a clearer message than "a local repository".
     const plainWord = address === remote && !/[\\/]|^\./.test(address);
-    return !plainWord || fs.existsSync(path.resolve(cwd, address));
+    // Git tries `<name>.git` as well as `<name>`.
+    return !plainWord || [address, `${address}.git`].some((name) => fs.existsSync(path.resolve(cwd, name)));
   });
   if (!local) return null;
   const error = `refusing git ${subcommand}: ${remote ?? "the default remote"} is the local repository ${local}, whose own hooks would run. RoboRepo transfers only with a hosted remote.`;

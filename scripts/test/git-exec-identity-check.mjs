@@ -379,6 +379,9 @@ try {
       ok(transport, "clone", "-q", "--bare", bare, path.join(transport, "backup"));
       refusedAsLocal("a folder named like the remote");
       fs.rmSync(path.join(transport, "backup"), { recursive: true });
+      ok(transport, "clone", "-q", "--bare", bare, path.join(transport, "backup.git"));
+      refusedAsLocal("a folder named like the remote plus .git");
+      fs.rmSync(path.join(transport, "backup.git"), { recursive: true });
       fs.mkdirSync(path.join(transport, ".git", "remotes"), { recursive: true });
       fs.writeFileSync(path.join(transport, ".git", "remotes", "backup"), `URL: ${bare}\nPull: refs/heads/*:refs/remotes/backup/*\n`);
       refusedAsLocal("a legacy .git/remotes file");
