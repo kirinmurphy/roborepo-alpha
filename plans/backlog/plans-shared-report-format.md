@@ -180,9 +180,10 @@ state, such as a refused revision of a saved plan; it can lower the status and n
 "Ready for review" covers both ways `/plan-execute` succeeds: submitting an active plan, and fixing
 review findings on a plan already in `review/`.
 
-A plan already in a final folder is reported as such, whatever command was named: `✅ Already
-closed` in `completed/` and `✅ Already archived` in `archived/`. The exceptions are the two
-commands whose goal is that folder, which print Closed and Archived.
+A plan already in a final folder is reported as such. In `completed/` the work is finished, so
+every command but `plan-close` prints `✅ Already closed`; this is the one case where ✅ appears
+without the named command's goal state. In `archived/`, every command but `plan-archive` prints
+`⛔ Already archived`.
 
 **Next step.** The prompt is built by `buildPrompt`, the function behind the Plans page's copy
 prompt, so a prompt from a report matches one copied from the portal: the command, a session title
@@ -294,6 +295,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 | `docs/user/guides/plan/lifecycle/plan-suite.md`, "What Each Command Reports" | The new section order, the three marks, the Terms section, and the cold-reader check limited to terms |
 | `docs/user/guides/plan/lifecycle/plan-suite.md`, the table of packages the plan suite turns on | Add `response-output` |
 | `docs/user/reference/plans-portal.md`, CLI section | The `roborepo plans report` command |
+| `docs/user/reference/config-control-panel.md`, the passage listing what `plan-suite` includes | Add `response-output` and correct the count of included packages |
 | `docs/user/reference/config-control-panel.md`, Chat-Time Output | Response output now defines the closing report shape, and the plan suite requires it. Recheck the sentence that calls the chat-time behaviors independent |
 
 ## Risks
