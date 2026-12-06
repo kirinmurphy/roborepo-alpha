@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Start implementation with /plan-execute. First confirm live that a Codex agent can run roborepo delivery worktree outside its sandbox without a prompt (design section 5); if not, apply the recorded fallback.
+next_action: Run the Validation Loop over commit 864eaaa7 on branch worktree-entry-without-prompts (draft PR open), fix its findings, then hand off and submit the plan to review.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -378,32 +378,36 @@ examples, and at the case study below for the reasoning.
 
 ## Implementation plan
 
-- [ ] Move `repositoryRecordFor()` into `modules/repositories/registry.mjs`.
-- [ ] Add `modules/repositories/worktree-folder.mjs` with `resolveWorktreeFolder` and
+- [x] Move `repositoryRecordFor()` into `modules/repositories/registry.mjs`.
+- [x] Add `modules/repositories/worktree-folder.mjs` with `resolveWorktreeFolder` and
       `worktreeEntryDecision`, and its check script.
-- [ ] Point `permission-workspace-roots.mjs` at the resolver, make it the default that
+- [x] Point `permission-workspace-roots.mjs` at the resolver, make it the default that
       `permissionOptionsForProvider` applies unless the provider has a `trustWorktreeFolder`
       override, and remove the Codex adapter's own `workspaceRoots` method. Update
       `codex-plans-store-grants-check.mjs`, which calls that method directly today, to assert the
       roots in Codex's rendered config instead.
-- [ ] Make `worktreeFolder()` and `configuredRoot()` in `worktree-policy.mjs` read the resolver as
+- [x] Make `worktreeFolder()` and `configuredRoot()` in `worktree-policy.mjs` read the resolver as
       section 1 describes (cleanup ignores the `default` source; `configuredRoot()` is set only for
       `plan-store`), remove what that leaves unused, and extend
       `scripts/test/worktree-lifecycle-check.mjs` for both rules.
-- [ ] Add `roborepo delivery worktree` and its command definition, add it to `guarded-delivery`,
+- [x] Add `roborepo delivery worktree` and its command definition, add it to `guarded-delivery`,
       and run `roborepo update` so Claude's settings exclude and allow it.
-- [ ] Add `worktree-entry-trust.mjs`, wire it in `hooks-claude.json` and
+- [x] Add `worktree-entry-trust.mjs`, wire it in `hooks-claude.json` and
       `generated/claude/settings.json`, and add Claude's `trustWorktreeFolder` override.
-- [ ] Extend the synthetic provider check for the default and the override.
-- [ ] Update the inventory, the two rule files, `/plan-execute`, and the docs listed under
+- [x] Extend the synthetic provider check for the default and the override.
+- [x] Update the inventory, the two rule files, `/plan-execute`, and the docs listed under
       Documentation impact.
-- [ ] Add the "Letting agents run an action without approval" section to
+- [x] Add the "Letting agents run an action without approval" section to
       `local/skills/roborepo-development/SKILL.md`.
-- [ ] Before the Codex rule change, confirm live that a Codex agent escalates
+- [x] Before the Codex rule change, confirm live that a Codex agent escalates
       `roborepo delivery worktree` without a prompt (design section 5). Then add the escalation
-      guidance to `globals/system/rules/codex/90-codex-specific.md`, or apply the fallback.
-- [ ] Run `roborepo update`, then create and enter a worktree under `~/.worktrees/roborepo/` from a fresh
-      desktop session and from `claude -p` in default and auto mode.
+      guidance to `globals/system/rules/codex/90-codex-specific.md`, or apply the fallback. — Done:
+      the live check passed without needing escalation (Decision Log, 2026-12-06), so no fallback;
+      the rule fragment says the command runs outside the sandbox and to escalate if it ever fails.
+- [x] Run `roborepo update`, then create and enter a worktree under `~/.worktrees/roborepo/` from a fresh
+      desktop session and from `claude -p` in default and auto mode. — The `claude -p` runs passed
+      with this branch's hook loaded through `--settings` (see Not tested); the installed-config and
+      desktop runs wait for the merged install and are open under Not tested.
 
 ### After merge, before `/plan-close` completes
 
@@ -483,6 +487,40 @@ Live acceptance, after `roborepo update`:
 | `docs/user/reference/roborepo-cli.md` | Add `roborepo delivery worktree` beside the other delivery commands |
 | `docs/user/reference/config-control-panel.md` | List the new command under Guarded feature delivery, where `update-main` is listed |
 
+## Not tested
+
+- [x] `roborepo delivery worktree <branch>` creates a worktree in this repo's real worktree folder.
+      — Verified by agent 2026-12-06 at 864eaaa7: `node scripts/cli/main.mjs delivery worktree
+      probe-entry-k3tg` from this worktree → created `~/.worktrees/roborepo/probe-entry-k3tg`,
+      worktree name `probe-entry-k3tg`, from `origin/main` with no upstream; the probe was removed.
+- [x] Claude Code enters a registered worktree in the folder without a prompt when the hook is loaded,
+      and prompts without it. — Verified by agent 2026-12-06 at 864eaaa7: `claude -p
+      --permission-mode <mode> --settings <file wiring this branch's worktree-entry-trust.mjs>` from
+      the primary checkout, asked to `EnterWorktree` into `~/.worktrees/roborepo/probe-entry-k3tg`
+      → entered with no permission denial in `default` and in `auto` mode; the same run with an
+      empty settings file → denied with Claude's "Enter the worktree at …?" prompt; the hook loaded,
+      asked for `~/.worktrees/roborepo/repo_plans` → denied with the prompt.
+- [x] Codex runs an allowed `roborepo delivery` command outside its sandbox without a prompt. —
+      Verified by agent 2026-12-06 at 864eaaa7: `codex exec -s workspace-write` (Codex 0.166.0,
+      approval `never`) in a fixture repo under the home folder, outside every writable root:
+      `roborepo delivery fetch origin` → "Refreshed refs/remotes/origin/*" and `origin/main`
+      advanced, with no escalation request; control `git fetch origin` in the same setup → exit 255,
+      "cannot open '.git/FETCH_HEAD': Operation not permitted". `roborepo delivery worktree` itself
+      is not in the installed rules until the merged `roborepo update`, so `fetch`, from the same
+      allow behavior, stood in for it.
+- [ ] After this merges and `roborepo update` runs from `main`: in a fresh desktop-app session in
+      default mode in the primary checkout, ask the agent to run `roborepo delivery worktree
+      <some-branch>` and then `EnterWorktree({ path })` into the path it prints. Expected: no
+      approval prompt for either step. Then ask it to `EnterWorktree` into
+      `~/.worktrees/roborepo/repo_plans`. Expected: Claude's "Enter the worktree at …?" prompt.
+      Needs a person: it needs the merged hook and allow rule installed in the live
+      `~/.claude`, an update of the user's own harness setup, and the prompt shows only in a
+      desktop session the user is driving.
+- [ ] After the same `roborepo update`: in a fresh Codex session in default approval mode in the
+      primary checkout, ask the agent to run `roborepo delivery worktree <some-branch>` and then
+      edit a file in the new worktree. Expected: no prompt for either. Needs a person: it needs the
+      merged rules installed in the live `~/.codex`, an update of the user's own harness setup.
+
 ## Decision Log
 
 - 2026-12-05: Worktrees live outside the repo, in one harness-neutral folder, not under
@@ -522,3 +560,37 @@ Live acceptance, after `roborepo update`:
   works, but it would let every sandboxed Codex command move local branches, including `main`.
   If the live check fails, Codex creation leaves this plan and keeps today's approval. Decided by
   the owner.
+
+- 2026-12-06: The live Codex check passed without escalation. With Codex 0.166.0 in
+  `workspace-write` and approval `never`, an allowed `roborepo delivery fetch` wrote the
+  repository's `.git` and succeeded with no escalation request, while a plain `git fetch` failed
+  in the same setup. So Codex runs a command that matches a RoboRepo allow rule outside its
+  sandbox. The Codex rule fragment states that and keeps the owner's escalation step as the
+  fallback if a command ever fails there. This differs from the plan's Context, which assumed an
+  allowed command still runs inside the sandbox (the reason `plans-store-grants.mjs` exists);
+  those grants are left as they are, since they are not this plan's to remove.
+- 2026-12-06: Gemini overrides `trustWorktreeFolder` with an empty list rather than taking the
+  default. Its render ignores workspace roots either way, so Gemini behaves as before, but a
+  provider that takes the default renders per repository, and doctor's drift preview skips such a
+  provider from other folders. The override keeps Gemini's drift check. Alternative: mark
+  providers per repository only when their render reads the roots, which needs a new manifest flag
+  for no behavior change.
+- 2026-12-06: A provider's render counts as per-repository (doctor's `cwdDependent`) when it has no
+  `trustWorktreeFolder` override or has `writablePaths`. That keeps Codex marked as before and
+  Claude and Gemini unmarked.
+- 2026-12-06: `worktreeFolder(mainPath, record)` keeps its `record` parameter; `recordedRoot()` is
+  removed. Its callers already hold the registry record, and passing it avoids a second registry
+  read per repository during Runtime refreshes.
+- 2026-12-06: The plan-store source needs a readable plans config, not a non-empty `worktreeRoot`;
+  a missing `worktreeRoot` falls back to `~/.worktrees` the way the plan store itself does
+  (`storeRootFolder`).
+- 2026-12-06: The remote default-branch lookup moved from `update-main.mjs` into
+  `modules/delivery/operations.mjs` as `remoteDefaultBranch`, so `update-main` and
+  `worktree` share one copy without an import cycle.
+- 2026-12-06: The Branch Safety rule fragment (`06-branch-safety.md`) also names
+  `roborepo delivery worktree` instead of the raw `git worktree add`, so it does not contradict the
+  delivery rule. `docs/user/guides/plan/lifecycle/plan-suite.md` and
+  `docs/internal/config-panel-internals.md` described the old folder rule and were updated too.
+- 2026-12-06: `worktree-lifecycle-check.mjs`'s fixtures now keep worktrees in
+  `<root>/trees/<repo>/`, the layout the per-repo cleanup folder expects. They sat beside the main
+  checkout, which no per-repo folder can hold without also holding the checkout.
