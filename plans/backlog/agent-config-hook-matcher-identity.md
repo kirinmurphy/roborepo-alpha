@@ -72,7 +72,7 @@ review.
 ## Goals
 
 - Reapplying a package or core hook bundle brings an installed RoboRepo hook's matcher in line with
-  its fragment, for every provider that merges hooks (Claude, Codex, and Gemini).
+  its fragment, for every provider that merges hooks (Claude and Codex).
 - On Codex, the update keeps the hook at its position, so only the changed hook needs review, not
   every hook after it.
 - Readiness reports an installed RoboRepo hook whose matcher differs from its fragment as a
@@ -104,14 +104,14 @@ flowchart LR
 
 | Concern | Change |
 | --- | --- |
-| Merge | When a fragment handler's command already exists at the event, compare its group's matcher with the fragment group's. If they differ, set the existing group's matcher to the fragment's in place and count it as a change. The group keeps its index, so Codex's positional trust key is unchanged and only that hook's definition hash changes. New commands still prepend (Claude, Gemini) or append (Codex) as today |
+| Merge | When a fragment handler's command already exists at the event, compare its group's matcher with the fragment group's. If they differ, set the existing group's matcher to the fragment's in place and count it as a change. The group keeps its index, so Codex's positional trust key is unchanged and only that hook's definition hash changes. New commands still prepend (Claude) or append (Codex) as today |
 | Unmerge | Unchanged: identity stays the handler command, so a hook is removed whatever its matcher |
-| `hooks.read` | Records gain `matcher`: Codex from `hooks/list`, Claude from the group in `settings.json`. Gemini keeps its `hooks.read` stub, which readiness skips. The `hooks.read` contract in `docs/internal/harness-provider-interface.md` records the field |
+| `hooks.read` | Records gain `matcher`: Codex from `hooks/list`, Claude from the group in `settings.json`. The `hooks.read` contract in `docs/internal/harness-provider-interface.md` records the field |
 | Readiness | `fragmentHooks` carries the matcher. A record with the same event and command but a different matcher yields a distinct state (see Open questions), which the portal notice, CLI hint, and doctor report with "reapply the package", or `roborepo bundle apply hooks` for core hooks |
 
 ## Implementation plan
 
-- [ ] Add failing cases to `scripts/test/hook-composition-check.mjs`: for Claude, Codex, and Gemini,
+- [ ] Add failing cases to `scripts/test/hook-composition-check.mjs`: for Claude and Codex,
       reapplying a fragment whose matcher changed updates the installed group in place, adds no
       duplicate, and on Codex leaves every group's index unchanged.
 - [ ] Update `mergeHooksMap` in `scripts/harnesses/hooks-merge.mjs` to rewrite a same-command
