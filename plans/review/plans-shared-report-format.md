@@ -114,7 +114,9 @@ A plan report that fails to close. It has no Confirm or update section because n
 as a default:
 
 ```text
-**⛔ Not closed: "Approval survives clean merges" (a3f9c2k1)** · stays in review · needs you: 1
+**⛔ Not closed: "Approval survives clean merges" (a3f9c2k1)**
+
+Stays in review · needs you: 1
 
 ━━ Plan summary ━━━━━━━━━━━━━━━━━━━━
 Keeps a plan's approval valid after main is merged in cleanly.
@@ -152,10 +154,11 @@ Three marks carry the outcome:
 | ⛔ | The work did not reach its goal. Needs you says what is missing |
 
 The status line carries the outcome of the run and the Plan summary carries the plan's goal; neither
-repeats the other. In plan and no-plan reports alike, the agent ends the status line with ` · needs you: <n>`, the
-number of items under Needs you, or ` · needs you: nothing`. Items under Confirm or update are not
-counted. The command does not print this part:
-its `statusLine` is copied unchanged and the count is added after it.
+repeats the other. The status line stops at the plan's name. Under it, after a blank line, goes the
+needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When
+the command printed a `Stays in <folder>` line there, the agent adds ` · needs you: <n>`, or
+` · needs you: nothing`, to its end. Items under Confirm or update are not counted. The command does
+not print the count: its `statusLine` is copied unchanged and the count is added after it.
 
 The response output rules also gain these rules:
 
@@ -197,11 +200,11 @@ state, such as a refused revision of a saved plan; it can lower the status and n
 | `--command` | Goal state | ✅ wording | Otherwise |
 | --- | --- | --- | --- |
 | `plan-write` | The plan is in the store | Saved | ⛔ Not saved |
-| `plan-promote` | The plan is in `ready/` | Ready | ⛔ Not promoted · stays in `<folder>` |
-| `plan-execute` | The plan is in `review/` | Ready for review | ⛔ Not ready for review · stays in `<folder>` |
+| `plan-promote` | The plan is in `ready/` | Ready | ⛔ Not promoted, then `Stays in <folder>` on the next line |
+| `plan-execute` | The plan is in `review/` | Ready for review | ⛔ Not ready for review, then `Stays in <folder>` on the next line |
 | `plan-review` | The approval reader reports the approval `fresh` | Approved | 🟡 Awaiting your approval, when the reader reports the review `fresh` and the approval not `fresh`; else ⛔ Review not complete |
-| `plan-close` | The plan is in `completed/` | Closed | ⛔ Not closed · stays in `<folder>` |
-| `plan-archive` | The plan is in `archived/` | Archived | ⛔ Not archived · stays in `<folder>` |
+| `plan-close` | The plan is in `completed/` | Closed | ⛔ Not closed, then `Stays in <folder>` on the next line |
+| `plan-archive` | The plan is in `archived/` | Archived | ⛔ Not archived, then `Stays in <folder>` on the next line |
 
 "Ready for review" covers both ways `/plan-execute` succeeds: submitting an active plan, and fixing
 review findings on a plan already in `review/`.
@@ -222,7 +225,7 @@ line, and the plan's id and path.
 | `review/`, approval not fresh, no unchecked review finding | `/plan-review` for this plan |
 | `review/`, approval not fresh, an unchecked finding under the plan's `## Review` | Two prompts: `/plan-review` labelled "to continue the review", and `/plan-execute` labelled "to fix the open findings in a separate session" |
 | `review/`, approval fresh | `/plan-close` for this plan, labelled "after you merge the pull request" |
-| `completed/` | The prompt for each unfinished plan whose `depends_on` names this plan, by that plan's own row; none when there is no such plan |
+| `completed/` | The prompt for each unfinished plan whose `depends_on` names this plan and that nothing else holds, by that plan's own row; a dependent still waiting on another unfinished plan or a `blocked_by` entry gets a `Waiting:` record line instead; none when there is no such plan |
 | `archived/`, or directly under `plans/` | None |
 
 The `completed/` row keeps what `/plan-close` does today in its hand-off step. The skill still
@@ -235,10 +238,14 @@ itself, with the path of the draft file. `--json` returns three fields: `statusL
 label and prompt pairs, empty when there is no next step), and `record` (a list of lines).
 
 The status line the command prints holds the plan's title and id, and the next-step prompt holds
-its path. The record the command returns therefore holds two things at most: the plan's path, whenever no
-next-step prompt names this plan, which includes every plan in `completed/` or `archived/`; and the
-branch of the linked worktree named in the plan's `worktree:` field, found with
-`findLinkedWorktree` in `modules/plan-suite/plan-git.mjs`, when that worktree exists.
+its path. The record the command returns therefore holds three kinds of line at most: the plan's
+path, whenever no next-step prompt names this plan, which includes every plan in `completed/` or
+`archived/`; the branch of the linked worktree named in the plan's `worktree:` field, found with
+`findLinkedWorktree` in `modules/plan-suite/plan-git.mjs`, when that worktree exists; and, for a
+completed plan, one `Waiting: "<title>" (<id>), on <ids>` line per held dependent.
+
+Under `plan-promote`, `--outcome not-done` also makes the next step another `/plan-promote`, since a
+refused promotion is not ready to execute.
 
 The command's logic lives in a new module, `modules/plan-suite/report-lines.mjs`. It reuses the
 approval reader behind `roborepo plans approval`, which is why it takes `--base`.
@@ -247,10 +254,10 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
 
 | Area | Change |
 | --- | --- |
-| `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, the needs-you count that ends the status line, and the rules above. Remove the lines the new text replaces |
+| `globals/packages/response-output/rules.md` | Add the shared shape, the three marks, the needs-you line under the status line, and the rules above. Remove the lines the new text replaces |
 | `scripts/test/response-output-rules-check.mjs` | Raise the line budget to at most 100, and assert the shape renders in every harness |
 | `globals/packages/plan-suite/package.config.json` | Add `response-output` to `requires`. A required package is turned on with its parent (`requiredClosure` in `scripts/cli/package-graph.mjs`) |
-| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section and Record block with the plan columns above, the instruction to run the command, and the needs-you count that ends the status line. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
+| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Replace its Shape section and Record block with the plan columns above, the instruction to run the command, and the needs-you line under the status line. Drop the statement that it applies without the general output rules. Limit the cold-reader check to terms: a flagged term gains a line in the Terms section and nothing is explained inline |
 | Report sections of the six plan-command skills, and `plan-execute/references/final-report.md` | Remove headline wording, the next-command row, the Record lines for title, id, path, and lifecycle, `/plan-promote`'s pasteable snippet, and `/plan-close`'s hand-off prompt wording; point to the command's output. Split each Needs you instruction into Needs you and Confirm or update |
 | `globals/packages/feature-verification/skills/feature-verification/SKILL.md` | Make a diagram the default evidence for a relationship, sequence, or before/after, and a screenshot optional unless the screen is the evidence |
 | `local/skills/roborepo-development/SKILL.md` | Add a gate under "Operational judgment": a step with a defined procedure or a checkable answer is built as a command, hook, or test, citing goal 6 |
@@ -306,11 +313,12 @@ Acceptance criteria:
   budget.
 - Turning on the plan suite turns on the response output rules.
 - No plan-command skill contains its own headline wording or next-command snippet.
-- The shared plan report template and the response output rules both state the needs-you count
-  that ends the status line, in the same wording, and both define Confirm or update as items that
+- The shared plan report template and the response output rules both state the needs-you line
+  under the status line, in the same wording, and both define Confirm or update as items that
   do not block the next step and are not counted.
 - The record the command returns has no line for the plan's title, id, or lifecycle. Its only
-  possible lines are the plan's path and the branch.
+  possible lines are the plan's path, the branch, and a `Waiting:` line for each held dependent of a
+  completed plan.
 
 Checks to run:
 
@@ -357,11 +365,19 @@ owner reads the closing report of one run of each plan command and one no-plan d
   Alternatives: leave Next step out and name `/plan-archive` under Needs you, or accept the
   mismatch. Chosen so the prompt stays built by code.
 
-- **Status line format.** The command prints `**<mark> <words>: "<title>" (<id>)**`, adding
-  ` · stays in <folder>` to the failure wording of commands whose goal is a folder. A plan directly
+- **Status line format.** The command prints `**<mark> <words>: "<title>" (<id>)**`, and for the
+  failure wording of commands whose goal is a folder a second line, `Stays in <folder>`, after a
+  blank line; the needs-you count is added to that line (user's answer, 2026-12-06: "Keep second
+  line", confirming 4743cac6). This supersedes the original one-line form with ` · stays in
+  <folder>`. A plan directly
   under `plans/` is named `plans/`. Alternatives: the title outside the bold, or the lifecycle
   label instead of the folder. Chosen because it matches the plan's own failed-close example
   exactly.
+- **A completed plan's held dependents get a `Waiting:` record line, not a prompt; a refused
+  `/plan-promote` points to `/plan-promote` again** (user's answer, 2026-12-06: "Keep it",
+  confirming 030b53e4). A dependent with another unfinished prerequisite or a `blocked_by` entry
+  cannot start yet, so a prompt for it would mislead. Alternative: a prompt for every unfinished
+  dependent, as first designed.
 - **`--outcome not-done` lowers every status, including `Already closed`.** It always yields the
   named command's failure wording. Alternative: leave the final-folder statuses untouched. Chosen
   because the plan says the flag can lower and never raise, with no exception.
@@ -391,7 +407,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - [ ] Agents follow the shared report shape in real sessions. After the change lands, read the
       closing report of one run of each plan command (`/plan-write`, `/plan-promote`,
       `/plan-execute`, `/plan-review`, `/plan-close`, `/plan-archive`) and of one no-plan delivery.
-      Expected: each opens with a ✅, 🟡, or ⛔ status line ending in ` · needs you: <n>`, uses the
+      Expected: each opens with a ✅, 🟡, or ⛔ status line followed by its needs-you line, uses the
       section labels in order, and a plan report's status line and next-step prompt match
       `roborepo plans report <plan> --command <command>` for that plan. Needs a person: judging
       real agent output across future sessions is the owner's read-through, which no script can
@@ -411,8 +427,8 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - [x] `/plan-execute`'s Confirm or update overlapped Decisions worth knowing, so one decision could land in both — fixed (f58f2f02)
 - [x] Which next step `/plan-close` shows when its verdict is Superseded or Abandoned — decided by the user (option A), added as `--next plan-archive` (adf14192)
 - [x] `roborepo plans report --help` did not list `--next plan-archive` — fixed (e3829cb1), with a check that help shows the command's usage line
-- [ ] The status line no longer ends with ` · stays in <folder>` and ` · needs you: <n>`: 4743cac6 moved both to a second line (`report-lines.mjs:56`, `response-output/rules.md:85`, `completion-report.md:65`), while the design, failed-close example, acceptance criterion, and Decision Log still describe one line — escalated to the human
-- [ ] The record can now hold `Waiting: "<title>" (<id>), on <ids>` lines and held dependents get no prompt (030b53e4), and `--outcome not-done` under plan-promote gives `/plan-promote` for a `ready/` plan; the acceptance criterion ("only path and branch") and the next-step table still say otherwise — escalated to the human
+- [x] The status line no longer ends with ` · stays in <folder>` and ` · needs you: <n>`: 4743cac6 moved both to a second line (`report-lines.mjs:56`, `response-output/rules.md:85`, `completion-report.md:65`), while the design, failed-close example, acceptance criterion, and Decision Log still describe one line — escalated; user kept the second line, plan text updated in review
+- [x] The record can now hold `Waiting: "<title>" (<id>), on <ids>` lines and held dependents get no prompt (030b53e4), and `--outcome not-done` under plan-promote gives `/plan-promote` for a `ready/` plan; the acceptance criterion ("only path and branch") and the next-step table still say otherwise — escalated; user kept the behavior, plan text updated in review
 
 ### Verification
 - Validation pass 1 at 633d7d64 (fresh-context subagent): two actionable fixes, fixed in 5f301783; one note (plan-write's stale "Record offer" wording) also fixed there
@@ -426,7 +442,7 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - Base sync at 8db833217e93e6a3720f6ea70e9c523fad27024b: clean merge of main 89384654c8f92a4e1014619bea6e4f4302b78c20, pushed; CI green at 8db833217e93e6a3720f6ea70e9c523fad27024b
 - run-checks --filter plan-suite 7/7, response-output 1/1, skill 10/10, config rules --check current, skill audit exit 0 at 8db83321
 - run-checks --filter package 18/19 locally at 8db83321: package-catalog-check fails only because this machine's live package view lists the owner's local workspace packages after `tighten`; the branch touches no catalog file and CI (no local packages) is green at the same commit
-- Validation pass 8 at 8db83321 (fresh-context subagent, covering 030b53e4..4743cac6 and the base merge): two actionable escalate findings (above), one note on the zero needs-you wording tied to the first
+- Validation pass 8 at 8db83321 (fresh-context subagent, covering 030b53e4..4743cac6 and the base merge): two actionable escalate findings (above), one note on the zero needs-you wording, fixed in d4f21f2f (response-output and plan-suite checks pass)
 
 ### Result
 - Status: pending
