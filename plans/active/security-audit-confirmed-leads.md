@@ -686,6 +686,8 @@ Validation passes 1 and 2 raised four decisions (Q1 to Q4). The user answered al
 - [x] C: a remote group in local config (`remotes.<name>`) made a fetch reach a local repository and run its upload program — fixed (2700f9a2)
 - [x] Docs: `developer-runtime-internals.md` described the replaced submodule setting — fixed (2700f9a2)
 
+- [x] C: a remote name Git resolves without `git remote` listing it (a rewrite rule, a folder, a legacy remote file) still reached a local repository — fixed (a1e89fb8)
+
 ### Verification
 - Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
 - CI at a8e1c2ef: failed on both legs in `test-cli.sh` at "codex hooks: permission-check decides exec_command's cmd" and "does not allow a chained command", which seeded the hook's manifest through `install-state.json`; fixed in a0f58b08.
@@ -697,3 +699,4 @@ Validation passes 1 and 2 raised four decisions (Q1 to Q4). The user answered al
 - CI at a433b067: failed on both legs in `hook-policy-snapshot-check.mjs` ("the snapshot holds no symbolic link"): on CI's Node 22, `fs.cpSync` did not follow a link nested in a copied folder. Fixed in 957d5631 with an explicit copy. CI at a0f58b08 had passed.
 - Checks at 957d5631: every unit check (`node scripts/test/run-checks.mjs`) → 229 of 231 passed, and `npm test` → 425 passed, 0 failed. Of the two, `delivery-update-main-check.mjs` needed the local-remote allowance and passes with it in 957d5631; `package-catalog-check.mjs` reads the machine's real workspace packages.
 - Validation pass 4 at 957d5631 (fresh-context subagent): 1 blocking, 1 actionable, 2 notes, all fixed in 2700f9a2: a remote group in local config fetched its members in child processes the runner's protections did not reach (a fetch of several remotes is now refused); the Runtime internals doc still named the replaced submodule setting; the push guard did not count a local `core.askPass`; an unknown remote name was reported as a local repository.
+- Validation pass 5 at 2700f9a2 (fresh-context subagent): 1 blocking, 1 actionable, both fixed in a1e89fb8: the pass-through for an unlisted remote name added in 2700f9a2 let Git resolve that name to a local repository; the doc's guarantee was wrong for those inputs until the fix. The same commit covers a local push default, `fetch.all` and an abbreviated `--all`, which the pass listed outside its scope.
