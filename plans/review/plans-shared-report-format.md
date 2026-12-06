@@ -444,8 +444,9 @@ owner reads the closing report of one run of each plan command and one no-plan d
 - run-checks --filter package 18/19 locally at 8db83321: package-catalog-check fails only because this machine's live package view lists the owner's local workspace packages after `tighten`; the branch touches no catalog file and CI (no local packages) is green at the same commit
 - Validation pass 8 at 8db83321 (fresh-context subagent, covering 030b53e4..4743cac6 and the base merge): two actionable escalate findings (above), one note on the zero needs-you wording, fixed in d4f21f2f (response-output and plan-suite checks pass)
 - Validation: clean on pass 9 at d4f21f2f (fresh-context subagent, scoped to d4f21f2f and the plan text updated for the two decisions): no blocking or actionable findings; two plan-text notes fixed in the plan; two notes left (plans-portal.md:469 omits the completed/archived exception for a refused promotion; no test pins that exception)
+- CI green at d4f21f2ffcf08c60b0bb0e023a61f9a3732ef01c; the CodeRabbit thread on legacy registries is settled by main's b018e16e, merged in at 8db83321
 
 ### Result
-- Status: pending
-- Reviewed implementation commit: 8db833217e93e6a3720f6ea70e9c523fad27024b
+- Status: complete
+- Reviewed implementation commit: d4f21f2ffcf08c60b0bb0e023a61f9a3732ef01c
 - Base commit: 89384654c8f92a4e1014619bea6e4f4302b78c20
