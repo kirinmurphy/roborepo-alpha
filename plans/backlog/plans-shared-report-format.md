@@ -97,7 +97,7 @@ left out, and each section after the status line starts with a labelled `━` se
 | Needs you, ending with the next command | Needs you | Only what must be settled before the next step, each as an action | Same |
 | None | Confirm or update | Defaults the work chose that the reader may change, as `Label: value`. Nothing here blocks the next step | Same |
 | None | Next step | Printed by the command | A fenced command with its arguments filled in, when one exists |
-| Record | Record | Printed by the command, plus one line for each fact the reader needs that no other section shows, such as a pull request link or a server left running | Left out |
+| Record | Record | Printed by the command, plus one line for each fact the reader needs that no other section shows, such as a pull request link or a server left running | One line for each such fact; left out when there is none |
 
 Sections a plan command adds today keep their place after What changed: Decisions worth knowing and
 Exceptions for `/plan-execute`, and Not verified for `/plan-promote`. Lines other rules fix at the
@@ -277,7 +277,8 @@ approval reader behind `roborepo plans approval`, which is why it takes `--base`
       states the needs-you count in the wording the response output rules use, and that it defines
       Confirm or update as `Label: value` items left out of that count. See it fail.
 - [ ] Rewrite the shared plan report template and its cold-reader check.
-- [ ] Update the report sections of the six plan-command skills and `final-report.md`.
+- [ ] Update the report sections of the six plan-command skills and `final-report.md`: every
+      removal and the Needs you split listed in the Package and skill changes table.
 
 ### Phase 4: evidence and development guidance
 
@@ -301,7 +302,8 @@ Acceptance criteria:
 - The shared plan report template and the response output rules both state the needs-you count
   that ends the status line, in the same wording, and both define Confirm or update as items that
   do not block the next step and are not counted.
-- The record the command returns never repeats the plan's title, id, or lifecycle folder.
+- The record the command returns has no line for the plan's title, id, or lifecycle. Its only
+  possible lines are the plan's path and the branch.
 
 Checks to run:
 
