@@ -561,9 +561,21 @@ Suite commands load helper skills, each from its own package. The suite declares
 `/plan-close` share. It has no toggle or command of its own: the Agents page lists it under
 **Included Packages** when you open the Development Planning Lifecycle card's Dependencies.
 
-The suite recommends nothing beyond what it includes. A command loads an included skill when the
-work calls for it, for example `feature-verification` only when delivered behavior needs a
-demonstration. No command asks you to enable a package while it runs.
+The suite recommends nothing beyond what it includes. Each command loads its helper skills at fixed
+points: before its first step, or at a named step when that step's stated condition holds:
+
+| Command | Loads before its first step | Loads at a named step |
+| --- | --- | --- |
+| `/plan-write` | `technical-writing`, `code-style`, `test-harness`, when creating or revising (not when only syncing) | — |
+| `/plan-promote` | `technical-writing`, `test-harness`, `code-style` | — |
+| `/plan-execute` | `implementation-review`, `test-harness`, `code-style`, `feature-verification` | — |
+| `/plan-review` | `implementation-review`, `test-harness`, `code-style` | `technical-writing`, when a fix edits requirements, design, or explanatory prose |
+| `/plan-close` | `implementation-review`, `test-harness`, `technical-writing` | — |
+| `/plan-archive` | `technical-writing` | — |
+
+Each command's `SKILL.md` opens its workflow with a `Load first` line naming the first column, and
+`scripts/test/plan-suite-skills-check.mjs` keeps that line in step with the Paired Skills table. No
+command asks you to enable a package while it runs.
 
 ## Open The Plans Page
 

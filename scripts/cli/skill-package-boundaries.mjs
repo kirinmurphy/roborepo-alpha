@@ -42,6 +42,11 @@ export function pairedSkillRows(body) {
 
 const ALWAYS = /^\**always\**\b/i;
 
+// A `Load when` that loads its skill on every run: it starts with "Always", bold or not.
+export function isAlwaysCondition(when) {
+  return ALWAYS.test(when);
+}
+
 // References a package keeps in prose on purpose, as `source -> target package`. `tighten` names
 // the code-convention skills while its own design is still unsettled, so its references are not yet
 // relationships. Add an entry only for a reference classified as prose-only, never to silence a
@@ -71,7 +76,7 @@ function unconditionalTargets(pkg, skillPackage, proseOnly) {
     const declared = new Set(rows.map((row) => row.skill));
     for (const row of rows) {
       const target = skillPackage.get(row.skill);
-      if (target && target !== pkg.id && ALWAYS.test(row.when)) targets.add(target);
+      if (target && target !== pkg.id && isAlwaysCondition(row.when)) targets.add(target);
     }
     for (const [name, target] of skillPackage) {
       if (target === pkg.id || declared.has(name)) continue;

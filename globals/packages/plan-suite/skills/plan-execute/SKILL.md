@@ -46,23 +46,23 @@ resolve it.
 
 ## Paired Skills
 
-Load these by subject matter while implementing; do not wait to be asked for them by name.
+Load these as the Load when column says; do not wait to be asked for them by name.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
-| `implementation-review` | requires | Every Validator pass (see Validation Loop) | The review rubric, severities, finding classes, and report format |
-| `test-harness` | requires | The work adds or changes tests, verification commands, or fixtures | Test selection and observable-behavior assertions |
-| `code-style` | requires | The work places code: module boundaries, orchestration vs. execution, reuse | Ownership and layering constraints |
-| `feature-verification` | requires | Delivered UI, server, API, CLI, permission, or performance behavior needs a demonstration beyond routine test reporting | Select and show the fastest sufficient behavioral evidence; reuse existing captures and execution output |
+| `implementation-review` | requires | **Always**: every Validator pass in the Validation Loop applies it | The review rubric, severities, finding classes, and report format |
+| `test-harness` | requires | **Always**: every run selects and runs checks | Test selection and observable-behavior assertions |
+| `code-style` | requires | **Always**: every run places code or reviews where it was placed | Ownership and layering constraints |
+| `feature-verification` | requires | **Always**: every run attempts `## Not tested` entries and assesses behavioral evidence | Select and show the fastest sufficient behavioral evidence; reuse existing captures and execution output |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
-a `recommends` row whose skill the session does not list is skipped and named once in the final report.
-Never ask the user to enable a package.
-
-State which paired skills applied and which did not — a skipped skill and a forgotten one look
-identical otherwise.
+a `recommends` row whose skill the session does not list is skipped and named once in the final
+report. Never ask the user to enable a package. State which paired skills applied and which did
+not — a skipped skill and a forgotten one look identical otherwise.
 
 ## Run Mode
+
+Load first: `implementation-review`, `test-harness`, `code-style`, `feature-verification`.
 
 Work until the plan runs out of unblocked tasks. A run ends only when every in-scope task is either
 done or blocked by an open question or external blocker.
@@ -87,7 +87,7 @@ done or blocked by an open question or external blocker.
 3. Detect whether the plan has become stale or materially incomplete. Run
    the repository's canonical plan validator (`roborepo plans validate <plan> --json`) for the
    deterministic document findings; it does not check the plan's claims against code, so step 2 still applies.
-4. Note which Paired Skills rows the plan's subject matter calls for, and which of those the session lists.
+4. Confirm the session lists every Paired Skills row; name any it does not.
 5. Confirm the repository has a plan store; new worktrees go in `<worktreeRoot>/<worktreeRepoName>`
    from its `plans/plans-config.json`, without asking. A repository with no plan store is not set
    up: refusals name `roborepo plans init`, and `/plan-suite-init` runs it.
@@ -209,13 +209,13 @@ way, the run then proceeds without questions.
 ### Behavioral evidence handoff
 
 Before handing off completed implementation or review fixes, assess what the user needs to see to
-understand the delivered behavior. When the `feature-verification` pairing applies, load it before
-selecting evidence and follow its workflow. Reuse relevant native probes, command output, browser
-captures, or measured results already produced; do not rerun passing work merely for presentation.
+understand the delivered behavior. When it needs a demonstration, select evidence with the
+`feature-verification` workflow. Reuse relevant native probes, command output, browser captures, or
+measured results already produced; do not rerun passing work merely for presentation.
 Show one primary evidence item in the final response, with a short walkthrough in the user's terms.
 Distinguish passed assertions, observed behavior, illustrative diagrams, and unavailable checks.
 
-Routine test-result reporting alone does not trigger the pairing. If it does not apply, state why
+Routine test-result reporting alone does not call for that workflow. When it is not used, state why
 in the handoff. If the skill is unavailable, report that limitation and still present the available
 evidence without widening execution permissions. A verification gap belongs in `## Not tested`;
 an explanatory diagram cannot close it.
@@ -306,8 +306,8 @@ gap is known: a check that was skipped, an assumption never exercised, a claim r
 evidence. Each entry is a checkbox stating what to check.
 
 Run every check an agent can run before submitting; the user is asked only for what an agent
-cannot do. Attempt each entry, using `feature-verification` for UI, server, API, CLI, or
-performance behavior, and write the missing test when a test can cover it. Then leave the entry in
+cannot do. Attempt each entry, using `feature-verification` for a UI, server, API, CLI, or
+performance entry, and write the missing test when a test can cover it. Then leave the entry in
 one of the states `/plan-write`'s `references/plan-schema.md` defines:
 
 | Outcome | Entry |
