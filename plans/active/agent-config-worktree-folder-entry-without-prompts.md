@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Hand off draft PR #130 (base merge, body, review request, CI watch), then submit the plan to review.
+next_action: Run /plan-review on PR #130: CodeRabbit's requested review had not arrived at handoff, and the CI fixture fix in 8e179dc2 has not been through a Validator pass.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -637,3 +637,7 @@ Live acceptance, after `roborepo update`:
   Notes only: `STATE_ROOT` is imported from `roots.mjs` in the new code and from `paths.mjs` in
   older CLI code (they agree), and the Codex rule's claim waits on the open Codex entry under Not
   tested.
+- Handoff: main merged in (4eb6d0e3). CI failed there on worktree-snapshot-check and
+  worktree-artifacts-check, whose fixtures kept worktrees directly under `worktreeRoot` instead of a
+  per-repo folder; fixed in 8e179dc2, which the Validator has not reviewed. CI green at 8e179dc2
+  (check on ubuntu-latest and macos-latest, windows-installer).
