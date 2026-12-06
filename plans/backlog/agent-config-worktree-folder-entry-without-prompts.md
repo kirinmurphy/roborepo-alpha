@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Decide how this plan relates to the Claude worktree-entry plan 46qth5z8 (see Open questions), then run /plan-promote to prepare it, including checking how Codex's sandbox handles the new worktree command.
+next_action: Run /plan-promote to prepare this plan for implementation, including checking how Codex's sandbox handles the new roborepo delivery worktree command.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -411,24 +411,10 @@ Live acceptance, after `roborepo update`:
 - 2026-12-05: The pattern for approval-free agent actions goes in the `roborepo-development` skill,
   not in a user doc. It guides people and agents changing RoboRepo itself, which is who repeats this
   work. Added at the owner's request.
+- 2026-12-06: Keep local agent work within useful boundaries: Claude (`46qth5z8`) stays a separate
+  plan. Its count of agents entering worktrees with the desktop app's `change_directory` waits until
+  this plan lands, because the `EnterWorktree` prompt may be one reason agents use
+  `change_directory`. Its provider-leak work does not wait. Decided by the owner.
 - 2026-12-05: Worktree cleanup uses the same per-repo folder as delivery and trust,
   `~/.worktrees/<repo name>` by default. The owner confirmed each repo's worktrees belong there; the
   wider `~/.worktrees` was an inconsistency, not a choice.
-
-## Open questions
-
-- **How does this plan relate to Keep local agent work within useful boundaries: Claude
-  (`46qth5z8`)?** That plan's Phase 1 counts how often agents still enter worktrees with the desktop
-  app's `change_directory`, which files the whole session under the worktree in the sidebar, and it
-  holds a fallback hook that redirects them to `EnterWorktree`. Its other work, moving
-  provider-specific names out of platform code, is unrelated to prompts. An agent seeing the
-  `EnterWorktree` prompt may be one reason it reaches for `change_directory` (not verified), so a
-  count taken before this plan lands mixes the two causes. Options:
-
-  | Option | Gains | Loses |
-  | --- | --- | --- |
-  | (a) Leave both plans as they are | No other plan changes | `46qth5z8`'s count may be taken while the prompt still skews it |
-  | (b) Move the `change_directory` check and fallback hook here; re-scope `46qth5z8` to provider leaks | All worktree-entry behavior in one plan | This plan grows by a conditional hook whose deny path is untested, delaying the prompt fix |
-  | (c) Keep both; `46qth5z8` lists this plan in `depends_on` for its Phase 1 | The count measures behavior after the prompt is gone; this plan stays small | Two plans still touch Claude worktree entry |
-
-  Recommended: (c).
