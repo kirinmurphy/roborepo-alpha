@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Answer the four entries under Open questions (Q1 to Q4). Then run /plan-execute on this plan to apply the answers, finish validation and submit.
+next_action: /plan-execute is finishing validation and the handoff for this plan. If that session ended first, run /plan-execute on this plan again to resume from the Review record.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -513,68 +513,8 @@ person checks. Three things stay unchecked and do not change the fixes:
 - Whether `gpg.program` runs during RoboRepo's `git log` reads: settled, it does (see the Decision
   Log), and the runner now prevents it.
 
-Four decisions from validation passes 1 and 2 are open. Neither blocks an implementation task; each keeps
-one review finding open, so the plan stays in `active/` until they are answered.
-
-**Q1. Should the push guard ask when the repository's own config names a transport program?**
-Evidence (validator, confirmed by running the hook): with a local `remote.origin.receivepack`,
-`core.sshCommand`, `credential.helper` or an `ext::` push URL, a plain `git push origin feat` is
-still "verified" and the real push runs that program. An agent can write `.git/config` from inside
-the sandbox (see Current state), and `git push` runs outside it. A2 covers only what is written on
-the command line.
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. The hook lists the repository's local and worktree config before approving and asks when it sets `remote.<name>.receivepack`, `uploadpack`, `core.sshCommand`, `core.gitProxy`, a credential helper, `protocol.ext.allow`, or an `ext::` URL (recommended) | Closes lead 11 for config as well as options; one extra `git config` call per push | A repository that legitimately sets one of these locally (a per-repo deploy key through `core.sshCommand`) prompts on every agent push |
-| B. Leave it | No new prompts | A sandboxed `git config` followed by a push still runs an agent-chosen program outside the sandbox |
-| C. Deny agent writes to `.git/config` in the sandbox settings | Closes the route at its source | `git push -u`, `git branch --set-upstream-to` and `git remote add` write that file; agents use them constantly |
-
-Blocked rather than decided: it adds a prompt some repositories will see on every push, and which
-keys count is a permissions choice. Blocks: review finding 4.
-
-**Q2. In a development install, the CLI itself runs from the checkout agents edit. Accept that, or
-close it?** Evidence (validator, by reading): `roborepo` on a development machine links to the
-checkout's `bin/roborepo`; the telemetry hooks run `roborepo telemetry capture`, and
-`roborepo plans *` is allowed and sandbox-excluded. An agent edit to `scripts/cli` or
-`modules/plan-suite` therefore runs outside the sandbox at the next hook or plans command. E2
-moved the five hooks' policy and imports to a snapshot; it does not cover the CLI.
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. Accept it for development installs and say so in the docs; plan the CLI question separately (recommended) | A package install is not affected: its app folder is not agent-writable. Only RoboRepo's own developers run from a checkout | Lead 1's code path stays open on those machines, by a different door |
-| B. Run hook-invoked and allowed unsandboxed commands from a snapshot of the whole CLI | Closes it | Every CLI edit would need `roborepo update` before it runs; a large change to how RoboRepo is developed |
-| C. In development mode, move `roborepo plans *` and the telemetry capture hook to `ask` | Small | The plan workflow would prompt at every step |
-
-Blocked rather than decided: it changes how RoboRepo itself is developed or what the plan's Goals
-claim. Blocks: review finding 7.
-
-**Q3. A push or fetch whose URL comes from local config can reach a local repository whose own
-hooks run. Refuse it, or disarm the receiving side?** Evidence (validator pass 2, confirmed by
-running): with a local `remote.origin.pushurl`, or `url.<local path>.insteadOf`, the plan store's
-push went to a local repository and that repository's `pre-receive` hook ran. The runner's
-`core.hooksPath=/dev/null` applies to the sending side only.
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. Refuse a fetch or push whose resolved URL is a local path or `file:` URL when local config supplied it (recommended) | No program on the receiving side can run; a real plan store lives on a hosted remote | A developer who keeps `origin` as a local bare repository can no longer use the plan store there; test fixtures need an explicit allowance |
-| B. For local URLs only, pass a `--receive-pack` and `--upload-pack` that turn the receiving side's hooks off | Local remotes keep working | Depends on the receiving Git honoring `-c core.hooksPath`; more moving parts to keep correct |
-| C. Leave it | Nothing changes | `roborepo plans save`, allowed and unsandboxed, can run an agent-written hook |
-
-Blocked rather than decided: A changes what remotes the plan store accepts, and B is a design with
-its own risks. Blocks: the open review finding that names Q3.
-
-**Q4. The Git runner lists a repository's config, then runs Git: two steps. Accept the gap between
-them, or close it?** Evidence (validator pass 2, confirmed by running): a background loop swapping
-`.git/config` between a clean and a filter-carrying version got the filter to run after 15
-`status` reads.
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. Accept and document it (recommended) | It needs a sandboxed background process timed against RoboRepo's reads; the guard still closes every case where config is simply set | The guarantee is "not by setting config", not "never" |
-| B. Stop reading the working tree's config for these reads, by running Git against a private copy of the config | Closes the race | A second copy to keep in step; changes how every read finds its repository |
-
-Blocked rather than decided: B is a redesign of the runner, and A weakens the plan's stated
-invariant for group C. Blocks: the open review finding that names Q4.
+Validation passes 1 and 2 raised four decisions (Q1 to Q4). The user answered all four on
+2026-12-06; the answers are in the Decision Log, and no question is open.
 
 ## Documentation impact
 
@@ -660,6 +600,27 @@ invariant for group C. Blocks: the open review finding that names Q4.
 - 2026-12-05 — **`plan-lifecycle-transitions-check.mjs` finds its stubbed Git subcommand by name
   (C1, agent).** The test from Approval Survives Clean Merges (`d9ywaa8d`) matched `args[2]`, which
   moved when `git()` went onto the hardened runner.
+- 2026-12-06 — **Q1, user decision: the push guard asks when the repository's own config names a
+  transport program.** Chosen over leaving it, and over denying agent writes to `.git/config`
+  (which `git push -u` and `git remote add` need). Cost: a repository that sets such a key locally
+  on purpose prompts on every agent push. Implemented in 957d5631.
+- 2026-12-06 — **Q2, user decision: accept that a development install runs the CLI from the
+  checkout, and document it.** Chosen over running the CLI from a snapshot (every CLI edit would
+  need `roborepo update`) and over prompting for `roborepo plans` in development mode. The limit is
+  described in `docs/internal/root-domains.md`; closing it is separate work.
+- 2026-12-06 — **Q3, user decision: RoboRepo's own transfers refuse a local repository.** A fetch,
+  pull, push or `ls-remote` whose remote resolves to a local path or `file:` URL is refused, since
+  the receiving repository's hooks would run. Chosen over disarming the receiving side for local
+  URLs. Cost: a repository whose `origin` is a local bare repository cannot use the plan store or
+  the delivery commands. Checks set `ROBOREPO_ALLOW_LOCAL_GIT_REMOTES=1`. Implemented in 957d5631.
+- 2026-12-06 — **Q4, user decision: accept the gap between listing a repository's config and
+  running Git, and document it.** Chosen over running Git against a private copy of the config.
+  The limit is described in `git-exec.mjs` and `docs/internal/developer-runtime-internals.md`.
+- 2026-12-06 — **Nested repositories are read by their recorded commit only (C, agent).** The
+  runner passes `--ignore-submodules=dirty` on `status` and the diff family, as a command-line
+  flag because a `submodule.<name>.ignore` in `.gitmodules` outranks config. A moved submodule
+  pointer still shows as a change; an edit inside a submodule's working tree does not. The first
+  attempt, `diff.ignoreSubmodules=all`, hid pointer changes too and was replaced.
 
 ## Not tested
 
@@ -703,24 +664,32 @@ invariant for group C. Blocks: the open review finding that names Q4.
 - [x] A3: quoting defeats the read-only argument checks (`git diff "--output=F"`, `sort \-o F`) — fixed (a0f58b08): the checks read the words the shell would pass, and a variable or glob is not approved
 - [x] A4: the guards are case-sensitive on a case-insensitive volume (`.GIT/config`) — fixed (a0f58b08)
 - [x] C: transport programs from local config run on fetch and push (`remote.<name>.uploadpack`, `receivepack`, `core.sshCommand`, `core.gitProxy`, `protocol.ext.allow`, credential helpers) — fixed (a0f58b08). `url.<base>.insteadOf` is left alone: it redirects a transfer and runs no program, and the remote URL it rewrites is itself repository config
-- [ ] A2: a push is still verified when the repository's own config names the transport program — escalated, see Open questions Q1
+- [x] A2: a push is still verified when the repository's own config names the transport program — fixed (957d5631), by the user's decision on Q1
 - [x] A2: a Git global option before `push` other than `-c` kept the verified allow (`--exec-path`, `--git-dir`) — fixed (a0f58b08)
 - [x] E1: a wildcard or harness-home entry (`~/*`, `~/.ssh`) restored the escalation — fixed (a0f58b08)
-- [ ] E: the CLI that hooks and allowed commands run comes from the development checkout — escalated, see Open questions Q2
+- [x] E: the CLI that hooks and allowed commands run comes from the development checkout — accepted and documented (957d5631), by the user's decision on Q2
 - [x] Validation: the lead-8 tests were not shown failing on `main` — fixed (a0f58b08), see Not tested
 - [x] A3: a quoted program name (`sort'' -o F`) and brace words (`git diff {--output=F,HEAD}`) kept the allow — fixed (a433b067)
 - [x] A2: `git push origin {--receive-pack=./p.sh,feat}` was verified — fixed (a433b067)
 - [x] C: a nested repository recorded in the index ran its own filter on status and diff — fixed (a433b067): reads ignore submodules and nothing recurses into one
 - [x] C: a local `core.alternateRefsCommand` ran on fetch and push — fixed (a433b067)
-- [ ] C: a local push URL or `insteadOf` sends RoboRepo's push to a local repository whose hooks run — escalated, see Open questions Q3
+- [x] C: a local push URL or `insteadOf` sends RoboRepo's push to a local repository whose hooks run — fixed (957d5631), by the user's decision on Q3
 - [x] E2: the snapshot copied a symlinked manifest or module as a link back into the checkout — fixed (a433b067)
-- [ ] C: listing a repository's config and running Git are two steps a background process can race — escalated, see Open questions Q4
+- [x] C: listing a repository's config and running Git are two steps a background process can race — accepted and documented (957d5631), by the user's decision on Q4
 - [x] A4: a dangling link (`notes.txt` to a not-yet-existing `.claude/settings.local.json`) was approved — fixed (a433b067)
+- [x] C: a `.gitmodules` `ignore = none` brought a nested repository's filter back — fixed (957d5631)
+- [x] C: `diff.ignoreSubmodules=all` hid submodule pointer changes from callers that decide "clean" — fixed (957d5631)
+- [x] C: local `gpg.format`, `gpg.ssh.defaultKeyCommand` and `user.signingKey` were not treated as signing keys — fixed (957d5631)
+- [x] C: the config cache stamped a `.git` folder Git itself skips — fixed (957d5631)
+- [x] A3: a name that only starts with a listed program (`ls/../x`, `sort.exe`) kept the allow — fixed (957d5631)
 
 ### Verification
 - Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
 - CI at a8e1c2ef: failed on both legs in `test-cli.sh` at "codex hooks: permission-check decides exec_command's cmd" and "does not allow a chained command", which seeded the hook's manifest through `install-state.json`; fixed in a0f58b08.
 - Validation pass 2 at a0f58b08 (fresh-context subagent): 6 blocking, 2 actionable, 2 notes. Six fixed in a433b067; two escalated. The notes (a `~/.roborepo/*` temporary-location entry survived the filter; two comments misstated the code) are fixed in the same commit.
 - Checks at a433b067: `npm test` → 425 passed, 0 failed; 126 of 129 affected checks passed, and of the other three `claude-sandbox-enforcement-check.mjs` passed on a rerun (its first run hit the account's usage limit), `package-install-smoke.mjs` runs only through npm, and `package-catalog-check.mjs` reads the machine's real workspace packages.
-- CodeRabbit review requested at a433b067: started.
+- CodeRabbit review requested at a433b067: the command printed "review started", but CodeRabbit answered on the pull request that it was rate-limited, so no review ran.
+- Validation pass 3 at a433b067 (fresh-context subagent): 2 blocking, 3 actionable, all fixed in 957d5631.
 
+- CI at a433b067: failed on both legs in `hook-policy-snapshot-check.mjs` ("the snapshot holds no symbolic link"): on CI's Node 22, `fs.cpSync` did not follow a link nested in a copied folder. Fixed in 957d5631 with an explicit copy. CI at a0f58b08 had passed.
+- Checks at 957d5631: every unit check (`node scripts/test/run-checks.mjs`) → 229 of 231 passed, and `npm test` → 425 passed, 0 failed. Of the two, `delivery-update-main-check.mjs` needed the local-remote allowance and passes with it in 957d5631; `package-catalog-check.mjs` reads the machine's real workspace packages.
