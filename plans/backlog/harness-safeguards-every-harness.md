@@ -1,9 +1,9 @@
 ---
 id: cngtkkqx
-next_action: Decide the two open questions (should safeguard hooks fail closed when they crash, and should PR autofix f0jwe76j wait for this plan), then run /plan-promote on this plan.
+next_action: Answer this plan's two open questions (should a crashed safeguard hook fail closed, and should the PR autofix plan wait for this one), then run /plan-promote on it.
 blocked_by: []
 depends_on: []
-related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "permva27", "wjlt1zvf"]
+related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
 reviewed_commit: 89384654c8f92a4e1014619bea6e4f4302b78c20
 worktree:
 ---
@@ -16,22 +16,24 @@ RoboRepo's agent safeguards only run on harnesses that speak Claude's hook diale
 guard and the write-scope check read Claude-shaped JSON on stdin and answer with Claude-shaped
 JSON. Codex gets the push guard only because it copied that shape. A harness with another hook
 protocol, or with hooks that are in-process code modules instead of shell commands, gets no
-safeguards at all, and nothing in the permission output changes to make up for it.
+safeguards at all, and nothing in the rendered permissions changes to make up for it.
 
 This plan does three things, in order:
 
 1. **Split the decision logic from the hook protocol.** One harness-neutral core decides; each
    provider supplies the protocol that turns its harness's hook input into a normalized request
-   and turns the core's decision back into the harness's answer. Claude and Codex keep identical
-   behavior, proved by characterization tests written before the refactor.
-2. **Define the in-process bridge pattern** for harnesses whose hooks are code modules (OpenCode
-   first): a RoboRepo-owned module that calls the core and fails closed. The static trusted
-   registry stays the execution boundary.
-3. **Add a declarative safeguard floor.** Each provider declares which safeguards it can enforce.
-   The permission renderer tightens the rendered rules wherever one is missing, instead of a
-   hand-written note telling the user to change a setting.
+   and turns the core's decision back into the harness's answer. Before any code moves, a recorded
+   set of hook inputs and the decisions today's hooks give for them pins Claude's and Codex's
+   behavior; the refactor must reproduce every one.
+2. **Define the in-process bridge pattern** for harnesses whose hooks are code modules loaded into
+   the harness process (OpenCode first): a RoboRepo-owned module that calls the core and fails
+   closed. The static trusted registry stays the execution boundary.
+3. **Add a safeguard floor.** RoboRepo knows which safeguards each provider enforces, mostly
+   derived from what the provider already ships. The permission renderer tightens the rendered
+   rules wherever one is missing, instead of a hand-written note telling the user to change a
+   setting.
 
-The OpenCode provider plan depends on this one. No new harness is added here.
+The OpenCode provider plan (`8tmvbh4c`) depends on this one. No new harness is added here.
 
 ## Context
 
@@ -41,16 +43,16 @@ Each safeguard exists to stop a specific agent mistake:
 
 | Safeguard | Stops | Runs on today |
 | --- | --- | --- |
-| Push guard (`protected-branch-push.mjs`) | Pushes to protected branches, force pushes, branch moves, unreviewed forge CLI writes | Claude, Codex |
-| Write-scope check (`repo-write-scope.mjs`) | File reads and writes outside the current checkout and temp locations | Claude only (Codex uses its OS sandbox instead) |
-| OS sandbox (rendered into harness config) | Shell commands touching paths outside the workspace | Claude, Codex |
+| Push guard (`protected-branch-push.mjs`) | Pushes to protected branches, force pushes, branch moves, merges into protected branches, deletes inside a protected checkout, unreviewed forge CLI writes, nested agent launches | Claude, Codex |
+| Write-scope check (`repo-write-scope.mjs`) | File-tool reads and writes outside the current checkout and temp locations; it does not see shell commands | Claude only (Codex uses its OS sandbox instead) |
+| OS sandbox (rendered into harness config) | Shell commands touching paths outside the workspace, including `rm` | Claude, Codex |
 | Agent-shell environment (`GIT_CONFIG_KEY_n`, `GH_CONFIG_DIR`) | Pushes under the person's own identity; pushes that skip the git `pre-push` backstop | Claude, Codex |
 
 The Gemini provider got none of the four, and the only compensation was a sentence in the
 `delete-files` permission description and in `docs/user/reference/claude-hooks.md` asking the
-user to set file deletion to ask. Gemini is being removed in a separate change, but the next
-harness, OpenCode V2, has no OS sandbox and runs its hooks as in-process TS/JS plugins. Without
-this groundwork it would arrive in the same state.
+user to set file deletion to ask. Gemini is being removed in a separate change. The next harness
+is OpenCode version 2, an open-source coding agent whose hooks are TS/JS plugins loaded into its
+own process and which has no OS sandbox. Without this groundwork it would arrive in the same state.
 
 ### Current state
 
@@ -65,21 +67,30 @@ Facts below were read from the code at commit `89384654`.
   registered in `globals/harnesses/claude/hooks-claude.json` and `globals/harnesses/codex/hooks-codex.json`.
 - About 30 lines are I/O: `readHookInput()` parses stdin, and the main block prints
   `hookSpecificOutput.permissionDecision`. The rest is decision logic, already exported as
-  `decideHookInput(input)`. That logic is harness-neutral in intent but not pure: it runs `git`,
-  reads the environment and files, and requires an executable git `pre-push` backstop before it
-  allows a push.
+  `decideHookInput(input)`. That logic is not pure: it runs `git`, reads the environment and
+  files, and requires an executable git `pre-push` backstop before it allows a push.
 - The file imports only Node built-ins because it runs as a standalone copy in the harness home,
-  with no repository modules beside it.
-- Harness-specific behavior is mixed into the logic. The file decides it is Codex's copy from
-  its parent folder name (`forCodex`, line 347) and then turns every `ask` into `deny`, because a
-  Codex `PreToolUse` hook cannot answer `ask`. The accepted tool names (`Bash`, `exec_command`,
-  `shell`, `local_shell`, `bash`) and field names (`tool_input`/`toolInput`, `command`/`cmd`)
-  cover both harnesses in one list.
-- Codex's `permission-check.mjs` spawns the sibling push guard to verify a push before approving
-  it, and denies on a timeout, crash, or unparsable result.
+  with no repository modules beside it. It resolves several paths from its own folder: the
+  `git-hooks` backstop folder, Codex's home (for `config.toml`), and a repository root four levels up.
+- Harness-specific behavior is woven into the logic. The file decides it is Codex's copy from its
+  parent folder name (`forCodex`, line 347), and then:
+  - turns every `ask` into `deny`, because a Codex `PreToolUse` hook cannot answer `ask`;
+  - decides whether agent shells act as the GitHub bot by reading Codex's `config.toml`
+    (`codexShellsActAsBot`), where on Claude it reads the process environment;
+  - words some refusal reasons for Codex, while others name Claude ("outside Claude's shell
+    sandbox").
+- An `allow` for a push requires `<hooks folder>/../git-hooks/pre-push` to be executable. The check
+  does not confirm that agent shells actually route through it; that wiring comes from the
+  agent-shell environment (`GIT_CONFIG_KEY_0=core.hooksPath`).
+- The accepted tool names (`Bash`, `exec_command`, `shell`, `local_shell`, `bash`) and field names
+  (`tool_input`/`toolInput`, `command`/`cmd`) cover both harnesses in one list.
+- Codex's `permission-check.mjs` spawns the sibling push guard (10-second timeout) to verify a push
+  before approving it, and denies on a timeout, crash, or unparsable result.
 
 **Write-scope check.** `globals/harnesses/claude/hooks/repo-write-scope.mjs` (336 lines), Claude
-only. It reads `tool_input.file_path`, `tool_name`, and `cwd`, and finds the permission manifest by
+only, installed at `~/.claude/hooks/provider/repo-write-scope.mjs` and registered for
+`Read|Write|Edit`. It reads `tool_input.file_path`, `tool_name`, and `cwd`. It finds the
+permission manifest through `REPO_ROOT`, then `app-root.json`, then `install-state.json`, then by
 walking up from its own location. On any error it exits with no output.
 
 **Failure handling.** All shell hooks print nothing when input is missing or unexpected, which
@@ -96,46 +107,67 @@ path check, the Claude-only sandbox renderer (`scripts/harnesses/claude/sandbox-
 Codex's `extensions.app.perCommandAsk: false`. The optional `agentShell` adapter group already
 marks which providers can carry agent-shell environment.
 
-**Permission rendering.** `scripts/harnesses/permissions-render.mjs` holds the Claude and Codex
-renderers; `scripts/cli/permissions-render.mjs` orchestrates them from the shared permission
-source `manifests/inventory/agent-permissions.json`. Per-harness notes already surface in three
-places (the row data, `roborepo config status`, and the onboarding wizard), checked by
-`scripts/test/permission-harness-notes-check.mjs`.
+**Permission rendering.** Permission rows are the behaviors in
+`manifests/inventory/agent-permissions.json`, each set to `allow`, `ask`, or `deny`.
+`scripts/harnesses/permissions-render.mjs` holds the Claude and Codex renderers, orchestrated by
+`scripts/cli/permissions-render.mjs`. Each renderer resolves the rows itself through
+`resolveBehaviors(manifest, overrides, { agentIdentityProviders })`. Two row flags let a safeguard
+stand in for a static rule:
+
+| Row | Default | `agentIdentityBucket` | `askDecidedByHook` |
+| --- | --- | --- | --- |
+| `push-code` | ask | allow | true: Claude renders no static `git push` rule and the hook asks; Codex still renders an ask rule |
+| `post-to-github` | ask | allow | – |
+| `read-and-reply-on-github` | deny | allow | – |
+
+`agentIdentityBucket` replaces the default when the GitHub bot identity package is enabled. That
+switch is per forge, not per harness: today every harness receives the identity bucket.
+
+The `repo-write-boundary` row (default ask) has kind `repo-scope`, which the shared renderer skips:
+each provider enforces it its own way (Claude through the write-scope hook, Codex through its
+workspace sandbox).
+
+Per-harness notes already surface in three places (the row data, `roborepo config status`, and the
+onboarding wizard), checked by `scripts/test/permission-harness-notes-check.mjs`.
 
 **Trust boundary.** `scripts/harnesses/registry.mjs` is a static registry of RoboRepo-owned
 adapters. A workspace can enable a known provider but never name a module to run. Hook scripts are
-trusted because RoboRepo installs them from its own files; Codex additionally requires the person
-to review each hook, keyed by the hook's exact command text and its position in `hooks.json`.
+trusted because RoboRepo installs them from its own files. Codex additionally requires the person
+to review each hook; the review is keyed by the hook's command text, its `statusMessage` label, and
+its position in `~/.codex/hooks.json`.
 
 ## Goals
 
 - The push guard and write-scope decisions live in one harness-neutral core with one source file
   each; the second push-guard copy goes away.
 - A provider adds safeguard support by supplying a hook protocol, not by forking decision logic.
-- Claude and Codex make the same decisions before and after the refactor, for every case the
-  characterization corpus covers, and keep their installed hook command text unchanged.
+- Claude and Codex make the same decisions before and after the refactor for every recorded input,
+  and their installed hook commands, labels, and order are unchanged.
 - A harness whose hooks are in-process code modules can call the core through a RoboRepo-owned
   bridge that fails closed.
-- Every provider declares which safeguards it enforces, and the rendered permissions tighten
+- RoboRepo knows which safeguards each provider enforces, and the rendered permissions tighten
   automatically where one is missing. No safeguard is ever loosened by this mechanism.
 - The person can see, in the existing per-harness note surfaces, which rules were tightened for a
   harness and why.
 
 ## Non-goals
 
-- Adding any new harness. The OpenCode provider and its plugin are a separate plan that depends on
-  this one.
-- Designing for the Gemini provider, which is being removed in parallel.
+- Adding any new harness. The OpenCode provider and its plugin belong to the OpenCode plan.
+- Designing for the Gemini provider. Its removal deletes the Gemini sentences in the permission
+  description and user docs; this plan only checks they are gone.
 - Moving transcript lookup behind providers. `scripts/harnesses/transcript-locate.mjs` hardcodes
-  the Claude and Codex transcript folders, but the `telemetry-transcripts` capability and adapter
-  wrappers already exist; moving the two paths and the `harness === "codex"` branch into the
-  providers is a small, independent change, delivered on its own.
-- Package resource targeting (`harness-capability-derived-resource-targeting`) and plugin-shaped
-  package delivery (`7k3m9qd`). The core hooks are installed by `manifest.tsv`, not by packages.
+  the Claude and Codex transcript folders, but the `telemetry-transcripts` capability and its
+  adapter wrappers already exist; moving the two paths and the `harness === "codex"` branch into
+  the providers is a small, independent change, delivered on its own.
+- Package resource targeting (Capability-Derived Resource Targeting,
+  `harness-capability-derived-resource-targeting`) and plugin-shaped package delivery (Separate
+  Package Resource Semantics from Provider Delivery, `7k3m9qd`). The core hooks are installed by
+  `manifest.tsv`, not by packages, so neither plan blocks this one.
 - Making the decision logic pure. It keeps running `git` and reading files; harness neutrality is
   the goal, not purity.
-- Changing what any safeguard allows or denies on Claude or Codex, except through the explicit
-  decision in Open questions.
+- Changing what any safeguard allows or denies on Claude or Codex, with two exceptions: the
+  decision in Open questions, and the floor tightening a row when a person's own settings remove a
+  safeguard (for example Claude with `sandbox-shell` set to `deny` gets `delete-files` at `ask`).
 
 ## Proposed design
 
@@ -159,178 +191,275 @@ flowchart LR
   P1 --> C2
   H2 --> P2 --> C1
   P2 --> C2
-  Floor["Safeguard floor<br/>(permission renderer)"] -.tightens static rules where a<br/>safeguard is not declared.-> Harness
+  Floor["Safeguard floor<br/>(permission renderer)"] -.tightens static rules where a<br/>safeguard is missing.-> Harness
 ```
 
 ### The core
 
-The core is a small set of ES modules under one source folder (for example
-`globals/system/safeguards/`), importing only Node built-ins so it still runs as installed files in
-a harness home. It exposes one function per safeguard, taking a normalized request and returning a
-normalized decision:
+The core is a small set of ES modules in `globals/system/safeguards/`, installed as a `safeguards/`
+folder in each harness home and importing only Node built-ins so it still runs as installed files in
+a harness home. It exposes one function per safeguard, taking a normalized request plus a context
+the protocol supplies, and returning a normalized decision:
 
 ```js
-// Request
+// Request: what the agent wants to do
 { kind: "shell" | "file-read" | "file-write",
-  command,          // shell: the command string (arrays already shell-quoted)
-  filePath,         // file kinds
+  command,                  // shell: the command string (arrays already shell-quoted)
+  filePath,                 // file kinds
   cwd,
   sandboxBypassRequested }  // shell: the harness asked to run outside its sandbox
+
+// Context: what only the harness side knows
+{ gitHooksDir,              // where the pre-push backstop is installed
+  backstopWired,            // whether agent shells route git through it (agent-shell environment)
+  shellsActAsBot(entry) }   // whether agent shells use the bot identity for a forge CLI
 
 // Decision
 { decision: "allow" | "ask" | "deny" | "defer", reason }
 ```
 
 `defer` means "no opinion; the harness's own rules decide", which is what printing nothing means
-today. The core never knows which harness called it. The `ask` → `deny` conversion and the
-tool-name list move out of the core into the protocol.
+today. The core never knows which harness called it: the Codex `config.toml` reading, the paths
+resolved from the hook's own folder, the `ask` → `deny` conversion, reason wording that names a
+harness, and the tool-name list all move into the protocol. The core allows a push only when
+`backstopWired` is true, so a harness that runs the guard but cannot route its shells through the
+`pre-push` backstop gets `ask` instead of a verified allow. Claude and Codex both pass true, so
+their decisions do not change.
 
 ### Protocols
 
-A provider names its protocol and its abilities in its manifest. Claude and Codex share one
-protocol, `claude-pretooluse`, differing only in whether the harness accepts `ask`:
+Claude and Codex share one protocol, `claude-pretooluse`, with per-provider settings:
 
-| Provider | Protocol | Accepts `ask` from a hook | Tool names |
-| --- | --- | --- | --- |
-| Claude | `claude-pretooluse` | yes | `Bash`, `Read`, `Write`, `Edit` |
-| Codex | `claude-pretooluse` | no (`ask` renders as `deny`) | `exec_command`, `shell`, `local_shell`, `bash` |
+| Provider | Accepts `ask` from a hook | Shell tool names | File tool names | Bot identity read from |
+| --- | --- | --- | --- | --- |
+| Claude | yes | `Bash` | `Read`, `Write`, `Edit` | process environment |
+| Codex | no (`ask` renders as `deny`) | `exec_command`, `shell`, `local_shell`, `bash` | none (no file-tool hook; the sandbox covers file scope) | `config.toml` layers |
 
-The protocol entry is a thin file installed at today's path and file name
-(`<home>/hooks/protected-branch-push.mjs`), so the command text in `hooks-claude.json` and
-`hooks-codex.json` is unchanged and Codex keeps its existing hook review. The entry learns its
-provider from a small generated sidecar installed beside it instead of from its folder name.
-`permission-check.mjs` imports the core directly rather than spawning the push guard.
+Each provider's entry is a thin file installed at today's path and name
+(`~/.claude/hooks/protected-branch-push.mjs`, `~/.claude/hooks/provider/repo-write-scope.mjs`,
+`~/.codex/hooks/protected-branch-push.mjs`). Each entry comes from its provider's own source folder
+and names its provider in its own code, so no folder-name sniffing or extra file is needed. Hook
+commands, labels, and order in `hooks-claude.json` and `hooks-codex.json` stay as they are, so
+Codex keeps its existing hook review.
+
+The entry loads the core with a guarded import. A missing or broken core folder is a new failure
+mode introduced by this split, so it fails closed from the start: the entry answers `ask` (`deny`
+on Codex) for every request it receives, shell or file, with a reason naming the missing folder.
+
+Codex's `permission-check.mjs` keeps spawning the push-guard entry. The spawn gives it a timeout and
+crash isolation that an in-process import would lose.
 
 ### In-process bridge pattern
 
 For a harness whose hooks are JS modules, the provider ships a RoboRepo-owned module that the
-harness loads. This plan defines the pattern and its conformance test; the OpenCode plan builds
-the first real one.
+harness loads. This plan provides the shared helper and its conformance test; the OpenCode plan
+builds the first real bridge and may adjust the helper against the real plugin API.
 
-- The bridge imports the core from the installed safeguard folder, translates the host's event
-  into a request, and translates the decision into the host's answer.
-- Any thrown error, timeout, or unreadable request becomes `deny` with a reason naming RoboRepo.
+- The bridge translates the host's event into a request, runs the core in a child Node process
+  from the installed safeguard folder, and translates the decision into the host's answer. The
+  core is synchronous (it runs `git` with `execFileSync`), so only a separate process can be
+  stopped on a time limit; this matches how Codex's `permission-check.mjs` already calls the guard.
+- A child that exits non-zero, runs past the time limit, or prints no readable decision, and any
+  event the bridge cannot read, becomes `deny`, with a reason naming RoboRepo.
 - The bridge is RoboRepo code installed from RoboRepo files. Its location comes from the provider
   adapter in the static registry, never from workspace or package config.
-- A bridge never replaces the floor: if the host fails to load it, the static rules rendered by
-  the floor still ask before a push.
+- Where the host cannot answer `ask`, the bridge answers `deny` for a core `ask`.
+- A bridge never replaces the floor: a push guard delivered by a bridge does not lift `push-code`
+  (see the floor table), so if the host fails to load the bridge, the static rules still ask
+  before a push.
 
 ### Safeguard floor
 
-Each provider manifest gains a `safeguards` block:
+The floor needs six facts per provider. A new optional adapter group, `safeguards`, with one
+method `describe(behaviors)`, reports what the provider's own code does with the resolved rows,
+for example
+`{ push: "shell-hook", writeScope: "shell-hook", nativeWriteBoundary: false, staticAsk: true, osSandbox: true }`
+for Claude with its defaults. It joins `OPTIONAL_ADAPTER_GROUPS` in `scripts/harnesses/contract.mjs`
+beside `agentShell`. No manifest field is added. The six facts and their sources:
 
-```json
-"safeguards": {
-  "pushGuard": true,
-  "writeScope": false,
-  "osSandbox": true,
-  "agentShellEnv": true
-}
-```
+| Fact | Source |
+| --- | --- |
+| Runs the push guard, and how | `describe().push`: `shell-hook`, `bridge`, or absent |
+| Runs the write-scope check, and how | `describe().writeScope`: `shell-hook`, `bridge`, or absent |
+| Enforces `repo-write-boundary` through its own outside-workspace rule | `describe().nativeWriteBoundary` (OpenCode's `external_directory` is one such rule) |
+| Static rules can express `ask` | `describe().staticAsk`, reported by the provider's renderer. Claude and Codex both render ask rules (Codex as `prompt`). Codex's `extensions.app.perCommandAsk: false` is not read; reconciling it belongs to Capability-Derived Resource Targeting, which already lists it |
+| Has agent-shell environment | The provider implements the `agentShell` adapter group |
+| Has an OS sandbox | `describe(behaviors).osSandbox`, true only when the provider renders an enabled sandbox for these rows. On Claude, setting `sandbox-shell` to `deny` renders `enabled: false`, so the floor then treats Claude as unsandboxed |
 
-The contract check rejects a declaration the provider cannot back: `pushGuard` or `writeScope`
-without a protocol, `agentShellEnv` without the `agentShell` adapter group.
+The floor runs in two steps inside `resolveBehaviors`: resolve the rows as today, call the
+provider's `describe()` on them, then apply the floor to those rows. The provider (whose
+`describe()` is called) joins `resolveBehaviors`' options object beside `agentIdentityProviders`,
+and every call site passes it: both resolutions in the Claude renderer,
+the Claude sandbox settings in `scripts/harnesses/claude/index.mjs`, the Codex renderer,
+`scripts/harnesses/codex/index.mjs`, and `effectivePermissions` in `scripts/cli/config-mutate.mjs`.
+`effectivePermissions` feeds `roborepo config status`, the portal, and onboarding and takes no
+provider today; it gains a per-harness view so those surfaces show each harness's tightened rows
+and notes. Wherever the floor applies to `push-code` (no shell-hook push guard, or no agent-shell
+environment), it clears the row's `askDecidedByHook` whether or not it changed the bucket, so no
+renderer skips the static rule.
 
-Permission rows are the behaviors in `manifests/inventory/agent-permissions.json`, each set to
-`allow`, `ask`, or `deny`. One shared function runs on those rows before each provider's renderer
-and only ever moves a row toward `ask` or `deny`. `push-code` already defaults to `ask`, and the
-push guard approves the pushes it verifies; the floor makes sure a harness without the guard never
-receives `allow` for it, even when the person set `allow`:
+In the table below, "no shell-hook push guard" means the provider has no push guard or has it
+only through a bridge, which the host may fail to load. The floor only ever moves a row toward
+`ask` or `deny`. Wherever it requires `ask` and the provider's static rules cannot express `ask`,
+it renders `deny` instead:
 
-| Missing safeguard | Rows tightened | To |
+| Provider lacks | Row | Floor |
 | --- | --- | --- |
-| `pushGuard` or `agentShellEnv` | `push-code` (`git push`) | `ask`, or `deny` where the provider's static rules cannot express `ask` |
-| `osSandbox` and `writeScope` both | `delete-files` (`rm`, `git rm`) | `ask` |
-| `osSandbox` and `writeScope` both | `repo-write-boundary` (writes outside the current repo) | `ask` |
+| shell-hook push guard, or agent-shell environment | `push-code` | At least `ask`, rendered as a real static rule: `askDecidedByHook` and `agentIdentityBucket` do not apply. A bridge can still allow a push it verifies where the host lets a plugin decision answer a static `ask`; if the bridge is not loaded, the rule asks |
+| shell-hook push guard | `merge-pull-requests`, `rewrite-history` | At least `ask` (both default to `deny`; the floor keeps a person's `allow` from reaching this harness) |
+| shell-hook push guard, or agent-shell environment | `post-to-github`, `read-and-reply-on-github` | `agentIdentityBucket` does not apply, so the row keeps its default: without the guard nothing screens `gh` merges and API writes, and without the environment `gh` runs as the person's account |
+| OS sandbox | `delete-files` | At least `ask`: no hook sees shell `rm`, whatever write-scope check runs |
+| OS sandbox and shell-hook write-scope check | `repo-write-boundary` | The provider must enforce the row through its own outside-workspace rule (`nativeWriteBoundary`). A bridge-only write-scope check does not count, because the host may fail to load it. The contract check rejects a provider that, on the default rows, has no sandbox, no shell-hook write-scope check, and no native rule. If the person's rows turn the sandbox off on a provider with neither of the others, the row gets a note that outside-repo writes are unbounded |
+
+Without an OS sandbox, shell commands that write outside the repo (`cp`, `>`) are not bounded by
+any rule this plan can render. Each provider lacking a sandbox gets a note saying so; closing that
+gap needs a sandbox or a shell-command hook, which is the provider's own work.
 
 A row the person set stricter than the floor stays as they set it. Each tightened row carries a
-note, shown in the existing per-harness note surfaces, naming the harness and the missing
-safeguard. The hand-written "Gemini runs neither the sandbox nor the hook" sentences are removed
-once the floor produces the same result.
+note naming the harness and the missing safeguard, shown wherever per-harness notes appear today.
 
-Expected declarations after this plan:
+Expected facts after this plan, on the default rows:
 
-| Provider | `pushGuard` | `writeScope` | `osSandbox` | `agentShellEnv` | Floor tightens |
+| Provider | Push guard | Write-scope check | OS sandbox | Agent-shell environment | Floor tightens |
 | --- | :-: | :-: | :-: | :-: | --- |
 | Claude | ✓ | ✓ | ✓ | ✓ | nothing |
-| Codex | ✓ | – | ✓ | ✓ | nothing (the sandbox covers write scope) |
+| Codex | ✓ | – | ✓ | ✓ | nothing (the sandbox covers file scope) |
 
-A synthetic provider declaring nothing proves the floor in tests.
+A synthetic provider with none of these safeguards proves the floor in tests.
 
 ## Implementation plan
 
-- [ ] Characterize before touching code: build a decision corpus of shell and file requests
-      (protected and unprotected pushes, force pushes, branch moves, forge CLI writes, sandbox
-      bypass requests, reads and writes inside and outside the checkout, malformed input) and
-      record each Claude and Codex decision from the current hooks, through the real stdin entry.
+- [ ] Record the characterization set: shell and file hook inputs (protected and unprotected
+      pushes, force pushes, branch moves, merges, deletes in a protected checkout, forge CLI writes,
+      nested agent launches, sandbox bypass requests, bot identity on and off, file reads and
+      writes inside and outside the checkout, malformed input) with each Claude and Codex decision
+      from the current hooks, run through the real stdin entry.
 - [ ] Verify how Claude and Codex treat a hook that exits non-zero with no output, and record the
       result in `docs/internal/hooks-internals.md`.
-- [ ] Extract the push decision and write-scope decision into the core folder with the normalized
-      request and decision shapes; move tool-name handling and `ask` → `deny` into the
-      `claude-pretooluse` protocol entry.
-- [ ] Install one core folder per harness home from one source; replace the Codex copy and the
-      byte-identity assertions with a single-source check; keep hook file names and command text.
-- [ ] Point Codex `permission-check.mjs` at the core instead of spawning the push guard.
-- [ ] Re-run the corpus and require identical decisions for Claude and Codex.
-- [ ] Add the `safeguards` manifest block, the contract check, and the declarations for Claude
-      and Codex.
-- [ ] Add the floor function to permission rendering, its per-harness notes, and a synthetic
-      provider test; remove the hand-written Gemini notes if Gemini still exists when this lands.
-- [ ] Add the in-process bridge helper (request translation contract plus fail-closed wrapper)
-      and a conformance test against a stub host.
-- [ ] Apply the answer to the fail-closed question in Open questions.
+- [ ] Extract the push and write-scope decisions into `globals/system/safeguards/` with the request,
+      context, and decision shapes; move Codex identity reading, own-folder path resolution,
+      `ask` → `deny`, harness-naming reason wording, and tool names into the `claude-pretooluse`
+      entries; require `backstopWired` for a verified push allow.
+- [ ] Install one core folder per harness home from one source; replace the byte-identity
+      assertions with a single-source check; keep entry paths, hook commands, labels, and order.
+- [ ] Make each entry's core import fail closed as described under Protocols.
+- [ ] Re-run the characterization set and require identical decisions for Claude and Codex.
+- [ ] Add the optional `safeguards` adapter group with `describe()` for Claude and Codex, and the
+      contract check for `repo-write-boundary` coverage.
+- [ ] Add the floor to `resolveBehaviors`, pass the safeguard facts from every caller, give
+      `effectivePermissions` a per-harness view, and add the per-harness notes and synthetic
+      provider tests.
+- [ ] Add the in-process bridge helper (event-to-request contract, fail-closed wrapper with a
+      time limit) and its conformance test against a stub host.
+- [ ] Apply the answer to open question 1.
+- [ ] Reword the `push-code`, `delete-files`, and `repo-write-boundary` descriptions in
+      `manifests/inventory/agent-permissions.json` to mention the floor instead of naming harnesses.
+- [ ] Confirm the per-harness Gemini advice in the `delete-files` description and in
+      `docs/user/reference/claude-hooks.md` (including the "a harness without the hook (Gemini)"
+      push advice) is gone; remove any that remains.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
 
 - `scripts/test/protected-branch-push-check.mjs` and `scripts/test/repo-write-scope-check.mjs`
-  pass unchanged in their assertions, apart from the single-source check that replaces the
-  byte-identity assertion.
-- The characterization corpus returns the same decision before and after the refactor for every
-  case, on both Claude and Codex entries.
-- `hooks-claude.json` and the generated `generated/codex/hooks.json` contain the same command text
-  as at commit `89384654` (Codex hook review survives).
-- A synthetic provider that declares no safeguards renders `git push` as `ask` (or `deny` when it
-  cannot express `ask`), `delete-files` as `ask`, and outside-repo writes as `ask`, with notes in
-  `roborepo config status` and the onboarding wizard.
-- A property test over every permission row and every combination of declarations shows the floor
-  never loosens a row.
-- The stub-host conformance test shows the bridge denies on a thrown error, a timeout, and a
-  malformed event, and allows only what the core allows.
-- The contract check rejects a provider declaring `agentShellEnv` without an `agentShell` adapter.
-- `install-drift-check.mjs`, `forge-provider-parity-check.mjs`, and
-  `permission-harness-notes-check.mjs` pass. This touches hooks, permission rendering, and install
-  outputs, so CI runs the full gate (`npm run check`) on the pull request.
+  pass with their decision assertions unchanged; only the byte-identity assertion is replaced by
+  the single-source check.
+- The characterization set gives the same decision before and after the refactor for every input,
+  on both the Claude and the Codex entry.
+- `globals/harnesses/claude/hooks-claude.json` and `generated/codex/hooks.json` have the same
+  commands, `statusMessage` labels, and order as at commit `89384654`, so Codex hook review
+  survives.
+- With the core folder removed from a throwaway home, each entry answers `ask` (Claude) or `deny`
+  (Codex) for a `git push` request, and Claude's write-scope entry answers `ask` for a write
+  outside the checkout.
+- With `backstopWired` false, the core answers `ask` for a push it would otherwise allow.
+- A synthetic provider has no push-guard entry, no write-scope entry, `nativeWriteBoundary: true`,
+  no sandbox, and no `agentShell` adapter. With the bot identity package enabled and disabled, and
+  with the person's overrides set to `allow` for `push-code`, `delete-files`,
+  `merge-pull-requests`, and `rewrite-history`, it renders:
+  - `push-code` as a static `ask` rule (`deny` when it cannot express `ask`);
+  - `delete-files` as `ask`;
+  - `merge-pull-requests` and `rewrite-history` as `ask`;
+  - `post-to-github` and `read-and-reply-on-github` at their defaults (no override set), not the
+    identity bucket;
+  - the matching notes in `roborepo config status` and the onboarding wizard.
+- A synthetic provider with a write-scope entry but no sandbox still gets `delete-files` at `ask`
+  and a note that shell writes are unbounded.
+- The contract check rejects a provider that, on the default rows, has no sandbox, no shell-hook
+  write-scope check, and no native rule (including one whose write-scope check is bridge-only).
+- With `sandbox-shell` set to `deny`, Claude renders `delete-files` as `ask` (the sandbox no
+  longer bounds `rm`), with a note.
+- A test over every permission row and every combination of safeguard facts shows the floor never
+  loosens a row.
+- The stub-host conformance test shows the bridge denies when the core child crashes, when it
+  hangs past the time limit (a core stubbed to block synchronously), and on a malformed event,
+  and allows only what the core allows.
+- If open question 1 is answered fail closed: an entry whose core throws answers `ask` (Claude)
+  or `deny` (Codex) for both a `git push` request and an outside-checkout write.
+- A synthetic provider whose push guard comes only from a bridge renders `push-code` as a static
+  `ask` rule with no identity bucket and `askDecidedByHook` cleared, with the identity package on
+  and off.
+- A synthetic provider that cannot express `ask` renders `deny` for every row the floor sets to
+  `ask`.
+- `grep -n Gemini docs/user/reference/claude-hooks.md` and a search of the `delete-files`
+  description in `manifests/inventory/agent-permissions.json` find no Gemini push or delete advice.
+- `scripts/test/install-drift-check.mjs`, `scripts/test/forge-provider-parity-check.mjs`, and
+  `scripts/test/permission-harness-notes-check.mjs` pass. This touches hooks, permission rendering,
+  and install outputs, so CI runs the full gate (`npm run check`) on the pull request.
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| Changing hook command text makes Codex ask the person to review every RoboRepo hook again | Keep entry file names and command text; validate the generated `hooks.json` text against today's |
-| A subtle decision change slips through the refactor | Corpus recorded from the current hooks before any edit; identical results required |
-| The installed core folder is missing or stale while the entry is present | The entry treats a failed core import like any other error (see Open questions); install drift check covers the folder |
-| The floor loosens a row the person tightened | The floor only moves toward stricter values, proved by the property test |
-| The bridge pattern is designed without a real host and does not fit OpenCode | Keep it to the request contract and fail-closed wrapper; the OpenCode plan adjusts it against the real plugin API |
+| Changed hook command text or labels make Codex ask the person to review every RoboRepo hook again | Keep entry paths, commands, labels, and order; validate the generated `hooks.json` against today's |
+| A subtle decision change slips through the refactor | Characterization set recorded from the current hooks before any edit; identical results required |
+| The installed core folder is missing or stale while the entry is present | Guarded import fails closed; the install drift check covers the folder |
+| The floor loosens a row the person tightened | The floor only moves toward stricter values, proved over every row and combination of safeguard facts |
+| The bridge helper does not fit OpenCode's real plugin API | Keep it to the event contract and fail-closed wrapper; the OpenCode plan adjusts it |
 
 ## Open questions
 
-1. **Should a shell hook fail closed when it crashes?** Today an uncaught error in the push guard
-   ends with no answer, and on Claude no static rule then asks for `git push`.
-   - Keep today's behavior: zero behavior change; a crash leaves only the git `pre-push` backstop,
+1. **Should a safeguard hook fail closed when it crashes?** Today an uncaught error in the push
+   guard ends with no answer, and on Claude no static rule then asks for `git push`. The
+   write-scope check exits with no answer on any error, so Claude's file tools fall back to the
+   static rules, which do not bound writes outside the checkout.
+   - Keep today's behavior: no behavior change; a crash leaves only the git `pre-push` backstop,
      which misses branch moves.
-   - Fail closed (recommended): the protocol entry catches any error and answers `ask` for shell
-     requests (`deny` on Codex). A crash costs a prompt instead of an unguarded command. This is
-     a deliberate change, made after characterization so it is the only difference.
-2. **Should PR autofix (`f0jwe76j`) wait for this plan?** Its portable skill pushes "through the
-   push guard", which is only true where the guard runs.
+   - Fail closed (recommended): each entry catches any error and answers `ask` for the request
+     it was handling, shell or file (`deny` on Codex). A crash costs a prompt instead of an
+     unguarded command. Made after the characterization run, so it is the only behavior
+     difference.
+2. **Should "Agents Fix Their Own Pull Requests on Any Harness" (`f0jwe76j`) wait for this plan?**
+   That plan's portable skill pushes "through the push guard", which is only true where the guard
+   runs.
    - Add this plan to its `depends_on` (recommended): every harness it claims gets the guard first.
    - Keep it independent and scope its claims to Claude and Codex until this lands.
+
+## Decision Log
+
+- 2026-12-06: Transcript locate/parse stays out of this plan. The capability and adapter wrappers
+  already exist; moving two hardcoded paths into the providers is an independent quick change.
+- 2026-12-06: No dependency on Capability-Derived Resource Targeting or provider delivery binding
+  (`7k3m9qd`): core hooks install through `manifest.tsv`, not packages. The OpenCode plan, which
+  delivers a plugin, depends on `7k3m9qd` itself.
+- 2026-12-06: Push-guard, write-scope, native write boundary, and `ask` support come from a
+  `safeguards` adapter group the provider's own code answers, and agent-shell environment from its
+  `agentShell` adapter. The sandbox fact is computed from the resolved rows, not declared, because
+  a person can turn Claude's sandbox off with `sandbox-shell`. Codex's `perCommandAsk: false` is
+  not reused: Codex renders ask rules as `prompt`, and Capability-Derived Resource Targeting already
+  owns reconciling that field.
+- 2026-12-06: Entries name their provider in code instead of reading a generated file, and Codex
+  `permission-check.mjs` keeps spawning the guard for its timeout and crash isolation.
+- 2026-12-06: The in-process bridge helper and its stub-host conformance test stay in this plan,
+  as the requested scope says, even though OpenCode is the first consumer; the OpenCode plan may
+  adjust the helper against the real plugin API.
+- 2026-12-06: The floor keys `delete-files` on the OS sandbox alone: the write-scope check sees file
+  tools only, so it cannot bound shell `rm` (raised by the OpenCode plan session).
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/internal/harness-provider-interface.md` | The `safeguards` declaration, the protocol a provider supplies, the bridge pattern and its trust rule |
-| `docs/internal/hooks-internals.md` | Core and protocol layout, one source for both homes, verified crash behavior, how `permission-check.mjs` reaches the core |
-| `docs/user/reference/claude-hooks.md` | Replace the Gemini sentence with how the floor tightens rules for a harness that lacks a safeguard |
-| `manifests/inventory/agent-permissions.json` | Remove the hand-written Gemini note from the `delete-files` description |
+| `docs/internal/harness-provider-interface.md` | The `safeguards.describe()` facts, the protocol a provider supplies, the bridge pattern and its trust rule |
+| `docs/internal/hooks-internals.md` | Core and entry layout, one source for both homes, the fail-closed import, verified crash behavior |
+| `docs/user/reference/claude-hooks.md` | How the floor tightens rules for a harness that lacks a safeguard, replacing per-harness advice |
