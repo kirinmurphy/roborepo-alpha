@@ -72,7 +72,7 @@ cleanup command so its guards still apply. Never remove one by hand.
 Name the plan by its H1 title, with its id in parentheses on first mention only. Before writing the
 report, read `/plan-write`'s `references/completion-report.md`, follow its shape, and run its
 in-session self-check before delivering. Run its report command with `--command plan-archive` and
-copy its status line and record. Needs you holds only what the reader must settle, such as unmerged
+copy its status line, next steps, and record. Needs you holds only what the reader must settle, such as unmerged
 work; defaults the run chose that the reader may change go under Confirm or update. What is specific
 to this command:
 

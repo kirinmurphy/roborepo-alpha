@@ -145,4 +145,4 @@ self-check before delivering. What is specific to this command:
   as an action with its options and a recommendation.
 - **Confirm or update** lists the defaults this run chose, such as `Priority: unranked` or
   `Filename prefix: plans, alternative: agent-config`.
-- Name paired skills skipped or unavailable in one line; checks run belong in the Record offer.
+- Name paired skills skipped or unavailable in one line; checks run are offered in one line.

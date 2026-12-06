@@ -97,7 +97,7 @@ account of the session, with this instruction:
 ```text
 You are reading a report with no other context. List every term, command, flag, id, or name you
 would have to ask about before you could act on the report: one it uses without a line in its
-Terms section or a plain description beside it. Do not list common developer knowledge or the
+Terms section. Do not list common developer knowledge or the
 plan's own title and id. Do not guess from outside knowledge.
 ```
 
