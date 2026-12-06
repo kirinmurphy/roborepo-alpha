@@ -306,9 +306,10 @@ applies:
 
 `roborepo delivery worktree <branch>` creates a new branch in a new worktree there, from the
 remote's default branch, and agents run it without asking you. An agent entering a worktree of
-the current repo in that folder needs no permission prompt in harnesses that support it (Claude
-and Codex today). Entering any other folder, another repo's worktree, or the plan store worktree
-still asks.
+the current repo in that folder needs no permission prompt in Claude or Codex. In Claude, another
+repo's worktree and the plan store worktree still ask, even inside that folder. Codex grants the
+whole folder as a workspace root, so it does not make those two exceptions. Entering any other
+folder still asks in both.
 
 ### Worktree states and cleanup
 

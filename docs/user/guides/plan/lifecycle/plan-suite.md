@@ -334,8 +334,9 @@ conflict that needs a decision outside the plan, or a base it cannot fast-forwar
 under Needs you. When the fetch fails, the merge uses the last fetched copy of the base, and the
 report's Base line says so.
 
-Worktrees go where you confirmed in `/plan-suite-init`. In Claude, each run also asks once for access to the worktree folder, then works inside it, so edits
-there do not prompt one file at a time.
+Worktrees go where you confirmed in `/plan-suite-init`. In Claude and Codex, entering a worktree of
+the repo in that folder needs no approval; any other target still asks once. The run then works
+inside the worktree, so edits there do not prompt one file at a time.
 
 ## `/plan-review`
 

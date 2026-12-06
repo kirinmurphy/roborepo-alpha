@@ -5,8 +5,9 @@ unfinished experiments, when the user asks to keep work local, or when the repos
 remote. Follow the active skill's delivery rules when it defines its own.
 
 Create a new worktree for the work; never check out a new or different branch in the primary
-checkout. Do it before the first edit: run `roborepo delivery worktree <branch>`, then move the
-session into the worktree it prints. The command refuses a branch name already used locally or on
+checkout. Do it before the first edit: run `roborepo delivery worktree <branch> [<remote>]`, then
+move the session into the worktree it prints. The remote defaults to `origin`; name another
+configured remote, such as `upstream`, when the repo uses one. The command refuses a branch name already used locally or on
 the remote, refreshes the remote, and starts the branch from the remote default branch with no
 upstream, which keeps unpublished local commits out of the pull request. It runs without approval;
 never run `git worktree add` by hand for this. It puts the worktree in the repo's worktree folder,
@@ -18,9 +19,10 @@ the first of these that applies:
 | A worktree folder the user confirmed for cleanup on the portal's Home page | That folder |
 | Neither | `~/.worktrees/<repo name>` |
 
-Entering a worktree of this repo in that folder needs no permission prompt. A prompt means the
-target is outside the folder, not a worktree of this repo, or the plan store worktree: check the
-path rather than approving around it.
+Entering a worktree of this repo in that folder needs no permission prompt in Claude and Codex. In
+those harnesses a prompt means the target is outside the folder, not a worktree of this repo, or the
+plan store worktree: check the path rather than approving around it. Other harnesses still ask for
+every worktree, as before.
 
 A session that already runs in a linked worktree on a feature branch holding no other work, such as
 one the app made for the session, delivers from that worktree: create no second worktree or branch.

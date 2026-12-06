@@ -97,7 +97,9 @@ done or blocked by an open question or external blocker.
 9. Refuse to reuse a dirty, ambiguous, unrelated, or conflicting worktree.
 10. Otherwise create one with `roborepo delivery worktree <branch>`, never `git worktree add` by
     hand: it resolves the folder, refuses an existing branch or folder, starts from the remote
-    default branch, and prints the path and Git administrative worktree name.
+    default branch, and prints the path and Git administrative worktree name. When repository
+    policy names a base other than the remote default branch, the command cannot start from it:
+    stop and ask the human before creating the worktree.
 11. Keep absolute worktree paths out of repository plan documents.
 12. Record the worktree path, Git administrative worktree name, branch, base branch, and starting
     commit.

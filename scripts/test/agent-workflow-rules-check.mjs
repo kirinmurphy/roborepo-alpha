@@ -28,10 +28,11 @@ for (const clause of [
   "## Deliver Finished Work",
   "Skip this workflow for unfinished experiments, when the user asks to keep work local, or when the repository has no remote.",
   "Follow the active skill's delivery rules when it defines its own.",
-  "Do it before the first edit: run `roborepo delivery worktree <branch>`, then move the session into the worktree it prints.",
+  "Do it before the first edit: run `roborepo delivery worktree <branch> [<remote>]`, then move the session into the worktree it prints.",
   "starts the branch from the remote default branch with no upstream, which keeps unpublished local commits out of the pull request.",
   "never run `git worktree add` by hand for this.",
-  "Entering a worktree of this repo in that folder needs no permission prompt.",
+  "Entering a worktree of this repo in that folder needs no permission prompt in Claude and Codex.",
+  "Other harnesses still ask for every worktree, as before.",
   "Stage only the paths or hunks from the requested work.",
   "Report the CI result and leave the merge to the user.",
 ]) {
