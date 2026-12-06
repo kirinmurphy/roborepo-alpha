@@ -59,19 +59,6 @@ export function recommendedClosure(nodes, rootId) {
   return out;
 }
 
-// The selected roots in a legacy record that listed dependencies alongside the packages that
-// pulled them in: every listed id that another listed, non-excluded id requires (directly or
-// transitively) is dropped, because it stays in the required closure through that parent.
-export function dropRequiredIds(nodes, listedIds, { excluded = [] } = {}) {
-  const off = new Set(excluded);
-  const listed = [...new Set(listedIds)].filter((id) => !off.has(id));
-  const required = new Set();
-  for (const id of listed) {
-    for (const dep of requiredClosure(nodes, [id])) if (dep !== id) required.add(dep);
-  }
-  return listed.filter((id) => !required.has(id));
-}
-
 function inverse(nodes, relation, targetId, activeIds) {
   const active = activeIds ? new Set(activeIds) : null;
   const out = [];

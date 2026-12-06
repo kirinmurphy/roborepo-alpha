@@ -360,6 +360,12 @@ priority = 500
 
 [[rule]]
 toolName = "run_shell_command"
+commandPrefix = "roborepo update"
+decision = "allow"
+priority = 500
+
+[[rule]]
+toolName = "run_shell_command"
 commandPrefix = "roborepo plans init"
 decision = "allow"
 priority = 500
@@ -458,12 +464,6 @@ priority = 500
 toolName = "run_shell_command"
 commandPrefix = "roborepo plans landed"
 decision = "allow"
-priority = 500
-
-[[rule]]
-toolName = "run_shell_command"
-commandPrefix = "roborepo update"
-decision = "ask_user"
 priority = 500
 
 [[rule]]
