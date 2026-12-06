@@ -1,6 +1,6 @@
 ---
 id: antigravity-cli-provider-integration
-next_action: Refresh authenticated native capability/path evidence, then agree targeting and provider-delivery contracts before migration implementation.
+next_action:
 blocked_by: []
 depends_on: ["harness-capability-derived-resource-targeting", "7k3m9qd"]
 related: ["gemini-cli-provider-integration", "harness-capability-derived-resource-targeting", "discoverable-harness-provider-architecture"]
@@ -211,3 +211,7 @@ code. Preserve existing user content during retired-provider cleanup and test ow
 ## Documentation impact
 
 `docs/user/guides/harnesses/supported-harnesses.md`, `docs/internal/harness-provider-interface.md`, and native hook/config references: verified Antigravity capability and migration behavior.
+
+## Archived
+
+2026-12-06: The owner chose not to support Antigravity as a harness. roborepo dropped the Gemini provider (PR kirinmurphy/roborepo-alpha#132) instead of migrating it to Antigravity. Google models will be reached through OpenCode with a Gemini API key, and through a small read-only Claude Code helper that calls the unmodified agy -p on the owner's Google subscription.
