@@ -1,9 +1,9 @@
 ---
 id: 46qth5z8
-next_action: Check recent transcripts for agents still entering worktrees with change_directory, then refine the provider leak fixes with /plan-promote.
+next_action: Refine the provider leak fixes with /plan-promote; the change_directory transcript check waits until the worktree-entry prompt plan (k3tgtn8s) lands.
 blocked_by: []
 depends_on: []
-related: ["4zyo2woj", "wjlt1zvf", "7k3m9qd", "harness-capability-derived-resource-targeting", "uvzskd7z", "vzgsx5vz"]
+related: ["k3tgtn8s", "4zyo2woj", "wjlt1zvf", "7k3m9qd", "harness-capability-derived-resource-targeting", "uvzskd7z", "vzgsx5vz"]
 reviewed_commit: d155e9ae78ac09dbe910aff211838f18d0e0b626
 worktree:
 ---
@@ -164,6 +164,11 @@ Rules it follows, matching `globals/harnesses/claude/hooks/repo-write-scope.mjs`
 
 ### Phase 1: check the rule change worked
 
+Run this phase only after Create and enter RoboRepo worktrees without a permission prompt in any
+harness (`k3tgtn8s`) has landed. That plan removes the `EnterWorktree` prompt, which may be one
+reason agents reach for `change_directory`, so a count taken earlier mixes the two causes. Phase 2
+does not wait.
+
 - [ ] Search Claude transcripts from sessions started after `vzgsx5vz` landed for
       `mcp__ccd_directory__change_directory` calls into linked worktrees and for `EnterWorktree`
       calls. Record the counts in the Decision Log.
@@ -226,6 +231,8 @@ Rules it follows, matching `globals/harnesses/claude/hooks/repo-write-scope.mjs`
 - November 6: `vzgsx5vz` takes the rule correction, and the hook became a fallback. The plan's earlier
   objection to a rule was its context cost, which no longer applies: the rule already exists and only
   its text changes.
+- December 6: the Phase 1 count waits for `k3tgtn8s`, which removes the `EnterWorktree` prompt.
+  The two plans stay separate. Decided by the owner.
 
 ## Open questions
 
