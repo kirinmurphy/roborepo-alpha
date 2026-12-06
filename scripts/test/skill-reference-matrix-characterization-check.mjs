@@ -334,7 +334,7 @@ function testTechnicalWritingHasNoPlanDependencies() {
 function testPlanWriteLoadsPairedSkillsAtItsModes() {
   const skill = flat(`${PLAN_WRITE}/SKILL.md`);
   for (const paired of ["technical-writing", "code-style", "test-harness"]) {
-    assert.ok(skill.includes(`| \`${paired}\` | requires | Create or Revise, under \`## Create, Revise, or Sync\`; not Sync |`),
+    assert.ok(skill.includes(`| \`${paired}\` | requires | Create or Revise, under \`## Create, Revise, or Sync\`; not Sync-only |`),
       `${paired} must load at plan-write's Create or Revise mode, not on a subject-matter condition`);
   }
   assert.match(skill, /## Create, Revise, or Sync Load first, for Create or Revise: `technical-writing`, `code-style`, `test-harness`\./,

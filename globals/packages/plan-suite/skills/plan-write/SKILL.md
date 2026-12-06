@@ -35,9 +35,9 @@ dependencies.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
-| `technical-writing` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync | Section ordering, representation, anti-patterns, reader clarity, and the Creator/Validator loop. Knows nothing about lifecycle or frontmatter, so it never overrides a rule from this skill |
-| `code-style` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync | Ownership and layering constraints |
-| `test-harness` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync | Test selection and observable-behavior assertions |
+| `technical-writing` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync-only | Section ordering, representation, anti-patterns, reader clarity, and the Creator/Validator loop. Knows nothing about lifecycle or frontmatter, so it never overrides a rule from this skill |
+| `code-style` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync-only | Ownership and layering constraints |
+| `test-harness` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync-only | Test selection and observable-behavior assertions |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.

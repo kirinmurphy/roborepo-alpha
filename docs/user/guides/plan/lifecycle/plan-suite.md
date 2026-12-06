@@ -552,11 +552,11 @@ Suite commands load helper skills, each from its own package. The suite declares
 **Included Packages** when you open the Development Planning Lifecycle card's Dependencies.
 
 The suite recommends nothing beyond what it includes. Each command loads its helper skills at fixed
-points, never on a judgment of what the work is about:
+points: before its first step, or at a named step when that step's stated condition holds:
 
 | Command | Loads before its first step | Loads at a named step |
 | --- | --- | --- |
-| `/plan-write` | `technical-writing`, `code-style`, `test-harness`, when creating or revising (not when syncing) | — |
+| `/plan-write` | `technical-writing`, `code-style`, `test-harness`, when creating or revising (not when only syncing) | — |
 | `/plan-promote` | `technical-writing`, `test-harness`, `code-style` | — |
 | `/plan-execute` | `implementation-review`, `test-harness`, `code-style` | `feature-verification`, when delivered behavior needs a demonstration |
 | `/plan-review` | `implementation-review`, `test-harness`, `code-style` | `technical-writing`, when a fix rewrites requirements, design, or explanatory prose |

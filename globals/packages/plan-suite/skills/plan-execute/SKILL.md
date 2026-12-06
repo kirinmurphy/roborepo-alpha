@@ -307,8 +307,8 @@ gap is known: a check that was skipped, an assumption never exercised, a claim r
 evidence. Each entry is a checkbox stating what to check.
 
 Run every check an agent can run before submitting; the user is asked only for what an agent
-cannot do. Attempt each entry, using `feature-verification` for UI, server, API, CLI, or
-performance behavior, and write the missing test when a test can cover it. Then leave the entry in
+cannot do. Attempt each entry, loading `feature-verification` first for a UI, server, API, CLI,
+or performance entry, and write the missing test when a test can cover it. Then leave the entry in
 one of the states `/plan-write`'s `references/plan-schema.md` defines:
 
 | Outcome | Entry |
