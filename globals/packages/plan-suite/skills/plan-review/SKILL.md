@@ -373,8 +373,8 @@ reference describes.
 Then ask the human directly for approval, naming the plan by its title and the exact commit. Ask
 through the harness's structured question tool where one exists (in Claude Code, `AskUserQuestion`
 or the app's next-step box; in Codex, its user-input request), so the request reads as a decision
-rather than a line at the end of a report. Without such a tool, end the reply with the approval
-question. An agent cannot approve, and passing tests are not approval.
+rather than a line at the end of a report. Without such a tool, put the approval question last
+under Needs you; Next step and Record follow it, as in every report. An agent cannot approve, and passing tests are not approval.
 
 #### 6a. The human approves
 
@@ -462,8 +462,9 @@ packet from step 6 is this report's What changed and Needs you; defaults the rev
 human may change go under Confirm or update. What is specific to this command:
 
 Say which findings or manual checks prevent approval and what decision or action moves the plan
-forward. A pending, stale, or missing review ends with the next actionable question under
-**Continue until a human decision**, unless the human chose to stop or defer. A complete review awaiting approval must include
+forward. A pending, stale, or missing review ends its Needs you with the next actionable question
+under **Continue until a human decision**, unless the human chose to stop or defer; Next step and
+Record still follow. A complete review awaiting approval must include
 step 6's exact-commit approval question. After explicit approval,
 record it through step 6a before ending. Describe reused evidence as historical when it matters.
 Say whether the feature branch was pushed, or give the push command that did not run and why. Link

@@ -33,8 +33,9 @@ export function reportLines({ primary, snapshot, record, repositoryName, command
   const nextSteps = nextStepsFor({ primary, snapshot, record, approval, base, repositoryName });
   const recordLines = [];
   if (!nextSteps.some((step) => step.planId === plan.id && step.planPath === plan.relativePath)) recordLines.push(`Path: ${plan.relativePath}`);
-  const branch = linkedWorktreeNamed(primary, plan.worktree)?.branch;
-  if (branch) recordLines.push(`Branch: ${branch}`);
+  // The reserved plans worktree never implements a plan, so a plan naming it has no branch to show.
+  const worktree = linkedWorktreeNamed(primary, plan.worktree);
+  if (worktree?.branch && !worktree.reserved) recordLines.push(`Branch: ${worktree.branch}`);
   return {
     statusLine,
     nextSteps: nextSteps.map(({ label, prompt }) => ({ label, prompt })),

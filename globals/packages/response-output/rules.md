@@ -88,7 +88,7 @@ When a command prints a status line, next step, or record, copy its lines unchan
 
 ### Close
 
-- End with what needs the reader: a decision, an action, or "nothing needs you."
+- Outside a closing report, end with what needs the reader: a decision, an action, or "nothing needs you."
 - Exact check lines other rules require (`Verified: <command> -> <result>`) and fixed-format
   markers go together in one block at the very end, after the Record in a closing report.
 

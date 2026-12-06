@@ -109,8 +109,10 @@ Validator covers them.
 
 ## Confirm or update
 
-Decisions the run made autonomously that the reviewer may want changed, as `Label: value`, such as
-`Retry limit: 1`. They do not block review and are not counted in the status line.
+Single-value defaults the run chose that the reviewer may want changed, as `Label: value`, such as
+`Retry limit: 1`. A decision already under Decisions worth knowing is not repeated here; that table
+keeps the trade-offs that need a reason. These items do not block review and are not counted in the
+status line.
 
 ## Record
 
