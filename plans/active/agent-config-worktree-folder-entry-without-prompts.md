@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: Run the Validation Loop over the decision fixes, hand off draft PR #130 (base merge, body, review request, CI watch), then submit the plan to review.
+next_action: Hand off draft PR #130 (base merge, body, review request, CI watch), then submit the plan to review.
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -633,3 +633,7 @@ Live acceptance, after `roborepo update`:
   doctor (102 checks). A mutation run without the `default` guard in `worktreeFolder` made
   worktree-lifecycle fail as intended. cli-surface-integration failed once on an interactive menu
   assertion this diff does not touch, then passed on rerun and on origin/main code.
+- Validation: clean on pass 3 at 0e66eef0 (fresh-context subagent), after the owner's decisions.
+  Notes only: `STATE_ROOT` is imported from `roots.mjs` in the new code and from `paths.mjs` in
+  older CLI code (they agree), and the Codex rule's claim waits on the open Codex entry under Not
+  tested.
