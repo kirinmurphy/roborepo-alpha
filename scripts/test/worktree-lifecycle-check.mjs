@@ -979,6 +979,29 @@ try {
     assert.equal(proposedWorktreeFolder([{ path: "/work/repo/.claude/worktrees/app-owned", prunable: false }]), null);
   }
   {
+    // The default worktree folder, ~/.worktrees/<repo name>, is where agents put worktrees for a
+    // repository with no plans store and no confirmed folder, but it never turns on automatic
+    // removal by itself: a landed worktree there is only suggested.
+    const savedHome = process.env.HOME;
+    const home = path.join(root, "default-home");
+    process.env.HOME = home;
+    try {
+      const { main } = repository("default-only");
+      const inDefault = path.join(home, ".worktrees", "default-only", "landed");
+      git(main, "worktree", "add", "-q", "-b", "landed", inDefault);
+      commit(inDefault, "landed.txt", "landed\n");
+      git(main, "merge", "--squash", "landed");
+      git(main, "commit", "-qm", "squash landed");
+      const rows = await cleanupWorktrees({ cwd: main, stateRoot: path.join(root, "default-only-state"), apply: true, discover: async () => ({ instances: [] }) });
+      const row = rows.find((item) => item.branch === "landed");
+      assert.notEqual(row.action, "removed", "the default folder alone never removes a worktree");
+      assert.match(row.reason, /not in worktree folder/);
+      assert.equal(fs.existsSync(inDefault), true);
+    } finally {
+      process.env.HOME = savedHome;
+    }
+  }
+  {
     // A repository without plans-config.json: automatic removal stays inside the folder the user
     // confirmed when turning cleanup on, and suggests everything until then.
     const { main } = repository("optin");
