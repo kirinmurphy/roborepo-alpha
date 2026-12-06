@@ -199,26 +199,30 @@ sequenceDiagram
 | Session created / idle events | Runs sidecar `SessionStart` / `Stop` hooks |
 
 The plugin never answers `ask`, because it cannot tell whether a person is present, and
-`opencode run --auto` approves any `ask` that a policy did not mark as required. The guarded rows
-are `push-code`, `post-to-github`, `read-and-reply-on-github`, `delete-files`, and outside-repo
-access (`external_directory`). For a guarded request the plugin always answers `allow` or `deny`,
-so no static `ask` survives to be approved unattended. A core `ask` becomes `deny`, as on Codex;
-the person can still run the command themselves. A core `deny` on any request, guarded or not (a
-branch move or a merge on a protected checkout, say), is answered `deny`. For every other request
-the plugin answers nothing and OpenCode's own result stands.
+`opencode run --auto` approves any `ask` that a policy did not mark as required. It follows the
+core's answer on every request it sends to the core. The guarded rows are `push-code`,
+`post-to-github`, `read-and-reply-on-github`, `delete-files`, and outside-repo access
+(`external_directory`); for them the plugin always answers `allow` or `deny`, so no static `ask`
+survives to be approved unattended.
 
-The plugin answers `allow` for a guarded request only when the renderer marked the row raisable in
-the plugin's options and the condition below holds; otherwise it answers `deny`. A row is raisable
-when its resolved bucket is `allow`, so a person's override to `ask` or `deny`, or a bot identity
-that does not apply, keeps it from being raised. On OpenCode a person's `ask` on a guarded row
-therefore behaves as `deny`.
-
-| Request | Raised to `allow` only when the row is raisable and |
+| Core answers | Plugin answers |
 | --- | --- |
-| `git push` | The core allows **and** the shell environment the plugin will add carries `GIT_CONFIG_KEY_1` and `GH_CONFIG_DIR`, so the push runs as the bot with the pre-push backstop |
-| GitHub rows the bot identity lifts (`post-to-github`, `read-and-reply-on-github`) | The same bot variables are present in the shell environment |
-| `rm`, `git rm` | Every path argument resolves inside the current repo or a `temporaryLocations` path, and the core's push decision, run on the `rm` command, does not ask or deny (it asks before deletes in a checkout on a protected branch) |
-| `external_directory` (raisable when `repo-write-boundary` resolves to `allow`; its default is `ask`) | The core's write-scope decision does not deny (`allow` or `defer`). Under the default, every outside path other than the temporary locations, which the static rules already allow, is denied, including paths under harness homes that Claude leaves to its static rules |
+| `deny` | `deny`, on any request (a branch move or a merge on a protected checkout, say) |
+| `ask` | `deny`, on any request, as on Codex (for example `git reset --hard` or `git clean -f` in a protected checkout, which no permission row covers). The person can still run the command themselves |
+| `allow` | `allow`, except that a guarded row also needs its condition in the table below, else `deny` |
+| `defer` (no opinion) | On a guarded row, `allow` when the row is raisable and its condition holds, else `deny`. On any other request, nothing: OpenCode's static result stands |
+
+A row is raisable when the renderer marked it so in the plugin's options, which it does when the
+row's resolved bucket is `allow`. A person's override to `ask` or `deny`, or a bot identity that
+does not apply, keeps a row from being raised, so on OpenCode a person's `ask` on a guarded row
+behaves as `deny`.
+
+| Guarded request | Condition for `allow` |
+| --- | --- |
+| `git push` | The shell environment the plugin will add carries `GIT_CONFIG_KEY_1` and `GH_CONFIG_DIR`, so the push runs as the bot with the pre-push backstop |
+| GitHub rows the bot identity lifts (`post-to-github`, `read-and-reply-on-github`) | The same bot variables are present |
+| `rm`, `git rm` | Every path argument resolves inside the current repo or a `temporaryLocations` path |
+| `external_directory` (row `repo-write-boundary`, default `ask`) | None beyond the core's answer. The core allows reads of the primary checkout and sibling worktrees and the temporary locations, and asks for other outside paths, which the plugin then denies. It defers when `repo-write-boundary` is `allow` (the plugin allows) and for paths under harness homes (the plugin allows only if the row is raisable, so under the default they are denied, where Claude leaves them to its static rules) |
 
 Failure handling:
 
@@ -227,7 +231,6 @@ Failure handling:
 | Plugin fails to load (OpenCode skips it silently) | Static rules stay at `ask` for push, delete, and outside-repo access, so a person is asked; hard denies are policies. Under `--auto` those asks are approved: see Risks |
 | Core import fails, a hook command cannot start, times out, or prints invalid output | The bridge returns `deny` for the guarded request |
 | Plugin throws inside `permission.evaluate` | OpenCode's evaluation crashes and the tool does not run |
-| Core answers `ask` | The plugin returns `deny`, in interactive and `--auto` runs alike |
 
 ### Permission mapping
 
@@ -241,12 +244,12 @@ renders as a static `ask` that the plugin raises, never as a static `allow`.
 
 | Resolved bucket | OpenCode rendering |
 | --- | --- |
-| `deny` that applies to OpenCode (by default `rewrite-history`, `occupy-main`, `merge-pull-requests`, `change-github-directly`, `set-up-github-identity`, `read-secrets`, `edit-plans-store`, and `read-and-reply-on-github` while the bot identity is off) | `policies` entries `tool.use` deny, e.g. `shell:git push --force*`, `read:<secret path>`. No later layer can loosen them, and no plugin runs first |
+| `deny` that applies to OpenCode, except `repo-write-boundary` (by default `rewrite-history`, `occupy-main`, `merge-pull-requests`, `change-github-directly`, `set-up-github-identity`, `read-secrets`, `edit-plans-store`, and `read-and-reply-on-github` while the bot identity is off) | `policies` entries `tool.use` deny, e.g. `shell:git push --force*`, `read:<secret path>`. No later layer can loosen them, and no plugin runs first |
 | `allow` not from the bot identity (`commit-code`, `read-github`, `run-wrapped-commands`, and others) | `permissions` allow rules for the command globs |
 | `allow` from the bot identity (`push-code`, `post-to-github`, `read-and-reply-on-github`) | Static `ask`; the plugin raises it as in the table above |
 | `ask` (`pull-code`, `switch-branches`, `mutate-harness-config`, and `push-code` and `post-to-github` while the bot identity is off) | `permissions` ask rules; for `push-code` and `post-to-github` the plugin then answers `deny`, since they are guarded and not raisable |
 | `delete-files` | Static `ask` on OpenCode even though the floor leaves it alone when `writeScope` is declared, because write scope covers file tools, not shell `rm`; the plugin raises it as above |
-| `repo-write-boundary`, `read-scope`, `write-scope` | `external_directory` ask for `*`, then allow for the `temporaryLocations` paths; `read` and `edit` allow inside the project. This replaces OpenCode's allow-by-default outside access |
+| `repo-write-boundary`, `read-scope`, `write-scope` | `external_directory` rule for `*` in the boundary's resolved bucket (`ask` by default; a person's `deny` renders as a `permissions` deny, not a policy, so the later temporary-location allows still apply), then allow for the `temporaryLocations` paths; `read` and `edit` allow inside the project. This replaces OpenCode's allow-by-default outside access |
 | Claude-only or Codex-only rows (`sandbox-shell`, `go-online`, `reach-allowed-hosts`, `reach-claude-log-upload`) | Not rendered; OpenCode's `webfetch` and `websearch` keep their defaults |
 
 Rule order: broad defaults first, specific rules after, because the last match wins.
@@ -359,7 +362,7 @@ Phase 4: docs
 | `scripts/test/delivery-synthetic-provider-check.mjs`, `config-synthetic-provider-check.mjs`, `telemetry-synthetic-provider-check.mjs` pass unchanged | No new fixed-provider assumption |
 | A renderer test feeds the permissions inventory and asserts, with default buckets and the bot identity both on and off: every OpenCode-applicable `deny` behavior is a `tool.use` policy; `push-code`, `delete-files`, and `external_directory` render as `ask`; no lifted row renders a static `allow`; raisable rows are exactly those whose resolved bucket is `allow`. A person's override to `deny` renders as a policy deny and is not raisable | The floor holds when the plugin is absent |
 | The rendered `opencode.json` validates against OpenCode's published config schema, vendored with its version | OpenCode will not drop the file as malformed and fall back to allow-all |
-| The bridge conformance test from "Safeguards Run on Every Harness", run against the OpenCode plugin with a stubbed host: each raise-table condition met on a raisable row returns allow; a non-raisable row or an unmet condition returns deny; a non-guarded request gets no answer unless the core denies it, which returns deny; core ask and core deny, a failed core import, a crashed hook, a timeout, and invalid output all return deny | The plugin fails closed and raises only by the stated rules |
+| The bridge conformance test from "Safeguards Run on Every Harness", run against the OpenCode plugin with a stubbed host: every row of the core-answer table and the guarded-request conditions, on raisable and non-raisable rows, with and without the bot variables; plus a failed core import, a crashed hook, a timeout, and invalid output, which all return deny | The plugin fails closed and raises only by the stated rules |
 | A plugin test feeds `shell.create.before` a command the minimizer rewrites and asserts the rewritten command and the added variables | Minimizer and agent-shell environment reach the shell |
 | SQLite fixture test for `parse`, including a missing column | Transcripts degrade without throwing |
 | `npm test` and `bash scripts/doctor.sh` | Provider, registry, and paths are coherent |
@@ -404,8 +407,8 @@ until it passes the supported-harness guide says the `claude-agent` route is unv
   the plugin raises, even where the floor would leave them at `allow`. Reason: the identity reaches
   agent shells only through the plugin, and OpenCode skips a plugin that fails to load without
   telling anyone.
-- 2026-12-06: For guarded rows the plugin answers only `allow` or `deny`: a core `ask` and a
-  person's `ask` override both become `deny`, as on Codex. Reason: it cannot tell an unattended
+- 2026-12-06: The plugin never answers `ask`. A core `ask` on any request, and a person's `ask`
+  override on a guarded row, become `deny`, as on Codex. Reason: it cannot tell an unattended
   `--auto` run, which would approve the ask, from a person at the keyboard.
 - 2026-12-06: `delete-files` renders as a static `ask` on OpenCode regardless of the floor, because
   write scope does not cover shell deletes and OpenCode has no OS sandbox. Raised with the
