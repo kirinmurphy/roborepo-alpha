@@ -9,8 +9,10 @@
 //
 // The registry keeps `{ packages, disabled }`: `packages` holds explicit selections, `disabled`
 // explicit deselections (load-bearing for default-enabled packages). Files written before
-// `schemaVersion: 2` also listed every package an enable pulled in through `requires`; reading one
-// drops those ids from the roots, so they stay effective through their parent and turn off with it.
+// `schemaVersion: 2` also listed every package an enable pulled in through `requires`. Those cannot
+// be told apart from packages the user picked directly, so reading one keeps every listed id as a
+// root: a dependency may outlive its parent until it is disabled itself, but a direct choice is
+// never silently dropped.
 //
 // Both files also carry `sources`, a map from each listed package ID to the source it came from,
 // so every recorded package can say where it came from. Package IDs stay bare in the lists; the
@@ -19,7 +21,7 @@ import fs from "node:fs";
 import { appliedPackagesPath, enabledPackagesPath, writeJsonStateAtomic } from "./state-paths.mjs";
 import { recordConfigWrite } from "./write-log.mjs";
 import { loadPackageCatalog } from "./package-catalog.mjs";
-import { dropRequiredIds, requiredClosure } from "./package-graph.mjs";
+import { requiredClosure } from "./package-graph.mjs";
 import { BUILTIN_SOURCE_ID, LOCAL_SOURCE_ID } from "./package-sources.mjs";
 
 export const REGISTRY_SCHEMA_VERSION = 2;
@@ -102,12 +104,9 @@ export function readEnabledPackagesRegistry() {
   }
 }
 
-// The registry's explicit selections as roots. A version-1 file listed dependencies next to the
-// packages that required them; those are dropped here because they stay in the required closure.
-function explicitRootIds(catalog, registry) {
-  const packages = registry.packages || [];
-  if ((registry.schemaVersion ?? REGISTRY_SCHEMA_VERSION) >= REGISTRY_SCHEMA_VERSION) return [...new Set(packages)];
-  return dropRequiredIds(catalog, packages, { excluded: registry.disabled || [] });
+// The registry's explicit selections as roots: every listed id, whatever the schema version.
+function explicitRootIds(registry) {
+  return [...new Set(registry.packages || [])];
 }
 
 // Whether a package's own `defaultEnabled` counts. It does only where the developer did not fetch
@@ -125,7 +124,7 @@ export function isDefaultEnabled(pkg) {
 export function selectedRootIds(catalog, registry = readEnabledPackagesRegistry()) {
   const off = new Set(registry.disabled || []);
   const out = new Set();
-  for (const id of explicitRootIds(catalog, registry)) if (!off.has(id)) out.add(id);
+  for (const id of explicitRootIds(registry)) if (!off.has(id)) out.add(id);
   for (const pkg of catalog) {
     if (isDefaultEnabled(pkg) && !off.has(pkg.id)) out.add(pkg.id);
   }
@@ -177,7 +176,7 @@ export function ensureEnabledPackagesRegistry() {
 // deselection unconditionally, so a package that later becomes default-enabled doesn't silently
 // re-enable itself for someone who turned it off. The result stores roots only (version 2).
 export function withPackageSelection(catalog, registry, id, enabled) {
-  const packages = explicitRootIds(catalog, registry);
+  const packages = explicitRootIds(registry);
   const disabled = registry.disabled || [];
   return {
     exists: true,
@@ -204,7 +203,7 @@ export function forgetPackageIds(ids, catalog = loadPackageCatalog({ includeUnav
   const drop = new Set(ids);
   if (drop.size === 0) return;
   const registry = readEnabledPackagesRegistry();
-  const packages = explicitRootIds(catalog, registry);
+  const packages = explicitRootIds(registry);
   const remaining = (list) => list.filter((id) => !drop.has(id));
   if ([...registry.packages, ...registry.disabled].some((id) => drop.has(id))) {
     writeRegistry(remaining(packages), remaining(registry.disabled));
