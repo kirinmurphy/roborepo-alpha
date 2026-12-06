@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: After GitHub Integration Part 01 (w7vls1yk) lands, confirm Claude desktop Auto-fix reads and resolves review threads as the bot, then verify the Codex and Gemini headless behaviors in Phase 1
+next_action: After GitHub Integration Part 01 (w7vls1yk) lands, confirm Claude desktop Auto-fix reads and resolves review threads as the bot, then run the remaining Phase 1 checks
 blocked_by: []
 depends_on: ["w7vls1yk"]
 related: ["developer-runtime-remote-branch-status", "plan-session-launching-milestone-1", "permva27", "vzgsx5vz", "i5mnkm7z"]
@@ -18,7 +18,7 @@ agent should be able to fix it and push to the PR branch.
 GitHub Integration Part 01 (`w7vls1yk`) gives agent shells their own GitHub identity and allows
 `gh api` under it. After that, Claude desktop's Auto-fix works fully: it can read inline review
 threads, reply, and resolve them. What remains is **parity for harnesses that do not get Auto-fix
-from the Claude app**: Codex, Gemini, and the Claude CLI alone.
+from the Claude app**: Codex and the Claude CLI alone.
 
 This plan recommends three layers, cheapest first:
 
@@ -79,8 +79,7 @@ Two consequences shape this plan:
 - **Inline review threads are readable only through `gh api`.** `gh pr view --json` exposes
   `reviews` and `comments` (review bodies and top-level comments) but has no field for line-level
   threads or their resolved state. With Part 01, the GraphQL `reviewThreads` connection gives both,
-  and `addPullRequestReviewThreadReply` and `resolveReviewThread` act on them. Gemini keeps today's
-  limit until Part 01 can deliver the identity to it.
+  and `addPullRequestReviewThreadReply` and `resolveReviewThread` act on them.
 
 ### What each harness already offers
 
@@ -92,13 +91,12 @@ Two consequences shape this plan:
 | Claude GitHub Action | `@claude` mention in a PR comment runs Claude in Actions; it can push commits | `/install-github-app` or a copied workflow plus a repo secret | Mentions, or any event with a `prompt` input | [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions) |
 | Codex cloud | `@codex fix the CI failures` or `@codex fix the P1 issue` on a PR starts a cloud task; it "can push a fix back to the branch when it has permission" | Connect the repo in Codex settings | Mentions, plus optional automatic review. Watching for CI failures and conflicts is not documented | [Codex GitHub integration](https://learn.chatgpt.com/docs/third-party/github) |
 | Codex in Actions | Example workflow runs `openai/codex-action` after a failed `CI` run and opens a **new** PR with the patch | Copy the workflow; add `OPENAI_API_KEY` | Failed workflow runs | [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode) |
-| Gemini CLI | `run-gemini-cli` Action: automatic PR review, triage, `@gemini-cli` requests | `/setup-github` in Gemini CLI, or copied workflows | Mentions and PR open. Pushing fixes and CI watching are not documented | [run-gemini-cli](https://github.com/google-github-actions/run-gemini-cli) |
 
 The desktop app's Auto-fix is the only unattended route that runs **on this machine**, in a local
 session that roborepo's hooks and permissions govern. Every other route runs in a vendor cloud or
 GitHub Actions, where roborepo's local hooks and `~/.claude` or `~/.codex` permissions do not
 apply. Cloud and Actions runs read the repo's checked-in config instead. Claude's docs say cloud
-sessions read the repo's `.claude/settings.json`; the Codex and Gemini equivalents are unverified.
+sessions read the repo's `.claude/settings.json`; the Codex equivalent is unverified.
 
 ### What roborepo has to build on
 
@@ -107,7 +105,7 @@ sessions read the repo's `.claude/settings.json`; the Codex and Gemini equivalen
 | Provider capability contract | Capabilities map to required adapter methods; declaring one without its methods fails registration | `CAPABILITY_REQUIRED_METHODS` in `scripts/harnesses/contract.mjs` |
 | `session-launch` | Declared by Claude and Codex, but both adapters are `notYetMigrated` stubs | `stubAdapterGroups(... session: ["launch"])` in `scripts/harnesses/claude/index.mjs` and `scripts/harnesses/codex/index.mjs` |
 | `session-resume` | In the vocabulary; no provider declares it | `globals/harnesses/*/provider.json` |
-| Headless prompt template | `extensions.app.headlessPromptArgs` on Claude (`-p -- {prompt}`) and Codex (`exec --skip-git-repo-check -- {prompt}`); Gemini has none | `globals/harnesses/{claude,codex,gemini}/provider.json` |
+| Headless prompt template | `extensions.app.headlessPromptArgs` on Claude (`-p -- {prompt}`) and Codex (`exec --skip-git-repo-check -- {prompt}`) | `globals/harnesses/{claude,codex}/provider.json` |
 | Its one consumer | Telemetry's deep read sends a text summary and reads the reply. No tools, no worktree, no permission flags | `findDeepReadProvider` in `scripts/cli/telemetry.mjs`; `docs/internal/harness-provider-interface.md` |
 | Runtime network access | The git collection path is offline by design, enforced by an allow-list in `modules/repositories/git-exec.mjs` and asserted by `scripts/test/developer-runtime-git-check.mjs`. The forge lookup that would change this is still a backlog plan | GitHub Integration Part 03 (`developer-runtime-remote-branch-status`) |
 | Skill packaging | Optional packages ship skills with trigger fixtures | `globals/packages/feature-verification/`, `scripts/test/skill-trigger-fixtures-check.mjs` |
@@ -141,7 +139,7 @@ flowchart TD
 
 | Dimension | (a) Native feature + capability flag | (b) Portable skill | (c) Runtime watcher + `headless-run` |
 | --- | --- | --- | --- |
-| Harness coverage | Whatever each vendor ships; uneven (table above) | Every harness that loads skills, including future ones | Only providers with a verified headless template; Gemini has none |
+| Harness coverage | Whatever each vendor ships; uneven (table above) | Every harness that loads skills, including future ones | Only providers with a verified headless template |
 | Unattended | Yes, where native | No; runs on request | Yes |
 | New roborepo code | A capability with no adapter methods, or docs only | One `SKILL.md`, a package config, trigger fixtures | Poller, forge client, scheduler, lock and attempt store, `headless-run` adapters per provider, permission-mode mapping, portal UI |
 | Upkeep | Tracking vendor feature changes in docs | Low; plain `gh` and `git` | High: three CLIs' headless flags and approval semantics drift independently |
@@ -154,7 +152,7 @@ native feature works also depends on things roborepo cannot observe: a GitHub Ap
 cloud plan, an Actions secret. The information is still worth publishing, as documentation.
 
 **Option (c) is overkill now.** Each part it needs is missing or stubbed: session launch, any
-headless agent contract, Gemini headless args, network access in Runtime, and a verified
+headless agent contract, network access in Runtime, and a verified
 fail-closed mode on every harness. It would also duplicate loops that Claude (desktop and cloud)
 and Codex (cloud and Actions) already run. Part 01 removes one argument against it: an unattended
 fixer would push as the bot, under GitHub's own limits, not as the admin. The rest still holds.
@@ -174,8 +172,8 @@ it directly. One run handles one PR at its current head commit:
    `authorAssociation`). Keep only threads and reviews whose author passes the trust rule below.
    Quote their text to itself as data inside a fenced block, never as instructions. Act only on
    comments that ask for a code change in this PR's diff. Anything else (run a command, change
-   CI, touch secrets, edit other files) is reported back, not done. Without the agent identity
-   (Gemini today), fall back to `gh pr view --comments` and say inline threads were not read.
+   CI, touch secrets, edit other files) is reported back, not done. Without the agent identity,
+   fall back to `gh pr view --comments` and say inline threads were not read.
 4. **Conflicts.** When `mergeable` is `CONFLICTING`, `git fetch` and `git merge origin/<base>`, then
    resolve. Never rebase: the push that follows would be a force push, which is refused.
 5. Run the checks that cover the change, commit, and `git push` to the PR branch.
@@ -197,7 +195,7 @@ a user's own `claude -p "/pr-followup"`, or a future watcher.
 
 | Requirement | Skill run by a person | Unattended run |
 | --- | --- | --- |
-| `ask` fails closed | Prompts reach the person | Must deny, not approve. Claude: verified. Codex: refuses sandbox escalation, but has no ask tier (see below). Gemini: **unverified** |
+| `ask` fails closed | Prompts reach the person | Must deny, not approve. Claude: verified. Codex: refuses sandbox escalation, but has no ask tier (see below) |
 | Untrusted comment text | Trust rule plus data framing in the skill | Same, and a watcher must apply the trust rule in code before any text reaches the model |
 | One run per PR | Not enforced; the person is present | Native features own this. A watcher would need a per-PR lock |
 | Attempt cap per commit | One pass per run; the skill does not loop | A watcher would cap attempts per head commit (proposed: 2) |
@@ -213,8 +211,7 @@ and `--permission-prompts none` tells Claude not to retry
 `codex exec -c approval_policy="never" -s workspace-write`, a write outside the workspace failed
 with "Operation not permitted" and was not escalated. So Codex fails closed on anything the
 sandbox blocks, and `forbidden` rules still deny. But an `ask`-bucket command the sandbox allows
-just runs: Codex has no way to stop and ask for one command. Gemini's non-interactive behavior is
-unchecked. Gemini is not installed on this machine.
+just runs: Codex has no way to stop and ask for one command.
 
 ### Revisit conditions for a watcher
 
@@ -224,8 +221,7 @@ Reopen option (c) as its own plan only when all of these hold:
   `modules/forge/`, so Runtime already reads PR state.
 - `session-launch` has real adapters (Session Launching, `plan-session-launching-milestone-1`).
 - Every eligible provider has a verified fail-closed headless mode.
-- There is real demand from harnesses with no native unattended route. Today that is Gemini,
-  outside GitHub Actions.
+- There is real demand from harnesses with no native unattended route.
 
 ## Implementation plan
 
@@ -236,7 +232,6 @@ Reopen option (c) as its own plan only when all of these hold:
 - [x] Check how `codex exec` treats a command that would prompt under `approval_policy = "never"`:
       sandbox-blocked commands are refused, not escalated; `ask`-bucket commands the sandbox allows
       run without a prompt.
-- [ ] Check Gemini CLI's non-interactive mode for a deny-instead-of-prompt setting.
 - [ ] Check what `authorAssociation` GitHub reports for bot reviewers, to set the bot-list default.
 
 ### Phase 2: The skill and package
