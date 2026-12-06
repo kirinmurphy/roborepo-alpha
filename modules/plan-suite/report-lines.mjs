@@ -52,7 +52,9 @@ export function reportLines({ primary, snapshot, record, repositoryName, command
 function statusFor({ plan, command, outcome, approval }) {
   const spec = COMMAND_OUTCOMES[command];
   const name = `"${plan.title}"${plan.id ? ` (${plan.id})` : ""}`;
-  const line = (mark, words, folder) => `**${MARKS[mark]} ${words}: ${name}**${folder ? ` · stays in ${folder}` : ""}`;
+  // The status line stops at the plan's name; the folder goes on its own line under it, where the
+  // report adds the needs-you count. The blank line keeps them apart when rendered as Markdown.
+  const line = (mark, words, folder) => `**${MARKS[mark]} ${words}: ${name}**${folder ? `\n\nStays in ${folder}` : ""}`;
   const failed = () => line("failed", spec.failed, spec.stays ? folderName(plan.lifecycle) : null);
   // --outcome not-done can only lower a status: every case below that is not already a failure
   // becomes the command's failure wording.

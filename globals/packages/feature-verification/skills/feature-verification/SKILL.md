@@ -125,7 +125,9 @@ What changed, then the Record, with the check lines last. Use the user's words f
 not file or function names they have not seen. Code-level detail waits until asked.
 
 ```text
-✅ Search now filters as you type · needs you: nothing
+✅ Search now filters as you type
+
+Needs you: nothing
 
 ━━ What changed ━━━━
 Opened the shop page → typed "tea" → list narrowed to 2 items

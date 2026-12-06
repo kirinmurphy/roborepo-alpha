@@ -24,7 +24,7 @@ const MAX_RULE_LINES = 100;
 // The closing report shape. The plan suite's report template states the last two sentences in the
 // same words (plan-suite-skills-check.mjs), so plan and no-plan reports count alike.
 const REPORT_SECTIONS = ["Status line", "Plan summary", "Terms (skip if familiar)", "What changed", "Needs you", "Confirm or update", "Next step", "Record"];
-const NEEDS_YOU_COUNT = "The status line ends with ` · needs you: <n>`, the number of items under Needs you, or ` · needs you: nothing`.";
+const NEEDS_YOU_COUNT = "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>` to its end.";
 const CONFIRM_OR_UPDATE = "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.";
 const MARKERS = ["impact-awareness", "skill-visibility"];
 

@@ -44,7 +44,7 @@ raises it. Pass `--base <branch>` when the base is not `main`.
 Copy its `statusLine`, `nextSteps`, and `record` unchanged. The status line marks the outcome ✅,
 🟡, or ⛔ and names the plan; each next step is a prompt to paste, with its label when it has one;
 the record holds the plan's path when no prompt carries it, and its branch. The only addition is
-the needs-you count after the status line. When the command exits 1 because the plan does not
+the needs-you line under the status line. When the command exits 1 because the plan does not
 resolve, write the ⛔ status line yourself, with the reason and the path of any draft file.
 
 ## Shape
@@ -53,7 +53,7 @@ The response output rules' closing report, with these plan columns:
 
 | Section | In a plan report |
 | --- | --- |
-| Status line | The command's `statusLine`, then the needs-you count |
+| Status line | The command's `statusLine`, then the needs-you line |
 | Plan summary | One sentence a cold reader understands on the plan's goal, never this run's outcome. Write it fresh rather than copying the plan's Summary |
 | Terms (skip if familiar) | One line per term, as Terms below describes |
 | What changed | Each change as something a person would notice, outcome first, as bullets or a diagram. Visual evidence goes here. Sections the command adds follow it |
@@ -62,7 +62,7 @@ The response output rules' closing report, with these plan columns:
 | Next step | Each of the command's `nextSteps`, fenced, under its label |
 | Record | The command's `record`, plus one line for each fact the reader needs that no other section shows, such as a pull request link or a server left running |
 
-The status line ends with ` · needs you: <n>`, the number of items under Needs you, or ` · needs you: nothing`.
+Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>` to its end.
 Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.
 
 Lines other rules fix at the end of a reply, such as `Verified:` lines, follow the Record.

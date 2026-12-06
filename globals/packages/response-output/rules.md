@@ -70,7 +70,7 @@ Skip empty sections; open each after the status line with a labelled rule: `━�
 
 | Section | Holds |
 | --- | --- |
-| Status line | A mark and the outcome of this run, then the needs-you count |
+| Status line | A mark and the outcome of this run, ending at the name of the plan or work; the needs-you line goes under it |
 | Plan summary | Plan commands only: one sentence on the plan's goal, never this run's outcome |
 | Terms (skip if familiar) | One line per term the reader may not know; explain terms only here |
 | What changed | Bullets or a diagram |
@@ -82,7 +82,7 @@ Skip empty sections; open each after the status line with a labelled rule: `━�
 Marks: ✅ the work reached its goal; 🟡 it is done and waits only on the reader's decision; ⛔ it
 did not reach its goal, and Needs you says what is missing.
 
-The status line ends with ` · needs you: <n>`, the number of items under Needs you, or ` · needs you: nothing`.
+Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>` to its end.
 Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.
 When a command prints a status line, next step, or record, copy its lines unchanged.
 

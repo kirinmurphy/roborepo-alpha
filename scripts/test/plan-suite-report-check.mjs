@@ -67,7 +67,7 @@ try {
   // ── Status line: every --command against every folder ───────────────────────────────────────
   const name = (title, id) => `"${title}" (${id})`;
   const ok = (words, title, id) => `**✅ ${words}: ${name(title, id)}**`;
-  const no = (words, title, id, folder) => `**⛔ ${words}: ${name(title, id)}**${folder ? ` · stays in ${folder}` : ""}`;
+  const no = (words, title, id, folder) => `**⛔ ${words}: ${name(title, id)}**${folder ? `\n\nStays in ${folder}` : ""}`;
   const waiting = (title, id) => `**🟡 Awaiting your approval: ${name(title, id)}**`;
   const status = {
     back0001: {
