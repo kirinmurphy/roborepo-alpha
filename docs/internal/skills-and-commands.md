@@ -78,7 +78,9 @@ Examples:
   finding. `plan-review` applies the same rubric once more after syncing base,
   fixes in the same session, and records human approval; `plan-close` uses
   it too. `implementation-review` is a dependency-only package that
-  `plan-suite` requires.
+  `plan-suite` requires. So is `merged-pr-wrapup`, which `plan-close` and
+  `quick-change-close` load to run `roborepo delivery wrap-up` after a merge
+  and read its report.
   Deterministic plan rules live in `roborepo plans validate`, the lifecycle
   transitions (`roborepo plans promote|start|submit|reopen|close|archive`),
   `roborepo plans init|show|save|approve|config namespaces`, and
@@ -114,6 +116,7 @@ Current generated examples:
 - `/plan-review` -> `plan-review`
 - `/plan-close` -> `plan-close`
 - `/plan-archive` -> `plan-archive`
+- `/quick-change-close` -> `quick-change-close`
 - `/tighten` -> `tighten`
 
 ## Standalone Slash Commands

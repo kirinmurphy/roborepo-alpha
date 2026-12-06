@@ -17,7 +17,9 @@ import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repo
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 
-export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", remove = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
+// `baseRef` names the full ref landing is checked against, for a caller that already chose one (a
+// wrap-up that could not update the local base checks the remote branch instead).
+export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
   const mainPath = mainCheckout(cwd);
   if (!mainPath) throw new Error("a non-bare Git checkout is required");
   const gitDir = path.join(mainPath, ".git");
@@ -26,7 +28,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
   const recorded = plan ? findPlanAbsorbingCommit(mainPath, plan) : null;
   // A plan closes against the local base branch, so its cleanup checks landing there too. The
   // absorbing commit is often still unpushed when /plan-close runs, and `origin/HEAD` would miss it.
-  const landingBase = plan ? `refs/heads/${base}` : null;
+  const landingBase = baseRef || (plan ? `refs/heads/${base}` : null);
   if (plan && !scopedName) throw new Error(`plan not found or has no worktree: ${plan}`);
   const worktrees = linkedWorktrees(gitDir);
   const selectedBranch = remove;

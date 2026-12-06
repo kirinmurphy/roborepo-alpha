@@ -1,0 +1,482 @@
+// `roborepo delivery wrap-up`: every step that follows a merged pull request, for quick changes
+// (branch mode) and closed plans (plan mode), in one place. It orders steps other modules own:
+//
+//   target -> update main -> merge evidence -> landing -> CI -> post-merge commands
+//          -> stop servers -> remote branch -> guarded cleanup (moving untracked leftovers once)
+//
+// A refusal in the first five steps keeps the worktree, local branch, and remote branch. A refused
+// update-main or a failed post-merge command is reported and the run continues. After the servers
+// step, a server still running keeps everything after it, and a cleanup guard keeps the worktree
+// and local branch (the remote branch is gone by then, which is safe because landing is proven).
+// Work already done reports `skipped`, so a rerun is safe.
+import fs from "node:fs";
+import path from "node:path";
+import { forgeProviderById, providerForRemoteUrl } from "../forge/index.mjs";
+import { runGitProcess } from "../repositories/git-exec.mjs";
+import { linkedWorktrees } from "../repositories/worktree-inventory.mjs";
+import { inspectBranchLanding, inspectCommitLanding } from "../repositories/worktree-landed.mjs";
+import { removeLandedBranch } from "../repositories/worktree-removal.mjs";
+import { buildRepositoryPlanSnapshot, selectRepositoryPlan } from "../plan-suite/index.mjs";
+import { planLanding, recordedAbsorbingCommit } from "../plan-suite/landing-gate.mjs";
+import { linkedWorktreeNamed } from "../plan-suite/plan-git.mjs";
+import { stopPlanServers } from "../plan-suite/stop-servers.mjs";
+import { stopCheckoutServers } from "../developer-runtime/stop.mjs";
+import { scratchRoot } from "../retention/registry.mjs";
+import { cleanupWorktrees } from "../../scripts/cli/worktree-cleanup.mjs";
+import { activeWorktreeNames } from "../../scripts/cli/worktree-policy.mjs";
+import { openScratchFolder } from "../../scripts/cli/scratch.mjs";
+import { STATE_ROOT } from "../../scripts/cli/paths.mjs";
+import { fetchTrackingRefs } from "./operations.mjs";
+import { POST_MERGE_FILE, readPostMergeCommands, runPostMergeCommands } from "./post-merge-commands.mjs";
+import { primaryCheckout, remoteDefaultBranch, updateMain } from "./update-main.mjs";
+
+export const WRAP_UP_STEPS = Object.freeze(["target", "update-main", "merge-evidence", "landing", "ci", "post-merge", "servers", "remote-branch", "cleanup"]);
+// Conclusions that mean a run found a problem. A cancelled or skipped run is reported, not refused:
+// a newer push or a concurrency group cancels runs that found nothing.
+const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
+const short = (sha) => (sha ? sha.slice(0, 12) : "(none)");
+
+async function git(cwd, args) {
+  return runGitProcess(cwd, args);
+}
+
+// The forge calls for this repo's remote: `{ pullRequests, repo }`, or null when no provider with
+// pull requests serves it.
+async function defaultForge({ primary, remote }) {
+  const urls = await git(primary, ["remote", "get-url", "--all", remote]);
+  if (!urls.ok) return null;
+  const found = providerForRemoteUrl(urls.stdout.trim());
+  if (!found?.provider.manifest.capabilities.includes("pull-requests")) return null;
+  return { pullRequests: forgeProviderById(found.provider.id).adapters.pullRequests, repo: `${found.host}/${found.repo}` };
+}
+
+const DEFAULTS = Object.freeze({
+  forge: defaultForge,
+  stop: stopCheckoutServers,
+  stopPlan: stopPlanServers,
+  discover: undefined,
+  callerPids: null,
+  stateRoot: STATE_ROOT,
+  onCommandStart: () => {},
+});
+
+class Report {
+  constructor({ mode, dryRun }) {
+    this.mode = mode;
+    this.dryRun = dryRun;
+    this.target = null;
+    this.steps = [];
+  }
+
+  add(step, status, summary, evidence = {}) {
+    this.steps.push({ step, status, summary, evidence });
+    return status;
+  }
+
+  // Every step not reached is listed as not run, so a reader sees where the run stopped.
+  finish() {
+    const done = new Set(this.steps.map((row) => row.step));
+    for (const step of WRAP_UP_STEPS) if (!done.has(step)) this.steps.push({ step, status: "not-run", summary: "not run: an earlier step stopped the wrap-up", evidence: {} });
+    this.steps.sort((a, b) => WRAP_UP_STEPS.indexOf(a.step) - WRAP_UP_STEPS.indexOf(b.step));
+    const settled = this.steps.every((row) => row.status === "ok" || row.status === "skipped");
+    return {
+      ok: this.steps.every((row) => row.status !== "refused" && row.status !== "failed"),
+      mode: this.mode,
+      dryRun: this.dryRun,
+      target: this.target,
+      steps: this.steps,
+      safeToArchive: settled && !this.dryRun,
+    };
+  }
+}
+
+// Options: `branch` or `plan` (neither: the current worktree's branch), `remote`, `base` (default: the
+// remote's default branch), `dryRun`, and
+// `deps` to replace the forge, server, and state hooks in tests.
+export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, remote = "origin", base: requestedBase = null, dryRun = false, deps = {} } = {}) {
+  if (branch && plan) throw new Error("Pass --branch or --plan, not both");
+  const d = { ...DEFAULTS, ...deps };
+  const report = new Report({ mode: plan ? "plan" : "branch", dryRun });
+  const primary = await primaryCheckout(cwd);
+  const forge = await d.forge({ primary, remote });
+
+  // Target.
+  const base = requestedBase ?? await remoteDefaultBranch(primary, remote);
+  const target = plan ? await planTarget(primary, cwd, plan) : await branchTarget(primary, cwd, branch);
+  report.target = target.public;
+  if (!target.refusal && !plan && target.branch === base) target.refusal = `${base} is the default branch; name the merged branch with --branch`;
+  if (target.refusal) {
+    report.add("target", "refused", target.refusal, target.evidence);
+    return report.finish();
+  }
+  report.add("target", "ok", target.summary);
+
+  // Update main. A refusal is reported, and the evidence is read from the remote branch instead.
+  let baseRef = `refs/heads/${base}`;
+  if (dryRun) {
+    await fetchTrackingRefs(primary, remote);
+    baseRef = `refs/remotes/${remote}/${base}`;
+    report.add("update-main", "ok", `would fast-forward ${base} to ${remote}/${base}; this dry run reads ${remote}/${base} instead`);
+  } else {
+    const updated = await updateMain(primary, remote, { base });
+    if (updated.ok) {
+      report.add("update-main", "ok", updated.status === "updated"
+        ? `fast-forwarded ${base} from ${short(updated.before)} to ${short(updated.after)}`
+        : `${base} is already up to date at ${short(updated.before)}`, { before: updated.before, after: updated.after });
+    } else {
+      baseRef = `refs/remotes/${remote}/${base}`;
+      report.add("update-main", "refused", `${updated.reason}; checked against ${remote}/${base} instead. Run yourself: ${updated.command}`, { reason: updated.reason, command: updated.command });
+    }
+  }
+  const tip = target.branch ? await revParse(primary, `refs/heads/${target.branch}`) : null;
+
+  // Merge evidence (branch mode): the merged pull request for this branch, into the default branch,
+  // at the commit this branch holds.
+  let mergedPullRequest = null;
+  if (plan) {
+    report.add("merge-evidence", "skipped", "plan mode: /plan-close already checked approval and landing");
+  } else {
+    const evidence = await mergeEvidence({ primary, forge, target, base, tip });
+    if (evidence.refusal) {
+      report.add("merge-evidence", "refused", evidence.refusal, evidence.details);
+      return report.finish();
+    }
+    mergedPullRequest = evidence.pr;
+    report.add("merge-evidence", "ok", `pull request #${evidence.pr.number} merged into ${base} at ${short(evidence.pr.mergeCommit?.oid)}`, { number: evidence.pr.number, url: evidence.pr.url, mergeCommit: evidence.pr.mergeCommit?.oid ?? null, head: evidence.pr.headRefOid });
+  }
+
+  // Landing.
+  const landing = await proveLanding({ primary, target, baseRef, tip, mergedPullRequest });
+  if (landing.status === "refused") {
+    report.add("landing", "refused", landing.summary, landing.evidence);
+    return report.finish();
+  }
+  report.add("landing", landing.status, landing.summary, landing.evidence);
+
+  // CI on the base branch, for the merge commit or the absorbing commit.
+  const ciCommit = mergedPullRequest?.mergeCommit?.oid || landing.evidence.absorbingCommit || target.recordedAbsorbingCommit || null;
+  const ci = await readCi({ forge, commit: ciCommit, cwd: primary });
+  if (ci.status === "refused") {
+    report.add("ci", "refused", ci.summary, ci.evidence);
+    return report.finish();
+  }
+  report.add("ci", ci.status, ci.summary, ci.evidence);
+
+  // Repo post-merge commands, read from the base branch the run just checked.
+  const declared = await readPostMergeCommands(primary, baseRef);
+  if (declared.errors.length) {
+    report.add("post-merge", "failed", `${POST_MERGE_FILE} is invalid, so no command ran: ${declared.errors.join("; ")}`, { errors: declared.errors });
+  } else if (!declared.commands.length) {
+    report.add("post-merge", "skipped", declared.found ? `${POST_MERGE_FILE} lists no commands` : `the repo has no ${POST_MERGE_FILE}`);
+  } else if (dryRun) {
+    report.add("post-merge", "ok", `would run: ${declared.commands.map((command) => command.argv.join(" ")).join("; ")}`, { commands: declared.commands });
+  } else {
+    const results = await runPostMergeCommands(primary, declared.commands, { onStart: d.onCommandStart });
+    const failed = results.filter((result) => !result.ok);
+    report.add("post-merge", failed.length ? "failed" : "ok", failed.length
+      ? `${failed.length} of ${results.length} command${results.length === 1 ? "" : "s"} failed: ${failed.map((result) => `${result.name} (${result.exitCode ?? result.error})`).join(", ")}`
+      : `ran ${results.map((result) => result.name).join(", ")}`, { results });
+  }
+
+  // Dev servers running from the worktree. One that keeps running keeps everything after it.
+  const servers = await stopServers({ d, target, plan, primary, dryRun });
+  report.add("servers", servers.status, servers.summary, servers.evidence);
+  if (servers.status === "refused") return report.finish();
+
+  // Remote branch.
+  const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, tip, dryRun });
+  report.add("remote-branch", deleted.status, deleted.summary, deleted.evidence);
+
+  // Guarded cleanup, with untracked leftovers moved to scratch once.
+  const cleaned = await cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, dryRun });
+  report.add("cleanup", cleaned.status, cleaned.summary, cleaned.evidence);
+  return report.finish();
+}
+
+async function revParse(cwd, ref) {
+  const result = await git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return result.ok ? result.stdout.trim() : null;
+}
+
+function worktreeFor(primary, { name = null, branch = null }) {
+  return linkedWorktrees(path.join(primary, ".git"))
+    .find((item) => !item.prunable && ((name && item.name === name) || (branch && item.branch === branch))) ?? null;
+}
+
+// The open plan that names `worktreeName`, by id, for the refusal; null when none can be named.
+function owningPlan(primary, worktreeName) {
+  try {
+    const { plans } = buildRepositoryPlanSnapshot({ cwd: primary });
+    return plans.find((record) => ["active", "review"].includes(record.plan.lifecycle) && record.plan.worktree === worktreeName)?.plan ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function branchTarget(primary, cwd, requested) {
+  let branch = requested;
+  if (!branch) {
+    const current = await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    if (!current.ok) return { public: { branch: null }, refusal: "the current checkout has no branch checked out; pass --branch <name>" };
+    branch = current.stdout.trim();
+  }
+  if (branch.startsWith("-") || !(await git(primary, ["check-ref-format", `refs/heads/${branch}`])).ok) {
+    return { public: { branch }, refusal: `not a valid branch name: ${JSON.stringify(branch)}` };
+  }
+  const worktree = worktreeFor(primary, { branch });
+  const name = worktree?.name ?? branch;
+  const publicTarget = { branch, worktree: worktree ? { name: worktree.name, path: worktree.path } : null };
+  const claims = activeWorktreeNames(primary);
+  if (claims.has(name)) {
+    if (claims.unreadable) return { public: publicTarget, refusal: "the plans store could not be read, so it is unknown whether a plan owns this branch; run roborepo plans init, then retry" };
+    const owner = owningPlan(primary, name);
+    return { public: publicTarget, refusal: `an unfinished plan${owner ? ` (${owner.id}, ${owner.relativePath})` : ""} owns worktree ${name}; wrap it up with /plan-close${owner ? ` ${owner.id}` : ""}`, evidence: { plan: owner?.id ?? null } };
+  }
+  return {
+    public: publicTarget,
+    branch,
+    worktree,
+    summary: worktree ? `branch ${branch} in worktree ${worktree.path}` : `branch ${branch} (its worktree is already gone)`,
+  };
+}
+
+async function planTarget(primary, cwd, selector) {
+  let record;
+  try {
+    record = selectRepositoryPlan(buildRepositoryPlanSnapshot({ cwd: primary }), selector, { cwd });
+  } catch (error) {
+    return { public: { plan: selector }, refusal: error.message };
+  }
+  const planInfo = { id: record.plan.id, path: record.plan.relativePath, lifecycle: record.plan.lifecycle };
+  if (record.plan.lifecycle !== "completed") {
+    return { public: { plan: planInfo }, refusal: `plan ${planInfo.id} is in ${planInfo.lifecycle}/, not completed/; /plan-close closes it before wrapping up` };
+  }
+  const name = record.plan.worktree || null;
+  const found = name ? linkedWorktreeNamed(primary, name) : null;
+  const worktree = found && !found.reserved ? worktreeFor(primary, { name }) : null;
+  const markdown = fs.readFileSync(record.absolutePath, "utf8");
+  return {
+    public: { plan: planInfo, branch: found?.branch ?? null, worktree: worktree ? { name, path: worktree.path } : name ? { name, path: null } : null },
+    record,
+    markdown,
+    branch: found?.branch ?? null,
+    worktree,
+    worktreeName: name,
+    recordedAbsorbingCommit: recordedAbsorbingCommit(markdown),
+    summary: !name ? `plan ${planInfo.id} was implemented on the base branch; it has no worktree`
+      : worktree ? `plan ${planInfo.id}, worktree ${name} on branch ${found.branch}`
+        : `plan ${planInfo.id}, worktree ${name} (already gone)`,
+  };
+}
+
+async function mergeEvidence({ primary, forge, target, base, tip }) {
+  if (!forge) return { refusal: "the remote is not on a Git host RoboRepo can read pull requests from, so the merge cannot be proven" };
+  const prs = await forge.pullRequests.findMergedPullRequests(primary, forge.repo, target.branch);
+  const pr = Array.isArray(prs) ? prs.find((item) => item.headRefName === target.branch && !item.isCrossRepository) : null;
+  if (!pr) return { refusal: `no merged pull request from ${target.branch} was found` };
+  const problems = [];
+  if (pr.state !== "MERGED") problems.push(`state is ${pr.state}, expected MERGED`);
+  if (pr.baseRefName !== base) problems.push(`it merged into ${pr.baseRefName}, not ${base}`);
+  if (!pr.mergeCommit?.oid) problems.push("the host reports no merge commit");
+  if (tip && tip !== pr.headRefOid) {
+    const late = await git(primary, ["log", "--oneline", "--no-decorate", `${pr.headRefOid}..${tip}`]);
+    const lines = late.ok ? late.stdout.trim().split("\n").filter(Boolean) : [];
+    problems.push(lines.length
+      ? `the local branch has commits made after the pull request's head ${short(pr.headRefOid)}, which never reached ${base}: ${lines.join("; ")}`
+      : `the local branch is at ${short(tip)}, not the pull request's head ${short(pr.headRefOid)}`);
+  }
+  if (problems.length) return { refusal: `pull request #${pr.number}: ${problems.join("; ")}`, details: { number: pr.number, url: pr.url, head: pr.headRefOid, tip } };
+  return { pr };
+}
+
+async function proveLanding({ primary, target, baseRef, tip, mergedPullRequest }) {
+  if (!target.branch || !tip) {
+    if (target.record && !target.worktreeName) return { status: "skipped", summary: "implemented on the base branch", evidence: { absorbingCommit: null } };
+    return { status: "skipped", summary: "the local branch is already gone", evidence: { absorbingCommit: target.recordedAbsorbingCommit ?? null } };
+  }
+  let landing;
+  if (target.record) {
+    landing = await planLanding({ primary, record: target.record, base: baseRef, branch: target.branch, markdown: target.markdown });
+  } else {
+    landing = await inspectBranchLanding(primary, target.branch, { base: baseRef });
+    // A fast-forward merge puts the branch's commits on the base's own line, which the branch check
+    // cannot tell from a branch with no work. The merged pull request at this tip rules that out.
+    if (landing.reason === "no own work" && mergedPullRequest?.headRefOid === tip) landing = await inspectCommitLanding(primary, tip, { base: baseRef });
+  }
+  const evidence = { base: baseRef, tip, absorbingCommit: landing.absorbingCommit ?? null, reused: Boolean(landing.reused) };
+  if (!landing.landed) return { status: "refused", summary: `${target.branch} has not landed in ${baseRef}: ${landing.reason}`, evidence: { ...evidence, reason: landing.reason } };
+  return { status: "ok", summary: `${target.branch} landed in ${baseRef.replace(/^refs\/(heads|remotes)\//, "")} at ${short(landing.absorbingCommit)}${landing.reused ? " (recorded commit verified)" : ""}`, evidence };
+}
+
+async function readCi({ forge, commit, cwd }) {
+  if (!commit) return { status: "skipped", summary: "no merge or absorbing commit to read CI for", evidence: {} };
+  if (!forge) return { status: "skipped", summary: "the remote is not on a Git host RoboRepo can read CI from", evidence: { commit } };
+  const runs = await forge.pullRequests.commitCheckRuns(cwd, forge.repo, commit);
+  const failed = runs.filter((run) => run.status === "completed" && FAILED_CONCLUSIONS.has(run.conclusion));
+  const running = runs.filter((run) => run.status !== "completed");
+  const evidence = { commit, runs: runs.map(({ id, name, status, conclusion, url }) => ({ id, name, status, conclusion, url })) };
+  if (failed.length) return { status: "refused", summary: `CI failed for ${short(commit)}: ${failed.map((run) => `${run.name ?? run.id} (${run.conclusion}) ${run.url}`).join(", ")}`, evidence };
+  if (!runs.length) return { status: "ok", summary: `no CI runs for ${short(commit)}`, evidence };
+  return { status: "ok", summary: running.length ? `${running.length} CI run${running.length === 1 ? "" : "s"} still in progress for ${short(commit)}, none failed` : `CI passed for ${short(commit)}`, evidence };
+}
+
+function serverResults(result) {
+  return (result.servers || []).map(({ pid, ports, result: outcome }) => ({ pid, ports, result: outcome }));
+}
+
+async function stopServers({ d, target, plan, primary, dryRun }) {
+  if (!target.worktree || !fs.existsSync(target.worktree.path)) return { status: "skipped", summary: "no worktree, so no servers to stop", evidence: {} };
+  const result = plan
+    ? await d.stopPlan({ cwd: primary, selector: target.record.plan.id, dryRun })
+    : await d.stop(target.worktree.path, { dryRun });
+  const servers = serverResults(result);
+  if (!result.ok) {
+    const left = servers.filter((server) => ["still-running", "failed"].includes(server.result));
+    return { status: "refused", summary: `${left.length === 1 ? "a server" : `${left.length} servers`} did not stop (pid ${left.map((server) => server.pid).join(", ")}); stop ${left.length === 1 ? "it" : "them"}, then rerun`, evidence: { servers } };
+  }
+  if (result.supported === false) return { status: "skipped", summary: `server discovery is not supported here: ${(result.warnings || []).join("; ")}`, evidence: { servers } };
+  if (!servers.length) return { status: "skipped", summary: "no dev servers were running from the worktree", evidence: { servers } };
+  const verb = dryRun ? "would stop" : "stopped";
+  return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}`, evidence: { servers } };
+}
+
+async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, tip, dryRun }) {
+  if (!target.branch) return { status: "skipped", summary: "the branch name is unknown because its worktree is gone", evidence: {} };
+  if (target.branch === base) return { status: "skipped", summary: `${target.branch} is the default branch; it is never deleted`, evidence: {} };
+  if (!forge) return { status: "skipped", summary: "the remote is not on a Git host RoboRepo can delete branches on", evidence: {} };
+  // The tracking ref is as of this run's fetch. A remote branch holding commits that did not land is
+  // kept: someone pushed work after the merge.
+  const remoteTip = await revParse(primary, `refs/remotes/${remote}/${target.branch}`);
+  if (remoteTip && remoteTip !== tip) {
+    const covered = async (ref) => ref && (await git(primary, ["merge-base", "--is-ancestor", remoteTip, ref])).code === 0;
+    if (!await covered(tip) && !await covered(baseRef)) {
+      return { status: "refused", summary: `${remote}/${target.branch} is at ${short(remoteTip)}, which is not in ${base}; it was kept`, evidence: { remoteTip } };
+    }
+  }
+  if (dryRun) return { status: "ok", summary: `would delete ${target.branch} on the remote if it still exists`, evidence: {} };
+  const outcome = await forge.pullRequests.deleteBranch(primary, forge.repo, target.branch);
+  if (outcome === "already-gone") return { status: "skipped", summary: `${target.branch} was already deleted on the remote`, evidence: { outcome } };
+  await git(primary, ["update-ref", "-d", `refs/remotes/${remote}/${target.branch}`]);
+  return { status: "ok", summary: `deleted ${target.branch} on the remote`, evidence: { outcome } };
+}
+
+function cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, dryRun }) {
+  return {
+    cwd: primary,
+    currentPath: cwd,
+    stateRoot: d.stateRoot,
+    apply: !dryRun,
+    remove: target.worktree?.name ?? target.worktreeName ?? target.branch,
+    confirm: true,
+    baseRef,
+    ...(plan ? { plan: target.record.plan.id, base } : {}),
+    ...(d.discover ? { discover: d.discover } : {}),
+    ...(d.callerPids ? { callerPids: d.callerPids } : {}),
+  };
+}
+
+const describeRow = (row) => [row.action, row.reason].filter(Boolean).join(": ");
+
+async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, dryRun }) {
+  if (plan && !target.worktreeName) return { status: "skipped", summary: "the plan has no worktree to remove", evidence: {} };
+  const options = cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, dryRun });
+  // Read again: the `post-merge` cleanup hook that update-main's fast-forward can start may have
+  // removed the worktree, its branch, or both since the run began.
+  const worktree = target.worktree ? worktreeFor(primary, { name: target.worktree.name }) : null;
+  const currentTip = target.branch ? await revParse(primary, `refs/heads/${target.branch}`) : null;
+  if (!worktree) {
+    if (!target.branch || !currentTip) {
+      // A removal that left its branch behind is retried; otherwise there is nothing left.
+      if (!options.remove) return { status: "skipped", summary: "the worktree and branch are already gone", evidence: {} };
+      const [retry] = await cleanupWorktrees(options);
+      if (retry?.action === "removed") return { status: "ok", summary: "retired the branch an earlier removal left behind", evidence: { rows: [retry] } };
+      return { status: "skipped", summary: "the worktree and branch are already gone", evidence: { rows: [retry] } };
+    }
+    const [retry] = await cleanupWorktrees(options);
+    if (retry?.action === "removed") return { status: "ok", summary: `deleted local branch ${target.branch}`, evidence: { rows: [retry] } };
+    if (landing.status !== "ok" || currentTip !== tip) {
+      return { status: "refused", summary: `kept local branch ${target.branch}: it moved or its landing was not proven in this run`, evidence: { rows: [retry] } };
+    }
+    if (dryRun) return { status: "ok", summary: `would delete local branch ${target.branch}`, evidence: { rows: [retry] } };
+    const removed = await removeLandedBranch(primary, target.branch, { stateRoot: d.stateRoot, tip });
+    return removed.ok
+      ? { status: "ok", summary: `deleted local branch ${target.branch}`, evidence: {} }
+      : { status: "refused", summary: `kept local branch ${target.branch}: ${removed.reason}`, evidence: {} };
+  }
+
+  let [row] = await cleanupWorktrees(options);
+  const evidence = { rows: [row] };
+  if (row?.action === "removed") return { status: "ok", summary: `removed worktree ${row.path} and branch ${row.branch}`, evidence };
+  if (dryRun && row?.eligible) return { status: "ok", summary: `would remove worktree ${row.path} and branch ${row.branch}`, evidence };
+
+  // Leftovers: a landed worktree whose only remaining paths Git never tracked.
+  if (row?.state !== "landed" || !row.remainingPaths?.length) {
+    return { status: "refused", summary: `kept worktree ${worktree.path}: ${describeRow(row ?? {}) || "cleanup reported nothing"}`, evidence };
+  }
+  const tracked = await trackedPaths(worktree.path, row.remainingPaths);
+  if (tracked.error) return { status: "refused", summary: `kept worktree ${worktree.path}: could not tell which leftovers Git tracks (${tracked.error})`, evidence };
+  if (tracked.paths.length) {
+    return { status: "refused", summary: `kept worktree ${worktree.path}: tracked changes never reached ${base}: ${tracked.paths.join(", ")}`, evidence: { ...evidence, trackedPaths: tracked.paths } };
+  }
+  const name = `wrapup-${worktree.name}`.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 100);
+  if (dryRun) {
+    return { status: "ok", summary: `would move ${row.remainingPaths.length} untracked leftover${row.remainingPaths.length === 1 ? "" : "s"} to scratch folder ${name}, then remove worktree ${row.path}`, evidence: { ...evidence, leftovers: row.remainingPaths } };
+  }
+  const folder = openScratchFolder(scratchRoot(d.stateRoot), name);
+  const moved = moveLeftovers(worktree.path, row.remainingPaths, folder);
+  evidence.leftovers = { folder, moved };
+  [row] = await cleanupWorktrees(options);
+  evidence.rows.push(row);
+  if (row?.action === "removed") {
+    return { status: "ok", summary: `moved ${moved.length} untracked leftover${moved.length === 1 ? "" : "s"} to ${folder} (deleted 14 days after its last change), then removed worktree ${row.path} and branch ${row.branch}`, evidence };
+  }
+  return { status: "refused", summary: `moved ${moved.length} leftover${moved.length === 1 ? "" : "s"} to ${folder}, but cleanup still kept worktree ${worktree.path}: ${describeRow(row ?? {})}`, evidence };
+}
+
+// The paths among `paths` that Git tracks in the index or in HEAD.
+async function trackedPaths(worktree, paths) {
+  const found = new Set();
+  for (const args of [["ls-files", "-z", "--cached", "--"], ["ls-tree", "-r", "-z", "--name-only", "HEAD", "--"]]) {
+    const result = await git(worktree, ["--literal-pathspecs", ...args, ...paths]);
+    if (!result.ok) return { error: result.stderr.trim() || `git ${args[0]} failed`, paths: [] };
+    for (const item of result.stdout.split("\0").filter(Boolean)) found.add(item);
+  }
+  return { paths: [...found].sort() };
+}
+
+// Moves each path, keeping its path relative to the worktree. A symlink moves as itself.
+function moveLeftovers(worktree, paths, folder) {
+  const moved = [];
+  for (const relative of paths) {
+    const parts = relative.split("/");
+    if (path.isAbsolute(relative) || parts.includes("..") || parts.includes("")) throw new Error(`refusing to move a leftover outside the worktree: ${relative}`);
+    const source = path.join(worktree, ...parts);
+    const destination = path.join(folder, ...parts);
+    try { fs.lstatSync(source); } catch { continue; }
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.rmSync(destination, { recursive: true, force: true });
+    try {
+      fs.renameSync(source, destination);
+    } catch (error) {
+      if (error.code !== "EXDEV") throw error;
+      fs.cpSync(source, destination, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+      fs.rmSync(source, { recursive: true, force: true });
+    }
+    moved.push(relative);
+  }
+  return moved;
+}
+
+const MARKS = { ok: "✓", skipped: "–", refused: "✗", failed: "✗", "not-run": "·" };
+const LABELS = {
+  target: "Target", "update-main": "Update main", "merge-evidence": "Merge evidence", landing: "Landing", ci: "CI",
+  "post-merge": "Post-merge commands", servers: "Dev servers", "remote-branch": "Remote branch", cleanup: "Worktree and branch",
+};
+
+export function formatWrapUp(report) {
+  const lines = report.steps.map((row) => `${MARKS[row.status]} ${LABELS[row.step]}: ${row.summary}`);
+  if (report.dryRun) lines.push("Dry run: nothing was changed.");
+  else if (report.safeToArchive) lines.push("→ Safe to archive this session");
+  else lines.push("→ Not safe to archive yet: settle the ✗ lines above, then rerun");
+  return lines.join("\n");
+}

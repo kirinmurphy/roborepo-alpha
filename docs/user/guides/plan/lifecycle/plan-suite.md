@@ -468,11 +468,12 @@ accepts only a plan in `review/`. In order, it:
 7. saves the completion summary and a Verification section, including the absorbing commit as
    `- Absorbing commit: <full commit id>`, then runs `roborepo plans close`, which rechecks approval
    and landing, clears `next_action`, and commits the move to `completed/`;
-8. after that commit succeeds, stops the dev servers still running in its worktree and lists them;
-9. runs the repository's worktree cleanup command for the closed plan, removing the worktree and
-   local branch without a recovery copy when preservation is proven. Unresolved leftovers receive
-   one complete discard preview and a **Discard all listed leftovers and remove** or **Keep worktree**
-   choice. Approval of the PR does not authorize discarding later edits.
+8. after that commit succeeds, wraps up with `roborepo delivery wrap-up --plan <id>`, the same
+   command `/quick-change-close` runs: it rechecks landing and CI, runs the repo's post-merge
+   commands, stops the dev servers still running in the worktree, deletes the plan's branch on the
+   remote, and removes the worktree and local branch without a recovery copy when preservation is
+   proven. Files Git never tracked move to a scratch folder deleted 14 days after its last change;
+   tracked edits that never reached the base keep the worktree.
 
 Landing is scanned once. The first check walks the base branch's history for the commit that
 absorbed the branch; after that, `roborepo plans landed`, `roborepo plans close`, and the plan's
@@ -481,18 +482,19 @@ the commit is still in the base branch's first-parent history and still absorbs 
 current tip, so work added to the branch afterwards is never covered by it; when it fails, the full
 scan runs. Reusing landing evidence never skips the test run or your approval.
 
-If the close commit fails, `/plan-close` reports that closure is not durable and skips server and
-worktree cleanup. It never merges, never synchronizes base into the branch, and never pushes a code branch.
+If the close commit fails, `/plan-close` reports that closure is not durable and skips the wrap-up.
+It never merges, never synchronizes base into the branch, and never pushes a code branch.
 
 Step 8 stops only processes listening on a port whose working directory is inside the plan's
 linked worktree. It never touches the main checkout, agent sessions, shells, or editors, and it
-sends `SIGTERM` only: a server that ignores it is reported, not killed. You can run the same step
-yourself with `roborepo plans stop-servers <plan>`; add `--dry-run` to list without stopping.
+sends `SIGTERM` only: a server that ignores it is reported, not killed, and keeps the worktree. You
+can stop them yourself with `roborepo plans stop-servers <plan>`; add `--dry-run` to list without
+stopping.
 
-Cleanup failure leaves closure durable. An already-completed retry resumes cleanup without another
-closure commit. Changed previews require renewed consent; legacy recovery pending notices lead to
-`roborepo git worktrees legacy-recovery` for a separate review. See
-[worktree cleanup](../../../reference/repositories.md#worktree-states-and-cleanup) for receipts and retry rules.
+A wrap-up failure leaves closure durable. An already-completed retry reruns the wrap-up without
+another closure commit; each step whose work is done reports `skipped`. See
+[worktree cleanup](../../../reference/repositories.md#worktree-states-and-cleanup) for the removal
+guards, and the [CLI reference](../../../reference/roborepo-cli.md) for each wrap-up step.
 
 ## `/plan-archive`
 

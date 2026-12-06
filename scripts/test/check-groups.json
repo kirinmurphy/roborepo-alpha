@@ -106,6 +106,8 @@
     "browser-playwright-resolve-check.mjs",
     "delivery-operations-check.mjs",
     "delivery-update-main-check.mjs",
+    "delivery-post-merge-commands-check.mjs",
+    "delivery-wrap-up-check.mjs",
     "coderabbit-reviewer-check.mjs",
     "protect-check.mjs",
     "doctor-protection-check.mjs",

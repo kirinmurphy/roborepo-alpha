@@ -174,7 +174,17 @@ whether its reviewer is installed and has been asked since the head commit, retu
 that request was rate-limited, refused, or unanswered for 60 seconds, so the command asks again;
 `classifyReply` reads its answer,
 and `requestText` is the fixed comment posted. Adding a reviewer adds one module to the `PROVIDERS`
-list; adding a Git host gives it the two forge methods. The `roborepo protect` command, doctor, and the portal's
+list; adding a Git host gives it the two forge methods.
+
+Three more `pull-requests` methods serve `roborepo delivery wrap-up` after a merge:
+`findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
+commit), `commitCheckRuns` (the CI runs for one commit), and `deleteBranch` (returns `deleted`, or
+`already-gone` when the host has no such branch). `modules/delivery/wrap-up.mjs` orders the
+wrap-up's steps over code other modules own: `update-main.mjs`, `inspectBranchLanding` and
+`planLanding` for landing, `post-merge-commands.mjs` for the repo's `.roborepo/post-merge.json`,
+`stopCheckoutServers` and `stopPlanServers`, and `cleanupWorktrees` with the scratch store for
+leftovers. Its `deps` option replaces the forge, server, and state hooks in
+`scripts/test/delivery-wrap-up-check.mjs`. The `roborepo protect` command, doctor, and the portal's
 `/api/repositories/:id/protection` routes all call `readProtection` and `applyProtection` in
 `protection.mjs`, so the three report the same state. The shared commands
 `scripts/cli/forge-identity.mjs` (status, doctor) and `scripts/cli/forge-setup.mjs` (guided setup)

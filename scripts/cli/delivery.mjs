@@ -4,6 +4,7 @@ import path from "node:path";
 import { fetchTrackingRefs, updatePullRequest } from "../../modules/delivery/operations.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 import { formatUpdateMain, updateMain } from "../../modules/delivery/update-main.mjs";
+import { formatWrapUp, wrapUp } from "../../modules/delivery/wrap-up.mjs";
 
 const permissionsManifest = new URL("../../manifests/inventory/agent-permissions.json", import.meta.url);
 
@@ -143,15 +144,35 @@ export function readBodyFile(file, roots = bodyRoots()) {
   }
 }
 
-const UPDATE_MAIN_USAGE = "Usage: roborepo delivery update-main [<remote>] [--json]";
+const UPDATE_MAIN_USAGE = "Usage: roborepo delivery update-main [<remote>] [--base <branch>] [--json]";
+
+// `--name value` options (each at most once) and `--flag` switches; anything else is positional.
+// Throws `usage` for an unknown option, a repeated one, or a value that is missing or looks like an
+// option.
+function parseOptions(args, { values = [], flags = [] }, usage) {
+  const options = {};
+  const positional = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (!arg.startsWith("-")) { positional.push(arg); continue; }
+    const name = arg.replace(/^--/, "");
+    if (!arg.startsWith("--") || name in options) throw new Error(usage);
+    if (flags.includes(name)) { options[name] = true; continue; }
+    const value = args[index + 1];
+    if (!values.includes(name) || value === undefined || value.startsWith("-")) throw new Error(usage);
+    options[name] = value;
+    index += 1;
+  }
+  return { options, positional };
+}
 
 // Prints one report for every outcome, refusals included, and exits 1 for a refusal or error.
 async function updateMainCommand(args) {
   const json = args.includes("--json");
-  const rest = args.filter((arg) => arg !== "--json");
   try {
-    if (rest.length > 1 || rest.some((arg) => arg.startsWith("-"))) throw new Error(UPDATE_MAIN_USAGE);
-    const report = await updateMain(process.cwd(), rest[0] ?? "origin");
+    const { options, positional } = parseOptions(args, { values: ["base"], flags: ["json"] }, UPDATE_MAIN_USAGE);
+    if (positional.length > 1) throw new Error(UPDATE_MAIN_USAGE);
+    const report = await updateMain(process.cwd(), positional[0] ?? "origin", { base: options.base ?? null });
     if (json) console.log(JSON.stringify(report, null, 2));
     else if (report.ok) console.log(formatUpdateMain(report));
     else console.error(formatUpdateMain(report));
@@ -163,9 +184,37 @@ async function updateMainCommand(args) {
   }
 }
 
+const WRAP_UP_USAGE = "Usage: roborepo delivery wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]";
+
+// Prints each repo post-merge command to stderr before it runs, then one report. Exits 1 when any
+// step refused or failed.
+async function wrapUpCommand(args) {
+  const json = args.includes("--json");
+  try {
+    const { options, positional } = parseOptions(args, { values: ["branch", "plan", "remote", "base"], flags: ["json", "dry-run"] }, WRAP_UP_USAGE);
+    if (positional.length > 0 || (options.branch && options.plan)) throw new Error(WRAP_UP_USAGE);
+    const report = await wrapUp({
+      cwd: process.cwd(),
+      branch: options.branch ?? null,
+      plan: options.plan ?? null,
+      remote: options.remote ?? "origin",
+      base: options.base ?? null,
+      dryRun: Boolean(options["dry-run"]),
+      deps: { onCommandStart: (command) => console.error(`Running post-merge command "${command.name}": ${command.argv.join(" ")}`) },
+    });
+    console.log(json ? JSON.stringify(report, null, 2) : formatWrapUp(report));
+    if (!report.ok) process.exitCode = 1;
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
 export async function deliveryCommand(argv) {
   const [operation, value, ...extra] = argv;
   if (operation === "update-main") return updateMainCommand(argv.slice(1));
+  if (operation === "wrap-up") return wrapUpCommand(argv.slice(1));
   try {
     const valid = extra.length === 0 && (
       (operation === "fetch" && typeof value === "string")
@@ -174,7 +223,7 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | update-main [<remote>] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | update-main [<remote>] [--base <branch>] [--json] | wrap-up [--branch <name> | --plan <id>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.

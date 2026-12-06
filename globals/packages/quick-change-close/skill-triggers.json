@@ -1,0 +1,28 @@
+{
+  "tests": [
+    {
+      "skill": "quick-change-close",
+      "match": [
+        "/quick-change-close",
+        "the PR merged, clean up the worktree and branch",
+        "wrap up the merged PR for this quick change"
+      ],
+      "nearMiss": [
+        "close this plan now that it has merged",
+        "/plan-close plans/review/example.md",
+        "merge this pull request",
+        "the pull request is still open, check its CI"
+      ],
+      "triggerPhrases": [
+        "/quick-change-close",
+        "wrap up the merged PR",
+        "the PR merged, clean up"
+      ],
+      "skipPhrases": [
+        "a plan owns the work",
+        "pull requests that are still open",
+        "merging a pull request"
+      ]
+    }
+  ]
+}

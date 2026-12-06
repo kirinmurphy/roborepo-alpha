@@ -3,7 +3,7 @@
 // `github.com/<owner>/<name>`, so GH_HOST cannot send it to another instance. The answers keep gh's
 // field names, which the contract (modules/forge/contract.mjs) documents as the shared shape.
 import { normalizeGitRemote } from "../../../repositories/identity.mjs";
-import { githubClient, runGh } from "./client.mjs";
+import { describeGhFailure, githubClient, runGh } from "./client.mjs";
 
 // Only the transports agents' Git is routed through: HTTPS, and SSH, which the package rewrites.
 const GITHUB_TRANSPORT = /^(?:https:\/\/github\.com\/|ssh:\/\/(?:git@)?github\.com\/|git@github\.com:)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/;
@@ -61,4 +61,26 @@ export const githubPullRequests = {
     };
   },
   comment: (cwd, repo, number, body) => runGh(cwd, ["pr", "comment", String(number), "--repo", repo, "--body-file", "-"], body),
+  findMergedPullRequests: (cwd, repo, branch) => json(cwd, [
+    "pr", "list", "--repo", repo, "--head", branch, "--state", "merged",
+    "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,mergeCommit,mergedAt",
+  ]),
+  async commitCheckRuns(cwd, repo, sha) {
+    const runs = await json(cwd, ["run", "list", "--repo", repo, "--commit", sha, "--limit", "100",
+      "--json", "databaseId,name,headBranch,headSha,status,conclusion,url"]);
+    return runs.map((run) => ({ id: run.databaseId, name: run.name, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url }));
+  },
+  async deleteBranch(cwd, repo, branch) {
+    const [host, owner, name] = repo.split("/");
+    const ref = branch.split("/").map(encodeURIComponent).join("/");
+    try {
+      await runGh(cwd, ["api", "--hostname", host, "--method", "DELETE", `repos/${owner}/${name}/git/refs/heads/${ref}`]);
+      return "deleted";
+    } catch (error) {
+      // GitHub answers 422 "Reference does not exist" for a branch that is already gone.
+      const described = describeGhFailure(error);
+      if (described.kind === "http" && described.status === 422 && /reference does not exist/i.test(described.message)) return "already-gone";
+      throw described;
+    }
+  },
 };

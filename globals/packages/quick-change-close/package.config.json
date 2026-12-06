@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-change-close",
+  "label": "Quick Change Close",
+  "description": "After a quick change's pull request merges: update main, prove the merge landed, run the repo's post-merge commands, and remove the worktree and branches.",
+  "lifecycle": "optional",
+  "presentation": {
+    "category": "skills-dev-lifecycle",
+    "order": 20
+  },
+  "requires": [
+    "merged-pr-wrapup"
+  ],
+  "resources": [
+    {
+      "type": "skill",
+      "id": "quick-change-close",
+      "source": "skills/quick-change-close",
+      "invocation": "manual",
+      "risk": "high",
+      "entrypoints": [
+        {
+          "type": "slash-command",
+          "name": "quick-change-close",
+          "description": "Wrap up a merged quick change: update main, prove the merge, clean up.",
+          "harnesses": [
+            "claude",
+            "codex",
+            "gemini"
+          ]
+        }
+      ]
+    }
+  ]
+}

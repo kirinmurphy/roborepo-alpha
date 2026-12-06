@@ -1,0 +1,3 @@
+interface:
+  display_name: "Quick Change Close"
+  short_description: "Wrap up a merged quick change"

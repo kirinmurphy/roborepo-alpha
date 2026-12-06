@@ -33,11 +33,16 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // readConversation(cwd, repo, number) -> { createdAt, commits: [{ oid, committedAt }], comments:
   // [{ author, body, createdAt, viewerDidAuthor }] }, where `viewerDidAuthor` says the identity the
   // call ran as wrote the comment. comment(cwd, repo, number, body) posts a conversation comment.
+  // After a merge: findMergedPullRequests(cwd, repo, branch) -> the merged pull requests whose head
+  // is `branch`, newest first, each with `mergeCommit: { oid }` and `mergedAt` added to the shape
+  // above and `state` "MERGED"; commitCheckRuns(cwd, repo, sha) -> the check runs for one commit,
+  // in the run shape above plus `name`; deleteBranch(cwd, repo, branch) -> "deleted", or
+  // "already-gone" when the host has no such branch.
   "pull-requests": {
     group: "pullRequests",
     methods: [
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
-      "rerunFailedChecks", "readConversation", "comment",
+      "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
     ],
   },
 });
