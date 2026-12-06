@@ -295,6 +295,70 @@ try {
     process.env.GIT_CONFIG_GLOBAL = "/dev/null";
     reset();
 
+    // The plan store fetches and pushes through this runner, so the programs a transfer runs are
+    // covered too: the upload and receive programs, the ssh command, a proxy command, a credential
+    // helper, and `ext::`, a remote URL that is a shell command.
+    {
+      const bare = path.join(root, "transport.git");
+      const transport = path.join(root, "transport");
+      ok(root, "init", "-q", "--bare", "-b", "main", bare);
+      ok(root, "clone", "-q", bare, transport);
+      ok(transport, "commit", "-q", "--allow-empty", "-m", "init");
+      ok(transport, "push", "-q", "origin", "HEAD:main");
+      const upload = script("upload-probe.sh", `: > "${markers}/uploadpack"\nexec git upload-pack "$@"`);
+      const receive = script("receive-probe.sh", `: > "${markers}/receivepack"\nexec git receive-pack "$@"`);
+      // Exits at once: Git would otherwise wait on it for a protocol answer.
+      const extProbe = script("ext-probe.sh", `: > "${markers}/ext"\nexit 1`);
+      for (const [key, value] of [
+        ["remote.origin.uploadpack", upload],
+        ["remote.origin.receivepack", receive],
+        ["core.sshCommand", `${probe} ssh`],
+        ["core.gitProxy", `${probe} proxy`],
+        ["credential.helper", `!${probe} credential`],
+        ["protocol.ext.allow", "always"],
+        ["remote.shell.url", `ext::${extProbe}`],
+      ]) ok(transport, "config", key, value);
+
+      // Armed: plain Git runs the local upload program on a fetch and the ext command on a listing.
+      plain(transport, "fetch", "-q", "origin");
+      plain(transport, "ls-remote", "shell");
+      assert.deepEqual(ran(), ["ext", "uploadpack"], "plain git runs the local transport programs");
+      reset();
+
+      const network = { timeoutMs: 20_000, keepAgentGitConfig: true };
+      assert.equal(runGitProcessSync(transport, ["fetch", "-q", "origin"], network).ok, true, "fetch works with Git's own upload program");
+      ok(transport, "commit", "-q", "--allow-empty", "-m", "second");
+      const pushed = runGitProcessSync(transport, ["push", "-q", "origin", "HEAD:main"], network);
+      assert.equal(pushed.ok, true, `push works with Git's own receive program: ${pushed.stderr}`);
+      assert.equal(runGitProcessSync(transport, ["ls-remote", "shell"], network).ok, false, "an ext:: remote is refused");
+      runGitProcessSync(transport, ["ls-remote", "git://127.0.0.1:9/none.git"], { timeoutMs: 5000 });
+      assert.deepEqual(ran(), [], "fetch, push and listing ran no upload, receive, proxy, or ext program");
+      const effective = (key) => runGitProcessSync(transport, ["config", "--get", key]).stdout.trim();
+      assert.equal(effective("core.sshCommand"), "ssh", "a local ssh command is replaced by the default");
+      assert.equal(effective("protocol.ext.allow"), "never");
+
+      // A local credential helper is cleared; the developer's own helper still follows the reset.
+      fs.writeFileSync(path.join(root, "helper.gitconfig"), "[credential]\n\thelper = developers-own\n[core]\n\tsshCommand = ssh -o Developer=1\n");
+      process.env.GIT_CONFIG_GLOBAL = path.join(root, "helper.gitconfig");
+      ok(transport, "config", "roborepo.relist", "1");
+      const helpers = runGitProcessSync(transport, ["config", "--get-all", "credential.helper"]).stdout.split("\n").filter((line, i, all) => i < all.length - 1);
+      assert.deepEqual(helpers.slice(-2), ["", "developers-own"], "the local helper is reset and the developer's own re-added");
+      assert.equal(effective("core.sshCommand"), "ssh -o Developer=1", "the developer's own ssh command replaces the local one");
+      process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+      reset();
+    }
+
+    // Git's own global options before the subcommand do not hide it from the diff-helper flags.
+    {
+      fs.writeFileSync(path.join(work, "a.txt"), "edited again\n");
+      for (const args of [["-C", ".", "diff", "HEAD"], ["--no-pager", "diff", "HEAD"], ["--git-dir", ".git", "diff", "HEAD"]]) {
+        assert.equal(runGitProcessSync(work, args).ok, true, `git ${args.join(" ")}`);
+      }
+      assert.deepEqual(ran(), [], "a diff behind a global option runs no external diff or textconv");
+      ok(work, "checkout", "-q", "--", "a.txt");
+      reset();
+    }
+
     // A config the listing cannot read refuses the call instead of running it unguarded.
     fs.appendFileSync(path.join(later, ".git", "config"), "[broken\n");
     const refused = await defaultRunGit(later, ["status", "--porcelain"]);

@@ -111,11 +111,27 @@ const writesOrRuns = [
   "bash scripts/install/../../x.sh",
   "bash scripts/doctor.sh/../../x.sh",
   "node scripts/cli/main.mjs git worktrees discard x --scope all",
+  // The shell removes quotes and backslashes before the program sees its arguments, so the same
+  // options written with them are the same options. A variable or glob could become one too.
+  'git diff "--output=F"',
+  "git diff '--output=F'",
+  "git diff \\--output=F",
+  'git diff --ou"t"put=F',
+  'git log | sort "-o" F',
+  "git log | sort \\-o F",
+  'git log | sort --"output"=F',
+  "git log | uniq '-' F",
+  "bash scripts/install/.\\./x.sh",
+  'bash scripts/install/".."/x.sh',
+  "git diff $OPTS",
+  "git log | sort ${X}",
+  "git diff *",
+  'git diff "unterminated',
 ];
 for (const command of writesOrRuns) {
   assert.notEqual(decide(claudeHook, "Bash", "command", command), "allow", `Claude does not approve: ${command}`);
 }
-for (const command of ["git log | sort", "git diff --stat", "git log | sort | uniq -c", "git log | uniq -f 1", "bash scripts/doctor.sh --quiet"]) {
+for (const command of ["git log | sort", "git diff --stat", "git log | sort | uniq -c", "git log | uniq -f 1", "bash scripts/doctor.sh --quiet", 'git log --grep "fix: output" | head -3', "grep -rn 'a*b$' src | sort -u"]) {
   assert.equal(decide(claudeHook, "Bash", "command", command), "allow", `Claude still auto-approves: ${command}`);
 }
 
@@ -127,6 +143,10 @@ const mentionsOnly = [
   `gh issue list --search "pnpm build"`,
   `docker ps --filter "label=pnpm build"`,
   "env X=1 pnpm build",
+  // A script whose name only starts with build, lint or typecheck is another script.
+  "pnpm build-evil",
+  "pnpm lint:fix",
+  "npm run build:prod",
 ];
 const rewritten = {
   "pnpm build": "pnpm build 2>&1 | tail -n 120",

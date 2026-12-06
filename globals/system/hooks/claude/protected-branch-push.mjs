@@ -923,10 +923,15 @@ function manifestTemporaryLocations() {
 }
 
 // The listed folders with `~` expanded, without any entry that is not a temporary folder at all:
-// the home folder, a folder that holds it, or `/`. Such an entry would make every delete under the
-// home folder count as temporary. `*` stands for one folder name, as in inTemp.
+// the home folder, a folder that holds it, or `/`; one that holds a harness home or ~/.ssh (`~/*`
+// holds them all); or one inside ~/.ssh, ~/.claude or ~/.codex. Such an entry would make deletes
+// there count as temporary. `*` stands for one folder name, as in inTemp.
 function usableTemporaryLocations(folders, home) {
-  const homes = [home, realDirectory(home)].map((dir) => dir.split('/'))
+  const bases = [home, realDirectory(home)]
+  const under = (names) => bases.flatMap((base) => names.map((name) => path.join(base, name)))
+  // Folders an entry must not hold, and folders an entry must not sit inside.
+  const homes = [...bases, ...under(['.ssh', '.claude', '.codex', '.roborepo'])].map((dir) => dir.split('/'))
+  const closed = under(['.ssh', '.claude', '.codex'])
   return folders
     .filter((folder) => typeof folder === 'string')
     .map((folder) => (folder === '~' ? home : folder.startsWith('~/') ? path.join(home, folder.slice(2)) : folder))
@@ -934,6 +939,7 @@ function usableTemporaryLocations(folders, home) {
     .map((folder) => path.resolve(folder).replace(/\/+$/, ''))
     .filter((folder) => {
       const want = folder.split('/')
+      if (closed.some((dir) => folder === dir || folder.startsWith(`${dir}/`))) return false
       return !homes.some((have) => have.length >= want.length
         && want.every((part, i) => (part === '*' ? have[i] !== '' : part === have[i])))
     })
@@ -1644,14 +1650,17 @@ function classifyCommand(text, startCwd) {
     let gitCwd = cwd
     let configured = false
     let j = i + 1
+    // `-C` only moves where Git runs. Every other global option can change what a push does or
+    // which repository it reads (`-c`, `--config-env`, `--exec-path`, `--git-dir`, `--work-tree`,
+    // `--namespace`), so any of them takes the verified allow away.
     while (j < words.length && words[j].startsWith('-')) {
       if (words[j] === '-C') {
         gitCwd = path.resolve(gitCwd, words[j + 1] ?? '')
         j += 2
-      } else if (words[j] === '-c') {
+      } else {
         configured = true
-        j += 2
-      } else j += 1
+        j += words[j] === '-c' ? 2 : 1
+      }
     }
     if (words[j] !== 'push') {
       onlyVerifiedPushes = false
@@ -1662,7 +1671,7 @@ function classifyCommand(text, startCwd) {
     if (pushResult !== VERIFIED || !plain || configured) onlyVerifiedPushes = false
     result = stricter(result, withoutAllow(pushResult))
     if ((!plain || configured) && pushResult === VERIFIED) {
-      result = stricter(result, ask('`git -c` or an environment prefix can change where this push lands or skip the pre-push check'))
+      result = stricter(result, ask('a `git` option before `push` or an environment prefix can change where this push lands or skip the pre-push check'))
     }
   }
   if (result) return result

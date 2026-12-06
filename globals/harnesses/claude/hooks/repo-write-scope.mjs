@@ -108,7 +108,9 @@ const expandHome = (p) => (p === '~' ? home : p.startsWith('~/') ? path.join(hom
 // a system temp folder whose path differs per process (Claude's sandbox points it under /tmp).
 //
 // An entry that is the home folder, a folder that holds it, or `/` is not a temporary folder at
-// all: honoring it would allow every write under the home folder. Such an entry is ignored.
+// all: honoring it would allow every write under the home folder. Neither is one that holds a
+// harness home or ~/.ssh (`~/*` holds them all), or that sits inside ~/.ssh, ~/.claude or ~/.codex.
+// Such an entry is ignored.
 const temporaryLocations = [
   os.tmpdir(),
   ...(platform?.manifest.temporaryLocations ?? [])
@@ -118,7 +120,7 @@ const temporaryLocations = [
     .map(expandHome)
     .filter(folder => path.isAbsolute(folder))
     .map(folder => path.resolve(folder))
-    .filter(folder => !holdsHome(folder) && !holdsHome(realpath(folder))),
+    .filter(folder => !holdsHome(folder) && !holdsHome(realpath(folder)) && !reachesGuardedFolder(folder)),
 ]
 
 // The managed harness homes: correct to write whichever repository is in use, and write-guard.mjs
@@ -130,7 +132,20 @@ const harnessHomes = [
   path.join(home, '.roborepo'),
 ]
 
-const contains = (dir, target) => target === dir || target.startsWith(dir + path.sep)
+// A function declaration, so the temporary-location list above can use it.
+function contains(dir, target) {
+  return target === dir || target.startsWith(dir + path.sep)
+}
+
+// Whether a temporary-location pattern would cover a folder agents must not write freely: it holds
+// a harness home or ~/.ssh, or it sits inside ~/.ssh, ~/.claude or ~/.codex. (~/.roborepo/scratch
+// is a real temporary location, so sitting inside ~/.roborepo is allowed.)
+function reachesGuardedFolder(pattern) {
+  const want = pattern.replace(/[\\/]+$/, '')
+  const under = name => [home, realpath(home)].map(base => path.join(base, name))
+  if (['.ssh', '.claude', '.codex', '.roborepo'].some(name => under(name).some(dir => inLocation(want, dir)))) return true
+  return ['.ssh', '.claude', '.codex'].some(name => under(name).some(dir => contains(dir, want)))
+}
 
 // Whether the home folder is `dir` or sits below it. `dir` may be a temporary-location pattern.
 function holdsHome(dir) {
@@ -279,16 +294,21 @@ const zone = root ? (isRead ? repositoryFamily(root) : [root]) : []
 
 const inZone = zone.find(dir => contains(dir, target))
 
-// Files a write must not reach on this hook's approval even inside the checkout, because they
-// decide what the agent may do or run code outside the sandbox: the harness homes and ~/.ssh, Git's
-// own folder (hooks, config), Claude's project settings, and MCP server definitions. The hook says
-// nothing for them, so the harness's own rules and protected-path prompts decide.
-function guardedWriteTarget() {
+// Files a write must not reach on this hook's approval, because they decide what the agent may do or
+// run code outside the sandbox: Git's own folder (hooks, config), Claude's project settings, MCP
+// server definitions, and ~/.ssh and the harness homes. The hook says nothing for them, so the
+// harness's own rules and protected-path prompts decide. Names are compared without regard to
+// case: on a case-insensitive volume (the macOS default) `.GIT/config` is `.git/config`.
+function guardedWriteTarget({ managedState = true } = {}) {
+  const lower = target.toLowerCase()
+  const folders = [path.join(home, '.ssh'), path.join(home, '.claude'), path.join(home, '.codex')]
+  // ~/.roborepo holds the scratch folder, a temporary location, so the temporary-location path
+  // leaves it out.
+  if (managedState) folders.push(path.join(home, '.roborepo'))
   const realHome = realpath(home)
-  const homeFolders = [...harnessHomes, path.join(home, '.ssh')]
-    .flatMap(dir => [dir, path.join(realHome, path.relative(home, dir))])
-  if (homeFolders.some(dir => contains(dir, target))) return true
-  const parts = target.split(path.sep)
+  const guarded = folders.flatMap(dir => [dir, path.join(realHome, path.relative(home, dir))])
+  if (guarded.some(dir => contains(dir.toLowerCase(), lower))) return true
+  const parts = lower.split(path.sep)
   const name = parts.at(-1)
   if (parts.includes('.git')) return true
   if (name === '.mcp.json') return true
@@ -325,6 +345,7 @@ if (inZone) {
 // inside a temporary location is judged by where it points.
 const insideCheckout = repositoryRoot(path.dirname(target))
 if (!insideCheckout && temporaryLocations.some(dir => inLocation(realpath(dir), target))) {
+  if (!isRead && guardedWriteTarget({ managedState: false })) noop()
   const [gate, scope] = isRead ? ['read-files', 'read-scope'] : ['write-files', 'write-scope']
   if (bucketOf(gate) !== 'allow' || bucketOf(scope) !== 'allow') noop()
   process.stdout.write(

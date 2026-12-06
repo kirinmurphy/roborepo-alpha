@@ -158,7 +158,9 @@ try {
   // A temporaryLocations entry that names the home folder, a folder holding it, or `/` is ignored:
   // it would make every file under the home folder writable without a prompt. The other entries
   // keep working.
-  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*"]) {
+  // So is an entry that would cover a harness home or ~/.ssh (`~/*` covers every folder in the
+  // home folder), or that sits inside ~/.ssh, ~/.claude or ~/.codex.
+  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*", "~/*", "~/.ssh", "~/.claude", "~/.codex/hooks", "~/.roborepo"]) {
     const fixtureState = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "temp-manifest-")), {
       manifest: { ...manifest, temporaryLocations: [{ id: "fixture", harnesses: ["claude"], paths: [entry, "~/fixture-scratch"] }] },
     });
@@ -166,7 +168,14 @@ try {
     for (const target of [".zshrc", ".ssh/authorized_keys", "notes/x.md"]) {
       assert.equal(decide(repoA, path.join(fakeHome, target), env), "ask", `temporaryLocations entry ${entry} must not allow ~/${target}`);
     }
+    for (const target of [".claude/settings.json", ".codex/hooks/x.mjs", ".roborepo/hook-snapshot/manifests/inventory/agent-permissions.json"]) {
+      assert.notEqual(decide(repoA, path.join(fakeHome, target), env), "allow", `temporaryLocations entry ${entry} must not allow ~/${target}`);
+    }
     assert.equal(decide(repoA, path.join(fakeHome, "fixture-scratch", "x.md"), env), "allow", `a real temporary folder beside ${entry} still counts`);
+    // Inside a real temporary folder, the files that decide what an agent may do still defer.
+    for (const target of [".git/config", ".mcp.json", ".claude/settings.json"]) {
+      assert.equal(decide(repoA, path.join(fakeHome, "fixture-scratch", target), env), "defer", `${target} in a temporary folder defers`);
+    }
   }
 
   // A `.git` in the home folder does not turn the home folder into the project: nothing under it is
@@ -189,7 +198,9 @@ try {
   // Inside the checkout, a write to Git's own folder, Claude's project settings, or MCP server
   // definitions is left to the harness's own rules; so is one under a harness home or ~/.ssh when
   // the checkout lives there. Reads and ordinary source files keep the allow.
-  for (const target of [".git/config", ".git/hooks/pre-commit", ".claude/settings.json", ".claude/settings.local.json", ".mcp.json", "packages/a/.mcp.json"]) {
+  // The spellings differ only in case, which a case-insensitive volume (the macOS default) ignores.
+  for (const target of [".git/config", ".git/hooks/pre-commit", ".claude/settings.json", ".claude/settings.local.json", ".mcp.json", "packages/a/.mcp.json",
+    ".GIT/config", ".Git/hooks/pre-push", ".claude/SETTINGS.json", ".CLAUDE/settings.local.json", ".MCP.json"]) {
     for (const tool of ["Write", "Edit"]) {
       assert.equal(decide(repoA, path.join(repoA, target), {}, tool), "defer", `${tool} to ${target} inside the checkout defers`);
     }

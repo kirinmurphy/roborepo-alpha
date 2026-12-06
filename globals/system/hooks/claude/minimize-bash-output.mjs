@@ -63,10 +63,52 @@ const stripRedundantCd = s => {
   return s
 }
 
+// The words the shell would hand a program for `part`, with quotes and backslashes removed, or
+// null when the text holds something this cannot read exactly: an open quote, a variable, or a
+// glob. The checks below read these words, never the raw text: `"--output=F"`, `\--output=F` and
+// `--ou"t"put=F` all reach Git as the option `--output=F`.
+const shellWordsOf = part => {
+  const out = []
+  let word = null
+  for (let i = 0; i < part.length; i += 1) {
+    const ch = part[i]
+    if (ch === "'") {
+      const close = part.indexOf("'", i + 1)
+      if (close === -1) return null
+      word = (word ?? '') + part.slice(i + 1, close)
+      i = close
+    } else if (ch === '"') {
+      word ??= ''
+      for (i += 1; part[i] !== '"'; i += 1) {
+        if (i >= part.length || part[i] === '$') return null
+        if (part[i] === '\\' && i + 1 < part.length) i += 1
+        word += part[i]
+      }
+    } else if (ch === '\\') {
+      if (i + 1 >= part.length) return null
+      word = (word ?? '') + part[i += 1]
+    } else if (/\s/.test(ch)) {
+      if (word !== null) out.push(word)
+      word = null
+    } else if (/[$*?[]/.test(ch)) {
+      return null
+    } else {
+      word = (word ?? '') + ch
+    }
+  }
+  if (word !== null) out.push(word)
+  return out
+}
+
 // A prefix says which program runs, not what its arguments make it do. These are the arguments
-// that turn a read-only program into one that writes a file or runs another program.
+// that turn a read-only program into one that writes a file or runs another program. Only the
+// programs below are read this closely; a part they cannot read exactly is not approved.
+const CHECKED_ARGUMENTS = new Set(['git', 'bash', 'sort', 'uniq'])
 const writesOrRuns = part => {
-  const [name, ...args] = part.split(/\s+/).filter(Boolean)
+  if (!CHECKED_ARGUMENTS.has(part.split(/\s+/)[0])) return false
+  const words = shellWordsOf(part)
+  if (!words) return true
+  const [name, ...args] = words
   if (name === 'git') {
     // `--output` (and any abbreviation Git accepts) writes the diff to a file.
     return args.some(arg => /^--out/.test(arg))
@@ -80,13 +122,10 @@ const writesOrRuns = part => {
     // abbreviations of long options and `o` inside a cluster of short ones.
     return args.some(arg => /^--(o|co)/.test(arg) || /^-[A-Za-z]*o/.test(arg))
   }
-  if (name === 'uniq') {
-    // A second operand is an output file. As a pipeline filter uniq needs no operand at all,
-    // so anything but an option (and the number -f, -s or -w takes) is refused.
-    return args.some((arg, i) => !/^--?[A-Za-z][A-Za-z-]*(=?\d+)?$/.test(arg)
-      && !(/^\d+$/.test(arg) && /^-[A-Za-z]*[fsw]$/.test(args[i - 1] || '')))
-  }
-  return false
+  // uniq: a second operand is an output file. As a pipeline filter uniq needs no operand at all,
+  // so anything but an option (and the number -f, -s or -w takes) is refused.
+  return args.some((arg, i) => !/^--?[A-Za-z][A-Za-z-]*(=?\d+)?$/.test(arg)
+    && !(/^\d+$/.test(arg) && /^-[A-Za-z]*[fsw]$/.test(args[i - 1] || '')))
 }
 
 // A prefix only describes the first command. The approval covers the whole string, so it holds only
@@ -133,7 +172,8 @@ if (
 // or typecheck runners. Matching the words anywhere would also approve any command that merely
 // mentions them, such as `gh issue list --search "pnpm build"`.
 const SCRIPT_RUNNER = String.raw`(?:npm\s+run|pnpm(?:\s+(?:-r|--recursive))?(?:\s+--filter(?:\s+|=)\S+)?(?:\s+run)?|yarn(?:\s+run)?|bun\s+run)`
-const runsScript = name => new RegExp(`^${SCRIPT_RUNNER}\\s+${name}\\b`).test(program)
+// The script name ends at a space or the end: `pnpm build:prod` and `pnpm build-all` are other scripts.
+const runsScript = name => new RegExp(`^${SCRIPT_RUNNER}\\s+${name}(?=\\s|$)`).test(program)
 const runsTsc = /^(?:npx\s+)?tsc(?=\s|$)/.test(program)
 
 if (runsScript('lint')) {

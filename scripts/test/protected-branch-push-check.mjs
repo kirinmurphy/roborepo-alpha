@@ -224,6 +224,13 @@ const cases = [
   ["GIT_CONFIG_COUNT=0 git push origin feat", "ask"],
   ["git -c core.hooksPath=/dev/null push origin feat", "ask"],
   ["git -c core.sshCommand=./probe.sh push origin feat", "ask"],
+  // Any global option but -C can change what the push runs or which repository it reads.
+  ["git --exec-path=./bin push origin feat", "ask"],
+  ["git --config-env=core.sshCommand=SHELL push origin feat", "ask"],
+  ["git --git-dir=../other/.git push origin feat", "ask"],
+  ["git --work-tree=.. push origin feat", "ask"],
+  ["git --namespace=x push origin feat", "ask"],
+  ["git --no-pager push origin feat", "ask"],
   // A push that names the program carrying it is never verified, in any spelling Git accepts.
   ["git push --receive-pack=./probe.sh origin feat", "ask"],
   ["git push --receive-pack ./probe.sh origin feat", "ask"],
@@ -1137,7 +1144,8 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
 
   // An entry that names the home folder, a folder holding it, or `/` is not a temporary folder:
   // it is ignored, so a delete under the home folder keeps asking. Other entries still count.
-  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*"]) {
+  // So is an entry that would cover a harness home or ~/.ssh, or that sits inside one of them.
+  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*", "~/*", "~/.ssh", "~/.claude", "~/.codex/hooks"]) {
     const state = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "temp-manifest-")), {
       manifest: { temporaryLocations: [{ id: "fixture", paths: [entry, "~/fixture-scratch"] }] },
     });
@@ -1151,6 +1159,9 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
       return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : "defer";
     };
     assert.equal(decideWith(`rm "${path.join(fakeHome, "somefile")}"`), "ask", `temporaryLocations entry ${entry} does not make the home folder temporary`);
+    for (const target of [".ssh/authorized_keys", ".claude/settings.json", ".codex/hooks/x.mjs", "notes/x.md"]) {
+      assert.equal(decideWith(`rm "${path.join(fakeHome, target)}"`), "ask", `temporaryLocations entry ${entry} does not make ~/${target} temporary`);
+    }
     assert.equal(decideWith(`rm "${path.join(fakeHome, "fixture-scratch", "x")}"`), "defer", `a real temporary folder beside ${entry} still counts`);
   }
 }

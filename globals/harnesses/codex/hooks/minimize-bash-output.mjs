@@ -105,7 +105,8 @@ if (
 // or typecheck runners. Matching the words anywhere would also approve any command that merely
 // mentions them, such as `gh issue list --search "pnpm build"`.
 const SCRIPT_RUNNER = String.raw`(?:npm\s+run|pnpm(?:\s+(?:-r|--recursive))?(?:\s+--filter(?:\s+|=)\S+)?(?:\s+run)?|yarn(?:\s+run)?|bun\s+run)`
-const runsScript = name => new RegExp(`^${SCRIPT_RUNNER}\\s+${name}\\b`).test(program)
+// The script name ends at a space or the end: `pnpm build:prod` and `pnpm build-all` are other scripts.
+const runsScript = name => new RegExp(`^${SCRIPT_RUNNER}\\s+${name}(?=\\s|$)`).test(program)
 const runsTsc = /^(?:npx\s+)?tsc(?=\s|$)/.test(program)
 
 if (runsScript('lint')) {

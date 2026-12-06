@@ -103,7 +103,7 @@ export async function runGitProcess(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, inp
   const guard = repositoryProgramGuard(cwd);
   if (guard.error) return guardFailure(guard);
   try {
-    const pending = execFileAsync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, overrides: guard.overrides }));
+    const pending = execFileAsync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, guard }));
     pending.child.stdin.on("error", () => {});
     pending.child.stdin.end(input);
     const result = await pending;
@@ -122,7 +122,7 @@ export async function runGitProcess(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, inp
 export function runGitProcessSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input = null, binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false } = {}) {
   const guard = repositoryProgramGuard(cwd);
   if (guard.error) return guardFailure(guard);
-  const result = spawnSync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], { ...execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, overrides: guard.overrides }), input });
+  const result = spawnSync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], { ...execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, guard }), input });
   if (result.error || result.status !== 0) {
     return {
       ok: false,
@@ -140,7 +140,8 @@ export function runGitProcessSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input
 // An agent can write the config of the repository it works in, and Git runs the programs that
 // config names: filter drivers on `status` and `merge`, merge drivers, diff helpers, signing
 // programs. RoboRepo's Git calls run outside the agent's sandbox, so honoring those keys would run
-// an agent-chosen program as the developer. Every call therefore overrides the program-running keys
+// an agent-chosen program as the developer. That includes the programs a fetch or push runs: the
+// plan store fetches and pushes through this runner. Every call therefore overrides the program-running keys
 // that come from the repository's local or worktree config (included files count: Git reports them
 // under the including file's scope). Keys from the developer's global config are left alone, so a
 // globally installed driver such as Git LFS keeps working. The cost falls on a repository whose
@@ -148,7 +149,18 @@ export function runGitProcessSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input
 // unfiltered.
 //
 // core.hooksPath and core.fsmonitor are not listed here because HARDENING_ARGS already forces both.
-const PROGRAM_KEYS = "^(filter\\..+\\.(clean|smudge|process)|merge\\..+\\.driver|diff\\.external|diff\\..+\\.(textconv|command)|gpg\\.(.+\\.)?program|(commit|tag|push)\\.gpgsign|log\\.showsignature|merge\\.verifysignatures|include\\.path|includeif\\..+\\.path)$";
+const PROGRAM_KEYS = "^(filter\\..+\\.(clean|smudge|process)|merge\\..+\\.driver|diff\\.external|diff\\..+\\.(textconv|command)|gpg\\.(.+\\.)?program|(commit|tag|push)\\.gpgsign|log\\.showsignature|merge\\.verifysignatures|remote\\..+\\.(uploadpack|receivepack)|core\\.(sshcommand|gitproxy)|protocol\\.(.+\\.)?allow|credential\\.(.+\\.)?helper|include\\.path|includeif\\..+\\.path)$";
+// A key that cannot be unset is replaced by the value the developer's own (global or system)
+// config gives it, or by Git's default. Git keeps the first `remote.<name>.uploadpack` and
+// `receivepack` it reads, so no later config can replace those two: the subcommands that would run
+// them get the command-line option instead, which does outrank config.
+const TRANSPORT_FLAGS = {
+  uploadpack: { flag: "--upload-pack=git-upload-pack", subcommands: ["fetch", "pull", "ls-remote", "clone"] },
+  receivepack: { flag: "--receive-pack=git-receive-pack", subcommands: ["push"] },
+};
+// Git's protocol policy when nothing is configured: these always, `ext` never, the rest only
+// when the user named the URL.
+const ALWAYS_ALLOWED_PROTOCOLS = ["http", "https", "git", "ssh"];
 // Git's own three-way text merge, written to %A as a merge driver must: what a path merges with
 // when its attribute names a driver that RoboRepo will not run.
 const BUILT_IN_MERGE_DRIVER = "git merge-file -q --marker-size=%L %A %O %B";
@@ -165,7 +177,7 @@ const DIFF_HELPER_FLAGS = {
   "diff-files": ["--no-ext-diff", "--no-textconv"],
   blame: ["--no-textconv"],
 };
-const NO_GUARD = Object.freeze({ overrides: [], diffHelpers: false, error: null });
+const NO_GUARD = Object.freeze({ overrides: [], env: {}, flags: {}, error: null });
 const guardCache = new Map();
 
 // The overrides for the repository holding `cwd`: { overrides: [[key, value]], diffHelpers, error }.
@@ -183,27 +195,56 @@ function repositoryProgramGuard(cwd) {
   // Exit 1 is Git's "no key matched"; so is a folder that is no repository at all.
   if (listed.status === 1 && !listed.error) return remember(stamp, NO_GUARD, false);
   if (listed.status !== 0 || listed.error) {
-    return { overrides: [], diffHelpers: false, error: listed.error?.message ?? (listed.stderr || `git config exited ${listed.status}`).trim() };
+    return { overrides: [], env: {}, flags: {}, error: listed.error?.message ?? (listed.stderr || `git config exited ${listed.status}`).trim() };
   }
   const overrides = new Map();
-  let diffHelpers = false;
+  const env = {};
+  // Flags to add after a subcommand, by subcommand.
+  const flags = {};
+  const addFlags = (subcommand, added) => { flags[subcommand] = [...new Set([...(flags[subcommand] ?? []), ...added])]; };
   let includes = false;
+  // What the developer's own config (global or system scope) gives each key, in order.
+  const own = new Map();
+  const local = [];
   // -z output: scope NUL key LF value NUL, repeated.
   const fields = listed.stdout.split("\0");
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    if (fields[i] !== "local" && fields[i] !== "worktree") continue;
-    const key = fields[i + 1].split("\n")[0];
+    const cut = fields[i + 1].indexOf("\n");
+    const key = cut === -1 ? fields[i + 1] : fields[i + 1].slice(0, cut);
+    if (fields[i] === "local" || fields[i] === "worktree") local.push(key);
+    else if (fields[i] === "global" || fields[i] === "system") own.set(key, [...(own.get(key) ?? []), cut === -1 ? "" : fields[i + 1].slice(cut + 1)]);
+  }
+  const ownValue = (key, fallback) => own.get(key)?.at(-1) ?? fallback;
+  // Credential helper resets, kept apart: each must be followed by the developer's own helpers.
+  const helpers = [];
+  for (const key of local) {
     const filter = /^filter\.(.+)\.(?:clean|smudge|process)$/.exec(key);
     const merge = /^merge\.(.+)\.driver$/.exec(key);
+    const transport = /^remote\..+\.(uploadpack|receivepack)$/.exec(key);
+    const protocol = /^protocol\.(?:(.+)\.)?allow$/.exec(key);
     if (/^include(if\..+)?\.path$/.test(key)) includes = true;
     else if (filter) {
       // An empty command is no filter; `required` would turn that into a failure.
       for (const [name, value] of [["clean", ""], ["smudge", ""], ["process", ""], ["required", "false"]]) overrides.set(`filter.${filter[1]}.${name}`, value);
     } else if (merge) overrides.set(`merge.${merge[1]}.driver`, BUILT_IN_MERGE_DRIVER);
-    else if (key.startsWith("diff.")) diffHelpers = true;
-    else for (const [name, value] of SIGNING_OFF) overrides.set(name, value);
+    else if (key.startsWith("diff.")) for (const [subcommand, added] of Object.entries(DIFF_HELPER_FLAGS)) addFlags(subcommand, added);
+    else if (transport) for (const subcommand of TRANSPORT_FLAGS[transport[1]].subcommands) addFlags(subcommand, [TRANSPORT_FLAGS[transport[1]].flag]);
+    else if (key === "core.sshcommand") overrides.set(key, ownValue(key, "ssh"));
+    // The environment variable outranks every core.gitProxy entry, and an empty one means no proxy.
+    else if (key === "core.gitproxy") env.GIT_PROXY_COMMAND = "";
+    else if (protocol) {
+      // Back to Git's own policy, so a local entry cannot switch on `ext::` (a remote URL that is
+      // a shell command) or any other helper.
+      overrides.set("protocol.allow", ownValue("protocol.allow", "user"));
+      for (const name of ALWAYS_ALLOWED_PROTOCOLS) overrides.set(`protocol.${name}.allow`, ownValue(`protocol.${name}.allow`, "always"));
+      overrides.set("protocol.ext.allow", ownValue("protocol.ext.allow", "never"));
+      if (protocol[1] && !overrides.has(key)) overrides.set(key, ownValue(key, "user"));
+    } else if (/^credential\.(.+\.)?helper$/.test(key)) {
+      // An empty value clears the helpers read so far (the local one); the developer's own follow it.
+      if (!helpers.some(([name]) => name === key)) helpers.push([key, ""], ...(own.get(key) ?? []).map((value) => [key, value]));
+    } else for (const [name, value] of SIGNING_OFF) overrides.set(name, value);
   }
-  return remember(stamp, { overrides: [...overrides], diffHelpers, error: null }, includes);
+  return remember(stamp, { overrides: [...overrides, ...helpers], env, flags, error: null }, includes);
 }
 
 function remember(stamp, guard, includes) {
@@ -255,13 +296,14 @@ function configStamp(cwd) {
   }
 }
 
-// `args` with the flags that keep a local diff helper from running, placed after the subcommand
-// (which may follow leading `-c name=value` options).
+// `args` with the guard's flags for its subcommand placed right after the subcommand (which may
+// follow Git's own global options, some of which take the next word as their value).
+const GLOBAL_VALUE_OPTIONS = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source", "--exec-path"]);
 function guardedArgs(args, guard) {
-  if (!guard.diffHelpers) return args;
+  if (Object.keys(guard.flags).length === 0) return args;
   let at = 0;
-  while (args[at] === "-c") at += 2;
-  const flags = DIFF_HELPER_FLAGS[args[at]];
+  while (typeof args[at] === "string" && args[at].startsWith("-")) at += GLOBAL_VALUE_OPTIONS.has(args[at]) ? 2 : 1;
+  const flags = guard.flags[args[at]];
   return flags ? [...args.slice(0, at + 1), ...flags, ...args.slice(at + 1)] : args;
 }
 
@@ -399,17 +441,23 @@ function parseConfigParameters(text) {
 
 const sqQuote = (text) => `'${text.replace(/'/g, "'\\''")}'`;
 
-function execOptions(cwd, timeoutMs, { binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false, overrides = [] } = {}) {
+function execOptions(cwd, timeoutMs, { binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false, guard = NO_GUARD } = {}) {
   const env = gitEnvironment({ keepAgentGitConfig });
-  // The repository-program overrides ride as GIT_CONFIG pairs after any kept agent pairs: a pair
-  // carries any key (a driver name may hold `=`, which `-c` cannot), and it outranks every file.
-  let count = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
-  for (const [key, value] of overrides) {
-    env[`GIT_CONFIG_KEY_${count}`] = key;
-    env[`GIT_CONFIG_VALUE_${count}`] = value;
-    count += 1;
+  // The repository-program overrides ride as GIT_CONFIG pairs: a pair carries any key (a driver
+  // name may hold `=`, which `-c` cannot), and it outranks every file. They go before the kept
+  // agent pairs, so a credential-helper reset among them clears the repository's helper and not
+  // the agent identity's, which the kept `include.path` pair adds after it.
+  if (guard.overrides.length > 0) {
+    const kept = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
+    const pairs = [...guard.overrides];
+    for (let i = 0; i < kept; i += 1) pairs.push([env[`GIT_CONFIG_KEY_${i}`], env[`GIT_CONFIG_VALUE_${i}`]]);
+    pairs.forEach(([key, value], i) => {
+      env[`GIT_CONFIG_KEY_${i}`] = key;
+      env[`GIT_CONFIG_VALUE_${i}`] = value;
+    });
+    env.GIT_CONFIG_COUNT = String(pairs.length);
   }
-  if (overrides.length > 0) env.GIT_CONFIG_COUNT = String(count);
+  Object.assign(env, guard.env);
   // Only explicit plumbing callers can choose a temporary index/object store. Ambient repository
   // variables remain stripped; callers must create and own these paths.
   for (const [key, value] of Object.entries(plumbing || {})) {
