@@ -153,8 +153,9 @@ Everything else (the two symlink levels, the layer table) lives in
   it, run the checks that read the edited file (`git grep -l <path> -- scripts/test`),
   `roborepo skill triggers --check` when a skill description changed, and
   `docs-reference-check.mjs` for docs. No `doctor.sh`, no `npm run check`. A new check file that
-  reads skill or rule text and passes in the sandbox joins the `prose` group. Skill shape limits (500-line `SKILL.md` body, `## Contents` in references over
-  100 lines, every reference linked) are enforced by `scripts/cli/skill-structure.mjs`.
+  reads skill or rule text and passes in the sandbox joins the `prose` group. Skill shape limits
+  (500-line `SKILL.md` body, `## Contents` in references over 100 lines, every reference linked)
+  are enforced by `scripts/cli/skill-structure.mjs`.
 - **Full CI parity is expensive.** `npm run check` is the full local CI parity gate: main suite,
   install-collisions, package install, and Docker clean-machine checks when Docker is available.
   Do not use it as the default cleanup loop for ordinary review or CodeRabbit feedback. Prefer
