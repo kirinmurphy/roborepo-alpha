@@ -31,15 +31,20 @@ function existingFolder(folder) {
 }
 
 // The deepest folder holding every linked worktree a user would let cleanup touch. The desktop
-// app's `.claude/worktrees/` belongs to that app, so its worktrees never widen the proposal.
-export function proposedWorktreeFolder(worktrees) {
+// app's `.claude/worktrees/` belongs to that app, so its worktrees never widen the proposal. A folder
+// that holds the main checkout (worktrees kept beside it) is never proposed: the opt-in refuses it,
+// because the worktree folder resolver skips it.
+export function proposedWorktreeFolder(worktrees, mainPath = null) {
   const paths = worktrees.filter((worktree) => !worktree.prunable && !isToolOwned(worktree.path)).map((worktree) => worktree.path);
   if (!paths.length) return null;
   let common = path.dirname(paths[0]);
   for (const candidate of paths.slice(1)) {
     while (common !== path.dirname(common) && !isInside(candidate, common)) common = path.dirname(common);
   }
-  return common === path.dirname(common) || common === os.homedir() ? null : common;
+  if (common === path.dirname(common) || common === os.homedir()) return null;
+  const main = mainPath ? existingFolder(mainPath) || path.resolve(mainPath) : null;
+  if (main && (common === main || isInside(main, common))) return null;
+  return common;
 }
 
 function isToolOwned(worktreePath) {

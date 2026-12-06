@@ -368,7 +368,9 @@ worktree keeps it protected. Cleanup requires an unlocked worktree beneath the c
 folder and proof that committed, staged, and filesystem versions are preserved. The folder is the
 repo's worktree folder (see [Where worktrees go](#where-worktrees-go)), but only when the plans
 config or the folder confirmed in Home names it: the `~/.worktrees/<repo name>` fallback alone
-never turns on automatic removal.
+never turns on automatic removal. Home neither proposes nor accepts a folder that holds the repo
+itself, such as the parent of a checkout whose worktrees sit beside it: keep worktrees in a folder
+of their own.
 When the plans worktree can't be read, is missing a lifecycle folder, or holds an active or review
 plan whose frontmatter names no worktree, automatic cleanup removes nothing, because it can't tell
 which worktrees active plans claim. The plans worktree itself is locked, never a cleanup candidate, and

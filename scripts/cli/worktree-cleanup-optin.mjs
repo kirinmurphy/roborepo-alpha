@@ -25,7 +25,8 @@ export function dismissWorktreeCleanupNotice({ repositoryId, stateRoot = STATE_R
 }
 
 // Automatic removal acts on every landed worktree beneath the folder, so it must exist and must not
-// be the home directory, one of its parents, or the main checkout itself.
+// be the home directory, one of its parents, or a folder holding the main checkout. The worktree
+// folder resolver skips a folder holding the checkout, so accepting one would turn nothing on.
 function confirmedFolder(folder, main) {
   if (typeof folder !== "string" || !path.isAbsolute(folder)) throw invalid("Enter the absolute path of the folder holding this repository's worktrees.");
   let resolved;
@@ -35,7 +36,10 @@ function confirmedFolder(folder, main) {
   if (resolved === path.parse(resolved).root || resolved === home || home.startsWith(`${resolved}${path.sep}`)) {
     throw invalid("Choose the folder that holds the worktrees, not your home directory or one of its parents.");
   }
-  if (resolved === fs.realpathSync(main)) throw invalid("Choose the folder holding the worktrees, not the repository itself.");
+  const realMain = fs.realpathSync(main);
+  if (resolved === realMain || realMain.startsWith(`${resolved}${path.sep}`)) {
+    throw invalid("Keep this repo's worktrees in a folder of their own, such as ~/.worktrees/<repo name>, not the repo itself or a folder that holds it.");
+  }
   return resolved;
 }
 

@@ -977,6 +977,11 @@ try {
       { path: "/work/trees/repo/nested/two", prunable: false },
     ]), "/work/trees/repo", "the proposal is the deepest folder holding every worktree a user owns");
     assert.equal(proposedWorktreeFolder([{ path: "/work/repo/.claude/worktrees/app-owned", prunable: false }]), null);
+    // Worktrees kept beside the checkout would make the proposal the checkout's parent, which the
+    // worktree folder resolver skips, so nothing is proposed.
+    const beside = [{ path: "/work/repo-a", prunable: false }, { path: "/work/repo-b", prunable: false }];
+    assert.equal(proposedWorktreeFolder(beside), "/work", "without the checkout, the common folder is proposed");
+    assert.equal(proposedWorktreeFolder(beside, "/work/repo"), null, "a folder holding the checkout is never proposed");
   }
   {
     // The default worktree folder, ~/.worktrees/<repo name>, is where agents put worktrees for a
@@ -1030,6 +1035,9 @@ try {
     assert.equal((await inspectWorktreeHook({ cwd: main })).state, "absent");
     await assert.rejects(enableWorktreeCleanup({ repositoryId, folder: os.homedir(), stateRoot }), /home directory/);
     await assert.rejects(enableWorktreeCleanup({ repositoryId, folder: path.join(root, "no-such-folder"), stateRoot }), /Folder not found/);
+    await assert.rejects(enableWorktreeCleanup({ repositoryId, folder: root, stateRoot }), /folder of their own/, "a folder holding the checkout is refused");
+    await assert.rejects(enableWorktreeCleanup({ repositoryId, folder: main, stateRoot }), /folder of their own/, "the checkout itself is refused");
+    assert.equal(loadRegistry({ stateRoot }).repositories[repositoryId].worktreeCleanup?.root, undefined, "a refusal records no folder");
     const enabled = await enableWorktreeCleanup({ repositoryId, folder, stateRoot });
     assert.equal(enabled.action, "installed");
     assert.equal(enabled.root, fs.realpathSync(folder));
