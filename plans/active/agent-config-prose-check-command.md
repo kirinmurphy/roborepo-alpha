@@ -250,3 +250,11 @@ orchestration of the same check files.
   file the orphan check must exempt, and the check asserts its `["--check"]` argument directly.
 - **No doc beyond the roborepo-development skill changed.** `git grep` finds no doc under `docs/`
   that describes check groups or `run-checks.mjs` groups.
+
+## Review
+
+### Verification
+
+- Validation: clean on pass 1 at 9c5801bf (fresh-context subagent). Its one `note`, a long line in
+  the roborepo-development skill bullet, was rewrapped in 51326ea1; `npm run check:prose` passed
+  again at that commit.
