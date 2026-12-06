@@ -133,6 +133,9 @@ try {
   }
 
   // ── Next step: the Plans page's prompt for the same plan and command ────────────────────────
+  // A remote named differently from the checkout folder: the Plans page names the repo by its
+  // remote, so the report's prompt must too.
+  git(root, "remote", "set-url", "origin", "https://github.com/example/report-remote-name.git");
   const stateRoot = path.join(fx.tmp, "portal-state");
   addRepositorySource({ path: root, stateRoot });
   const portal = buildPlanSnapshot({ stateRoot });
@@ -156,6 +159,7 @@ try {
   }
   assert.match(reportJson("back0001", "plan-write").nextSteps[0].prompt, /^\/plan-promote\n\nSession title: \/plan-promote: Back\n.*plans\/backlog\/test-back\.md/s,
     "the prompt carries the command, a session title, and the plan's path");
+  assert.match(reportJson("back0001", "plan-write").nextSteps[0].prompt, /in repository `report-remote-name`/, "the repo is named by its remote, as on the Plans page");
 
   // ── Record: the path only when no prompt names the plan, the branch only when its worktree exists ──
   const records = {

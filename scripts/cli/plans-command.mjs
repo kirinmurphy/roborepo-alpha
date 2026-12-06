@@ -17,6 +17,7 @@ import { transitionPlan } from "../../modules/plan-suite/transition.mjs";
 import { stopPlanServers } from "../../modules/plan-suite/stop-servers.mjs";
 import { repairPlansMissingFrontmatter } from "../../modules/plan-suite/repair.mjs";
 import { plansSessionTitleCommand } from "./plans-session-title.mjs";
+import { identifyRepositoryRoot } from "./repository-source-refresh.mjs";
 
 const PLANS_USAGE = [
   "usage: roborepo plans init [--worktree-root <path>] [--repo-name <name>] [--json]",
@@ -251,7 +252,9 @@ function plansReportCommand(args) {
     const primary = primaryCheckout(process.cwd());
     const snapshot = buildRepositoryPlanSnapshot({ cwd: process.cwd() });
     const record = selectRepositoryPlan(snapshot, positional[0], { cwd: process.cwd() });
-    result = reportLines({ primary, snapshot, record, command: flags.command, outcome, base: flags.base || "main" });
+    // The Plans page names a repo by its registry display name, so the report's prompts do too.
+    const repositoryName = identifyRepositoryRoot(primary)?.displayName || snapshot.repository.name;
+    result = reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, base: flags.base || "main" });
   } catch (err) {
     return failDomain(err, flags.json);
   }

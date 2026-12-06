@@ -21,8 +21,8 @@ result, what it means for them, and any decision they owe, at a glance.
 - **Name existing features; don't explain them,** unless this work changes how one behaves.
 - **Introduce before you name.** Never lean on a function, file, flag, plan id, or internal term
   the conversation has not introduced. Say what it does in plain words ("the repo filter", "the
-  install step"); add the identifier in `code` beside that description only when the reader needs
-  it to act. A reply may lean on what an earlier reply explained; a closing report may not.
+  install step"); add the identifier in `code` only when the reader needs it to act. A reply may
+  lean on what an earlier reply explained; a closing report explains each term once, under Terms.
 - **Reconnect to the goal** in one sentence when resuming earlier work, and **state a correction up
   front** when the answer contradicts something said earlier.
 

@@ -174,12 +174,12 @@ prompt that starts this plan. What is specific to this command:
 - **Confirm or update:** defaults this run settled that the reader may change, as `Label: value`.
 
 Files changed, areas reviewed, the validator's output, related-plan classifications, related plans
-that need nothing from the reader, and the commit stay in the second layer, offered in one line.
+that need nothing from the reader, and the commit are offered in one line and given when asked.
 Name paired skills skipped or unavailable in one line.
 
 A plan held in `backlog/` with changes needs no commit approval: a successful `roborepo plans save`
 in step 8 already committed it. Say the changes were saved only when that save succeeded, and offer
-the commit in the second layer. A refused save is a failure: report its reason, and that the edits
+the commit in one line, given when asked. A refused save is a failure: report its reason, and that the edits
 were not stored.
 
 ## Boundaries

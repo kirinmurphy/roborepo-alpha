@@ -24,12 +24,13 @@ export const REPORT_OUTCOMES = ["done", "not-done"];
 
 // `primary` is the code repository's main checkout, `record` the plan's snapshot record, and
 // `snapshot` the repository snapshot it came from (for the plans that depend on it).
-export function reportLines({ primary, snapshot, record, command, outcome = "done", base = "main" }) {
+// `repositoryName` is the name the Plans page shows for the repo, so prompts match its copies.
+export function reportLines({ primary, snapshot, record, repositoryName, command, outcome = "done", base = "main" }) {
   const { plan } = record;
   const needsApproval = command === "plan-review" || plan.lifecycle === "review";
   const approval = needsApproval ? approvalFreshness({ primary, record, base }) : null;
   const statusLine = statusFor({ plan, command, outcome, approval });
-  const nextSteps = nextStepsFor({ primary, snapshot, record, approval, base });
+  const nextSteps = nextStepsFor({ primary, snapshot, record, approval, base, repositoryName });
   const recordLines = [];
   if (!nextSteps.some((step) => step.planId === plan.id && step.planPath === plan.relativePath)) recordLines.push(`Path: ${plan.relativePath}`);
   const branch = linkedWorktreeNamed(primary, plan.worktree)?.branch;
@@ -63,25 +64,26 @@ function folderName(lifecycle) {
 
 // The prompts for what comes next, each carrying the plan it names so the record can tell whether
 // a prompt already shows this plan's path.
-function nextStepsFor({ primary, snapshot, record, approval, base }) {
+function nextStepsFor({ primary, snapshot, record, approval, base, repositoryName }) {
   const { plan } = record;
   if (plan.lifecycle === "completed") {
     return snapshot.plans
       .filter((other) => other.plan.dependencies.includes(plan.id) && !["completed", "archived"].includes(other.plan.lifecycle))
       .flatMap((other) => {
         const otherApproval = other.plan.lifecycle === "review" ? approvalFreshness({ primary, record: other, base }) : null;
-        return stepsByFolder(other, otherApproval).map((step) => ({
+        return stepsByFolder(other, otherApproval, repositoryName).map((step) => ({
           ...step,
           label: `for "${other.plan.title}"${other.plan.id ? ` (${other.plan.id})` : ""}, which depended on this plan${step.label ? `, ${step.label}` : ""}`,
         }));
       });
   }
-  return stepsByFolder(record, approval);
+  return stepsByFolder(record, approval, repositoryName);
 }
 
-function stepsByFolder(record, approval) {
+function stepsByFolder(record, approval, repositoryName) {
   const { plan } = record;
-  const step = (command, label = null) => ({ label, prompt: buildPrompt(command, [record]), planId: plan.id, planPath: plan.relativePath });
+  const named = repositoryName ? { ...record, repository: { ...record.repository, name: repositoryName } } : record;
+  const step = (command, label = null) => ({ label, prompt: buildPrompt(command, [named]), planId: plan.id, planPath: plan.relativePath });
   if (plan.lifecycle === "backlog") return [step("plan-promote")];
   if (plan.lifecycle === "ready" || plan.lifecycle === "active") return [step("plan-execute")];
   if (plan.lifecycle === "review") {
