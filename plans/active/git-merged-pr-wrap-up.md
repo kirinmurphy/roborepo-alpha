@@ -352,6 +352,7 @@ Acceptance:
 - [x] A local branch only behind the merged pull request's head was refused — decided and fixed (5016c0fd), see Decision Log
 - [x] A Git host error while deleting the remote branch escaped the report and blocked cleanup — fixed (d22d5d74)
 - [x] No tests for the unreadable-CI and unfetched-head refusals — fixed (5f8c10c4)
+- [x] The skill's rerun guidance could rerun from a folder the first run removed — fixed (ed13a970)
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
@@ -360,6 +361,7 @@ Acceptance:
 - Validation pass 4 at 4de94644 (fresh-context subagent): 3 actionable `fix` findings and 1 the validator classed `escalate`; all fixed in 5016c0fd.
 - Validation pass 5 at 5016c0fd (fresh-context subagent): 1 actionable `fix` finding, fixed in d22d5d74.
 - Validation pass 6 at d22d5d74 (fresh-context subagent): 1 actionable `fix` finding, fixed in 5f8c10c4.
+- Validation pass 7 at 5f8c10c4 (fresh-context subagent): 1 actionable `fix` finding, fixed in ed13a970.
 
 ## Risks
 
@@ -437,6 +439,10 @@ Acceptance:
 - 2026-12-06 (execution): Leftovers go to `wrapup-<worktree>/<repo>-<time>/` inside the scratch
   folder, and a move never overwrites, so a worktree name reused across repos or runs cannot delete
   leftovers still inside their 14 days.
+- 2026-12-06 (execution): When update-main is refused, the post-merge commands are reported
+  `refused` and not run. They run in the primary checkout, which then still holds the files from
+  before the merge, so `roborepo update` would apply the old config. The rest of the run continues
+  against `<remote>/<base>` as the plan's design says.
 - 2026-12-06 (execution): Deferred out of the checklist: "After merge, remove the local
   `merged-pr-wrapup` package from the owner's workspace, then run `roborepo update` and confirm the
   built-in skill is the one installed." It can only run after this pull request merges, so no
