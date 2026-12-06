@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: Run the validation loop over the implementation, then push its fixes and submit the plan for review.
+next_action: Read CI on pull request #135 at its head; when green, submit the plan for review with roborepo plans submit.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -353,6 +353,9 @@ Acceptance:
 - [x] A Git host error while deleting the remote branch escaped the report and blocked cleanup — fixed (d22d5d74)
 - [x] No tests for the unreadable-CI and unfetched-head refusals — fixed (5f8c10c4)
 - [x] The skill's rerun guidance could rerun from a folder the first run removed — fixed (ed13a970)
+- [x] Post-merge commands could run in a primary checkout that had another branch out — fixed (642b747d)
+- [x] The skill pointed reruns at a `checkout` field the report did not have — fixed (642b747d): the report now carries `primary`
+- [x] The skill and CLI reference did not describe the refused post-merge row — fixed (642b747d)
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
@@ -362,6 +365,8 @@ Acceptance:
 - Validation pass 5 at 5016c0fd (fresh-context subagent): 1 actionable `fix` finding, fixed in d22d5d74.
 - Validation pass 6 at d22d5d74 (fresh-context subagent): 1 actionable `fix` finding, fixed in 5f8c10c4.
 - Validation pass 7 at 5f8c10c4 (fresh-context subagent): 1 actionable `fix` finding, fixed in ed13a970.
+- Validation pass 8 at ed13a970 (fresh-context subagent): 3 actionable `fix` findings, fixed in 642b747d. The loop ended at its eight-pass cap, so these fixes were not revalidated; `/plan-review` runs its own validator over them.
+- Checks at 642b747d (all exit 0): delivery-wrap-up (27 checks), delivery-operations, delivery-update-main, delivery-post-merge-commands, forge-provider-contract, worktree-lifecycle, plan-suite-commands, plan-suite-skills, cli-command-catalog, skill-trigger-fixtures, docs-reference; `bash scripts/doctor.sh --quiet` passed (103 checks); `git diff --check` clean.
 
 ## Risks
 
