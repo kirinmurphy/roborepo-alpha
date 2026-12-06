@@ -389,6 +389,9 @@ owner reads the closing report of one run of each plan command and one no-plan d
 ### Findings
 - [x] The checker-agent prompt let a term explained inline pass, so inline explanations stayed instead of moving to Terms — fixed (5f301783)
 - [x] `/plan-archive` copied only the status line and record, dropping the next step for a refused archive and leaving no plan path — fixed (5f301783)
+- [x] `/plan-promote` step 15 still told the agent to write its own `/plan-execute` prompt — fixed (ca44796c)
+- [x] `/plan-execute`'s Final Report paragraph still asked for "the next user command" — fixed (ca44796c)
 
 ### Verification
 - Validation pass 1 at 633d7d64 (fresh-context subagent): two actionable fixes, fixed in 5f301783; one note (plan-write's stale "Record offer" wording) also fixed there
+- Validation pass 2 at 5f301783 (fresh-context subagent): two actionable fixes, fixed in ca44796c with assertions added; one note (plan-close's closing question placed after Needs you) also fixed there
