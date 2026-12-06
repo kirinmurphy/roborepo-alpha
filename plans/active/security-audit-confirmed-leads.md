@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Read CI at 7453ea0f; when green, run the completion preflight and submit, leaving PR 127 a draft (the validation loop ended at its cap).
+next_action: Run /plan-review: walk through the four open Not tested entries, run its own Validator over the last pass fix (307690d8) and the CI fix (7453ea0f), and mark PR 127 ready.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -757,3 +757,4 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Checks at 307690d8: the 46 unit checks that failed in a run overlapping the base merge all passed on the final tree (`package-catalog-check.mjs` with an isolated `ROBOREPO_STATE_ROOT` and `ROBOREPO_WORKSPACE_ROOT`, as it reads the machine's workspace packages).
 - Handoff push at 307690d8; PR body updated. `roborepo delivery request-review` printed "CodeRabbit: review started", but CodeRabbit answered on the pull request that it was rate-limited, so no review ran.
 - CI at 307690d8: failed on both legs in the npm install smoke check: `hook-snapshot/applied-policy.json` held the versioned npm install path, which the coupling scan allows only in state pointer files. Fixed in 7453ea0f: every CLI run moves the record with the install folder (keeping the approved digests), and the scan lists it as a pointer file; `npm run test:package-install` passes. This CI fix was not revalidated by a Validator pass.
+- CI at 7453ea0f: passed on all three legs (macos-latest, ubuntu-latest, windows-installer).
