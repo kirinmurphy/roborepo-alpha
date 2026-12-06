@@ -1,6 +1,6 @@
 ---
 id: 7bedr7ra
-next_action: "Run /plan-review on this plan. PR #131 now loads feature-verification on every /plan-execute run, as decided; the live /plan-promote check under Not tested still needs a person."
+next_action: "Waiting on the user's approval of commit 6bdd4310 in /plan-review; after approval, merge PR #131, run the live /plan-promote check, then /plan-close."
 blocked_by: []
 depends_on: []
 related: ["ejsc769o", "k7p3m2q", "0jped168", "1kjuxqqi", "kw3zm7a0"]
@@ -237,6 +237,12 @@ as its own backlog plan.
 
 ## Decision Log
 
+- **User decision (2026-12-06): the live `/plan-promote` check runs after merge.** Raised in review:
+  `roborepo update` copies skills from the checkout RoboRepo was installed from, so the branch's
+  skills cannot be installed from its worktree. Alternatives: re-point the live install to the
+  worktree before merge (changes the live harness meanwhile); keep the review pending. The user chose
+  to run the live check after merge, by hand or in the `0jped168` eval suite; approval does not wait
+  on it. The repository check still enforces the tables and Load first lines before merge.
 - **User decision (2026-12-06): `/plan-execute` loads `feature-verification` Always.** Raised by
   review on PR #131: the step-anchored row still left a judgment call. Alternatives: keep it anchored
   with the step's condition; also make the checker reject any condition on an anchored row, which
@@ -263,12 +269,13 @@ as its own backlog plan.
 
 ## Not tested
 
-- [ ] A live agent run of `/plan-promote` loads all three required skills before its first workflow
-      step. Steps: install this branch's skills (`roborepo update` from this worktree, or merge and
-      update), start a fresh session, run `/plan-promote` on a backlog plan, and read its first tool
-      calls. Expected: `technical-writing`, `test-harness`, and `code-style` load before step 1's
-      `roborepo plans validate`. Needs a person: installing this branch's skills changes the user's
-      live harness config, an action the user's rules reserve to the user.
+- [x] A live agent run of `/plan-promote` loads all three required skills before its first workflow
+      step. Steps: merge, run `roborepo update` from the main checkout, start a fresh session, run
+      `/plan-promote` on a backlog plan, and read its first tool calls. Expected:
+      `technical-writing`, `test-harness`, and `code-style` load before step 1's
+      `roborepo plans validate`. — Moved to after merge by the user 2026-12-06: "Run it after merge"
+      (see Decision Log). `roborepo update` installs skills from the checkout the install came from,
+      so this branch's skills cannot be installed from its worktree.
 
 ## Review
 
@@ -301,3 +308,15 @@ as its own backlog plan.
 - Review Validator pass 1 at d55a961a (fresh-context subagent): one actionable finding (above) and two
   notes, a fence-matching gap in `skillSections` and "rewrites" vs "edits" in the user guide, both
   fixed in review (6bdd4310, 6df98148).
+- Review Validator pass 2 at 6bdd4310 (fresh-context subagent): clean. Two notes left as written:
+  `plan-execute/SKILL.md` Resolve list says "relevant installed code-style", and Preflight step 4
+  could name `roborepo package status plan-suite` for a missing skill.
+- CI green at 6bdd431020f07871dd95ead170d062fe68faa069: check (ubuntu-latest), check
+  (macos-latest), windows-installer passed (run 47715238571).
+- CodeRabbit review at d55a961a: one comment (fence matching), already fixed in 6bdd4310.
+
+### Result
+
+- Status: complete
+- Reviewed implementation commit: 6bdd431020f07871dd95ead170d062fe68faa069
+- Base commit: 6f420d7ffe25c093eb0124d01c9c0df9848c73e5
