@@ -12,7 +12,7 @@ description: >
 
 # Roborepo Support & Skill Authoring
 
-For work with builtin-managed Claude, Codex, and Gemini configuration: shared skills, generated
+For work with builtin-managed Claude and Codex configuration: shared skills, generated
 rules, hooks, settings, MCP registration, package-enabled behaviors, and cross-harness
 parity. This skill is shared/exportable; it should help users operate roborepo from a
 local machine without pulling in the repo-internal platform manual.
@@ -35,11 +35,10 @@ The canonical shared source is a package-owned skill resource at
 **`globals/packages/<package>/skills/<name>/`**. The required base support skill is the only current
 system skill under **`globals/system/skills/roborepo-support/`**. Roborepo materializes shared
 skills into the machine-local cache at `~/.roborepo/skills/<name>`, then every enabled harness that
-supports skills (currently Claude, Codex, and Gemini) reads it from its native skill dir via symlink:
+supports skills (currently Claude and Codex) reads it from its native skill dir via symlink:
 
 - `~/.claude/skills/<name>` -> `~/.roborepo/skills/<name>`
 - `~/.codex/skills/<name>` -> `~/.roborepo/skills/<name>`
-- `~/.gemini/skills/<name>` -> `~/.roborepo/skills/<name>`
 
 These managed cache entries are created by the installer's enumerate-step
 (`install-lib.sh:link_global_skills`), called from `install-harness.sh` (once per detected harness),
@@ -216,7 +215,6 @@ and document authoring differ from recording findings, test results, decisions, 
 
 ## Parity principle
 
-This repo's whole point is parity across every registered harness (currently Claude, Codex,
-and Gemini). When you add or change a capability on one harness, ask whether the others need
+This repo's whole point is parity across every registered harness (currently Claude and Codex). When you add or change a capability on one harness, ask whether the others need
 the mirror, and say so explicitly if you intentionally leave them different. Parity is in
 outcome, not mechanism: each harness may implement the same guarantee its own way.

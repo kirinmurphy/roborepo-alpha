@@ -76,20 +76,22 @@ failed test pass. Recheck mutable requirements against the current state.
 
 ## Paired Skills
 
-Load these when the run calls for them; do not wait to be asked for them by name.
+Load these as the Load when column says; do not wait to be asked for them by name.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
 | `implementation-review` | requires | **Always**: step 3 reviews the plan-owned implementation | The review rubric, severities, finding classes, and report format |
 | `test-harness` | requires | **Always**: step 1 selects and runs the checks the verdict rests on | Test selection, and whether a failing or missing test is relevant to the plan |
-| `technical-writing` | requires | Writing the completion summary and `## Verification` section | Section content and reader clarity |
-| `merged-pr-wrapup` | requires | Step 9 wraps up the closed plan's worktree and branches | The wrap-up command, how to read each refusal, and the safe-to-archive line |
+| `technical-writing` | requires | **Always**: every close writes the completion summary and `## Verification` | Section content and reader clarity |
+| `merged-pr-wrapup` | requires | `### 9. Wrap up the worktree and branches` | The wrap-up command, how to read each refusal, and the safe-to-archive line |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
 Never ask the user to enable a package.
 
 ## Workflow
+
+Load first: `implementation-review`, `test-harness`, `technical-writing`.
 
 For a plan not already closed, work through the steps in order. Repairs can return the run to tests and validation; decide the
 verdict only from the resulting state. Read `references/verdict.md` before step 3.

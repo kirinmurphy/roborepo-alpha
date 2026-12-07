@@ -184,7 +184,6 @@ The renderer writes harness-specific command files, per package:
 
 - `generated/packages/<packageId>/claude/commands/*.md`
 - `generated/packages/<packageId>/codex/commands/*.md`
-- `generated/packages/<packageId>/gemini/commands/*.md` when the package targets Gemini
 
 Generated files should not be edited directly. Edit the package config or the shared source file,
 then run:
@@ -221,7 +220,7 @@ At install/update time, enabled shared skills are materialized into
 `<state root>/skills/<name>` (`~/.roborepo/skills/<name>` unless `ROBOREPO_STATE_ROOT` is set; the
 Node writers and the shell installer use the same cache) and each supporting harness's native
 skills dir symlinks to that cache entry:
-`~/.claude/skills/<name>`, `~/.codex/skills/<name>`, and `~/.gemini/skills/<name>`. Roborepo-owned
+`~/.claude/skills/<name>` and `~/.codex/skills/<name>`. Roborepo-owned
 cache entries carry a `.builtin-managed` marker.
 
 Broken links are repaired rather than skipped. When a skill is installed and its harness entry is

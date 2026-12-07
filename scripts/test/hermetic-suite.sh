@@ -34,7 +34,7 @@ hermetic_path="${node_bin}:/usr/bin:/bin:/usr/sbin:/sbin"
 
 echo "hermetic run: HOME=${fake_home}"
 echo "hermetic run: PATH=${hermetic_path}"
-for harness in claude codex gemini; do
+for harness in claude codex; do
   if PATH="${hermetic_path}" command -v "${harness}" >/dev/null 2>&1; then
     echo "warning: ${harness} is still visible on the narrowed PATH" >&2
   fi

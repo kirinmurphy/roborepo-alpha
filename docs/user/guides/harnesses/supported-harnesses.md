@@ -10,7 +10,7 @@ behavior, not the extension mechanism.
 ## What a Harness Is
 
 A harness is a coding agent that reads its configuration from a directory in your home folder —
-Claude Code reading `~/.claude`, Codex reading `~/.codex`, Gemini CLI reading `~/.gemini`.
+Claude Code reading `~/.claude`, Codex reading `~/.codex`.
 
 Each of these tools stores broadly the same kinds of things: rules the agent should follow, skills
 it can load, slash commands you can invoke, permission policy for what it may do without asking,
@@ -18,7 +18,7 @@ and MCP server registrations. Each one stores them in a *different file, format,
 
 RoboRepo keeps one version-controlled source of truth for that configuration and renders it into
 whatever native form each harness expects. You edit rules once; Claude gets `~/.claude/CLAUDE.md`,
-Codex gets `~/.codex/AGENTS.md`, Gemini gets `~/.gemini/GEMINI.md`. The Agents page in the portal
+and Codex gets `~/.codex/AGENTS.md`. The Agents page in the portal
 shows each harness's native files side by side:
 
 ![The Agents page file grid: startup token cost, rules, config, and hooks files for Claude Code and Codex](../../../images/harness-files.png)
@@ -32,9 +32,8 @@ knows how to talk to one — see the interface guide for that distinction.
 | --- | --- | --- | --- |
 | Claude Code | `claude` | `~/.claude` | JSON (`settings.json`) |
 | Codex | `codex` | `~/.codex` | TOML (`config.toml`) |
-| Gemini CLI | `gemini` | `~/.gemini` | JSON (`settings.json`) |
 
-You do not need all three. RoboRepo manages whichever ones it finds and ignores the rest.
+You do not need both. RoboRepo manages whichever it finds and ignores the rest.
 
 ## What Each Harness Receives
 
@@ -42,24 +41,23 @@ Support is not all-or-nothing. Each harness declares which capabilities it can a
 delivers exactly those. A blank cell means the harness has no native equivalent, not that support is
 missing or broken.
 
-| Capability | What it delivers | Claude | Codex | Gemini |
-| --- | --- | :---: | :---: | :---: |
-| `root-config` | The harness's main settings file | ✅ | ✅ | ✅ |
-| `rules` | Generated global rules the agent reads every session | ✅ | ✅ | ✅ |
-| `permissions` | Allow/ask/deny policy for tools and commands | ✅ | ✅ | ✅ |
-| `skills` | Shared skill folders, linked into the harness | ✅ | ✅ | ✅ |
-| `slash-commands` | `/command` wrappers | ✅ | ✅ | ✅ |
-| `hooks` | Scripts that run on agent lifecycle events | ✅ | ✅ | ✅ |
-| `mcp` | MCP server registrations | ✅ | ✅ | ✅ |
-| `package-config` | Package-owned config fragments (e.g. the usage status line) | ✅ | ✅ | — |
-| `telemetry-capture` | Session cost/tool-call capture | ✅ | ✅ | — |
-| `telemetry-rate-limits` | Rate-limit windows parsed from session data | — | ✅ | — |
-| `telemetry-transcripts` | Reading past session transcripts | ✅ | ✅ | — |
-| `session-launch` | Reserved for starting a session from RoboRepo; adapter pending | ⚠️ | ⚠️ | — |
-| `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — | — |
+| Capability | What it delivers | Claude | Codex |
+| --- | --- | :---: | :---: |
+| `root-config` | The harness's main settings file | ✅ | ✅ |
+| `rules` | Generated global rules the agent reads every session | ✅ | ✅ |
+| `permissions` | Allow/ask/deny policy for tools and commands | ✅ | ✅ |
+| `skills` | Shared skill folders, linked into the harness | ✅ | ✅ |
+| `slash-commands` | `/command` wrappers | ✅ | ✅ |
+| `hooks` | Scripts that run on agent lifecycle events | ✅ | ✅ |
+| `mcp` | MCP server registrations | ✅ | ✅ |
+| `package-config` | Package-owned config fragments (e.g. the usage status line) | ✅ | ✅ |
+| `telemetry-capture` | Session cost/tool-call capture | ✅ | ✅ |
+| `telemetry-rate-limits` | Rate-limit windows parsed from session data | — | ✅ |
+| `telemetry-transcripts` | Reading past session transcripts | ✅ | ✅ |
+| `session-launch` | Reserved for starting a session from RoboRepo; adapter pending | ⚠️ | ⚠️ |
+| `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — |
 
-Gemini CLI receives its declared configuration capabilities but no telemetry, because it does not
-expose the session data telemetry needs. Only Codex reports rate-limit windows.
+Only Codex reports rate-limit windows.
 Claude and Codex declare `session-launch`, but its adapter is still a stub; discovery does not add
 a session-launch control.
 
@@ -108,7 +106,7 @@ desktop app renders a footer or runs hooks in a session.
 
 As a result:
 
-- **Installing a new agent CLI is enough.** Install Gemini CLI, run `roborepo update`, and it
+- **Installing a new agent CLI is enough.** Install Codex, run `roborepo update`, and it
   starts receiving rules, skills, and commands. No config edit.
 - **Discovery cannot invent a harness.** Only providers RoboRepo ships can be discovered. A provider
   is executable code, so configuration cannot point RoboRepo at an arbitrary module and have it run.
@@ -143,7 +141,18 @@ have edited are kept. The CLI commands remain available for scripted workflows.
 ## Platform Support
 
 macOS and Linux are the primary platforms and share the same install path. Windows has its own
-PowerShell installer covering all three harnesses — see [Windows](../first-time-setup.md#windows).
+PowerShell installer covering both harnesses — see [Windows](../first-time-setup.md#windows).
+
+## Gemini CLI support was retired
+
+- **What changed:** RoboRepo no longer supports Gemini CLI. Google moved individual Gemini CLI access to the Antigravity CLI (`agy`) on 2026-06-18, and RoboRepo does not support Antigravity as a harness.
+- **Google models:** reached through OpenCode with a Gemini API key (planned) and a Claude Code helper (planned).
+- **What RoboRepo did before:** linked skills into `~/.gemini/skills`, wrote `~/.gemini/MANAGED_BY_ROBOREPO.md` and `~/.gemini/policies/generated-permissions.toml`, possibly wrote `~/.gemini/GEMINI.md`, and merged `hooks` and `mcpServers` entries into `~/.gemini/settings.json`.
+- **After upgrading:** RoboRepo never reads or writes `~/.gemini`. Nothing is deleted automatically.
+- **Recommended order, before upgrading:** run `roborepo harness withdraw gemini --dry-run` to preview, then `roborepo harness withdraw gemini --yes`. The command no longer exists after the upgrade.
+- **If you already upgraded:** `roborepo doctor --installed` prints a hint listing leftover RoboRepo-owned files in `~/.gemini`: the skill symlinks into `~/.roborepo/skills`, `MANAGED_BY_ROBOREPO.md`, and `policies/generated-permissions.toml`. Remove them by hand.
+- **Review by hand:** `GEMINI.md` and `settings.json` entries are never judged for you.
+- **Stale state:** a leftover `gemini` entry in `~/.roborepo/harnesses/state.json` is inert.
 
 ## Where to Go Next
 

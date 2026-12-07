@@ -144,7 +144,6 @@ How the title gets set depends on the harness:
 | Claude Code CLI | A hook sets the stage title when a prompt opens with a plan command for a plan it can find, or carries a `Session title:` line. `/plan-write` for a new plan takes the words after the command instead; any other command with an unknown plan sets no title. The title follows the session to its next plan command |
 | Claude desktop app | The same hook sets the stage title, as in the Claude Code CLI |
 | Codex | The agent prints a `/rename <title>` line for you to paste when a plan command starts |
-| Gemini | Not yet supported |
 
 A title you set yourself is never replaced, unless it starts with one of the stage prefixes above.
 A copied Plans page prompt for one plan includes a `Session title:` line with the title to use.
@@ -565,9 +564,21 @@ Suite commands load helper skills, each from its own package. The suite declares
 `merged-pr-wrapup` is the same kind of package: the post-merge cleanup `/plan-close` and
 `/quick-change-close` share.
 
-The suite recommends nothing beyond what it includes. A command loads an included skill when the
-work calls for it, for example `feature-verification` only when delivered behavior needs a
-demonstration. No command asks you to enable a package while it runs.
+The suite recommends nothing beyond what it includes. Each command loads its helper skills at fixed
+points: before its first step, or at a named step when that step's stated condition holds:
+
+| Command | Loads before its first step | Loads at a named step |
+| --- | --- | --- |
+| `/plan-write` | `technical-writing`, `code-style`, `test-harness`, when creating or revising (not when only syncing) | — |
+| `/plan-promote` | `technical-writing`, `test-harness`, `code-style` | — |
+| `/plan-execute` | `implementation-review`, `test-harness`, `code-style`, `feature-verification` | — |
+| `/plan-review` | `implementation-review`, `test-harness`, `code-style` | `technical-writing`, when a fix edits requirements, design, or explanatory prose |
+| `/plan-close` | `implementation-review`, `test-harness`, `technical-writing` | — |
+| `/plan-archive` | `technical-writing` | — |
+
+Each command's `SKILL.md` opens its workflow with a `Load first` line naming the first column, and
+`scripts/test/plan-suite-skills-check.mjs` keeps that line in step with the Paired Skills table. No
+command asks you to enable a package while it runs.
 
 ## Open The Plans Page
 

@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { loadPackageCatalog, validatePackageCatalog } from "../cli/package-catalog.mjs";
 import { loadSlashCommandPlan } from "../cli/slash-commands.mjs";
+import { isAlwaysCondition, pairedSkillRows } from "../cli/skill-package-boundaries.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cli = path.join(repoRoot, "scripts/cli/main.mjs");
@@ -421,8 +422,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "After opening a pull request, run `roborepo delivery request-review`",
   ]);
   assert.ok(!/coderabbit/i.test(deliveryRule), "the delivery rule names no reviewer");
+  // Searched from `## Workflow` on: the Paired Skills table quotes step 5's heading as an anchor.
+  const workflowAt = review.indexOf("## Workflow");
   const order = ["### 1. Confirm implementation is complete", "### 2. Synchronize the base branch", "### 3. Check the work", "### 4. Record the review", "### 5. Fix what has a clear fix", "### 6. Present the review", "#### 6a.", "#### 6b.", "#### 6c."]
-    .map((heading) => review.indexOf(heading));
+    .map((heading) => review.indexOf(heading, workflowAt));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-review: preflight, sync, check, record, fix, present, then the three outcomes");
   // A finding is fixed in the same session by consequence, not by kind of change; only a choice
   // between alternatives, a requirement change, or an unspecified contract change waits for the human.
@@ -650,7 +653,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
 
   const close = readSkill("plan-close");
   const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Close", "### 9. Wrap up the worktree and branches", "### 10. Hand off to dependent follow-up plans"]
-    .map((heading) => close.indexOf(heading));
+    // Search from the workflow: the Paired Skills table above it quotes step headings as Load when anchors.
+    .map((heading) => close.indexOf(heading, close.indexOf("## Workflow")));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-close: tests, verdict, Not tested, approval, landed, close, wrap-up, then follow-ups, in that order");
   for (const phrase of [
     "Close from the store's review/ folder",
@@ -748,6 +752,110 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   ]);
 }
 
+// --- every lifecycle `requires` row loads Always or at a named step of its skill, and the Load
+// first line agrees with the table. An agent can argue its way out of a subject-matter condition
+// ("the plan proposes tests"); it cannot argue with "Always" or with the step it is in. ---
+
+// `##`–`####` headings of a SKILL.md, each with the text it owns up to the next heading of the same
+// or a higher level. Lines inside fenced code blocks are not headings: plan-review's review record
+// template carries `## Review` lines that belong to the template, not to the skill.
+function skillSections(body) {
+  const lines = body.split("\n");
+  const headings = [];
+  // The open fence's marker; a fence closes only on the same character at least as long, so a ```
+  // line inside a ~~~ block stays fenced.
+  let openFence = null;
+  lines.forEach((line, index) => {
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence && !openFence) openFence = fence;
+    else if (fence && fence[0] === openFence[0] && fence.length >= openFence.length) openFence = null;
+    const match = !openFence && !fence && /^(#{2,4}) \S/.exec(line);
+    if (match) headings.push({ heading: line.trim(), level: match[1].length, index });
+  });
+  return headings.map((section, i) => {
+    const end = headings.slice(i + 1).find((later) => later.level <= section.level)?.index ?? lines.length;
+    return { ...section, text: lines.slice(section.index + 1, end).join("\n") };
+  });
+}
+
+const backticked = (text) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+
+// Findings for one raw SKILL.md body. A row is anchored when its `Load when` quotes a heading of the
+// same skill in backticks, hashes included. The section right after `## Paired Skills` opens with a
+// `Load first` line naming the Always rows plus any row anchored to that section itself (plan-write
+// anchors its rows to its Create, Revise, or Sync section); every other anchored section names its
+// skill in its own text.
+function pairedLoadFindings(body) {
+  const sections = skillSections(body);
+  const byHeading = new Map(sections.map((section) => [section.heading, section]));
+  const tableAt = sections.findIndex((section) => section.heading === "## Paired Skills");
+  const firstSection = tableAt < 0 ? undefined : sections.slice(tableAt + 1).find((section) => section.level === 2);
+  const findings = [];
+  const loadFirst = [];
+  for (const row of (pairedSkillRows(body) || []).filter((candidate) => candidate.relationship === "requires")) {
+    if (isAlwaysCondition(row.when)) {
+      loadFirst.push(row.skill);
+      continue;
+    }
+    const anchor = backticked(row.when).find((name) => byHeading.has(name));
+    if (!anchor) {
+      findings.push(`\`${row.skill}\`: Load when is neither Always nor anchored to a heading of this skill`);
+    } else if (anchor === firstSection?.heading) {
+      loadFirst.push(row.skill);
+    } else if (!backticked(byHeading.get(anchor).text).includes(row.skill)) {
+      findings.push(`\`${row.skill}\`: anchored to \`${anchor}\`, which does not name it`);
+    }
+  }
+  const firstLine = firstSection?.text.split("\n").find((line) => line.trim()) ?? "";
+  const named = /^Load first\b/.test(firstLine) ? backticked(firstLine) : null;
+  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  if (named === null && loadFirst.length) {
+    findings.push(`${firstSection?.heading ?? "the section after ## Paired Skills"} does not open with a Load first line`);
+  } else if (named !== null && !same(named, loadFirst)) {
+    findings.push(`Load first line names ${named.join(", ") || "nothing"}; the table loads first ${loadFirst.join(", ") || "nothing"}`);
+  }
+  return findings;
+}
+
+{
+  const table = (rows) => [
+    "## Paired Skills",
+    "",
+    "| Skill | Relationship | Load when | Contributes |",
+    "| --- | --- | --- | --- |",
+    ...rows.map(([skill, when]) => `| \`${skill}\` | requires | ${when} | x |`),
+    "",
+  ].join("\n");
+  const anchoredFix = "## Workflow\n\nLoad first: `a`.\n\n### 5. Fix\n\nLoad `b` before editing prose.\n";
+  const fixture = (rows, rest = anchoredFix) => `# Skill\n\n${table(rows)}\n${rest}`;
+  const valid = [["a", "**Always**: every run"], ["b", "At `### 5. Fix`, when a fix edits prose"]];
+  const unanchored = (skill) => `\`${skill}\`: Load when is neither Always nor anchored to a heading of this skill`;
+
+  assert.deepEqual(pairedLoadFindings(fixture(valid)), [], "a valid fixture has no findings");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["c", "The plan proposes tests"]], "## Workflow\n\nLoad first: `a`.\n")),
+    [unanchored("c")], "an unanchored row is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load first: `a`.", "Load first: nothing."))),
+    ["Load first line names nothing; the table loads first a"], "a name missing from the Load first line is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `### 6. Missing`"]])),
+    [unanchored("b")], "an anchor naming no heading is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load `b`", "Load it"))),
+    ["`b`: anchored to `### 5. Fix`, which does not name it"], "an anchored section that does not name its skill is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load first: `a`.\n\n", ""))),
+    ["## Workflow does not open with a Load first line"], "a missing Load first line is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `## Fenced`"]], `${anchoredFix}\n\`\`\`text\n## Fenced\n\`b\`\n\`\`\`\n`)),
+    [unanchored("b")], "a heading inside a fenced block is not an anchor");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `## Fenced`"]], `${anchoredFix}\n~~~text\n\`\`\`\n## Fenced\n\`b\`\n~~~\n`)),
+    [unanchored("b")], "a ``` line inside a ~~~ block does not close it");
+  // plan-write's shape: rows anchored to the section that holds the Load first line.
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "Create or Revise, under `## Modes`"]], "## Modes\n\nLoad first, for Create or Revise: `a`.\n")),
+    [], "a row anchored to the first section is named by its Load first line");
+
+  for (const id of ["plan-write", "plan-promote", "plan-execute", "plan-review", "plan-close", "plan-archive"]) {
+    const body = fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "skills", id, "SKILL.md"), "utf8");
+    assert.deepEqual(pairedLoadFindings(body), [], `${id}: required paired skills must load Always or at a named step`);
+  }
+}
+
 // --- package.config.json loads and validates through the real catalog ---
 const catalog = loadPackageCatalog({ includeUnavailable: true });
 validatePackageCatalog(catalog);
@@ -788,12 +896,12 @@ assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_
 const slashNames = new Set(loadSlashCommandPlan().commands.map((c) => c.name));
 for (const id of Object.keys(SKILLS)) assert.ok(slashNames.has(id), `missing slash command: ${id}`);
 
-for (const harness of ["claude", "codex", "gemini"]) {
+for (const harness of ["claude", "codex"]) {
   for (const id of Object.keys(SKILLS)) {
     const generatedPath = path.join(repoRoot, "generated/packages", PLAN_SUITE_PACKAGE, harness, "commands", `${id}.md`);
     assert.ok(fs.existsSync(generatedPath), `missing generated command: ${generatedPath}`);
     const body = fs.readFileSync(generatedPath, "utf8");
-    assert.ok(body.includes(`/${harness === "claude" ? ".claude" : harness === "codex" ? ".codex" : ".gemini"}/skills/${id}/SKILL.md`),
+    assert.ok(body.includes(`/${harness === "claude" ? ".claude" : ".codex"}/skills/${id}/SKILL.md`),
       `${generatedPath} does not reference the correct SKILL.md read path`);
   }
 }

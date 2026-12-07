@@ -42,10 +42,13 @@ run on a review plan that stops because its worktree is missing. It lowers the s
 raises it. Pass `--base <branch>` when the base is not `main`.
 
 Copy its `statusLine`, `nextSteps`, and `record` unchanged. The status line marks the outcome ✅,
-🟡, or ⛔ and names the plan; each next step is a prompt to paste, with its label when it has one;
-the record holds the plan's path when no prompt carries it, and its branch. The only addition is
-the needs-you line under the status line. When the command exits 1 because the plan does not
-resolve, write the ⛔ status line yourself, with the reason and the path of any draft file.
+🟡, or ⛔ and names the plan; each next step is a prompt to paste, with its label when it has one,
+and names its plan by H1 title, id when it has one, and path, as in
+``Work with plan "<title>" (`<id>`) at `plans/<folder>/<file>.md` ``. Copy the whole prompt: never
+shorten it to the command and an id such as `/plan-promote <id>`, which leaves the reader to look
+up which plan it means. The record holds the plan's path when no prompt carries it, and its branch.
+The only addition is the needs-you line under the status line. When the command exits 1 because the
+plan does not resolve, write the ⛔ status line yourself, with the reason and the path of any draft file.
 
 ## Shape
 
@@ -59,7 +62,7 @@ The response output rules' closing report, with these plan columns:
 | What changed | Each change as something a person would notice, outcome first, as bullets or a diagram. Visual evidence goes here. Sections the command adds follow it |
 | Needs you | Only what must be settled before the next step, each as an action. A decision names its options and a recommendation |
 | Confirm or update | Defaults the run chose that the reader may change, such as a priority or filename prefix |
-| Next step | Each of the command's `nextSteps`, fenced, under its label |
+| Next step | Each of the command's `nextSteps`, whole and fenced, under its label |
 | Record | The command's `record`, plus one line for each fact the reader needs that no other section shows, such as a pull request link or a server left running |
 
 Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.

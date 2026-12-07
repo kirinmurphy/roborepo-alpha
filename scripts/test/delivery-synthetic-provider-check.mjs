@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 // Proves the INSTALL-SIDE artifact delivery path (slash-command rendering, skill linking, rules
 // rendering, live permission rendering) does not encode a fixed-provider assumption.
 //
-// Why this test exists, and why it is separate from config-synthetic-provider-check.mjs: Gemini
+// Why this test exists, and why it is separate from config-synthetic-provider-check.mjs: a provider
 // once passed 108 doctor checks while missing two whole artifact classes, because it was outside
 // the delivery mechanism rather than partially inside it — there were no rows to fail on, and
 // "no rows" reads identically to "all rows pass". The bug class is a hardcoded provider list in a
@@ -18,8 +18,7 @@ import { spawnSync } from "node:child_process";
 // Same subprocess-isolation technique as config-/telemetry-synthetic-provider-check.mjs
 // (registry.mjs's PROVIDERS map is a static import-time Map): a fresh copy of scripts/ +
 // globals/harnesses/ with a fabricated third "acme" provider registered alongside claude/codex.
-// Deliberately registered WITHOUT gemini, so a delivery loop that was merely widened from two
-// hardcoded ids to three still fails here.
+// A delivery loop that was merely widened from two hardcoded ids to three still fails here.
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-delivery-synthetic-provider-"));
 const appRoot = path.join(tmp, "app");
@@ -33,7 +32,7 @@ try {
   fs.cpSync(path.resolve("generated"), path.join(appRoot, "generated"), { recursive: true });
 
   // "acme": declares the four delivery capabilities under test. Paths are deliberately NOT
-  // claude/codex/gemini-shaped (~/.acme, AGENT.md) so any code that guesses a filename from a
+  // claude/codex-shaped (~/.acme, AGENT.md) so any code that guesses a filename from a
   // hardcoded table instead of reading the manifest resolves the wrong path and fails visibly.
   const acmeDir = path.join(appRoot, "globals", "harnesses", "acme");
   fs.mkdirSync(acmeDir, { recursive: true });
@@ -135,7 +134,7 @@ try {
       "if (!ids.includes('acme')) failures.push('knownHarnessIds() omits acme: ' + JSON.stringify(ids));",
       "",
       "// (2) Every provider declaring a capability must resolve the path that capability needs.",
-      "// This is the check that would have caught Gemini's missing artifacts: a provider claiming",
+      "// This is the check that would have caught a provider's missing artifacts: a provider claiming",
       "// slash-commands/skills but resolving no commands/skills path is outside the mechanism.",
       "const CAPABILITY_PATHS = { 'slash-commands': 'commands', skills: 'skills', rules: 'rules', 'root-config': 'rootConfig' };",
       "for (const provider of listHarnessProviders()) {",

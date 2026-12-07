@@ -50,7 +50,7 @@ function main() {
 
   try {
     const env = smokeEnv(dirs);
-    for (const harnessExe of ["claude", "codex", "gemini"]) {
+    for (const harnessExe of ["claude", "codex"]) {
       const probe = runCommand("sh", ["-c", `command -v ${harnessExe}`], dirs.cwd, env, { expectFailure: true });
       assert.notEqual(probe.status, 0, `smoke PATH unexpectedly exposes ${harnessExe}: ${probe.stdout}`);
     }

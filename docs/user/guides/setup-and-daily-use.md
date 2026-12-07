@@ -150,9 +150,7 @@ remove the rest. Uninstalling RoboRepo deletes the `github-agent` folder, token 
 not revoke the token on GitHub; revoke it there yourself.
 
 If you decline, nothing changes: agents act as you, `gh api` stays denied, posting commands ask,
-and Codex hands pushes back to you. The identity does not cover Gemini: Gemini loads only the first
-`.env` it finds walking up from the working directory before `~/.gemini/.env`, so a repo's own
-`.env` would hide RoboRepo's settings. See
+and Codex hands pushes back to you. See
 [Claude Hooks](../reference/claude-hooks.md#acting-as-a-github-bot) for what it changes.
 
 ## Fix problems
@@ -200,15 +198,11 @@ Global instruction files are generated tracked outputs:
 - `generated/claude/CLAUDE.md`
 - `generated/codex/AGENTS.md`
 
-Gemini does not currently have a tracked generated rules file. When Gemini is installed,
-RoboRepo renders live rules into `~/.gemini/GEMINI.md`; its generated permission policy lives under
-`generated/gemini/policies/` before installation.
-
 Edit source fragments instead:
 
 - `globals/system/rules/shared/` for behavior shared by every harness
 - `globals/system/rules/<harness-id>/` for behavior specific to one harness
-  (`claude/`, `codex/`; add `gemini/` if Gemini ever needs its own fragments)
+  (`claude/`, `codex/`)
 
 Shared fragments render into every managed harness. A per-harness directory is created only when
 that harness needs rules the others should not get.

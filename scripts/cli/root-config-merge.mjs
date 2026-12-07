@@ -361,7 +361,7 @@ export function normalizeRootConfigContent(harness, content) {
 // import, so it can safely load the provider registry here without the cycle every other export in
 // this file avoids (registry.mjs's provider adapters import mergeClaudeSettings/mergeCodexConfig
 // from this same file). Dispatches through the harness's own rootConfig.merge adapter instead of
-// mergeRootConfig's hardcoded claude/codex branches, so any registered provider (Gemini included)
+// mergeRootConfig's hardcoded claude/codex branches, so any registered provider
 // works here with no further changes. Wrapped in an async IIFE (not a bare top-level await) since
 // Node's top-level-await support inside a conditional block left an unsettled-promise warning and
 // a hung process in practice.

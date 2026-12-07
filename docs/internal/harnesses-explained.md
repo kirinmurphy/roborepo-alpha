@@ -13,21 +13,18 @@ change something.
 ## What a harness is
 
 A _harness_ is the program that runs an AI coding agent on your machine — it loads instructions,
-exposes tools, runs the model, and reacts to events. This repo configures three of them:
+exposes tools, runs the model, and reacts to events. This repo configures two of them:
 
 - **Claude Code** — reads its config from `~/.claude/`.
 - **Codex** — reads its config from `~/.codex/` (and global skills from `~/.codex/skills/`).
-- **Gemini CLI** — reads its config from `~/.gemini/` (`settings.json` for root config/hooks/MCP,
-  a `policies/` directory of TOML files for permissions).
 
 They do the same _kind_ of thing but disagree on file names, file formats, and which directory they
 scan. That disagreement is the entire reason this repo exists: we want to write a behavior **once**
 and have every harness pick it up. The repo is the source of truth; every harness home directory
 is downstream of it (mostly via symlinks — see [How It Works](../user/reference/architecture.md) for the
 filesystem mechanics). Adding a harness means adding a provider to the registry
-(`scripts/harnesses/registry.mjs`) that implements the same adapter contract described below —
-Gemini CLI is the first one added after Claude and Codex, and its addition is what confirms the
-steps below generalize past two.
+(`scripts/harnesses/registry.mjs`) that implements the same adapter contract described below; the
+steps below are written so they generalize past two.
 
 ## The shape of the problem
 
@@ -51,11 +48,11 @@ demands, and no more.
 
 Here is the whole story on one page, scored against the four axes. The more boxes that differ — and
 especially if **semantics** differs — the more (or different) machinery parity needs. Scored across
-all three harnesses — a row is ✅ only when Claude, Codex, _and_ Gemini all agree:
+both harnesses — a row is ✅ only when Claude and Codex agree:
 
 | Element | Name | Format | Location | Semantics | → Resolution |
 | --- | :---: | :---: | :---: | :---: | --- |
-| Slash commands | ✅ | ❌ | ❌ | ✅ | Stamp a copy |
+| Slash commands | ✅ | ✅ | ❌ | ✅ | Stamp a copy |
 | Global rules | ❌ | ✅ | ❌ | ✅ | Generator |
 | Permissions | ❌ | ❌ | ❌ | ✅ | Generator (per-harness output shape) |
 | Skills | ✅ | ✅ | ❌ | ✅ | Symlink |
@@ -63,12 +60,7 @@ all three harnesses — a row is ✅ only when Claude, Codex, _and_ Gemini all a
 | Hooks | ❌ | ❌ | ❌ | **❌** | Author twice, by hand |
 | Root config | ❌ | ❌ | ❌ | ❌ | No parity, on purpose |
 
-✅ = every harness agrees on this axis, ❌ = at least one differs. Slash commands drop to ❌ on
-**format** with Gemini in the picture: Claude and Codex scan Markdown, while
-[Gemini CLI loads custom commands from `.toml` files](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/custom-commands.md).
-RoboRepo currently emits `.md` wrappers for Gemini too; the
-renderer has not been extended to emit TOML. See the integration gap in
-[Step 1](#step-1--when-they-already-agree-slash-commands) below. Note the jump at hooks: every other
+✅ = every harness agrees on this axis, ❌ = at least one differs. Note the jump at hooks: every other
 element agrees on **semantics** (a rule means the same thing on every side, only the wrapping
 differs), so a generator or a link can bridge it. Hooks are the first where the _meaning_ itself
 diverges — which is exactly why automation stops there. Root config differs on everything too, but
@@ -79,18 +71,18 @@ The rest of the doc walks these rows top to bottom, one section each.
 ### The same story in each harness's own words
 
 The axis table above is abstract. Here is what each harness concretely expects for the same element —
-the Claude-vs-Codex-vs-Gemini matrix. This is the "what the native side wants" companion to the "why
+the Claude-vs-Codex matrix. This is the "what the native side wants" companion to the "why
 the tool is what it is" prose below:
 
-| Element | What Claude expects | What Codex expects | What Gemini expects |
-| --- | --- | --- | --- |
-| Rules | `~/.claude/CLAUDE.md`, one always-on markdown file | `~/.codex/AGENTS.md`, same intent, different name + house style | `~/.gemini/GEMINI.md` is rendered live by the common rule renderer; there is no tracked Gemini rules snapshot, and the provider's `rules.render` adapter remains stubbed |
-| Root config | `~/.claude/settings.json` — permissions, hooks, MCP, plugin toggles in one JSON object | `~/.codex/config.toml` — TOML defaults, some behavior in separate files/runtime hooks | `~/.gemini/settings.json` — plain JSON object, closely shaped like Claude's (hooks and `mcpServers` as nested keys), merges with the same recursive-object-merge rule as Claude's settings.json rather than a re-port |
-| Permissions | `permissions.allow` / `deny` / `ask` arrays in `settings.json` (real 3-state `ask`), plus a `sandbox` key that confines shell commands | `approval_policy` / `sandbox_mode` / `network_access` in `config.toml` + rules-layer allow/deny; per-command `ask` only via a runtime hook | Policy Engine: a directory of `*.toml` files under `~/.gemini/policies/`, each `[[rule]]` block carrying a real native `allow`/`deny`/`ask_user` decision — no approximation or session-wide fallback needed |
-| Skills / commands | Skills + `commands/` under `~/.claude/` | Same structure under `~/.codex/` home paths | RoboRepo's common installer links skills under `~/.gemini/skills/` and writes Markdown wrappers under `~/.gemini/commands/`; Gemini CLI expects TOML custom commands, so those wrappers are not usable native commands. The Gemini provider's `skills.link` and `commands.render` adapters remain stubbed |
-| MCP servers | Registration in native config + tool registry, plus matching permission entries | Entries in TOML config, own native registry shape | `mcpServers` key inside `settings.json`, direct JSON read/write — no CLI shell-out needed, unlike Claude |
-| Plugins | `enabledPlugins` + `extraKnownMarketplaces` in `settings.json`, installed natively next launch | Own plugin/marketplace commands + native config; choice survives runs, harness installs later | Not yet modeled for this harness |
-| Hooks | Wiring in `settings.json`, `.mjs` bodies; JSON control output the harness _obeys_ | Wiring in `hooks.json`, `.mjs` bodies; output read as plain text to _show_ | Wiring nested under `settings.json`'s `hooks` key, same location as Claude's — bulk read/write still stubbed |
+| Element | What Claude expects | What Codex expects |
+| --- | --- | --- |
+| Rules | `~/.claude/CLAUDE.md`, one always-on markdown file | `~/.codex/AGENTS.md`, same intent, different name + house style |
+| Root config | `~/.claude/settings.json` — permissions, hooks, MCP, plugin toggles in one JSON object | `~/.codex/config.toml` — TOML defaults, some behavior in separate files/runtime hooks |
+| Permissions | `permissions.allow` / `deny` / `ask` arrays in `settings.json` (real 3-state `ask`), plus a `sandbox` key that confines shell commands | `approval_policy` / `sandbox_mode` / `network_access` in `config.toml` + rules-layer allow/deny; per-command `ask` only via a runtime hook |
+| Skills / commands | Skills + `commands/` under `~/.claude/` | Same structure under `~/.codex/` home paths |
+| MCP servers | Registration in native config + tool registry, plus matching permission entries | Entries in TOML config, own native registry shape |
+| Plugins | `enabledPlugins` + `extraKnownMarketplaces` in `settings.json`, installed natively next launch | Own plugin/marketplace commands + native config; choice survives runs, harness installs later |
+| Hooks | Wiring in `settings.json`, `.mjs` bodies; JSON control output the harness _obeys_ | Wiring in `hooks.json`, `.mjs` bodies; output read as plain text to _show_ |
 
 For how each of these survives an install/update — backups, drift detection, per-element persistence —
 see [Config Collision Handling](../user/reference/config-collision-handling.md#per-element-persistence). For the source
@@ -110,14 +102,9 @@ Because the gap is so small, parity barely needs a mechanism. We keep one list o
 a copy into each directory. There's nothing to reconcile — the two outputs are the same file in two
 places.
 
-The common package renderer now also writes Markdown wrappers into
-`generated/packages/<package>/gemini/commands/`. Gemini CLI loads `.toml` custom commands, so
-these wrappers do not provide usable native Gemini slash commands. Gemini's provider-level
-`commands.render` adapter remains stubbed; supporting native commands needs a TOML renderer.
-
 > Takeaway: when harnesses already agree on format and meaning, parity is almost free — but "already
-> agree" is an assumption to check per harness, not a property of the element itself. A third harness
-> can fail an assumption the first two happened to share.
+> agree" is an assumption to check per harness, not a property of the element itself. A new harness
+> can fail an assumption the existing ones happened to share.
 
 ---
 
@@ -151,8 +138,7 @@ Generated from `globals/system/rules/shared/` and harness-specific `globals/syst
 Do not edit this file directly; edit rule fragments and run `./scripts/build/render-rules.sh`.
 ```
 
-One fragment edit regenerates both tracked snapshots. The common home renderer also writes a live
-Gemini rules file when its home exists, using the same fragments. That is parity by generation, and
+One fragment edit regenerates both tracked snapshots. That is parity by generation, and
 it costs us one small generator to bridge a difference that is only skin-deep.
 
 > Takeaway: even a trivial difference is worth a generator, because it makes "the behavior" — not the
@@ -219,22 +205,10 @@ isn't always closable by rendering alone — sometimes the target's *capability*
 layer (config files) than another (hooks), and finding that requires checking past the documented
 surface.
 
-Gemini adds a third shape, and it's the interesting one: rather than a single settings file with a
-generated block, Gemini's Policy Engine loads **every** `*.toml` file inside `~/.gemini/policies/`
-and combines their rules. So the renderer doesn't need a marked-block-inside-a-shared-file merge at
-all — it owns one whole file, `generated-permissions.toml`, and fully regenerates it on every render.
-Anything else a user drops in that directory is simply another file the engine also loads, never
-touched by roborepo. That's a fourth parity shape this doc hadn't needed yet: not "generate a block
-inside a file you don't fully own" (Codex) and not "generate the file whole because it's the only
-thing there" (Claude's simpler case) — "generate one whole file among siblings you don't control."
-Each behavior/command in the manifest maps to exactly one `[[rule]]` block, and Gemini's decision
-field is natively 3-state (`allow`/`deny`/`ask_user`) — the first of the three providers where `ask`
-needs no Codex-style runtime-hook workaround; the config layer already expresses it.
-
 > Takeaway: format and structure can differ wildly and a single source-plus-renderer still wins,
-> as long as the _meaning_ is the same on both sides. A third harness can still introduce a genuinely
-> new *ownership* shape — not just a new format — even after two harnesses have already exercised the
-> "structural gap" case.
+> as long as the _meaning_ is the same on both sides. A new harness can still introduce a genuinely
+> new *ownership* shape — not just a new format — such as a directory of rule files the harness
+> loads together, where the renderer owns one whole file among siblings it does not control.
 
 ---
 
@@ -251,9 +225,7 @@ harness's expected directory linked to a machine-local managed cache entry.
 
 This is the first time the mechanism _changes_ rather than just scaling up. Rules and permissions
 needed a renderer because the outputs genuinely differ. Skills don't — so a link, not a generator, is
-the honest tool. The common installer links managed skills into `~/.gemini/skills/` too. The Gemini
-provider's `skills.link` adapter remains stubbed, so the adapter contract has not yet caught up
-with that installer behavior.
+the honest tool.
 
 > Takeaway: match the mechanism to the gap. A location-only difference wants a symlink, not a
 > renderer — same parity goal, lighter tool.
@@ -272,12 +244,6 @@ _registration_, not a document. So parity moves from a render step to a **single
 command**: one command registers the server with every enabled harness and adds the Claude permissions
 in the same motion. The guarantee is the same — do it once, every side agrees — but it's enforced
 imperatively, by making the easy path the correct path, rather than declaratively by a generator.
-
-Gemini slots into this command cleanly, and it's actually the simplest of the three: Claude's registry
-write goes through the `claude mcp add` CLI (a subprocess call), Codex's is a hand-built TOML block,
-but Gemini has a real JSON config file with an `mcpServers` key sitting right there — `roborepo mcp
-add` reads and writes it directly, no shell-out, no block-marker bookkeeping. Same front-door command,
-one more direct native shape underneath it.
 
 > Takeaway: when the thing isn't a file, parity-by-rendering stops fitting. A single command that
 > touches every harness at once keeps the "author once" promise without a source-of-truth document.
@@ -313,13 +279,6 @@ harness's own terms. This is the deliberate exception to the author-once rule, a
 likely to fall out of sync. Honest duplication beats a generator that would have to paper over a
 genuine semantic difference.
 
-Gemini nests its hook wiring inside `settings.json`'s `hooks` key — same file, same location as
-Claude's, unlike Codex's separate `hooks.json` — but that's a location coincidence, not a semantics
-one; whether Gemini's hook output is *obeyed* or merely *shown* isn't settled here, because bulk
-`hooks.read`/`hooks.write` are still stubbed for all three providers. The merge logic
-(`mergeHooksMap`/`unmergeHooksMap`) is shared with Claude's since the entry shape lines up, but no
-hook has been authored for Gemini yet to prove the semantics out.
-
 > Takeaway: when the harnesses disagree on _meaning_, not just shape, no generator can bridge them.
 > Duplicating by hand and knowing it is more honest than a leaky abstraction.
 
@@ -328,8 +287,7 @@ hook has been authored for Gemini yet to prove the semantics out.
 ## Step 7 — When parity isn't the goal: root config
 
 _Root config_ is the mutable, machine-local layer — model choice, reasoning effort, trust settings,
-hook approvals, enabled plugins. Claude keeps it in `settings.json`, Codex in `config.toml`, Gemini
-in its own `settings.json`.
+hook approvals, enabled plugins. Claude keeps it in `settings.json` and Codex in `config.toml`.
 
 This is the one element where we **don't** force parity, and it's not because it's too hard — it's
 because parity would be _wrong_. These settings are legitimately per-machine. Forcing every machine
@@ -338,11 +296,6 @@ to the same model or the same trust state would defeat the purpose.
 So root config inverts the whole pattern. The repo keeps a _baseline_, but the active home file is a
 local copy the user is free to diverge. On install, if a local file already exists, the installer
 keeps it and prints merge guidance rather than clobbering machine-specific trust and approvals.
-Gemini's merge step reuses Claude's recursive-object-merge rule directly rather than a re-port — its
-settings.json is close enough in shape (a plain JSON object, `hooks` and `mcpServers` as nested keys)
-that the same function serves both. That's the same "share the mechanism where the shape genuinely
-matches" principle Step 4 (skills) made with a symlink, just showing up again one layer lower, inside
-a per-harness renderer instead of at the file-location layer.
 
 > Takeaway: parity is a means, not an end. When per-machine difference is the _correct_ behavior, the
 > right amount of parity machinery is none.

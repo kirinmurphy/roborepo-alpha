@@ -26,19 +26,21 @@ Use the existing plan document as the source of truth. Do not create a second me
 
 ## Paired Skills
 
-Load these as part of the review; do not wait to be asked for them by name.
+Load these as the Load when column says; do not wait to be asked for them by name.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
 | `technical-writing` | requires | **Always**: promotion rewrites plan prose | Section content, representation, and reader clarity |
-| `test-harness` | requires | The plan proposes tests, verification commands, or a regression strategy | Test selection and observable-behavior assertions |
-| `code-style` | requires | The plan specifies where code goes: module boundaries, orchestration vs. execution, reuse | Ownership and layering constraints |
+| `test-harness` | requires | **Always**: promotion checks the plan's Validation section | Test selection and observable-behavior assertions |
+| `code-style` | requires | **Always**: promotion checks where the Proposed design places code | Ownership and layering constraints |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
 Never ask the user to enable a package.
 
 ## Workflow
+
+Load first: `technical-writing`, `test-harness`, `code-style`.
 
 1. Read the entire selected plan, then run `roborepo plans validate <plan> --json` from the
    repository root before inspecting repository areas or editing the plan. Pass the selected

@@ -3,7 +3,7 @@
 Use this guide to install RoboRepo, run it for the first time, and choose which behaviors it
 manages.
 
-Works with Claude Code, Codex, and Gemini CLI — any one of them, or any combination. RoboRepo
+Works with Claude Code and Codex — either one, or both. RoboRepo
 discovers whichever are installed and manages those; see
 [Supported Harnesses](harnesses/supported-harnesses.md) for what each one receives. Requires
 **Node.js 22+**. Supports macOS and Linux; Windows is available but less tested — see
@@ -121,7 +121,6 @@ Harness config lives under your user profile, as on other platforms:
 | --- | --- |
 | Claude Code | `%USERPROFILE%\.claude\` |
 | Codex | `%USERPROFILE%\.codex\` |
-| Gemini CLI | `%USERPROFILE%\.gemini\` |
 
 After a checkout install, add `~/.local/bin` to your `PATH` to call `roborepo` from PowerShell — see
 [Install and PATH](../reference/roborepo-cli.md#install-and-path).

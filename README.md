@@ -99,7 +99,7 @@ roborepo runtime --open
 
 Manage shared agent behavior across supported harnesses. A package bundles skills, commands,
 rules, hooks, MCP servers, and permissions; RoboRepo renders each into the native format of
-Claude Code, Codex, and Gemini CLI.
+Claude Code and Codex.
 
 Common actions:
 

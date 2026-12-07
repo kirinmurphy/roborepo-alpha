@@ -208,7 +208,7 @@ folders, not agent instructions.
 
 A package's own harness settings (a status line, a plugin, permissions, tool approvals) are data in
 its manifest, not methods on a provider. A provider contributes only the `config-edit` capability:
-`get`/`set`/`delete` at a key path in its root config's format (JSON for Claude and Gemini, TOML for
+`get`/`set`/`delete` at a key path in its root config's format (JSON for Claude, TOML for
 Codex). Adding a harness never means adding a method for one package's setting.
 
 ```json
@@ -248,7 +248,7 @@ Hook merging (`scripts/cli/hook-composition.mjs`, `mergeHooksInto`/`unmergeHooks
   hook entry itself. Two packages that happen to install hooks with an identical command string
   will collide silently; two packages with different command strings for logically-the-same
   behavior will both persist.
-- Claude and Gemini **prepend** new entries so a package's hooks can run before pre-existing
+- Claude **prepends** new entries so a package's hooks can run before pre-existing
   entries for the same event (deliberate, for deny-before-allow ordering). Codex **appends** new
   entries because its trust keys depend on each hook's position in the file.
 - This is a known limitation (see the module's header comment). A full package-ID-tagged
@@ -282,7 +282,6 @@ globals/
 generated/
   claude/       composed native Claude artifacts (settings.json, CLAUDE.md)
   codex/        composed native Codex artifacts (config.toml, AGENTS.md, hooks.json)
-  gemini/       composed native Gemini artifacts (policies, GEMINI.md)
   packages/<id>/<provider>/commands/   per-package generated slash-command wrappers
 ```
 
