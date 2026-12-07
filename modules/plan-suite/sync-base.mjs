@@ -74,7 +74,7 @@ export async function syncBase({ cwd = process.cwd(), base = "main", continueMer
   if (landing.landed) {
     return { state: "landed", branch, base, baseUpdate, before, commit: before, absorbingCommit: landing.absorbingCommit, conflicts: [] };
   }
-  const merged = git(worktree, ["merge", "--no-ff", "--no-edit", "-m", `Merge ${base} into ${branch}`, baseCommit]);
+  const merged = git(worktree, ["merge", "--no-ff", "--no-edit", "-m", `Merge ${base} into ${branch}`, baseCommit], { keepAgentGitConfig: true });
   if (merged.ok) return { state: "merged", branch, base, baseUpdate, before, commit: git(worktree, ["rev-parse", "HEAD"]).stdout, conflicts: [] };
 
   const conflicted = unmergedPaths(worktree);
@@ -114,7 +114,7 @@ function continueSync({ worktree, branch, base, merging }) {
 function commitMerge(worktree, branch, base) {
   // The paused merge's own base commit: another sync can move the base ref while it waits.
   const mergeHead = git(worktree, ["rev-parse", "--verify", "-q", "MERGE_HEAD"]).stdout;
-  const committed = git(worktree, ["commit", "--quiet", "--no-edit"]);
+  const committed = git(worktree, ["commit", "--quiet", "--no-edit"], { keepAgentGitConfig: true });
   if (!committed.ok) throw domainError("MOVE_FAILED", "The merge commit failed.", { details: [committed.stderr] });
   const commit = git(worktree, ["rev-parse", "HEAD"]).stdout;
   const parents = git(worktree, ["rev-list", "--parents", "-n", "1", commit]).stdout.split(" ").length - 1;

@@ -8,6 +8,10 @@ import { isolateGitConfig } from "./lib/git-config.mjs";
 import { readBodyFile, scratchBodyRoots } from "../cli/delivery.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 
+// These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
+// refuse outside a check.
+process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES = "1";
+
 // pr-body accepts only fixed system temp roots, so on POSIX the fixture uses /tmp rather than a
 // $TMPDIR that may point elsewhere.
 const root = fs.mkdtempSync(path.join(process.platform === "win32" ? os.tmpdir() : "/tmp", "roborepo-delivery-"));

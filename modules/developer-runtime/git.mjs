@@ -25,6 +25,11 @@ import {
   shortSha,
 } from "./git-refs.mjs";
 
+// The upstream and base branch names come from the repository's own refs and config, and a ref may
+// be named like an option (`refs/heads/--output=<file>` is a valid ref). Every revision built from
+// one follows this marker, so Git reads it as a revision and never as an option.
+const END_OF_OPTIONS = "--end-of-options";
+
 export async function collectGitContext(projectRoot, options = {}) {
   if (!projectRoot) return null;
   const { scanCache = null } = options;
@@ -147,13 +152,13 @@ async function readBaseDrift(cwd, branch, runGit, timeoutMs) {
   // and would render a permanently reassuring badge that never means anything.
   if (branch && (baseBranch === branch || baseBranch === `origin/${branch}`)) return null;
 
-  const mergeBase = await runGit(cwd, ["merge-base", "HEAD", baseBranch], { timeoutMs });
+  const mergeBase = await runGit(cwd, ["merge-base", END_OF_OPTIONS, "HEAD", baseBranch], { timeoutMs });
   if (!mergeBase?.ok) return null;
   const mergeBaseSha = mergeBase.stdout.trim();
   if (!mergeBaseSha) return null;
 
   const [behind, mergeBaseAt] = await Promise.all([
-    runGit(cwd, ["rev-list", "--count", `HEAD..${baseBranch}`], { timeoutMs }),
+    runGit(cwd, ["rev-list", "--count", END_OF_OPTIONS, `HEAD..${baseBranch}`], { timeoutMs }),
     readCommitTime(cwd, mergeBaseSha, runGit, timeoutMs),
   ]);
   return {
@@ -164,7 +169,7 @@ async function readBaseDrift(cwd, branch, runGit, timeoutMs) {
 }
 
 async function readOldestUnpushedTime(cwd, upstream, runGit, timeoutMs) {
-  const result = await runGit(cwd, ["log", "--format=%ct", `${upstream}..HEAD`], { timeoutMs });
+  const result = await runGit(cwd, ["log", "--format=%ct", END_OF_OPTIONS, `${upstream}..HEAD`], { timeoutMs });
   if (!result?.ok || !result.stdout.trim()) return null;
   const times = result.stdout.trim().split(/\s+/).map(toCount);
   if (times.some((time) => time === null)) return null;
@@ -176,7 +181,7 @@ async function readOldestUnpushedTime(cwd, upstream, runGit, timeoutMs) {
 // commit landed on this history, not when its patch was originally authored — a rebased commit
 // keeps an old author date that would overstate staleness.
 async function readCommitTime(cwd, rev, runGit, timeoutMs) {
-  const result = await runGit(cwd, ["log", "-1", "--format=%ct", rev], { timeoutMs });
+  const result = await runGit(cwd, ["log", "-1", "--format=%ct", END_OF_OPTIONS, rev], { timeoutMs });
   if (!result?.ok) return null;
   return toCount(result.stdout);
 }

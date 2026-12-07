@@ -225,18 +225,20 @@ assert "package dev add-skill: refuses a built-in package in package mode" \
   bash -c "! env ${add_skill_env} node '${cli}' package dev add-skill plan-suite add-skill-extra >/dev/null 2>'${work}/add-skill-builtin.err' && grep -q 'package plan-suite is built in' '${work}/add-skill-builtin.err' && test ! -d '${repo_root}/globals/packages/plan-suite/skills/add-skill-extra' && git -C '${repo_root}' diff --quiet -- globals/packages/plan-suite"
 
 # Codex PreToolUse hooks must never surface a hook failure just because Codex passes an empty or
-# malformed payload, and installed hooks must find the repo manifest from install-state.json rather
-# than deriving it from ~/.codex/hooks.
+# malformed payload, and installed hooks must read the permission manifest from the hook snapshot
+# under the state root, never from a checkout that install-state.json or app-root.json names.
 codex_hook_home="${work}/codex-hook-home"
 mkdir -p "${codex_hook_home}/.codex/hooks" "${codex_hook_home}/.roborepo"
 cp "${repo_root}/globals/harnesses/codex/hooks/permission-check.mjs" "${codex_hook_home}/.codex/hooks/permission-check.mjs"
 printf '{ "repo": "%s" }\n' "${repo_root}" > "${codex_hook_home}/.roborepo/install-state.json"
+mkdir -p "${codex_hook_home}/.roborepo/hook-snapshot/manifests/inventory"
+cp "${repo_root}/manifests/inventory/agent-permissions.json" "${codex_hook_home}/.roborepo/hook-snapshot/manifests/inventory/agent-permissions.json"
 assert "codex hooks: permission-check tolerates empty stdin" \
   bash -c "HOME='${codex_hook_home}' node '${repo_root}/globals/harnesses/codex/hooks/permission-check.mjs' </dev/null >/dev/null"
 assert "codex hooks: minimize-bash-output tolerates malformed stdin" \
   bash -c "printf 'not-json' | HOME='${codex_hook_home}' node '${repo_root}/globals/harnesses/codex/hooks/minimize-bash-output.mjs' >/dev/null"
-assert "codex hooks: installed permission-check reads repo manifest from install state" \
-  bash -c "printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"command\":\"git push --force origin main\"}}' | HOME='${codex_hook_home}' node '${codex_hook_home}/.codex/hooks/permission-check.mjs' | grep -q '\"permissionDecision\":\"deny\"'"
+assert "codex hooks: installed permission-check decides by the manifest in the hook snapshot" \
+  bash -c "printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"command\":\"git push --force origin main\"}}' | HOME='${codex_hook_home}' node '${codex_hook_home}/.codex/hooks/permission-check.mjs' | grep -q 'git push --force.* is deny'"
 # exec_command sends its command as `cmd`, not `command`; both Codex hooks must act on it.
 codex_permission_decision() {
   printf '{"tool_name":"exec_command","tool_input":{"cmd":"%s"}}\n' "$1" | HOME="${codex_hook_home}" node "${codex_hook_home}/.codex/hooks/permission-check.mjs"
@@ -248,14 +250,14 @@ assert "codex hooks: permission-check does not allow a chained command" \
   bash -c "$(declare -f codex_permission_decision); codex_hook_home='${codex_hook_home}'; test -z \"\$(codex_permission_decision 'git status && rm -rf build')\" && test -z \"\$(codex_permission_decision 'rm -rf build && git status')\""
 assert "codex hooks: minimize-bash-output rewrites cmd in place and leaves compound commands alone" \
   bash -c "printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"cmd\":\"npm run lint\"}}' | node '${repo_root}/globals/harnesses/codex/hooks/minimize-bash-output.mjs' | grep -q '\"updatedInput\":{\"cmd\":\"npm run lint 2>&1 | tail -n 120\"}' && test -z \"\$(printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"cmd\":\"rm -rf x; npm run build\"}}' | node '${repo_root}/globals/harnesses/codex/hooks/minimize-bash-output.mjs')\""
-# An npm install writes no install-state.json; the CLI records the app root under the state root
-# instead, and the copied hook must find the manifest through it.
+# A recorded app root is not a source of policy: with no snapshot under the state root, the copied
+# hook has no manifest and says so, whatever checkout app-root.json names.
 codex_package_state="${work}/codex-package-state"
 mkdir -p "${codex_package_state}"
 printf '{ "appRoot": "%s" }\n' "${repo_root}" > "${codex_package_state}/app-root.json"
 
-assert "codex hooks: installed permission-check reads repo manifest from the recorded app root" \
-  bash -c "printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"command\":\"git push --force origin main\"}}' | HOME='${codex_hook_home}' ROBOREPO_STATE_ROOT='${codex_package_state}' node '${codex_hook_home}/.codex/hooks/permission-check.mjs' | grep -q '\"permissionDecision\":\"deny\"'"
+assert "codex hooks: installed permission-check does not read the recorded app root's manifest" \
+  bash -c "printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"command\":\"git push --force origin main\"}}' | HOME='${codex_hook_home}' ROBOREPO_STATE_ROOT='${codex_package_state}' node '${codex_hook_home}/.codex/hooks/permission-check.mjs' | grep -q 'manifest not found'"
 
 # The recorded app root holds the concrete install directory, which moves when npm reinstalls under
 # another Node version. Any command heals a stale record; no command but init and the permission

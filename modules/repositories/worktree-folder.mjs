@@ -9,8 +9,9 @@ import { linkedWorktrees } from "./worktree-inventory.mjs";
 // agent may enter without being asked. Delivery, the plan commands, worktree cleanup, and each
 // harness's permission setup all read the folder from here, so they cannot disagree about it.
 //
-// This module names no harness and imports only from modules/, so a hook installed as a copy under
-// a harness home can load it from the app root.
+// This module names no harness. The EnterWorktree trust hook loads it from the hook snapshot
+// (`<stateRoot>/hook-snapshot`), so HOOK_SNAPSHOT_ENTRIES in scripts/cli/hook-snapshot.mjs must hold
+// everything it imports; hook-policy-snapshot-check.mjs fails when an import reaches outside them.
 
 // Where the folder came from, in the order the sources are tried.
 export const WORKTREE_FOLDER_SOURCES = Object.freeze(["plan-store", "confirmed", "default"]);

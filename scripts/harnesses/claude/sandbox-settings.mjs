@@ -32,7 +32,7 @@
 // Matching is by prefix, so `plans` covers every plans subcommand. The trailing ` *` also matches
 // the bare command: on 2.1.309 a no-argument `git fetch` ran outside under `git fetch *`, while
 // `env git fetch` stayed sandboxed and failed, so `roborepo web` matches `roborepo web *`.
-const ROBOREPO_UNSANDBOXED_SUBCOMMANDS = Object.freeze([
+export const ROBOREPO_UNSANDBOXED_SUBCOMMANDS = Object.freeze([
   // Locks and commits the plans store, which edit-plans-store denies to every sandboxed write.
   "plans",
   // Fetches over SSH and calls GitHub through gh, like the git and gh entries above.

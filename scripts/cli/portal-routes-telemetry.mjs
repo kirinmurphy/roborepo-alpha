@@ -1,6 +1,6 @@
-// /api/data, /api/session, /api/insights-llm, /api/telemetry/analysis, and the marker/experiment
+// /api/data, /api/session, /api/telemetry/analysis, and the marker/experiment
 // endpoints — the Telemetry page's full API surface. handlers is the object startPortalServer()
-// was given (loadAnalysisJson, loadSession, loadInsightsLlm, plus the marker/experiment/
+// was given (loadAnalysisJson, loadSession, plus the marker/experiment/
 // analysis handlers, all from telemetry.mjs's wiring).
 import { send, readJsonBody } from "./portal-routes-http.mjs";
 import { hasHarnessProvider } from "../harnesses/registry.mjs";
@@ -25,14 +25,6 @@ export const telemetryRoutes = defineRoutes([
     path: "/api/telemetry/guide",
     handler: (req, res, { handlers }) => {
       send(res, 200, "application/json", JSON.stringify(handlers.loadTelemetryGuide()));
-      return true;
-    },
-  },
-  {
-    // On-demand LLM synthesis of the deterministic facts. May take seconds (shells to claude -p).
-    path: "/api/insights-llm",
-    handler: (req, res, { handlers }) => {
-      send(res, 200, "application/json", JSON.stringify(handlers.loadInsightsLlm()));
       return true;
     },
   },

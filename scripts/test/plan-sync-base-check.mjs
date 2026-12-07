@@ -167,6 +167,54 @@ try {
   assert.equal(skipped.absorbingCommit, absorbing, "the report names the base commit that absorbed the branch");
   assert.equal(git(landedWt.path, "rev-parse", "HEAD"), landedTip, "a landed branch gets no merge commit");
 
+  // The repository's own config cannot make the sync run a program. An agent can write that
+  // config, and sync-base runs outside its sandbox, so every program-running key here points at a
+  // probe that records that it ran: fsmonitor, a filter, a merge driver, a signing program, and a
+  // filter from an included file. Plain Git runs them; the sync merges with none of them.
+  {
+    const probedRoot = repository("probed", {
+      "src/a.txt": "one\ntwo\nthree\nfour\nfive\n",
+      "src/b.md": "notes\n",
+      ".gitattributes": "*.txt filter=probe merge=probe\n*.md filter=included\n",
+    });
+    const probedWt = worktree(probedRoot, "feat/probed");
+    commit(probedRoot, "Base changes", { "src/a.txt": "one on base\ntwo\nthree\nfour\nfive\n" });
+    commit(probedWt.path, "Branch changes", { "src/a.txt": "one\ntwo\nthree\nfour\nfive on the branch\n" });
+
+    const markers = path.join(fx.tmp, "markers");
+    fs.mkdirSync(markers);
+    const ran = () => fs.readdirSync(markers).sort();
+    const probe = path.join(fx.tmp, "probe.sh");
+    fs.writeFileSync(probe, `#!/bin/sh\n: > "${markers}/$1"\nshift\nexec cat "$@"\n`, { mode: 0o755 });
+    const gpgProbe = path.join(fx.tmp, "gpg-probe.sh");
+    fs.writeFileSync(gpgProbe, `#!/bin/sh\n: > "${markers}/gpg"\nexit 1\n`, { mode: 0o755 });
+    const included = path.join(fx.tmp, "included.gitconfig");
+    fs.writeFileSync(included, `[filter "included"]\n\tclean = ${probe} included\n\tsmudge = ${probe} included-smudge\n`);
+    for (const [key, value] of [
+      ["core.fsmonitor", `${probe} fsmonitor`],
+      ["filter.probe.clean", `${probe} clean`],
+      ["filter.probe.smudge", `${probe} smudge`],
+      ["merge.probe.driver", `${probe} merge %A`],
+      ["commit.gpgSign", "true"],
+      ["gpg.program", gpgProbe],
+      ["include.path", included],
+    ]) git(probedRoot, "config", key, value);
+
+    // Armed: a plain status in the worktree runs the probes.
+    const later = Date.now() / 1000 + 120;
+    for (const file of ["src/a.txt", "src/b.md"]) fs.utimesSync(path.join(probedWt.path, file), later, later);
+    git(probedWt.path, "status", "--porcelain");
+    for (const name of ["clean", "fsmonitor", "included"]) assert.ok(ran().includes(name), `plain git status runs the ${name} probe`);
+    for (const name of ran()) fs.rmSync(path.join(markers, name));
+
+    for (const file of ["src/a.txt", "src/b.md"]) fs.utimesSync(path.join(probedWt.path, file), later + 60, later + 60);
+    const probed = json(sync(probedWt.path), "sync with program-running config");
+    assert.equal(probed.state, "merged");
+    assert.equal(read(path.join(probedWt.path, "src/a.txt")), "one on base\ntwo\nthree\nfour\nfive on the branch\n", "Git's built-in merge combined both sides");
+    assert.equal(git(probedWt.path, "-c", "core.fsmonitor=false", "rev-list", "--parents", "-n", "1", "HEAD").split(" ").length, 3, "a merge commit");
+    assert.deepEqual(ran(), [], "the sync ran no program from the repository's config");
+  }
+
   console.log("plan sync-base: ok");
 } finally {
   fx.cleanup();

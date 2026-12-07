@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { runGitProcessSync } from "../../modules/repositories/git-exec.mjs";
 import { stateDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir } from "./state-paths.mjs";
 import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measureLog } from "../../modules/retention/index.mjs";
 // Direct leaf-module import, not getHarnessProvider(...).adapters.transcripts.parse: this hot
@@ -109,7 +109,7 @@ export async function telemetryCaptureCommand(args) {
   ensureTelemetryDirs();
   if (event === "SessionStart") pruneCollector();
   const spoolFile = path.join(telemetrySpoolDir, `${options.harness}.jsonl`);
-  fs.appendFileSync(spoolFile, JSON.stringify(record) + "\n");
+  fs.appendFileSync(spoolFile, JSON.stringify(record) + "\n", PRIVATE_FILE);
   capSpool(spoolFile);
 }
 
@@ -161,9 +161,16 @@ export function pruneCollector({ stateRoot = stateDir, now = new Date() } = {}) 
   }
 }
 
+// The spool and collector record what ran in each session (commands classified, files touched,
+// session ids), so both folders are readable by this user only, as the config write log is
+// (write-log.mjs). The chmod also closes a folder an earlier version created with default modes;
+// files written here are created 0600.
+const PRIVATE_FILE = { mode: 0o600 };
 function ensureTelemetryDirs() {
-  fs.mkdirSync(telemetrySpoolDir, { recursive: true });
-  fs.mkdirSync(telemetryCollectorDir, { recursive: true });
+  for (const dir of [telemetrySpoolDir, telemetryCollectorDir]) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(dir, 0o700);
+  }
 }
 
 function telemetryStatePath() {
@@ -380,9 +387,9 @@ function updateSessionActivity(sessionId, event, tool, operation, cwd, callId) {
   };
 
   try {
-    fs.mkdirSync(telemetryCollectorDir, { recursive: true });
+    ensureTelemetryDirs();
     const { _failureSignatureChanged, _targetedSinceLastFull, ...persisted } = activity;
-    fs.writeFileSync(cursorPath, JSON.stringify(persisted));
+    fs.writeFileSync(cursorPath, JSON.stringify(persisted), PRIVATE_FILE);
   } catch {
     // Best-effort; a failed write just means the next call rebuilds from an empty/stale cursor.
   }
@@ -400,9 +407,12 @@ function dedupe(values) {
 // source text. Returns null (not thrown) when cwd isn't a git repo or git is unavailable.
 // A clean tree has a fingerprint too (of the empty diff), so an edit after a test run on a clean tree
 // still reads as a change. Null only when git cannot answer (not a repository, no HEAD yet).
+// Capture runs inside a hook, in whatever repository the agent is working in, so its Git reads go
+// through the hardened runner: that repository's config cannot make them run a program, and a slow
+// repository costs the hook the runner's short timeout at most.
 function gitDiffFingerprint(cwd) {
-  const result = spawnSync("git", ["diff", "--stat", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  if (result.status !== 0) return null;
+  const result = runGitProcessSync(cwd, ["diff", "--stat", "HEAD"]);
+  if (!result.ok) return null;
   return hash(result.stdout.trim());
 }
 
@@ -472,7 +482,7 @@ function deltaTokens(sessionId, cumulativeTotal) {
     previous = 0;
   }
   try {
-    fs.writeFileSync(cursorPath, JSON.stringify({ total: cumulativeTotal }));
+    fs.writeFileSync(cursorPath, JSON.stringify({ total: cumulativeTotal }), PRIVATE_FILE);
   } catch {
     // Cursor write is best-effort; a failure just means the next delta restarts from this point.
   }
@@ -491,7 +501,7 @@ function toolDuration(event, callId) {
   const cursorPath = path.join(telemetryCollectorDir, `tool-${hash(callId)}.json`);
   if (event === "PreToolUse") {
     try {
-      fs.writeFileSync(cursorPath, JSON.stringify({ start: Date.now() }));
+      fs.writeFileSync(cursorPath, JSON.stringify({ start: Date.now() }), PRIVATE_FILE);
     } catch {
       // Best-effort; a failed write just means the matching PostToolUse reports null.
     }
@@ -539,7 +549,7 @@ function derivedCallId(sessionId, toolName, event) {
   if (event === "PreToolUse") {
     counter += 1;
     try {
-      fs.writeFileSync(counterPath, JSON.stringify({ counter }));
+      fs.writeFileSync(counterPath, JSON.stringify({ counter }), PRIVATE_FILE);
     } catch {
       // Best-effort; worst case PostToolUse derives the same stale counter value, still unique
       // enough to avoid colliding with a *different* tool's cursor.
@@ -561,7 +571,7 @@ async function resolveConfigSnapshotId(event, sessionId, harness, stats) {
   if (event === "SessionStart") {
     try {
       const snapshotId = await buildAndCacheSnapshot(harness, stats?.model ?? null);
-      if (snapshotId) fs.writeFileSync(cachePath, JSON.stringify({ snapshot_id: snapshotId }));
+      if (snapshotId) fs.writeFileSync(cachePath, JSON.stringify({ snapshot_id: snapshotId }), PRIVATE_FILE);
       return snapshotId;
     } catch {
       return null;
@@ -605,8 +615,8 @@ async function buildAndCacheSnapshot(harness, model) {
 }
 
 function git(cwd, args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return result.status === 0 ? result.stdout.trim() : "";
+  const result = runGitProcessSync(cwd, args);
+  return result.ok ? result.stdout.trim() : "";
 }
 
 // The algorithm now lives in telemetry-schemas/hash.mjs, shared with every module that has to

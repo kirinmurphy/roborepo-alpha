@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { effectiveEnabledIds } from "../cli/package-state.mjs";
+import { effectiveEnabledIds, isDefaultEnabled } from "../cli/package-state.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cli = path.join(repoRoot, "scripts/cli/main.mjs");
@@ -44,6 +44,29 @@ const cli = path.join(repoRoot, "scripts/cli/main.mjs");
     [],
     "explicit-disable wins even if the same id is also (stale) in the explicit-enable list",
   );
+
+  // A package's own defaultEnabled counts only where the developer did not fetch the package from
+  // elsewhere: built-in packages and the Local workspace source. From an added source it is
+  // ignored, so the package is on only after an explicit enable. An entry with no recorded source
+  // (the fixtures above) counts as built in.
+  const bySource = [
+    { id: "bundled", defaultEnabled: true, sourceId: "builtin" },
+    { id: "workspace", defaultEnabled: true, sourceId: "local" },
+    { id: "fetched", defaultEnabled: true, sourceId: "someones-repo", sourceType: "git" },
+    { id: "folder", defaultEnabled: true, sourceId: "a-folder", sourceType: "path" },
+  ];
+  assert.deepEqual(
+    effectiveEnabledIds(bySource, { packages: [], disabled: [] }).sort(),
+    ["bundled", "workspace"],
+    "a default-enabled package from an added source is not active with an empty registry",
+  );
+  assert.deepEqual(
+    effectiveEnabledIds(bySource, { packages: ["fetched"], disabled: [] }).sort(),
+    ["bundled", "fetched", "workspace"],
+    "an explicit enable turns a package from an added source on",
+  );
+  assert.equal(isDefaultEnabled(bySource[2]), false);
+  assert.equal(isDefaultEnabled(bySource[1]), true);
 }
 
 // --- Live CLI path: a synthetic default-enabled package, no `enable` call ever made ---

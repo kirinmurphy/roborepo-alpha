@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -64,6 +65,14 @@ const VALUE_OPTIONS = new Set(['--repo', '-o', '--push-option', '--receive-pack'
 const UNCLASSIFIABLE_OPTIONS = new Set(['--all', '--branches', '--mirror'])
 // Skips the pre-push backstop, so a push carrying it is never allowed without a prompt.
 const SKIPS_BACKSTOP = new Set(['--no-verify'])
+// Options that name the program Git runs to carry the push. A verified push says only that the
+// destination refs are safe, so it never covers one of these. Git accepts any unambiguous
+// abbreviation of a long option (`--receive`, `--exe`), with or without `=value`.
+const TRANSPORT_PROGRAM_OPTIONS = ['--receive-pack', '--exec']
+function namesTransportProgram(arg) {
+  const name = arg.split('=')[0]
+  return name.length > 2 && TRANSPORT_PROGRAM_OPTIONS.some((option) => option.startsWith(name))
+}
 // `roborepo plans` pushes this branch with Git hooks off, so a push that reaches either guard is a
 // hand-made one.
 const PLANS_STORE_BRANCH = 'repo-plans'
@@ -700,13 +709,15 @@ function classifyPush(cwd, args) {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]
     if (/^[0-9]?>&[0-9]$/.test(arg)) continue // 2>&1 only merges output streams
-    if (/[$`]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell`)
+    // A brace word expands to several: `{--receive-pack=./p.sh,feat}` is an option and a refspec.
+    if (/[$`{}]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell`)
     if (arg === '--') {
       words.push(...args.slice(i + 1))
       break
     }
     if (UNCLASSIFIABLE_OPTIONS.has(arg)) return ask(`\`git push ${arg}\` can include a protected branch`)
     if (SKIPS_BACKSTOP.has(arg)) return ask(`\`${arg}\` skips the pre-push check`)
+    if (namesTransportProgram(arg)) return ask(`\`${arg.split('=')[0]}\` names the program that carries this push`)
     // A redirect (`2>/dev/null`, `> out.log`) changes nothing about where the push lands.
     const redirect = /^(\d*|&)(>>?|<)(.*)$/.exec(arg)
     if (redirect) {
@@ -736,7 +747,7 @@ function classifyPush(cwd, args) {
     if (mapped) return ask(`remote.${remote}.push is configured; cannot tell where this push lands`)
     const target = implicitDestination(cwd)
     if (target && protectedNames.has(target)) return deny(target, `\`git push\` from ${branch || 'this branch'} writes to ${remote}/${target}`)
-    return defaultKnown ? VERIFIED : unknownDefault(remote)
+    return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
   }
 
   const deleted = []
@@ -753,7 +764,23 @@ function classifyPush(cwd, args) {
   }
   // Deleting a remote branch is never approved silently, even one that is not protected.
   if (deleted.length) return ask(`this push deletes ${deleted.join(', ')} from ${remote}`)
-  return defaultKnown ? VERIFIED : unknownDefault(remote)
+  return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
+}
+
+// An ask when this repository's own config names a program the push would run, else null. A
+// verified push says the destination refs are safe; it says nothing about a program an agent wrote
+// into `.git/config`, which Git runs outside the sandbox when the push does. Keys from the
+// developer's global config and from RoboRepo's own agent settings do not count: only the local and
+// worktree scopes, included files with them.
+const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand|askpass)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
+function localTransport(cwd, remote) {
+  const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
+  const local = listed.split('\n').map((line) => /^(?:local|worktree)\t(\S+)/.exec(line)?.[1]).find(Boolean)
+  if (local) return ask(`this repository's own Git config sets \`${local}\`, which names a program this push would run`)
+  // A helper address (`ext::sh -c …`) is a command line of its own.
+  const helper = git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
+  if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
+  return null
 }
 
 // REST paths and GraphQL mutations that merge. Agents never merge (merge-pull-requests), and the
@@ -894,10 +921,10 @@ function temporaryRoots() {
 }
 
 // Every folder in temporaryLocations, whichever harness it is for: a folder is temporary or not
-// regardless of who deletes in it. The manifest is found the way the repository-boundary hook finds
-// it: an explicit REPO_ROOT, the app root the CLI records at install, the development installer's
-// install state, then this file's own location walked back to the repository root. When none is
-// readable the list is empty, so deletes outside TMPDIR are judged like any other path.
+// regardless of who deletes in it. The manifest is read from the hook snapshot under the state
+// root, as the repository-boundary hook reads it, and from nowhere else: the application folder can
+// be a checkout agents edit. When it is not readable the list is empty, so deletes outside TMPDIR
+// are judged like any other path.
 function manifestTemporaryLocations() {
   const readJson = (file) => {
     try {
@@ -908,19 +935,35 @@ function manifestTemporaryLocations() {
   }
   const home = os.homedir()
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(home, '.roborepo')
-  const candidates = [
-    process.env.REPO_ROOT,
-    readJson(path.join(stateDir, 'app-root.json'))?.appRoot,
-    readJson(path.join(stateDir, 'install-state.json'))?.repo,
-    path.resolve(hookDir, '../../../..'),
-  ].filter((root) => typeof root === 'string' && root)
-  for (const root of candidates) {
-    const locations = readJson(path.join(root, 'manifests', 'inventory', 'agent-permissions.json'))?.temporaryLocations
-    if (!Array.isArray(locations)) continue
-    return locations.flatMap((location) => location.paths ?? [])
-      .map((folder) => (folder.startsWith('~/') ? path.join(home, folder.slice(2)) : folder))
-  }
-  return []
+  const locations = readJson(path.join(stateDir, 'hook-snapshot', 'manifests', 'inventory', 'agent-permissions.json'))?.temporaryLocations
+  if (!Array.isArray(locations)) return []
+  return usableTemporaryLocations(locations.flatMap((location) => location.paths ?? []), home)
+}
+
+// The listed folders with `~` expanded, without any entry that is not a temporary folder at all:
+// the home folder, a folder that holds it, or `/`; one that holds a harness home or ~/.ssh (`~/*`
+// holds them all); or one inside ~/.ssh, ~/.claude or ~/.codex. Such an entry would make deletes
+// there count as temporary. `*` stands for one folder name, as in inTemp.
+function usableTemporaryLocations(folders, home) {
+  const bases = [home, realDirectory(home)]
+  const under = (names) => bases.flatMap((base) => names.map((name) => path.join(base, name)))
+  // Folders an entry must not hold, and folders an entry must not sit inside.
+  const homes = [...bases, ...under(['.ssh', '.claude', '.codex', '.roborepo'])].map((dir) => dir.split('/'))
+  const closed = under(['.ssh', '.claude', '.codex'])
+  const managed = under(['.roborepo'])
+  return folders
+    .filter((folder) => typeof folder === 'string')
+    .map((folder) => (folder === '~' ? home : folder.startsWith('~/') ? path.join(home, folder.slice(2)) : folder))
+    .filter((folder) => path.isAbsolute(folder))
+    .map((folder) => path.resolve(folder).replace(/\/+$/, ''))
+    .filter((folder) => {
+      const want = folder.split('/')
+      if (closed.some((dir) => folder === dir || folder.startsWith(`${dir}/`))) return false
+      // Under ~/.roborepo only the scratch folder is temporary; the rest is RoboRepo's own state.
+      if (managed.some((dir) => folder.startsWith(`${dir}/`) && folder !== `${dir}/scratch` && !folder.startsWith(`${dir}/scratch/`))) return false
+      return !homes.some((have) => have.length >= want.length
+        && want.every((part, i) => (part === '*' ? have[i] !== '' : part === have[i])))
+    })
 }
 // Shell words that start a command without being its program.
 const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'time', 'exec', 'command', 'builtin', 'nohup', 'nice', 'sudo', 'env'])
@@ -1628,14 +1671,17 @@ function classifyCommand(text, startCwd) {
     let gitCwd = cwd
     let configured = false
     let j = i + 1
+    // `-C` only moves where Git runs. Every other global option can change what a push does or
+    // which repository it reads (`-c`, `--config-env`, `--exec-path`, `--git-dir`, `--work-tree`,
+    // `--namespace`), so any of them takes the verified allow away.
     while (j < words.length && words[j].startsWith('-')) {
       if (words[j] === '-C') {
         gitCwd = path.resolve(gitCwd, words[j + 1] ?? '')
         j += 2
-      } else if (words[j] === '-c') {
+      } else {
         configured = true
-        j += 2
-      } else j += 1
+        j += words[j] === '-c' ? 2 : 1
+      }
     }
     if (words[j] !== 'push') {
       onlyVerifiedPushes = false
@@ -1646,7 +1692,7 @@ function classifyCommand(text, startCwd) {
     if (pushResult !== VERIFIED || !plain || configured) onlyVerifiedPushes = false
     result = stricter(result, withoutAllow(pushResult))
     if ((!plain || configured) && pushResult === VERIFIED) {
-      result = stricter(result, ask('`git -c` or an environment prefix can change where this push lands or skip the pre-push check'))
+      result = stricter(result, ask('a `git` option before `push` or an environment prefix can change where this push lands or skip the pre-push check'))
     }
   }
   if (result) return result
@@ -2110,13 +2156,104 @@ function quotesClose(text) {
   return quote === null
 }
 
+// --- Applying a permission policy nobody approved --------------------------------------------
+// `roborepo update` runs outside the sandbox and installs the permission policy from the
+// application folder: the manifest, the modules hooks import, and the hooks' own source. In a
+// development install that folder is a checkout agents edit, so an agent could edit the policy and
+// apply it itself. Agents may run update without a prompt, so after a merge it brings everything up
+// to date; this asks first only when the policy in the application folder differs from the one
+// the last update applied, which the snapshot records file by file. A merge that leaves the policy
+// alone needs no prompt; one that changes it, or an agent's own edit, does.
+//
+// It matches the command loosely (the words in order, anywhere in the command), so a wrapper or a
+// chain cannot hide it; over-matching only asks while the policy differs. A sandboxed wrapper
+// cannot reach the state root anyway. The check and the update's own copy are two steps, so a
+// background process that swaps the files between them goes unseen; the snapshot then records the
+// swapped digests, and the next update asks.
+//
+// These lists are scripts/cli/hook-snapshot.mjs's POLICY_ENTRIES and POLICY_GUARDED_COMMANDS;
+// hook-policy-snapshot-check.mjs keeps them in step.
+const POLICY_ENTRIES = [
+  'manifests/inventory/agent-permissions.json',
+  'modules/retention',
+  'modules/repositories',
+  'modules/plan-suite',
+  'modules/forge',
+  'scripts/cli/markdown-render.mjs',
+  'manifests/platform/plan-lifecycle.json',
+  'globals/system/hooks',
+  'globals/system/git-hooks',
+  'globals/harnesses/claude/hooks',
+  'globals/harnesses/codex/hooks',
+  'globals/harnesses/claude/hooks-claude.json',
+  'globals/harnesses/codex/hooks-codex.json',
+  'generated/claude/settings.json',
+  'generated/codex/config.toml',
+  'generated/codex/hooks.json',
+  'generated/codex/rules',
+]
+const POLICY_GUARDED_COMMANDS = [['roborepo', 'update']]
+
+function policyFileDigests(appRoot) {
+  const digests = {}
+  const visit = (absolute, relative) => {
+    let stat
+    try {
+      stat = fs.statSync(absolute)
+    } catch {
+      return
+    }
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(absolute).sort()) visit(path.join(absolute, name), `${relative}/${name}`)
+    } else if (stat.isFile()) {
+      digests[relative] = crypto.createHash('sha256').update(fs.readFileSync(absolute)).digest('hex')
+    }
+  }
+  for (const entry of POLICY_ENTRIES) visit(path.join(appRoot, entry), entry)
+  return digests
+}
+
+function askPolicy(detail) {
+  if (forCodex) {
+    return {
+      decision: 'deny',
+      reason: `roborepo: ${detail}. Codex cannot ask you to confirm it, so agents may not run it. Check the changes, then run \`roborepo update\` yourself.`,
+    }
+  }
+  return { decision: 'ask', reason: `roborepo: ${detail}. Approve only if you expect these changes, such as a merged pull request that made them.` }
+}
+
+function classifyPolicyApply(text) {
+  const words = text.replace(/\\\n/g, '').replace(/['"\\{}]/g, '')
+  const guarded = POLICY_GUARDED_COMMANDS.some((command) =>
+    new RegExp(command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')).test(words))
+  if (!guarded) return null
+  const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
+  let applied = null
+  try {
+    applied = JSON.parse(fs.readFileSync(path.join(stateDir, 'hook-snapshot', 'applied-policy.json'), 'utf8'))
+  } catch {
+    // No record: an install from before the record existed, or none at all.
+  }
+  if (!applied || typeof applied.appRoot !== 'string' || !applied.files || typeof applied.files !== 'object') {
+    return askPolicy('`roborepo update` would apply the agent permission policy, and there is no record of the policy last applied to compare it with')
+  }
+  const current = policyFileDigests(applied.appRoot)
+  const changed = [...new Set([...Object.keys(applied.files), ...Object.keys(current)])]
+    .filter((file) => applied.files[file] !== current[file])
+    .sort()
+  if (changed.length === 0) return null
+  const shown = changed.slice(0, 5).join(', ') + (changed.length > 5 ? `, and ${changed.length - 5} more` : '')
+  return askPolicy(`\`roborepo update\` would apply agent permission changes not yet approved, in ${shown}`)
+}
+
 function stricter(a, b) {
   if (!a) return b
   if (!b) return a
   return a.decision === 'deny' ? a : b
 }
 
-const KEYWORDS = new RegExp(`\\b(push|${HOST_CLI_ENTRIES.map((entry) => entry.cli).join('|')}|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout)\\b`)
+const KEYWORDS = new RegExp(`\\b(push|${HOST_CLI_ENTRIES.map((entry) => entry.cli).join('|')}|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout|roborepo)\\b`)
 
 // Decides one hook input: { decision, reason }, or null to leave the call to the harness's own
 // rules. Everything a decision reads from the environment or caches is reset here, so a caller can
@@ -2155,6 +2292,7 @@ export function decideHookInput(input) {
   // A delete's, merge's, or gh/codex launch's ask or deny outranks a verified push, so the push allow
   // never covers it.
   let result = stricter(stricter(classifyCommand(text, cwd), classifyDeletes(text, cwd)), classifyLaunches(text))
+  result = stricter(result, classifyPolicyApply(text))
   // The walks read a body that a program reads (`node <<'EOF'`, `bash <<EOF`) as shell, so an
   // apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
   // the rest of the command could push, delete, or merge, ask.
