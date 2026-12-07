@@ -50,7 +50,13 @@ export async function fetchTrackingRefs(cwd, remote) {
   // Git's fetch diagnostics quote the remote URL, and a URL path can carry a token that Git's
   // own credential stripping misses, so the refusal names the remote but not Git's output.
   if (!result.ok) {
-    throw new Error(`Fetch from remote ${remote} failed (exit ${result.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`);
+    const reason = `Fetch from remote ${remote} failed (exit ${result.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`;
+    // A sandbox that keeps `.git` read-only fails the fetch with a local write error. Name that
+    // case without quoting Git, so an agent sees a sandbox error and asks to run outside it.
+    if (/Operation not permitted|Read-only file system/.test(`${result.stderr ?? ""}${result.error ?? ""}`)) {
+      throw new Error(`${reason}. Git could not write this repo's .git directory, which a sandbox causes: run the same command outside the sandbox`);
+    }
+    throw new Error(reason);
   }
   return `Refreshed refs/remotes/${remote}/*`;
 }
