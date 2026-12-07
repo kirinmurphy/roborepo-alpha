@@ -1,6 +1,6 @@
 ---
 id: cngtkkqx
-next_action: Start implementation with /plan-execute; the first task records the characterization set of hook inputs and today's Claude and Codex decisions before any code moves.
+next_action: Resume with /plan-execute in worktree harness-safeguards-every-harness (branch of the same name, 5 local commits, not pushed yet). Code is done through the bridge helper; next reword the push-code, delete-files, and repo-write-boundary descriptions in agent-permissions.json, update the four docs under Documentation impact, then run doctor, push, open the draft PR, and start the validation loop.
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
@@ -335,30 +335,30 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 
 ## Implementation plan
 
-- [ ] Record the characterization set: shell and file hook inputs (protected and unprotected
+- [x] Record the characterization set: shell and file hook inputs (protected and unprotected
       pushes, force pushes, branch moves, merges, deletes in a protected checkout, forge CLI writes,
       nested agent launches, sandbox bypass requests, bot identity on and off, file reads and
       writes inside and outside the checkout, malformed input) with each Claude and Codex decision
       from the current hooks, run through the real stdin entry. Keep it as a test under
       `scripts/test/` so the later re-run and CI use the same inputs.
-- [ ] Verify how Claude and Codex treat a hook that exits non-zero with no output, and record the
+- [x] Verify how Claude and Codex treat a hook that exits non-zero with no output, and record the
       result in `docs/internal/hooks-internals.md`.
-- [ ] Extract the push and write-scope decisions into `globals/system/safeguards/` with the request,
+- [x] Extract the push and write-scope decisions into `globals/system/safeguards/` with the request,
       context, and decision shapes; move Codex identity reading, own-folder path resolution,
       `ask` → `deny`, harness-naming reason wording, and tool names into the `claude-pretooluse`
       entries; require `backstopWired` for a verified push allow.
-- [ ] Install one core folder per harness home from one source; replace the byte-identity
+- [x] Install one core folder per harness home from one source; replace the byte-identity
       assertions with a single-source check; keep entry paths, hook commands, labels, and order.
-- [ ] Make each entry's core import fail closed as described under Protocols.
-- [ ] Re-run the characterization set and require identical decisions for Claude and Codex.
-- [ ] Add the optional `safeguards` adapter group with `describe()` for Claude and Codex, and the
+- [x] Make each entry's core import fail closed as described under Protocols.
+- [x] Re-run the characterization set and require identical decisions for Claude and Codex.
+- [x] Add the optional `safeguards` adapter group with `describe()` for Claude and Codex, and the
       contract check for `repo-write-boundary` coverage.
-- [ ] Add the floor to `resolveBehaviors`, pass the safeguard facts from every caller, give
+- [x] Add the floor to `resolveBehaviors`, pass the safeguard facts from every caller, give
       `effectivePermissions` a per-harness view, and add the per-harness notes and synthetic
       provider tests.
-- [ ] Add the in-process bridge helper (event-to-request contract, fail-closed wrapper with a
+- [x] Add the in-process bridge helper (event-to-request contract, fail-closed wrapper with a
       time limit) and its conformance test against a stub host.
-- [ ] Make each entry fail closed on any error: catch it and answer `ask` for the request it was
+- [x] Make each entry fail closed on any error: catch it and answer `ask` for the request it was
       handling, shell or file (`deny` on Codex). Do this after the characterization re-run, so it
       is the only behavior difference.
 - [ ] Reword the `push-code`, `delete-files`, and `repo-write-boundary` descriptions in
@@ -454,6 +454,32 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   Permissions Management" (`permva27`) and Capability-Derived Resource Targeting say the Codex
   static renderer skips ask rules; `renderCodexRules` renders them as `prompt`. This plan relies on
   the code, and the drift in those plans is theirs to correct.
+- 2026-12-07 (execution): Hook crash behavior checked against the docs and source: on Claude
+  (code.claude.com/docs/en/hooks, non-blocking error) and on Codex (codex-rs/hooks
+  pre_tool_use.rs, generic non-zero arm) a PreToolUse command hook that exits non-zero with no
+  output lets the call proceed. That is why every entry now fails closed itself. Not yet written
+  into docs/internal/hooks-internals.md; that is part of the docs task.
+- 2026-12-07 (execution): The `claude-pretooluse` protocol keeps one shell tool-name list for both
+  Claude and Codex (`Bash`, `exec_command`, `shell`, `local_shell`, `bash`) instead of the
+  per-provider lists the design table shows. Codex's own PermissionRequest matcher lists `Bash`, so
+  narrowing Codex to its other names could switch its guard off, and narrowing Claude would change
+  an existing decision assertion the Validation section requires to stay unchanged. The list lives
+  in each entry's settings, so a provider can still narrow its own later.
+- 2026-12-07 (execution): The protocol reads `dangerouslyDisableSandbox` for both harnesses, as the
+  old shared hook did. Codex never sends it, so the characterization set records the sandbox-bypass
+  cases for Claude only.
+- 2026-12-07 (execution): The core folder ships in the "hooks" bundle (`claude:safeguards`,
+  `codex:safeguards` in presets.json), not "base": only hook entries load it, and an entry without
+  it fails closed.
+- 2026-12-07 (execution): Ask-to-deny refusal wording carries a structured `refusal` on core asks
+  ({ lead, scope, instead }) so Codex's denials keep their old sentences with the harness name
+  supplied by the entry; the wording lives in a shared `answer.mjs` that the bridge also uses.
+- 2026-12-07 (execution): The repo-write-boundary coverage check is `safeguardCoverageError` in
+  scripts/harnesses/safeguard-floor.mjs, run over every registered provider by
+  scripts/test/safeguard-floor-check.mjs, rather than at registry load, so a bad provider fails CI
+  without breaking every CLI command.
+- 2026-12-07 (execution): The bridge context crosses a process boundary, so the shell identity
+  check is named (`shellIdentity: 'environment' | 'none'`) instead of passed as a function.
 
 ## Documentation impact
 
