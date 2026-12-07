@@ -115,8 +115,9 @@ run.
 A repository is trusted when the real path of its Git common directory is listed in
 `roborepo-trusted-git-hooks`, a file in the harness home beside the agent hooks folder
 (`~/.claude/roborepo-trusted-git-hooks`, `~/.codex/roborepo-trusted-git-hooks`), one path per
-line. The chain finds it from its own location, so no variable an agent sets can point it
-elsewhere, and agents cannot write to the harness homes from inside the sandbox. One trust covers
+line. The chain finds it from its own location, not from RoboRepo's state root, and agents cannot
+write to the harness homes from inside the sandbox. A `HOME=` prefix on the Git command could still
+move that location (Open question 2). One trust covers
 every worktree, since they share the common directory.
 
 A `.git` file or link can name any Git directory, so a folder an agent writes can claim a trusted
@@ -136,8 +137,8 @@ without `git worktree prune` and then recreated, would pass. The chain does not 
 whose top level is inside one of those folders. It holds them as a fixed list: `/tmp`,
 `/private/tmp`, `/var/folders`, `/private/var/folders`, and, under the home folder,
 `.roborepo/scratch` and `Library/Application Support/Claude/side-session-notes` (quoted, since it
-holds spaces). The home folder is two levels above the chain's folder as Git invoked it
-(`dirname "$0"`), resolved only after that, so a linked `~/.claude` still yields the home folder.
+holds spaces). The chain takes the folder two levels above `dirname "$0"` and only then resolves
+links (`pwd -P`), so a linked `~/.claude` still yields the home folder.
 A check fails when `temporaryLocations` gains a folder the list does not cover.
 
 Commands, under the existing `roborepo git` namespace:
@@ -273,7 +274,9 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
 
 2. **Whether a prefixed Git command escapes the chain.** `GIT_CONFIG_COUNT=0 git pull` or
    `git -c core.hooksPath=.git/hooks fetch` would run the repository's hooks without RoboRepo's
-   agent hooks at all. The push guard already asks for a push written this way; for pull, fetch,
+   agent hooks at all, and `HOME=<a folder the agent writes> git pull` would make Git run agent
+   hooks, and read a trust file, from that folder (Git expands the `~` in the hooks path from
+   `HOME`; confirmed). The push guard already asks for a push written this way; for pull, fetch,
    checkout and switch it is not known whether Claude's `excludedCommands` still matches such a
    command, and so runs it outside the sandbox. `/plan-promote` checks this; if it does, the guard
    asks for those prefixes too.
