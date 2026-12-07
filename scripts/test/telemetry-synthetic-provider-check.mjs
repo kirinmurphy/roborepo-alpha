@@ -50,9 +50,11 @@ fs.writeFileSync(
   path.join(acmeAdapterDir, "index.mjs"),
   [
     'import fs from "node:fs";',
+    'import os from "node:os";',
     'import path from "node:path";',
     'import { fileURLToPath } from "node:url";',
     'import { defineHarnessProvider } from "../contract.mjs";',
+    'import { locateTranscriptIn } from "../transcript-locate.mjs";',
     "",
     'const here = path.dirname(fileURLToPath(import.meta.url));',
     'const manifestPath = path.resolve(here, "..", "..", "..", "globals", "harnesses", "acme", "provider.json");',
@@ -63,7 +65,11 @@ fs.writeFileSync(
     "  adapters: {",
     "    discovery: { detect: () => ({ providerId: 'acme', confidence: 'possible', evidence: [] }) },",
     "    telemetry: { wireCaptureHooks: () => ({ changed: false, content: '' }), parseRateLimits: (v) => v },",
-    "    transcripts: { locate: () => null, parse: () => ({ stats: null, heavyTurns: null, title: null }) },",
+    "    // Its own transcript root and filename rule, supplied without touching shared code.",
+    "    transcripts: {",
+    "      locate: (id) => locateTranscriptIn(id, { root: path.join(os.homedir(), '.acme', 'logs'), matches: (name, sid) => name === `session-${sid}.log`, maxDepth: 3 }),",
+    "      parse: () => ({ stats: null, heavyTurns: null, title: null }),",
+    "    },",
     "  },",
     "});",
   ].join("\n"),
@@ -150,6 +156,8 @@ assert.match(result.stdout, /ok/);
 const headlessProbe = path.join(appRoot, "headless-probe.mjs");
 fs.writeFileSync(headlessProbe, `
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { findDeepReadProvider, runDeepRead } from "./scripts/cli/telemetry.mjs";
 import { getHarnessProvider } from "./scripts/harnesses/registry.mjs";
 import { createHarnessRuntime } from "./scripts/harnesses/harness-runtime.mjs";
@@ -191,6 +199,12 @@ for (const [script, expected] of [["process.exit(7)", /exited 7/], ["", /returne
   assert.match(failure.note, expected);
   assert.equal(failure.cli, "acme");
 }
+const acmeTranscript = path.join(process.env.HOME, ".acme", "logs", "2026", "01", "session-acme-123.log");
+fs.mkdirSync(path.dirname(acmeTranscript), { recursive: true });
+fs.writeFileSync(acmeTranscript, "");
+assert.equal(getHarnessProvider("acme").adapters.transcripts.locate("acme-123"), acmeTranscript);
+assert.equal(getHarnessProvider("acme").adapters.transcripts.locate("missing"), null);
+assert.equal(getHarnessProvider("acme").adapters.transcripts.locate(""), null);
 console.log("headless synthetic selection and process checks passed");
 `);
 const headlessResult = spawnSync(process.execPath, [headlessProbe], { encoding: "utf8", env: { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: path.join(tmp, "state") } });

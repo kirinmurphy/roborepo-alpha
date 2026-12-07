@@ -29,7 +29,7 @@ thin composition root; commands are declared as JSON under
 | `scripts/cli/initialization-state.mjs` | reads/writes `<stateRoot>/initialization.json`; owns the missing / in-progress / complete distinction |
 | `scripts/cli/first-run-routing.mjs` | decides whether a bare `roborepo` enters `init`; pure function of (argv, phase, tty) |
 | `scripts/cli/telemetry.mjs` | `web`, `telemetry install\|enable\|disable\|status\|report\|export\|backup\|purge\|capture` |
-| `scripts/harnesses/transcript-locate.mjs`, `scripts/harnesses/transcript-parse.mjs` | locate and parse harness transcripts for telemetry capture |
+| `scripts/harnesses/transcript-locate.mjs`, `scripts/harnesses/transcript-parse.mjs` | harness-neutral transcript search and parsing for telemetry capture; each provider adapter supplies its own transcript root and filename rule |
 | `scripts/cli/telemetry-analyze.mjs` | sessions, spikes, spike causes, token contributors, usage windows, spike-vs-normal |
 | `scripts/cli/portal-server.mjs` + `portal/` | loopback-only web portal routes and static assets |
 | `scripts/cli/protect.mjs` | `protect`: argument parsing, the printed report, exit codes, and doctor's one-line form (`--doctor`, run directly by `scripts/doctor.sh`) |
