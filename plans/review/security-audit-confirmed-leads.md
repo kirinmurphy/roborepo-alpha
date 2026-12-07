@@ -710,13 +710,19 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
       `roborepo update`, start Codex, ask it to run `git status`. Expected: the command runs. Needs
       a person: it uses the developer's real harness homes and Codex account, which an agent must
       not use, and `roborepo update` is an action the permission rules reserve to the developer.
-- [ ] After this merges and `roborepo update` has run once in your own terminal, an agent's
+- [x] After this merges and `roborepo update` has run once in your own terminal, an agent's
       `roborepo update` in a live Claude Code session runs with no prompt; after you change one
       word in a `description` in `manifests/inventory/agent-permissions.json` in the primary
       checkout, the agent's next `roborepo update` shows a prompt that names that file. Revert the
       edit afterwards. Expected: no prompt, then a prompt. Needs a person: only the developer sees
       whether the harness, a third-party system the agent cannot observe from inside its own
-      session, showed a prompt.
+      session, showed a prompt. — Run by the user 2026-12-07 at 408ec40a, before merge, with
+      `roborepo` pointed at this branch's worktree (so the worktree held the edit instead of the
+      primary checkout): the user ran `roborepo update`; the live session's `roborepo update` →
+      transcript `permissionDecision` accept by the `userSettings` rule, no prompt; the agent changed
+      one word in the `apply-roborepo-update` description; the installed push guard returned `ask`
+      naming `manifests/inventory/agent-permissions.json`; the session's next `roborepo update` →
+      rejected at the prompt by the user; the edit was reverted and the guard defers again.
 - [x] The two lead-8 tests fail on `main`. — Verified by agent 2026-12-05 at a0f58b08: ran both over
       `origin/main`'s source in a throwaway copy → `package-catalog-check.mjs` fails at the import
       of `webLinks`; the portal UI spec fails with the link's `href` received as
@@ -798,3 +804,5 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Review Validator pass 3 at 7aa763ad (fresh-context subagent): no blocking; 2 actionable and 1 note, fixed in 408ec40a. Note, not fixed: the record follows the run's environment (`PATH`, `ROBOREPO_APP_ROOT`), so an unsandboxed `roborepo` run with a changed `PATH` can point the guard at another folder; in a development install such a run already executes checkout code (Q2).
 - Review Validator pass 4 at 408ec40a (fresh-context subagent): clean; two optional notes (`roborepo.cmd` is also tried off Windows; the default PATH lookup has no direct test).
 - Checks at 408ec40a: hook-policy-snapshot-check, protected-branch-push-check, managed-uninstall-check, worktree-entry-trust-hook-check and `doctor` passed.
+- CI at 408ec40a: passed on all three legs (ubuntu-latest, macos-latest, windows-installer).
+- CodeRabbit at 87494c12: answered "Review rate limited" again; no automated review ran.
