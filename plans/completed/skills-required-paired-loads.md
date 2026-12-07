@@ -1,6 +1,6 @@
 ---
 id: 7bedr7ra
-next_action: "Waiting on the user's approval of commit 6bdd4310 in /plan-review; after approval, merge PR #131, run the live /plan-promote check, then /plan-close."
+next_action:
 blocked_by: []
 depends_on: []
 related: ["ejsc769o", "k7p3m2q", "0jped168", "1kjuxqqi", "kw3zm7a0"]
