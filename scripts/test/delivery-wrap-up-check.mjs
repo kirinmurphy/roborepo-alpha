@@ -3,6 +3,7 @@
 // adapter backed by the bare origin, and server discovery is stubbed, so each scenario asserts what a
 // user would see afterwards: which worktrees, branches, and files remain, and what the report says.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -258,6 +259,32 @@ try {
   assertSteps(report, { cleanup: "skipped" });
   assert.equal(report.safeToArchive, true);
   console.log("✓ A worktree removed mid-run is reported skipped and the wrap-up succeeds.");
+
+  // An earlier removal left a pending branch retirement, and the base is reset mid-run: landing is
+  // proven again before that retirement is retried, so the branch is kept.
+  scene = mergedScene("pending-retirement");
+  const pendingId = randomUUID();
+  const pendingFile = path.join(stateRoot, "worktree-cleanup", "transactions", `${pendingId}.json`);
+  report = await run(scene, {
+    stop: async (worktreePath) => {
+      const name = path.basename(git(worktreePath, "rev-parse", "--absolute-git-dir"));
+      git(scene.root, "worktree", "remove", worktreePath);
+      const now = Date.now();
+      write(pendingFile, JSON.stringify({
+        id: pendingId, state: "checkout-removed", scope: "proof",
+        target: { repositoryId: fs.realpathSync(scene.root), path: worktreePath, name, branch: scene.branch, tip: scene.head },
+        createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 7 * 86400000).toISOString(),
+      }));
+      git(scene.root, "reset", "--quiet", "--hard", "HEAD~1");
+      return { ok: true, supported: true, warnings: [], servers: [] };
+    },
+  });
+  assertSteps(report, { cleanup: "refused" });
+  assert.match(step(report, "cleanup").summary, /could not be proven again/);
+  assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
+  assert.equal(report.safeToArchive, false);
+  fs.rmSync(pendingFile, { force: true });
+  console.log("✓ A pending branch retirement is not retried once a base reset leaves the branch's landing unproven.");
 
   // The primary checkout has another branch checked out: main moves through fetch main:main.
   scene = mergedScene("other-branch", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "other-branch-marker"))}, '')`] }] } });

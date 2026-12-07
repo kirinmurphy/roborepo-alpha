@@ -490,17 +490,18 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
       if (retry?.action === "removed") return { status: "ok", summary: "retired the branch an earlier removal left behind", evidence: { rows: [retry] } };
       return { status: "skipped", summary: "the worktree and branch are already gone", evidence: { rows: [retry] } };
     }
-    const [retry] = await cleanupWorktrees(options);
-    if (retry?.action === "removed") return { status: "ok", summary: `deleted local branch ${target.branch}`, evidence: { rows: [retry] } };
     if (landing.status !== "ok" || currentTip !== tip) {
-      return { status: "refused", summary: `kept local branch ${target.branch}: it moved or its landing was not proven in this run`, evidence: { rows: [retry] } };
+      return { status: "refused", summary: `kept local branch ${target.branch}: it moved or its landing was not proven in this run`, evidence: {} };
     }
-    if (dryRun) return { status: "ok", summary: `would delete local branch ${target.branch}`, evidence: { rows: [retry] } };
-    // The base can move while post-merge commands run; prove landing again against it now.
+    if (dryRun) return { status: "ok", summary: `would delete local branch ${target.branch}`, evidence: {} };
+    // The base can move while post-merge commands run; prove landing again against it now, before a
+    // pending retirement retry, which checks only the branch tip, can delete the branch.
     const again = await proveLanding({ primary, target, baseRef, tip, mergedPullRequest });
     if (again.status !== "ok") {
-      return { status: "refused", summary: `kept local branch ${target.branch}: its landing in ${baseRef} could not be proven again: ${again.summary}`, evidence: { rows: [retry], landing: again.evidence } };
+      return { status: "refused", summary: `kept local branch ${target.branch}: its landing in ${baseRef} could not be proven again: ${again.summary}`, evidence: { landing: again.evidence } };
     }
+    const [retry] = await cleanupWorktrees(options);
+    if (retry?.action === "removed") return { status: "ok", summary: `deleted local branch ${target.branch}`, evidence: { rows: [retry] } };
     const removed = await removeLandedBranch(primary, target.branch, { stateRoot: d.stateRoot, tip });
     return removed.ok
       ? { status: "ok", summary: `deleted local branch ${target.branch}`, evidence: {} }
