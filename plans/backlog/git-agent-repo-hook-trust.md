@@ -125,11 +125,13 @@ repository's common directory, and its own hook would then run (reproduced throu
 
 | Checkout | Bound when |
 | --- | --- |
-| Primary | `<top level>/.git` is a directory, and it is the common directory |
-| Linked worktree | The Git directory is `<common>/worktrees/<name>`, and its `gitdir` file names `<top level>/.git` |
+| Primary | `<top level>/.git` is a directory and not a symbolic link, and it is the common directory |
+| Linked worktree | `<top level>/.git` is a file, not a symbolic link; the Git directory is `<common>/worktrees/<name>`; and that folder's `gitdir` file, resolved against the folder when it holds a relative path (`worktree.useRelativePaths`), names `<top level>/.git` |
 
-A folder whose `.git` file names the trusted repository's `.git` directly fails the first row,
-because its `.git` is a file; one that names a crafted worktree folder fails the second.
+`<top level>/.git` is compared as written, without resolving a link in its last part. A folder
+whose `.git` file names the trusted repository's `.git` fails the first row, because its `.git` is
+a file; a `.git` that links to the trusted `.git` or to a worktree's `.git` file fails both rows;
+one that names a crafted worktree folder fails the second.
 
 Commands, under the existing `roborepo git` namespace:
 
@@ -166,8 +168,10 @@ address for that remote is local, with the reason that the receiving repository'
 | `git remote get-url --push --all <remote>` | Every push URL, after `pushInsteadOf` |
 
 Each address is classified by a copy of `isLocalGitRemote`: a path, a `file:` URL, or a Windows
-drive path is local; an scp-style `host:path` is not. The guard imports only Node's own modules, so
-the classifier is copied, not imported.
+drive path is local; an scp-style `host:path` is not. As in `localRemoteRefusal`, a plain word with
+no folder of that name is not local: `ls-remote --get-url` echoes back a remote name it does not
+know (`origin` in a repository with no remotes), and Git fails that push anyway. The guard imports
+only Node's own modules, so the classifier and that filter are copied, not imported.
 
 ## Implementation plan
 
@@ -175,7 +179,7 @@ the classifier is copied, not imported.
 - [ ] Add `roborepo git trust`, `untrust` and `trusted`, writing each installed harness's trust
       file; declare them beside the other `git` commands in
       `manifests/platform/cli/command-definitions/git/`
-- [ ] Permission rules: `trust` and `untrust` in an `ask` behavior and in
+- [ ] Permission rules: `trust` and `untrust` in the `mutate-harness-config` behavior (`ask`) and in
       `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` (`scripts/harnesses/claude/sandbox-settings.mjs`),
       `trusted` in `inspect-install`; re-render with
       `node scripts/build/render-agent-permissions.mjs`
@@ -201,6 +205,9 @@ New `scripts/test/agent-git-hook-trust-check.mjs`, under the agent Git settings:
 | Push from a linked worktree of a trusted repository | Runs |
 | Folder whose `.git` file names the trusted `.git` | Does not run |
 | Folder whose `.git` file names a crafted `worktrees/<name>` | Does not run |
+| Folder whose `.git` is a symbolic link to the trusted `.git` | Does not run |
+| Folder whose `.git` is a symbolic link to a worktree's `.git` file | Does not run |
+| Linked worktree added with `worktree.useRelativePaths=true` | Runs |
 | `git pull --rebase` in an untrusted repository | `post-commit` and `post-rewrite` do not run |
 | Same push without the agent settings | Runs, trusted or not |
 
@@ -226,6 +233,10 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
   repository is trusted.
 - **Repositories that rely on hooks for agents** (formatting on commit, lint on push) lose them
   until trusted. The skip line on standard error is the only signal.
+- **Trusting a repository restores the exposure for it.** Where a repository's hooks, or the
+  files they call, live in the checkout (Husky, lefthook, a tracked `core.hooksPath` folder), an
+  agent can again run code outside the sandbox through them. `roborepo git trust` says so when it
+  asks, and `docs/user/reference/claude-hooks.md` says so beside the command.
 - **A missing or unreadable trust file** means nothing is trusted, which fails closed.
 
 ## Open questions
