@@ -361,18 +361,18 @@ test("scoped Agents says when the scan is partial or an active harness is unsupp
   // An unsupported harness that is not active goes unmentioned.
   await page.goto(`/agents?repo=${ALPHA}`);
   await expect(inspectorSection(page, "Rules")).toBeVisible();
-  await expect(page.locator("main")).not.toContainText("Gemini");
-  // Real inventory, marked partial, with Gemini active: the notices come from the response.
+  await expect(page.locator("main")).not.toContainText("Acme CLI");
+  // Real inventory, marked partial, with a synthetic unsupported provider active: the notices come from the response.
   await page.route((url) => url.pathname === "/api/config/repository", async (route) => {
     const response = await route.fetch();
     const data = await response.json();
-    const providers = data.providers.map((provider) => (provider.id === "gemini" ? { ...provider, enabled: true } : provider));
+    const providers = [...data.providers, { id: "acme", displayName: "Acme CLI", supported: false, enabled: true }];
     await route.fulfill({ response, json: { ...data, providers, truncated: ["files"] } });
   });
   await page.goto(`/agents?repo=${ALPHA}`);
   const notices = page.locator(".repo-inspector-notices");
   await expect(notices).toContainText("Partial results: the scan hit its limit on files listed.");
-  await expect(notices).toContainText("Not inspected yet: Gemini CLI.");
+  await expect(notices).toContainText("Not inspected yet: Acme CLI.");
   await page.unrouteAll({ behavior: "ignoreErrors" });
 
   // The server's checkout-unavailable answer: a splash, no files, and a way back to global Agents.

@@ -30,8 +30,7 @@
           "description": "Set up the plan store and its namespaces in a repo.",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]
@@ -49,8 +48,7 @@
           "description": "Create, revise, or sync a repository plan document.",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]
@@ -67,8 +65,7 @@
           "name": "plan-promote",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]
@@ -85,8 +82,7 @@
           "name": "plan-execute",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]
@@ -103,8 +99,7 @@
           "name": "plan-review",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]
@@ -121,8 +116,7 @@
           "name": "plan-close",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]
@@ -139,8 +133,7 @@
           "name": "plan-archive",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]

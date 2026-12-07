@@ -16,7 +16,7 @@ export const READINESS_STATES = Object.freeze(["missing", "review_required", "in
 const ACTIVE_TRUST = new Set(["trusted", "managed", "not-required"]);
 const REVIEW_TRUST = new Set(["untrusted", "modified"]);
 
-// A harness whose hooks.read is still a placeholder (Gemini) has no readiness to report.
+// A harness whose hooks.read is still a placeholder has no readiness to report.
 export function readinessSupported(harness) {
   return !isStubAdapter(getHarnessProvider(harness).adapters.hooks?.read);
 }

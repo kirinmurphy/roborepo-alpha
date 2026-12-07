@@ -814,7 +814,7 @@ if [[ "${check_installed}" -eq 1 ]]; then
   [[ "${drift_count}" -gt 0 ]] || ok "no unmanaged skills found in harness skill dirs"
 
   # Capability/path parity: a provider that declares a capability and supplies a path for it should
-  # have that path on disk once installed. Gemini declared `slash-commands` with a `commands` path
+  # have that path on disk once installed. A provider once declared `slash-commands` with a `commands` path
   # and had no commands directory at all for its entire existence, while doctor passed 108 checks —
   # nothing compared what a provider promises against what it received. Advisory rather than fail:
   # a capability can be legitimately unused (no package ships that resource type yet), so this
@@ -880,6 +880,13 @@ fi
 while IFS=$'\t' read -r _doctor_harness_id warning; do
   [[ -z "${warning}" ]] || hint "${warning}"
 done < <(harness_warning_rows)
+
+# A retired provider's older installs may have left files in its home. Reported, never removed.
+if [[ "${check_installed}" -eq 1 ]] && command -v node >/dev/null 2>&1; then
+  while IFS= read -r retired_line; do
+    [[ -z "${retired_line}" ]] || hint "${retired_line}"
+  done < <(node "${repo_root}/scripts/cli/retired-harness-leftovers.mjs" 2>/dev/null)
+fi
 
 # Hook readiness asks each harness whether it will run RoboRepo's hooks, which starts the Codex
 # runtime, so it is a live-home check like the rest of --installed.

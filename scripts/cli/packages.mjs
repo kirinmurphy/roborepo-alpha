@@ -450,12 +450,12 @@ function validatePackages(rest) {
 
 function installMcpPreset(presetId) {
   // Wires a built-in package's own MCP preset. Registers Claude and every config-file-backed
-  // provider (Codex, Gemini, ...) independently (mirroring removeMcpPreset below) instead of
+  // provider (Codex, ...) independently (mirroring removeMcpPreset below) instead of
   // delegating to a single `mcp add` subprocess: that combined path treats Claude CLI registration
   // and the config-file writes as all-or-nothing (see mcpAdd), so an environment without the
   // `claude` binary (e.g. CI) would silently skip the other writes too, even though they have no
   // external CLI dependency of their own. configFileMcpProviders() (scripts/cli/mcp.mjs) iterates
-  // the registry rather than naming Codex/Gemini individually, so a future config-file-backed
+  // the registry rather than naming Codex individually, so a future config-file-backed
   // provider is wired here with no change to this function.
   if (process.env.SKIP_MCP === "1") { console.log(`skip: mcp ${presetId} (SKIP_MCP)`); return; }
   const spec = getMcpPresets().get(presetId.toLowerCase());

@@ -48,9 +48,11 @@ function makeRepo(name, files, { remote } = {}) {
   return root;
 }
 
-// Every provider, none enabled on this "machine": discovery must not depend on enablement.
+// Every provider, none enabled on this "machine": discovery must not depend on enablement. A
+// synthetic provider with no project inventory stands in for one that cannot be inspected yet.
+const syntheticUninspectable = { id: "acme", manifest: { displayName: "Acme CLI" }, adapters: {} };
 const runtime = {
-  projectInventoryProviders: () => listHarnessProviders().map((provider) => ({
+  projectInventoryProviders: () => [...listHarnessProviders(), syntheticUninspectable].map((provider) => ({
     provider, enabled: false, inventory: provider.adapters.projectInventory ?? null,
   })),
 };
@@ -203,8 +205,8 @@ try {
     assert.equal(json.includes(foreign), false, `${foreign} never appears`);
   }
 
-  // Providers: listed without enablement; Gemini is unsupported, not empty.
-  assert.deepEqual(inventory.providers.map((p) => [p.id, p.supported, p.enabled]), [["claude", true, false], ["codex", true, false], ["gemini", false, false]]);
+  // Providers: listed without enablement; a provider without an inventory is unsupported, not empty.
+  assert.deepEqual(inventory.providers.map((p) => [p.id, p.supported, p.enabled]), [["claude", true, false], ["codex", true, false], ["acme", false, false]]);
 
   // Instructions.
   assert.equal(byPath("CLAUDE.md").loading, "root-level");
@@ -338,7 +340,7 @@ try {
   assert.ok(skillPreview.discoveryTokens > 0);
   for (const id of [
     "claude:../outside.md", "claude:/etc/passwd", "claude:packages/api/CLAUDE.md", "claude:linked-dir/outside.md",
-    "claude:vendored/CLAUDE.md", "claude:README.md", "gemini:GEMINI.md", "claude:", "nope",
+    "claude:vendored/CLAUDE.md", "claude:README.md", "acme:ACME.md", "claude:", "nope",
     "claude:node_modules/pkg/CLAUDE.md", "claude:Node_Modules/pkg/CLAUDE.md", "claude:.git/CLAUDE.md",
     "claude:.claude/skills/linked-file/SKILL.md",
   ]) {

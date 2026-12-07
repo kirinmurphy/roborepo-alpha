@@ -18,6 +18,7 @@
     "package-relationships-check.mjs",
     "initialization-lifecycle-check.mjs",
     "harness-cohort-presentation-check.mjs",
+    "retired-harness-leftovers-check.mjs",
     "harness-desktop-runtime-check.mjs",
     "harness-install-desktop-check.mjs",
     "managed-uninstall-check.mjs",

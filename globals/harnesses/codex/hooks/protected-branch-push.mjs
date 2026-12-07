@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// Decides agent `git push` commands. Codex and Gemini keep `git push` at "ask"; Claude renders no
+// Decides agent `git push` commands. Codex keeps `git push` at "ask"; Claude renders no
 // rule for it, because an ask rule would outrank this hook's allow, so here this hook alone asks
 // about a push it cannot verify. A permission prefix rule cannot tell pushes apart: `git push` on main, `git push origin HEAD:main`, and
 // `git push origin :main` all start with the same words as a feature-branch push.

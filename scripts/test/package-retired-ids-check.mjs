@@ -121,7 +121,7 @@ try {
     assert.equal(fs.existsSync(path.join(home, ".claude", "commands", `${id}.md`)), false, `${id}: slash command removed`);
   }
   const planSuiteInstalled = (when) => {
-    for (const harness of [".claude", ".codex", ".gemini"]) {
+    for (const harness of [".claude", ".codex"]) {
       for (const id of OLD_PLAN_PACKAGES) {
         assert.ok(fs.existsSync(path.join(home, harness, "skills", id, "SKILL.md")), `${when}: ${harness} ${id} skill is installed`);
         const command = path.join(home, harness, "commands", `${id}.md`);

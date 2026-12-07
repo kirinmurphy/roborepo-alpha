@@ -281,7 +281,7 @@ See [RoboRepo Skills Interface](roborepo-skills.md) for the managed/native bound
 
 | Command | What it does |
 | --- | --- |
-| `roborepo mcp add <name-or-url> [--harness <id>] [--dry-run] [--skip-claude-permission]` | Registers an MCP server with every managed harness that supports MCP (Claude, Codex, Gemini). Repeat `--harness <id>` to target a subset. |
+| `roborepo mcp add <name-or-url> [--harness <id>] [--dry-run] [--skip-claude-permission]` | Registers an MCP server with every managed harness that supports MCP (Claude, Codex). Repeat `--harness <id>` to target a subset. |
 | `roborepo mcp apply [--dry-run]` | Applies registered MCP servers. |
 
 | You pass | Registered as |

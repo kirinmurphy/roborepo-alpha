@@ -139,25 +139,24 @@ withoutSandbox.behaviors = withoutSandbox.behaviors.filter((b) => b.kind !== "sh
 const untouched = JSON.parse(claude.adapters.permissions.render(current, withoutSandbox, {}, "settings.json", {}));
 assert.deepEqual(untouched.sandbox, JSON.parse(current).sandbox);
 
-// The new kinds are Claude's alone: neither Codex nor Gemini output mentions them.
+// The new kinds are Claude's alone: Codex output does not mention them.
 const codex = getHarnessProvider("codex").adapters.permissions.render("", manifest, {}, "config.toml", {});
-const gemini = getHarnessProvider("gemini").adapters.permissions.render("", manifest, {}, "policy.toml", {});
-for (const [name, output] of [["codex", codex], ["gemini", gemini]]) {
+for (const [name, output] of [["codex", codex]]) {
   for (const host of hosts.hosts) assert.ok(!output.includes(host), `${name} ignores the allowed-host list`);
   for (const host of logUpload.hosts) assert.ok(!output.includes(host), `${name} ignores the log upload address`);
   for (const bundle of secrets.readableExceptions) assert.ok(!output.includes(bundle), `${name} ignores the CA exceptions`);
 }
 assert.ok(!permissions.allow.some((rule) => hosts.hosts.some((host) => rule.includes(host))), "hosts are not permission rules");
 
-// No bucket of a Claude-only behavior changes Codex or Gemini output, starting from a baseline
+// No bucket of a Claude-only behavior changes Codex output, starting from a baseline
 // with no ask anywhere (Codex's approval policy turns on any ask).
 const noAsk = Object.fromEntries(manifest.behaviors.filter((b) => b.bucket === "ask").map((b) => [b.id, "allow"]));
-const otherOutputs = (behaviors) => ["codex", "gemini"].map((id) => getHarnessProvider(id).adapters.permissions.render("", manifest, { behaviors }, "out", {}));
+const otherOutputs = (behaviors) => ["codex"].map((id) => getHarnessProvider(id).adapters.permissions.render("", manifest, { behaviors }, "out", {}));
 const baseline = otherOutputs(noAsk);
 assert.match(baseline[0], /approval_policy = "never"/, "the baseline has no ask");
 for (const b of manifest.behaviors.filter((behavior) => behavior.claudeOnly)) {
   for (const bucket of ["allow", "ask", "deny"]) {
-    assert.deepEqual(otherOutputs({ ...noAsk, [b.id]: bucket }), baseline, `${b.id} ${bucket} leaves Codex and Gemini unchanged`);
+    assert.deepEqual(otherOutputs({ ...noAsk, [b.id]: bucket }), baseline, `${b.id} ${bucket} leaves Codex unchanged`);
   }
 }
 

@@ -201,7 +201,7 @@ harness_warning_rows() {
 }
 
 # Repo-local (project-scope) skills dirs, one per provider that declares the "skills" capability —
-# e.g. ".claude/skills .codex/skills .gemini/skills". These are the in-repo dotdirs that hold
+# e.g. ".claude/skills .codex/skills". These are the in-repo dotdirs that hold
 # local/skills/ links for agents working inside this checkout; they are NOT the global ~/ dirs.
 #
 # Derived from each provider's declared home path rather than its id, since a home directory is not

@@ -28,8 +28,7 @@
           "name": "session-close",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]

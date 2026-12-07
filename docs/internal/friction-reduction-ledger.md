@@ -91,7 +91,7 @@ These have no ranked plan yet.
 | Retry an automated review request on a timer after a rate limit | Deferred when item 1 was planned: a rate-limited, refused, or unanswered request is reported, and the next `request-review` run, at a hand-off or in `/plan-review` before approval, asks again |
 | One computed "what is waiting on the owner" view across plans, as a command or a portal view | Suggested, not requested. The [Waiting on the owner](#waiting-on-the-owner) table is the hand-kept stand-in |
 | Test a pull request's config without installing it over the machine's global settings | Design discussion started November 25, 2026; no plan yet |
-| Stage Titles for Codex and Gemini Sessions (`96r9wbj0`) | In the backlog, left unranked at the owner's request. It waits on those harnesses offering a way to set a session title |
+| Stage Titles for Codex Sessions (`96r9wbj0`) | In the backlog, left unranked at the owner's request. It waits on that harness offering a way to set a session title |
 
 ## Completed
 

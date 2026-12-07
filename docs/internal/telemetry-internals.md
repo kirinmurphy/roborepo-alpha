@@ -279,4 +279,3 @@ The synthetic-provider check asserts literal argument transport (including quote
 leading dashes, and shell metacharacters), eligibility, registry order, and failure behavior.
 Desktop discovery fixtures separately prove PATH preference and desktop fallback. Local help
 confirmed Claude's `-p` and Codex's `exec` syntax; these checks do not claim native model synthesis.
-Gemini has no verified template and remains ineligible.

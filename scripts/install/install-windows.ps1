@@ -23,11 +23,10 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # (scripts/harnesses/) the way the bash installers are (see harness_detected_rows in
 # scripts/lib/manifests-data.sh). Every harness home is `~`-relative on Windows too (Claude Code
 # reads %USERPROFILE%\.claude), so deriving this list from the manifests is follow-up work.
-$KnownHarnessIds = @("claude", "codex", "gemini")
+$KnownHarnessIds = @("claude", "codex")
 $adoptRootConfig = @{
   claude = $false
   codex = $false
-  gemini = $false
 }
 
 # Kept in sync with globals/harnesses/*/provider.json by scripts/test/windows-installer-check.ps1,
@@ -38,7 +37,6 @@ function Resolve-ManifestHomeRoot {
   switch ($HomeRoot) {
     "claude" { return (Join-Path $env:USERPROFILE ".claude") }
     "codex"  { return (Join-Path $env:USERPROFILE ".codex") }
-    "gemini" { return (Join-Path $env:USERPROFILE ".gemini") }
     default { throw "manifest: unknown home_root '$HomeRoot'" }
   }
 }
@@ -652,7 +650,7 @@ foreach ($id in $KnownHarnessIds) {
 }
 
 if (-not ($HarnessPresence.Values -contains $true)) {
-  Write-Warning "No supported harness found (Claude Code: ~AppData\Roaming\Claude, Codex: ~\.codex, Gemini CLI: ~\.gemini)."
+  Write-Warning "No supported harness found (Claude Code: ~AppData\Roaming\Claude, Codex: ~\.codex)."
   Write-Warning "Install one of them first, then re-run this script."
   exit 1
 }
@@ -661,7 +659,7 @@ Invoke-CleanTargetPreflight
 Invoke-RootConfigPreflight
 
 # Per-harness managed links, root config export, and per-skill links.
-$HarnessDisplayNames = @{ claude = "Claude"; codex = "Codex"; gemini = "Gemini CLI" }
+$HarnessDisplayNames = @{ claude = "Claude"; codex = "Codex" }
 foreach ($id in $KnownHarnessIds) {
   if ($HarnessPresence[$id]) {
     Invoke-ManifestRows $HarnessDisplayNames[$id] @($id)
