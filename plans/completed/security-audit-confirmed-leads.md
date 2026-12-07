@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Closed; nothing left to do on this plan.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
