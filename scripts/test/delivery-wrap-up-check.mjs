@@ -448,6 +448,25 @@ try {
   assert.equal(report.safeToArchive, true);
   console.log("✓ By plan, a refused remote delete keeps the worktree and branch, and a rerun finishes the wrap-up.");
 
+  // By plan, a remote branch holding work pushed after the merge is kept (`refused`), and so are the
+  // worktree and local branch.
+  scene = mergedScene("plan-pushed-after", { store: true });
+  git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
+  const pushedAfterClone = path.join(tmp, "pusher-plan-after");
+  git(tmp, "clone", "--quiet", "--branch", scene.branch, scene.origin, pushedAfterClone);
+  fixture.commit(pushedAfterClone, "Pushed after the merge", { "after.txt": "late\n" });
+  git(pushedAfterClone, "push", "--quiet", "origin", `HEAD:${scene.branch}`);
+  const pushedAfterStore = fixture.storePath(scene.root);
+  write(path.join(pushedAfterStore, "plans/completed/plan-pushed-after.md"), planDoc({ id: "paf12345", worktree: scene.worktree.name, tasks: ["- [x] Build the thing."], extra: `\n## Verification\n\n- Absorbing commit: ${scene.merge}\n` }));
+  git(pushedAfterStore, "add", "plans/completed/plan-pushed-after.md");
+  git(pushedAfterStore, "commit", "--quiet", "-m", "completed plan");
+  report = await run(scene, { plan: "paf12345" });
+  assertSteps(report, { "remote-branch": "refused", cleanup: "refused" });
+  assert.match(step(report, "cleanup").summary, /kept the worktree and local branch .* because the remote branch was not deleted/);
+  assertKept(scene);
+  assert.equal(report.safeToArchive, false);
+  console.log("✓ By plan, a remote branch with work pushed after the merge keeps the worktree and branch too.");
+
   // A push to the remote branch after wrap-up checked it (here, while the post-merge commands run)
   // is kept: the host deletes the branch only at the checked commit. Cleanup still runs.
   scene = mergedScene("pushed-during", { postMerge: { schemaVersion: 1, commands: [{ name: "Passes", argv: [process.execPath, "-e", ""] }] } });

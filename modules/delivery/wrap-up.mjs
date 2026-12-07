@@ -445,7 +445,8 @@ async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRe
   // The host deletes the branch only while it is still at the commit checked above: post-merge
   // commands and the server stop run between that check and this call, and a push in that window
   // must survive. A host that refuses (a protected branch, missing permission, an outage) fails this
-  // row only: landing is proven, so cleanup still runs, and the report keeps every row before it.
+  // row and the report keeps every row before it. By branch, cleanup still runs, since landing is
+  // proven; by plan, the worktree and local branch are kept (see the caller).
   const expectedOid = remoteTip ?? mergedHead ?? tip;
   // The fetch reads every remote branch, so no tracking ref means the branch was not there then. One
   // created since is someone else's and is never deleted without a commit to hold the host to.
