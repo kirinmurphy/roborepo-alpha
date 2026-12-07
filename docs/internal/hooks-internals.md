@@ -34,8 +34,10 @@ The core is one source, installed as `safeguards/` beside `hooks/` in each harne
 (`manifests/platform/manifest.tsv`, `manifests/platform/presets.json`): by the `base` bundle for
 Claude, because Claude's base settings register the write-scope entry whatever bundles are
 selected, and by the `hooks` bundle for Codex, whose entries come with that bundle. Every Claude
-permissions render also copies it to `~/.claude/safeguards/`, beside the write-scope entry it copies
-to `hooks/provider/` (`ensureClaudePermissionHookAssets` in `scripts/cli/permissions-render.mjs`). It imports only
+permissions render also installs any core file missing from `~/.claude/safeguards/`, beside the
+write-scope entry it copies to `hooks/provider/` (`ensureClaudePermissionHookAssets` in
+`scripts/cli/permissions-render.mjs`); it never replaces an existing one, which the base bundle
+updates under your conflict policy. It imports only
 Node built-ins, because it runs as installed files with no repository modules beside it.
 
 **Requests, context, decisions.** A request is `{ kind: 'shell' | 'file-read' | 'file-write',

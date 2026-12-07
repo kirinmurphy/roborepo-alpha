@@ -79,14 +79,16 @@ function rendersPerRepository(adapter) {
 
 // The rendered settings register the provider hooks whatever bundles are selected, so their files go
 // with every render. The entries load the safeguards core from <claude home>/safeguards and fail
-// closed without it, so the core goes too: a base-only home would otherwise ask on every file access.
+// closed without it, so a render installs any core file that is missing. It never replaces one that
+// exists: the base bundle's managed row owns updating it, under the person's conflict policy.
 function ensureClaudePermissionHookAssets(baseDir) {
   copyFiles(path.join(repoRoot, "globals", "harnesses", "claude", "hooks"), path.join(baseDir, ".claude", "hooks", "provider"));
-  copyFiles(path.join(repoRoot, "globals", "system", "safeguards"), path.join(baseDir, ".claude", "safeguards"));
+  copyFiles(path.join(repoRoot, "globals", "system", "safeguards"), path.join(baseDir, ".claude", "safeguards"), { missingOnly: true });
 }
 
-// Copies each file in sourceDir into destDir, leaving anything at a destination that is not a file.
-function copyFiles(sourceDir, destDir) {
+// Copies each file in sourceDir into destDir, leaving anything at a destination that is not a file,
+// and with `missingOnly`, any file already there.
+function copyFiles(sourceDir, destDir, { missingOnly = false } = {}) {
   if (!fs.existsSync(sourceDir)) return;
   if (fs.existsSync(destDir) && !fs.lstatSync(destDir).isDirectory()) return;
   fs.mkdirSync(destDir, { recursive: true });
@@ -94,7 +96,7 @@ function copyFiles(sourceDir, destDir) {
     if (!entry.isFile()) continue;
     const source = path.join(sourceDir, entry.name);
     const dest = path.join(destDir, entry.name);
-    if (fs.existsSync(dest) && !fs.lstatSync(dest).isFile()) continue;
+    if (fs.existsSync(dest) && (missingOnly || !fs.lstatSync(dest).isFile())) continue;
     fs.copyFileSync(source, dest);
   }
 }

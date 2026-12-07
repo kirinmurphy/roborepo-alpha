@@ -69,6 +69,15 @@ function baseInstallShipsTheGitHooksItsConfigPointsAt() {
   });
   assert.equal(read.status, 0, read.stderr);
   assert.equal(JSON.parse(read.stdout).hookSpecificOutput.permissionDecision, "allow", "a base-only home's write-scope entry allows a read inside the repo");
+
+  // A render installs a missing core file but never replaces one the person edited.
+  const edited = path.join(home, ".claude", "safeguards", "answer.mjs");
+  const missing = path.join(home, ".claude", "safeguards", "bridge.mjs");
+  fs.writeFileSync(edited, "// edited by the person\n");
+  fs.rmSync(missing);
+  run(env, "--input-type=module", "-e", `import { renderPermissionsToHome } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}; renderPermissionsToHome({ home: process.env.HOME });`);
+  assert.equal(fs.readFileSync(edited, "utf8"), "// edited by the person\n", "a render keeps an edited core file");
+  assert.ok(fs.existsSync(missing), "a render installs a missing core file");
 }
 
 // The hook entries load the safeguards core from beside hooks/, and fail closed without it. Claude's
