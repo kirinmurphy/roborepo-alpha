@@ -248,6 +248,10 @@ None.
       is enforced — fixed (67d5f37a)
 - [x] The plan-suite guide said the whole first column is enforced, but `/plan-write`'s mode-tied
       loads are not — fixed (8ed65989)
+- [x] A transcript line that parses to `null` threw in both adapters, so the gate failed open for
+      the whole session; the Claude hooks reference also said every other command passes after one
+      Node start, which is true only of commands that do not name `roborepo plans` — fixed in
+      review (1c0e41cb)
 
 ### Verification
 - Validation pass 1 at 7678d346 (fresh-context subagent): 1 blocking, 1 actionable, both fixed
@@ -259,9 +263,24 @@ None.
   (`portal-ui.spec.mjs`), fixed in 45fc124a and passing locally.
 - CI at 45fc124a: `check (ubuntu-latest)` and `windows-installer` passed.
 - Base failure: `check (macos-latest)` was cancelled after 15 minutes with no runner and no steps
-  run; `main`'s last four runs (1033aef3, 8d676be2, 247cd47e, ed8bc957) show the same Run locally against this machine's own home, the check stops earlier at
+  run; `main`'s last four runs (1033aef3, 8d676be2, 247cd47e, ed8bc957) show the same.
+- `package-catalog-check.mjs`, run locally against this machine's own home, stops earlier at
   "tighten should be last in Code Conventions" on `main` too, because it reads installed state; in a
   clean `HOME` it passes, and `main`'s CI passed it at 8d676be2
+- Review 2026-12-07: `roborepo plans sync-base --base main` merged `main` (80f85424) cleanly as
+  0ba3665d. On the merged result `plans-skill-gate-check.mjs`, `harness-manifest-check.mjs`, and
+  `hook-composition-check.mjs` passed, and `package-catalog-check.mjs` passed in a clean `HOME`.
+- Review Validator pass 1 at 0ba3665d (fresh-context subagent): no blocking or actionable findings;
+  two of its notes were taken (1c0e41cb). Notes left as they are: shell forms the command parse
+  does not recognise (`x=$(roborepo plans save …)`, a string `bash -lc '…'`) pass ungated, and
+  quoted text or a heredoc body holding a plans command on its own line is read as that command.
+- Review Validator pass 2 at 1c0e41cb (fresh-context subagent): clean; 70 malformed-line probes
+  across both adapters, none threw.
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 1c0e41cb03870afda703203411d8f7f56c7a0bcf
+- Base commit: 80f85424a14e07704d6f265816c0054ef606a2ae
 
 ## Documentation impact
 
