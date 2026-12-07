@@ -242,7 +242,7 @@ None.
       `bash -lc 'roborepo plans promote …'` → both refused with the same reason; `echo 'note;
       roborepo plans promote …'` → ran and echoed its text; after loading the three skills, the
       plain promote → ran and printed `PLAN_NOT_FOUND`.
-- [ ] Live Codex run. Steps: the same as the Claude run, in a new Codex session, after approving the
+- [x] Live Codex run. Steps: the same as the Claude run, in a new Codex session, after approving the
       new "RoboRepo: plan skill gate" hook in Codex's hook review screen. Expected: the same
       refusal, and the promote runs once the agent reads `test-harness`'s SKILL.md. Repeat the
       refused promote through Codex's code-mode `exec` tool (a script calling
@@ -262,7 +262,14 @@ None.
       the plain promote → no hook refusal; the command started and Codex's own sandbox then
       stopped it ("Network access to 127.0.0.1 was blocked"), so it printed no `PLAN_NOT_FOUND`
       this time.
-      Still open: whether invoking a skill by name, without a shell read, counts as a load.
+      By name — run by the user 2026-12-07 at e64105fa: `$plan-promote` picked in Codex's
+      message box, then the promote. Codex records the invocation as a user message,
+      `[$plan-promote](…/skills/plan-promote/SKILL.md)`, not as a tool call. The agent ran the
+      gate (`skillGateHookOutput`, Codex adapter) against only that invocation's records from the
+      rollout → loaded skills `[]`, no refusal. So invoking a skill by name does not count as a
+      load; only a tool call that names the SKILL.md path does. (The live promote in that session
+      printed `PLAN_NOT_FOUND`, which shows nothing by itself: the session had already read all
+      four skill files.)
 
 ## Review
 
