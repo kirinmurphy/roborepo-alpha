@@ -212,7 +212,7 @@ where it needs `ask` and the harness cannot express one:
 | A shell-hook push guard, or agent-shell environment | `push-code` | At least `ask`, as a real static rule: no identity bucket, `askDecidedByHook` cleared |
 | A shell-hook push guard | `merge-pull-requests`, `rewrite-history` | At least `ask` |
 | A shell-hook push guard, or agent-shell environment | `post-to-github`, `read-and-reply-on-github` | The identity bucket does not apply |
-| An OS sandbox | `delete-files` | At least `ask`: no hook sees a shell `rm` |
+| An OS sandbox | `delete-files` | At least `ask`: hooks read only the command text, so they cannot bound every shell delete |
 | An OS sandbox, a shell-hook write-scope check, and a native rule | `repo-write-boundary` | A note that outside-repo writes are unbounded |
 
 A bridge-run safeguard never lifts a rule, because the harness may fail to load it. Each row the

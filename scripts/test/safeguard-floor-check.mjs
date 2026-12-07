@@ -64,6 +64,8 @@ const noAsk = synthetic("no-ask", { push: null, writeScope: null, nativeWriteBou
   for (const id of ["push-code", "delete-files", "merge-pull-requests", "rewrite-history"]) {
     assert.equal(buckets[id], "deny", `a harness that cannot ask renders ${id} as deny`);
   }
+  // post-to-github's restored default is ask, which such a harness would run unprompted.
+  assert.equal(buckets["post-to-github"], "deny", "a harness that cannot ask renders post-to-github's ask default as deny");
 }
 
 // A push guard that runs only as a bridge never lifts push-code: the host may fail to load it.

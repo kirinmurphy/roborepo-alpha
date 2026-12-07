@@ -123,7 +123,7 @@
     {
       "id": "delete-files",
       "label": "Delete files",
-      "description": "Remove files from disk (rm, git rm). Allowed because a harness's OS sandbox limits deletes to the session's checkout and the temp folders in Write scope, and the push guard asks before a delete in a checkout that has main or another protected branch checked out (denies where the harness cannot ask). Temp folders and feature-branch checkouts never prompt. A harness with no OS sandbox, or with its sandbox turned off, renders this at least ask: no hook sees a shell rm.",
+      "description": "Remove files from disk (rm, git rm). Allowed because a harness's OS sandbox limits deletes to the session's checkout and the temp folders in Write scope, and the push guard asks before a delete in a checkout that has main or another protected branch checked out (denies where the harness cannot ask). Temp folders and feature-branch checkouts never prompt. A harness with no OS sandbox, or with its sandbox turned off, renders this at least ask: hooks read only the command text, so they cannot bound a delete inside a script or other shell writes outside the repo.",
       "kind": "commands",
       "commands": [
         [

@@ -79,10 +79,15 @@ export function applySafeguardFloor(rows, facts, { harness, unlifted }) {
       case "read-and-reply-on-github":
         // Without the guard nothing screens gh merges and API writes; without the environment gh
         // runs as the person's account. Either way the identity lift does not apply.
-        if (!shellHookPush || !facts.agentShell) atLeast([unlifted(row)], pushGap);
+        if (!shellHookPush || !facts.agentShell) {
+          atLeast([unlifted(row)], pushGap);
+          // The restored default may be ask, which a harness that cannot ask would run unprompted.
+          if (bucket === "ask") atLeast([askOrDeny], pushGap);
+        }
         break;
       case "delete-files":
-        // No hook sees a shell `rm`, whatever write-scope check runs; only a sandbox bounds it.
+        // Hooks read only the command text, so they cannot bound every shell delete (one inside a
+        // script, say), whatever write-scope check runs; only a sandbox bounds it.
         // A row already strict still gets the note: nothing bounds shell writes outside the repo.
         if (!facts.osSandbox) {
           atLeast([askOrDeny], noSandbox);
