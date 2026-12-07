@@ -107,27 +107,33 @@ export function policyFileDigests(appRoot) {
 }
 
 // The application folder of the `roborepo` the shell finds first on `envPath`: the folder holding
-// the `bin/roborepo` it resolves to, through any symlinks (npm's global bin, ~/.local/bin). That is
-// the folder an agent's `roborepo update` applies from. Null when PATH holds no `roborepo`, or the
-// first one is not a link to a `bin/roborepo` (a Windows shim), so the caller cannot tell.
+// the `bin/roborepo` it resolves to, through any symlinks (npm's global bin, ~/.local/bin), or, for
+// npm's Windows shims (`roborepo`, `roborepo.cmd` scripts in the prefix folder), the package npm
+// installed beside them in `node_modules/roborepo`. That is the folder an agent's `roborepo update`
+// applies from. Null when PATH holds no `roborepo`, or the first one is neither (a Volta shim), so
+// the caller cannot tell.
 export function pathResolvedAppRoot(envPath = process.env.PATH ?? "") {
   for (const dir of envPath.split(path.delimiter)) {
     if (!dir) continue;
-    let real;
-    try {
-      real = fs.realpathSync(path.join(dir, "roborepo"));
-      if (!fs.statSync(real).isFile()) continue;
-      fs.accessSync(real, fs.constants.X_OK);
-    } catch {
-      continue;
+    for (const name of ["roborepo", "roborepo.cmd"]) {
+      let real;
+      try {
+        real = fs.realpathSync(path.join(dir, name));
+        if (!fs.statSync(real).isFile()) continue;
+        fs.accessSync(real, fs.constants.X_OK);
+      } catch {
+        continue;
+      }
+      if (path.basename(real) === "roborepo" && path.basename(path.dirname(real)) === "bin") return path.dirname(path.dirname(real));
+      const shimmed = path.join(dir, "node_modules", "roborepo");
+      return fs.existsSync(path.join(shimmed, "bin", "roborepo")) ? fs.realpathSync(shimmed) : null;
     }
-    if (path.basename(real) !== "roborepo" || path.basename(path.dirname(real)) !== "bin") return null;
-    return path.dirname(path.dirname(real));
   }
   return null;
 }
 
 const sameFolder = (a, b) => {
+  if (typeof a !== "string" || typeof b !== "string") return false;
   try {
     return fs.realpathSync(a) === fs.realpathSync(b);
   } catch {
@@ -137,12 +143,13 @@ const sameFolder = (a, b) => {
 
 // Points the applied-policy record at `appRoot`, leaving the approved digests as they are, when
 // `appRoot` is now the folder `roborepo update` applies from: the `roborepo` on PATH resolves to it
-// (a Node upgrade under nvm, fnm or Volta installs a new folder and keeps the old one), or the
+// (a Node upgrade under nvm, fnm or nvm-windows installs a new folder and keeps the old one), or the
 // recorded folder is gone. Every CLI run calls this. A run from any other folder (a worktree's
 // `node scripts/cli/main.mjs`) leaves the record put, so the push guard keeps comparing the folder
 // the next `roborepo update` applies from, and an edit there still asks. A missing or unreadable
 // record is left alone; only a snapshot writer creates one.
-export function relocateAppliedPolicy(stateRoot, appRoot, { installedAppRoot = pathResolvedAppRoot() } = {}) {
+// `installedAppRoot` defaults to PATH's, resolved only when the record could move.
+export function relocateAppliedPolicy(stateRoot, appRoot, { installedAppRoot } = {}) {
   const file = path.join(hookSnapshotDir(stateRoot), APPLIED_POLICY_FILENAME);
   let record;
   try {
@@ -152,7 +159,7 @@ export function relocateAppliedPolicy(stateRoot, appRoot, { installedAppRoot = p
   }
   if (!record || typeof record !== "object" || record.appRoot === appRoot) return;
   const recordedGone = typeof record.appRoot !== "string" || !fs.existsSync(record.appRoot);
-  const installed = typeof installedAppRoot === "string" && sameFolder(installedAppRoot, appRoot);
+  const installed = !recordedGone && sameFolder(installedAppRoot === undefined ? pathResolvedAppRoot() : installedAppRoot, appRoot);
   if (!recordedGone && !installed) return;
   const temp = `${file}.${process.pid}.tmp`;
   try {

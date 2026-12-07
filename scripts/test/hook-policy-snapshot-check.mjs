@@ -308,7 +308,7 @@ try {
     assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "ask", "an edit in the recorded folder still asks after a run from elsewhere");
     fs.writeFileSync(manifestFile, manifestText);
 
-    // A Node upgrade under nvm, fnm or Volta installs a new folder and keeps the old one. The first
+    // A Node upgrade under nvm, fnm or nvm-windows installs a new folder and keeps the old one. The first
     // run from the folder PATH's `roborepo` now resolves to points the record there and keeps the
     // approved digests, so an unchanged policy still needs no prompt, and an edit there still asks.
     relocateAppliedPolicy(policyState, moved, { installedAppRoot: moved });
@@ -344,6 +344,12 @@ try {
     fs.writeFileSync(path.join(shimBin, "roborepo"), "#!/bin/sh\n", { mode: 0o755 });
     assert.equal(pathResolvedAppRoot([shimBin, pathBin].join(path.delimiter)), null, "a roborepo that is not a bin/roborepo link names nothing");
     assert.equal(pathResolvedAppRoot(emptyBin), null, "no roborepo on PATH names nothing");
+    // npm on Windows writes shim scripts into the prefix folder and the package beside them.
+    const npmPrefix = path.join(tmp, "npm-prefix");
+    fs.mkdirSync(path.join(npmPrefix, "node_modules", "roborepo", "bin"), { recursive: true });
+    fs.writeFileSync(path.join(npmPrefix, "node_modules", "roborepo", "bin", "roborepo"), "#!/bin/sh\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(npmPrefix, "roborepo.cmd"), "@echo off\r\n", { mode: 0o755 });
+    assert.equal(pathResolvedAppRoot(npmPrefix), fs.realpathSync(path.join(npmPrefix, "node_modules", "roborepo")), "an npm shim names the package installed beside it");
   }
 
   // --- With no snapshot a hook has no policy, whatever else names a checkout --------------------
