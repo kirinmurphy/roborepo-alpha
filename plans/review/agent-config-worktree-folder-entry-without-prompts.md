@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: "Fix Codex: under the installed `managed-workspace` permissions profile, Codex runs the allowed `roborepo delivery worktree` inside its sandbox, where the fetch cannot write `.git/refs/remotes`, so no worktree is made. Land the fix in a follow-up change, rerun the Codex live check after `roborepo update`, then rerun /plan-close."
+next_action: "Run /plan-execute to fix the open Review finding: under RoboRepo's installed Codex profile, `roborepo delivery worktree` cannot write `.git` even after Codex reruns it outside the sandbox, so Codex cannot create a worktree. Choose the fix (Decision Log), land it on this plan's branch, then /plan-review and /plan-close."
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -411,11 +411,8 @@ examples, and at the case study below for the reasoning.
       with this branch's hook loaded through `--settings` (see Not tested); the installed-config and
       desktop and Codex runs wait for the merged install; see After merge.
 
-- [ ] Fix the Codex live check failure found by `/plan-close` on 2026-12-07: under the installed
-      `managed-workspace` permissions profile, `roborepo delivery worktree` runs inside Codex's sandbox
-      and its fetch fails writing `.git/refs/remotes/origin/*`, so Codex cannot create a worktree.
-      With `-s workspace-write` instead of the profile, the allowed command runs outside the sandbox.
-      Then rerun the Codex live check below.
+- [ ] Make `roborepo delivery worktree` work in Codex under RoboRepo's installed `managed-workspace`
+      profile, then rerun the Codex live check below. See the open finding under Review.
 
 ### After merge, before `/plan-close` completes
 
@@ -630,6 +627,16 @@ Live acceptance, after `roborepo update`:
 ## Review
 
 ### Findings
+- [ ] Codex cannot create a worktree under the installed `managed-workspace` profile: the fetch in
+      `roborepo delivery worktree` fails writing `.git/refs/remotes/origin/HEAD.lock`, and Codex
+      0.174.0's rule-approved rerun outside the sandbox (`require_escalated`, no prompt) still fails the
+      same way, so the profile keeps it sandboxed. Without the profile (`codex exec -s workspace-write`,
+      0.166.0) the allowed command ran unsandboxed. Escalated to the owner on 2026-12-07, who chose to fix
+      it in this plan. Options: grant exact `.git` paths in the profile (only approach shown to work; a
+      new branch ref cannot be named in advance, and `refs/heads/**` lets any sandboxed command move
+      `main`), or a Codex setting that lets a rule-approved rerun leave the profile (none found yet).
+      Also: PR #138's refusal text tells Codex to rerun outside the sandbox, which does not help under
+      the profile; revisit it with the fix.
 - [x] A confirmed cleanup folder that holds the checkout is skipped while the opt-in still accepts
       and Home still proposes it — owner chose option (a); fixed (see Decision Log, 2026-12-06)
 - [x] No test proved the `default` folder alone never enables cleanup — fixed (c106bee3)
@@ -703,6 +710,10 @@ Live acceptance, after `roborepo update`:
   `roborepo delivery fetch origin` → "Refreshed refs/remotes/origin/*", exit 0, so the allow rule takes
   the command outside the sandbox only without the managed profile. Codex also logged
   "hook: PreToolUse Failed" for one hook on both runs (not investigated).
+- Codex live check rerun 2026-12-07 (Codex 0.174.0, installed profile, after PR #138 and a reinstall
+  from main): the sandboxed run failed with the new sandbox refusal; Codex requested
+  `require_escalated`, the allow rule approved it with no prompt, and the rerun failed with the same
+  `.git` write error.
 
 ### Result
 - Status: complete
