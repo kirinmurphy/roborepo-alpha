@@ -131,15 +131,21 @@ Git builds that list from the common directory and each linked worktree's own re
 added with relative paths (`worktree.useRelativePaths`) is.
 
 A recorded worktree can still be written by an agent working elsewhere when it sits in a folder
-every session's sandbox may write: the manifest's `temporaryLocations` (the system temp folders,
-agent scratch, and Claude's side-session notes). A worktree there, or one deleted from there
-without `git worktree prune` and then recreated, would pass. The chain does not trust a checkout
-whose top level is inside one of those folders. It holds them as a fixed list: `/tmp`,
-`/private/tmp`, `/var/folders`, `/private/var/folders`, and, under the home folder,
-`.roborepo/scratch` and `Library/Application Support/Claude/side-session-notes` (quoted, since it
-holds spaces). The chain takes the folder two levels above `dirname "$0"` and only then resolves
-links (`pwd -P`), so a linked `~/.claude` still yields the home folder.
-A check fails when `temporaryLocations` gains a folder the list does not cover.
+every session's sandbox may write: the `temporaryLocations` in
+`manifests/inventory/agent-permissions.json` (the system temp folders, agent scratch, and Claude's
+side-session notes). A worktree there, or one deleted from there without `git worktree prune` and
+then recreated, would pass. The chain does not trust a checkout whose top level is inside one of
+these folders, which it holds as a fixed list:
+
+- `/tmp` and `/private/tmp`
+- `/var/folders` and `/private/var/folders`
+- `<home>/.roborepo/scratch`
+- `<home>/Library/Application Support/Claude/side-session-notes` (quoted in the shell, since it
+  holds spaces)
+
+The chain finds `<home>` by taking the folder two levels above `dirname "$0"` and only then
+resolving links (`pwd -P`), so a linked `~/.claude` still yields the home folder. A check fails
+when `temporaryLocations` gains a folder the list does not cover.
 
 Commands, under the existing `roborepo git` namespace:
 
@@ -191,7 +197,8 @@ only Node's own modules, so the classifier and the word rule are copied, not imp
 
 - [ ] Settle Open questions 1 and 2; record the choices in the Decision Log
 - [ ] Add `roborepo git trust`, `untrust` and `trusted`, writing each installed harness's trust
-      file; declare them beside the other `git` commands in
+      file, with `trust` printing that agents can then run the repository's hooks outside the
+      sandbox; declare them beside the other `git` commands in
       `manifests/platform/cli/command-definitions/git/`
 - [ ] Permission rules: `trust` and `untrust` in the `mutate-harness-config` behavior (`ask`) and in
       `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` (`scripts/harnesses/claude/sandbox-settings.mjs`),
@@ -223,6 +230,7 @@ fail on `main`; the others guard behavior that works today:
 | Folder whose `.git` is a link to the trusted `.git`, or to a worktree's `.git` file | Does not run | Regression |
 | Worktree of a trusted repository inside a temporary folder | Does not run | Regression |
 | Every `temporaryLocations` folder in the manifest | Covered by the chain's fixed list | Regression |
+| `roborepo git trust` | Prints that agents can now run the repository's hooks outside the sandbox | Regression |
 | Push after `roborepo git trust` | Its `pre-push` runs | Guard |
 | Push from a linked worktree of a trusted repository, absolute or relative paths | Runs | Guard |
 | Same push without the agent settings | Runs, trusted or not | Guard |
@@ -251,8 +259,8 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
   until trusted. The skip line on standard error is the only signal.
 - **Trusting a repository restores the exposure for it.** Where a repository's hooks, or the
   files they call, live in the checkout (Husky, lefthook, a tracked `core.hooksPath` folder), an
-  agent can again run code outside the sandbox through them. `roborepo git trust` says so when it
-  asks, and `docs/user/reference/claude-hooks.md` says so beside the command.
+  agent can again run code outside the sandbox through them. `roborepo git trust` prints this when
+  it adds a repository, and `docs/user/reference/claude-hooks.md` says so beside the command.
 - **A trusted repository's worktree outside the temporary folders** is writable only by sessions
   working in it, so another session's agent cannot reach it; a developer who gives an agent a
   folder holding such a worktree gives it that repository's trust.
@@ -278,8 +286,8 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
    hooks, and read a trust file, from that folder (Git expands the `~` in the hooks path from
    `HOME`; confirmed). The push guard already asks for a push written this way; for pull, fetch,
    checkout and switch it is not known whether Claude's `excludedCommands` still matches such a
-   command, and so runs it outside the sandbox. `/plan-promote` checks this; if it does, the guard
-   asks for those prefixes too.
+   command, and so runs it outside the sandbox. `/plan-promote` checks this; if it does, it adds a
+   task for the guard to ask for those prefixes and a test case for each command.
 
 Both questions block only `/plan-promote`.
 
@@ -296,8 +304,8 @@ Both questions block only `/plan-promote`.
   trusted repository.
 - `docs/user/reference/config-control-panel.md` and `docs/internal/config-panel-internals.md`:
   the new permission rows.
-- `docs/internal/testing.md`: an agent push in this repository runs the pre-push check only once
-  the repository is trusted.
+- `docs/internal/testing.md`: lists `agent-git-hook-trust-check.mjs`, and says an agent push in
+  this repository runs the pre-push check only once the repository is trusted.
 
 ## Decision Log
 
