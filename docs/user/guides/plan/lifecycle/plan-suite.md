@@ -158,9 +158,9 @@ and each command in the list has a **Details** button that shows that command's
 skill. The Agents page shows them under **Development Workflows** as the **Development Planning
 Lifecycle** card, with its own toggle.
 Click the Development Planning Lifecycle card's name to list its seven skills, its rules
-fragment, and its two hooks files, each of which opens its source. The Claude file holds the
-session-title hook (see Session Titles) and the plan skill gate; the Codex file holds the plan skill
-gate (see Paired Skills).
+fragment, and its hooks, each of which opens its source. The summary counts two hooks files: the
+Claude file holds the session-title hook (see Session Titles) and the plan skill gate (see Paired
+Skills), and the Codex file holds the plan skill gate. The Hooks entry opens the Claude file.
 
 From the CLI:
 

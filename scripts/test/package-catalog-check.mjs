@@ -125,7 +125,9 @@ assert(!sections.get("Development Workflows").bulkToggle, "Development Workflows
   assert(suite.description !== sections.get("Development Workflows").description, "the package and its category describe different things");
   assert(!suite.badges.some((badge) => /skills?$/.test(badge)), `plan-suite card should carry no skill-count badge: ${suite.badges}`);
   assert(suite.inspect?.kind === "package-contents", "plan-suite card label should open the contents view");
-  assert(suite.inspect.summary === "7 skills · 1 rules fragment · 1 hooks file", `contents summary: ${suite.inspect.summary}`);
+  // Two hooks files: Claude's (session title and skill gate) and Codex's (skill gate). The view
+  // lists them as one Hooks entry, which opens the first.
+  assert(suite.inspect.summary === "7 skills · 1 rules fragment · 2 hooks files", `contents summary: ${suite.inspect.summary}`);
   const entries = suite.inspect.entries;
   assert(entries.map((entry) => entry.label).join(",") === "/plan-suite-init,/plan-write,/plan-promote,/plan-execute,/plan-review,/plan-close,/plan-archive,Rules,Hooks",
     `contents entries: ${entries.map((entry) => entry.label)}`);
