@@ -155,7 +155,7 @@ Each capability maps to a required adapter group and method set, defined in
 | `session-resume` | `session` | `resume` |
 | `session-title` | `sessionTitle` | `readHookInput(text)` returns `{ prompt, title }` from a prompt hook's input (`title` null when the session has no custom title); `hookOutput({ title })` returns the text a hook prints to set that title |
 
-### Optional groups: project inventory and agent shell
+### Optional groups: project inventory, agent shell, and safeguards
 
 Some adapter groups belong to no capability. `OPTIONAL_ADAPTER_GROUPS` in `contract.mjs` lists
 them; a provider may omit one, and one it supplies must have every method.
@@ -163,12 +163,65 @@ them; a provider may omit one, and one it supplies must have every method.
 | Group | Methods | Used by |
 | --- | --- | --- |
 | `projectInventory` | `classify(relPath, { symlink })`, `describe(entry, text)`, optional `startupEntries(entries)` | The Agents repo inspector |
-| `agentShell` | `envValue(rootConfigText, name)` | The bot account's "Agents use the bot" check, which loops over enabled providers with this group to find live configs missing the bot's Git settings |
+| `agentShell` | `envValue(rootConfigText, name)` | The bot account's "Agents use the bot" check, which loops over enabled providers with this group to find live configs missing the bot's Git settings; the safeguard floor, which treats a provider without it as having no agent-shell environment |
+| `safeguards` | `describe(rows)` | The safeguard floor (below) |
 
 `agentShell.envValue` reads one variable from the environment the harness gives its agents' shell
 commands, in the harness's own config layout (Claude: `env`; Codex:
 `[shell_environment_policy.set]`), and returns undefined when it is not set. A harness whose agent
 shells get no RoboRepo-rendered environment omits the group and is not checked.
+
+#### Safeguards: protocols, bridge, and floor
+
+RoboRepo's safeguards decide in one harness-neutral core (`globals/system/safeguards/`, see
+[Hooks Internals](hooks-internals.md#safeguards-core)). A provider adds safeguard support by
+supplying a hook protocol, never by forking the decision logic:
+
+- **Shell-hook protocol.** A harness whose hooks are shell commands that read the tool call on stdin
+  ships thin entries that translate its input into core requests and the core's decisions into its
+  answers. Claude and Codex share `claude-pretooluse.mjs`, with per-provider settings in each entry:
+  the display name, whether a hook may answer `ask`, the tool names, and how to tell whether its
+  shells act as a Git host's bot.
+- **In-process bridge.** A harness whose hooks are code modules loaded into its own process ships a
+  RoboRepo-owned module that maps its events to requests and calls `bridgeDecision` from
+  `globals/system/safeguards/bridge.mjs`. The bridge runs the core in a child process with a time
+  limit, and denies, naming RoboRepo, on an event it cannot read, a child that exits non-zero, runs
+  past the limit, or prints no decision. The bridge is RoboRepo code installed from RoboRepo files;
+  its location comes from the provider adapter in this static registry, never from workspace or
+  package config. `scripts/test/safeguard-bridge-check.mjs` runs it against a stub host.
+
+`safeguards.describe(rows)` reports what the provider's own code enforces for the resolved
+permission rows:
+
+| Field | Meaning |
+| --- | --- |
+| `push` | How the push guard runs: `"shell-hook"`, `"bridge"`, or `null` |
+| `writeScope` | How the write-scope check runs: `"shell-hook"`, `"bridge"`, or `null` |
+| `nativeWriteBoundary` | The harness enforces `repo-write-boundary` through its own outside-workspace rule |
+| `staticAsk` | The harness's static rules can express `ask` |
+| `osSandbox` | The provider renders an enabled OS sandbox for these rows (Claude: false when `sandbox-shell` is `deny`) |
+
+With the `agentShell` group, these are the facts the **safeguard floor**
+(`scripts/harnesses/safeguard-floor.mjs`) reads. `resolveBehaviors(manifest, overrides, { provider })`
+applies it after resolving the rows, and every render and every surface that shows a harness's
+buckets passes the provider. The floor only moves a row toward `ask` or `deny`, and renders `deny`
+where it needs `ask` and the harness cannot express one:
+
+| Provider lacks | Row | Floor |
+| --- | --- | --- |
+| A shell-hook push guard, or agent-shell environment | `push-code` | At least `ask`, as a real static rule: no identity bucket, `askDecidedByHook` cleared |
+| A shell-hook push guard | `merge-pull-requests`, `rewrite-history` | At least `ask` |
+| A shell-hook push guard, or agent-shell environment | `post-to-github`, `read-and-reply-on-github` | The identity bucket does not apply |
+| An OS sandbox | `delete-files` | At least `ask`: no hook sees a shell `rm` |
+| An OS sandbox, a shell-hook write-scope check, and a native rule | `repo-write-boundary` | A note that outside-repo writes are unbounded |
+
+A bridge-run safeguard never lifts a rule, because the harness may fail to load it. Each row the
+floor changes or notes carries `safeguardNote`, one sentence naming the harness and the gap;
+`effectivePermissions` lists them per enabled harness as `harnessFloors`, which `roborepo config
+status`, onboarding, and the Agents permission row show. `safeguardCoverageError` rejects a provider
+that, on the default rows, has no OS sandbox, no shell-hook write-scope check, and no native rule;
+`scripts/test/safeguard-floor-check.mjs` runs it over every registered provider. Claude and Codex
+lose nothing to the floor on their defaults.
 
 `classify` names a native project file from its relative path alone (area, kind, label, loading
 hint, and whether it is text or structured); `describe` extracts display metadata from text the
