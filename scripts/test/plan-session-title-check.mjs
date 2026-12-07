@@ -116,7 +116,7 @@ try {
   assert.equal(run({ ...base, prompt: "/plan-execute plans/backlog/titles.md" }).sessionTitle, "/plan-execute: Session Titles Show the Workflow Stage",
     "a path typed before the plan moved still finds it by file name");
 
-  const copied = `/plan-execute\n\n${titleLine("/plan-execute: From The Title Line")}\nWork with plan \`ttttt111\` at \`plans/ready/titles.md\` in repository \`repo\`.`;
+  const copied = `/plan-execute\n\n${titleLine("/plan-execute: From The Title Line")}\nWork with plan "From The Title Line" (\`ttttt111\`) at \`plans/ready/titles.md\` in repository \`repo\`.`;
   assert.equal(run({ ...base, prompt: copied }).sessionTitle, "/plan-execute: From The Title Line", "a copied prompt's title line wins");
 
   assert.equal(

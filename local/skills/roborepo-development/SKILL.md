@@ -52,7 +52,7 @@ schema, resource-type validation depth, apply/reconcile behavior, and the comple
 - `globals/system/` holds required shared behavior; `globals/packages/<package>/` holds selectable
   features; `globals/harnesses/<id>/` holds provider-specific source. `generated/<id>/` is rendered
   install output. The provider registry determines which harnesses receive it.
-- `.claude/`, `.codex/`, and `.gemini/` in this checkout are PROJECT-SCOPE config, not the user's
+- `.claude/` and `.codex/` in this checkout are PROJECT-SCOPE config, not the user's
   global harness homes.
 - `globals/packages/<package>/skills/<name>/` is the canonical package-owned shared layer;
   `globals/system/skills/<name>/` holds required system skills. Enabled shared skills are
@@ -60,7 +60,7 @@ schema, resource-type validation depth, apply/reconcile behavior, and the comple
   native global skill directory.
 - `local/skills/<name>/` is the repo-only layer. `scripts/build/link-skills.sh` links it into the
   project-scope skill directory of every registered provider that supports skills (currently
-  Claude, Codex, and Gemini). It is not a source for global installation or client export.
+  Claude and Codex). It is not a source for global installation or client export.
 - Mutable global config files should not be direct symlinks to repo source; use a generated or
   exported active file so runtime trust, hook approval, and machine-local state stay outside the
   shared baseline.
@@ -70,10 +70,17 @@ Everything else (the two symlink levels, the layer table) lives in
 
 ## Operational judgment (not in the docs)
 
+- **Build checkable steps as code.** Before writing skill or rule text that tells a model to perform
+  a step, ask whether the step has a defined procedure or a checkable answer: a state to read, a
+  value to compute, a prompt to assemble. If it does, build it as a `roborepo` command, a hook, or a
+  test, and have the instructions run it and copy its output (`roborepo plans report` is the
+  pattern). Leave to the model only the judgment and orchestration no code can do. This is goal 6
+  in `docs/internal/project-goals.md`.
+
 - **Cross-harness behavior is parity in outcome, not parity in execution.** Put shared guarantees
   in the capability contract and provider adapters (`scripts/harnesses/contract.mjs`), rather than
   porting one provider's native mechanism to another. Check the registered providers before changing
-  cross-harness behavior; Claude, Codex, and Gemini can implement the same capability differently.
+  cross-harness behavior; Claude and Codex can implement the same capability differently.
   `validateCapabilityAdapters` checks that each declared capability has its required methods, but
   it cannot prove their behavior. Add behavior checks for the providers affected by the change.
 - **Harness-specific code lives in providers; platform code never names a harness.** Common
@@ -156,11 +163,16 @@ Everything else (the two symlink levels, the layer table) lives in
   `bash scripts/doctor.sh --quiet` and `git diff --check` before final/push. `doctor.sh` is the
   provider-registry health gate; do not substitute narrower render/catalog checks when the change
   touches harness, provider, test, or CI plumbing.
-- **Prose-only edits** to a skill, rules file, package description, or doc: run the checks that
-  read the edited file (`git grep -l <path> -- scripts/test`), `roborepo skill triggers --check`
-  when a skill description changed, and `docs-reference-check.mjs` for docs. No `doctor.sh`, no
-  `npm run check`. Skill shape limits (500-line `SKILL.md` body, `## Contents` in references over
-  100 lines, every reference linked) are enforced by `scripts/cli/skill-structure.mjs`.
+- **Prose-only edits** to a skill, rules file, package description, or doc: run
+  `npm run check:prose` as the baseline. It runs the `prose` group in
+  `scripts/test/check-groups.json`, the rendered-rules check, and the skill audit in check mode;
+  it passes in Claude's sandbox, changes no file, and has an allow rule in every harness. Beside
+  it, run the checks that read the edited file (`git grep -l <path> -- scripts/test`),
+  `roborepo skill triggers --check` when a skill description changed, and
+  `docs-reference-check.mjs` for docs. No `doctor.sh`, no `npm run check`. A new check file that
+  reads skill or rule text and passes in the sandbox joins the `prose` group. Skill shape limits
+  (500-line `SKILL.md` body, `## Contents` in references over 100 lines, every reference linked)
+  are enforced by `scripts/cli/skill-structure.mjs`.
 - **Full CI parity is expensive.** `npm run check` is the full local CI parity gate: main suite,
   install-collisions, package install, and Docker clean-machine checks when Docker is available.
   Do not use it as the default cleanup loop for ordinary review or CodeRabbit feedback. Prefer
@@ -177,7 +189,7 @@ Everything else (the two symlink levels, the layer table) lives in
 - **Cross-platform floor:** Node cores use only `node:` built-ins (no shelling to
   `zip`/`unzip`/`ln`), so the same code runs on macOS/Linux/Windows. Keep it that way.
 - **Skill discovery paths come from provider manifests.** Currently the project-scope directories
-  are `.claude/skills`, `.codex/skills`, and `.gemini/skills`; global paths use the corresponding
+  are `.claude/skills` and `.codex/skills`; global paths use the corresponding
   home directories. `link_global_skills` in `scripts/install/install-lib.sh` links each enabled
   shared skill into supporting harnesses. Do not add a hardcoded two-provider list to platform code.
 - **`internal` is VISIBILITY, not availability.** Two different axes get conflated constantly:
@@ -249,6 +261,32 @@ Everything else (the two symlink levels, the layer table) lives in
   start dev servers through its preview tool: never add an entry to `.claude/launch.json`. Each
   entry hard-codes one worktree's path and port, nothing removes it, and the file fills with
   entries for worktrees that no longer exist. Capture your own evidence with `roborepo browser`.
+
+## Letting agents run an action without approval
+
+When an automated step keeps stopping for approval, do not allow the raw command. Follow this
+pattern; `roborepo delivery worktree` and `roborepo delivery update-main` are worked examples.
+
+1. Wrap the action in a `roborepo` command that checks its inputs and refuses unsafe states. An
+   allow rule matches text; it cannot check where a command writes or what state it starts from.
+2. Define the command under `manifests/platform/cli/command-definitions/`.
+3. Add it to a `commands` behavior in `manifests/inventory/agent-permissions.json`, usually an
+   existing `allow` one such as `guarded-delivery`. That one entry renders Claude's allow rule,
+   Codex's command approval, and the Config panel row. Re-render with
+   `node scripts/build/render-agent-permissions.mjs`.
+4. Check each harness's sandbox separately, in that harness's provider:
+   - **Claude:** if the command cannot run inside Claude's sandbox, add its subcommand to
+     `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs` with the
+     reason, unless a prefix (such as `delivery`) already covers it. Never exclude a command that
+     launches other programs.
+   - **Codex:** in a live check with Codex 0.166.0 (approval `never`, `workspace-write`), an
+     allowed `roborepo delivery fetch` wrote `.git` outside Codex's sandbox while a plain
+     `git fetch` failed inside it, so an allowed command ran unsandboxed without a prompt. If a
+     command still fails there, the Codex rule fragment tells agents to request it outside the
+     sandbox; grant exact paths through the adapter's `writablePaths`
+     (`scripts/harnesses/codex/plans-store-grants.mjs`) only when that is not enough.
+5. Run `roborepo update`, then run the command from a fresh session in default mode and confirm it
+   shows no prompt.
 
 ## The `roborepo` CLI (the single consumer front door)
 

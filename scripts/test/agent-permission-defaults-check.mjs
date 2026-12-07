@@ -4,7 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudePermissions, renderCodexRules } from "../harnesses/permissions-render.mjs";
-import { renderGeminiPolicyRules } from "../harnesses/gemini/policy-toml.mjs";
 import { ROBOREPO_UNSANDBOXED_SUBCOMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
 import { setCommandBucket } from "../cli/config-mutate.mjs";
 import { POLICY_GUARDED_COMMANDS } from "../cli/hook-snapshot.mjs";
@@ -15,7 +14,6 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const defaults = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifests/inventory/agent-permissions.json"), "utf8"));
 const claude = claudePermissions(defaults);
 const codex = renderCodexRules(defaults);
-const gemini = renderGeminiPolicyRules({}, defaults);
 const guarded = defaults.behaviors.filter((behavior) => ["guarded-delivery", "plan-lifecycle"].includes(behavior.id));
 assert.equal(guarded.length, 2);
 for (const behavior of guarded) {
@@ -23,7 +21,6 @@ for (const behavior of guarded) {
   for (const tokens of behavior.commands) {
     assert.ok(claude.allow.includes(`Bash(${tokens.join(" ")}:*)`));
     assert.ok(codex.includes(`pattern=${JSON.stringify(tokens).replaceAll(",", ", ")}, decision="allow"`));
-    assert.ok(gemini.includes(`commandPrefix = "${tokens.join(" ")}"\ndecision = "allow"`));
   }
 }
 for (const command of ["gh pr edit", "gh pr ready"]) {
@@ -98,14 +95,12 @@ assert.equal(update?.bucket, "allow", "agents may run roborepo update without a 
 assert.equal(update?.allowGuardedByHook, true, "the push guard hook gates it");
 assert.ok(claude.allow.includes("Bash(roborepo update:*)"), "Claude allows it; the hook asks while the policy differs");
 assert.ok(codex.includes('pattern=["roborepo", "update"], decision="allow"'), "Codex allows it; the hook refuses while the policy differs");
-assert.ok(gemini.includes('commandPrefix = "roborepo update"\ndecision = "ask_user"'), "Gemini, which runs no such hook, asks");
 // Commands that erase data or remove a worktree outside the sandbox prompt, on every harness, and
 // no allow rule is a prefix of them.
 for (const command of ["roborepo telemetry disable", "roborepo telemetry purge", "roborepo git worktrees discard"]) {
   const tokens = command.split(" ");
   assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
   assert.ok(codex.includes(`pattern=${JSON.stringify(tokens).replaceAll(",", ", ")}, decision="prompt"`), `Codex prompts for ${command}`);
-  assert.ok(gemini.includes(`commandPrefix = "${command}"\ndecision = "ask_user"`), `Gemini asks for ${command}`);
   for (const rule of claude.allow) {
     const allowed = /^Bash\((.*):\*\)$/.exec(rule)?.[1].split(" ");
     assert.ok(!allowed || !isPrefix(allowed, tokens), `${rule} must not cover ${command}`);
@@ -128,4 +123,4 @@ for (const tokens of [["*"], ["git", "*"], ["rm", "-rf*"], ["echo", 'a"b'], ["ec
     assert.match(refused.message, /a permission rule cannot carry/);
   }
 }
-console.log("agent-permission-defaults-check passed for Claude, Codex, and Gemini.");
+console.log("agent-permission-defaults-check passed for Claude and Codex.");

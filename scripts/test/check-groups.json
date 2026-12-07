@@ -18,11 +18,13 @@
     "package-relationships-check.mjs",
     "initialization-lifecycle-check.mjs",
     "harness-cohort-presentation-check.mjs",
+    "retired-harness-leftovers-check.mjs",
     "harness-desktop-runtime-check.mjs",
     "harness-install-desktop-check.mjs",
     "managed-uninstall-check.mjs",
     "uninstall-process-isolation-check.mjs",
     "plan-suite-skills-check.mjs",
+    "plan-suite-report-check.mjs",
     "skill-package-boundaries-check.mjs",
     "backlog-order-check.mjs",
     "backlog-model-check.mjs",
@@ -31,6 +33,9 @@
     "migrate-plans-once-check.mjs",
     "codex-plans-store-grants-check.mjs",
     "worktree-lifecycle-check.mjs",
+    "worktree-folder-check.mjs",
+    "worktree-entry-trust-hook-check.mjs",
+    "delivery-worktree-check.mjs",
     "worktree-snapshot-check.mjs",
     "worktree-artifacts-check.mjs",
     "worktree-legacy-recovery-check.mjs",
@@ -115,6 +120,20 @@
     "forge-provider-parity-check.mjs",
     "forge-host-scoping-check.mjs",
     "run-tmpdir-check.mjs",
-    "install-drift-check.mjs"
+    "install-drift-check.mjs",
+    "prose-checks-runner-check.mjs"
+  ],
+  "prose": [
+    "config-mutate-skill-characterization-check.mjs",
+    "plan-suite-skills-check.mjs",
+    "skill-link-integrity-check.mjs",
+    "skill-package-boundaries-check.mjs",
+    "skill-reference-matrix-characterization-check.mjs",
+    "skill-reference-observer-check.mjs",
+    "skill-structure-check.mjs",
+    "skill-trigger-fixtures-check.mjs",
+    "skill-trigger-fixtures-shipping-check.mjs",
+    "skill-visibility-count-file-check.mjs",
+    "response-output-rules-check.mjs"
   ]
 }

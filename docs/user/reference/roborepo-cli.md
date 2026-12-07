@@ -283,7 +283,7 @@ See [RoboRepo Skills Interface](roborepo-skills.md) for the managed/native bound
 
 | Command | What it does |
 | --- | --- |
-| `roborepo mcp add <name-or-url> [--harness <id>] [--dry-run] [--skip-claude-permission]` | Registers an MCP server with every managed harness that supports MCP (Claude, Codex, Gemini). Repeat `--harness <id>` to target a subset. |
+| `roborepo mcp add <name-or-url> [--harness <id>] [--dry-run] [--skip-claude-permission]` | Registers an MCP server with every managed harness that supports MCP (Claude, Codex). Repeat `--harness <id>` to target a subset. |
 | `roborepo mcp apply [--dry-run]` | Applies registered MCP servers. |
 
 | You pass | Registered as |
@@ -459,6 +459,7 @@ main after it merges.
 | `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed run at that PR head |
 | `roborepo delivery request-review` | Ask each automated reviewer installed on that PR (CodeRabbit today) for a review, once per head commit or again when the last request did not start one, and print how it answered |
 | `roborepo delivery update-main [<remote>] [--json]` | Fast-forward the primary checkout's default branch to `<remote>/<default>` (remote `origin` by default), from any worktree of the repo |
+| `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path and Git worktree name. Refuses a branch that exists locally or on the remote, and a folder that exists |
 
 `request-review` applies a reviewer only when it has already commented on the PR, so a repo turns
 one on by installing it; on a PR opened under a minute ago it waits up to 20 seconds for that first

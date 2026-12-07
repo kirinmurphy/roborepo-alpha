@@ -80,8 +80,9 @@ try {
   const main = cwd;
   write("policy.txt", "worktree policy\n");
   git("add", "."); git("commit", "-qm", "worktree policy");
-  addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: root }) });
-  const checkout = path.join(root, "artifact-cleanup-work");
+  // Automatic cleanup acts only in the repository's own folder, <worktreeRoot>/<worktreeRepoName>.
+  addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: path.join(root, "trees"), worktreeRepoName: "cleanup-main" }) });
+  const checkout = path.join(root, "trees", "cleanup-main", "artifact-cleanup-work");
   git("worktree", "add", "-qb", "artifact-cleanup", checkout);
   cwd = checkout;
   write("feature", "landed work\n"); git("add", "feature"); git("commit", "-qm", "feature");

@@ -20,17 +20,38 @@ import { loadPackageCatalog } from "../cli/package-catalog.mjs";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const rulesPath = path.join(repoRoot, "globals", "packages", "response-output", "rules.md");
 const rules = fs.readFileSync(rulesPath, "utf8");
-const MAX_RULE_LINES = 78;
+const MAX_RULE_LINES = 100;
+// The closing report shape. The plan suite's report template states the last two sentences in the
+// same words (plan-suite-skills-check.mjs), so plan and no-plan reports count alike.
+const REPORT_SECTIONS = ["Status line", "Plan summary", "Terms (skip if familiar)", "What changed", "Needs you", "Confirm or update", "Next step", "Record"];
+const NEEDS_YOU_COUNT = "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.";
+const CONFIRM_OR_UPDATE = "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.";
 const MARKERS = ["impact-awareness", "skill-visibility"];
 
 // ---- Same text in every harness when enabled, none when disabled ----
 const harnesses = harnessIdsWithCapability("rules");
-assert.ok(harnesses.length >= 3, "claude, codex, and gemini all render rules");
+assert.ok(harnesses.length >= 2, "claude and codex both render rules");
 const block = rules.trim();
 for (const harness of harnesses) {
   assert.ok(renderRulesPreview(harness, ["response-output"]).includes(block), `${harness} renders the full response-output block`);
   assert.ok(!renderRulesPreview(harness, []).includes("## Response Output"), `${harness} renders none of it when disabled`);
 }
+
+// ---- The closing report shape renders in every harness ----
+for (const harness of harnesses) {
+  const rendered = renderRulesPreview(harness, ["response-output"]);
+  const rows = REPORT_SECTIONS.map((section) => rendered.indexOf(`| ${section} |`));
+  assert.ok(rows.every((at) => at >= 0), `${harness} renders every closing report section`);
+  assert.deepEqual([...rows].sort((a, b) => a - b), rows, `${harness} renders the sections in report order`);
+  for (const mark of ["✅", "🟡", "⛔"]) assert.ok(rendered.includes(mark), `${harness} renders the ${mark} mark`);
+  assert.ok(rendered.includes(NEEDS_YOU_COUNT), `${harness} renders the needs-you count`);
+  assert.ok(rendered.includes(CONFIRM_OR_UPDATE), `${harness} renders Confirm or update as uncounted`);
+}
+for (const rule of [/Leave out retries, sandbox reruns, and tool workarounds/, /Facts as `Label: value`/, /Name existing features; don't explain them/,
+  /Draw a diagram\*\* for three or more connected parts, a sequence of steps, or a before\/after/, /screenshot only when the screen itself is the evidence/]) {
+  assert.match(normalize(rules), rule, `the rules state ${rule}`);
+}
+assert.doesNotMatch(rules, /self-contained wins/, "short reports are no longer overruled by self-containment");
 
 // ---- Size and no duplication of always-on fragments ----
 const lineCount = rules.trimEnd().split("\n").length;

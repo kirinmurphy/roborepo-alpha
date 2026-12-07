@@ -52,9 +52,9 @@ function renderClaudeRootConfig(current, manifest, overrides = {}, options = {})
 // merge/render stay thin wrappers over root-config-merge.mjs's existing, tested
 // functions (scripts/test/root-config-merge-check.mjs) rather than a re-port.
 
-// Claude stores hooks nested under settings.json's "hooks" key, alongside permissions etc. — the
-// same shape Gemini's settings.json uses, so the read/merge/unmerge wrapper is shared via
-// root-config-hooks.mjs rather than duplicated per provider. Returns { changed, content } rather
+// Claude stores hooks nested under settings.json's "hooks" key, alongside permissions etc. — a
+// shape any JSON-root-config provider can share, so the read/merge/unmerge wrapper lives in
+// root-config-hooks.mjs rather than inside this provider. Returns { changed, content } rather
 // than writing — the orchestrator (packages.mjs, which already imports paths.mjs directly with no
 // cycle risk) performs the actual write.
 
@@ -144,6 +144,10 @@ export const claudeProvider = defineHarnessProvider({
       // Optional: the rules RoboRepo owns in the rendered `permissions` lists, so doctor can tell a
       // stale managed rule from one the user added (scripts/cli/install-drift.mjs).
       managedRules: (manifest, overrides) => claudeManagedRules(manifest, overrides),
+      // Claude's EnterWorktree safety check ignores every rendered setting, so worktree trust is
+      // carried at runtime by the PermissionRequest hook hooks/worktree-entry-trust.mjs, which asks
+      // the platform's worktreeEntryDecision. Nothing is rendered for it.
+      trustWorktreeFolder: () => [],
     },
   },
 });

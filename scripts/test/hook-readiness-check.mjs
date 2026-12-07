@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getHarnessProvider } from "../harnesses/registry.mjs";
+import { isStubAdapter, notYetMigrated } from "../harnesses/stub-adapter.mjs";
 import { readCodexHooks, codexHookRecord } from "../harnesses/codex/hooks-read.mjs";
 import { compareHookReadiness, fragmentHooks, readHookReadiness, readinessSupported } from "../harnesses/hook-readiness.mjs";
 import { buildPackageLiveState } from "../cli/package-probes.mjs";
@@ -278,12 +279,11 @@ try {
     assert.match(codexHooks.detail, /, active$/);
   }
 
-  // --- Gemini keeps its hooks.read stub, and readiness skips it ---
+  // --- a not-yet-migrated hooks.read is a recognizable stub, which readiness skips ---
   {
-    assert.equal(readinessSupported("gemini"), false);
-    const result = await readHookReadiness("gemini", { packages: [], repoRoot: tmp });
-    assert.equal(result.supported, false);
-    assert.deepEqual(result.groups, []);
+    assert.equal(isStubAdapter(notYetMigrated("acme", "hooks", "read")), true);
+    assert.equal(readinessSupported("claude"), true);
+    assert.equal(readinessSupported("codex"), true);
   }
 
   // --- comparison: a group with nothing expected is dropped, worst state wins ---

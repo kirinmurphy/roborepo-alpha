@@ -105,7 +105,6 @@ try {
     "manifests/inventory/agent-permissions.json",
     "generated/claude/settings.json",
     "generated/codex/config.toml",
-    "generated/gemini/policies/generated-permissions.toml",
   ]) {
     const text = fs.readFileSync(path.join(repoRoot, file), "utf8");
     assert.ok(!/roborepo",\s*"browser"|roborepo browser/.test(text), `${file} does not allowlist roborepo browser`);

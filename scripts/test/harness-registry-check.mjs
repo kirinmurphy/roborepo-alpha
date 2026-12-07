@@ -11,6 +11,7 @@ import {
 import { listHarnessProviders, getHarnessProvider, hasHarnessProvider, harnessDisplayName } from "../harnesses/registry.mjs";
 import { harnessWorktreeScratch } from "../../modules/repositories/worktree-artifacts.mjs";
 import { createHarnessRuntime, requireHarnessCapability } from "../harnesses/harness-runtime.mjs";
+import { notYetMigrated } from "../harnesses/stub-adapter.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -28,11 +29,11 @@ function assertThrows(fn, label) {
   throw new Error(`${label}: expected to throw`);
 }
 
-// --- Real registry: exactly claude + codex + gemini, all constructible and passing contract
-// validation. Gemini is the first real (non-synthetic) third provider. ---
+// --- Real registry: exactly claude + codex, all constructible and passing contract validation. ---
 const providers = listHarnessProviders();
-assert(providers.length === 3, `expected 3 registered providers, got ${providers.length}`);
-assert(hasHarnessProvider("claude") && hasHarnessProvider("codex") && hasHarnessProvider("gemini"), "registry must know claude, codex, and gemini");
+assert(providers.length === 2, `expected 2 registered providers, got ${providers.length}`);
+assert(hasHarnessProvider("claude") && hasHarnessProvider("codex"), "registry must know claude and codex");
+assert(!hasHarnessProvider("gemini"), "a retired provider id is not registered");
 assertThrows(() => getHarnessProvider("nonexistent"), "getHarnessProvider unknown id");
 
 // --- harnessDisplayName: human-facing name for known ids, id fallback for unknown ids. Used by
@@ -210,7 +211,7 @@ assertThrows(
 
 // --- hooks.read: Claude and Codex return records for a fixture home instead of throwing the
 // placeholder error. Codex runs with no executable, so it reports the installed hooks with trust
-// "unknown" rather than spawning a real runtime. Gemini keeps the placeholder. ---
+// "unknown" rather than spawning a real runtime. A not-yet-migrated method stays a recognizable placeholder. ---
 {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-hooks-read-"));
   const fragment = (command) => ({ hooks: { Stop: [{ matcher: "", hooks: [{ type: "command", command }] }] } });
@@ -229,7 +230,7 @@ assertThrows(
     assert(JSON.stringify(codexRecords) === JSON.stringify([
       { event: "Stop", command: "echo codex-stop", sourcePath: codexHooks, trust: "unknown", enabled: true },
     ]), `Codex hooks.read without a runtime must report installed hooks with unknown trust, got ${JSON.stringify(codexRecords)}`);
-    assertThrows(() => getHarnessProvider("gemini").adapters.hooks.read({}), "Gemini hooks.read stays a placeholder");
+    assertThrows(() => notYetMigrated("acme", "hooks", "read")({}), "a not-yet-migrated method throws when called");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

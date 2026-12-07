@@ -79,16 +79,12 @@ function codexHookCommands() {
 }
 
 try {
-  // --- each provider's declared storage path is used, including Gemini's root config ---
+  // --- each provider's declared storage path is used ---
   {
     const claudeOverride = path.join(tmp, "claude-settings.json");
     assert.equal(hookFilePath("claude", { rootConfigPath: claudeOverride }), claudeOverride);
-    for (const harness of ["codex", "gemini"]) {
-      const manifest = getHarnessProvider(harness).manifest;
-      const key = harness === "codex" ? "hooks" : "rootConfig";
-      assert.equal(hookFilePath(harness), resolveHarnessPath(manifest, key),
-        `${harness} hook file comes from its own manifest`);
-    }
+    assert.equal(hookFilePath("codex"), resolveHarnessPath(getHarnessProvider("codex").manifest, "hooks"),
+      "codex hook file comes from its own manifest");
   }
 
   // --- symlink guard: complete chains back into the repo are refused ---

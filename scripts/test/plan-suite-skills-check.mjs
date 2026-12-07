@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { loadPackageCatalog, validatePackageCatalog } from "../cli/package-catalog.mjs";
 import { loadSlashCommandPlan } from "../cli/slash-commands.mjs";
+import { isAlwaysCondition, pairedSkillRows } from "../cli/skill-package-boundaries.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cli = path.join(repoRoot, "scripts/cli/main.mjs");
@@ -421,8 +422,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "After opening a pull request, run `roborepo delivery request-review`",
   ]);
   assert.ok(!/coderabbit/i.test(deliveryRule), "the delivery rule names no reviewer");
+  // Searched from `## Workflow` on: the Paired Skills table quotes step 5's heading as an anchor.
+  const workflowAt = review.indexOf("## Workflow");
   const order = ["### 1. Confirm implementation is complete", "### 2. Synchronize the base branch", "### 3. Check the work", "### 4. Record the review", "### 5. Fix what has a clear fix", "### 6. Present the review", "#### 6a.", "#### 6b.", "#### 6c."]
-    .map((heading) => review.indexOf(heading));
+    .map((heading) => review.indexOf(heading, workflowAt));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-review: preflight, sync, check, record, fix, present, then the three outcomes");
   // A finding is fixed in the same session by consequence, not by kind of change; only a choice
   // between alternatives, a requirement change, or an unspecified contract change waits for the human.
@@ -537,7 +540,6 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   includesAll("plan-promote", promote, [
     "`roborepo plans promote <plan> --json`",
     "refuses, with the findings and a repair prompt",
-    "/plan-execute <plan document file>",
     "Never invoke `/plan-execute` yourself",
   ]);
 }
@@ -554,12 +556,6 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
       assert.ok(!skill.includes(phrase), `${id}: paired skills no longer run an enable-or-skip check ("${phrase}")`);
     }
     includesAll(`${id} plan naming`, skill, ["Name the plan by its H1 title, with its id in parentheses on first mention only"]);
-    if (["plan-promote", "plan-execute"].includes(id)) {
-      const report = id === "plan-execute"
-        ? readPackageFile("plan-suite/skills/plan-execute/references/final-report.md")
-        : skill;
-      includesAll(`${id} report names the plan`, report, ['- Plan: "<title>" (<id>), <store-relative path>']);
-    }
   }
 
   // Every plan command reads the one shared completion-report reference before reporting, and the
@@ -583,8 +579,17 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     includesAll(`${id} shared report`, report, [pointer]);
     const check = ["plan-write", "plan-archive"].includes(id) ? "in-session self-check" : "checker agent";
     includesAll(`${id} cold-reader check`, report, [check]);
-    if (id !== "plan-promote") assert.ok(!report.includes("```text"), `${id}: report has no fixed status template`);
-    assert.ok(!report.includes("where it applies"), `${id}: visual evidence is required, not optional`);
+    assertNoOwnReportWording(id, report);
+    includesAll(`${id} report splits what the reader owes`, report, ["Confirm or update"]);
+  }
+  // The status line, next-step prompt, and record come from `roborepo plans report`, so no command
+  // writes its own headline wording, next-command snippet, or Record lines for title, id, path, or
+  // lifecycle.
+  function assertNoOwnReportWording(id, report) {
+    for (const phrase of ["**Headline", "Headline:", "Submitted for review:", "Still active:", "Paste this instruction", "the next command is",
+      "The last row is the next command", "- Lifecycle:", '- Plan: "<title>"', "```text"]) {
+      assert.ok(!report.includes(phrase), `${id}: report carries its own wording ("${phrase}")`);
+    }
   }
   for (const id of ["javascript-typescript", "technical-writing"]) {
     includesAll(`${id} paired skills`, readSkill(id), ["| Skill | Relationship | Load when | Contributes |", "the paired-skill rule in Skill Loading", "Never ask the user to enable a package"]);
@@ -603,29 +608,48 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "This command runs the checker agent before delivering",
     "## Decisions worth knowing",
     "## Exceptions",
+    "## Confirm or update",
   ]);
+  assertNoOwnReportWording("plan-execute final-report.md", executeReport);
+  // The whole skill, not only its report section: a workflow step can carry a prompt of its own.
+  assert.ok(!readSkill("plan-promote").includes("show the `/plan-execute` instruction"), "plan-promote: no hand-written start prompt");
+  for (const phrase of ["the next user command", "report that the plan awaits `/plan-review`", "that `/plan-review` should run again"]) {
+    assert.ok(!readSkill("plan-execute").includes(phrase), `plan-execute: the next step comes from the report command ("${phrase}")`);
+  }
+  const closeSkill = readSkill("plan-close");
+  const handOff = closeSkill.slice(closeSkill.indexOf("### 11. Hand off to dependent follow-up plans"), closeSkill.indexOf("## Refusal and blocker reporting"));
+  assert.ok(!/`\/plan-(promote|execute|review) <path>`/.test(handOff), "plan-close: the follow-up prompt comes from the report command, not the skill");
+  includesAll("plan-close hand-off uses the report command", handOff, ["`roborepo plans report`", "Check the other prerequisites"]);
+  // A superseded or abandoned plan is still in review, so only the --next option gives it the archive prompt.
+  includesAll("plan-close archive verdicts take the archive prompt from the report command", closeSkill, ["`--outcome not-done --next plan-archive`"]);
+  includesAll("plan-close verdict table names --next", readPackageFile("plan-suite/skills/plan-close/references/verdict.md"), ["`--next plan-archive`"]);
 
   const shared = readPackageFile("plan-suite/skills/plan-write/references/completion-report.md");
+  const rules = normalize(fs.readFileSync(path.join(repoRoot, "globals/packages/response-output/rules.md"), "utf8"));
   includesAll("shared completion report", shared, [
-    "1. **Headline.**",
-    "2. **What this plan is for.**",
-    "3. **What changed.**",
-    "4. **Needs you.**",
-    "5. **Record.**",
-    "1. What is this plan for?",
-    "2. What changed, for a person using it?",
-    "3. What must I do or decide?",
+    "roborepo plans report <plan> --command <plan-command> --json",
+    "Copy its `statusLine`, `nextSteps`, and `record` unchanged",
+    "| Status line |", "| Plan summary |", "| Terms (skip if familiar) |", "| What changed |",
+    "| Needs you |", "| Confirm or update |", "| Next step |", "| Record |",
     "Allow at most two rewrites, then deliver",
     "**In-session self-check.**",
     "| `/plan-promote`, `/plan-execute`, `/plan-review`, `/plan-close` | Checker agent |",
     "| `/plan-write`, `/plan-archive` | In-session self-check |",
     "Give it only the drafted report",
-    "## No unintroduced terms",
-    "A change visible in an interface comes with a screenshot or recording",
-    "A change to a flow or sequence comes with a before/after diagram",
-    "the report says why in one line",
+    "gains a line under Terms",
     "## `next_action`",
   ]);
+  // Plan and no-plan reports count what needs the reader the same way.
+  for (const sentence of [
+    "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.",
+    "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.",
+  ]) {
+    assert.ok(rules.includes(sentence), `response-output rules state: ${sentence}`);
+    assert.ok(shared.includes(sentence), `the shared completion report states, in the rules' words: ${sentence}`);
+  }
+  for (const phrase of ["whether or not any general output rules are enabled", "self-contained wins", "A change visible in an interface comes with a screenshot"]) {
+    assert.ok(!shared.includes(phrase), `shared completion report no longer says "${phrase}"`);
+  }
 
   const close = readSkill("plan-close");
   const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Close", "### 9. Stop the worktree's servers", "### 10. Remove the closed worktree"]
@@ -652,7 +676,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "canonical landed check",
     "`roborepo plans approval <plan> --json`",
     "`roborepo plans close <plan> --json`",
-    "direct the user to `/plan-archive`",
+    "the `/plan-archive` prompt",
     "never as passed",
     "add a missing regression test",
     "rerun the affected checks",
@@ -728,13 +752,117 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   ]);
 }
 
+// --- every lifecycle `requires` row loads Always or at a named step of its skill, and the Load
+// first line agrees with the table. An agent can argue its way out of a subject-matter condition
+// ("the plan proposes tests"); it cannot argue with "Always" or with the step it is in. ---
+
+// `##`–`####` headings of a SKILL.md, each with the text it owns up to the next heading of the same
+// or a higher level. Lines inside fenced code blocks are not headings: plan-review's review record
+// template carries `## Review` lines that belong to the template, not to the skill.
+function skillSections(body) {
+  const lines = body.split("\n");
+  const headings = [];
+  // The open fence's marker; a fence closes only on the same character at least as long, so a ```
+  // line inside a ~~~ block stays fenced.
+  let openFence = null;
+  lines.forEach((line, index) => {
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence && !openFence) openFence = fence;
+    else if (fence && fence[0] === openFence[0] && fence.length >= openFence.length) openFence = null;
+    const match = !openFence && !fence && /^(#{2,4}) \S/.exec(line);
+    if (match) headings.push({ heading: line.trim(), level: match[1].length, index });
+  });
+  return headings.map((section, i) => {
+    const end = headings.slice(i + 1).find((later) => later.level <= section.level)?.index ?? lines.length;
+    return { ...section, text: lines.slice(section.index + 1, end).join("\n") };
+  });
+}
+
+const backticked = (text) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+
+// Findings for one raw SKILL.md body. A row is anchored when its `Load when` quotes a heading of the
+// same skill in backticks, hashes included. The section right after `## Paired Skills` opens with a
+// `Load first` line naming the Always rows plus any row anchored to that section itself (plan-write
+// anchors its rows to its Create, Revise, or Sync section); every other anchored section names its
+// skill in its own text.
+function pairedLoadFindings(body) {
+  const sections = skillSections(body);
+  const byHeading = new Map(sections.map((section) => [section.heading, section]));
+  const tableAt = sections.findIndex((section) => section.heading === "## Paired Skills");
+  const firstSection = tableAt < 0 ? undefined : sections.slice(tableAt + 1).find((section) => section.level === 2);
+  const findings = [];
+  const loadFirst = [];
+  for (const row of (pairedSkillRows(body) || []).filter((candidate) => candidate.relationship === "requires")) {
+    if (isAlwaysCondition(row.when)) {
+      loadFirst.push(row.skill);
+      continue;
+    }
+    const anchor = backticked(row.when).find((name) => byHeading.has(name));
+    if (!anchor) {
+      findings.push(`\`${row.skill}\`: Load when is neither Always nor anchored to a heading of this skill`);
+    } else if (anchor === firstSection?.heading) {
+      loadFirst.push(row.skill);
+    } else if (!backticked(byHeading.get(anchor).text).includes(row.skill)) {
+      findings.push(`\`${row.skill}\`: anchored to \`${anchor}\`, which does not name it`);
+    }
+  }
+  const firstLine = firstSection?.text.split("\n").find((line) => line.trim()) ?? "";
+  const named = /^Load first\b/.test(firstLine) ? backticked(firstLine) : null;
+  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  if (named === null && loadFirst.length) {
+    findings.push(`${firstSection?.heading ?? "the section after ## Paired Skills"} does not open with a Load first line`);
+  } else if (named !== null && !same(named, loadFirst)) {
+    findings.push(`Load first line names ${named.join(", ") || "nothing"}; the table loads first ${loadFirst.join(", ") || "nothing"}`);
+  }
+  return findings;
+}
+
+{
+  const table = (rows) => [
+    "## Paired Skills",
+    "",
+    "| Skill | Relationship | Load when | Contributes |",
+    "| --- | --- | --- | --- |",
+    ...rows.map(([skill, when]) => `| \`${skill}\` | requires | ${when} | x |`),
+    "",
+  ].join("\n");
+  const anchoredFix = "## Workflow\n\nLoad first: `a`.\n\n### 5. Fix\n\nLoad `b` before editing prose.\n";
+  const fixture = (rows, rest = anchoredFix) => `# Skill\n\n${table(rows)}\n${rest}`;
+  const valid = [["a", "**Always**: every run"], ["b", "At `### 5. Fix`, when a fix edits prose"]];
+  const unanchored = (skill) => `\`${skill}\`: Load when is neither Always nor anchored to a heading of this skill`;
+
+  assert.deepEqual(pairedLoadFindings(fixture(valid)), [], "a valid fixture has no findings");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["c", "The plan proposes tests"]], "## Workflow\n\nLoad first: `a`.\n")),
+    [unanchored("c")], "an unanchored row is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load first: `a`.", "Load first: nothing."))),
+    ["Load first line names nothing; the table loads first a"], "a name missing from the Load first line is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `### 6. Missing`"]])),
+    [unanchored("b")], "an anchor naming no heading is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load `b`", "Load it"))),
+    ["`b`: anchored to `### 5. Fix`, which does not name it"], "an anchored section that does not name its skill is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture(valid, anchoredFix.replace("Load first: `a`.\n\n", ""))),
+    ["## Workflow does not open with a Load first line"], "a missing Load first line is a finding");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `## Fenced`"]], `${anchoredFix}\n\`\`\`text\n## Fenced\n\`b\`\n\`\`\`\n`)),
+    [unanchored("b")], "a heading inside a fenced block is not an anchor");
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "**Always**"], ["b", "At `## Fenced`"]], `${anchoredFix}\n~~~text\n\`\`\`\n## Fenced\n\`b\`\n~~~\n`)),
+    [unanchored("b")], "a ``` line inside a ~~~ block does not close it");
+  // plan-write's shape: rows anchored to the section that holds the Load first line.
+  assert.deepEqual(pairedLoadFindings(fixture([["a", "Create or Revise, under `## Modes`"]], "## Modes\n\nLoad first, for Create or Revise: `a`.\n")),
+    [], "a row anchored to the first section is named by its Load first line");
+
+  for (const id of ["plan-write", "plan-promote", "plan-execute", "plan-review", "plan-close", "plan-archive"]) {
+    const body = fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "skills", id, "SKILL.md"), "utf8");
+    assert.deepEqual(pairedLoadFindings(body), [], `${id}: required paired skills must load Always or at a named step`);
+  }
+}
+
 // --- package.config.json loads and validates through the real catalog ---
 const catalog = loadPackageCatalog({ includeUnavailable: true });
 validatePackageCatalog(catalog);
 
 const byId = new Map(catalog.map((pkg) => [pkg.id, pkg]));
 assert.ok(byId.has(PLAN_SUITE_PACKAGE), `catalog missing package: ${PLAN_SUITE_PACKAGE}`);
-assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).requires, ["technical-writing", "implementation-review", "test-harness", "code-style", "feature-verification"], `${PLAN_SUITE_PACKAGE} requires`);
+assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).requires, ["technical-writing", "implementation-review", "test-harness", "code-style", "feature-verification", "response-output"], `${PLAN_SUITE_PACKAGE} requires`);
 assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).recommends || [], [], `${PLAN_SUITE_PACKAGE} recommends nothing`);
 assert.deepEqual(byId.get("technical-writing").recommends, ["code-style", "test-harness"], "technical-writing recommends");
 assert.deepEqual(byId.get("implementation-review").recommends, ["code-style"], "implementation-review recommends");
@@ -768,12 +896,12 @@ assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_
 const slashNames = new Set(loadSlashCommandPlan().commands.map((c) => c.name));
 for (const id of Object.keys(SKILLS)) assert.ok(slashNames.has(id), `missing slash command: ${id}`);
 
-for (const harness of ["claude", "codex", "gemini"]) {
+for (const harness of ["claude", "codex"]) {
   for (const id of Object.keys(SKILLS)) {
     const generatedPath = path.join(repoRoot, "generated/packages", PLAN_SUITE_PACKAGE, harness, "commands", `${id}.md`);
     assert.ok(fs.existsSync(generatedPath), `missing generated command: ${generatedPath}`);
     const body = fs.readFileSync(generatedPath, "utf8");
-    assert.ok(body.includes(`/${harness === "claude" ? ".claude" : harness === "codex" ? ".codex" : ".gemini"}/skills/${id}/SKILL.md`),
+    assert.ok(body.includes(`/${harness === "claude" ? ".claude" : ".codex"}/skills/${id}/SKILL.md`),
       `${generatedPath} does not reference the correct SKILL.md read path`);
   }
 }

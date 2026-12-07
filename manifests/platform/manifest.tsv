@@ -5,12 +5,12 @@
 # install-windows.ps1 (PowerShell); TBD Node.
 #
 # Columns (tab-separated):
-#   harness   claude | codex | gemini        which harness this row belongs to
+#   harness   claude | codex                  which harness this row belongs to
 #   kind      link | root_config | cleanup    behavior (see below)
 #   src_rel   path under repo root, or "-" for cleanup rows (no repo source)
-#   home_sub  path relative to the harness home dir (claude=~/.claude, codex=~/.codex,
-#             gemini=~/.gemini); the reader joins the home root
-#   home_root home dir token: claude=~/.claude  codex=~/.codex  gemini=~/.gemini
+#   home_sub  path relative to the harness home dir (claude=~/.claude, codex=~/.codex);
+#             the reader joins the home root
+#   home_root home dir token: claude=~/.claude  codex=~/.codex
 #   flags     comma list, or "-". Flags:
 #               nodoctor  = not checked by doctor --installed (verify still checks)
 #               nosync    = not pulled from live home config by the installer / update path
@@ -57,5 +57,3 @@ codex	hook_fragment	generated/codex/hooks.json	hooks.json	codex	-
 codex	managed_files	globals/harnesses/codex/hooks	hooks	codex	-
 codex	managed_files	globals/system/git-hooks	git-hooks	codex	-
 codex	managed_copy	generated/codex/rules/roborepo.rules	rules/roborepo.rules	codex	owned
-gemini	managed_copy	globals/harnesses/gemini/MANAGED_BY_ROBOREPO.md	MANAGED_BY_ROBOREPO.md	gemini	nodoctor
-gemini	managed_copy	generated/gemini/policies	policies	gemini	-

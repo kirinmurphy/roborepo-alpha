@@ -27,20 +27,17 @@ only after it reports the repository initialized. Do not write the config yourse
 
 ## Paired Skills
 
-Load a paired skill only when its rules materially constrain the current work;
-do not wait to be asked for them by name. Reuse guidance already loaded in this conversation,
-including applicable references. Read again only if the source changed, the task enters new subject matter, or the
-needed guidance is no longer available in context. A pairing does not invoke the paired skill's
-whole workflow or recursively load its dependencies; apply each trigger to the actual work.
+Load these as the Load when column says; do not wait to be asked for them by name. Reuse guidance
+already loaded in this conversation, including applicable references. Read again only if the source
+changed, the task enters new subject matter, or the needed guidance is no longer available in
+context. A pairing does not invoke the paired skill's whole workflow or recursively load its
+dependencies.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
-| `technical-writing` | requires | Creating a plan or substantively revising requirements, design, or explanatory prose; not sync-only evidence updates | Section ordering, representation, anti-patterns, reader clarity, and the Creator/Validator loop. Knows nothing about lifecycle or frontmatter, so it never overrides a rule from this skill |
-| `code-style` | requires | The plan specifies where code goes: module boundaries, orchestration vs. execution, reuse | Ownership and layering constraints |
-| `test-harness` | requires | The plan proposes tests, verification commands, or a regression strategy; not recording existing test results | Test selection and observable-behavior assertions |
-
-Conditional triggers are subject matter, never plan size: a one-phase plan that specifies module
-placement still needs `code-style`.
+| `technical-writing` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync-only | Section ordering, representation, anti-patterns, reader clarity, and the Creator/Validator loop. Knows nothing about lifecycle or frontmatter, so it never overrides a rule from this skill |
+| `code-style` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync-only | Ownership and layering constraints |
+| `test-harness` | requires | Create or Revise, under `## Create, Revise, or Sync`; not Sync-only | Test selection and observable-behavior assertions |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
@@ -51,6 +48,8 @@ skill skipped or unavailable. Do not load skills or check package state just to 
 non-applicable rows.
 
 ## Create, Revise, or Sync
+
+Load first, for Create or Revise: `technical-writing`, `code-style`, `test-harness`.
 
 `/plan-write` takes no mode. The request decides the work:
 
@@ -135,11 +134,14 @@ These conditions must hold before a new plan can be called created. The full rul
 
 ## Completion Report
 
-Follow the shape in `references/completion-report.md`, and run its in-session self-check before
-delivering. What is specific to this command:
+Follow the shape in `references/completion-report.md`: run its report command with
+`--command plan-write`, copy its status line, next step, and record, and run its in-session
+self-check before delivering. What is specific to this command:
 
 - **What changed** says whether the plan was created, revised, or synced, and which edits came from
   the user's intent and which from repository evidence.
-- **Needs you** lists each open question in the plan with its options and a recommendation. For a
-  new plan, the next command is `/plan-promote`.
-- Name paired skills skipped or unavailable in one line; checks run belong in the Record offer.
+- **Needs you** lists each open question in the plan that must be answered before the next step,
+  as an action with its options and a recommendation.
+- **Confirm or update** lists the defaults this run chose, such as `Priority: unranked` or
+  `Filename prefix: plans, alternative: agent-config`.
+- Name paired skills skipped or unavailable in one line; checks run are offered in one line.

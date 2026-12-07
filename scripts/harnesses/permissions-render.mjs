@@ -55,8 +55,7 @@ export function temporaryLocationPaths(manifest, harness = null) {
 }
 
 // The same folders as path-scoped rule globs. Claude is the only harness that renders path-scoped
-// tool rules (Gemini's Policy Engine matches tool names only), so the read/write scopes use its
-// entries.
+// tool rules, so the read/write scopes use its entries.
 export function temporaryLocationGlobs(manifest, harness = null) {
   return temporaryLocationPaths(manifest, harness).map((folder) => `${folder}/**`);
 }

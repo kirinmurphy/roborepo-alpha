@@ -35,8 +35,8 @@ So the same hooks also refuse a hand-made commit or merge commit in a checkout o
 `pre-commit` and `pre-merge-commit` hooks in the same folder stop it before it is recorded.
 
 The permission settings leave `git push` (`push-code`) at **ask**. The protected-branch hook is
-what approves a push, and only one it has checked. So a harness without the hook (Gemini) and
-`roborepo agent-run` keep the prompt.
+what approves a push, and only one it has checked. So `roborepo agent-run`
+keeps the prompt.
 
 For Claude, that ask renders no permission rule. Claude applies an ask rule even when a hook
 approves the call, so with the rule in place every push prompted, verified or not. Without it, the
@@ -148,8 +148,8 @@ subshells, and `sh -c` as for deletes:
 | `git worktree add -b`, `git branch <name>` | Anywhere | Not affected: neither moves a checkout |
 | Any branch move | A linked worktree on a feature branch | Not affected |
 
-The denial names the way forward: create a worktree with `git worktree add -b <branch> <folder>
-<base>`. The primary checkout is the folder whose git directory is the repository's common one;
+The denial names the way forward: create a worktree with `roborepo delivery worktree <branch>`,
+which agents run without approval. The primary checkout is the folder whose git directory is the repository's common one;
 a linked worktree's lives under `.git/worktrees/`. A deny outranks the `switch-branches` ask rule,
 so you are not prompted to approve the move.
 
@@ -199,8 +199,7 @@ replaces the temp folder list.
 
 The hook runs on every shell call, sandboxed or not. That matters because the desktop app was seen
 running a sandboxed `rm` without the prompt its ask rule called for, while a hook's ask on a
-sandboxed command did prompt. Gemini runs neither the sandbox nor this hook, so set `delete-files`
-to `ask` if you run agents there.
+sandboxed command did prompt.
 
 ## Opening Pull Requests With gh
 
@@ -288,9 +287,7 @@ That is the guard that holds if a local rule is too broad.
 
 The optional **GitHub Agent Identity** package (`github-agent-identity`, off by default) gives agents
 their own GitHub account instead. Claude and Codex shells then push, open pull requests, and post as
-a bot you create. Gemini is not covered: it loads only the first `.env` it finds walking up from
-the working directory before `~/.gemini/.env`, so a repo's own `.env` would hide RoboRepo's
-settings. The bot is a plain collaborator with write access, not an
+a bot you create. The bot is a plain collaborator with write access, not an
 administrator, and is not on a ruleset's bypass list, so GitHub itself rejects an agent push to
 `main` and an agent merge without a person's approval. Your own terminal, `gh`, and SSH pushes keep
 your identity and your bypass. `roborepo git github setup` creates it

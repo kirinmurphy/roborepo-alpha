@@ -22,7 +22,7 @@ and shows no files: it never reads another clone or worktree in its place.
   rules in full, plus each root skill's and command's name and description. **Total Usage** adds
   this machine's global startup context (the global page's Usage) and is colored on the same
   low/medium/high scale; Repo Usage is a plain number. An active harness whose repo files RoboRepo
-  cannot read yet (Gemini CLI today) is named below the table. **View Global Config**, at the right
+  cannot read yet is named below the table. **View Global Config**, at the right
   of the title, clears the repo filter, the same as choosing **All repos**.
 - **Agent Config.** Below the table, three sections list the repo's own files, in this order.
 - **Rules.** `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`, `AGENTS.md`, and `AGENTS.override.md`,
@@ -283,10 +283,11 @@ A package may list `requires: [pkgId, ...]` and `recommends: [pkgId, ...]`:
   without a toggle.
 
 For example, `plan-suite` (Development Planning Lifecycle) includes `technical-writing`,
-`test-harness`, `implementation-review`, `code-style`, and `feature-verification`, and has nothing
+`test-harness`, `implementation-review`, `code-style`, `feature-verification`, and
+`response-output`, and has nothing
 left to recommend. `technical-writing` includes nothing and recommends `code-style` and
 `test-harness`. `react` includes `javascript-typescript`, which includes `code-style`. Turning on
-`plan-suite` turns on its five included packages; turning off `plan-suite` leaves `code-style` on
+`plan-suite` turns on its six included packages; turning off `plan-suite` leaves `code-style` on
 while `javascript-typescript` is still on.
 
 A selectable included package with `catalog` visibility keeps its own row. Dependency-only
@@ -328,10 +329,13 @@ The panel renders these sections:
 - **Code Conventions** — auto-loaded skills (no command). Same skill-link toggle.
 - **Chat-Time Output** — response output (how the agent words every response: a one-line result
   first, short and scannable by default, visuals over prose, no unexplained internal names, and
-  plain evidence lines, with detail on request) plus the inline chat-note behaviors (impact awareness, skill
-  visibility), each a `rules` package merged into every managed harness. Each is
-  independent: a note behavior states its own placement and does not turn on response output. Each
-  is off until you enable it; toggling adds or removes the behavior's rules block.
+  plain evidence lines, with detail on request; it also defines the shape of the report that closes
+  delivered work or a plan command) plus the inline chat-note behaviors (impact awareness, skill
+  visibility), each a `rules` package merged into every managed harness. The note behaviors are
+  independent: each states its own placement and does not turn on response output. Each is off
+  until you enable it; toggling adds or removes the behavior's rules block. The Development Planning
+  Lifecycle requires response output, so turning it on turns response output on too, even if you
+  had turned response output off.
   Feature Verification also lives here: its skill has agents verify finished work themselves and
   show the evidence in the conversation (screenshots inline and the steps they took), and it unlocks `roborepo browser` for screenshots and recordings of local
   web apps. Playwright is installed only on first browser use, with your approval.
@@ -365,7 +369,7 @@ The panel renders these sections:
 
 ## Where Changes Go
 
-Every change writes your **live** harness config (`~/.claude`, `~/.codex`, `~/.gemini`), never the
+Every change writes your **live** harness config (`~/.claude` and `~/.codex`), never the
 repo template under `globals/`. Changes take effect the next time the harness starts a session.
 
 Package rows can show `enabled`, `configured`, `disabled`, `partial`, `external`, or `blocked`.
@@ -411,11 +415,11 @@ These default-allow behaviors cover the named workflow operations.
 
 | Behavior | Covered commands |
 | --- | --- |
-| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery update-main` |
+| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery update-main`, `delivery worktree` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |
-| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update; Gemini always asks |
+| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update |
 
 `roborepo scratch` checks the folder name, writes only under `~/.roborepo/scratch/`, and prunes
 scratch folders past the store's bounds without a prompt. The guarded delivery commands validate their repository, branch, and head targets before acting.
@@ -436,7 +440,6 @@ direct `gh api`, and force-push. With the GitHub agent identity on, `gh pr edit`
 | --- | --- |
 | Claude | Named command prefixes become `Bash(...:*)` allows, subject to native precedence and other configured rules |
 | Codex | Prefix rules allow the named commands, while filesystem, network, and approval controls still apply |
-| Gemini | Shell-command prefix policies express the same buckets through its Policy Engine |
 
 Rendering shows the intended policy. Live enforcement depends on the provider and session
 configuration. The defaults grant command permission within those controls. GitHub credentials
@@ -455,8 +458,8 @@ File access is two behaviors, not one, and they answer different questions:
 Both must pass. Setting `write-files` to `deny` shuts writing off everywhere regardless of scope;
 leaving it `allow` lets `write-scope` decide which paths are silent and which prompt.
 
-The gate exists separately because some harnesses cannot express path scoping at all (Gemini's
-Policy Engine), and falls back to the whole-tool decision there. `write-files` deliberately emits no
+The gate exists separately because some harnesses cannot express path scoping at all,
+and falls back to the whole-tool decision there. `write-files` deliberately emits no
 unscoped rule of its own: a bare `Write`/`Edit` entry out-ranks every path-scoped rule and would
 silently defeat the scoping.
 
@@ -465,8 +468,7 @@ silently defeat the scoping.
 `edit-plans-store` denies Claude's Write and Edit tools under any `repo_plans` folder, the plans store
 worktree. Plans change only through `roborepo plans` commands, which validate, commit, and push, and
 Claude's writes inside the repo's worktree family otherwise need no prompt. Reading stays allowed.
-Codex and Gemini render nothing for it: Codex's sandbox must let the CLI write there, and Gemini
-policies cannot match paths.
+Codex renders nothing for it: Codex's sandbox must let the CLI write there.
 
 ### Credential denylist
 
@@ -494,8 +496,7 @@ denies; `ask` also removes them and reports that path-specific prompting is unsu
 Native enforcement was verified on macOS with Codex CLI `0.163.0-alpha.11.2`, using synthetic
 files and freshly launched sandboxed commands. This covers commands and their descendants;
 desktop session tools, structured file tools, browser, MCP, and escalated processes remain
-unverified. Linux and Windows enforcement is unverified. Gemini cannot enforce this path boundary;
-Claude retains its tool permission rules. A rendered profile alone does not certify protection.
+unverified. Linux and Windows enforcement is unverified. Claude retains its tool permission rules. A rendered profile alone does not certify protection.
 
 Three public certificate-authority bundles are exempt inside Claude's shell sandbox (see below):
 `/private/etc/ssl/cert.pem`, `/opt/homebrew/etc/ca-certificates/cert.pem`, and
@@ -519,7 +520,7 @@ on it; `merge-pull-requests` does not, since `gh` runs outside it either way:
 
 | Behavior | Change | Why |
 | --- | --- | --- |
-| `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main` ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). Set it to `ask` if you run agents in Gemini, which has neither |
+| `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main` ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). |
 | `merge-pull-requests` (`gh pr merge`) | New, default `deny` (was part of `change-github-directly`) | Agents never merge a pull request; you merge on GitHub. With the protected-branch hook's merge guard, agents also never merge into `main` locally ([Merges into a protected branch](claude-hooks.md#merges-into-a-protected-branch)) |
 | `switch-branches` (`git checkout`, `git switch`) | Default stays `ask`; the commands now run outside the sandbox | So the prompt also appears in the desktop app. `git switch main` stays denied (`occupy-main`). In a checkout on a protected branch the protected-branch hook denies, rather than asks, moving it to another branch or commit, and it denies creating and checking out a branch in the primary checkout ([Branch moves in a protected checkout](claude-hooks.md#branch-moves-in-a-protected-checkout)) |
 
@@ -589,9 +590,10 @@ in-flight work, so writes stay inside the checkout in use and prompt anywhere el
 
 Codex enforces only the write half of this table. Every Codex profile that can write also gets
 the temporary locations for Codex under the home folder (today `~/.roborepo/scratch`); its
-workspace profile already covers system temp. If a repository's `plans/plans-config.json` sets
-`"worktreeRoot": "~/.worktrees"`, Codex also gets write access to that repository's worktree folder,
-`~/.worktrees/<worktreeRepoName>` — not to all of `~/.worktrees` — and to the exact paths in the
+workspace profile already covers system temp. Inside a Git repository, Codex also gets write access
+to that repository's worktree folder — `~/.worktrees/<repo name>` by default, or the folder its
+plans config or a confirmed cleanup folder names, never all of `~/.worktrees`. A repository with a
+plans store also gets write access to the exact paths in the
 repository's Git directory that a plans commit writes: its objects, the plans worktree's
 administrative folder, and the plans branch's refs. It does not get `hooks/`, `config`, or other
 branches. A repository using Git's reftable ref format isn't covered by those paths, so Codex can't

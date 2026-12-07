@@ -46,23 +46,23 @@ resolve it.
 
 ## Paired Skills
 
-Load these by subject matter while implementing; do not wait to be asked for them by name.
+Load these as the Load when column says; do not wait to be asked for them by name.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
-| `implementation-review` | requires | Every Validator pass (see Validation Loop) | The review rubric, severities, finding classes, and report format |
-| `test-harness` | requires | The work adds or changes tests, verification commands, or fixtures | Test selection and observable-behavior assertions |
-| `code-style` | requires | The work places code: module boundaries, orchestration vs. execution, reuse | Ownership and layering constraints |
-| `feature-verification` | requires | Delivered UI, server, API, CLI, permission, or performance behavior needs a demonstration beyond routine test reporting | Select and show the fastest sufficient behavioral evidence; reuse existing captures and execution output |
+| `implementation-review` | requires | **Always**: every Validator pass in the Validation Loop applies it | The review rubric, severities, finding classes, and report format |
+| `test-harness` | requires | **Always**: every run selects and runs checks | Test selection and observable-behavior assertions |
+| `code-style` | requires | **Always**: every run places code or reviews where it was placed | Ownership and layering constraints |
+| `feature-verification` | requires | **Always**: every run attempts `## Not tested` entries and assesses behavioral evidence | Select and show the fastest sufficient behavioral evidence; reuse existing captures and execution output |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
-a `recommends` row whose skill the session does not list is skipped and named once in the final report.
-Never ask the user to enable a package.
-
-State which paired skills applied and which did not — a skipped skill and a forgotten one look
-identical otherwise.
+a `recommends` row whose skill the session does not list is skipped and named once in the final
+report. Never ask the user to enable a package. State which paired skills applied and which did
+not — a skipped skill and a forgotten one look identical otherwise.
 
 ## Run Mode
+
+Load first: `implementation-review`, `test-harness`, `code-style`, `feature-verification`.
 
 Work until the plan runs out of unblocked tasks. A run ends only when every in-scope task is either
 done or blocked by an open question or external blocker.
@@ -87,25 +87,23 @@ done or blocked by an open question or external blocker.
 3. Detect whether the plan has become stale or materially incomplete. Run
    the repository's canonical plan validator (`roborepo plans validate <plan> --json`) for the
    deterministic document findings; it does not check the plan's claims against code, so step 2 still applies.
-4. Note which Paired Skills rows the plan's subject matter calls for, and which of those the session lists.
-5. Read `plans/plans-config.json` from the plans worktree. New worktrees resolve under
-   `<worktreeRoot>/<worktreeRepoName>/<branch>`, without asking. A repository with no plan store is
-   not set up: refusals name `roborepo plans init`, and `/plan-suite-init` runs it.
+4. Confirm the session lists every Paired Skills row; name any it does not.
+5. Confirm the repository has a plan store; new worktrees go in `<worktreeRoot>/<worktreeRepoName>`
+   from its `plans/plans-config.json`, without asking. A repository with no plan store is not set
+   up: refusals name `roborepo plans init`, and `/plan-suite-init` runs it.
 6. Resolve the worktree policy.
 7. Inspect existing worktrees before creating another one.
 8. Reuse a worktree only when it clearly matches the repository and intended branch and is safe to continue.
 9. Refuse to reuse a dirty, ambiguous, unrelated, or conflicting worktree.
-10. Create an isolated feature worktree when a safe matching workspace does not exist.
-11. Use platform path APIs for `~` expansion and path joining so the same default resolves correctly
-    on macOS, Linux, and Windows.
-12. Keep absolute worktree paths out of repository plan documents.
-13. Record:
-    - worktree path;
-    - Git administrative worktree name;
-    - branch;
-    - base branch;
-    - starting commit.
-14. Update the plan only through `roborepo plans save`, by the "Plan store" rule in `/plan-write`'s
+10. Otherwise create one with `roborepo delivery worktree <branch>`, never `git worktree add` by
+    hand: it resolves the folder, refuses an existing branch or folder, starts from the remote
+    default branch, and prints the path and Git administrative worktree name. When repository
+    policy names a base other than the remote default branch, the command cannot start from it:
+    stop and ask the human before creating the worktree.
+11. Keep absolute worktree paths out of repository plan documents.
+12. Record the worktree path, Git administrative worktree name, branch, base branch, and starting
+    commit.
+13. Update the plan only through `roborepo plans save`, by the "Plan store" rule in `/plan-write`'s
     `references/plan-schema.md`, from whichever checkout you are in. That includes Decision Log, Open
     Questions, and `## Not tested` entries. The plan is never a file on the feature branch.
 
@@ -145,8 +143,9 @@ checkout asks for permission on every file it edits in the worktree.
   once using the environment's standard mechanism, then make the worktree the session's working
   directory. Follow repository-local access instructions when they exist.
 
-This is part of the pre-implementation gate: one approval,
-then the run proceeds without questions.
+This is part of the pre-implementation gate. Entering a worktree of this repository in its worktree
+folder needs no approval where the harness trusts that folder; elsewhere it is one approval. Either
+way, the run then proceeds without questions.
 
 ## Implementation Workflow
 
@@ -210,13 +209,13 @@ then the run proceeds without questions.
 ### Behavioral evidence handoff
 
 Before handing off completed implementation or review fixes, assess what the user needs to see to
-understand the delivered behavior. When the `feature-verification` pairing applies, load it before
-selecting evidence and follow its workflow. Reuse relevant native probes, command output, browser
-captures, or measured results already produced; do not rerun passing work merely for presentation.
+understand the delivered behavior. When it needs a demonstration, select evidence with the
+`feature-verification` workflow. Reuse relevant native probes, command output, browser captures, or
+measured results already produced; do not rerun passing work merely for presentation.
 Show one primary evidence item in the final response, with a short walkthrough in the user's terms.
 Distinguish passed assertions, observed behavior, illustrative diagrams, and unavailable checks.
 
-Routine test-result reporting alone does not trigger the pairing. If it does not apply, state why
+Routine test-result reporting alone does not call for that workflow. When it is not used, state why
 in the handoff. If the skill is unavailable, report that limitation and still present the available
 evidence without widening execution permissions. A verification gap belongs in `## Not tested`;
 an explanatory diagram cannot close it.
@@ -262,7 +261,7 @@ human accepted it.
    check still failing after its fix attempts keeps the plan in `active/` as a blocker.
 5. **Then submit:** run `roborepo plans submit <plan> --json`. It reruns the preflight and moves the
    plan to `review/` on the plans branch, starting no CI run. Mark the pull request ready by the
-   handoff's rule, and report that the plan awaits `/plan-review`.
+   handoff's rule. The report's next step is the one `roborepo plans report` prints.
 
 A check only a person can make, or one a tool blocked, stays open under `## Not tested` with its
 reason. It does not block completion; the user settles it in `/plan-review`, before approval.
@@ -295,8 +294,8 @@ A plan in `review/` returns here only to fix what review recorded.
    which decides on the scope change.
 5. Commit the fixes in the worktree and save the plan update. The plan stays in `review/`; never run a
    lifecycle transition in this mode. Hand off the feature branch (see Push and hand off the
-   feature branch), including its CI watch, then report CI's result and that `/plan-review` should
-   run again.
+   feature branch), including its CI watch, then report CI's result; the next step is the one
+   `roborepo plans report` prints.
 6. With no unchecked finding, finish an incomplete handoff instead: one whose branch is ahead of its
    remote or has no open pull request. Run the handoff, and never report it done without the PR.
 
@@ -307,8 +306,8 @@ gap is known: a check that was skipped, an assumption never exercised, a claim r
 evidence. Each entry is a checkbox stating what to check.
 
 Run every check an agent can run before submitting; the user is asked only for what an agent
-cannot do. Attempt each entry, using `feature-verification` for UI, server, API, CLI, or
-performance behavior, and write the missing test when a test can cover it. Then leave the entry in
+cannot do. Attempt each entry, using `feature-verification` for a UI, server, API, CLI, or
+performance entry, and write the missing test when a test can cover it. Then leave the entry in
 one of the states `/plan-write`'s `references/plan-schema.md` defines:
 
 | Outcome | Entry |
@@ -483,7 +482,7 @@ Before the final report in every execution mode (start, resume, and review findi
 reporting checklist. It builds on `/plan-write`'s `references/completion-report.md`, the shape
 every plan command shares, including the checker agent that reads the report before the user does.
 Include all applicable reporting obligations, behavioral evidence or its stated limitation,
-verification results, blockers, and the next user command.
+verification results, blockers, and the next step the report command prints.
 
 ## Boundaries
 

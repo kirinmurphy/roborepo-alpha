@@ -14,7 +14,7 @@ import {
   claudePermissions,
   renderClaudeSettings,
 } from "../harnesses/permissions-render.mjs";
-import { GENERATED_POLICY_FILENAME } from "../harnesses/gemini/policy-toml.mjs";
+import { loadPermissionWorkspaceRootsForCwd } from "../harnesses/permission-workspace-roots.mjs";
 
 // Orchestration + manifest loading for agent-permission rendering. The pure render core
 // (resolveBehaviors, renderClaudeSettings, renderCodexConfig, ...) lives in
@@ -36,11 +36,9 @@ export function loadPermissionManifest(p = manifestPath) {
 // create the file from nothing. Derived from the provider manifest's declared permissionsStorage
 // so a new provider needs no edit here:
 //
-//   - "generated-file-in-directory": roborepo fully owns a dedicated file (Gemini's Policy Engine
-//     TOML in ~/.gemini/policies/). Never a pre-existing user file, so always safe to create.
-//   - anything else: the permissions live inside the provider's own root config, which the user
-//     may also hand-edit. Created only when the harness home already exists, and (for providers
-//     whose root config roborepo does not fabricate) only when the file itself already exists.
+//   - The permissions live inside the provider's own root config, which the user may also
+//     hand-edit. Created only when the harness home already exists, and (for providers whose root
+//     config roborepo does not fabricate) only when the file itself already exists.
 //
 // The render itself is entirely the provider's business — this function owns only the
 // create/existence gating, which is platform policy about not fabricating user files.
@@ -50,12 +48,6 @@ function permissionsTargetFor(manifest, baseDir) {
   if (!homeRel) return null;
   const homeDir = path.join(baseDir, homeRel);
 
-  if (appExt.permissionsStorage === "policy-engine-toml-directory") {
-    const dirRel = manifest.paths?.policies?.path?.replace(/^~\//, "");
-    if (!dirRel) return null;
-    return { file: path.join(baseDir, dirRel, GENERATED_POLICY_FILENAME), homeDir, mayCreate: true, seedCurrent: false };
-  }
-
   const rootRel = manifest.paths?.rootConfig?.path?.replace(/^~\//, "");
   if (!rootRel) return null;
   // JSON root configs are materialized from nothing (Claude's settings.json); non-JSON ones are
@@ -64,15 +56,25 @@ function permissionsTargetFor(manifest, baseDir) {
   return { file: path.join(baseDir, rootRel), homeDir, mayCreate, seedCurrent: true };
 }
 
-// A provider may widen its own sandbox for the current repository: `workspaceRoots` for folders
-// agents work in, `writablePaths` for individual paths outside them. Both are optional adapter
-// methods, and what they return is the provider's business.
+// A provider may widen its own sandbox for the current repository. Every provider's render receives
+// the repository's trusted worktree folders as `workspaceRoots`, unless its adapter overrides
+// `trustWorktreeFolder({ cwd })` with its own list (empty when it trusts the folder some other way,
+// or not at all). `writablePaths({ cwd })` is optional, for individual paths outside those folders.
 function permissionOptionsForProvider(provider, { cwd = process.cwd(), workspaceRoots } = {}) {
   const adapter = provider.adapters.permissions;
   const roots = Array.isArray(workspaceRoots) ? [...workspaceRoots] : [];
-  if (typeof adapter.workspaceRoots === "function") roots.push(...adapter.workspaceRoots({ cwd }));
+  roots.push(...trustedWorktreeRoots(adapter, cwd));
   const writablePaths = typeof adapter.writablePaths === "function" ? adapter.writablePaths({ cwd }) : [];
   return { workspaceRoots: [...new Set(roots)], writablePaths };
+}
+
+function trustedWorktreeRoots(adapter, cwd) {
+  return typeof adapter.trustWorktreeFolder === "function" ? adapter.trustWorktreeFolder({ cwd }) : loadPermissionWorkspaceRootsForCwd(cwd);
+}
+
+// Whether a provider's render depends on the folder `roborepo update` runs from.
+function rendersPerRepository(adapter) {
+  return typeof adapter.trustWorktreeFolder !== "function" || typeof adapter.writablePaths === "function";
 }
 
 function ensureClaudePermissionHookAssets(baseDir) {
@@ -220,7 +222,7 @@ export function previewPermissionRenders(
       provider,
       file: target.file,
       current,
-      cwdDependent: typeof adapter.workspaceRoots === "function" || typeof adapter.writablePaths === "function",
+      cwdDependent: rendersPerRepository(adapter),
       render: () => adapter.render(target.seedCurrent && current !== null ? current : "", manifest, overrides, target.file, { ...permissionOptionsForProvider(provider, { cwd }), agentIdentityProviders }),
     });
     // The rules file is written with the root config and follows the enabled agent identities, so the
@@ -235,7 +237,7 @@ export function previewPermissionRenders(
 
 // The permission render `roborepo update` applies to one provider's root config, as a function of
 // that config's text: (text) => rendered text. Null when the provider keeps its permissions in a file
-// of their own (Gemini's policy file) or not under `file`, since rendering its root config would then
+// of their own or not under `file`, since rendering its root config would then
 // replace it with the wrong content. Lets a caller compare a candidate root config with what update
 // would leave in place, so the parts the render owns never read as a difference.
 export function rootConfigPermissionRender(

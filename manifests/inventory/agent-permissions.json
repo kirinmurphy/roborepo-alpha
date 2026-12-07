@@ -16,7 +16,7 @@
     {
       "id": "read-files",
       "label": "Read files",
-      "description": "Master gate for file reads. WHERE reads are allowed is set by read-scope. Harnesses that cannot express path scoping (Gemini's Policy Engine) fall back to this whole-tool decision.",
+      "description": "Master gate for file reads. WHERE reads are allowed is set by read-scope.",
       "kind": "tools-gate",
       "tools": [
         "Read"
@@ -101,7 +101,7 @@
     {
       "id": "repo-write-boundary",
       "label": "Repository boundary",
-      "description": "Writes inside the repository you are working in proceed; writes outside it follow this setting. Reads are wider: the whole repository family (a worktree, its primary checkout, and its sibling worktrees) is readable, because comparing a branch against main is routine while writing across checkouts is how one session clobbers another's work. Enforced at tool-call time for harnesses with hooks, so the boundary is the current checkout rather than a fixed directory. Claude enforces this with a PreToolUse hook; Codex with a managed-workspace permission profile, whose runtime workspace root is augmented by the current repo's worktree root from its plans config.",
+      "description": "Writes inside the repository you are working in proceed; writes outside it follow this setting. Reads are wider: the whole repository family (a worktree, its primary checkout, and its sibling worktrees) is readable, because comparing a branch against main is routine while writing across checkouts is how one session clobbers another's work. Enforced at tool-call time for harnesses with hooks, so the boundary is the current checkout rather than a fixed directory. Worktrees of the current repo in its worktree folder (~/.worktrees/<repo name>, unless its plans config or a cleanup folder you confirmed names another) are entered without a prompt in harnesses that support it; any other folder still asks.",
       "kind": "repo-scope",
       "tools": [
         "Read",
@@ -123,7 +123,7 @@
     {
       "id": "delete-files",
       "label": "Delete files",
-      "description": "Remove files from disk (rm, git rm). Allowed because Claude's shell sandbox limits deletes to the session's checkout and the temp folders in Write scope, and the protected-branch hook asks before a delete in a checkout that has main or another protected branch checked out (Codex: denies). Temp folders and feature-branch checkouts never prompt. Gemini runs neither the sandbox nor the hook, and with Sandboxed shell commands set to deny an allowed rm can delete anywhere outside a protected checkout, so set this to ask there.",
+      "description": "Remove files from disk (rm, git rm). Allowed because Claude's shell sandbox limits deletes to the session's checkout and the temp folders in Write scope, and the protected-branch hook asks before a delete in a checkout that has main or another protected branch checked out (Codex: denies). Temp folders and feature-branch checkouts never prompt.",
       "kind": "commands",
       "commands": [
         [
@@ -696,6 +696,11 @@
         [
           "roborepo",
           "plans",
+          "report"
+        ],
+        [
+          "roborepo",
+          "plans",
           "landed"
         ],
         [
@@ -715,7 +720,7 @@
     {
       "id": "apply-roborepo-update",
       "label": "Bring the install up to date",
-      "description": "roborepo update: re-applies generated config, hooks, and the permission policy from the application folder, so agents can bring a checkout's install up to date after a merge without a prompt. Where the push guard hook runs (Claude, Codex), it asks first when the permission policy or the hooks' source differs from what the last update applied: a merge that changed them, or an agent's own edit. Codex cannot ask, so there the agent is refused and the developer runs it. Harnesses without that hook (Gemini) keep a prompt.",
+      "description": "roborepo update: re-applies generated config, hooks, and the permission policy from the application folder, so agents can bring a checkout's install up to date after a merge without a prompt. The push guard hook asks first when the permission policy or the hooks' source differs from what the last update applied: a merge that changed them, or an agent's own edit. Codex cannot ask, so there the agent is refused and the developer runs it.",
       "kind": "commands",
       "commands": [
         [
@@ -868,7 +873,7 @@
     {
       "id": "guarded-delivery",
       "label": "Guarded feature delivery",
-      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, post the fixed review request its automated reviewer answers, or fast-forward the primary checkout's default branch after a merge. Each command validates its target.",
+      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, post the fixed review request its automated reviewer answers, fast-forward the primary checkout's default branch after a merge, or create a new branch in a new worktree in the repo's worktree folder. Each command validates its target.",
       "kind": "commands",
       "commands": [
         [
@@ -900,6 +905,11 @@
           "roborepo",
           "delivery",
           "update-main"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "worktree"
         ]
       ],
       "bucket": "allow",
@@ -1026,6 +1036,11 @@
         "npm",
         "run",
         "check"
+      ],
+      [
+        "npm",
+        "run",
+        "check:prose"
       ],
       [
         "npx",

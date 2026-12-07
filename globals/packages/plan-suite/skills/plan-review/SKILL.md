@@ -32,8 +32,8 @@ Before ending a response, apply the first matching outcome:
 | Review complete; explicit approval still needed | Present the evidence and ask for approval of the exact reviewed commit through step 6. |
 
 Never end a pending review without an actionable prompt to continue, unless the human explicitly
-chose to stop or defer. Use the harness's structured question tool when available; otherwise end
-with the question itself. A next-command suggestion or an offer such as "I can continue" is not
+chose to stop or defer. Use the harness's structured question tool when available; otherwise put
+the question itself last under Needs you, with Next step and Record after it. A next-command suggestion or an offer such as "I can continue" is not
 a prompt. For required manual checks, walk the human through them one at a time as step 6
 describes; never confirm one on their behalf.
 
@@ -74,18 +74,18 @@ Do not synchronize base, rerun the gate, or request approval again before applyi
 
 ## Paired Skills
 
-Load a paired skill only when its rules materially constrain the current work;
-do not wait to be asked for them by name. Reuse guidance already loaded in this conversation,
-including applicable references. Read again only if the source changed, the task enters new subject matter, or the
-needed guidance is no longer available in context. A pairing does not invoke the paired skill's
-whole workflow or recursively load its dependencies; apply each trigger to the actual work.
+Load these as the Load when column says; do not wait to be asked for them by name. Reuse guidance
+already loaded in this conversation, including applicable references. Read again only if the source
+changed, the task enters new subject matter, or the needed guidance is no longer available in
+context. A pairing does not invoke the paired skill's whole workflow or recursively load its
+dependencies.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
 | `implementation-review` | requires | **Always**: step 3's Validator pass | The review rubric, severities, finding classes, and report format |
-| `test-harness` | requires | Judging test coverage, running checks, or deciding whether a gap needs a test | Test selection and observable-behavior assertions |
-| `code-style` | requires | Reviewing where code was placed: module boundaries, orchestration vs. execution, reuse | Ownership and layering constraints |
-| `technical-writing` | requires | Authoring or substantially revising explanatory documentation, requirements, or design prose during a fix | Section content and reader clarity |
+| `test-harness` | requires | **Always**: step 3 runs the checks and judges coverage | Test selection and observable-behavior assertions |
+| `code-style` | requires | **Always**: step 3 reviews where code was placed | Ownership and layering constraints |
+| `technical-writing` | requires | At `### 5. Fix what has a clear fix`, when a fix edits requirements, design, or explanatory prose | Section content and reader clarity |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
@@ -101,13 +101,15 @@ workflow owns those records and its validation and approval gates still apply.
 
 ## Workflow
 
+Load first: `implementation-review`, `test-harness`, `code-style`.
+
 ### 1. Confirm implementation is complete (active plans only)
 
 Run `roborepo plans preflight <plan> --json`.
 
 - **It fails:** report exactly which checks failed and what remains, and stop. The plan stays in
-  `active/`; the user resumes it with `/plan-execute`. Make no other change. Prompt for the
-  missing prerequisite or the handoff to `/plan-execute`; do not end with only the failed preflight.
+  `active/`. Make no other change. Name the missing prerequisite under Needs you; the next step is
+  the `/plan-execute` prompt the report command prints. Do not end with only the failed preflight.
 - **It passes:** run `roborepo plans submit <plan> --json`. It commits and pushes the move to
   `review/` on the plans branch.
 
@@ -276,6 +278,8 @@ Fix every finding classed **fix** in this session, code included, without asking
 session for a fix whose answer is obvious costs a round and a full re-review and buys nothing; what independence
 protects is the human's decision, and escalated findings still go to them.
 
+Before a fix edits requirements, design, or explanatory prose, load `technical-writing`.
+
 For each finding fixed here:
 
 1. Make the fix in the worktree, then run the checks it affects.
@@ -373,8 +377,8 @@ reference describes.
 Then ask the human directly for approval, naming the plan by its title and the exact commit. Ask
 through the harness's structured question tool where one exists (in Claude Code, `AskUserQuestion`
 or the app's next-step box; in Codex, its user-input request), so the request reads as a decision
-rather than a line at the end of a report. Without such a tool, end the reply with the approval
-question. An agent cannot approve, and passing tests are not approval.
+rather than a line at the end of a report. Without such a tool, put the approval question last
+under Needs you; Next step and Record follow it, as in every report. An agent cannot approve, and passing tests are not approval.
 
 #### 6a. The human approves
 
@@ -456,12 +460,15 @@ when a push is refused: report the exact command under Needs you.
 
 Name the plan by its H1 title, with its id in parentheses on first mention only. Before writing the
 report, read `/plan-write`'s `references/completion-report.md` and follow its shape, its visual
-evidence rule, and its checker agent, which reads the report before the human does. The review
-packet from step 6 is this report's What changed and Needs you. What is specific to this command:
+evidence rule, and its checker agent, which reads the report before the human does. Run its report
+command with `--command plan-review` and copy its status line, next steps, and record. The review
+packet from step 6 is this report's What changed and Needs you; defaults the review settled that the
+human may change go under Confirm or update. What is specific to this command:
 
 Say which findings or manual checks prevent approval and what decision or action moves the plan
-forward. A pending, stale, or missing review ends with the next actionable question under
-**Continue until a human decision**, unless the human chose to stop or defer. A complete review awaiting approval must include
+forward. A pending, stale, or missing review ends its Needs you with the next actionable question
+under **Continue until a human decision**, unless the human chose to stop or defer; Next step and
+Record still follow. A complete review awaiting approval must include
 step 6's exact-commit approval question. After explicit approval,
 record it through step 6a before ending. Describe reused evidence as historical when it matters.
 Say whether the feature branch was pushed, or give the push command that did not run and why. Link

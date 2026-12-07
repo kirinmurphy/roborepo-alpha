@@ -105,8 +105,7 @@ file it applied (`applied-policy.json`): the manifest, the hook-loaded modules, 
 permission hooks, the hook wiring (`hooks-claude.json`, `hooks-codex.json`), and the pre-rendered
 harness config under `generated/` that the installer merges into each harness home. The push guard hook asks before `roborepo update` (Codex: refuses it) while
 those files in `appRoot` differ from the record, so a merge that leaves the policy alone updates
-with no prompt and one that changes it, or an agent's edit, needs the developer. Gemini runs no such
-hook and keeps a prompt for `roborepo update`. The check and the copy are two steps: a background
+with no prompt and one that changes it, or an agent's edit, needs the developer. The check and the copy are two steps: a background
 process that swaps the files between them goes unseen until the next update. A hook with no snapshot has no policy: the Claude write-scope hook
 defers to the static rules, and the Codex permission hook denies shell commands until
 `roborepo update` writes one. `scripts/cli/hook-snapshot.mjs` lists what the snapshot holds.

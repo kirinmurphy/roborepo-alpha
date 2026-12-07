@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// Decides agent `git push` commands. Codex and Gemini keep `git push` at "ask"; Claude renders no
+// Decides agent `git push` commands. Codex keeps `git push` at "ask"; Claude renders no
 // rule for it, because an ask rule would outrank this hook's allow, so here this hook alone asks
 // about a push it cannot verify. A permission prefix rule cannot tell pushes apart: `git push` on main, `git push origin HEAD:main`, and
 // `git push origin :main` all start with the same words as a feature-branch push.
@@ -46,7 +46,7 @@ import { fileURLToPath } from 'node:url'
 // checkout that has a protected branch checked out, primary or linked, it denies every move off that
 // branch: to another branch, a new one, a detached commit, or a target it cannot read (`-`, a
 // variable). File checkouts, a switch to the branch already checked out, `git worktree add -b`, and
-// `git branch` stay allowed. Each denial names `git worktree add`. No Git hook can refuse a checkout
+// `git branch` stay allowed. Each denial names `roborepo delivery worktree`. No Git hook can refuse a checkout
 // (post-checkout runs after the move), so these have no backstop: a script or alias passes.
 //
 // The same file is installed for Claude and Codex; both send PreToolUse input on stdin and accept
@@ -1147,7 +1147,7 @@ function judgeBranchMove(dir, command, move) {
 function denyBranchMove(command, detail) {
   return {
     decision: 'deny',
-    reason: `roborepo: \`${command}\` ${detail}: create a worktree for the work instead, with \`git worktree add -b <branch> <folder> <base>\`.`,
+    reason: `roborepo: \`${command}\` ${detail}: create a worktree for the work instead, with \`roborepo delivery worktree <branch>\`.`,
   }
 }
 
@@ -2186,7 +2186,6 @@ const POLICY_ENTRIES = [
   'generated/codex/config.toml',
   'generated/codex/hooks.json',
   'generated/codex/rules',
-  'generated/gemini/policies',
 ]
 const POLICY_GUARDED_COMMANDS = [['roborepo', 'update']]
 

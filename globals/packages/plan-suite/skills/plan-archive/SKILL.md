@@ -23,17 +23,19 @@ Resolve:
 
 ## Paired Skills
 
-Load these when the run calls for them; do not wait to be asked for them by name.
+Load these as the Load when column says; do not wait to be asked for them by name.
 
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
-| `technical-writing` | requires | The reason needs more than one sentence | Section content and reader clarity |
+| `technical-writing` | requires | **Always**: every archive writes its reason | Section content and reader clarity |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
 Never ask the user to enable a package.
 
 ## Workflow
+
+Load first: `technical-writing`.
 
 ### 1. Confirm archiving is the right exit
 
@@ -71,9 +73,13 @@ cleanup command so its guards still apply. Never remove one by hand.
 
 Name the plan by its H1 title, with its id in parentheses on first mention only. Before writing the
 report, read `/plan-write`'s `references/completion-report.md`, follow its shape, and run its
-in-session self-check before delivering. What is specific to this command:
+in-session self-check before delivering. Run its report command with `--command plan-archive` and
+copy its status line, next steps, and record. Needs you holds only what the reader must settle
+before the next step, such as the reason a refused archive needs; defaults the run chose that the
+reader may change go under Confirm or update. What is specific to this command:
 
-Give the archive reason and identify any worktree or branch holding unmerged work. Name affected
+Give the archive reason. Name any worktree or branch holding unmerged work in the Record: archiving
+leaves it in place, so it needs no decision unless the user asked for its removal. Name affected
 dependencies when the reader needs to act. For a refusal, give every reason and the action that
 resolves it.
 

@@ -31,6 +31,7 @@
   "scripts": {
     "build": "npm run --silent pack:dry-run",
     "check": "bash scripts/test/ci.sh",
+    "check:prose": "node scripts/test/run-prose-checks.mjs",
     "test": "scripts/test/test-cli.sh --quiet",
     "test:install-collisions": "scripts/test/test-install-collisions.sh",
     "test:install-smoke": "node scripts/test/install-smoke.mjs",

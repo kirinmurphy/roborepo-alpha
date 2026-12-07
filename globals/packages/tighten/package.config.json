@@ -21,8 +21,7 @@
           "name": "tighten",
           "harnesses": [
             "claude",
-            "codex",
-            "gemini"
+            "codex"
           ]
         }
       ]

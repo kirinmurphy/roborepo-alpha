@@ -41,7 +41,7 @@ testPlanWriteCreateRequiresSchemaAndNamespaceResolution();
 testPlanWriteCreateRunsBothValidationLayers();
 testRoutineRecordsDoNotCascade();
 testTechnicalWritingHasNoPlanDependencies();
-testPlanWriteNamesConditionalPairedSkillsAndTheirTriggers();
+testPlanWriteLoadsPairedSkillsAtItsModes();
 testBothSkillsInstructPairedLoadingWithoutBeingAsked();
 testEveryReferencedFileExists();
 testNoSkillAsksToEnableAPackage();
@@ -329,19 +329,16 @@ function testTechnicalWritingHasNoPlanDependencies() {
   }
 }
 
-// Conditional skills need their trigger written down. "Load when relevant" defers the judgment back
-// to the reader and is why these get skipped.
-function testPlanWriteNamesConditionalPairedSkillsAndTheirTriggers() {
+// Each paired row loads at a named mode, never on a judgment of what the plan is about: an agent
+// can talk itself out of "the plan proposes tests", not out of the mode it is in.
+function testPlanWriteLoadsPairedSkillsAtItsModes() {
   const skill = flat(`${PLAN_WRITE}/SKILL.md`);
-  for (const [paired, trigger] of [
-    ["code-style", /module boundaries/],
-    ["test-harness", /tests, verification commands, or a regression strategy/],
-  ]) {
-    assert.ok(skill.includes(`\`${paired}\``), `plan-write must name ${paired} as a paired skill`);
-    assert.match(skill, trigger, `${paired} must carry a concrete load condition, not "when relevant"`);
+  for (const paired of ["technical-writing", "code-style", "test-harness"]) {
+    assert.ok(skill.includes(`| \`${paired}\` | requires | Create or Revise, under \`## Create, Revise, or Sync\`; not Sync-only |`),
+      `${paired} must load at plan-write's Create or Revise mode, not on a subject-matter condition`);
   }
-  assert.match(skill, /subject matter, never plan size|not on how large the plan is/,
-    "plan size is not the trigger; a short plan that specifies module placement still needs code-style");
+  assert.match(skill, /## Create, Revise, or Sync Load first, for Create or Revise: `technical-writing`, `code-style`, `test-harness`\./,
+    "the mode section must open by naming the skills to load");
   assert.match(skill, /State which paired skills/,
     "loaded skills must be reported, or a skipped one is indistinguishable from one that did not apply");
 }

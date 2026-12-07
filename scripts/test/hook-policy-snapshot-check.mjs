@@ -245,7 +245,7 @@ try {
     for (const wiring of [
       "globals/harnesses/claude/hooks-claude.json", "globals/harnesses/codex/hooks-codex.json",
       "generated/claude/settings.json", "generated/codex/config.toml", "generated/codex/hooks.json",
-      "generated/codex/rules/roborepo.rules", "generated/gemini/policies/generated-permissions.toml",
+      "generated/codex/rules/roborepo.rules",
     ]) {
       const file = path.join(app, wiring);
       const text = fs.readFileSync(file, "utf8");

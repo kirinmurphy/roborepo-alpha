@@ -315,7 +315,7 @@ export function setCommandBucket(tokens, bucket) {
   }
   // A token becomes part of a rule in each harness's own format. `*` would turn one command into a
   // pattern over many, and a quote, backslash, or control character would end the string it is
-  // written into (a Codex rule, a Gemini TOML policy) and change the rule. Removing an override
+  // written into (a Codex rule) and change the rule. Removing an override
   // stays possible whatever it holds.
   const unsafe = bucket === "default" ? undefined : tokens.find((token) => /[*"'\\\u0000-\u001f\u007f]/.test(token));
   if (unsafe !== undefined) {

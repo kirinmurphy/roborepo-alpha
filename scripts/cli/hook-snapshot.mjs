@@ -52,15 +52,13 @@ export const POLICY_ENTRIES = Object.freeze([
   "generated/codex/config.toml",
   "generated/codex/hooks.json",
   "generated/codex/rules",
-  "generated/gemini/policies",
 ]);
 // The record of what the snapshot's writer applied: { appRoot, files: { <relative path>: sha256 } }.
 export const APPLIED_POLICY_FILENAME = "applied-policy.json";
 // The commands agents may run without a prompt that apply the policy: they reach recordAppRoot. The
 // push guard asks before one of them while the policy differs from the applied record, so a merge
 // that leaves the policy alone needs no prompt and one that changes it, or an agent's own edit,
-// does. A behavior that allows one of them sets `allowGuardedByHook`, and harnesses without that
-// hook (Gemini) render its allow as ask.
+// does. A behavior that allows one of them sets `allowGuardedByHook`.
 export const POLICY_GUARDED_COMMANDS = Object.freeze([Object.freeze(["roborepo", "update"])]);
 
 export function hookSnapshotDir(stateRoot) {

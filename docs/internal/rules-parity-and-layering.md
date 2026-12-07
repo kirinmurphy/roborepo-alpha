@@ -7,17 +7,15 @@ Every managed harness should share the same global behavior defaults without han
 ## Current Behavior
 
 - The rule targets manifest renders tracked files for Claude and Codex:
-  `generated/claude/CLAUDE.md` and `generated/codex/AGENTS.md`. Gemini has no tracked rules
-  target today.
+  `generated/claude/CLAUDE.md` and `generated/codex/AGENTS.md`.
 - The two rendered files express the same core behavior through shared fragments: skill loading,
   verification, and temp-file hygiene.
-- Live Claude, Codex, and Gemini home rules are inline in `~/.claude/CLAUDE.md`,
-  `~/.codex/AGENTS.md`, and `~/.gemini/GEMINI.md`, inside managed blocks. Their paths come from
-  provider manifests; Gemini's live render has no tracked snapshot in `generated/`.
+- Live Claude and Codex home rules are inline in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`,
+  inside managed blocks. Their paths come from provider manifests.
 - The three Chat-Time Output behaviors (skill visibility, session capture, impact awareness) are no longer base fragments. They ship as default-on rules packages under `globals/packages/<id>/rules.md` and merge into every managed harness's rules file when enabled, so they can be toggled per behavior. A rules resource with no `harness` merges into every rules-capable harness. See [config-control-panel.md](../user/reference/config-control-panel.md).
 - Harness-specific fragments hold differences that should reach one harness only.
 - Root harness config files are conditional defaults for providers with a baseline. Claude and
-  Codex have tracked baselines; Gemini has no tracked root-config baseline yet.
+  Codex have tracked baselines.
 - The installer preserves user-owned root config through the `keep`, `overwrite`, and `abort`
   collision policies documented in [Config Collision Handling](../user/reference/config-collision-handling.md).
 - Repo-local instructions still layer through project files such as `CLAUDE.md`, `AGENTS.md`, and repo instructions.
@@ -38,7 +36,7 @@ globals/system/rules/
   claude/                       # globals/system/rules/<harness-id>/ — one dir per harness
     90-claude-specific.md       # that needs rules the others should not get. Created on
   codex/                        # demand; a harness with no divergent rules has no dir
-    90-codex-specific.md        # (Gemini has none today).
+    90-codex-specific.md
 globals/packages/
   <package>/
     rules.md
@@ -57,13 +55,12 @@ Live generated outputs:
 ~/.claude/CLAUDE.md                         # full Claude render, inline managed block
 ~/.codex/AGENTS.md                          # full Codex render, inline managed block
 ~/.codex/AGENTS.override.md                 # updated only when it already exists
-~/.gemini/GEMINI.md                         # full Gemini render, inline managed block
 ```
 
 The live paths above are the provider manifests' declared `rules` paths. Codex also declares
 `rulesOverride`; nothing derives a rules filename from a harness id. The shell renderer's
 `manifests/platform/rule-targets.tsv` tracks only Claude and Codex snapshots, while
-`scripts/cli/rules-render.mjs` writes each installed provider's live rules file, including Gemini.
+`scripts/cli/rules-render.mjs` writes each installed provider's live rules file.
 
 Tracked generated snapshots remain in the repo because setup and drift checks should work without running a build step first. Live home files are rendered by `scripts/cli/rules-render.mjs` from the tracked fragments plus the enabled-package registry.
 
@@ -90,13 +87,15 @@ opens or updates a pull request, and follows CI at the pushed commit. The user m
 request.
 
 The work happens in a new worktree, never on a new branch in the primary checkout, so `main` stays
-checked out there for every other session. Before the first edit the agent confirms the branch name
-is unused, runs `roborepo delivery fetch <remote>`, and creates the worktree with
-`git worktree add --no-track -b <branch> <folder>/<branch> <remote>/<default branch>`; delivery
-authorizes that one worktree without asking (`06-branch-safety.md`). Starting from the remote
-default branch keeps unpublished local commits out of the pull request. The folder is the plan
-store's `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup,
-else `~/.worktrees/<repo name>`. A session already running in a linked worktree on a feature
+checked out there for every other session. Before the first edit the agent runs
+`roborepo delivery worktree <branch>`, which refuses a branch already used locally or on the remote
+or a folder that exists, refreshes the remote, and creates the worktree from the remote default
+branch with no upstream; delivery authorizes that one worktree without asking
+(`06-branch-safety.md`), and the command runs without approval. Starting from the remote default
+branch keeps unpublished local commits out of the pull request. The folder is the plan store's
+`<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup, else
+`~/.worktrees/<repo name>` (`modules/repositories/worktree-folder.mjs`), and entering a worktree
+there needs no prompt. A session already running in a linked worktree on a feature
 branch with no other work, such as one the app made for it, delivers from that worktree instead of
 creating a second one. Before the first edit it fetches and confirms the branch name is unused on
 the remote, the branch has no commits beyond the remote default branch, and the worktree holds no one else's
