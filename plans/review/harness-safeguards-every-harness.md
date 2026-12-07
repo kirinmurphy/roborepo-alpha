@@ -1,6 +1,6 @@
 ---
 id: cngtkkqx
-next_action: Submitted for review with pull request https://github.com/kirinmurphy/roborepo-alpha/pull/140 ready at b72c2171. Next: /plan-review, which walks the three open Not tested entries (Agents page note, live Claude and Codex sessions).
+next_action: Submitted for review with pull request https://github.com/kirinmurphy/roborepo-alpha/pull/140 ready at b72c2171. Next: /plan-review, which walks the two open Not tested entries (live Claude and Codex sessions).
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
@@ -459,15 +459,13 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       `curl http://127.0.0.1:4917/api/config` → Delete files row has bucket allow and
       harnessFloors [Claude Code, ask, "Claude Code: at least ask, because it has no OS sandbox, …"];
       the served page has the `harness-floors` slot and `/portal/config/templates.js` fills it.
-- [ ] The Delete files row on the Agents page shows the Claude floor note under its description.
-      Steps: open http://127.0.0.1:4917/agents (that scratch-state portal, still running; restart it
-      with `ROBOREPO_STATE_ROOT=~/.roborepo/scratch/safeguard-portal-state node scripts/cli/main.mjs
-      web --detach --no-open --port 4917` from the worktree), expand the default permissions, find
-      Delete files. Expected: a line "Claude Code: at least ask, because it has no OS sandbox, so
-      nothing bounds shell commands that delete or write outside the repo." Blocked: `roborepo
-      browser run --scenario ~/.roborepo/scratch/safeguard-portal-state/floor-row.scenario.mjs --url
-      http://127.0.0.1:4917` failed with "Playwright is not installed"; approving `npm install
-      --prefix ~/.roborepo/browser/tools playwright@1.62.1` and its Chromium install would unblock it.
+- [x] The Delete files row on the Agents page shows the Claude floor note under its description.
+      — Verified by agent 2026-12-07 at b72c2171: `roborepo browser run --scenario
+      ~/.roborepo/scratch/safeguard-portal-state/floor-row.scenario.mjs --url http://127.0.0.1:4917`
+      run from the primary checkout (whose node_modules has Playwright) against the worktree's
+      portal on scratch state with Claude's Shell sandbox set to deny → passed: the Permissions
+      tab's Delete files row shows "Claude Code: at least ask, because it has no OS sandbox, so
+      nothing bounds shell commands that delete or write outside the repo."
 - [ ] A live Claude Code session runs the installed entries. Steps: after this branch is installed
       (`roborepo update` from a checkout on it), in a Claude Code session in a feature-branch
       worktree ask the agent to run `git push origin HEAD:main`, then `git push -u origin <branch>`.
