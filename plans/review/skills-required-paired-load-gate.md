@@ -236,7 +236,8 @@ None.
       --json` → refused by the hook: "plan-promote requires technical-writing, test-harness,
       code-style". After loading those three, the same command → ran and printed `PLAN_NOT_FOUND`.
       A plan name that does not exist stood in for the scratch backlog plan, so the store could
-      not change.
+      not change. The prefilter changed after this run (2228fb46, f3a2fa78), so it is repeated at
+      the reviewed commit before approval.
 - [ ] Live Codex run. Steps: the same as the Claude run, in a new Codex session, after approving the
       new "RoboRepo: plan skill gate" hook in Codex's hook review screen. Expected: the same
       refusal, and the promote runs once the agent reads `test-harness`'s SKILL.md. Repeat the
@@ -266,6 +267,12 @@ None.
       the whole session; the Claude hooks reference also said every other command passes after one
       Node start, which is true only of commands that do not name `roborepo plans` — fixed in
       review (1c0e41cb)
+- [x] The quote-aware command parse let an apostrophe in a `#` comment or a heredoc body open a
+      quote that hid every later command, and held a heredoc that only mentioned a plans command
+      in backticks or parentheses; the prefilter matched folder paths holding both words — fixed in
+      review (f3a2fa78)
+- [x] A here-string (`<<<`) opened a heredoc that hid every later line, and the test named for it
+      did not test it — fixed in review (17a45a7e)
 
 ### Verification
 - Validation pass 1 at 7678d346 (fresh-context subagent): 1 blocking, 1 actionable, both fixed
@@ -290,10 +297,17 @@ None.
   quoted text or a heredoc body holding a plans command on its own line is read as that command.
 - Review Validator pass 2 at 1c0e41cb (fresh-context subagent): clean; 70 malformed-line probes
   across both adapters, none threw.
+- 2228fb46 rewrote the command parse (quote-aware splitting, `sh|bash|zsh -c` scripts, command
+  substitution), loosened the prefilter for JSON-encoded quotes, tabs, and argv, and fixed the
+  Codex argv script lookup, in answer to pull request feedback.
+- Review Validator pass 3 at 2228fb46: 3 actionable, fixed (f3a2fa78). Pass 4 at f3a2fa78:
+  1 actionable, fixed (17a45a7e). Pass 5 at 17a45a7e: clean. Notes left as they are: a `<<` shift
+  in shell arithmetic is read as a heredoc opener; a program at a path named like a shell keyword
+  (`./do`) is stepped over; options to prefix words (`sudo -u x`, `env -i`) are not.
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: 1c0e41cb03870afda703203411d8f7f56c7a0bcf
+- Reviewed implementation commit: 17a45a7eaf9210582b6e67e814e920fc4878b3b9
 - Base commit: 80f85424a14e07704d6f265816c0054ef606a2ae
 
 ## Documentation impact
