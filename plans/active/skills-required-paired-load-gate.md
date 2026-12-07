@@ -1,6 +1,6 @@
 ---
 id: kw3zm7a0
-next_action: "Implementation is committed and pushed as draft PR #139; the Validation Loop runs next in /plan-execute, then CI and submit."
+next_action: "Implementation passed validation (clean on pass 3) and is in draft PR #139; /plan-execute submits once CI is green at the head commit."
 blocked_by: []
 depends_on: ["7bedr7ra"]
 related: ["0jped168"]
@@ -232,8 +232,10 @@ None.
       branch's hooks into the machine-wide Claude config and drives a new interactive session.
 - [ ] Live Codex run. Steps: the same as the Claude run, in a new Codex session, after approving the
       new "RoboRepo: plan skill gate" hook in Codex's hook review screen. Expected: the same
-      refusal, and the promote runs once the agent reads `test-harness`'s SKILL.md. Also note
-      whether invoking a skill by name in Codex, without a shell read, counts as loading it.
+      refusal, and the promote runs once the agent reads `test-harness`'s SKILL.md. Repeat the
+      refused promote through Codex's code-mode `exec` tool (a script calling
+      `tools.exec_command`) and note whether the gate fires there too. Also note whether invoking a
+      skill by name in Codex, without a shell read, counts as loading it.
       Needs a person: Codex hook trust is approved only by the user, in Codex.
 
 ## Review
@@ -251,6 +253,7 @@ None.
 - Validation pass 1 at 7678d346 (fresh-context subagent): 1 blocking, 1 actionable, both fixed
 - Validation pass 2 at 67d5f37a (fresh-context subagent): 1 actionable, fixed; its note on
   subshell and `sudo` forms was also taken (8ed65989)
+- Validation: clean on pass 3 at 8ed65989 (fresh-context subagent)
 - Base failure: `node scripts/test/package-catalog-check.mjs` fails with "tighten should be last in
   Code Conventions" on this branch and on `main` at 8d676be2 alike
 
