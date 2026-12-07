@@ -441,6 +441,12 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - Validation pass 2 at 749fceba (fresh-context subagent): 1 blocking finding, fixed in 5ead7be9
 - Validation pass 3 at 5ead7be9 (fresh-context subagent): 1 actionable finding, fixed in 7d926f1d
 - Validation pass 4 at 7d926f1d (fresh-context subagent): 1 actionable finding, fixed in 2d5cdc26
+- Validation: clean on pass 5 at 2d5cdc26 (fresh-context subagent)
+- Hook registrations: `git diff main...HEAD` is empty for hooks-claude.json, hooks-codex.json, and
+  generated/codex/hooks.json, so every command, label, and order is unchanged by this branch. (The
+  Validation bullet's comparison with 4b2b5250 would show main's own later EnterWorktree entry from
+  ed8bc957.)
+- CI at 7d926f1d: passed
 
 ## Not tested
 
