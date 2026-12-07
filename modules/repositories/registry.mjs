@@ -10,6 +10,7 @@ import {
   validateRegistry,
 } from "./schema.mjs";
 import { allocateRepositoryUrlKey, validateRepositoryUrlKey } from "./url-key.mjs";
+import { rootId } from "./identity.mjs";
 
 import { LAST_SEEN_DEBOUNCE_MS } from "./config.mjs";
 import { devFixturesEnabled, withoutFixtureRepositories } from "./dev-fixtures.mjs";
@@ -20,6 +21,18 @@ export {
   resolveRegistryAlias,
   validateRegistry,
 };
+
+// The registry record whose known checkouts include this main checkout. Root ids hash the realpath.
+export function repositoryRecordFor(registry, mainPath) {
+  let real;
+  try { real = fs.realpathSync(mainPath); } catch { return null; }
+  const id = rootId(real);
+  // A directory that changed repositories stays in the old record's localRoots; the path index names
+  // its current owner, so that record wins and the old one's settings never carry over.
+  const owner = registry?.repositories?.[registry?.localRootPaths?.[id]?.repositoryId];
+  if (owner) return owner;
+  return Object.values(registry?.repositories || {}).find((record) => record.localRoots?.some((root) => root.rootId === id)) || null;
+}
 
 export function registryPathFor(stateRoot) {
   return path.join(stateRoot, "repositories", "registry.json");

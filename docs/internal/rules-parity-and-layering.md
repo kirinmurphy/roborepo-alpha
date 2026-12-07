@@ -87,13 +87,15 @@ opens or updates a pull request, and follows CI at the pushed commit. The user m
 request.
 
 The work happens in a new worktree, never on a new branch in the primary checkout, so `main` stays
-checked out there for every other session. Before the first edit the agent confirms the branch name
-is unused, runs `roborepo delivery fetch <remote>`, and creates the worktree with
-`git worktree add --no-track -b <branch> <folder>/<branch> <remote>/<default branch>`; delivery
-authorizes that one worktree without asking (`06-branch-safety.md`). Starting from the remote
-default branch keeps unpublished local commits out of the pull request. The folder is the plan
-store's `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup,
-else `~/.worktrees/<repo name>`. A session already running in a linked worktree on a feature
+checked out there for every other session. Before the first edit the agent runs
+`roborepo delivery worktree <branch>`, which refuses a branch already used locally or on the remote
+or a folder that exists, refreshes the remote, and creates the worktree from the remote default
+branch with no upstream; delivery authorizes that one worktree without asking
+(`06-branch-safety.md`), and the command runs without approval. Starting from the remote default
+branch keeps unpublished local commits out of the pull request. The folder is the plan store's
+`<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup, else
+`~/.worktrees/<repo name>` (`modules/repositories/worktree-folder.mjs`), and entering a worktree
+there needs no prompt. A session already running in a linked worktree on a feature
 branch with no other work, such as one the app made for it, delivers from that worktree instead of
 creating a second one. Before the first edit it fetches and confirms the branch name is unused on
 the remote, the branch has no commits beyond the remote default branch, and the worktree holds no one else's

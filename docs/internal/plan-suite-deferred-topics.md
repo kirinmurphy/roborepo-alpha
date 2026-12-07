@@ -65,7 +65,6 @@ validation or record bookkeeping. The cap is now eight passes.
 | Portal "Waiting on" chip, stepper line | Show the same computed state on the page and at each skill stop | `plans status` |
 | Stall detection, notifications | Detect stalled runs, likely with a Stop hook. Notify only on entering a "waiting on you" state. RoboRepo has no notification code today | `plans status` |
 | Scheduled job | A cheap script that spends no tokens until it starts a session. Begin with execute-to-review only, opt in per plan or repo | `plans status`, the guardrails below |
-| Allowing `git worktree add` | Unneeded while the user starts each plan and can answer a prompt | A scheduled job |
 
 The scheduled job needs these before it starts anything unattended. It also reverses Part 02's recorded
 position against a watcher, and session launching is still a stub.

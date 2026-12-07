@@ -5,7 +5,7 @@ edits you did not make. A branch that looks wrong for the task is still the one 
 
 Never check out a new branch in the primary checkout, and never move a checkout that has `main` or
 another protected branch checked out; a hook refuses both. Isolate work in a worktree instead:
-`git worktree add -b <name> <path> <base>` makes the branch without touching any checkout.
+`roborepo delivery worktree <name>` makes the branch in a new worktree without touching any checkout.
 
 Ask before creating a branch or worktree, even to isolate work or to commit. Delivering finished
 work (Deliver Finished Work) authorizes exactly one new worktree and its branch, without asking.

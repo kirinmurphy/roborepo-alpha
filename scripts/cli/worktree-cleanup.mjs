@@ -11,8 +11,8 @@ import { checkWorktreeRemoval, isCurrentCheckout } from "../../modules/repositor
 import { removeLandedBranch, removeWorktree, retryBranchRetirement } from "../../modules/repositories/worktree-removal.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
-import { checkoutRootsFor, loadRegistry } from "../../modules/repositories/registry.mjs";
-import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, repositoryRecordFor, worktreeFolder } from "./worktree-policy.mjs";
+import { checkoutRootsFor, loadRegistry, repositoryRecordFor } from "../../modules/repositories/registry.mjs";
+import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, worktreeFolder } from "./worktree-policy.mjs";
 import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";

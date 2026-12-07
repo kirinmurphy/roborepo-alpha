@@ -293,6 +293,24 @@ Each card combines a compact view of several domains:
 - **Agents** — repository-scoped agent configuration is currently unavailable and is labeled that
   way.
 
+### Where worktrees go
+
+Each repo keeps its linked worktrees in one folder outside the repo, the first of these that
+applies:
+
+| Repo has | Worktree folder |
+| --- | --- |
+| A plan store | `<worktreeRoot>/<worktreeRepoName>` from `plans/plans-config.json` |
+| A worktree folder you confirmed when turning on cleanup on Home | That folder |
+| Neither | `~/.worktrees/<repo name>` |
+
+`roborepo delivery worktree <branch>` creates a new branch in a new worktree there, from the
+remote's default branch, and agents run it without asking you. An agent entering a worktree of
+the current repo in that folder needs no permission prompt in Claude or Codex. In Claude, another
+repo's worktree and the plan store worktree still ask, even inside that folder. Codex grants the
+whole folder as a workspace root, so it does not make those two exceptions. Entering any other
+folder still asks in both.
+
 ### Worktree states and cleanup
 
 Home and Runtime list linked worktrees of a known repository even when no application is running.
@@ -348,8 +366,12 @@ folder, and the shell that ran it is left in a deleted folder, so `cd` elsewhere
 
 Automatic cleanup can remove worktrees without a plan. An active or review plan naming a
 worktree keeps it protected. Cleanup requires an unlocked worktree beneath the configured worktree
-folder and proof that committed, staged, and filesystem versions are preserved. The folder comes
-from `worktreeRoot` in `plans/plans-config.json` on the plans branch, or the folder confirmed in Home.
+folder and proof that committed, staged, and filesystem versions are preserved. The folder is the
+repo's worktree folder (see [Where worktrees go](#where-worktrees-go)), but only when the plans
+config or the folder confirmed in Home names it: the `~/.worktrees/<repo name>` fallback alone
+never turns on automatic removal. Home neither proposes nor accepts a folder that holds the repo
+itself, such as the parent of a checkout whose worktrees sit beside it: keep worktrees in a folder
+of their own.
 When the plans worktree can't be read, is missing a lifecycle folder, or holds an active or review
 plan whose frontmatter names no worktree, automatic cleanup removes nothing, because it can't tell
 which worktrees active plans claim. The plans worktree itself is locked, never a cleanup candidate, and

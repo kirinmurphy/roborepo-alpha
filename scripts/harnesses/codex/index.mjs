@@ -14,7 +14,6 @@ import { mergeCodexHooks } from "./hooks-merge.mjs";
 import { codexHookGuidance } from "./hook-guidance.mjs";
 import { mergeCodexConfig, normalizeRootConfigContent } from "../../cli/root-config-merge.mjs";
 import { resolveBehaviors, resolveArbitraryCommands, renderCodexConfig, temporaryLocationGlobs } from "../permissions-render.mjs";
-import { loadPermissionWorkspaceRootsForCwd } from "../permission-workspace-roots.mjs";
 import { codexPlansStoreWritablePaths } from "./plans-store-grants.mjs";
 import { addCodexMcpBlock, removeCodexMcpBlock, codexHasMcp, listCodexMcpServers } from "../mcp-codex-toml.mjs";
 import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs";
@@ -169,7 +168,6 @@ export const codexProvider = defineHarnessProvider({
     agentShell: { envValue: (text, name) => tomlConfigEdit.get(text, ["shell_environment_policy", "set", name]).value },
     projectInventory: codexProjectInventory,
     permissions: {
-      workspaceRoots: ({ cwd } = {}) => loadPermissionWorkspaceRootsForCwd(cwd),
       writablePaths: codexPlansStoreWritablePaths,
       render: (current, manifest, overrides, target, options = {}) => {
         const behaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders: options.agentIdentityProviders });

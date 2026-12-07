@@ -245,6 +245,32 @@ Everything else (the two symlink levels, the layer table) lives in
   entry hard-codes one worktree's path and port, nothing removes it, and the file fills with
   entries for worktrees that no longer exist. Capture your own evidence with `roborepo browser`.
 
+## Letting agents run an action without approval
+
+When an automated step keeps stopping for approval, do not allow the raw command. Follow this
+pattern; `roborepo delivery worktree` and `roborepo delivery update-main` are worked examples.
+
+1. Wrap the action in a `roborepo` command that checks its inputs and refuses unsafe states. An
+   allow rule matches text; it cannot check where a command writes or what state it starts from.
+2. Define the command under `manifests/platform/cli/command-definitions/`.
+3. Add it to a `commands` behavior in `manifests/inventory/agent-permissions.json`, usually an
+   existing `allow` one such as `guarded-delivery`. That one entry renders Claude's allow rule,
+   Codex's command approval, and the Config panel row. Re-render with
+   `node scripts/build/render-agent-permissions.mjs`.
+4. Check each harness's sandbox separately, in that harness's provider:
+   - **Claude:** if the command cannot run inside Claude's sandbox, add its subcommand to
+     `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs` with the
+     reason, unless a prefix (such as `delivery`) already covers it. Never exclude a command that
+     launches other programs.
+   - **Codex:** in a live check with Codex 0.166.0 (approval `never`, `workspace-write`), an
+     allowed `roborepo delivery fetch` wrote `.git` outside Codex's sandbox while a plain
+     `git fetch` failed inside it, so an allowed command ran unsandboxed without a prompt. If a
+     command still fails there, the Codex rule fragment tells agents to request it outside the
+     sandbox; grant exact paths through the adapter's `writablePaths`
+     (`scripts/harnesses/codex/plans-store-grants.mjs`) only when that is not enough.
+5. Run `roborepo update`, then run the command from a fresh session in default mode and confirm it
+   shows no prompt.
+
 ## The `roborepo` CLI (the single consumer front door)
 
 `roborepo` is the ONE command a consumer runs. `scripts/cli/main.mjs` is a thin composition root:

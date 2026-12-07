@@ -34,57 +34,66 @@ try {
   // "acme": declares the four delivery capabilities under test. Paths are deliberately NOT
   // claude/codex-shaped (~/.acme, AGENT.md) so any code that guesses a filename from a
   // hardcoded table instead of reading the manifest resolves the wrong path and fails visibly.
-  const acmeDir = path.join(appRoot, "globals", "harnesses", "acme");
-  fs.mkdirSync(acmeDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(acmeDir, "provider.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      id: "acme",
-      displayName: "Acme Coder",
-      commandName: "acme",
-      adapter: "acme",
-      detection: { homeCandidates: ["~/.acme"], minimumConfidence: "possible" },
-      paths: {
-        home: { path: "~/.acme", kind: "directory" },
-        rootConfig: { path: "~/.acme/settings.json", kind: "file" },
-        rules: { path: "~/.acme/AGENT.md", kind: "file" },
-        skills: { path: "~/.acme/skills", kind: "directory" },
-        commands: { path: "~/.acme/commands", kind: "directory" },
-      },
-      capabilities: ["root-config", "rules", "permissions", "skills", "slash-commands"],
-      extensions: { app: { rootConfigFormat: "json", hooksStorage: "embedded-in-root-config" } },
-    }, null, 2),
-  );
-
-  const acmeAdapterDir = path.join(appRoot, "scripts", "harnesses", "acme");
-  fs.mkdirSync(acmeAdapterDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(acmeAdapterDir, "index.mjs"),
-    [
-      'import fs from "node:fs";',
-      'import path from "node:path";',
-      'import { fileURLToPath } from "node:url";',
-      'import { defineHarnessProvider } from "../contract.mjs";',
-      "",
-      "const here = path.dirname(fileURLToPath(import.meta.url));",
-      'const manifestPath = path.resolve(here, "..", "..", "..", "globals", "harnesses", "acme", "provider.json");',
-      "const acmeManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));",
-      "",
-      "export const acmeProvider = defineHarnessProvider({",
-      "  manifest: acmeManifest,",
-      "  adapters: {",
-      "    rootConfig: { merge: (v) => v, render: (v) => (typeof v === 'string' ? v : JSON.stringify(v ?? {}, null, 2) + '\\n') },",
-      // Rules/commands renders are marker-tagged so assertions prove acme's OWN adapter produced
-      // the artifact, not that some file merely appeared at the path.
-      "    rules: { render: (body) => '# ACME RULES MARKER\\n' + String(body ?? '') },",
-      "    permissions: { render: () => '# ACME PERMISSIONS MARKER\\n' },",
-      "    skills: { link: () => ({ changed: false }) },",
-      "    commands: { render: (body) => '# ACME COMMAND MARKER\\n' + String(body ?? '') },",
-      "  },",
-      "});",
-    ].join("\n"),
-  );
+  // Fabricated providers. Paths are deliberately NOT claude/codex-shaped (~/.acme, AGENT.md)
+  // so any code that guesses a filename from a hardcoded table instead of reading the manifest
+  // resolves the wrong path and fails visibly. "acme" uses the platform's default worktree trust;
+  // "zeta" overrides it with its own answer, which must replace the default rather than add to it.
+  const writeProvider = (id, extraPermissions = "") => {
+    const providerDir = path.join(appRoot, "globals", "harnesses", id);
+    fs.mkdirSync(providerDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(providerDir, "provider.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        id,
+        displayName: `${id} Coder`,
+        commandName: id,
+        adapter: id,
+        detection: { homeCandidates: [`~/.${id}`], minimumConfidence: "possible" },
+        paths: {
+          home: { path: `~/.${id}`, kind: "directory" },
+          rootConfig: { path: `~/.${id}/settings.json`, kind: "file" },
+          rules: { path: `~/.${id}/AGENT.md`, kind: "file" },
+          skills: { path: `~/.${id}/skills`, kind: "directory" },
+          commands: { path: `~/.${id}/commands`, kind: "directory" },
+        },
+        capabilities: ["root-config", "rules", "permissions", "skills", "slash-commands"],
+        extensions: { app: { rootConfigFormat: "json", hooksStorage: "embedded-in-root-config" } },
+      }, null, 2),
+    );
+    const adapterDir = path.join(appRoot, "scripts", "harnesses", id);
+    fs.mkdirSync(adapterDir, { recursive: true });
+    const marker = id.toUpperCase();
+    fs.writeFileSync(
+      path.join(adapterDir, "index.mjs"),
+      [
+        'import fs from "node:fs";',
+        'import path from "node:path";',
+        'import { fileURLToPath } from "node:url";',
+        'import { defineHarnessProvider } from "../contract.mjs";',
+        "",
+        "const here = path.dirname(fileURLToPath(import.meta.url));",
+        `const manifestPath = path.resolve(here, "..", "..", "..", "globals", "harnesses", "${id}", "provider.json");`,
+        "const providerManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));",
+        "",
+        `export const ${id}Provider = defineHarnessProvider({`,
+        "  manifest: providerManifest,",
+        "  adapters: {",
+        "    rootConfig: { merge: (v) => v, render: (v) => (typeof v === 'string' ? v : JSON.stringify(v ?? {}, null, 2) + '\\n') },",
+        // Renders are marker-tagged so assertions prove the provider's OWN adapter produced the
+        // artifact, not that some file merely appeared at the path. The permissions render also
+        // records the workspace roots it received.
+        `    rules: { render: (body) => '# ${marker} RULES MARKER\\n' + String(body ?? '') },`,
+        `    permissions: { render: (_c, _m, _o, _t, options = {}) => '# ${marker} PERMISSIONS MARKER\\n' + JSON.stringify({ workspaceRoots: options.workspaceRoots ?? null }) + '\\n'${extraPermissions} },`,
+        "    skills: { link: () => ({ changed: false }) },",
+        `    commands: { render: (body) => '# ${marker} COMMAND MARKER\\n' + String(body ?? '') },`,
+        "  },",
+        "});",
+      ].join("\n"),
+    );
+  };
+  writeProvider("acme");
+  writeProvider("zeta", ", trustWorktreeFolder: () => ['/zeta/own-root']");
 
   fs.writeFileSync(
     path.join(appRoot, "scripts", "harnesses", "registry.mjs"),
@@ -92,11 +101,13 @@ try {
       'import { claudeProvider } from "./claude/index.mjs";',
       'import { codexProvider } from "./codex/index.mjs";',
       'import { acmeProvider } from "./acme/index.mjs";',
+      'import { zetaProvider } from "./zeta/index.mjs";',
       "",
       "const PROVIDERS = new Map([",
       "  [claudeProvider.id, claudeProvider],",
       "  [codexProvider.id, codexProvider],",
       "  [acmeProvider.id, acmeProvider],",
+      "  [zetaProvider.id, zetaProvider],",
       "]);",
       "",
       "export function listHarnessProviders() { return [...PROVIDERS.values()]; }",
@@ -111,16 +122,22 @@ try {
 
   // Live harness homes for all three, so every present-harness gate is satisfied and any missing
   // artifact is a delivery-loop defect rather than an absent-home skip.
-  for (const dir of [".claude", ".codex", ".acme"]) {
+  for (const dir of [".claude", ".codex", ".acme", ".zeta"]) {
     fs.mkdirSync(path.join(home, dir), { recursive: true });
   }
   fs.writeFileSync(path.join(home, ".claude", "settings.json"), "{}\n");
   fs.writeFileSync(path.join(home, ".codex", "config.toml"), "");
+  // A repository with no plans store, so its worktree folder is the default ~/.worktrees/<repo name>.
+  const repo = path.join(tmp, "sample-repo");
+  fs.mkdirSync(repo);
+  assert.equal(spawnSync("git", ["init", "-q", repo]).status, 0, "git init");
 
   const probeScript = path.join(tmp, "probe.mjs");
   fs.writeFileSync(
     probeScript,
     [
+      'import fs from "node:fs";',
+      'import path from "node:path";',
       `import { knownHarnessIds } from ${JSON.stringify(path.join(appRoot, "scripts", "cli", "rules-render.mjs"))};`,
       `import { renderPermissionsTo } from ${JSON.stringify(path.join(appRoot, "scripts", "cli", "permissions-render.mjs"))};`,
       `import { listHarnessProviders } from ${JSON.stringify(path.join(appRoot, "scripts", "harnesses", "registry.mjs"))};`,
@@ -148,11 +165,18 @@ try {
       "",
       "// (3) Live permission rendering must reach acme's own adapter and write to acme's own",
       "// declared path -- not silently cover only the providers the function was written against.",
-      `const result = renderPermissionsTo(${JSON.stringify(home)}, { manifest: { behaviors: [], commands: {} }, overrides: {} });`,
+      `const result = renderPermissionsTo(${JSON.stringify(home)}, { manifest: { behaviors: [], commands: {} }, overrides: {}, cwd: ${JSON.stringify(repo)} });`,
       "const touched = (result && result.touched) || [];",
       "if (!touched.some((p) => p.includes('.acme'))) {",
       "  failures.push('renderPermissionsTo touched no acme target; touched=' + JSON.stringify(touched));",
       "}",
+      "",
+      "// (4) Worktree trust: a provider without an override receives the repository's worktree",
+      "// folder as a workspace root; one with an override receives its own answer instead.",
+      "const rendered = (id) => JSON.parse(fs.readFileSync(path.join(" + JSON.stringify(home) + ", '.' + id, 'settings.json'), 'utf8').split('\\n')[1]).workspaceRoots;",
+      `const expectedDefault = ${JSON.stringify(path.join(home, ".worktrees", "sample-repo"))};`,
+      "if (JSON.stringify(rendered('acme')) !== JSON.stringify([expectedDefault])) failures.push('acme did not get the default worktree folder: ' + JSON.stringify(rendered('acme')));",
+      "if (JSON.stringify(rendered('zeta')) !== JSON.stringify(['/zeta/own-root'])) failures.push('zeta override did not replace the default: ' + JSON.stringify(rendered('zeta')));",
       "",
       "if (failures.length > 0) { console.error('FAIL\\n  ' + failures.join('\\n  ')); process.exit(1); }",
       "console.log('ok');",

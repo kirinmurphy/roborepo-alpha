@@ -415,7 +415,7 @@ These default-allow behaviors cover the named workflow operations.
 
 | Behavior | Covered commands |
 | --- | --- |
-| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery update-main` |
+| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery update-main`, `delivery worktree` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks |
 | `scratch-folders` | `scratch <name>` |
@@ -582,9 +582,10 @@ in-flight work, so writes stay inside the checkout in use and prompt anywhere el
 
 Codex enforces only the write half of this table. Every Codex profile that can write also gets
 the temporary locations for Codex under the home folder (today `~/.roborepo/scratch`); its
-workspace profile already covers system temp. If a repository's `plans/plans-config.json` sets
-`"worktreeRoot": "~/.worktrees"`, Codex also gets write access to that repository's worktree folder,
-`~/.worktrees/<worktreeRepoName>` — not to all of `~/.worktrees` — and to the exact paths in the
+workspace profile already covers system temp. Inside a Git repository, Codex also gets write access
+to that repository's worktree folder — `~/.worktrees/<repo name>` by default, or the folder its
+plans config or a confirmed cleanup folder names, never all of `~/.worktrees`. A repository with a
+plans store also gets write access to the exact paths in the
 repository's Git directory that a plans commit writes: its objects, the plans worktree's
 administrative folder, and the plans branch's refs. It does not get `hooks/`, `config`, or other
 branches. A repository using Git's reftable ref format isn't covered by those paths, so Codex can't

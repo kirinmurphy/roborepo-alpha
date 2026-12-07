@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { shellQuote } from "../../scripts/harnesses/shell-quote.mjs";
 import { runGitProcess } from "../repositories/git-exec.mjs";
 import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
-import { fetchTrackingRefs } from "./operations.mjs";
+import { fetchTrackingRefs, remoteDefaultBranch } from "./operations.mjs";
 
 async function gitResult(cwd, args, options = {}) {
   return runGitProcess(cwd, args, { timeoutMs: GIT_NETWORK_TIMEOUT_MS, ...options });
@@ -32,20 +32,6 @@ async function primaryCheckout(cwd) {
   return fs.realpathSync(worktree);
 }
 
-// The remote's default branch, asked of the remote on every run: a fetch never refreshes the local
-// `refs/remotes/<remote>/HEAD`, so after the remote renames its default branch that symref still
-// names the old one. Any valid branch name is accepted except one Git would read as an option.
-async function defaultBranch(primary, remote) {
-  const listed = await gitResult(primary, ["-c", "protocol.ext.allow=never", "ls-remote", "--symref", "--", remote, "HEAD"], { keepAgentGitConfig: true });
-  // Git's output can quote the remote URL, which can carry a token, so it is not printed.
-  if (!listed.ok) throw new Error(`Could not read the default branch of remote ${remote} (exit ${listed.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`);
-  const ref = /^ref: (refs\/heads\/[^\t\n]+)\tHEAD$/m.exec(listed.stdout)?.[1] ?? "";
-  const branch = ref.slice("refs/heads/".length);
-  const valid = ref && !branch.startsWith("-") && (await gitResult(primary, ["check-ref-format", ref])).ok;
-  if (!valid) throw new Error(`Could not determine the default branch of remote ${remote}`);
-  return branch;
-}
-
 async function dirtyPaths(primary) {
   const status = await git(primary, ["status", "--porcelain=v1", "--untracked-files=all", "-z"]);
   return status.split("\0").filter(Boolean).length;
@@ -65,7 +51,7 @@ const shortSha = (sha) => sha?.slice(0, 12) ?? null;
 export async function updateMain(cwd, remote = "origin") {
   const checkout = await primaryCheckout(cwd);
   await fetchTrackingRefs(checkout, remote);
-  const branch = await defaultBranch(checkout, remote);
+  const branch = await remoteDefaultBranch(checkout, remote);
   const upstream = `${remote}/${branch}`;
   const target = await git(checkout, ["rev-parse", "--verify", `refs/remotes/${upstream}^{commit}`]);
   const report = { checkout, branch, remote, upstream, before: null, after: null };
