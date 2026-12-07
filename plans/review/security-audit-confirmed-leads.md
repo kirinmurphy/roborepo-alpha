@@ -705,11 +705,16 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
       --scope all` and `roborepo telemetry status` → the transcript records the first as a prompt the
       user answered (`user_temporary`, `rule:userSettings`) and the second as accepted by config with
       no prompt.
-- [ ] After this merges and `roborepo update` has run on the developer's machine, a Codex session
+- [x] After this merges and `roborepo update` has run on the developer's machine, a Codex session
       runs `git status` without the denial "manifest not found". Steps: merge, pull `main`, run
       `roborepo update`, start Codex, ask it to run `git status`. Expected: the command runs. Needs
       a person: it uses the developer's real harness homes and Codex account, which an agent must
       not use, and `roborepo update` is an action the permission rules reserve to the developer.
+      — Verified by agent 2026-12-07 at 408ec40a, at the user's request ("cant you check it?"),
+      after the user ran `roborepo update` from this branch: the installed
+      `~/.codex/hooks/permission-check.mjs` given a `git status` payload → `allow`, read from the
+      snapshot; `codex exec` asked to run `git status` in the primary checkout → it ran and printed
+      "On branch main", with no "manifest not found".
 - [x] After this merges and `roborepo update` has run once in your own terminal, an agent's
       `roborepo update` in a live Claude Code session runs with no prompt; after you change one
       word in a `description` in `manifests/inventory/agent-permissions.json` in the primary
@@ -806,3 +811,4 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Checks at 408ec40a: hook-policy-snapshot-check, protected-branch-push-check, managed-uninstall-check, worktree-entry-trust-hook-check and `doctor` passed.
 - CI at 408ec40a: passed on all three legs (ubuntu-latest, macos-latest, windows-installer).
 - CodeRabbit at 87494c12: answered "Review rate limited" again; no automated review ran.
+- Review, second base merge: `roborepo plans sync-base --base main` merged `1033aef3` cleanly as 0ccf5881. Paths both sides changed: `modules/delivery/operations.mjs` and `delivery-operations-check.mjs`; a Validator pass scoped to them (fresh-context subagent) was clean. On 0ccf5881 the plan-suite-report, telemetry-synthetic-provider, hook-policy-snapshot, worktree-entry-trust-hook, agent-permission-defaults and protected-branch-push checks and `doctor` passed; `delivery-operations-check.mjs` failed once (its sandbox-wording assertion) and passed on ten reruns, cause not found.
