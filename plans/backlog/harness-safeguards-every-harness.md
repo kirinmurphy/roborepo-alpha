@@ -1,6 +1,6 @@
 ---
 id: cngtkkqx
-next_action: Answer this plan's two open questions (should a crashed safeguard hook fail closed, and should the PR autofix plan wait for this one), then run /plan-promote on it.
+next_action: The design is settled and both open questions are answered; run /plan-promote on this plan to prepare it for implementation.
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
@@ -166,7 +166,7 @@ its position in `~/.codex/hooks.json`.
 - Making the decision logic pure. It keeps running `git` and reading files; harness neutrality is
   the goal, not purity.
 - Changing what any safeguard allows or denies on Claude or Codex, with two exceptions: the
-  decision in Open questions, and the floor tightening a row when a person's own settings remove a
+  fail-closed crash handling recorded in the Decision Log, and the floor tightening a row when a person's own settings remove a
   safeguard (for example Claude with `sandbox-shell` set to `deny` gets `delete-files` at `ask`).
 
 ## Proposed design
@@ -351,7 +351,9 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       provider tests.
 - [ ] Add the in-process bridge helper (event-to-request contract, fail-closed wrapper with a
       time limit) and its conformance test against a stub host.
-- [ ] Apply the answer to open question 1.
+- [ ] Make each entry fail closed on any error: catch it and answer `ask` for the request it was
+      handling, shell or file (`deny` on Codex). Do this after the characterization re-run, so it
+      is the only behavior difference.
 - [ ] Reword the `push-code`, `delete-files`, and `repo-write-boundary` descriptions in
       `manifests/inventory/agent-permissions.json` to mention the floor instead of naming harnesses.
 - [ ] Confirm the per-harness Gemini advice in the `delete-files` description and in
@@ -394,7 +396,7 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - The stub-host conformance test shows the bridge denies when the core child crashes, when it
   hangs past the time limit (a core stubbed to block synchronously), and on a malformed event,
   and allows only what the core allows.
-- If open question 1 is answered fail closed: an entry whose core throws answers `ask` (Claude)
+- An entry whose core throws answers `ask` (Claude)
   or `deny` (Codex) for both a `git push` request and an outside-checkout write.
 - A synthetic provider whose push guard comes only from a bridge renders `push-code` as a static
   `ask` rule with no identity bucket and `askDecidedByHook` cleared, with the identity package on
@@ -417,23 +419,6 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 | The floor loosens a row the person tightened | The floor only moves toward stricter values, proved over every row and combination of safeguard facts |
 | The bridge helper does not fit OpenCode's real plugin API | Keep it to the event contract and fail-closed wrapper; the OpenCode plan adjusts it |
 
-## Open questions
-
-1. **Should a safeguard hook fail closed when it crashes?** Today an uncaught error in the push
-   guard ends with no answer, and on Claude no static rule then asks for `git push`. The
-   write-scope check exits with no answer on any error, so Claude's file tools fall back to the
-   static rules, which do not bound writes outside the checkout.
-   - Keep today's behavior: no behavior change; a crash leaves only the git `pre-push` backstop,
-     which misses branch moves.
-   - Fail closed (recommended): each entry catches any error and answers `ask` for the request
-     it was handling, shell or file (`deny` on Codex). A crash costs a prompt instead of an
-     unguarded command. Made after the characterization run, so it is the only behavior
-     difference.
-2. **Should "Agents Fix Their Own Pull Requests on Any Harness" (`f0jwe76j`) wait for this plan?**
-   That plan's portable skill pushes "through the push guard", which is only true where the guard
-   runs.
-   - Add this plan to its `depends_on` (recommended): every harness it claims gets the guard first.
-   - Keep it independent and scope its claims to Claude and Codex until this lands.
 
 ## Decision Log
 
@@ -455,6 +440,11 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   adjust the helper against the real plugin API.
 - 2026-12-06: The floor keys `delete-files` on the OS sandbox alone: the write-scope check sees file
   tools only, so it cannot bound shell `rm` (raised by the OpenCode plan session).
+- 2026-12-06: The owner chose fail-closed crash handling: a safeguard entry that throws answers
+  `ask` (`deny` on Codex) instead of no answer, because on Claude a crashed push guard otherwise
+  leaves only the git `pre-push` backstop, which misses branch moves.
+- 2026-12-06: The owner chose to make "Agents Fix Their Own Pull Requests on Any Harness"
+  (`f0jwe76j`) depend on this plan, so every harness it claims runs the push guard first.
 
 ## Documentation impact
 
