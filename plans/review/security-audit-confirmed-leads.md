@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: Approved; merge pull request 127, then run /plan-close on this plan.
+next_action: Closed; nothing left to do on this plan.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -824,3 +824,38 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Decision: approved
 - Reviewed implementation commit: 0ccf5881c3ff5307d9b164f78620a3c715bf75cf
 - Confirmed by: human
+
+## Completion summary
+
+RoboRepo's hooks and permission rules no longer let an agent approve its own way out of the
+sandbox. Hook `allow` answers cover only the commands they were written for and never a call that
+asks to leave the sandbox; `allow`-bucket rules cover only read-only or self-guarding commands;
+RoboRepo's own Git calls run no program the inspected repository configures; installed hooks read
+the permission manifest and their modules from a snapshot that only `roborepo update` refreshes,
+and an agent's update prompts while the checkout's policy differs from the applied one; third-party
+packages need an explicit enable; portal pages refuse framing, package links drop non-http(s)
+URLs, and no GET route spends LLM quota. Landed in main through kirinmurphy/roborepo-alpha#127.
+
+## Verification
+
+- Landed: main 80f85424a14e07704d6f265816c0054ef606a2ae (squash of kirinmurphy/roborepo-alpha#127);
+  its tree is identical to the approved commit 0ccf5881c3ff5307d9b164f78620a3c715bf75cf.
+- Absorbing commit: 80f85424a14e07704d6f265816c0054ef606a2ae
+- Approved commit: 0ccf5881c3ff5307d9b164f78620a3c715bf75cf (human); approval fresh, branch tip
+  equals the approved commit, no authored commits after it.
+- Gate: CI push run on main at 80f85424 passed on all three legs (check ubuntu-latest, check
+  macos-latest, windows-installer). PR CI at 0ccf5881 had passed on the same three legs.
+- Focused checks on main at 80f85424, 2026-12-07: hook-policy-snapshot, protected-branch-push,
+  minimize-bash-output, agent-permission-defaults, repo-write-scope, codex-command-permission,
+  portal-pages and package-default-enabled checks passed.
+- Docs of record checked against main: `roborepo-cli.md` (`defaultEnabled` honored only for
+  built-in and Local packages), `agent-permissions.json` `inspect-install` description,
+  `config-control-panel.md` (`plans validate`, `plans repair` under `plan-store-commands`),
+  `root-domains.md` (`hook-snapshot/` in the state tree), `hooks-internals.md` (guard runs for
+  `push-code` in either bucket), `roborepo-development/SKILL.md` (edits apply after
+  `roborepo update`); no `/api/insights-llm` or `loadInsightsLlm` outside the test that asserts
+  the route is gone. `hook-policy-snapshot-check.mjs` is in the `ci` check group.
+- Implementation review at close: no findings; the landed tree is the reviewed tree, whose last
+  review Validator pass was clean.
+- Not verified: lead 11 was not watched in a live session (reach inferred from lead 4); browser
+  checks ran in the desktop app's built-in browser, not the developer's Chrome.
