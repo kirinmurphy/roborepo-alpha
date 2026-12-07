@@ -233,7 +233,7 @@ try {
   report = await run(scene, { onCommandStart: (command) => started.push(command.name) });
   assertSteps(report, { "post-merge": "failed", cleanup: "ok" });
   assert.deepEqual(started, ["Fails", "Passes"]);
-  assert.match(step(report, "post-merge").summary, /1 of 2 commands failed: Fails \(4\)/);
+  assert.match(step(report, "post-merge").summary, /1 of 2 commands failed: Fails \(exit 4\)/);
   assert.equal(report.safeToArchive, false);
   assertGone(scene);
   console.log("✓ A failing post-merge command is reported; cleanup still ran, and the session is not marked safe to archive.");
@@ -265,25 +265,28 @@ try {
   scene = mergedScene("pending-retirement");
   const pendingId = randomUUID();
   const pendingFile = path.join(stateRoot, "worktree-cleanup", "transactions", `${pendingId}.json`);
-  report = await run(scene, {
-    stop: async (worktreePath) => {
-      const name = path.basename(git(worktreePath, "rev-parse", "--absolute-git-dir"));
-      git(scene.root, "worktree", "remove", worktreePath);
-      const now = Date.now();
-      write(pendingFile, JSON.stringify({
-        id: pendingId, state: "checkout-removed", scope: "proof",
-        target: { repositoryId: fs.realpathSync(scene.root), path: worktreePath, name, branch: scene.branch, tip: scene.head },
-        createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 7 * 86400000).toISOString(),
-      }));
-      git(scene.root, "reset", "--quiet", "--hard", "HEAD~1");
-      return { ok: true, supported: true, warnings: [], servers: [] };
-    },
-  });
-  assertSteps(report, { cleanup: "refused" });
-  assert.match(step(report, "cleanup").summary, /could not be proven again/);
-  assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
-  assert.equal(report.safeToArchive, false);
-  fs.rmSync(pendingFile, { force: true });
+  try {
+    report = await run(scene, {
+      stop: async (worktreePath) => {
+        const name = path.basename(git(worktreePath, "rev-parse", "--absolute-git-dir"));
+        git(scene.root, "worktree", "remove", worktreePath);
+        const now = Date.now();
+        write(pendingFile, JSON.stringify({
+          id: pendingId, state: "checkout-removed", scope: "proof",
+          target: { repositoryId: fs.realpathSync(scene.root), path: worktreePath, name, branch: scene.branch, tip: scene.head },
+          createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 7 * 86400000).toISOString(),
+        }));
+        git(scene.root, "reset", "--quiet", "--hard", "HEAD~1");
+        return { ok: true, supported: true, warnings: [], servers: [] };
+      },
+    });
+    assertSteps(report, { cleanup: "refused" });
+    assert.match(step(report, "cleanup").summary, /could not be proven again/);
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
+    assert.equal(report.safeToArchive, false);
+  } finally {
+    fs.rmSync(pendingFile, { force: true });
+  }
   console.log("✓ A pending branch retirement is not retried once a base reset leaves the branch's landing unproven.");
 
   // The primary checkout has another branch checked out: main moves through fetch main:main.

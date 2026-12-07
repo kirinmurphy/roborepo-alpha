@@ -98,7 +98,7 @@ function runOne(cwd, argv, timeoutMs, graceMs) {
     child.on("close", (code, signal) => finish({
       code,
       timedOut,
-      error: timedOut ? `did not finish within ${Math.round(timeoutMs / 1000)}s and was stopped${signal ? ` by ${signal}` : ""}` : signal ? `stopped by ${signal}` : null,
+      error: timedOut ? `did not finish within ${Math.round(timeoutMs / 1000)}s${signal ? ` and was stopped by ${signal}` : ""}` : signal ? `stopped by ${signal}` : null,
       output,
     }));
   });

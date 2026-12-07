@@ -201,7 +201,7 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
     const results = await runPostMergeCommands(primary, declared.commands, { onStart: d.onCommandStart });
     const failed = results.filter((result) => !result.ok);
     report.add("post-merge", failed.length ? "failed" : "ok", failed.length
-      ? `${failed.length} of ${results.length} command${results.length === 1 ? "" : "s"} failed: ${failed.map((result) => `${result.name} (${result.exitCode ?? result.error})`).join(", ")}`
+      ? `${failed.length} of ${results.length} command${results.length === 1 ? "" : "s"} failed: ${failed.map((result) => `${result.name} (${result.error ?? `exit ${result.exitCode}`})`).join(", ")}`
       : `ran ${results.map((result) => result.name).join(", ")}`, { results });
   }
 
