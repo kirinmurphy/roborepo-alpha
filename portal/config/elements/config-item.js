@@ -22,6 +22,15 @@ const STATUS_BADGE_CLASS = {
   inactive: "badge-info",
 };
 
+// Whether `url` is an absolute http or https address, the only kind a package link may be.
+function isWebUrl(url) {
+  try {
+    return ["http:", "https:"].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
 // tpl-badge's root element IS the data-slot="text" node, and portalFillSlots only matches
 // descendants — so this sets textContent directly instead of going through fill(). A badge is
 // either a bare status string or { text, status, title } when its words differ from the status key.
@@ -145,9 +154,12 @@ class ConfigItemElement extends HTMLElement {
     // urls[] entry. Items with more than one URL only expose that first one via the portal — any
     // additional related links must be reachable from that page instead (e.g. its README).
     const linkEl = row.querySelector('[data-slot="link-icon"]');
-    if (item.urls && item.urls.length) {
-      linkEl.href = item.urls[0].url;
-      linkEl.title = item.urls[0].url;
+    // Only an http or https link becomes an anchor: any other scheme (`javascript:`) would run
+    // in this page when clicked. The server drops those too; this is the page's own check.
+    const link = (item.urls || []).map((entry) => entry?.url).find(isWebUrl);
+    if (link) {
+      linkEl.href = link;
+      linkEl.title = link;
       linkEl.hidden = false;
     }
 

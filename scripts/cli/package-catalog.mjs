@@ -454,11 +454,28 @@ function normalizePackage(pkg, { file, root, origin }) {
     requires: normalizeRelation(pkg, "requires"),
     recommends: normalizeRelation(pkg, "recommends"),
     resources,
+    urls: webLinks(pkg.urls),
     components: resources.map((resource) => componentResource(resource, root)).filter(Boolean),
     sourceRoot: root,
     sourceFile: file,
     origin,
   };
+}
+
+// The links a package shows on the Agents page. Only http and https entries are kept: the page
+// puts the first one in an anchor, and any other scheme (`javascript:`, `data:`, `file:`) would
+// run script in the portal or open a local file when clicked. A package's manifest is written by
+// whoever published it, so the entry is dropped rather than trusted.
+export function webLinks(urls) {
+  if (!Array.isArray(urls)) return [];
+  return urls.filter((entry) => {
+    if (!entry || typeof entry.url !== "string") return false;
+    try {
+      return ["http:", "https:"].includes(new URL(entry.url).protocol);
+    } catch {
+      return false;
+    }
+  });
 }
 
 function normalizePresentation(pkg) {

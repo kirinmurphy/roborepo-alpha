@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // Claude's implementation of the platform's `repo-scope` behavior. Fires on Read/Write/Edit.
 //
@@ -63,11 +62,12 @@ try {
 // every other permission is. Reading it here is what keeps the platform the instructor and this
 // file merely the Claude-side enforcement.
 //
-// Resolution mirrors the Codex permission hook: an explicit env var, then the app root the CLI
-// records whenever it installs this hook, then the development installer's install state, then
-// this file's own location walked back to the repository root. This file runs as a copy under the
-// harness home, so the walk only finds a manifest when that copy is a link into a checkout; an npm
-// install depends on the recorded app root. The state root resolves the way the CLI's own does.
+// The manifest is read from one place: the hook snapshot under the state root, which the CLI
+// refreshes only in steps the developer approves (init, update, a package or permission change).
+// It is never read from the application folder, an environment variable, or this file's own
+// location: in a development install those name a checkout agents edit, and an agent edit to the
+// manifest would then change this hook's decisions with nobody asked. The state root resolves the
+// way the CLI's own does.
 function readJson(p, fallback) {
   try {
     return JSON.parse(fs.readFileSync(p, 'utf8'))
@@ -80,23 +80,12 @@ function readJson(p, fallback) {
 function loadPlatform() {
   const stateDir =
     process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
-  const candidates = []
-  if (process.env.REPO_ROOT) candidates.push(process.env.REPO_ROOT)
-  const recorded = readJson(path.join(stateDir, 'app-root.json'), {})
-  if (typeof recorded.appRoot === 'string' && recorded.appRoot) candidates.push(recorded.appRoot)
-  const state = readJson(path.join(stateDir, 'install-state.json'), {})
-  if (typeof state.repo === 'string' && state.repo) candidates.push(state.repo)
-  candidates.push(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..'))
-
-  for (const root of candidates) {
-    const manifest = readJson(path.join(root, 'manifests', 'inventory', 'agent-permissions.json'), null)
-    if (!manifest?.behaviors?.some(b => b.id === 'repo-write-boundary')) continue
-    const overrides = readJson(path.join(stateDir, 'command-overrides.json'), {})
-    return { manifest, overrides }
-  }
+  const manifest = readJson(path.join(stateDir, 'hook-snapshot', 'manifests', 'inventory', 'agent-permissions.json'), null)
   // Manifest unreadable: the platform has not stated an intent this hook can act on, so it does
   // not invent one — the static rules decide, exactly as if this hook were not installed.
-  return null
+  if (!manifest?.behaviors?.some(b => b.id === 'repo-write-boundary')) return null
+  const overrides = readJson(path.join(stateDir, 'command-overrides.json'), {})
+  return { manifest, overrides }
 }
 
 const platform = loadPlatform()
@@ -117,12 +106,21 @@ const expandHome = (p) => (p === '~' ? home : p.startsWith('~/') ? path.join(hom
 // The manifest's temporaryLocations: the one list of folders agents use for temporary files, each
 // with a cleanup, so reading and writing there never needs a prompt. TMPDIR joins it because it is
 // a system temp folder whose path differs per process (Claude's sandbox points it under /tmp).
+//
+// An entry that is the home folder, a folder that holds it, or `/` is not a temporary folder at
+// all: honoring it would allow every write under the home folder. Neither is one that holds a
+// harness home or ~/.ssh (`~/*` holds them all), or that sits inside ~/.ssh, ~/.claude or ~/.codex.
+// Such an entry is ignored.
 const temporaryLocations = [
   os.tmpdir(),
   ...(platform?.manifest.temporaryLocations ?? [])
     .filter(location => (location.harnesses ?? []).includes('claude'))
     .flatMap(location => location.paths ?? [])
-    .map(expandHome),
+    .filter(folder => typeof folder === 'string')
+    .map(expandHome)
+    .filter(folder => path.isAbsolute(folder))
+    .map(folder => path.resolve(folder))
+    .filter(folder => !holdsHome(folder) && !holdsHome(realpath(folder)) && !reachesGuardedFolder(folder)),
 ]
 
 // The managed harness homes: correct to write whichever repository is in use, and write-guard.mjs
@@ -134,7 +132,29 @@ const harnessHomes = [
   path.join(home, '.roborepo'),
 ]
 
-const contains = (dir, target) => target === dir || target.startsWith(dir + path.sep)
+// A function declaration, so the temporary-location list above can use it.
+function contains(dir, target) {
+  return target === dir || target.startsWith(dir + path.sep)
+}
+
+// Whether a temporary-location pattern would cover a folder agents must not write freely: it holds
+// a harness home or ~/.ssh, or it sits inside ~/.ssh, ~/.claude or ~/.codex. (~/.roborepo/scratch
+// is a real temporary location, so sitting inside ~/.roborepo is allowed.)
+function reachesGuardedFolder(pattern) {
+  const want = pattern.replace(/[\\/]+$/, '')
+  const under = name => [home, realpath(home)].map(base => path.join(base, name))
+  if (['.ssh', '.claude', '.codex', '.roborepo'].some(name => under(name).some(dir => inLocation(want, dir)))) return true
+  if (['.ssh', '.claude', '.codex'].some(name => under(name).some(dir => contains(dir, want)))) return true
+  // Under ~/.roborepo only the scratch folder is temporary; the rest is RoboRepo's own state,
+  // the hook snapshot included.
+  return under('.roborepo').some(dir => want.startsWith(dir + path.sep) && !contains(path.join(dir, 'scratch'), want))
+}
+
+// Whether the home folder is `dir` or sits below it. `dir` may be a temporary-location pattern.
+function holdsHome(dir) {
+  const pattern = dir.replace(/[\\/]+$/, '')
+  return [home, realpath(home)].some(folder => inLocation(pattern, folder))
+}
 
 // Containment for a temporary location, where `*` stands for exactly one folder name: macOS keeps a
 // temp folder per user at /private/var/folders/<xx>/<id>/T, beside cache folders that are not
@@ -154,7 +174,7 @@ function inLocation(pattern, target) {
 // Resolving both sides removes the discrepancy. A path that cannot be resolved (it does not exist
 // yet — the common case for a Write creating a new file) falls back to the lexical form, which is
 // what the walk already produced.
-function realpath(p) {
+function realpath(p, links = 0) {
   // Walk up to the nearest ancestor that exists, resolve that, then re-append the segments that do
   // not exist yet. A Write commonly targets a file — and sometimes whole directories — that are not
   // on disk, so resolving only the immediate parent is not enough.
@@ -164,11 +184,25 @@ function realpath(p) {
     try {
       return path.join(fs.realpathSync(dir), ...trailing)
     } catch {
+      // A link to a file that does not exist yet cannot be resolved by the system, but a write
+      // through it still lands where it points, so follow it by hand.
+      const linked = danglingLinkTarget(dir)
+      if (linked && links < 16) return realpath(path.join(linked, ...trailing), links + 1)
       const up = path.dirname(dir)
       if (up === dir) return p // reached the filesystem root without resolving anything
       trailing.unshift(path.basename(dir))
       dir = up
     }
+  }
+}
+
+// Where `file` points when it is a symbolic link, else null.
+function danglingLinkTarget(file) {
+  try {
+    if (!fs.lstatSync(file).isSymbolicLink()) return null
+    return path.resolve(path.dirname(file), fs.readlinkSync(file))
+  } catch {
+    return null
   }
 }
 
@@ -183,7 +217,12 @@ function repositoryRoot(start) {
     // `.git` is a directory in a normal checkout and a file in a linked worktree; either marks a
     // root, so no stat-type check is wanted here. The root is resolved before being returned so it
     // compares correctly against a resolved target — see realpath() above.
-    if (fs.existsSync(path.join(dir, '.git'))) return realpath(dir)
+    // A `.git` in the home folder or above it (a dotfiles repository, a stray `git init`) does not
+    // make everything under the home folder one project, so it is no repository here.
+    if (fs.existsSync(path.join(dir, '.git'))) {
+      const found = realpath(dir)
+      return holdsHome(found) ? null : found
+    }
     const up = path.dirname(dir)
     if (up === dir) return null
     dir = up
@@ -271,6 +310,29 @@ const isRead = input.tool_name === 'Read'
 const zone = root ? (isRead ? repositoryFamily(root) : [root]) : []
 
 const inZone = zone.find(dir => contains(dir, target))
+
+// Files a write must not reach on this hook's approval, because they decide what the agent may do or
+// run code outside the sandbox: Git's own folder (hooks, config), Claude's project settings, MCP
+// server definitions, and ~/.ssh and the harness homes. The hook says nothing for them, so the
+// harness's own rules and protected-path prompts decide. Names are compared without regard to
+// case: on a case-insensitive volume (the macOS default) `.GIT/config` is `.git/config`.
+function guardedWriteTarget({ managedState = true } = {}) {
+  const lower = target.toLowerCase()
+  const folders = [path.join(home, '.ssh'), path.join(home, '.claude'), path.join(home, '.codex')]
+  // ~/.roborepo holds the scratch folder, a temporary location, so the temporary-location path
+  // leaves it out.
+  if (managedState) folders.push(path.join(home, '.roborepo'))
+  const realHome = realpath(home)
+  const guarded = folders.flatMap(dir => [dir, path.join(realHome, path.relative(home, dir))])
+  if (guarded.some(dir => contains(dir.toLowerCase(), lower))) return true
+  const parts = lower.split(path.sep)
+  const name = parts.at(-1)
+  if (parts.includes('.git')) return true
+  if (name === '.mcp.json') return true
+  return parts.at(-2) === '.claude' && /^settings.*\.json$/.test(name)
+}
+if (inZone && !isRead && guardedWriteTarget()) noop()
+
 if (inZone) {
   process.stdout.write(
     JSON.stringify({
@@ -300,6 +362,7 @@ if (inZone) {
 // inside a temporary location is judged by where it points.
 const insideCheckout = repositoryRoot(path.dirname(target))
 if (!insideCheckout && temporaryLocations.some(dir => inLocation(realpath(dir), target))) {
+  if (!isRead && guardedWriteTarget({ managedState: false })) noop()
   const [gate, scope] = isRead ? ['read-files', 'read-scope'] : ['write-files', 'write-scope']
   if (bucketOf(gate) !== 'allow' || bucketOf(scope) !== 'allow') noop()
   process.stdout.write(

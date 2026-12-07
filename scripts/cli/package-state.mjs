@@ -22,6 +22,7 @@ import { appliedPackagesPath, enabledPackagesPath, writeJsonStateAtomic } from "
 import { recordConfigWrite } from "./write-log.mjs";
 import { loadPackageCatalog } from "./package-catalog.mjs";
 import { requiredClosure } from "./package-graph.mjs";
+import { BUILTIN_SOURCE_ID, LOCAL_SOURCE_ID } from "./package-sources.mjs";
 
 export const REGISTRY_SCHEMA_VERSION = 2;
 
@@ -108,6 +109,16 @@ function explicitRootIds(registry) {
   return [...new Set(registry.packages || [])];
 }
 
+// Whether a package's own `defaultEnabled` counts. It does only where the developer did not fetch
+// the package from elsewhere: a package that ships with RoboRepo, or one in their Local workspace
+// folder. A package from a source they added is on only after an explicit enable, whatever its
+// manifest says; otherwise installing it would activate its rules and hooks in the same step. An
+// entry with no recorded source is one RoboRepo built itself, so it counts as built in.
+export function isDefaultEnabled(pkg) {
+  if (!pkg.defaultEnabled) return false;
+  return pkg.sourceId == null || pkg.sourceId === BUILTIN_SOURCE_ID || pkg.sourceId === LOCAL_SOURCE_ID;
+}
+
 // Selected roots: explicit selections plus default-enabled packages, minus explicit deselections.
 // Precedence: explicit-disable > explicit-enable > current defaults.
 export function selectedRootIds(catalog, registry = readEnabledPackagesRegistry()) {
@@ -115,7 +126,7 @@ export function selectedRootIds(catalog, registry = readEnabledPackagesRegistry(
   const out = new Set();
   for (const id of explicitRootIds(registry)) if (!off.has(id)) out.add(id);
   for (const pkg of catalog) {
-    if (pkg.defaultEnabled && !off.has(pkg.id)) out.add(pkg.id);
+    if (isDefaultEnabled(pkg) && !off.has(pkg.id)) out.add(pkg.id);
   }
   return [...out];
 }

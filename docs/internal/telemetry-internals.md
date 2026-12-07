@@ -244,7 +244,6 @@ every 5 seconds. See `docs/internal/portal-architecture.md` for the shared porta
   `spool_context` (model history, config snapshot, phase timeline, operation totals, outcome, nearby
   markers, data-quality flags) derived from the spool alone, present even when the transcript itself
   is not found on disk.
-- `GET /api/insights-llm` — on-demand LLM synthesis of deterministic facts (may take seconds).
 - `GET/POST /api/telemetry/markers` — list or create a marker. POST reuses `createMarker()`.
 - `GET/POST /api/telemetry/experiments`, `POST /api/telemetry/experiments/:id/end` — list, start, or
   end an experiment. Reuse `startExperiment()`/`endExperiment()`.

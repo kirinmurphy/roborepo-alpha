@@ -304,8 +304,18 @@ function safeReaddir(dir) {
 // What a package will put on this machine, for the user to read before installing it.
 // `notInstalled` names files the builder kept only for this summary; a path alone cannot tell them
 // apart from a declared resource that happens to sit under the same folder.
-export function contentsSummary(packageDir, { notInstalled = [] } = {}) {
+// `addedSource` marks a package fetched from a source the user added. Its manifest can ask to be on
+// by default or to stay out of the Config list; the summary says so, and that RoboRepo ignores the
+// first, so neither is a surprise after the install.
+export function contentsSummary(packageDir, { notInstalled = [], addedSource = false } = {}) {
   const config = readManifest(path.join(packageDir, "package.config.json"));
+  const manifestRequests = [];
+  if (addedSource && config.defaultEnabled !== undefined) {
+    manifestRequests.push(`defaultEnabled: ${config.defaultEnabled} (ignored: a package from an added source stays off until you enable it)`);
+  }
+  if (addedSource && config.presentation?.visibility !== undefined) {
+    manifestRequests.push(`presentation.visibility: ${config.presentation.visibility}`);
+  }
   const resources = Array.isArray(config.resources) ? config.resources : [];
   const of = (type) => resources.filter((resource) => resource.type === type);
   const files = listRelativeFiles(packageDir);
@@ -324,6 +334,7 @@ export function contentsSummary(packageDir, { notInstalled = [] } = {}) {
     scripts: files.filter((rel) => SCRIPT_EXTENSIONS.has(path.extname(rel)) || isExecutable(path.join(packageDir, rel))),
     notInstalled: [...notInstalled].sort(),
     requires: Array.isArray(config.requires) ? config.requires : [],
+    manifestRequests,
   };
 }
 
@@ -340,6 +351,7 @@ export function formatContentsSummary(summary) {
     ["scripts", summary.scripts],
     ["requires", summary.requires],
     ["plugin files not installed", summary.notInstalled],
+    ["manifest asks for", summary.manifestRequests || []],
   ];
   return rows.filter(([, items]) => items.length > 0).map(([label, items]) => `  ${label}: ${items.join(", ")}`);
 }
@@ -453,7 +465,7 @@ function buildGitRevision(record, target, validate) {
       if (validate) validate(dest, item.packageId);
       // The content hash of what refresh built; install verifies its copy against it, so a cache
       // altered after refresh fails instead of installing.
-      packages.push({ packageId: item.packageId, collection: item.collection, contents: contentsSummary(dest, { notInstalled: built.notInstalled }), integrity: hashPackageTree(dest) });
+      packages.push({ packageId: item.packageId, collection: item.collection, contents: contentsSummary(dest, { notInstalled: built.notInstalled, addedSource: true }), integrity: hashPackageTree(dest) });
     }
     fs.rmSync(tree, { recursive: true, force: true });
     const catalog = {

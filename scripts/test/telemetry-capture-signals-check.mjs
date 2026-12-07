@@ -26,6 +26,8 @@ try {
   testEditBetweenPassingRunsIsSinceLastTest();
   testCodexApplyPatchCountsAsEdit();
   testShellEditOnCleanTreeIsSinceLastTest();
+  testCaptureRunsNoProgramFromRepositoryConfig();
+  testTelemetryFoldersAndFilesArePrivate();
   console.log("telemetry capture signals: checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -233,4 +235,59 @@ function testShellEditOnCleanTreeIsSinceLastTest() {
 
   const flags = spoolRecords("codex").filter((r) => r.session_id === sessionId && r.operation?.category === "test").map((r) => r.intervening.edit_since_last_test);
   assert.deepEqual(flags, [false, true]);
+}
+
+// Capture reads Git state in whatever repository the agent works in, from a hook that runs outside
+// the sandbox. That repository's config must not make those reads run a program: here fsmonitor and
+// a clean filter point at a probe that records that it ran.
+function testCaptureRunsNoProgramFromRepositoryConfig() {
+  const repo = path.join(tmp, "probed-repo");
+  const markers = path.join(tmp, "markers");
+  fs.mkdirSync(repo);
+  fs.mkdirSync(markers);
+  const probe = path.join(tmp, "probe.sh");
+  fs.writeFileSync(probe, `#!/bin/sh\n: > "${markers}/$1"\nshift\nexec cat "$@"\n`, { mode: 0o755 });
+  const git = (...args) => assert.equal(spawnSync("git", args, { cwd: repo, encoding: "utf8" }).status, 0, `git ${args.join(" ")}`);
+  git("init", "-q");
+  fs.writeFileSync(path.join(repo, ".gitattributes"), "*.txt filter=probe\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "one\n");
+  git("add", ".");
+  git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "init");
+  git("config", "core.fsmonitor", `${probe} fsmonitor`);
+  git("config", "filter.probe.clean", `${probe} clean`);
+  const ran = () => fs.readdirSync(markers).sort();
+  let clock = Date.now() / 1000 + 120;
+  const touch = () => fs.utimesSync(path.join(repo, "a.txt"), clock, clock += 60);
+
+  // Armed: the same read made with plain Git runs both probes.
+  touch();
+  spawnSync("git", ["diff", "--stat", "HEAD"], { cwd: repo, encoding: "utf8" });
+  assert.deepEqual(ran(), ["clean", "fsmonitor"], "plain git diff runs the probes");
+  for (const name of ran()) fs.rmSync(path.join(markers, name));
+
+  touch();
+  const base = { session_id: "sess-probed-repo", cwd: repo };
+  capture(base, { event: "SessionStart" });
+  capture({ ...base, tool_name: "Bash", tool_use_id: "tu_p1", tool_input: { command: "npm test" } }, { event: "PreToolUse" });
+  const record = spoolRecords().find((r) => r.session_id === base.session_id && r.event === "PreToolUse");
+  assert.match(record.intervening.diff_fingerprint, /^[a-f0-9]+$/, "capture still fingerprints the diff");
+  assert.deepEqual(ran(), [], "capture ran no program from the repository's config");
+}
+
+// The spool and collector record what ran in each session, so only this user can read them.
+function testTelemetryFoldersAndFilesArePrivate() {
+  if (process.platform === "win32") return;
+  const mode = (file) => fs.statSync(file).mode & 0o777;
+  const telemetry = path.join(tmp, ".roborepo/telemetry");
+  // A folder an earlier version left group- and world-readable is closed by the next capture.
+  for (const dir of ["spool", "collector"]) fs.chmodSync(path.join(telemetry, dir), 0o755);
+  fs.rmSync(path.join(telemetry, "spool", "claude.jsonl"), { force: true });
+  const base = { session_id: "sess-private-files", cwd: repoRoot };
+  capture(base, { event: "SessionStart" });
+  capture({ ...base, tool_name: "Bash", tool_use_id: "tu_m1", tool_input: { command: "npm test" } }, { event: "PreToolUse" });
+  for (const dir of ["spool", "collector"]) assert.equal(mode(path.join(telemetry, dir)), 0o700, `the ${dir} folder is private`);
+  assert.equal(mode(path.join(telemetry, "spool", "claude.jsonl")), 0o600, "a new spool file is private");
+  const collected = fs.readdirSync(path.join(telemetry, "collector"), { withFileTypes: true }).filter((entry) => entry.isFile());
+  assert.ok(collected.length > 0, "captures wrote collector files");
+  for (const entry of collected) assert.equal(mode(path.join(telemetry, "collector", entry.name)), 0o600, `collector file ${entry.name} is private`);
 }

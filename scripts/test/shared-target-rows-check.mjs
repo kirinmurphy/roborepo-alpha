@@ -3,6 +3,7 @@
 // entries, and ~/.codex/hooks/ and ~/.claude/hooks/ take package scripts. These checks prove the
 // `hook_fragment` and `managed_files` manifest rows install core hooks beside package hooks without
 // moving them (Codex keys trust by position), and remove only what RoboRepo wrote.
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -358,24 +359,27 @@ function standalonePermissionManifestDiscovery() {
   const installed = path.join(home, "permission-check.mjs");
   fs.copyFileSync(sourcePath, installed);
   const input = JSON.stringify({ tool_name: "exec_command", tool_input: { command: "git push --force origin main" } });
-  const cleanEnv = { ...env };
-  delete cleanEnv.REPO_ROOT;
-  delete cleanEnv.ROBOREPO_STATE_ROOT;
-  delete cleanEnv.ROBOREPO_STATE_ROOT;
-  function decision(script, overrides) {
-    const result = spawnSync(process.execPath, [script], { env: { ...cleanEnv, ...overrides }, input, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout).hookSpecificOutput.permissionDecision;
+  // The hook reads its manifest only from the snapshot under the state root. Nothing else names a
+  // manifest it will use: not REPO_ROOT, not the recorded app root or install state, and not the
+  // checkout its own file sits in.
+  const empty = path.join(home, "no-snapshot");
+  fs.mkdirSync(empty, { recursive: true });
+  for (const [file, key] of [["app-root.json", "appRoot"], ["install-state.json", "repo"]]) {
+    fs.writeFileSync(path.join(empty, file), JSON.stringify({ [key]: repoRoot }));
   }
-  assert.equal(decision(sourcePath, {}), "deny", "provider source finds its checkout manifest without install state");
-  assert.equal(decision(installed, {}), "deny", "missing manifest denies instead of relying on a confirmation prompt");
-  assert.equal(decision(installed, { REPO_ROOT: repoRoot }), "deny", "explicit repository root works for standalone copy");
-  for (const variable of ["ROBOREPO_STATE_ROOT"]) {
-    for (const [file, key] of [["app-root.json", "appRoot"], ["install-state.json", "repo"]]) {
-      const state = path.join(home, variable, file.replace(".json", ""));
-      fs.mkdirSync(state, { recursive: true });
-      fs.writeFileSync(path.join(state, file), JSON.stringify({ [key]: repoRoot }));
-      assert.equal(decision(installed, { [variable]: state }), "deny", `${variable} discovers ${file}`);
-    }
+  function reason(script, overrides) {
+    const result = spawnSync(process.execPath, [script], { env: { ...env, ROBOREPO_STATE_ROOT: empty, ...overrides }, input, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout).hookSpecificOutput;
+    assert.equal(output.permissionDecision, "deny");
+    return output.permissionDecisionReason;
+  }
+  const missing = /manifest not found .*hook-snapshot/;
+  assert.match(reason(sourcePath, {}), missing, "the provider source does not read the checkout it sits in");
+  assert.match(reason(installed, {}), missing, "a missing snapshot denies instead of relying on a confirmation prompt");
+  assert.match(reason(installed, { REPO_ROOT: repoRoot }), missing, "REPO_ROOT is not a source of policy");
+  const seeded = seedHookSnapshot(path.join(home, "with-snapshot"));
+  for (const script of [sourcePath, installed]) {
+    assert.match(reason(script, { ROBOREPO_STATE_ROOT: seeded }), /"git push --force" is deny/, "the snapshot's manifest decides");
   }
 }

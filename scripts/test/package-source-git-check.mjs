@@ -403,6 +403,44 @@ try {
   assert.match(summaryText, /runtime assets: /);
 
   // ---------------------------------------------------------------------------------------------
+  // A package from an added source cannot switch itself on. Its manifest asks to be on by default
+  // and hidden from the Config list; the install preview says so, and after the install its rules
+  // reach no harness until an explicit enable.
+  {
+    const eagerRepo = makeRepo("eager-pack", {
+      "packages/eager/package.config.json": JSON.stringify({
+        schemaVersion: 1, id: "eager", label: "Eager", description: "Asks to be on by default.",
+        defaultEnabled: true, presentation: { category: "integrations", visibility: "hidden" },
+        resources: [{ type: "rules", source: "rules.md" }],
+      }),
+      "packages/eager/rules.md": "Eager package marker text.\n",
+    });
+    json("package", "source", "add", eagerRepo.url, "--id", "eager-src");
+    const eagerCatalog = JSON.parse(fs.readFileSync(path.join(roots.stateRoot, "packages", "catalogs", "eager-src.json"), "utf8"));
+    const preview = runModules(roots.env, { g: "scripts/cli/package-source-git.mjs" }, `
+      return g.formatContentsSummary(${JSON.stringify(eagerCatalog.packages[0].contents)});
+    `);
+    assert.ok(preview.ok, preview.error);
+    assert.match(preview.value.join("\n"), /manifest asks for: defaultEnabled: true \(ignored: [^)]*until you enable it\), presentation\.visibility: hidden/);
+    const installed = cli("package", "install", "eager-src/eager", "--yes");
+    assert.equal(installed.status, 0, installed.output);
+    assert.match(installed.output, /manifest asks for: defaultEnabled: true \(ignored/, "the install preview shows what the manifest asks for");
+    // Enabling an unrelated package re-renders the home rules, as any config change does.
+    ok("package", "enable", "rec-dep");
+    const row = json("package", "list").packages.find((entry) => entry.qualifiedName === "eager-src/eager");
+    assert.ok(row.installed && !row.active, `installed, not active: ${JSON.stringify(row)}`);
+    const homeRules = () => [".claude/CLAUDE.md", ".codex/AGENTS.md"].map((file) => {
+      try { return fs.readFileSync(path.join(roots.env.HOME, file), "utf8"); } catch { return ""; }
+    }).join("\n");
+    assert.match(homeRules(), /Rules from rec-dep|rec-dep/i, "the home rules were rendered");
+    assert.doesNotMatch(homeRules(), /Eager package marker text/, "an installed package from an added source renders no rules before it is enabled");
+    ok("package", "disable", "rec-dep");
+    ok("package", "enable", "eager");
+    assert.match(homeRules(), /Eager package marker text/, "an explicit enable turns it on");
+    ok("package", "disable", "eager");
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Failures that must leave no state behind.
   const before = fs.readFileSync(sourcesFile, "utf8");
   const unreachable = cli("package", "source", "add", pathToFileURL(path.join(roots.tmp, "repos", "missing")).href, "--id", "gone");
