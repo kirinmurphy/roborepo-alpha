@@ -8,6 +8,7 @@
 // telemetry, transcripts, and the final defineHarnessProvider wiring.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineHarnessProvider } from "../contract.mjs";
@@ -25,7 +26,7 @@ import { mcpRemove, mcpAddServer, mcpRemoveServer, mcpList } from "./mcp.mjs";
 import { hooksWriteRemove } from "./hooks-withdraw.mjs";
 import { transcriptStats } from "../transcript-parse.mjs";
 import { jsonConfigEdit } from "../config-edit/json.mjs";
-import { locateTranscript, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
+import { locateTranscriptIn, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
 
 const PACKAGES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "globals", "packages");
 
@@ -74,8 +75,15 @@ async function hooksRead({ hooksPath = resolveHarnessPath(claudeManifest, "rootC
   return hookRecordsFromFile(hooksPath, { trust: "not-required" });
 }
 
+// Claude names each transcript "<session_id>.jsonl" one level under projects/<encoded-cwd>/.
+const TRANSCRIPT_ROOT = path.join(os.homedir(), ".claude", "projects");
+
 function locate(sessionId) {
-  return locateTranscript(sessionId, "claude");
+  return locateTranscriptIn(sessionId, {
+    root: TRANSCRIPT_ROOT,
+    matches: (name, id) => name === id + ".jsonl",
+    maxDepth: 2,
+  });
 }
 
 // transcriptStats tolerates either harness's entry shape by design (a session's transcript should

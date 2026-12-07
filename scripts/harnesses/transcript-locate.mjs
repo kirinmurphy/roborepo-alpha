@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { mcpServerOf } from "./transcript-parse.mjs";
 
@@ -9,23 +8,17 @@ import { mcpServerOf } from "./transcript-parse.mjs";
 // error. Sizes + short previews only, consistent with the capture-side privacy posture (no full
 // tool results, no full prompts are ever returned).
 
-const HOME = os.homedir();
-const CLAUDE_PROJECTS = path.join(HOME, ".claude", "projects");
-const CODEX_SESSIONS = path.join(HOME, ".codex", "sessions");
 // How many characters of any message/tool text to surface. Enough to recognise the turn; never the
 // whole thing.
 const PREVIEW_CHARS = 280;
 
-// Find the transcript file for a session. Claude names the file "<session_id>.jsonl" under a
-// per-cwd project dir; Codex embeds the uuid in a dated rollout filename. We glob by walking the
-// known roots (shallow for Claude, recursive for Codex's date tree) rather than shelling out.
-export function locateTranscript(sessionId, harness) {
+// Find the transcript file for a session under a provider-owned root. Each harness provider
+// supplies where its transcripts live and how a filename names a session; this module knows
+// neither. `matches(name, sessionId)` tests a bare filename, and `maxDepth` bounds the walk (1 means
+// files directly in `root`). Returns the first match's absolute path, or null.
+export function locateTranscriptIn(sessionId, { root, matches, maxDepth }) {
   if (typeof sessionId !== "string" || !sessionId) return null;
-  if (harness === "codex") {
-    return findFile(CODEX_SESSIONS, (name) => name.includes(sessionId) && name.endsWith(".jsonl"), 6);
-  }
-  // Claude (default): exact "<id>.jsonl" one level under projects/<encoded-cwd>/.
-  return findFile(CLAUDE_PROJECTS, (name) => name === sessionId + ".jsonl", 2);
+  return findFile(root, (name) => matches(name, sessionId), maxDepth);
 }
 
 // Depth-limited file search returning the first match's absolute path, or null. Symlinks are not

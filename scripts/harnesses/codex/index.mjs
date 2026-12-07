@@ -2,6 +2,7 @@
 // stubGroups below are placeholders that throw until their behavior moves here from scripts/cli/.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineHarnessProvider } from "../contract.mjs";
@@ -20,7 +21,7 @@ import { addCodexMcpBlock, removeCodexMcpBlock, codexHasMcp, listCodexMcpServers
 import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs";
 import { tomlConfigEdit } from "../config-edit/toml.mjs";
 import { codexProjectInventory } from "./project-inventory.mjs";
-import { locateTranscript, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
+import { locateTranscriptIn, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -91,8 +92,15 @@ function wireCaptureHooks(hooksPath) {
   return hooksMerge(hooksPath, fragment);
 }
 
+// Codex embeds the session uuid in a rollout filename under a sessions/<yyyy>/<mm>/<dd>/ date tree.
+const TRANSCRIPT_ROOT = path.join(os.homedir(), ".codex", "sessions");
+
 function locate(sessionId) {
-  return locateTranscript(sessionId, "codex");
+  return locateTranscriptIn(sessionId, {
+    root: TRANSCRIPT_ROOT,
+    matches: (name, id) => name.includes(id) && name.endsWith(".jsonl"),
+    maxDepth: 6,
+  });
 }
 
 // Shares the same format-tolerant parser as Claude's provider — see the longer note in
