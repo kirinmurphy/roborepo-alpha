@@ -244,9 +244,13 @@ None.
       hid it — fixed (67d5f37a)
 - [x] The plan-suite guide described one hooks file and did not say the Paired Skills first column
       is enforced — fixed (67d5f37a)
+- [x] The plan-suite guide said the whole first column is enforced, but `/plan-write`'s mode-tied
+      loads are not — fixed (8ed65989)
 
 ### Verification
 - Validation pass 1 at 7678d346 (fresh-context subagent): 1 blocking, 1 actionable, both fixed
+- Validation pass 2 at 67d5f37a (fresh-context subagent): 1 actionable, fixed; its note on
+  subshell and `sudo` forms was also taken (8ed65989)
 - Base failure: `node scripts/test/package-catalog-check.mjs` fails with "tighten should be last in
   Code Conventions" on this branch and on `main` at 8d676be2 alike
 
