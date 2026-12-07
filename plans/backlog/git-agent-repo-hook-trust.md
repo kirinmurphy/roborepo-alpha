@@ -94,7 +94,7 @@ flowchart LR
   B -->|delivers to a local folder, which runs| F[Receiving repo's pre-receive and post-receive]
 ```
 
-Hooks each excluded command fired, measured with Git 2.54 under the agent settings. Only hooks
+Hooks fired by each excluded command, measured with Git 2.54 under the agent settings. Only hooks
 that `globals/system/git-hooks/` contains reach the chain; `reference-transaction` and
 `post-index-change` also fired, but the agent hooks folder has neither, so Git finds nothing to
 run.
@@ -119,19 +119,20 @@ line. The chain finds it from its own location, so no variable an agent sets can
 elsewhere, and agents cannot write to the harness homes from inside the sandbox. One trust covers
 every worktree, since they share the common directory.
 
-A `.git` file can name any Git directory, so a folder an agent writes can claim a trusted
+A `.git` file or link can name any Git directory, so a folder an agent writes can claim a trusted
 repository's common directory, and its own hook would then run (reproduced through a relative
-`core.hooksPath`). The chain trusts a checkout only when it is bound to that common directory:
+`core.hooksPath`). The chain therefore also requires the checkout to be one Git itself records for
+that repository: the real path of its **top level** (the folder `git rev-parse --show-toplevel`
+prints) must equal the real path of a `worktree` entry in `git worktree list --porcelain -z`.
+Git builds that list from the common directory and each linked worktree's own record, so a forged
+`.git` file, a `.git` link, or a crafted `worktrees/<name>` folder is not on it, and a worktree
+added with relative paths (`worktree.useRelativePaths`) is.
 
-| Checkout | Bound when |
-| --- | --- |
-| Primary | `<top level>/.git` is a directory and not a symbolic link, and it is the common directory |
-| Linked worktree | `<top level>/.git` is a file, not a symbolic link; the Git directory is `<common>/worktrees/<name>`; and that folder's `gitdir` file, resolved against the folder when it holds a relative path (`worktree.useRelativePaths`), names `<top level>/.git` |
-
-`<top level>/.git` is compared as written, without resolving a link in its last part. A folder
-whose `.git` file names the trusted repository's `.git` fails the first row, because its `.git` is
-a file; a `.git` that links to the trusted `.git` or to a worktree's `.git` file fails both rows;
-one that names a crafted worktree folder fails the second.
+A recorded worktree can still be written by an agent working elsewhere when it sits in a folder
+every session's sandbox may write: the system temp folders and the manifest's
+`temporaryLocations`. A worktree there, or one deleted from there without `git worktree prune` and
+then recreated, would pass. The chain does not trust a checkout whose top level is inside one of
+those folders.
 
 Commands, under the existing `roborepo git` namespace:
 
@@ -157,9 +158,12 @@ whatever the trust state, as today.
 
 ### Pushes to a local folder ask
 
-The push guard already resolves the one remote a push uses (`defaultRemote()`:
-`branch.<b>.pushRemote`, then `branch.<b>.remote`, then `remote.pushDefault`, then `origin`). Its
-`localTransport()` step also asks (Codex: denies, by its existing ask-to-deny rule) when any
+The push guard resolves the remote a push uses in `defaultRemote()`, but in the wrong order: it
+reads `branch.<b>.remote` before `remote.pushDefault`, where Git reads `branch.<b>.pushRemote`, then
+`remote.pushDefault`, then `branch.<b>.remote`, then `origin` (reproduced: with a hosted
+`branch.<b>.remote` and a local `remote.pushDefault`, a bare `git push` went to the local one). This
+plan puts `defaultRemote()` in Git's order, which also fixes which remote's default branch the
+protected-branch check reads. The guard's `localTransport()` step then also asks (Codex: denies, by its existing ask-to-deny rule) when any
 address for that remote is local, with the reason that the receiving repository's hooks would run:
 
 | Address read with | Covers |
@@ -168,8 +172,8 @@ address for that remote is local, with the reason that the receiving repository'
 | `git remote get-url --push --all <remote>` | Every push URL, after `pushInsteadOf` |
 
 Each address is classified by a copy of `isLocalGitRemote`: a path, a `file:` URL, or a Windows
-drive path is local; an scp-style `host:path` is not. As in `localRemoteRefusal`, a plain word with
-no folder of that name is not local: `ls-remote --get-url` echoes back a remote name it does not
+drive path is local; an scp-style `host:path` is not. As in `localRemoteRefusal`, a plain word is
+local only when a file or folder named `<word>` or `<word>.git` exists, the two names Git tries: `ls-remote --get-url` echoes back a remote name it does not
 know (`origin` in a repository with no remotes), and Git fails that push anyway. The guard imports
 only Node's own modules, so the classifier and that filter are copied, not imported.
 
@@ -183,9 +187,10 @@ only Node's own modules, so the classifier and that filter are copied, not impor
       `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` (`scripts/harnesses/claude/sandbox-settings.mjs`),
       `trusted` in `inspect-install`; re-render with
       `node scripts/build/render-agent-permissions.mjs`
-- [ ] `chain.sh`: the checkout binding check, the trust lookup, and the skip line; RoboRepo's own
-      checks unchanged
-- [ ] Push guard, both copies: the local-address step in `localTransport()`; the existing
+- [ ] `chain.sh`: the trust lookup, the recorded-worktree check, the temporary-folder exclusion,
+      and the skip line; RoboRepo's own checks unchanged
+- [ ] Push guard, both copies: `defaultRemote()` in Git's order, and the local-address step in
+      `localTransport()`; the existing
       `scripts/test/forge-provider-parity-check.mjs` keeps the copies identical
 - [ ] Uninstall removes both trust files; cover it in `scripts/test/managed-uninstall-check.mjs`
 - [ ] Docs listed under Documentation impact
@@ -194,28 +199,26 @@ only Node's own modules, so the classifier and that filter are copied, not impor
 
 ## Validation
 
-Regression tests, each failing on `main` before the change.
+New `scripts/test/agent-git-hook-trust-check.mjs`, under the agent Git settings. Regression cases
+fail on `main`; the others guard behavior that works today:
 
-New `scripts/test/agent-git-hook-trust-check.mjs`, under the agent Git settings:
-
-| Case | Expected |
-| --- | --- |
-| Push from an untrusted repository | Its `pre-push` does not run; the skip line prints |
-| Push after `roborepo git trust` | Its `pre-push` runs |
-| Push from a linked worktree of a trusted repository | Runs |
-| Folder whose `.git` file names the trusted `.git` | Does not run |
-| Folder whose `.git` file names a crafted `worktrees/<name>` | Does not run |
-| Folder whose `.git` is a symbolic link to the trusted `.git` | Does not run |
-| Folder whose `.git` is a symbolic link to a worktree's `.git` file | Does not run |
-| Linked worktree added with `worktree.useRelativePaths=true` | Runs |
-| `git pull --rebase` in an untrusted repository | `post-commit` and `post-rewrite` do not run |
-| Same push without the agent settings | Runs, trusted or not |
+| Case | Expected | Kind |
+| --- | --- | --- |
+| Push from an untrusted repository | Its `pre-push` does not run; the skip line prints | Regression |
+| `git pull --rebase` in an untrusted repository | `post-commit` and `post-rewrite` do not run | Regression |
+| Folder whose `.git` file names the trusted `.git` | Does not run | Regression |
+| Folder whose `.git` file names a crafted `worktrees/<name>` | Does not run | Regression |
+| Folder whose `.git` is a link to the trusted `.git`, or to a worktree's `.git` file | Does not run | Regression |
+| Worktree of a trusted repository inside a temporary folder | Does not run | Regression |
+| Push after `roborepo git trust` | Its `pre-push` runs | Guard |
+| Push from a linked worktree of a trusted repository, absolute or relative paths | Runs | Guard |
+| Same push without the agent settings | Runs, trusted or not | Guard |
 
 Other checks:
 
 | Test | Asserts |
 | --- | --- |
-| `scripts/test/protected-branch-push-check.mjs` | A push to a bare repository in a folder asks, and so do a `file://` URL, an `insteadOf` rewrite to a folder, and a second `pushurl` that is a folder; a push to an `https://` remote still allows |
+| `scripts/test/protected-branch-push-check.mjs` | A push to a bare repository in a folder asks, and so do a `file://` URL, an `insteadOf` rewrite to a folder, a second `pushurl` that is a folder, and a bare `git push` whose `remote.pushDefault` is local while `branch.<b>.remote` is hosted; a push to an `https://` remote still allows; with `remote.pushDefault` set, the protected-branch check reads that remote's default branch |
 | `scripts/test/codex-command-permission-check.mjs` | The Codex copy denies the same local pushes |
 | `scripts/test/agent-permission-defaults-check.mjs` | `trust` and `untrust` prompt on every harness and run outside the sandbox; `trusted` is allowed |
 | `scripts/test/managed-uninstall-check.mjs` | Uninstall removes both trust files |
@@ -237,6 +240,9 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
   files they call, live in the checkout (Husky, lefthook, a tracked `core.hooksPath` folder), an
   agent can again run code outside the sandbox through them. `roborepo git trust` says so when it
   asks, and `docs/user/reference/claude-hooks.md` says so beside the command.
+- **A trusted repository's worktree outside the temporary folders** is writable only by sessions
+  working in it, so another session's agent cannot reach it; a developer who gives an agent a
+  folder holding such a worktree gives it that repository's trust.
 - **A missing or unreadable trust file** means nothing is trusted, which fails closed.
 
 ## Open questions
@@ -290,16 +296,18 @@ Both questions block only `/plan-promote`.
 - 2026-12-06 — **A push to a local folder asks (agent).** It follows decision Q3 in `qvcupvu0`,
   which refused RoboRepo's own transfers to a local repository for the same reason. Ask rather
   than deny, because the developer may push to a local mirror on purpose.
-- 2026-12-06 — **Trust is per Git common directory, bound to the checkout (agent).** Every
-  worktree shares the common directory, so one command covers them all. Alternative: per remote
-  URL, which an agent can change in `.git/config`.
+- 2026-12-06 — **Trust is per Git common directory, limited to worktrees Git records (agent).**
+  Every worktree shares the common directory, so one command covers them all, and
+  `git worktree list` rejects every forged checkout tried. Alternatives: per remote URL, which an
+  agent can change in `.git/config`; and checking the `.git` file and the worktree's `gitdir`
+  record by hand, which needed special cases for links and relative paths.
 - 2026-12-06 — **The trust file sits in each harness home (agent).** The chain finds it from its
   own location, with no installer step and no variable to redirect it. Alternative: a file under
   RoboRepo's state root, whose path the chain would need from an environment variable or a file the
   installer writes.
-- 2026-12-06 — **The local-address check reuses the guard's own remote resolution (agent).** The
-  guard already knows which remote a push uses, so it needs only that remote's addresses and a
-  copy of the `isLocalGitRemote` classifier. Alternative: copying all of `localRemoteRefusal`,
-  whose push-default and group handling the guard does not need.
+- 2026-12-06 — **The local-address check reuses the guard's remote resolution, put in Git's order
+  (agent).** With `defaultRemote()` fixed, the guard knows which remote a push uses, so it needs
+  only that remote's addresses and a copy of the `isLocalGitRemote` classifier. Alternative:
+  copying all of `localRemoteRefusal`, which checks every remote when a push names none.
 - 2026-12-06 — **Commands are `roborepo git trust`, `untrust` and `trusted` (agent).** A
   `roborepo git hooks` namespace would sit beside the unrelated `roborepo git worktrees hook`.
