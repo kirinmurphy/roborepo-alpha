@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import { decideShellRequest, environmentShellsActAsBot } from './push-guard.mjs'
 import { decideFileRequest } from './write-scope.mjs'
 
@@ -16,5 +17,9 @@ const decision = request.kind === 'shell'
     ...context,
     shellsActAsBot: context.shellIdentity === 'environment' ? environmentShellsActAsBot : () => false,
   })
-  : decideFileRequest(request, context)
+  // This process runs in the host's folder, not the request's, so a relative path resolves against
+  // the request's cwd here.
+  : decideFileRequest(typeof request.filePath === 'string' && request.cwd
+    ? { ...request, filePath: path.resolve(request.cwd, request.filePath) }
+    : request, context)
 process.stdout.write(JSON.stringify(decision))

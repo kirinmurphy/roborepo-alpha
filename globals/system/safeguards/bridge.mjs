@@ -53,6 +53,14 @@ function refuse(why) {
 
 // The core's decision from a child process, or { error } when it did not give one.
 function runCore(input, { coreDir, timeLimitMs }) {
+  // Serialized before the spawn, so a request the host built with something JSON cannot carry (a
+  // circular reference) denies instead of throwing inside the promise.
+  let payload
+  try {
+    payload = JSON.stringify(input)
+  } catch (error) {
+    return Promise.resolve({ error: `the request could not be handed to the safeguards core (${error?.message ?? error})` })
+  }
   return new Promise((resolve) => {
     let settled = false
     // Declared before the spawn: a spawn that throws synchronously finishes before any timer is set.
@@ -89,6 +97,6 @@ function runCore(input, { coreDir, timeLimitMs }) {
       }
     })
     child.stdin.on('error', () => {})
-    child.stdin.end(JSON.stringify(input))
+    child.stdin.end(payload)
   })
 }

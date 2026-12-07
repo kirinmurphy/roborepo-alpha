@@ -105,6 +105,14 @@ try {
   assert.ok(Date.now() - started < 5000, "the hung core was stopped at its limit");
   const missing = await bridgeDecision(bash("git push origin feat"), options({ coreDir: path.join(tmp, "no-such-core") }));
   assert.equal(missing.decision, "deny", "a missing core is denied");
+  // A request JSON cannot carry denies rather than rejecting.
+  const circular = { kind: "shell", command: "git push origin feat", cwd: work };
+  circular.self = circular;
+  const unserializable = await bridgeDecision(bash("x"), options({ toRequest: () => circular }));
+  assert.equal(unserializable.decision, "deny", "a request that cannot be serialized is denied");
+  // A relative file path resolves against the request's cwd, not the host's folder.
+  const relative = await bridgeDecision({ tool: "write", args: {} }, options({ toRequest: () => ({ kind: "file-write", filePath: "notes.txt", cwd: work }) }));
+  assert.equal(relative?.decision, "allow", "a relative path inside the checkout is judged inside it");
   // A path Node refuses outright makes spawn throw synchronously; that denies too, never rejects.
   const unspawnable = await bridgeDecision(bash("git push origin feat"), options({ coreDir: `${tmp}/bad\0path` }));
   assert.equal(unspawnable.decision, "deny", "a core that cannot be started is denied");
