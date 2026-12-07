@@ -776,6 +776,8 @@ Live acceptance, after `roborepo update`:
   run for the first push: 422 passed, 2 failed. Rules drift was my fragment edit landing mid-run
   (`roborepo config rules --check` passes now). Base failure: `cli-surface-integration-check.mjs`
   fails the `sync-work-extra` menu assertion on main's checkout (1033aef3) too.
+- CI green at a3abc9857b6ce94dbb51759e956c04a99f8127bd on PR #141 (check on ubuntu-latest and
+  macos-latest, windows-installer); PR marked ready. CodeRabbit's review request was rate-limited.
 
 ### Result
 - Status: complete
