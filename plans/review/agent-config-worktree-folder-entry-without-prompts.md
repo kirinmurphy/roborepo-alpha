@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: "Run /plan-execute to fix the open Review finding: under RoboRepo's installed Codex profile, `roborepo delivery worktree` cannot write `.git` even after Codex reruns it outside the sandbox, so Codex cannot create a worktree. Choose the fix (Decision Log), land it on this plan's branch, then /plan-review and /plan-close."
+next_action: "Run /plan-review on PR #141 (Codex creates worktrees through profile grants, protected branches read-only). After it merges and the owner runs `roborepo update` from main, the owner reruns the Codex live check (interactive `codex` in the primary checkout runs `roborepo delivery worktree <probe>` and writes a file there, no prompt), then /plan-close."
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -417,8 +417,11 @@ examples, and at the case study below for the reasoning.
       with this branch's hook loaded through `--settings` (see Not tested); the installed-config and
       desktop and Codex runs wait for the merged install; see After merge.
 
-- [ ] Make `roborepo delivery worktree` work in Codex under RoboRepo's installed `managed-workspace`
-      profile, then rerun the Codex live check below. See the open finding under Review.
+- [x] Make `roborepo delivery worktree` work in Codex under RoboRepo's installed `managed-workspace`
+      profile, then rerun the Codex live check below. See the open finding under Review. — Done
+      in PR #141 (a1cd12a5, 13f238a4, a3abc985): Codex profile grants with protected branches and
+      remote HEADs read-only, verified under `codex sandbox` (see Not tested). The owner reruns the
+      interactive Codex live check after merging PR #141 and running `roborepo update` (After merge).
 
 ### After merge, before `/plan-close` completes
 
@@ -677,7 +680,11 @@ Live acceptance, after `roborepo update`:
       new branch ref cannot be named in advance, and `refs/heads/**` lets any sandboxed command move
       `main`), or a Codex setting that lets a rule-approved rerun leave the profile (none found yet).
       Also: PR #138's refusal text tells Codex to rerun outside the sandbox, which does not help under
-      the profile; revisit it with the fix.
+      the profile; revisit it with the fix. — Fixed (a1cd12a5, 13f238a4): owner chose the profile
+      grants (Decision Log, 2026-12-07). Protected branches and each remote's HEAD stay read-only,
+      and the refusal text and Codex rule now point to `roborepo update`.
+- [x] The `refs/remotes/**` grant let a sandboxed command repoint `refs/remotes/<remote>/HEAD`,
+      which the push guards read to find the default branch — fixed (13f238a4)
 - [x] A confirmed cleanup folder that holds the checkout is skipped while the opt-in still accepts
       and Home still proposes it — owner chose option (a); fixed (see Decision Log, 2026-12-06)
 - [x] No test proved the `default` folder alone never enables cleanup — fixed (c106bee3)
@@ -755,6 +762,20 @@ Live acceptance, after `roborepo update`:
   from main): the sandboxed run failed with the new sandbox refusal; Codex requested
   `require_escalated`, the allow rule approved it with no prompt, and the rerun failed with the same
   `.git` write error.
+- Codex fix, validation pass 1 at a1cd12a5 (fresh-context subagent): 1 fix finding (remote HEAD
+  writable), fixed in 13f238a4. Its note on the Codex rule's wording was also fixed there.
+- Codex fix, validation pass 2 at 13f238a4 (fresh-context subagent): clean. Its two notes (user doc
+  on per-repo rendering; the protected list is fixed at render time) were fixed in a3abc985, which
+  was not revalidated.
+- Checks at 13f238a4/a3abc985: codex-plans-store-grants, delivery-operations,
+  delivery-synthetic-provider, permissions-render-live-characterization, agent-workflow-rules,
+  rules-render-characterization, delivery-worktree passed; prose checks 3/3; doctor passed (101
+  checks) at a1cd12a5. Live `codex sandbox` probes with origin/HEAD present and missing: fetch and
+  `delivery worktree` succeed, repointing origin/HEAD is refused.
+- Full local gate (`bash scripts/test/ci.sh`) once at a1cd12a5, because GitHub Actions produced no
+  run for the first push: 422 passed, 2 failed. Rules drift was my fragment edit landing mid-run
+  (`roborepo config rules --check` passes now). Base failure: `cli-surface-integration-check.mjs`
+  fails the `sync-work-extra` menu assertion on main's checkout (1033aef3) too.
 
 ### Result
 - Status: complete
