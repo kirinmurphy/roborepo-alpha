@@ -18,8 +18,8 @@ const decision = request.kind === 'shell'
     shellsActAsBot: context.shellIdentity === 'environment' ? environmentShellsActAsBot : () => false,
   })
   // This process runs in the host's folder, not the request's, so a relative path resolves against
-  // the request's cwd here.
-  : decideFileRequest(typeof request.filePath === 'string' && request.cwd
+  // the request's cwd here. An empty path stays empty, so the core defers it rather than judging cwd.
+  : decideFileRequest(typeof request.filePath === 'string' && request.filePath && request.cwd
     ? { ...request, filePath: path.resolve(request.cwd, request.filePath) }
     : request, context)
 process.stdout.write(JSON.stringify(decision))

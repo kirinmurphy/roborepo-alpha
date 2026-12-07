@@ -112,6 +112,9 @@ try {
   // A relative file path resolves against the request's cwd, not the host's folder.
   const relative = await bridgeDecision({ tool: "write", args: {} }, options({ toRequest: () => ({ kind: "file-write", filePath: "notes.txt", cwd: work }) }));
   assert.equal(relative?.decision, "allow", "a relative path inside the checkout is judged inside it");
+  // An empty path is no path: it is left to the host, never judged as the request's folder.
+  const empty = await bridgeDecision({ tool: "write", args: {} }, options({ toRequest: () => ({ kind: "file-write", filePath: "", cwd: work }) }));
+  assert.equal(empty, null, "an empty file path is left to the host");
   // A path Node refuses outright makes spawn throw synchronously; that denies too, never rejects.
   const unspawnable = await bridgeDecision(bash("git push origin feat"), options({ coreDir: `${tmp}/bad\0path` }));
   assert.equal(unspawnable.decision, "deny", "a core that cannot be started is denied");
