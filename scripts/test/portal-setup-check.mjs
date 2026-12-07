@@ -30,7 +30,7 @@ const setup = buildSetupState({
   ],
   guidance: [
     { id: "claude", displayName: "Claude Code", confidence: "probable", warnings: ["Launch Claude Code once."] },
-    { id: "gemini", displayName: "Gemini CLI", confidence: "confirmed", ready: true, warnings: [] },
+    { id: "acme", displayName: "Acme Coder", confidence: "confirmed", ready: true, warnings: [] },
   ],
   telemetry: { enabled: true },
 });
@@ -51,9 +51,9 @@ assert.equal(JSON.stringify(setup).includes("private/projects"), false, "setup s
 
 const injected = loadSetupState({
   loadRepositories: () => ({ registry: defaultRegistry(), sources: defaultSources() }),
-  loadHarnesses: () => ({ supported: [{ id: "gemini", displayName: "Gemini CLI" }], detected: [] }),
+  loadHarnesses: () => ({ supported: [{ id: "acme", displayName: "Acme Coder" }], detected: [] }),
   loadTelemetry: () => ({ enabled: false }),
 });
-assert.equal(injected.harnesses.supported[0].id, "gemini");
+assert.equal(injected.harnesses.supported[0].id, "acme");
 assert.equal(injected.telemetry.captureAvailable, false);
 console.log("portal setup-state checks passed");

@@ -30,7 +30,7 @@ const MARKERS = ["impact-awareness", "skill-visibility"];
 
 // ---- Same text in every harness when enabled, none when disabled ----
 const harnesses = harnessIdsWithCapability("rules");
-assert.ok(harnesses.length >= 3, "claude, codex, and gemini all render rules");
+assert.ok(harnesses.length >= 2, "claude and codex both render rules");
 const block = rules.trim();
 for (const harness of harnesses) {
   assert.ok(renderRulesPreview(harness, ["response-output"]).includes(block), `${harness} renders the full response-output block`);

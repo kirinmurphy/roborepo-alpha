@@ -1,8 +1,8 @@
 // Generic single-server add/remove for every MCP-capable provider that registers by writing its
-// own config file directly (no CLI shell-out) — Codex, Gemini, and any future provider following
+// own config file directly (no CLI shell-out) — Codex and any future provider following
 // the same shape. Claude stays a separate, explicit path in mcp.mjs/packages.mjs since it
 // genuinely differs: it shells to the real `claude` CLI and has a permission-grant side effect
-// neither Codex nor Gemini has.
+// Codex does not have.
 //
 // Split out of mcp.mjs into its own leaf module (no mcp-presets.mjs import, so no eager
 // loadMcpPresets() call) so packages.mjs can use these helpers without paying for mcp.mjs's
@@ -22,7 +22,7 @@ export function configFileMcpProviders() {
   );
 }
 
-// Log labels use a capitalized provider id (Codex, Gemini), not manifest.displayName ("Gemini CLI")
+// Log labels use a capitalized provider id (Codex), not manifest.displayName
 // — preserves the exact log text callers/tests already pin, independent of how a provider chooses
 // to phrase its human-readable display name.
 export function capitalize(id) {

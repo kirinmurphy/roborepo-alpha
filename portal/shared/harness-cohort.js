@@ -43,7 +43,7 @@ export function activePresentedHarnesses(snap) {
   });
 }
 
-// "Claude Code", "Claude Code and Codex", "Claude Code, Codex, and Gemini CLI".
+// "Claude Code", "Claude Code and Codex", "Claude Code, Codex, and Acme Coder".
 export function formatHarnessList(names) {
   if (names.length === 0) return "";
   if (names.length <= 2) return names.join(" and ");

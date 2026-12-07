@@ -108,7 +108,7 @@ function testDefaultPrefix(tarballName) {
     npm install -g "$TARBALL" >/dev/null 2>&1
     command -v roborepo >/dev/null || { echo "FAIL: install left no binary" >&2; exit 1; }
 
-    for exe in claude codex gemini; do
+    for exe in claude codex; do
       if command -v "$exe" >/dev/null 2>&1; then
         echo "FAIL: container unexpectedly exposes $exe" >&2; exit 1
       fi
@@ -179,7 +179,7 @@ function testHarnessCountMatrix(tarballName) {
     { name: "1 - installed, never launched", stubs: ["claude"], homes: [] },
     { name: "2 - launched once", stubs: ["claude"], homes: [".claude"] },
     { name: "3 - two harnesses", stubs: ["claude", "codex"], homes: [".claude", ".codex"] },
-    { name: "N - all registered providers", stubs: ["claude", "codex", "gemini"], homes: [".claude", ".codex", ".gemini"] },
+    { name: "N - all registered providers", stubs: ["claude", "codex"], homes: [".claude", ".codex"] },
   ];
 
   for (const stage of stages) {
@@ -210,7 +210,7 @@ function testHarnessCountMatrix(tarballName) {
     // hardcoded pair does not.
     const assertAllProviders = stage.name.startsWith("N")
       ? `
-      for id in claude codex gemini; do
+      for id in claude codex; do
         roborepo harness detected | cut -f1 | grep -qx "$id" \\
           || { echo "FAIL: provider $id missing from an N-provider machine" >&2; exit 1; }
         roborepo harness list | cut -f1 | grep -qx "$id" \\

@@ -3,8 +3,8 @@
 # in CI would notice if it stopped parsing or drifted from the provider manifests.
 #
 # Scope is deliberately static analysis, not an install: a real install mutates the runner's
-# home directory and is not what this is guarding. What it guards is the drift that made Gemini
-# invisible on Windows -- $KnownHarnessIds is a hand-maintained literal, so adding a provider to
+# home directory and is not what this is guarding. What it guards is the drift where a provider
+# was invisible on Windows -- $KnownHarnessIds is a hand-maintained literal, so adding a provider to
 # globals/harnesses/ silently leaves Windows behind with no failing check anywhere.
 #
 # Runs on windows-latest in CI; also runnable on macOS/Linux with PowerShell Core installed

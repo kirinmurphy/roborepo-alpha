@@ -1411,9 +1411,6 @@ test_repo_local_codex_skill_layer_present() {
   [[ "$(readlink "$repo_root/.codex/skills/$name" 2>/dev/null)" == "../../local/skills/$name" ]] \
     && pass "repo-local .codex skill link resolves to local source" \
     || fail "repo-local .codex skill link resolves to local source"
-  [[ "$(readlink "$repo_root/.gemini/skills/$name" 2>/dev/null)" == "../../local/skills/$name" ]] \
-    && pass "repo-local .gemini skill link resolves to local source" \
-    || fail "repo-local .gemini skill link resolves to local source"
 }
 
 test_write_guard_root_config_message() {
