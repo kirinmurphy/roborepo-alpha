@@ -1,6 +1,6 @@
 ---
 id: cngtkkqx
-next_action: Implementation is committed on branch harness-safeguards-every-harness (worktree of the same name). Next: push it, open the draft pull request, run the validation loop, then preflight and submit to review.
+next_action: Implementation is on branch harness-safeguards-every-harness with draft PR https://github.com/kirinmurphy/roborepo-alpha/pull/140. Next: finish the validation loop, read CI at the head, then run the completion preflight and submit to review.
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
@@ -431,10 +431,13 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       loads, so the entry asked on every Read, Write, and Edit — fixed (749fceba)
 - [x] Removing the Hooks bundle deleted Claude's core while the base settings kept the write-scope
       entry that loads it — fixed (5ead7be9)
+- [x] A harness without a sandbox got no "shell writes are unbounded" note when Delete files was
+      already ask or deny — fixed (7d926f1d)
 
 ### Verification
 - Validation pass 1 at 476840d8 (fresh-context subagent): 1 blocking finding, fixed in 749fceba
 - Validation pass 2 at 749fceba (fresh-context subagent): 1 blocking finding, fixed in 5ead7be9
+- Validation pass 3 at 5ead7be9 (fresh-context subagent): 1 actionable finding, fixed in 7d926f1d
 
 ## Not tested
 
@@ -501,8 +504,8 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - 2026-12-07 (execution): Hook crash behavior checked against the docs and source: on Claude
   (code.claude.com/docs/en/hooks, non-blocking error) and on Codex (codex-rs/hooks
   pre_tool_use.rs, generic non-zero arm) a PreToolUse command hook that exits non-zero with no
-  output lets the call proceed. That is why every entry now fails closed itself. Not yet written
-  into docs/internal/hooks-internals.md; that is part of the docs task.
+  output lets the call proceed. That is why every entry now fails closed itself; the finding is
+  recorded under "Fail closed" in docs/internal/hooks-internals.md.
 - 2026-12-07 (execution): The `claude-pretooluse` protocol keeps one shell tool-name list for both
   Claude and Codex (`Bash`, `exec_command`, `shell`, `local_shell`, `bash`) instead of the
   per-provider lists the design table shows. Codex's own PermissionRequest matcher lists `Bash`, so
