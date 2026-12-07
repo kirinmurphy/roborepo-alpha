@@ -2,7 +2,7 @@
 id: f0jwe76j
 next_action: After GitHub Integration Part 01 (w7vls1yk) lands, confirm Claude desktop Auto-fix reads and resolves review threads as the bot, then run the remaining Phase 1 checks
 blocked_by: []
-depends_on: ["w7vls1yk"]
+depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["developer-runtime-remote-branch-status", "plan-session-launching-milestone-1", "permva27", "vzgsx5vz", "i5mnkm7z"]
 reviewed_commit:
 worktree:
