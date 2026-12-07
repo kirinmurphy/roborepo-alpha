@@ -123,16 +123,20 @@ A `.git` file or link can name any Git directory, so a folder an agent writes ca
 repository's common directory, and its own hook would then run (reproduced through a relative
 `core.hooksPath`). The chain therefore also requires the checkout to be one Git itself records for
 that repository: the real path of its **top level** (the folder `git rev-parse --show-toplevel`
-prints) must equal the real path of a `worktree` entry in `git worktree list --porcelain -z`.
+prints) must equal the real path of a `worktree` entry in `git worktree list --porcelain`. The
+chain reads that list line by line and refuses a top level whose path holds a newline.
 Git builds that list from the common directory and each linked worktree's own record, so a forged
 `.git` file, a `.git` link, or a crafted `worktrees/<name>` folder is not on it, and a worktree
 added with relative paths (`worktree.useRelativePaths`) is.
 
 A recorded worktree can still be written by an agent working elsewhere when it sits in a folder
-every session's sandbox may write: the system temp folders and the manifest's
-`temporaryLocations`. A worktree there, or one deleted from there without `git worktree prune` and
-then recreated, would pass. The chain does not trust a checkout whose top level is inside one of
-those folders.
+every session's sandbox may write: the manifest's `temporaryLocations` (the system temp folders and
+agent scratch). A worktree there, or one deleted from there without `git worktree prune` and then
+recreated, would pass. The chain does not trust a checkout whose top level is inside one of those
+folders. It holds them as a fixed list (`/tmp`, `/private/tmp`, `/var/folders`,
+`/private/var/folders`, and the home folder's `.roborepo/scratch`, with the home folder taken from
+the chain's own location), and a check fails when `temporaryLocations` gains a folder the list
+does not cover.
 
 Commands, under the existing `roborepo git` namespace:
 
@@ -146,7 +150,7 @@ Commands, under the existing `roborepo git` namespace:
 
 For the hooks chosen in Open question 1 (recommended: every hook in the Current state table),
 `roborepo_chain_hook` runs the repository's hook only when the repository is trusted and the
-checkout is bound to it. Otherwise it skips the hook and prints one line to standard error:
+checkout is one Git records for it, outside the temporary folders. Otherwise it skips the hook and prints one line to standard error:
 
 ```text
 roborepo: skipped this repository's pre-push hook (agent Git commands run it outside the sandbox).
@@ -163,8 +167,9 @@ reads `branch.<b>.remote` before `remote.pushDefault`, where Git reads `branch.<
 `remote.pushDefault`, then `branch.<b>.remote`, then `origin` (reproduced: with a hosted
 `branch.<b>.remote` and a local `remote.pushDefault`, a bare `git push` went to the local one). This
 plan puts `defaultRemote()` in Git's order, which also fixes which remote's default branch the
-protected-branch check reads. The guard's `localTransport()` step then also asks (Codex: denies, by its existing ask-to-deny rule) when any
-address for that remote is local, with the reason that the receiving repository's hooks would run:
+protected-branch check reads. The guard's `localTransport()` step then also asks (Codex: denies,
+by its existing ask-to-deny rule) when any address for that remote is local, with the reason that
+the receiving repository's hooks would run:
 
 | Address read with | Covers |
 | --- | --- |
@@ -173,9 +178,11 @@ address for that remote is local, with the reason that the receiving repository'
 
 Each address is classified by a copy of `isLocalGitRemote`: a path, a `file:` URL, or a Windows
 drive path is local; an scp-style `host:path` is not. As in `localRemoteRefusal`, a plain word is
-local only when a file or folder named `<word>` or `<word>.git` exists, the two names Git tries: `ls-remote --get-url` echoes back a remote name it does not
-know (`origin` in a repository with no remotes), and Git fails that push anyway. The guard imports
-only Node's own modules, so the classifier and that filter are copied, not imported.
+local only when a file or folder named `<word>` or `<word>.git` exists, the two names Git tries.
+
+The word rule matters because `ls-remote --get-url` echoes back a remote name it does not know,
+such as `origin` in a repository with no remotes; Git fails that push anyway. The guard imports
+only Node's own modules, so the classifier and the word rule are copied, not imported.
 
 ## Implementation plan
 
@@ -192,6 +199,8 @@ only Node's own modules, so the classifier and that filter are copied, not impor
 - [ ] Push guard, both copies: `defaultRemote()` in Git's order, and the local-address step in
       `localTransport()`; the existing
       `scripts/test/forge-provider-parity-check.mjs` keeps the copies identical
+- [ ] Register `scripts/test/agent-git-hook-trust-check.mjs` in `scripts/test/check-groups.json`
+      and list it in `docs/internal/testing.md`
 - [ ] Uninstall removes both trust files; cover it in `scripts/test/managed-uninstall-check.mjs`
 - [ ] Docs listed under Documentation impact
 - [ ] Trust this repository in the developer's primary checkout, or record that the developer
@@ -210,6 +219,7 @@ fail on `main`; the others guard behavior that works today:
 | Folder whose `.git` file names a crafted `worktrees/<name>` | Does not run | Regression |
 | Folder whose `.git` is a link to the trusted `.git`, or to a worktree's `.git` file | Does not run | Regression |
 | Worktree of a trusted repository inside a temporary folder | Does not run | Regression |
+| Every `temporaryLocations` folder in the manifest | Covered by the chain's fixed list | Regression |
 | Push after `roborepo git trust` | Its `pre-push` runs | Guard |
 | Push from a linked worktree of a trusted repository, absolute or relative paths | Runs | Guard |
 | Same push without the agent settings | Runs, trusted or not | Guard |
@@ -309,5 +319,10 @@ Both questions block only `/plan-promote`.
   (agent).** With `defaultRemote()` fixed, the guard knows which remote a push uses, so it needs
   only that remote's addresses and a copy of the `isLocalGitRemote` classifier. Alternative:
   copying all of `localRemoteRefusal`, which checks every remote when a push names none.
+- 2026-12-06 — **The chain holds the temporary folders as a fixed list (agent).** A shell hook
+  cannot read the manifest's JSON without a parser, and finding it through the state root would
+  let an agent's environment variable point it at an empty list. A check keeps the list covering
+  `temporaryLocations`. Alternative: a plain-text list the installer writes beside each agent
+  hooks folder, which needs an install, update and uninstall step.
 - 2026-12-06 — **Commands are `roborepo git trust`, `untrust` and `trusted` (agent).** A
   `roborepo git hooks` namespace would sit beside the unrelated `roborepo git worktrees hook`.
