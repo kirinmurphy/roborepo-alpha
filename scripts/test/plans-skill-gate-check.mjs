@@ -39,6 +39,18 @@ assert.equal(gatedSubcommand("roborepo plans show abc"), null, "a read is not ga
 assert.equal(gatedSubcommand("roborepo plans validate abc --json"), null);
 assert.equal(gatedSubcommand('git commit -m "roborepo plans save"'), null, "naming the command in another command's text is not running it");
 assert.equal(gatedSubcommand("echo roborepo plans save"), null);
+assert.equal(gatedSubcommand("echo 'example; roborepo plans save p.md'"), null, "a separator inside quotes does not start a command");
+assert.equal(gatedSubcommand('git commit -m "fix: gate\n\nroborepo plans submit now refused"'), null, "a quoted newline does not start a command");
+assert.equal(gatedSubcommand("echo example; roborepo plans save p.md"), "save", "an unquoted separator does");
+assert.equal(gatedSubcommand('"roborepo" plans save p.md'), "save", "a quoted program name is still the program");
+assert.equal(gatedSubcommand("roborepo plans \\\n  approve p --commit abc"), "approve", "a continued line is one command");
+assert.equal(gatedSubcommand("bash -lc 'cd x && roborepo plans promote p'"), "promote", "a script given to a shell is read");
+assert.equal(gatedSubcommand(`sh -c "bash -c 'roborepo plans close p'"`), "close", "so is a script inside a script");
+assert.equal(gatedSubcommand("bash -lc 'echo \"roborepo plans promote p\"'"), null, "quoted text inside a script is still an argument");
+assert.equal(gatedSubcommand("bash script.sh roborepo plans save"), null, "a shell run without -c has no script to read");
+assert.equal(gatedSubcommand("out=$(roborepo plans save p.md --json)"), "save", "a command substitution is looked into");
+assert.equal(gatedSubcommand("if true; then roborepo plans promote p; fi"), "promote");
+assert.equal(gatedSubcommand("! roborepo plans close p"), "close");
 assert.equal(gatedSubcommand(""), null);
 assert.equal(gatedSubcommand(undefined), null);
 
@@ -146,6 +158,10 @@ assert.deepEqual(codex.adapters.pairedSkillGate.loadedSkills({ transcriptPath: c
 const codexInput = (cmd, extra = {}) => JSON.stringify({ tool_name: "exec_command", tool_input: { cmd }, transcript_path: codexTranscript, session_id: "codex-s", ...extra });
 const codexRead = codex.adapters.pairedSkillGate.readHookInput(codexInput(["bash", "-lc", "cd x && roborepo plans submit p --json"]));
 assert.equal(gatedSubcommand(codexRead.command), "submit", "a shell argv's script is the command");
+const codexCommand = (cmd) => codex.adapters.pairedSkillGate.readHookInput(codexInput(cmd)).command;
+assert.equal(gatedSubcommand(codexCommand(["bash", "-lc", "roborepo plans promote p", "runner"])), "promote",
+  "the script is the word after -c, whatever follows it");
+assert.equal(gatedSubcommand(codexCommand(["roborepo", "plans", "save", "/tmp/p.md"])), "save", "a plain argv is read as its words");
 const codexDenied = JSON.parse(skillGateHookOutput({ harness: "codex", input: codexInput("roborepo plans submit p"), skillsRoot })).hookSpecificOutput;
 assert.equal(codexDenied.permissionDecision, "deny", "exec_command's cmd is gated");
 assert.match(codexDenied.permissionDecisionReason, /plan-y requires always-d/);
@@ -191,6 +207,18 @@ const relayed = runPrefilter(claudeInput("roborepo plans promote p"));
 assert.equal(relayed.status, 0);
 assert.equal(relayed.stdout.trim(), '{"gate":"ran"}', "the gate's output is relayed");
 assert.equal(fs.readFileSync(marker, "utf8").trim(), "plans skill-gate --harness claude");
+
+// The prefilter sees the command JSON-encoded, where a quote, a tab, or an argv boundary sits
+// between the two words.
+for (const [label, input] of [
+  ["a quoted program name", claudeInput('"roborepo" plans save p.md')],
+  ["a tab between the words", claudeInput("roborepo\tplans save p.md")],
+  ["an argv command", JSON.stringify({ tool_name: "shell", tool_input: { command: ["roborepo", "plans", "save", "p.md"] } })],
+]) {
+  fs.rmSync(marker, { force: true });
+  assert.equal(runPrefilter(input).stdout.trim(), '{"gate":"ran"}', `${label} reaches the gate`);
+  assert.ok(fs.existsSync(marker), `${label} starts roborepo`);
+}
 
 assert.equal(runPrefilter("").status, 0, "empty input exits 0");
 

@@ -20,21 +20,74 @@ const GATED = new Set(GATED_SUBCOMMANDS);
 
 // Words a shell command may open with before the program it runs.
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const PREFIX_WORDS = new Set(["env", "command", "exec", "time", "nohup", "sudo"]);
+const PREFIX_WORDS = new Set(["env", "command", "exec", "time", "nohup", "sudo", "{", "!", "then", "do", "else"]);
+const SHELLS = new Set(["sh", "bash", "zsh"]);
+// A shell option group that ends in `c`, such as `-c` or `-lc`: the next word is a script.
+const SCRIPT_OPTION = /^-\w*c$/;
+// A script handed to a shell may itself hand a script to a shell; stop following after this many.
+const MAX_SCRIPT_DEPTH = 3;
 
-// The gated subcommand a shell command runs, or null. Each `&&`, `||`, `;`, `|`, `&`, or newline
-// separated part is checked on its own, after any subshell or group opener, leading variable
-// assignments, and prefix words. Quoting is stripped, not interpreted: a part whose first word is
-// not `roborepo` never matches.
-export function gatedSubcommand(commandText) {
+// The gated subcommand a shell command runs, or null. The command is split into simple commands at
+// unquoted `;`, `|`, `&`, newlines, parentheses, and backticks, so `a && b`, a subshell, and a
+// command substitution are each checked on their own. Each one is read after leading variable
+// assignments and prefix words. A script given to `sh`, `bash`, or `zsh` with `-c` is read the same
+// way. Text inside quotes is an argument, never a command.
+//
+// Known limits: a heredoc body is read as commands, so a plans command on its own line there is
+// held; a command substitution inside double quotes is not looked into.
+export function gatedSubcommand(commandText, depth = 0) {
   if (typeof commandText !== "string") return null;
-  for (const part of commandText.split(/&&|\|\||[;|&\n]/)) {
-    const words = part.trim().replace(/^[({\s]+/, "").split(/\s+/).map((word) => word.replace(/^["']|["']$/g, ""));
+  for (const words of simpleCommands(commandText)) {
     while (words.length && (ENV_ASSIGNMENT.test(words[0]) || PREFIX_WORDS.has(words[0]))) words.shift();
-    if (path.basename(words[0] || "") !== "roborepo" || words[1] !== "plans") continue;
-    if (GATED.has(words[2])) return words[2];
+    const program = path.basename(words[0] || "");
+    if (program === "roborepo" && words[1] === "plans" && GATED.has(words[2])) return words[2];
+    if (SHELLS.has(program) && depth < MAX_SCRIPT_DEPTH) {
+      const option = words.findIndex((word, index) => index > 0 && SCRIPT_OPTION.test(word));
+      const found = option > 0 ? gatedSubcommand(words[option + 1], depth + 1) : null;
+      if (found) return found;
+    }
   }
   return null;
+}
+
+// Splits shell text into simple commands, each a list of words with their quoting removed.
+function simpleCommands(text) {
+  const commands = [];
+  let words = [];
+  let word = null;
+  let quote = null;
+  const endWord = () => {
+    if (word !== null) words.push(word);
+    word = null;
+  };
+  const endCommand = () => {
+    endWord();
+    if (words.length) commands.push(words);
+    words = [];
+  };
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      if (char === quote) quote = null;
+      else if (char === "\\" && quote === '"' && index + 1 < text.length) word += text[++index];
+      else word += char;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      word ??= "";
+    } else if (char === "\\" && index + 1 < text.length) {
+      // A backslash before a newline continues the line; before anything else it keeps that character.
+      const next = text[++index];
+      if (next !== "\n") word = (word ?? "") + next;
+    } else if (/[;|&\n()`]/.test(char)) {
+      endCommand();
+    } else if (/\s/.test(char)) {
+      endWord();
+    } else {
+      word = (word ?? "") + char;
+    }
+  }
+  endCommand();
+  return commands;
 }
 
 // Each lifecycle skill under `skillsRoot`, mapped to the skills its `Always` `requires` rows name.

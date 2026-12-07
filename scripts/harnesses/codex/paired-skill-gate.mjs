@@ -61,10 +61,12 @@ export function codexPairedSkillGate({ locate }) {
 }
 
 // Codex sends a shell command as one string or as argv. For a shell's argv (["bash", "-lc",
-// "<script>"]) the script is the command; any other argv is read as its words.
+// "<script>", ...]) the word after the `-c` option is the command, whatever follows it; any other
+// argv is read as its words.
 function commandText(command) {
   if (typeof command === "string") return command;
   if (!Array.isArray(command) || !command.every((word) => typeof word === "string")) return "";
-  if (command.length >= 3 && /^-\w*c$/.test(command[command.length - 2])) return command[command.length - 1];
+  const option = command.findIndex((word, index) => index > 0 && /^-\w*c$/.test(word));
+  if (option > 0 && option + 1 < command.length) return command[option + 1];
   return command.join(" ");
 }
