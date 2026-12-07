@@ -31,6 +31,7 @@ asked to promote it on 2026-12-07, without waiting for a skip to recur.
 | Term | Meaning |
 | --- | --- |
 | Lifecycle skill | A plan-suite skill under `globals/packages/plan-suite/skills/` |
+| Anchored row | A `requires` row whose Load when names a mode or step (for example "At step 5") rather than `Always` |
 | Lifecycle-committing command | A `roborepo plans` subcommand that writes the plan store: `save`, `promote`, `start`, `submit`, `reopen`, `close`, `archive`, `approve` |
 | Provider adapter | Harness-specific code under `scripts/harnesses/<harness>/`, exposed through a capability declared in `scripts/harnesses/contract.mjs` and listed in `globals/harnesses/<harness>/provider.json` |
 
@@ -156,9 +157,9 @@ Behavior:
 | `node scripts/test/plans-skill-gate-check.mjs` | With fixture hook payloads and transcripts for each harness: missing required skill → deny naming it; all loaded → allow; non-gated command → allow without reading the transcript; no lifecycle skill loaded → allow; provider without the capability → allow; malformed input or unreadable transcript → silent allow; prefilter exits 0 without starting `roborepo` for a non-plans command |
 | `node scripts/test/harness-manifest-check.mjs` | Claude and Codex declare `paired-skill-gate` with complete adapters |
 | `node scripts/test/hook-composition-check.mjs` | Both harnesses' generated hooks include the prefilter on shell `PreToolUse` |
-| `npm run check` | Repository health after hook registration (the tier for harness config) |
+| `npm run check` | The new check runs in the gate, and the install, drift, and generated-output checks accept the new hook files and capability (the tier for harness config) |
 | Prefilter cost, measured as in Current behavior | A non-plans Bash call adds no more than one bare Node start |
-| Live run, by hand or in the eval suite planned by `0jped168` | A Claude session that skips a required skill has `roborepo plans promote` refused |
+| Live run by hand in a Claude session: invoke `/plan-promote` on a scratch backlog plan, skip loading `test-harness`, then run `roborepo plans promote <plan>`; load it and rerun | The first run is refused with a reason naming `plan-promote` and `test-harness`; the rerun proceeds. Later automated by the eval suite planned in `0jped168` |
 
 ## Risks
 
