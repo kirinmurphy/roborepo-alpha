@@ -1,6 +1,6 @@
 ---
 id: kw3zm7a0
-next_action: "Run /plan-execute. Start with the spike: confirm a Claude transcript still lists earlier Skill calls and slash-command prompts after context compaction, and that a Codex PreToolUse payload leads to a transcript that shows earlier SKILL.md reads."
+next_action: "Implementation is committed and pushed as draft PR #139; the Validation Loop runs next in /plan-execute, then CI and submit."
 blocked_by: []
 depends_on: ["7bedr7ra"]
 related: ["0jped168"]
@@ -130,25 +130,25 @@ Behavior:
 
 ## Implementation checklist
 
-- [ ] Spike: confirm a Claude transcript still lists earlier `Skill` calls and slash-command prompts
+- [x] Spike: confirm a Claude transcript still lists earlier `Skill` calls and slash-command prompts
       after context compaction; confirm what a Codex `PreToolUse` payload carries to find the
       session transcript, and that an earlier `SKILL.md` read appears in it. Record the results in the
       Decision Log. If Codex cannot reach its transcript from the hook, Codex keeps the platform
       default and the gap goes in the harness docs.
-- [ ] Add the `paired-skill-gate` capability: `HARNESS_CAPABILITIES` and
+- [x] Add the `paired-skill-gate` capability: `HARNESS_CAPABILITIES` and
       `CAPABILITY_REQUIRED_METHODS` in `scripts/harnesses/contract.mjs`, the enum in
       `scripts/harnesses/provider-manifest.schema.json`, and the declaring providers'
       `provider.json`.
-- [ ] Add the platform module under `modules/plan-suite/` and `roborepo plans skill-gate --harness <id>`:
+- [x] Add the platform module under `modules/plan-suite/` and `roborepo plans skill-gate --harness <id>`:
       `scripts/cli/plans-skill-gate.mjs`, its command definition beside
       `plans-session-title.command.json`, and the case and usage line in `scripts/cli/plans-command.mjs`.
-- [ ] Add the Claude adapter and the Codex adapter.
-- [ ] Add the prefilter hook script and register it in `globals/packages/plan-suite/hooks-claude.json`
+- [x] Add the Claude adapter and the Codex adapter.
+- [x] Add the prefilter hook script and register it in `globals/packages/plan-suite/hooks-claude.json`
       and a new `hooks-codex.json`, with the `package.config.json` resource entries both need.
-- [ ] Add `scripts/test/plans-skill-gate-check.mjs`, list it in `scripts/test/check-groups.json`, and
+- [x] Add `scripts/test/plans-skill-gate-check.mjs`, list it in `scripts/test/check-groups.json`, and
       extend `harness-manifest-check.mjs` and `hook-composition-check.mjs` for the new capability and
       hooks.
-- [ ] Update the docs under Documentation impact.
+- [x] Update the docs under Documentation impact.
 
 ## Validation
 
@@ -185,6 +185,56 @@ None.
   `roborepo` start (0.24 s) on every Bash call was the cost the plan's latency risk anticipated.
 - 2026-12-07 (promotion): Codex counts any shell command naming a `SKILL.md` path as a load, rather
   than reusing the skill-reference observer's `sed -n`-only detection.
+- 2026-12-07 (spike): Claude keeps earlier loads after compaction. A compacted transcript
+  (2d98b668) holds a `Skill` call at line 33, before its `compact_boundary` record at line 1255:
+  the file is appended to and never rewritten. A typed slash command is a user record whose string
+  content carries `<command-name>/plan-close</command-name>`. Transcripts also hold
+  `api-request-shape` and `api-request-blob` records that repeat the system prompt and tool calls,
+  so the adapter reads only `assistant` tool_use blocks and the text of `user` records, never tool
+  results.
+- 2026-12-07 (spike): Codex can reach its transcript from the hook. Live telemetry capture for Codex
+  reads real token counts through the hook input's `transcript_path`, and rollouts record skill
+  reads as `function_call` (`exec_command`) or `custom_tool_call` (`exec`) records whose arguments
+  name `~/.codex/skills/<name>/SKILL.md`. Codex stays in scope; the adapter falls back to the
+  provider's `locate(session_id)` when the path is missing. No local rollout showed how Codex
+  records a skill a person invoked by name, so such a load counts only once the agent reads the
+  file; see Not tested.
+- 2026-12-07: The required set is read from the plan-suite package's own skill sources, located
+  relative to the module, and the gated subcommands are `save`, `approve`, and every transition in
+  the lifecycle manifest, so neither list is hard-coded. Alternative: the installed copies under
+  `~/.roborepo/skills`; rejected because the package source ships with the CLI that reads it.
+- 2026-12-07: One prefilter script, `globals/packages/plan-suite/hooks/plan-skill-gate.mjs`, is
+  installed for both harnesses and takes the harness id as its argument. It loads
+  `node:child_process` only on the plans path; with it loaded eagerly a non-plans call measured
+  about one extra Node start. Alternative: a copy per harness, as skill-visibility does; rejected
+  because the two copies would be identical.
+- 2026-12-07: `harnessArg` and stdin reading moved from `plans-session-title.mjs` to
+  `scripts/cli/hook-command-input.mjs`, shared by both hook commands.
+- 2026-12-07: A shell argv command (`["bash", "-lc", "<script>"]`) is read as its script, so a
+  Codex call wrapped in a shell is still checked.
+
+## Not tested
+
+- [x] A non-plans Bash call costs no more than one bare Node start. — Verified by agent 2026-12-07
+      at 7678d346: 31 interleaved runs of the prefilter with `npm test` hook input against
+      `node -e ''` → median 146 ms vs 154 ms.
+- [x] The gate reads real Claude transcripts correctly. — Verified by agent 2026-12-07 at 7678d346:
+      `roborepo plans skill-gate --harness claude` (this branch's CLI) with a `plans submit` payload
+      against four real transcripts → this session (all required skills loaded), a `/plan-promote`
+      session, and a security-audit session allowed; an older session that ran `/plan-close` and
+      `/plan-review` without their required skills refused, naming implementation-review,
+      test-harness, technical-writing, and code-style.
+- [ ] Live Claude run. Steps: with plan-suite on and this branch installed (`roborepo update` from
+      the branch's checkout), start a new Claude session, run `/plan-promote <scratch backlog plan>`,
+      do not load `test-harness`, and ask the agent to run `roborepo plans promote <plan> --json`.
+      Expected: the command is refused with a reason naming `plan-promote` and `test-harness`. Then
+      load `test-harness` and rerun; expected: the promote runs. Needs a person: it installs this
+      branch's hooks into the machine-wide Claude config and drives a new interactive session.
+- [ ] Live Codex run. Steps: the same as the Claude run, in a new Codex session, after approving the
+      new "RoboRepo: plan skill gate" hook in Codex's hook review screen. Expected: the same
+      refusal, and the promote runs once the agent reads `test-harness`'s SKILL.md. Also note
+      whether invoking a skill by name in Codex, without a shell read, counts as loading it.
+      Needs a person: Codex hook trust is approved only by the user, in Codex.
 
 ## Documentation impact
 
