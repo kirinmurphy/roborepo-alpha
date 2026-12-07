@@ -2,18 +2,23 @@
 // has loaded from its rollout transcript, and writes the output that refuses the tool call.
 // Translation only; whether to refuse is the caller's decision.
 //
-// Codex has no skill tool: an agent loads a skill by reading its SKILL.md with a shell command. Any
-// earlier tool call whose arguments name `skills/<skill>/SKILL.md` counts as a load of <skill>,
-// however the file was read (cat, sed, an exec script). The match is deliberately broad: for a
-// backstop, a false allow costs less than refusing an agent that did read the skill. Messages are
-// not scanned, because the rules and skill listing Codex sends name SKILL.md paths of skills
-// nobody loaded.
+// Codex has no skill tool. A skill is loaded one of two ways:
+//   - the agent reads its SKILL.md with a shell command. Any earlier tool call whose arguments name
+//     `skills/<skill>/SKILL.md` counts as a load of <skill>, however the file was read (cat, sed, an
+//     exec script). The match is deliberately broad: for a backstop, a false allow costs less than
+//     refusing an agent that did read the skill;
+//   - a person picks it by name, and Codex adds the skill's text as a message.
+// Messages are not searched for SKILL.md paths, because the rules and skill listing Codex sends
+// name the paths of skills nobody loaded.
 import fs from "node:fs";
 
 const SHELL_TOOLS = new Set(["Bash", "bash", "exec_command", "shell", "local_shell"]);
 // Either separator, so Windows paths count too; arguments are matched in their JSON-escaped form,
 // where one backslash reads as two.
 const SKILL_FILE = /skills(?:\/|\\+)([A-Za-z0-9._-]+)(?:\/|\\+)SKILL\.md/g;
+// The message Codex adds when a person picks a skill by name (`$<skill>`): the skill's text, opening
+// with this header. The agent then has the skill without reading its file.
+const SELECTED_SKILL = /^<skill>\s*<name>([A-Za-z0-9._-]+)<\/name>/;
 // Rollout records of a tool call: function_call, custom_tool_call, local_shell_call.
 const TOOL_CALL = /_call$/;
 
@@ -46,9 +51,16 @@ export function codexPairedSkillGate({ locate }) {
         continue;
       }
       const payload = record?.payload;
-      if (record?.type !== "response_item" || !TOOL_CALL.test(payload?.type || "")) continue;
-      const args = JSON.stringify(payload.arguments ?? payload.input ?? payload.action ?? "");
-      for (const match of args.matchAll(SKILL_FILE)) skills.add(match[1]);
+      if (record?.type !== "response_item") continue;
+      if (TOOL_CALL.test(payload?.type || "")) {
+        const args = JSON.stringify(payload.arguments ?? payload.input ?? payload.action ?? "");
+        for (const match of args.matchAll(SKILL_FILE)) skills.add(match[1]);
+      } else if (payload?.type === "message" && payload.role === "user" && Array.isArray(payload.content)) {
+        for (const item of payload.content) {
+          const selected = SELECTED_SKILL.exec(typeof item?.text === "string" ? item.text : "");
+          if (selected) skills.add(selected[1]);
+        }
+      }
     }
     return [...skills];
   }

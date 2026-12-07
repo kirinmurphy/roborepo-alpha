@@ -173,6 +173,22 @@ const codexTranscript = write("codex.jsonl", jsonl([
 ]));
 const codex = getHarnessProvider("codex");
 const codexLoads = ["also", "other", "plan-y", "windows"];
+
+// A skill picked by name: Codex records the person's mention, then the skill's text as a message.
+const codexByName = write("codex-by-name.jsonl", jsonl([
+  { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "[$plan-y](/Users/me/.roborepo/skills/plan-y/SKILL.md) promote it" }] } },
+  { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<skill>\n<name>plan-y</name>\n<path>/Users/me/.roborepo/skills/plan-y/SKILL.md</path>\n---\nname: plan-y\n" }] } },
+  { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "<skill>\n<name>always-d</name>" }] } },
+  { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "see <skill>\n<name>other</name>" }, null] } },
+]));
+assert.deepEqual(codex.adapters.pairedSkillGate.loadedSkills({ transcriptPath: codexByName }), ["plan-y"],
+  "the skill text Codex adds for a by-name pick counts; a mention, an assistant message, and text that only quotes the header do not");
+const byNameDenied = JSON.parse(skillGateHookOutput({
+  harness: "codex",
+  input: JSON.stringify({ tool_name: "exec_command", tool_input: { cmd: "roborepo plans submit p" }, transcript_path: codexByName }),
+  skillsRoot,
+})).hookSpecificOutput;
+assert.match(byNameDenied.permissionDecisionReason, /plan-y requires always-d/, "a plan command picked by name is held to its required skills");
 assert.deepEqual(codex.adapters.pairedSkillGate.loadedSkills({ transcriptPath: codexTranscript }).sort(), codexLoads,
   "any tool call naming a SKILL.md path counts, with either separator; messages listing skill paths do not");
 
