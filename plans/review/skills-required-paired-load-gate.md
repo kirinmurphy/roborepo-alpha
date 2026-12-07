@@ -236,8 +236,12 @@ None.
       --json` → refused by the hook: "plan-promote requires technical-writing, test-harness,
       code-style". After loading those three, the same command → ran and printed `PLAN_NOT_FOUND`.
       A plan name that does not exist stood in for the scratch backlog plan, so the store could
-      not change. The prefilter changed after this run (2228fb46, f3a2fa78), so it is repeated at
-      the reviewed commit before approval.
+      not change.
+      — Repeated by agent 2026-12-07 at e64105fa, after the parse and prefilter changed, in a new
+      Claude session with the installed hook identical to the branch's: the plain promote and
+      `bash -lc 'roborepo plans promote …'` → both refused with the same reason; `echo 'note;
+      roborepo plans promote …'` → ran and echoed its text; after loading the three skills, the
+      plain promote → ran and printed `PLAN_NOT_FOUND`.
 - [ ] Live Codex run. Steps: the same as the Claude run, in a new Codex session, after approving the
       new "RoboRepo: plan skill gate" hook in Codex's hook review screen. Expected: the same
       refusal, and the promote runs once the agent reads `test-harness`'s SKILL.md. Repeat the
