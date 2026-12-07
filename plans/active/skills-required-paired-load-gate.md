@@ -255,7 +255,8 @@ None.
   subshell and `sudo` forms was also taken (8ed65989)
 - Validation: clean on pass 3 at 8ed65989 (fresh-context subagent)
 - CI at 8ef9130d failed `package-catalog-check.mjs`: it still expected plan-suite to ship one hooks
-  file. Fixed in 0cffe4d3. Run locally against this machine's own home, the check stops earlier at
+  file. Fixed in 0cffe4d3; CI at 0cffe4d3 then failed the same count in the portal UI test
+  (`portal-ui.spec.mjs`), fixed in 45fc124a and passing locally. Run locally against this machine's own home, the check stops earlier at
   "tighten should be last in Code Conventions" on `main` too, because it reads installed state; in a
   clean `HOME` it passes, and `main`'s CI passed it at 8d676be2
 
