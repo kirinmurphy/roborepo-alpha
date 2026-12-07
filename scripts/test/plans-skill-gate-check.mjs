@@ -130,21 +130,27 @@ const codexTranscript = write("codex.jsonl", jsonl([
   { type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: "{\"cmd\":\"sed -n 1,200p /Users/me/.codex/skills/plan-y/SKILL.md\"}" } },
   { type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: "await tools.exec_command({cmd:\"cat ~/.roborepo/skills/other/SKILL.md\"})" } },
   { type: "response_item", payload: { type: "local_shell_call", action: { command: ["bash", "-lc", "cat skills/also/SKILL.md"] } } },
+  { type: "response_item", payload: { type: "function_call", name: "shell", arguments: JSON.stringify({ command: "type C:\\Users\\me\\.codex\\skills\\windows\\SKILL.md" }) } },
 ]));
 const codex = getHarnessProvider("codex");
-assert.deepEqual(codex.adapters.pairedSkillGate.loadedSkills({ transcriptPath: codexTranscript }).sort(), ["also", "other", "plan-y"],
-  "any tool call naming a SKILL.md path counts; messages listing skill paths do not");
+const codexLoads = ["also", "other", "plan-y", "windows"];
+assert.deepEqual(codex.adapters.pairedSkillGate.loadedSkills({ transcriptPath: codexTranscript }).sort(), codexLoads,
+  "any tool call naming a SKILL.md path counts, with either separator; messages listing skill paths do not");
 
-const codexInput = (command, extra = {}) => JSON.stringify({ tool_name: "exec_command", tool_input: { command }, transcript_path: codexTranscript, session_id: "codex-s", ...extra });
+// Codex's exec_command sends its command as `cmd`; the other shell tools send `command`.
+const codexInput = (cmd, extra = {}) => JSON.stringify({ tool_name: "exec_command", tool_input: { cmd }, transcript_path: codexTranscript, session_id: "codex-s", ...extra });
 const codexRead = codex.adapters.pairedSkillGate.readHookInput(codexInput(["bash", "-lc", "cd x && roborepo plans submit p --json"]));
 assert.equal(gatedSubcommand(codexRead.command), "submit", "a shell argv's script is the command");
 const codexDenied = JSON.parse(skillGateHookOutput({ harness: "codex", input: codexInput("roborepo plans submit p"), skillsRoot })).hookSpecificOutput;
-assert.equal(codexDenied.permissionDecision, "deny");
+assert.equal(codexDenied.permissionDecision, "deny", "exec_command's cmd is gated");
 assert.match(codexDenied.permissionDecisionReason, /plan-y requires always-d/);
+const shellInput = JSON.stringify({ tool_name: "shell", tool_input: { command: "roborepo plans close p" }, transcript_path: codexTranscript });
+assert.equal(JSON.parse(skillGateHookOutput({ harness: "codex", input: shellInput, skillsRoot })).hookSpecificOutput.permissionDecision, "deny",
+  "a shell tool's command is gated");
 
 const located = codexPairedSkillGate({ locate: (sessionId) => (sessionId === "codex-s" ? codexTranscript : null) });
 assert.deepEqual(located.loadedSkills(located.readHookInput(JSON.stringify({ tool_name: "shell", tool_input: { command: "x" }, session_id: "codex-s" }))).sort(),
-  ["also", "other", "plan-y"], "without a transcript path, the session id locates the rollout");
+  codexLoads, "without a transcript path, the session id locates the rollout");
 assert.throws(() => located.loadedSkills({ transcriptPath: null, sessionId: "nope" }), /no transcript/);
 
 // --- The real CLI, against the shipped skills -------------------------------------------------

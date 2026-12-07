@@ -11,7 +11,9 @@
 import fs from "node:fs";
 
 const SHELL_TOOLS = new Set(["Bash", "bash", "exec_command", "shell", "local_shell"]);
-const SKILL_FILE = /skills\/([A-Za-z0-9._-]+)\/SKILL\.md/g;
+// Either separator, so Windows paths count too; arguments are matched in their JSON-escaped form,
+// where one backslash reads as two.
+const SKILL_FILE = /skills(?:\/|\\+)([A-Za-z0-9._-]+)(?:\/|\\+)SKILL\.md/g;
 // Rollout records of a tool call: function_call, custom_tool_call, local_shell_call.
 const TOOL_CALL = /_call$/;
 
@@ -21,8 +23,10 @@ export function codexPairedSkillGate({ locate }) {
   function readHookInput(text) {
     const input = JSON.parse(text);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("hook input is not a JSON object");
+    const toolInput = input.tool_input || input.toolInput || {};
     return {
-      command: SHELL_TOOLS.has(input.tool_name) ? commandText(input.tool_input?.command) : "",
+      // exec_command sends the command as `cmd`; the other shell tools as `command`.
+      command: SHELL_TOOLS.has(input.tool_name || input.toolName) ? commandText(toolInput.command ?? toolInput.cmd) : "",
       transcriptPath: typeof input.transcript_path === "string" ? input.transcript_path : null,
       sessionId: typeof input.session_id === "string" ? input.session_id : null,
     };
