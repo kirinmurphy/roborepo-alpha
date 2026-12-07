@@ -1,0 +1,54 @@
+import fs from "node:fs";
+import path from "node:path";
+import { repositoryGitDirs } from "../../../modules/plan-suite/plan-store.mjs";
+
+// Codex keeps `.git` read-only even inside a workspace root, and under a permission profile a
+// command its rules allow, or one rerun with `require_escalated`, still runs inside the profile
+// (measured with Codex 0.174.0). So `roborepo delivery worktree`, its fetch, and commits in the
+// new worktree each fail on a `.git` write unless the profile grants it.
+//
+// These are the paths those write in the repository's common Git directory. A new branch's name
+// cannot be known in advance, so `refs/heads/**` is granted; each protected branch's ref, lock,
+// and log is then listed read-only, which Codex applies over the wider grant, so no sandboxed
+// command can create, move, or delete a protected branch. Reading stays allowed: a `deny` there
+// would stop Git resolving the branch at all. Left out: `hooks/` and `config`, whose writes would
+// run code outside the sandbox, and `packed-refs`, which holds every branch. Git warns that it
+// cannot write `packed-refs.lock` and exits 0.
+const WRITABLE = ["objects/**", "worktrees/**", "refs/heads/**", "logs/refs/heads/**", "refs/remotes/**", "logs/refs/remotes/**", "FETCH_HEAD"];
+
+export function codexDeliveryGitGrants({ cwd = process.cwd(), env = process.env } = {}) {
+  const git = repositoryGitDirs(cwd);
+  // A reftable repository keeps every ref in one set of files, so no grant could leave the
+  // protected branches out.
+  if (!git || fs.existsSync(path.join(git.commonDir, "reftable"))) return { writable: [], readOnly: [] };
+  const inCommonDir = (relative) => path.join(git.commonDir, relative);
+  const readOnly = [...protectedBranches(git.commonDir, env)].flatMap((branch) => {
+    const ref = `refs/heads/${branch}`;
+    return [ref, `${ref}.lock`, `logs/${ref}`, `logs/${ref}.lock`];
+  });
+  return { writable: WRITABLE.map(inCommonDir), readOnly: readOnly.map(inCommonDir) };
+}
+
+// The same branches the protected-branch hooks refuse to push or merge into: main, master, each
+// remote's recorded default branch, and ROBOREPO_PROTECTED_BRANCHES. The plans store branch is
+// left out; the store's own grants write it.
+function protectedBranches(commonDir, env) {
+  const names = new Set(["main", "master"]);
+  for (const name of (env.ROBOREPO_PROTECTED_BRANCHES || "").split(",")) {
+    if (name.trim()) names.add(name.trim());
+  }
+  for (const remote of readDir(path.join(commonDir, "refs", "remotes"))) {
+    const prefix = `ref: refs/remotes/${remote}/`;
+    const head = readText(path.join(commonDir, "refs", "remotes", remote, "HEAD"))?.trim();
+    if (head?.startsWith(prefix) && head.length > prefix.length) names.add(head.slice(prefix.length));
+  }
+  return names;
+}
+
+function readDir(dir) {
+  try { return fs.readdirSync(dir); } catch { return []; }
+}
+
+function readText(file) {
+  try { return fs.readFileSync(file, "utf8"); } catch { return null; }
+}

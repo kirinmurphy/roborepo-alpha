@@ -52,9 +52,11 @@ export async function fetchTrackingRefs(cwd, remote) {
   if (!result.ok) {
     const reason = `Fetch from remote ${remote} failed (exit ${result.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`;
     // A sandbox that keeps `.git` read-only fails the fetch with a local write error. Name that
-    // case without quoting Git, so an agent sees a sandbox error and asks to run outside it.
+    // case without quoting Git. A harness that runs commands outside its sandbox clears it on a
+    // rerun; one whose sandbox profile grants each repo's Git paths (and keeps an escalated rerun
+    // inside the profile) clears it only once `roborepo update` renders the profile for this repo.
     if (/Operation not permitted|Read-only file system/.test(`${result.stderr ?? ""}${result.error ?? ""}`)) {
-      throw new Error(`${reason}. Git could not write this repo's .git directory, which a sandbox causes: run the same command outside the sandbox`);
+      throw new Error(`${reason}. Git could not write this repo's .git directory, which a sandbox causes: run the same command outside the sandbox, or, if the sandbox profile grants each repo's Git paths, run \`roborepo update\` from this repo first`);
     }
     throw new Error(reason);
   }

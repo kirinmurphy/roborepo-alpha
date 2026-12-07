@@ -16,6 +16,7 @@ import { codexHookGuidance } from "./hook-guidance.mjs";
 import { mergeCodexConfig, normalizeRootConfigContent } from "../../cli/root-config-merge.mjs";
 import { resolveBehaviors, resolveArbitraryCommands, renderCodexConfig, temporaryLocationGlobs } from "../permissions-render.mjs";
 import { codexPlansStoreWritablePaths } from "./plans-store-grants.mjs";
+import { codexDeliveryGitGrants } from "./delivery-grants.mjs";
 import { addCodexMcpBlock, removeCodexMcpBlock, codexHasMcp, listCodexMcpServers } from "../mcp-codex-toml.mjs";
 import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs";
 import { tomlConfigEdit } from "../config-edit/toml.mjs";
@@ -176,7 +177,8 @@ export const codexProvider = defineHarnessProvider({
     agentShell: { envValue: (text, name) => tomlConfigEdit.get(text, ["shell_environment_policy", "set", name]).value },
     projectInventory: codexProjectInventory,
     permissions: {
-      writablePaths: codexPlansStoreWritablePaths,
+      writablePaths: (options) => [...codexPlansStoreWritablePaths(options), ...codexDeliveryGitGrants(options).writable],
+      readOnlyPaths: (options) => codexDeliveryGitGrants(options).readOnly,
       render: (current, manifest, overrides, target, options = {}) => {
         const behaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders: options.agentIdentityProviders });
         const arbitraryCommands = resolveArbitraryCommands(manifest, overrides.commands);
