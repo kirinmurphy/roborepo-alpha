@@ -325,3 +325,26 @@ as its own backlog plan.
 - Decision: approved
 - Reviewed implementation commit: 6bdd431020f07871dd95ead170d062fe68faa069
 - Confirmed by: human
+
+## Completion summary
+
+Every `requires` row on the six plan-suite lifecycle skills now loads `Always` or at a named step of
+the parent skill, so no row asks an agent to judge whether the work is "about" tests or code
+placement. Each skill opens its workflow with a `Load first` line naming those skills, the Skill
+Loading rule says `Always` rows load before the first workflow step and that context cost is never
+a reason to skip one, and `plan-suite-skills-check.mjs` fails when a row is unanchored or a
+`Load first` line disagrees with its table. The commit-time hook that would enforce the loads stays
+in its own backlog plan, Commit-Time Gate for Required Paired Skills (`kw3zm7a0`).
+
+## Verification
+
+- Main CI at the merge commit 0911860e145fcee9f3355e0fb93146b74f9166a2 (run 47718369815): check (ubuntu-latest) and windows-installer passed; check (macos-latest) was cancelled when a later push to main (265a286e) superseded the run
+- The landed tree equals the approved commit's tree (both d13b5c70), and PR CI at 6bdd431020f07871dd95ead170d062fe68faa069 passed on ubuntu, macos, and windows-installer (run 47715238571), so the macOS gate ran on identical content
+- On main at 0911860e, 2026-12-06: `plan-suite-skills-check.mjs`, `skill-package-boundaries-check.mjs`, and `skill-reference-matrix-characterization-check.mjs` passed; `render-rules.sh --check` reports generated rules current
+- Base failure, unrelated to this plan: `package-catalog-check.mjs` still fails on main at 0911860e with "tighten should be last in Code Conventions"
+- Checked on main: all six lifecycle skills have the shared table lead-in and a `Load first` line matching their `Always` rows; `/plan-review` step 5 names `technical-writing`; `05-skill-loading.md` carries the two new sentences; the "subject matter, never plan size" paragraph is gone
+- Docs of record checked against the landed code: docs/user/guides/plan/lifecycle/plan-suite.md (Paired Skills section and `Load first` description)
+- Implementation review at close: no findings
+- Approved commit: 6bdd431020f07871dd95ead170d062fe68faa069 (approval fresh)
+- Absorbing commit: 0911860e145fcee9f3355e0fb93146b74f9166a2
+- Not verified: a live `/plan-promote` run loading all three required skills before its first step, moved to after merge by the user; it needs `roborepo update` from the main checkout first, since installed skills still predate this merge
