@@ -127,9 +127,10 @@ export async function updateMain(cwd, remote = "origin", { base = null } = {}) {
 
 // The linked worktree that has `branch` checked out, or null.
 async function worktreeHolding(checkout, branch) {
-  const listed = await git(checkout, ["worktree", "list", "--porcelain"]);
-  for (const block of listed.split("\n\n")) {
-    const fields = block.split("\n");
+  // With -z each field ends in NUL and an entry in one more, so a path holding a newline stays whole.
+  const listed = await git(checkout, ["worktree", "list", "--porcelain", "-z"]);
+  for (const block of listed.split("\0\0")) {
+    const fields = block.split("\0");
     if (fields.includes(`branch refs/heads/${branch}`) && !fields.some((field) => field.startsWith("prunable"))) {
       return fields.find((field) => field.startsWith("worktree "))?.slice("worktree ".length) ?? null;
     }

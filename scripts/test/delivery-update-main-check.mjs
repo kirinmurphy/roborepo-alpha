@@ -152,6 +152,22 @@ try {
   assertUnchanged(fixture, "topic");
   console.log("✓ update-main reported Git's refusal from the worktree that had main checked out.");
 
+  // The worktree that has main checked out sits at a path holding a newline: it is still found whole.
+  if (process.platform !== "win32") {
+    fixture = setup("main-newline-path");
+    const newlineTip = advanceRemote(fixture);
+    git(fixture.primary, "switch", "-c", "topic");
+    const odd = path.join(path.dirname(fixture.worktree), "odd\nname");
+    git(fixture.primary, "worktree", "add", odd, "main");
+    result = updateMain(fixture.worktree, ["--json"]);
+    assert.equal(result.status, 0, result.stdout || result.stderr);
+    report = JSON.parse(result.stdout);
+    assert.deepEqual(pick(report), { ok: true, status: "updated", before: fixture.initial, after: newlineTip, branch: "main", upstream: "origin/main" });
+    assert.equal(report.updatedIn, fs.realpathSync(odd));
+    assert.equal(fs.readFileSync(path.join(odd, "file.txt"), "utf8"), "initial\nmerged\n");
+    console.log("✓ update-main found and fast-forwarded main in a worktree whose path holds a newline.");
+  }
+
   // An untracked file the fast-forward does not touch is kept and main is updated; a modified file
   // the incoming commit changes makes Git refuse.
   fixture = setup("dirty-untracked");
