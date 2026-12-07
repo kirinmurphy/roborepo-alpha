@@ -95,6 +95,7 @@ try {
   // ---------------------------------------------------------------- none when there is nothing to grant
   const readOnly = render(repo, { behaviors: { "write-files": "ask" } });
   assert.doesNotMatch(readOnly, /= "write"/, "a read-only profile grants no writes");
+  assert.doesNotMatch(readOnly, /= "read"/, "a read-only profile narrows no grant it never made");
   const unset = render(fixture.repository("no-store", {}, { store: false }));
   const noStoreCommon = fs.realpathSync(path.join(fixture.tmp, "no-store", ".git"));
   assert.deepEqual(storeGrants(unset), [path.join(noStoreCommon, "objects/**"), ...deliveryGrants(noStoreCommon)], "a repository with no store gets only the delivery grants");

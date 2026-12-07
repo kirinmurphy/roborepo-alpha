@@ -12,8 +12,13 @@ import { repositoryGitDirs } from "../../../modules/plan-suite/plan-store.mjs";
 // and log is then listed read-only, which Codex applies over the wider grant, so no sandboxed
 // command can create, move, or delete a protected branch. Reading stays allowed: a `deny` there
 // would stop Git resolving the branch at all. Left out: `hooks/` and `config`, whose writes would
-// run code outside the sandbox, and `packed-refs`, which holds every branch. Git warns that it
-// cannot write `packed-refs.lock` and exits 0.
+// run code outside the sandbox, and `packed-refs`, which holds every branch. A commit in the new
+// worktree warns that it cannot write `packed-refs.lock` and exits 0; deleting a branch held only
+// in `packed-refs` fails.
+//
+// `worktrees/**` also makes each worktree's `commondir` and `config.worktree` writable, which can
+// point a later unsandboxed Git run at another Git directory. That adds no new route: each
+// worktree's own `.git` pointer file, under the writable worktree folder, can already do the same.
 //
 // Each remote's `HEAD` stays read-only too: the protected-branch push guards read the remote's
 // default branch from it, so repointing it would let a push to that branch through.
@@ -33,7 +38,9 @@ export function codexDeliveryGitGrants({ cwd = process.cwd(), env = process.env 
   return { writable: WRITABLE.map(inCommonDir), readOnly: readOnly.map(inCommonDir) };
 }
 
-// Remotes configured in the repository, plus any with tracking refs left from an earlier setup.
+// Remotes configured in the repository's own `config`, plus any with tracking refs left from an
+// earlier setup. A remote defined only in an included or global config is not seen, so its HEAD
+// stays writable until a render after it has tracking refs here.
 function remotes(commonDir) {
   const configured = [...(readText(path.join(commonDir, "config")) ?? "").matchAll(/^\s*\[remote\s+"([^"]+)"\]/gm)].map((match) => match[1]);
   return [...new Set([...configured, ...readDir(path.join(commonDir, "refs", "remotes"))])];
