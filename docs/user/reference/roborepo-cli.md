@@ -499,7 +499,7 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | Post-merge commands | Runs the repo's `.roborepo/post-merge.json` commands from the primary checkout | Never; the commands wait (reported `refused`) when update-main was refused, local `main` has commits the remote lacks, or the primary checkout has another branch out, since its files are not the merged base. The commands are read from the fetched `<remote>/<base>`. A failed command is reported |
 | Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
 | Remote branch | Deletes the branch on the Git host when it still exists, and only while it is at the commit wrap-up checked (one atomic step on the host) | Never: one holding commits that did not land is kept, and so is one pushed to after the check (`refused`) |
-| Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base |
+| Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base. By plan, also when the remote branch was not deleted: a plan records only its worktree, so the worktree and local branch stay for a rerun to find the branch |
 
 A step whose work is already done reports `skipped`, so a rerun is safe. `--dry-run` runs every
 check and reports what each changing step would do; it refreshes the remote's tracking refs so its

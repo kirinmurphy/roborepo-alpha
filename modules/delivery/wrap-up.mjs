@@ -217,6 +217,13 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead: mergedPullRequest?.headRefOid ?? null, mergeCommit: mergedPullRequest?.mergeCommit?.oid ?? null, dryRun });
   report.add("remote-branch", deleted.status, deleted.summary, deleted.evidence);
 
+  // A plan does not record its branch name; only its worktree does. When the remote branch was not
+  // deleted, the worktree and local branch stay so a rerun still knows which branch to delete.
+  if (plan && target.branch && ["failed", "refused"].includes(deleted.status)) {
+    report.add("cleanup", "refused", `kept the worktree and local branch ${target.branch} because the remote branch was not deleted; a rerun needs them to know the branch name`, {});
+    return report.finish();
+  }
+
   // Guarded cleanup, with untracked leftovers moved to scratch once.
   const cleaned = await cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, mergedPullRequest, dryRun });
   // Recovery copies an older cleanup kept are reviewed separately, never migrated here.

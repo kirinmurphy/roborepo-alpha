@@ -429,6 +429,25 @@ try {
   // The plan-mode scene is reused by the refusals after these scenarios.
   const planModeScene = scene;
 
+  // By plan, a remote branch the host refused to delete keeps the worktree and local branch, so a
+  // rerun still knows the branch name; once the host allows it, the rerun wraps everything up.
+  scene = mergedScene("plan-host-refuses", { store: true });
+  git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
+  const refusesStore = fixture.storePath(scene.root);
+  write(path.join(refusesStore, "plans/completed/plan-host-refuses.md"), planDoc({ id: "ref12345", worktree: scene.worktree.name, tasks: ["- [x] Build the thing."], extra: `\n## Verification\n\n- Absorbing commit: ${scene.merge}\n` }));
+  git(refusesStore, "add", "plans/completed/plan-host-refuses.md");
+  git(refusesStore, "commit", "--quiet", "-m", "completed plan");
+  report = await run(scene, { plan: "ref12345", deleteError: new Error("protected branch") });
+  assertSteps(report, { "remote-branch": "failed", cleanup: "refused" });
+  assert.match(step(report, "cleanup").summary, /kept the worktree and local branch .* because the remote branch was not deleted/);
+  assertKept(scene);
+  assert.equal(report.safeToArchive, false);
+  report = await run(scene, { plan: "ref12345" });
+  assertSteps(report, { "remote-branch": "ok", cleanup: "ok" });
+  assertGone(scene);
+  assert.equal(report.safeToArchive, true);
+  console.log("✓ By plan, a refused remote delete keeps the worktree and branch, and a rerun finishes the wrap-up.");
+
   // A push to the remote branch after wrap-up checked it (here, while the post-merge commands run)
   // is kept: the host deletes the branch only at the checked commit. Cleanup still runs.
   scene = mergedScene("pushed-during", { postMerge: { schemaVersion: 1, commands: [{ name: "Passes", argv: [process.execPath, "-e", ""] }] } });
