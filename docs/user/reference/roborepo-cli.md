@@ -521,7 +521,7 @@ fetched `<remote>/<base>`, never from a working tree:
 ```
 
 Each `argv` runs without a shell, in order, from the primary checkout. `wrap-up` prints each one
-before it runs and reports each with its exit code and last lines of output. A failed command does
+before it runs and reports each with its exit code, or why it stopped, and its last lines of output. A failed command does
 not stop the wrap-up, but keeps it from reporting the session safe to archive. A missing file runs
 nothing; an invalid one is reported and runs nothing. Commands run on every wrap-up, so list only
 commands that are safe to repeat.

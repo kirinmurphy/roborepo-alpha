@@ -70,6 +70,7 @@ function runOne(cwd, argv, timeoutMs, graceMs) {
     }
     let settled = false;
     let timedOut = false;
+    let exited = null;
     const timers = [];
     const finish = (result) => {
       if (settled) return;
@@ -86,12 +87,15 @@ function runOne(cwd, argv, timeoutMs, graceMs) {
       child.kill("SIGTERM");
       timers.push(setTimeout(() => {
         child.kill("SIGKILL");
-        timers.push(setTimeout(() => finish({ code: null, timedOut, error: `did not finish within ${Math.round(timeoutMs / 1000)}s and was stopped`, output }), graceMs));
+        timers.push(setTimeout(() => finish(exited
+          ? { code: exited.code, timedOut, error: `exited ${exited.code ?? `on ${exited.signal}`} but a process it started still held its output open after ${Math.round(timeoutMs / 1000)}s`, output }
+          : { code: null, timedOut, error: `did not finish within ${Math.round(timeoutMs / 1000)}s and did not stop after SIGKILL`, output }), graceMs));
       }, graceMs));
     }, timeoutMs));
     const collect = (chunk) => { output = (output + chunk).slice(-64 * 1024); };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
+    child.on("exit", (code, signal) => { exited = { code, signal }; });
     child.on("error", (error) => finish({ code: null, error: error.message, output }));
     // A command stopped for running too long fails whatever its exit code: one that exits 0 when it
     // gets SIGTERM did not finish its work.

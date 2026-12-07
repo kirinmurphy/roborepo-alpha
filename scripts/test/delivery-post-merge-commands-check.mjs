@@ -82,10 +82,12 @@ try {
       { name: "Exits 0 on SIGTERM", ok: false },
       { name: "Next", ok: true },
     ]);
-    assert.match(stuck[0].error, /SIGKILL/);
-    assert.match(stuck[1].error, /did not finish within 2s/);
+    assert.match(stuck[0].error, /did not finish within 2s and was stopped by SIGKILL/);
+    assert.equal(stuck[1].exitCode, 0);
+    assert.match(stuck[1].error, /exited 0 but a process it started still held its output open after 2s/);
     assert.equal(stuck[2].exitCode, 0);
     assert.match(stuck[2].error, /did not finish within 2s/);
+    assert.doesNotMatch(stuck[2].error, /stopped/);
     console.log("✓ A command that ignores SIGTERM is killed, a held output pipe is given up on, one that exits 0 on SIGTERM still fails, and the next command runs.");
   }
 

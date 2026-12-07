@@ -228,12 +228,13 @@ try {
   console.log("✓ A failed CI run for the merge commit is refused before anything is removed.");
 
   // A post-merge command that exits non-zero: reported, cleanup still runs, not safe to archive.
-  scene = mergedScene("post-merge-fails", { postMerge: { schemaVersion: 1, commands: [{ name: "Fails", argv: [process.execPath, "-e", "process.exit(4)"] }, { name: "Passes", argv: [process.execPath, "-e", ""] }] } });
+  scene = mergedScene("post-merge-fails", { postMerge: { schemaVersion: 1, commands: [{ name: "Fails", argv: [process.execPath, "-e", "process.exit(4)"] }, { name: "Missing", argv: ["roborepo-no-such-program"] }, { name: "Passes", argv: [process.execPath, "-e", ""] }] } });
   const started = [];
   report = await run(scene, { onCommandStart: (command) => started.push(command.name) });
   assertSteps(report, { "post-merge": "failed", cleanup: "ok" });
-  assert.deepEqual(started, ["Fails", "Passes"]);
-  assert.match(step(report, "post-merge").summary, /1 of 2 commands failed: Fails \(exit 4\)/);
+  assert.deepEqual(started, ["Fails", "Missing", "Passes"]);
+  // A command with a stop reason is named by that reason, not by an exit code.
+  assert.match(step(report, "post-merge").summary, /2 of 3 commands failed: Fails \(exit 4\), Missing \(spawn roborepo-no-such-program ENOENT\)/);
   assert.equal(report.safeToArchive, false);
   assertGone(scene);
   console.log("✓ A failing post-merge command is reported; cleanup still ran, and the session is not marked safe to archive.");
