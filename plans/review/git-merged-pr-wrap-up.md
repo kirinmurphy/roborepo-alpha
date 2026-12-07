@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: Human approval of the reviewed commit c4b8dd5673c66e0e6d589dafa9ab384c8d53d4bf via /plan-review, plus a decision on the open CodeRabbit item about a renamed plan branch; after approval and merge, run /plan-close.
+next_action: Human approval of the reviewed commit 620ff532fe4fef35795a05be8472e465fbd95fe5 via /plan-review; after approval and merge, run /plan-close.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -364,6 +364,8 @@ Acceptance:
 - [x] No test covered a pending branch retirement that is retried after its landing is proven; a retry that kept its branch reported it as already gone and could mark the session safe to archive — fixed in review (72f5d5c1)
 - [x] With several pending removals for one name, the refusal named a command that could not clear it and held the session open with every branch gone; the dry-run and ambiguous paths had no tests — fixed in review (b99c0910)
 - [x] The branch-known retry was bound to the record's tip rather than the tip just proven; the cleared-record and all-branches-gone outcomes had no tests — fixed in review (4c2308eb)
+- [x] By plan, a remote branch that was not deleted let cleanup remove the worktree and branch, so a rerun could lose the branch name — decided by the user and fixed in review (45f15450), see Decision Log
+- [x] The keep rule's comment still said cleanup always runs, and its `refused` case had no test — fixed in review (620ff532)
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
@@ -396,11 +398,17 @@ Acceptance:
 - CI on PR #135 at c4b8dd5673c66e0e6d589dafa9ab384c8d53d4bf: check (ubuntu-latest), check (macos-latest), windows-installer pass.
 - Checks at 05738abd: delivery-wrap-up, delivery-post-merge-commands, delivery-update-main, delivery-operations, worktree-lifecycle, docs-reference, plan-suite-skills, skill-trigger-fixtures all exit 0.
 - CI on PR #135 at 05738abd704a1322fead85bca62587cdb3bde1e4: check (ubuntu-latest), check (macos-latest), windows-installer pass. macOS passed after one `roborepo delivery retry-ci 47865665087`: the first attempt was cancelled because no hosted macOS runner picked the job up.
+- Change after the user's decision, 45f15450: by plan, a remote branch that was not deleted keeps the worktree and local branch; regression test fails without it.
+- Review base sync 4: clean merge of main 80f85424 (sandbox and Git-runner hardening) at 880ceee7. Ten paths overlap with this branch; permission manifest and generated outputs regenerate unchanged and carry both `delivery worktree` and `delivery wrap-up`.
+- Review Validator pass over 45f15450 and the overlap at 880ceee7 (fresh-context subagent): merge clean; 3 actionable `fix` findings (a stale comment, no test for the `refused` case, plan text), fixed in 620ff532 and this plan update.
+- Checks at 880ceee7 and 620ff532: delivery-wrap-up, delivery-update-main, delivery-post-merge-commands, delivery-worktree, delivery-operations, forge-provider-contract, cli-command-catalog, agent-permission-defaults, permissions-render-live-characterization, worktree-lifecycle, worktree-discard, worktree-snapshot, plan-suite-skills, plan-sync-base, skill-trigger-fixtures, docs-reference all exit 0.
+- Base failure: `package-catalog-check` fails locally with "tighten should be last in Code Conventions" on main 80f85424 too (run on an exported copy of main); the owner's local workspace packages change the order. It passes in CI.
+- CI on PR #135 at 620ff532fe4fef35795a05be8472e465fbd95fe5: check (ubuntu-latest), check (macos-latest), windows-installer pass.
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: c4b8dd5673c66e0e6d589dafa9ab384c8d53d4bf
-- Base commit: 1033aef3bc6351f5ca2a3cf25c556b1486e28df0
+- Reviewed implementation commit: 620ff532fe4fef35795a05be8472e465fbd95fe5
+- Base commit: 80f85424a14e07704d6f265816c0054ef606a2ae
 
 ## Risks
 
