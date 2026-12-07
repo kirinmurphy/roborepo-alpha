@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -37,7 +38,8 @@ export function decideHookInput(input) {
       // Claude's agent shells carry core.hooksPath through the agent-shell environment.
       backstopWired: true,
       shellsActAsBot: core.push.environmentShellsActAsBot,
-      appRoot: checkoutRoot,
+      // The harness homes: no temporary location may hold or sit inside one.
+      harnessHomes: [path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.codex')],
     }), SETTINGS)
   } catch (error) {
     return failClosed(input, `the push guard failed (${error?.message ?? error})`)

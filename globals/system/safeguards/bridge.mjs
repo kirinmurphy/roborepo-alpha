@@ -29,8 +29,8 @@ const DEFAULT_TIME_LIMIT_MS = 10000
 //   toRequest   (event) => a core request, or null when the event is not one RoboRepo judges. A
 //               throw means the event could not be read, which denies.
 //   context     the core context, as plain data (it crosses a process boundary):
-//               { gitHooksDir, backstopWired, shellIdentity: 'environment' | 'none', appRoot,
-//                 temporaryLocationsFor, managedHomes }
+//               { gitHooksDir, backstopWired, shellIdentity: 'environment' | 'none', harnessHomes,
+//                 temporaryLocationsFor, guardedProjectFiles }
 //   harness, acceptsAsk   as for harnessAnswer
 //   timeLimitMs how long the core may run
 //   coreDir     the safeguards folder holding bridge-child.mjs and the core (default: this folder)

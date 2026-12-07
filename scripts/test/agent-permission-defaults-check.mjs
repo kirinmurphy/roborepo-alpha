@@ -4,6 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudePermissions, renderCodexRules } from "../harnesses/permissions-render.mjs";
+import { ROBOREPO_UNSANDBOXED_SUBCOMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
+import { setCommandBucket } from "../cli/config-mutate.mjs";
+import { POLICY_GUARDED_COMMANDS } from "../cli/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -38,4 +41,86 @@ for (const subcommand of ["archive", "close"]) {
 }
 assert.ok(!claude.allow.includes("Bash(roborepo delivery:*)"));
 assert.ok(!claude.allow.includes("Bash(roborepo plans:*)"));
+
+// A roborepo command that runs outside the shell sandbox is allowed without a prompt only when
+// someone reviewed it: it belongs to a guarded behavior, whose commands each validate their own
+// target, or it is a read-only command listed here by name. Command definitions carry no read-only
+// flag, so the sandbox exclusion list stands in for "runs outside the sandbox". An allow rule and
+// an excluded entry overlap when either is a prefix of the other: `roborepo git` over
+// `git worktrees` let `git worktrees discard` run unprompted, and `plans` covers `plans sync-base`.
+const GUARDED_BEHAVIORS = new Set(["plan-store-commands", "plan-lifecycle", "guarded-delivery", "check-github-identity"]);
+const REVIEWED_READ_ONLY = new Set(["git worktrees archives"]);
+const isPrefix = (short, long) => short.length <= long.length && short.every((token, i) => long[i] === token);
+const excluded = ROBOREPO_UNSANDBOXED_SUBCOMMANDS.map((entry) => entry.split(" "));
+// A behavior whose allow the push guard hook gates (`allowGuardedByHook`) is reviewed when every
+// command it allows is one the hook guards.
+const hookGuards = (tokens) => POLICY_GUARDED_COMMANDS.some((command) => command.join(" ") === ["roborepo", ...tokens].join(" "));
+const unreviewed = [];
+for (const behavior of defaults.behaviors) {
+  if (behavior.kind !== "commands" || behavior.bucket !== "allow" || GUARDED_BEHAVIORS.has(behavior.id)) continue;
+  if (behavior.allowGuardedByHook && behavior.commands.every(([cli, ...tokens]) => cli === "roborepo" && hookGuards(tokens))) continue;
+  for (const [cli, ...tokens] of behavior.commands) {
+    if (cli !== "roborepo" || REVIEWED_READ_ONLY.has(tokens.join(" "))) continue;
+    assert.ok(claude.allow.includes(`Bash(roborepo ${tokens.join(" ")}:*)`), `${behavior.id} renders roborepo ${tokens.join(" ")}`);
+    for (const entry of excluded) {
+      if (isPrefix(tokens, entry) || isPrefix(entry, tokens)) {
+        unreviewed.push(`${behavior.id}: "roborepo ${tokens.join(" ")}" overlaps the unsandboxed "roborepo ${entry.join(" ")}"`);
+      }
+    }
+  }
+}
+assert.deepEqual(unreviewed, [], "an allowed roborepo command runs outside the sandbox without a review: narrow the rule to read-only commands, move it to a guarded behavior, or list it in REVIEWED_READ_ONLY");
+for (const id of GUARDED_BEHAVIORS) {
+  assert.equal(defaults.behaviors.find((behavior) => behavior.id === id)?.bucket, "allow", `${id} is a guarded allow behavior`);
+}
+
+// The commands that apply the permission policy (they reach recordAppRoot, which refreshes the hook
+// snapshot) never run without a prompt unless the push guard hook gates them: with an agent edit
+// to the manifest or a hook in the application folder, an ungated allow would apply it with nobody
+// asked. This holds for every allowed behavior, the guarded ones above included.
+const POLICY_APPLYING = ["update", "init", "web", "setup", "config", "presets apply", "package enable", "package disable",
+  "package reconcile", "package adopt-live", "package manage", "package dev"].map((entry) => entry.split(" "));
+const ungated = [];
+for (const behavior of defaults.behaviors) {
+  if (behavior.kind !== "commands" || behavior.bucket !== "allow") continue;
+  for (const [cli, ...tokens] of behavior.commands) {
+    if (cli !== "roborepo") continue;
+    if (!POLICY_APPLYING.some((entry) => isPrefix(tokens, entry) || isPrefix(entry, tokens))) continue;
+    if (!behavior.allowGuardedByHook || !hookGuards(tokens)) ungated.push(`${behavior.id}: roborepo ${tokens.join(" ")}`);
+  }
+}
+assert.deepEqual(ungated, [], "an allowed command applies the permission policy without the push guard hook gating it");
+const update = defaults.behaviors.find((behavior) => behavior.commands?.some((command) => command.join(" ") === "roborepo update"));
+assert.equal(update?.bucket, "allow", "agents may run roborepo update without a prompt");
+assert.equal(update?.allowGuardedByHook, true, "the push guard hook gates it");
+assert.ok(claude.allow.includes("Bash(roborepo update:*)"), "Claude allows it; the hook asks while the policy differs");
+assert.ok(codex.includes('pattern=["roborepo", "update"], decision="allow"'), "Codex allows it; the hook refuses while the policy differs");
+// Commands that erase data or remove a worktree outside the sandbox prompt, on every harness, and
+// no allow rule is a prefix of them.
+for (const command of ["roborepo telemetry disable", "roborepo telemetry purge", "roborepo git worktrees discard"]) {
+  const tokens = command.split(" ");
+  assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
+  assert.ok(codex.includes(`pattern=${JSON.stringify(tokens).replaceAll(",", ", ")}, decision="prompt"`), `Codex prompts for ${command}`);
+  for (const rule of claude.allow) {
+    const allowed = /^Bash\((.*):\*\)$/.exec(rule)?.[1].split(" ");
+    assert.ok(!allowed || !isPrefix(allowed, tokens), `${rule} must not cover ${command}`);
+  }
+}
+for (const command of ["roborepo telemetry", "roborepo git"]) {
+  assert.ok(!claude.allow.includes(`Bash(${command}:*)`), `${command} is not allowed as a whole namespace`);
+}
+for (const command of ["roborepo telemetry status", "roborepo telemetry report", "roborepo git inventory", "roborepo plans validate", "roborepo plans repair", "roborepo plans sync-base"]) {
+  assert.ok(claude.allow.includes(`Bash(${command}:*)`), `${command} stays allowed`);
+}
+
+// A personal command rule is written into each harness's own rule format, so a token that would
+// widen the rule (`*`) or end the string it is written into (a quote, a backslash, a control
+// character) is refused before anything is read or written.
+for (const tokens of [["*"], ["git", "*"], ["rm", "-rf*"], ["echo", 'a"b'], ["echo", "a'b"], ["echo", "a\\b"], ["echo", "a\nb"], ["echo", "a\u0000b"]]) {
+  for (const bucket of ["allow", "ask", "deny"]) {
+    const refused = setCommandBucket(tokens, bucket);
+    assert.equal(refused.ok, false, `${JSON.stringify(tokens)} is refused as a ${bucket} rule`);
+    assert.match(refused.message, /a permission rule cannot carry/);
+  }
+}
 console.log("agent-permission-defaults-check passed for Claude and Codex.");

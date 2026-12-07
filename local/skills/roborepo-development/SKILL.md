@@ -116,6 +116,24 @@ Everything else (the two symlink levels, the layer table) lives in
   when rendering live home rules. Agent permission outputs are rendered from
   `manifests/inventory/agent-permissions.json` by `scripts/build/render-agent-permissions.mjs`.
   Edit sources, re-render, then check. `doctor.sh` flags drift.
+- **Installed hooks read a snapshot, not this checkout.** Edits to
+  `manifests/inventory/agent-permissions.json` and to a module a hook imports (`modules/retention/`, and `modules/repositories/`,
+  `modules/plan-suite/` and `modules/forge/` for the EnterWorktree trust hook)
+  reach the installed hooks only after `roborepo update`, which refreshes `~/.roborepo/hook-snapshot/`
+  (`scripts/cli/hook-snapshot.mjs`). Agents run `roborepo update` without a prompt unless those
+  files, or the permission hooks' source (`POLICY_ENTRIES`), differ from what the last update
+  applied: then the push guard asks (Codex: refuses), so expect one prompt after editing them. Hooks never read `REPO_ROOT`, `app-root.json`, or their own
+  location, so an agent's edit here cannot change what they allow. A check that runs a hook seeds a
+  snapshot with `scripts/test/lib/hook-snapshot.mjs` and passes its state root. When a hook starts
+  importing another module folder, add it to `HOOK_SNAPSHOT_ENTRIES`. The snapshot does not cover
+  the CLI: in this checkout `roborepo` runs your working tree, hooks and allowed commands included,
+  so an agent edit under `scripts/cli` or `modules/` runs unsandboxed at the next one. That is an
+  accepted limit of development installs (`docs/internal/root-domains.md`).
+- **RoboRepo's own Git transfers need a hosted remote.** The Git runner
+  (`modules/repositories/git-exec.mjs`) refuses fetch, pull, push and `ls-remote` to a local path
+  or `file:` URL, because the receiving repository's hooks would run. A check whose fixture uses a
+  local bare origin sets `ROBOREPO_ALLOW_LOCAL_GIT_REMOTES=1` (`scripts/test/lib/plan-git-fixture.mjs`
+  does).
 - **`generated/` files are install baselines, not just fixtures.** `generated/<provider>/` is both the
   tracked artifact tests diff against AND `rootConfigBaseline` (`scripts/cli/paths.mjs`), which
   install/apply merges into each provider's live home (`scripts/cli/presets.mjs`).

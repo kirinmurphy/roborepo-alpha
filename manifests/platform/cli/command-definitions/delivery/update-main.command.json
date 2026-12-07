@@ -5,9 +5,9 @@
   ],
   "kind": "command",
   "title": "update-main",
-  "description": "Fast-forward the primary checkout's default branch to the remote, refusing anything else",
+  "description": "Fast-forward the local default branch, or the one --base names, to the remote, refusing anything else",
   "order": 50,
-  "usage": "roborepo delivery update-main [<remote>] [--json]",
+  "usage": "roborepo delivery update-main [<remote>] [--base <branch>] [--json]",
   "execution": {
     "adapter": "module",
     "module": "scripts/cli/delivery.mjs",

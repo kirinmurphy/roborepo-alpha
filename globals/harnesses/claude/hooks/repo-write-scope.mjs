@@ -38,10 +38,12 @@ export function decideHookInput(input) {
     if (!request) return null
     const home = os.homedir()
     return core.protocol.hookAnswer(core.scope.decideFileRequest(request, {
-      appRoot: checkoutRoot,
       temporaryLocationsFor: 'claude',
-      // The managed harness homes: write-guard.mjs already annotates writes there.
-      managedHomes: [path.join(home, '.claude'), path.join(home, '.codex'), path.join(home, '.roborepo')],
+      // The harness homes: write-guard.mjs already annotates writes there.
+      harnessHomes: [path.join(home, '.claude'), path.join(home, '.codex')],
+      // Files in a checkout that decide what Claude may do: its project settings and MCP server
+      // definitions. A write to one is left to Claude's own rules and protected-path prompts.
+      guardedProjectFiles: ['\\.claude/settings[^/]*\\.json', '\\.mcp\\.json'],
     }), SETTINGS)
   } catch (error) {
     return failClosed(input, `the write-scope check failed (${error?.message ?? error})`)

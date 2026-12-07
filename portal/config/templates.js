@@ -767,6 +767,7 @@ const CONTENTS_ROWS = [
   ["scripts", "Scripts"],
   ["requires", "Requires"],
   ["notInstalled", "Plugin files not installed"],
+  ["manifestRequests", "Manifest asks for"],
 ];
 
 function contentsRows(contents = {}, extra = []) {

@@ -7,11 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const hook = path.join(repoRoot, "globals/harnesses/codex/hooks/permission-check.mjs");
 const home = path.join(os.tmpdir(), `roborepo-command-permission-${randomUUID()}`);
-const env = { ...process.env, HOME: home, REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: path.join(home, ".roborepo") };
+// The hook reads its manifest from the snapshot under the state root, so each state root here holds one.
+const env = { ...process.env, HOME: home, ROBOREPO_STATE_ROOT: seedHookSnapshot(path.join(home, ".roborepo")) };
 
 for (const [toolName, key] of [["Bash", "command"], ["exec_command", "cmd"]]) {
   for (const [command, expected] of [
@@ -67,7 +69,7 @@ for (const reviewer of ["user", "auto_review"]) {
 // The hook applies agentIdentityBucket when the GitHub agent identity package's Git config file is
 // installed under the state root, and the default buckets without it.
 {
-  const identityState = path.join(home, "identity-state");
+  const identityState = seedHookSnapshot(path.join(home, "identity-state"));
   const identityEnv = { ...env, ROBOREPO_STATE_ROOT: identityState };
   const decide = (command, hookEnv) => {
     const result = spawnSync(process.execPath, [hook], {
@@ -89,4 +91,50 @@ for (const reviewer of ["user", "auto_review"]) {
   assert.equal(decide("gh api repos/o/r", identityEnv), "deny", "a personal deny beats the identity bucket");
   fs.rmSync(identityState, { recursive: true, force: true });
 }
+// The push guard decides every generic push, with push-code in ask (no identity) and in allow (the
+// agent identity installed). Codex PreToolUse cannot ask, so a push the guard does not verify is
+// denied: here, one that names the program carrying it.
+{
+  const gitEnv = { ...env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (cwd, ...args) => {
+    const result = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  };
+  const remote = path.join(home, "remote.git");
+  const work = path.join(home, "work");
+  fs.mkdirSync(home, { recursive: true });
+  git(home, "init", "-q", "--bare", "-b", "main", remote);
+  git(home, "init", "-q", "-b", "main", work);
+  git(work, "commit", "-q", "--allow-empty", "-m", "init");
+  git(work, "remote", "add", "origin", remote);
+  git(work, "push", "-q", "origin", "main");
+  git(work, "remote", "set-head", "origin", "main");
+  git(work, "switch", "-q", "-c", "feature");
+  const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
+  for (const identity of [false, true]) {
+    const state = seedHookSnapshot(path.join(home, identity ? "push-identity-state" : "push-state"));
+    if (identity) {
+      const asset = path.join(state, "package-runtime", "github-agent-identity", "gitconfig");
+      fs.mkdirSync(path.dirname(asset), { recursive: true });
+      fs.writeFileSync(asset, "");
+    }
+    const decide = (command) => {
+      const result = spawnSync(process.execPath, [hook], {
+        input: JSON.stringify({ cwd: work, tool_name: "Bash", tool_input: { command } }),
+        encoding: "utf8", env: { ...gitEnv, ROBOREPO_STATE_ROOT: state, ROBOREPO_GIT_HOOKS_DIR: gitHooks },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : undefined;
+    };
+    const label = identity ? "with the agent identity" : "without the agent identity";
+    for (const command of [
+      "git push --receive-pack=./probe.sh origin feature",
+      "git push --receive-pack ./probe.sh origin feature",
+      "git push --exec=./probe.sh origin feature",
+      "git push origin main",
+    ]) assert.equal(decide(command), "deny", `${label}: ${command}`);
+    assert.equal(decide("git push origin feature"), "allow", `${label}: a plain feature push is allowed`);
+  }
+}
+fs.rmSync(home, { recursive: true, force: true });
 console.log("codex-command-permission-check passed");

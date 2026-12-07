@@ -314,6 +314,14 @@ export function setCommandBucket(tokens, bucket) {
   if (bucket !== "default" && !PERMISSION_BUCKETS.has(bucket)) {
     return { ok: false, message: `unknown bucket: ${bucket} (expected deny | ask | allow | default)` };
   }
+  // A token becomes part of a rule in each harness's own format. `*` would turn one command into a
+  // pattern over many, and a quote, backslash, or control character would end the string it is
+  // written into (a Codex rule) and change the rule. Removing an override
+  // stays possible whatever it holds.
+  const unsafe = bucket === "default" ? undefined : tokens.find((token) => /[*"'\\\u0000-\u001f\u007f]/.test(token));
+  if (unsafe !== undefined) {
+    return { ok: false, message: `command token ${JSON.stringify(unsafe)} holds a character a permission rule cannot carry (*, a quote, a backslash, or a control character)` };
+  }
   let manifest;
   try {
     manifest = loadPermissionManifest();

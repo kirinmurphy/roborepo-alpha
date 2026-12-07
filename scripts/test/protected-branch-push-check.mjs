@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const claudeHooks = path.join(repoRoot, "globals/system/hooks/claude");
@@ -52,7 +53,8 @@ delete gitEnv.ROBOREPO_PROTECTED_BRANCHES;
 // The machine's own GitHub agent identity must not lift the gh api denial in the default cases, and a
 // token exported on the machine (or in CI) must not keep the agent cases from lifting it.
 for (const name of ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"]) delete gitEnv[name];
-gitEnv.ROBOREPO_STATE_ROOT = path.join(tmp, "default-state");
+// The hooks read the permission manifest from the snapshot under the state root.
+gitEnv.ROBOREPO_STATE_ROOT = seedHookSnapshot(path.join(tmp, "default-state"));
 // An agent shell carries the core.hooksPath override itself; the "human" git here must not.
 for (const key of Object.keys(gitEnv)) if (/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(key)) delete gitEnv[key];
 fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
@@ -227,6 +229,24 @@ const cases = [
   // push ask rule to fall back on.
   ["GIT_CONFIG_COUNT=0 git push origin feat", "ask"],
   ["git -c core.hooksPath=/dev/null push origin feat", "ask"],
+  ["git -c core.sshCommand=./probe.sh push origin feat", "ask"],
+  // Any global option but -C can change what the push runs or which repository it reads.
+  ["git --exec-path=./bin push origin feat", "ask"],
+  ["git --config-env=core.sshCommand=SHELL push origin feat", "ask"],
+  ["git --git-dir=../other/.git push origin feat", "ask"],
+  ["git --work-tree=.. push origin feat", "ask"],
+  ["git --namespace=x push origin feat", "ask"],
+  ["git --no-pager push origin feat", "ask"],
+  // A push that names the program carrying it is never verified, in any spelling Git accepts.
+  ["git push --receive-pack=./probe.sh origin feat", "ask"],
+  ["git push --receive-pack ./probe.sh origin feat", "ask"],
+  ["git push --exec=./probe.sh origin feat", "ask"],
+  ["git push origin feat --exec ./probe.sh", "ask"],
+  ["git push --receive=./probe.sh origin feat", "ask"],
+  ["git push --exe=./probe.sh origin feat", "ask"],
+  // The shell expands a brace word into several, here an option and a refspec.
+  ["git push origin {--receive-pack=./probe.sh,feat}", "ask"],
+  ["git push {origin,feat}", "ask"],
   ["git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin", "ask"],
   ["npm test && git -c core.hooksPath=/dev/null push origin feat", "ask"],
   // A push the hook cannot read (behind a wrapper, nested, or aliased) asks.
@@ -668,7 +688,7 @@ for (const [command, expected] of [["git push origin feat", "allow"], ["git push
 const permissionHook = path.join(codexHooks, "permission-check.mjs");
 for (const event of ["PreToolUse", "PermissionRequest"]) {
   for (const [toolName, key] of [["Bash", "command"], ["exec_command", "cmd"]]) {
-    const options = { event, toolName, key, hookPath: permissionHook, env: { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: path.join(tmp, "permission-state") } };
+    const options = { event, toolName, key, hookPath: permissionHook, env: { ROBOREPO_STATE_ROOT: seedHookSnapshot(path.join(tmp, "permission-state")) } };
     for (const [command, expected] of [
       ["git push origin feat", "allow"],
       ["git push origin main", "deny"],
@@ -680,7 +700,7 @@ for (const event of ["PreToolUse", "PermissionRequest"]) {
   }
 }
 const overrideState = path.join(tmp, "push-override-state");
-fs.mkdirSync(overrideState);
+seedHookSnapshot(overrideState);
 for (const [tokens, bucket] of [
   [["git", "push"], "ask"],
   [["git", "push", "origin", "feat"], "ask"],
@@ -692,7 +712,7 @@ for (const [tokens, bucket] of [
   }));
   assert.equal(decide("git push origin feat", {
     hookPath: permissionHook, event: "PermissionRequest",
-    env: { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: overrideState },
+    env: { ROBOREPO_STATE_ROOT: overrideState },
   }), bucket === "deny" ? "deny" : "defer", "personal restrictions survive push approval");
 }
 
@@ -700,7 +720,7 @@ fs.writeFileSync(path.join(overrideState, "command-overrides.json"), JSON.string
 for (const command of ['git push origin "feat"', "git push origin feat && git push origin special"]) {
   assert.equal(decide(command, {
     hookPath: permissionHook, event: "PermissionRequest",
-    env: { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: overrideState },
+    env: { ROBOREPO_STATE_ROOT: overrideState },
   }), "defer", "only literal single pushes may receive automatic approval");
 }
 for (const bucket of ["ask", "deny"]) {
@@ -710,7 +730,7 @@ for (const bucket of ["ask", "deny"]) {
   }));
   assert.equal(decide("git push origin feat && git push origin special", {
     hookPath: permissionHook, event: "PermissionRequest",
-    env: { REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: overrideState },
+    env: { ROBOREPO_STATE_ROOT: overrideState },
   }), "defer", "a later push must retain its native personal restriction");
 }
 
@@ -744,6 +764,34 @@ gitOk(work, "config", "remote.origin.push", "refs/heads/feat:refs/heads/main");
 assert.equal(decide("git push origin feat"), "ask", "a source-only refspec follows remote.<name>.push");
 assert.equal(decide("git push origin feat:feat"), "allow", "an explicit destination does not");
 gitOk(work, "config", "--unset", "remote.origin.push");
+
+// A program this repository's own config would make the push run is never covered by the verified
+// allow: an agent can write `.git/config` from inside the sandbox, and the push runs outside it.
+for (const [key, value] of [
+  ["remote.origin.receivepack", "./probe.sh"],
+  ["remote.origin.uploadpack", "./probe.sh"],
+  ["core.sshCommand", "./probe.sh"],
+  ["core.gitProxy", "./probe.sh"],
+  ["core.alternateRefsCommand", "./probe.sh"],
+  ["credential.helper", "!./probe.sh"],
+  ["core.askPass", "./probe.sh"],
+  ["credential.https://example.com.helper", "!./probe.sh"],
+  ["protocol.ext.allow", "always"],
+  ["remote.origin.pushurl", "ext::./probe.sh"],
+]) {
+  gitOk(work, "config", key, value);
+  assert.equal(decide("git push origin feat"), "ask", `local ${key} takes the verified allow away`);
+  assert.equal(decide("git push"), "ask", `local ${key} takes it away from a bare push too`);
+  assert.equal(decide("git push origin feat", { toolName: "exec_command", hookPath: codexHook, key: "cmd" }), "deny", `Codex denies a push with local ${key}`);
+  gitOk(work, "config", "--unset", key);
+}
+// The same keys in the developer's own (global) config are theirs and change nothing.
+{
+  const globalConfig = path.join(tmp, "developer.gitconfig");
+  fs.writeFileSync(globalConfig, "[core]\n\tsshCommand = ssh -o Developer=1\n[credential]\n\thelper = developers-own\n");
+  assert.equal(decide("git push origin feat", { env: { GIT_CONFIG_GLOBAL: globalConfig } }), "allow", "global transport settings keep the verified allow");
+}
+assert.equal(decide("git push origin feat"), "allow", "with the keys unset the push is verified again");
 
 // pre-push backstop: git hands it the real destination refs.
 gitOk(work, "switch", "-q", "-c", "feature");
@@ -1132,6 +1180,29 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
     "a delete beside the notes folder still asks",
   );
   assert.equal(fromManifest("rm -rf /private/var/folders/zz/roborepo-probe/C/cache"), "ask", "a per-user cache folder is not temp");
+
+  // An entry that names the home folder, a folder holding it, or `/` is not a temporary folder:
+  // it is ignored, so a delete under the home folder keeps asking. Other entries still count.
+  // So is an entry that would cover a harness home or ~/.ssh, or that sits inside one of them.
+  for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*", "~/*", "~/.ssh", "~/.claude", "~/.codex/hooks", "~/.roborepo/*", "~/.roborepo/hook-snapshot"]) {
+    const state = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "temp-manifest-")), {
+      manifest: { temporaryLocations: [{ id: "fixture", paths: [entry, "~/fixture-scratch"] }] },
+    });
+    const decideWith = (command) => {
+      const env = { ...gitEnv, HOME: fakeHome, TMPDIR: scratch, ROBOREPO_STATE_ROOT: state };
+      delete env.ROBOREPO_TEMP_ROOTS;
+      const out = spawnSync(process.execPath, [hook], {
+        input: JSON.stringify({ cwd: onFeature, tool_name: "Bash", tool_input: { command, dangerouslyDisableSandbox: true } }),
+        encoding: "utf8", env,
+      }).stdout;
+      return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : "defer";
+    };
+    assert.equal(decideWith(`rm "${path.join(fakeHome, "somefile")}"`), "ask", `temporaryLocations entry ${entry} does not make the home folder temporary`);
+    for (const target of [".ssh/authorized_keys", ".claude/settings.json", ".codex/hooks/x.mjs", "notes/x.md", ".roborepo/hook-snapshot/manifests/inventory/agent-permissions.json", ".roborepo/command-overrides.json"]) {
+      assert.equal(decideWith(`rm "${path.join(fakeHome, target)}"`), "ask", `temporaryLocations entry ${entry} does not make ~/${target} temporary`);
+    }
+    assert.equal(decideWith(`rm "${path.join(fakeHome, "fixture-scratch", "x")}"`), "defer", `a real temporary folder beside ${entry} still counts`);
+  }
 }
 
 // Agents never create and check out a branch in a primary checkout, whatever it has checked out, and

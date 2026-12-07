@@ -17,7 +17,14 @@ import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repo
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 
-export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", remove = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
+// `baseRef` names the full ref landing is checked against, for a caller that already chose one (a
+// wrap-up that could not update the local base checks the remote branch instead). `exactName` makes
+// `remove` match only a worktree's administrative name, never another worktree's branch;
+// `branchOnly` makes it match only a worktree's branch, never another worktree's name. `landedTip`
+// is a tip the caller proved merged (a fast-forward), rechecked against the same base.
+// `retryRecord` ({ id, branch, tip, absent }) binds a pending-retirement retry to the record the caller
+// checked: any other record, read again under the lock, is kept.
+export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, exactName = false, branchOnly = false, landedTip = null, retryRecord = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
   const mainPath = mainCheckout(cwd);
   if (!mainPath) throw new Error("a non-bare Git checkout is required");
   const gitDir = path.join(mainPath, ".git");
@@ -26,14 +33,15 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
   const recorded = plan ? findPlanAbsorbingCommit(mainPath, plan) : null;
   // A plan closes against the local base branch, so its cleanup checks landing there too. The
   // absorbing commit is often still unpushed when /plan-close runs, and `origin/HEAD` would miss it.
-  const landingBase = plan ? `refs/heads/${base}` : null;
+  const landingBase = baseRef || (plan ? `refs/heads/${base}` : null);
   if (plan && !scopedName) throw new Error(`plan not found or has no worktree: ${plan}`);
   const worktrees = linkedWorktrees(gitDir);
   const selectedBranch = remove;
   const retrySelector = remove || scopedName;
   if (remove && !confirm) throw new Error("confirmed removal requires --confirm");
-  if (retrySelector && !worktrees.some((item) => !item.prunable && (item.branch === retrySelector || item.name === retrySelector))) {
-    const retry = async () => [{ ...await retryBranchRetirement(mainPath, retrySelector, { apply, stateRoot }), legacyRecoveryPending: await legacyRecoveryCount(mainPath) }];
+  const selects = (item, selector) => (!branchOnly && item.name === selector) || (!exactName && item.branch === selector);
+  if (retrySelector && !worktrees.some((item) => !item.prunable && selects(item, retrySelector))) {
+    const retry = async () => [{ ...await retryBranchRetirement(mainPath, retrySelector, { apply, stateRoot, expect: retryRecord }), legacyRecoveryPending: await legacyRecoveryCount(mainPath) }];
     if (!apply) return retry();
     const locked = await withCleanupLock(stateRoot, retry, { repositoryPath: mainPath });
     return locked.locked ? [{ action: "kept", reason: "cleanup already running" }] : locked.result;
@@ -45,14 +53,14 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
     const rows = [];
     for (const worktree of worktrees) {
       if (scopedName && worktree.name !== scopedName) continue;
-      if (selectedBranch && worktree.branch !== selectedBranch && worktree.name !== selectedBranch) continue;
+      if (selectedBranch && !selects(worktree, selectedBranch)) continue;
       const kind = remove ? "confirmed" : "automatic";
       // A worktree named with --remove and --confirm may be the one this command runs from: that is
       // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
       const allowCurrent = kind === "confirmed";
       const surveyTip = await worktreeTip(mainPath, worktree);
       let preservation = null;
-      preservation = await assessWorktreePreservation(worktree.path, { branch: worktree.branch, base: landingBase, recorded });
+      preservation = await assessWorktreePreservation(worktree.path, { branch: worktree.branch, base: landingBase, recorded, landedTip });
       const landing = preservation?.landing || (worktree.branch ? await inspectBranchLanding(mainPath, worktree.branch, { base: landingBase, recorded }) : { landed: false, reason: "detached" });
       const guard = await checkWorktreeRemoval({
         worktree, kind, landed: landing.landed, worktreeRoot, mainPath, currentPath, allowCurrent,

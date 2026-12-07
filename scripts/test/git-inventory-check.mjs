@@ -6,6 +6,10 @@ import os from "node:os";
 import path from "node:path";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
+// These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
+// refuse outside a check.
+process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES = "1";
+
 const appRoot = path.resolve(".");
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-git-inventory-"));
 isolateGitConfig(tempRoot);

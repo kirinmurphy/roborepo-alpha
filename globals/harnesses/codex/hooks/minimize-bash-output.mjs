@@ -37,6 +37,7 @@ const toolInput = input.tool_input || input.toolInput || {}
 // the same key.
 const commandKey = toolInput.command === undefined ? 'cmd' : 'command'
 const command = toolInput[commandKey] || ''
+const program = typeof command === 'string' ? command.trim() : ''
 
 // Codex's shell tool goes by a few names depending on version/config. Act only on those; anything
 // else passes through untouched.
@@ -52,7 +53,15 @@ const addTail = s => hasTail(s) ? s : `${s} 2>&1 | tail -n 120`
 // piped, redirected, or substituted beside it would be approved too, so those are left alone.
 const compound = /[;&|<>`\n]|\$\(/.test(command)
 
+// A call that asks to leave the sandbox is never approved here: the developer decides that one.
+// Desktop Bash calls carry dangerouslyDisableSandbox; exec_command asks through sandbox_permissions
+// (or the older with_escalated_permissions).
+const leavesSandbox = toolInput.dangerouslyDisableSandbox === true
+  || toolInput.with_escalated_permissions === true
+  || toolInput.sandbox_permissions === 'require_escalated'
+
 const allow = (nextCommand, reason = 'Rewriting shell command to a lower-noise form') => {
+  if (leavesSandbox) return
   if (compound) return
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
@@ -92,24 +101,21 @@ if (
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+lint\b/.test(command) ||
-  /\bpnpm\b.*\blint\b/.test(command) ||
-  /\byarn\s+lint\b/.test(command) ||
-  /\bbun\s+run\s+lint\b/.test(command)
-) {
+// A rewrite is an approval, so it covers only a command whose program is one of these build, lint,
+// or typecheck runners. Matching the words anywhere would also approve any command that merely
+// mentions them, such as `gh issue list --search "pnpm build"`.
+const SCRIPT_RUNNER = String.raw`(?:npm\s+run|pnpm(?:\s+(?:-r|--recursive))?(?:\s+--filter(?:\s+|=)\S+)?(?:\s+run)?|yarn(?:\s+run)?|bun\s+run)`
+// The script name ends at a space or the end: `pnpm build:prod` and `pnpm build-all` are other scripts.
+const runsScript = name => new RegExp(`^${SCRIPT_RUNNER}\\s+${name}(?=\\s|$)`).test(program)
+const runsTsc = /^(?:npx\s+)?tsc(?=\s|$)/.test(program)
+
+if (runsScript('lint')) {
   allow(addTail(command))
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+typecheck\b/.test(command) ||
-  /\bpnpm\b.*\btypecheck\b/.test(command) ||
-  /\byarn\s+typecheck\b/.test(command) ||
-  /\bbun\s+run\s+typecheck\b/.test(command) ||
-  /\btsc\b/.test(command)
-) {
-  const next = /\btsc\b/.test(command) && !/--pretty\b/.test(command)
+if (runsScript('typecheck') || runsTsc) {
+  const next = runsTsc && !/--pretty\b/.test(command)
     ? command.replace(/\btsc\b/, 'tsc --pretty false')
     : command
 
@@ -117,14 +123,7 @@ if (
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+build\b/.test(command) ||
-  /\bpnpm\b.*\bbuild\b/.test(command) ||
-  /\byarn\s+build\b/.test(command) ||
-  /\bbun\s+run\s+build\b/.test(command) ||
-  /\bnext\s+build\b/.test(command) ||
-  /\bvite\s+build\b/.test(command)
-) {
+if (runsScript('build') || /^(?:next|vite)\s+build(?=\s|$)/.test(program)) {
   allow(addTail(command))
   process.exit(0)
 }

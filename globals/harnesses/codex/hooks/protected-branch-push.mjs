@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -41,7 +42,8 @@ export function decideHookInput(input) {
       // Codex's agent shells carry core.hooksPath through its shell_environment_policy.
       backstopWired: true,
       shellsActAsBot: (entry, botDir) => core.identity.codexShellsActAsBot(entry, botDir, { defaultCodexHome: path.dirname(here), sessionFolders }),
-      appRoot: checkoutRoot,
+      // The harness homes: no temporary location may hold or sit inside one.
+      harnessHomes: [path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.codex')],
     }), SETTINGS)
   } catch (error) {
     return failClosed(input, `the push guard failed (${error?.message ?? error})`)

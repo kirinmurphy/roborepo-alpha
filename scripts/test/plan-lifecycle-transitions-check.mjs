@@ -235,7 +235,7 @@ try {
     try {
       for (const command of ["status", "diff", "ls-files"]) {
         childProcess.spawnSync = (binary, args, options) => {
-          if (binary === "git" && args[2] === command) {
+          if (binary === "git" && args.includes(command)) {
             return { status: 0, stdout: "src/protected-fixture\n", stderr: "src/protected-fixture: Operation not permitted\n" };
           }
           return spawnSync(binary, args, options);

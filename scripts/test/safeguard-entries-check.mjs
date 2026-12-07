@@ -134,7 +134,7 @@ try {
   Object.assign(process.env, env);
   try {
     const request = { kind: "shell", command: "git push origin feat", cwd: work, sandboxBypassRequested: false };
-    const context = (backstopWired) => ({ gitHooksDir: env.ROBOREPO_GIT_HOOKS_DIR, backstopWired, shellsActAsBot: () => false, appRoot: repoRoot });
+    const context = (backstopWired) => ({ gitHooksDir: env.ROBOREPO_GIT_HOOKS_DIR, backstopWired, shellsActAsBot: () => false, harnessHomes: [] });
     assert.equal(decideShellRequest(request, context(true)).decision, "allow", "a wired backstop verifies the push");
     const unwired = decideShellRequest(request, context(false));
     assert.equal(unwired.decision, "ask", "an unwired backstop asks instead of allowing");

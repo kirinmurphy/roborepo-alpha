@@ -26,20 +26,16 @@ code without the plan's work.
 1. Take `<remote>` from the base branch's configured upstream, the same remote `/plan-review`
    synchronizes from: `git rev-parse --abbrev-ref <base>@{upstream}` prints `<remote>/<base>`. In a
    fork layout that is the remote the pull request merged into, which need not be `origin`. When
-   the base branch has no upstream, stop and report it rather than guessing a remote. Refresh that
-   remote with `roborepo delivery fetch <remote>`.
-2. Fast-forward the local base branch to `<remote>/<base>`, and nothing else:
-   - in the checkout that has the base branch checked out (`git worktree list` names it), run
-     `git -C <that checkout> merge --ff-only <remote>/<base>`;
-   - when no checkout has it, run `git fetch <remote> <base>:<base>`, which also refuses anything
-     but a fast-forward.
-3. Report the base commit before and after.
+   the base branch has no upstream, stop and report it rather than guessing a remote.
+2. Run `roborepo delivery update-main <remote> --base <base> --json`. It fetches the remote and
+   fast-forwards the local base branch, and nothing else, whichever checkout has it.
+3. Report the base commit before and after, from its `before` and `after`.
 
-If the fast-forward is refused, because the local base branch has commits the remote lacks or
-uncommitted edits in that checkout block it, stop and report the exact Git output. Never reset,
-rebase, stash, or create a merge commit to force it; those edits and commits belong to someone
-else. Merge only into the base branch: merging it into the plan's feature branch would move the
-branch past what its pull request merged.
+If it reports `refused`, because the local base branch has commits the remote lacks, or a local file
+is in the way in the checkout that has the base branch, stop and report its `reason`
+and `command`. Never reset, rebase, stash, or create a merge commit to force it; those edits and
+commits belong to someone else. Merge only into the base branch: merging it into the plan's
+feature branch would move the branch past what its pull request merged.
 
 ## Inputs
 
@@ -69,12 +65,10 @@ id, with `roborepo plans show <plan>`. If the supplied review path no longer exi
 When the plan is already in `completed/`, report **already closed**. Do not rerun tests, seek another approval, edit the plan, or make another
 closure commit. The assigned worktree may already be gone; that is normal after successful cleanup.
 
-For an already closed plan, inspect whether its named linked worktree still exists. If present,
-resume only steps 9 and 10 with the canonical plan-scoped commands and their current guards. If
-absent, run the plan-scoped cleanup command to resolve any recorded pending branch retirement;
-report cleanup already done only when no branch cleanup remains. Do not repeat a completed
-cleanup action or remove a branch by hand. Report any guard that keeps the worktree or branch
-without undoing the closed result, then continue to step 11.
+For an already closed plan, resume only step 9: the wrap-up is safe to rerun, and each step
+whose work is already done reports `skipped`, including a worktree that is already gone and a
+branch retirement an earlier removal left pending. Do not remove a branch by hand. Report any guard
+that keeps the worktree or branch without undoing the closed result, then continue to step 10.
 
 For a plan still in `review/`, resume verification of the remaining requirements. Reuse matching
 landing evidence as described in step 7; a previous refusal does not grant approval or make a
@@ -89,6 +83,7 @@ Load these as the Load when column says; do not wait to be asked for them by nam
 | `implementation-review` | requires | **Always**: step 3 reviews the plan-owned implementation | The review rubric, severities, finding classes, and report format |
 | `test-harness` | requires | **Always**: step 1 selects and runs the checks the verdict rests on | Test selection, and whether a failing or missing test is relevant to the plan |
 | `technical-writing` | requires | **Always**: every close writes the completion summary and `## Verification` | Section content and reader clarity |
+| `merged-pr-wrapup` | requires | `### 9. Wrap up the worktree and branches` | The wrap-up command, how to read each refusal, and the safe-to-archive line |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
@@ -269,62 +264,29 @@ The close command verifies the recorded absorbing commit itself, the same way st
 than rescanning. Keep its checks; do not run another standalone landing check immediately before
 it or bypass its guards with a remembered status.
 
-### 9. Stop the worktree's servers
+### 9. Wrap up the worktree and branches
 
 Only after step 8 committed a complete plan, or the retry path confirmed an existing committed
-completion, run the repository's canonical linked-worktree server
-cleanup command for `<plan>`, `roborepo plans stop-servers <plan> --json`. It sends `SIGTERM` to the processes listening on a port from inside
-the plan's linked worktree, and nothing
-else: never another checkout, never agent sessions, shells, or editors. Do not ask first; the
-work has landed, so these servers run stale code. Report each server with its PID, ports, and
-result. A server that is `still-running` or `failed` is reported, never killed by other means.
-Skip this step for an archived or refused plan.
-
-### 10. Remove the closed worktree
-
-If step 9 reports a server as `still-running` or `failed`, keep the worktree and ask the user to
-stop the server before retrying cleanup. Do not force removal while the server may still write.
-Once the servers have stopped and the plan is in `completed/`, run the repository's canonical
-worktree cleanup command scoped to this plan with its apply flag:
+completion, load `merged-pr-wrapup` and run it in plan mode, with the remote and base from the first
+step:
 
 ```sh
-roborepo git worktrees cleanup --plan <id> --apply --json
+roborepo delivery wrap-up --plan <id> --remote <remote> --base <base> --json
 ```
 
-The shared backend rechecks landing, local preservation, and removal guards. Proven-preserved
-work and recognized ignored generated directories are removed permanently, without a backup or
-snapshot. Report routine success briefly; omit archive choices and per-artifact chatter. Cleanup
-failure never undoes durable closure. Report checkout and branch outcomes separately on failure.
-Do not remove the worktree by hand or bypass a guard. Stop writers operationally; a write after
-the final check can still be lost.
+It rechecks landing against the recorded absorbing commit, reads CI for that commit, runs the
+repo's post-merge commands, stops the dev servers listening from the plan's worktree (never another
+checkout, agent session, shell, or editor), deletes the plan's branch on the remote, and removes the
+worktree and local branch through the guarded cleanup. Untracked leftovers move to a scratch folder
+that is deleted 14 days after its last change; tracked edits that never reached the base keep the
+worktree. Do not ask first: the work has landed, so its servers run stale code and its leftovers
+are throwaway. Relay the report as `merged-pr-wrapup` describes.
 
-If unique or uncertain local work remains, obtain a grouped preview:
+A refused or failed row never undoes the durable closure. Report it with what the user needs to
+do, keep the worktree it kept, and never remove a worktree, delete a branch, or stop a server by
+other means. Skip this step for an archived or refused plan.
 
-```sh
-roborepo git worktrees discard --plan <id> --json
-```
-
-Show every listed leftover and any blockers, then offer **Discard all listed leftovers and remove**
-or **Keep worktree**. Say that no backup will be created. Apply only after the user explicitly
-chooses discard, using the returned receipt:
-
-```sh
-roborepo git worktrees discard --plan <id> --receipt <receipt> --apply --json
-```
-
-Plan consent is `leftovers` only: it cannot authorize unmerged commits. PR approval or invoking
-`/plan-close` never authorizes discarding later edits. If state changed or the receipt expired,
-show a fresh preview and obtain renewed consent; never silently refresh approval. A blocker keeps
-the checkout and names what needs attention.
-
-On an already-closed retry, resume pending cleanup without another closure commit. If the checkout
-was removed but branch retirement failed, use the backend's `cleanup --remove <name> --confirm
---apply` retry command; it refuses a recreated checkout or moved/occupied branch. Relay one
-`legacyRecoveryPending` notice when present and name `roborepo git worktrees legacy-recovery`;
-never migrate old recovery data implicitly. Skip this step for an archived or refused plan, and
-in repositories without a canonical cleanup command.
-
-### 11. Hand off to dependent follow-up plans
+### 10. Hand off to dependent follow-up plans
 
 After successful closure, including an already-closed retry, read the current repository plan
 snapshot using the repository's existing plan discovery. Find unfinished plans whose `depends_on`

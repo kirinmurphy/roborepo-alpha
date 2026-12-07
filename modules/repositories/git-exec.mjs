@@ -12,13 +12,14 @@
 // listener discovery treats `lsof` (modules/developer-runtime/listeners.mjs): a missing or slow tool
 // degrades one field to null rather than failing the scan.
 //
-// FOLLOW-UP: three private `git()` copies predate this module and each lack a timeout and maxBuffer,
+// FOLLOW-UP: two private `git()` copies predate this module and each lack a timeout and maxBuffer,
 // so a hung git wedges the caller indefinitely:
-//   modules/plan-suite/index.mjs, scripts/cli/telemetry-capture.mjs, scripts/cli/telemetry-markers.mjs
+//   modules/plan-suite/index.mjs, scripts/cli/telemetry-markers.mjs
 // They are synchronous, which is why defaultRunGitSync exists — migrating them is mechanical but out
 // of scope here.
 
 import { execFile, spawnSync } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -64,6 +65,13 @@ const HARDENING_ARGS = [
   "core.fsmonitor=false",
   "-c",
   "merge.renormalize=false",
+  // A nested repository (a submodule, or any folder with its own .git recorded in the index) has
+  // its own config, which the program guard below never lists. Nothing recurses into one; reads
+  // of its working tree are switched off per subcommand (NESTED_REPOSITORY_FLAGS).
+  "-c",
+  "submodule.recurse=false",
+  "-c",
+  "fetch.recurseSubmodules=false",
   "--no-replace-objects",
   "--no-optional-locks",
 ];
@@ -90,7 +98,7 @@ export async function defaultRunGit(cwd, args, { timeoutMs = GIT_TIMEOUT_MS } = 
   return runGitProcess(cwd, args, { timeoutMs });
 }
 
-// Synchronous sibling with identical hardening, for callers that cannot await. Exists so the three
+// Synchronous sibling with identical hardening, for callers that cannot await. Exists so the
 // legacy `git()` helpers named above can be migrated without restructuring their call paths.
 export function defaultRunGitSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS } = {}) {
   const rejection = rejectDisallowed(args);
@@ -99,8 +107,12 @@ export function defaultRunGitSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS } = {}
 }
 
 export async function runGitProcess(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input = null, binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false } = {}) {
+  const guard = repositoryProgramGuard(cwd);
+  if (guard.error) return guardFailure(guard);
+  const refusal = localRemoteRefusal(cwd, args);
+  if (refusal) return refusal;
   try {
-    const pending = execFileAsync("git", [...HARDENING_ARGS, ...args], execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig }));
+    const pending = execFileAsync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, guard }));
     pending.child.stdin.on("error", () => {});
     pending.child.stdin.end(input);
     const result = await pending;
@@ -117,7 +129,11 @@ export async function runGitProcess(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, inp
 }
 
 export function runGitProcessSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input = null, binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false } = {}) {
-  const result = spawnSync("git", [...HARDENING_ARGS, ...args], { ...execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig }), input });
+  const guard = repositoryProgramGuard(cwd);
+  if (guard.error) return guardFailure(guard);
+  const refusal = localRemoteRefusal(cwd, args);
+  if (refusal) return refusal;
+  const result = spawnSync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], { ...execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, guard }), input });
   if (result.error || result.status !== 0) {
     return {
       ok: false,
@@ -128,6 +144,288 @@ export function runGitProcessSync(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, input
     };
   }
   return { ok: true, stdout: result.stdout ?? "", stderr: result.stderr ?? "", code: 0, error: null };
+}
+
+// --- Programs named by a repository's own config -----------------------------------------------
+//
+// An agent can write the config of the repository it works in, and Git runs the programs that
+// config names: filter drivers on `status` and `merge`, merge drivers, diff helpers, signing
+// programs. RoboRepo's Git calls run outside the agent's sandbox, so honoring those keys would run
+// an agent-chosen program as the developer. That includes the programs a fetch or push runs: the
+// plan store fetches and pushes through this runner. Every call therefore overrides the program-running keys
+// that come from the repository's local or worktree config (included files count: Git reports them
+// under the including file's scope). Keys from the developer's global config are left alone, so a
+// globally installed driver such as Git LFS keeps working. The cost falls on a repository whose
+// real filter or merge driver lives only in its local config: RoboRepo reads and merges it
+// unfiltered.
+//
+// core.hooksPath and core.fsmonitor are not listed here because HARDENING_ARGS already forces both.
+const PROGRAM_KEYS = "^(filter\\..+\\.(clean|smudge|process)|merge\\..+\\.driver|diff\\.external|diff\\..+\\.(textconv|command)|gpg\\.(.+\\.)?(program|defaultkeycommand)|gpg\\.format|user\\.signingkey|(commit|tag|push)\\.gpgsign|log\\.showsignature|merge\\.verifysignatures|remote\\..+\\.(uploadpack|receivepack)|core\\.(sshcommand|gitproxy|alternaterefscommand)|protocol\\.(.+\\.)?allow|credential\\.(.+\\.)?helper|include\\.path|includeif\\..+\\.path)$";
+// A key that cannot be unset is replaced by the value the developer's own (global or system)
+// config gives it, or by Git's default. Git keeps the first `remote.<name>.uploadpack` and
+// `receivepack` it reads, so no later config can replace those two: the subcommands that would run
+// them get the command-line option instead, which does outrank config.
+const TRANSPORT_FLAGS = {
+  uploadpack: { flag: "--upload-pack=git-upload-pack", subcommands: ["fetch", "pull", "ls-remote", "clone"] },
+  receivepack: { flag: "--receive-pack=git-receive-pack", subcommands: ["push"] },
+};
+// What Git itself runs to list an alternate's refs, as a command taking the alternate's path.
+const DEFAULT_ALTERNATE_REFS_COMMAND = "f() { git --git-dir=\"$1\" for-each-ref --format='%(objectname)'; }; f";
+// Git's protocol policy when nothing is configured: these always, `ext` never, the rest only
+// when the user named the URL.
+const ALWAYS_ALLOWED_PROTOCOLS = ["http", "https", "git", "ssh"];
+// Git's own three-way text merge, written to %A as a merge driver must: what a path merges with
+// when its attribute names a driver that RoboRepo will not run.
+const BUILT_IN_MERGE_DRIVER = "git merge-file -q --marker-size=%L %A %O %B";
+// With any signing key in local config, RoboRepo's commits go unsigned and its reads verify
+// nothing, so neither a local gpg.program nor a local switch to the developer's own can run.
+const SIGNING_OFF = [["commit.gpgsign", "false"], ["tag.gpgsign", "false"], ["push.gpgsign", "false"], ["log.showsignature", "false"], ["merge.verifysignatures", "false"]];
+// Subcommands that run a local diff helper unless told not to, and the flags that tell them.
+const DIFF_HELPER_FLAGS = {
+  diff: ["--no-ext-diff", "--no-textconv"],
+  log: ["--no-ext-diff", "--no-textconv"],
+  show: ["--no-ext-diff", "--no-textconv"],
+  "diff-tree": ["--no-ext-diff", "--no-textconv"],
+  "diff-index": ["--no-ext-diff", "--no-textconv"],
+  "diff-files": ["--no-ext-diff", "--no-textconv"],
+  blame: ["--no-textconv"],
+};
+// Reads that would look inside a nested repository's working tree, running its filters. `dirty`
+// compares only the nested repository's recorded commit with its HEAD, so a moved submodule
+// pointer still shows as a change while nothing inside it is read. A command-line flag, because
+// a `submodule.<name>.ignore` in an agent-writable `.gitmodules` outranks any config default.
+const NESTED_REPOSITORY_FLAGS = Object.fromEntries(["status", "diff", "diff-index", "diff-files"].map((subcommand) => [subcommand, ["--ignore-submodules=dirty"]]));
+const NO_GUARD = Object.freeze({ overrides: [], env: {}, flags: NESTED_REPOSITORY_FLAGS, error: null });
+const guardCache = new Map();
+
+// The overrides for the repository holding `cwd`: { overrides: [[key, value]], env, flags, error }.
+// One `git config` listing per repository, reused until one of its config files changes. A
+// repository whose local config includes other files is listed on every call, because the included
+// files can change without the including file's timestamp moving. A listing that fails (a config
+// file Git cannot parse, a timeout) refuses the call rather than running it unguarded.
+//
+// Known limit: the listing and the Git call are two steps. A process that rewrites the config
+// between them (a background loop in the agent's sandbox, timed against these reads) can get a
+// key past the guard. The guard closes every case where the config is simply set; closing the race
+// would mean running Git against a private copy of the config, which this does not do.
+function repositoryProgramGuard(cwd) {
+  const stamp = configStamp(cwd);
+  const cached = stamp && guardCache.get(stamp.key);
+  if (cached && cached.stamp === stamp.value) return cached.guard;
+  const listed = spawnSync("git", [...HARDENING_ARGS, "config", "--show-scope", "--includes", "-z", "--get-regexp", PROGRAM_KEYS], {
+    cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8", maxBuffer: GIT_MAX_BUFFER, stdio: ["ignore", "pipe", "pipe"], env: gitEnvironment(),
+  });
+  // Exit 1 is Git's "no key matched"; so is a folder that is no repository at all.
+  if (listed.status === 1 && !listed.error) return remember(stamp, NO_GUARD, false);
+  if (listed.status !== 0 || listed.error) {
+    return { overrides: [], env: {}, flags: NESTED_REPOSITORY_FLAGS, error: listed.error?.message ?? (listed.stderr || `git config exited ${listed.status}`).trim() };
+  }
+  const overrides = new Map();
+  const env = {};
+  // Flags to add after a subcommand, by subcommand.
+  const flags = { ...NESTED_REPOSITORY_FLAGS };
+  const addFlags = (subcommand, added) => { flags[subcommand] = [...new Set([...(flags[subcommand] ?? []), ...added])]; };
+  let includes = false;
+  // What the developer's own config (global or system scope) gives each key, in order.
+  const own = new Map();
+  const local = [];
+  // -z output: scope NUL key LF value NUL, repeated.
+  const fields = listed.stdout.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const cut = fields[i + 1].indexOf("\n");
+    const key = cut === -1 ? fields[i + 1] : fields[i + 1].slice(0, cut);
+    if (fields[i] === "local" || fields[i] === "worktree") local.push(key);
+    else if (fields[i] === "global" || fields[i] === "system") own.set(key, [...(own.get(key) ?? []), cut === -1 ? "" : fields[i + 1].slice(cut + 1)]);
+  }
+  const ownValue = (key, fallback) => own.get(key)?.at(-1) ?? fallback;
+  // Credential helper resets, kept apart: each must be followed by the developer's own helpers.
+  const helpers = [];
+  for (const key of local) {
+    const filter = /^filter\.(.+)\.(?:clean|smudge|process)$/.exec(key);
+    const merge = /^merge\.(.+)\.driver$/.exec(key);
+    const transport = /^remote\..+\.(uploadpack|receivepack)$/.exec(key);
+    const protocol = /^protocol\.(?:(.+)\.)?allow$/.exec(key);
+    if (/^include(if\..+)?\.path$/.test(key)) includes = true;
+    else if (filter) {
+      // An empty command is no filter; `required` would turn that into a failure.
+      for (const [name, value] of [["clean", ""], ["smudge", ""], ["process", ""], ["required", "false"]]) overrides.set(`filter.${filter[1]}.${name}`, value);
+    } else if (merge) overrides.set(`merge.${merge[1]}.driver`, BUILT_IN_MERGE_DRIVER);
+    else if (key.startsWith("diff.")) for (const [subcommand, added] of Object.entries(DIFF_HELPER_FLAGS)) addFlags(subcommand, added);
+    else if (transport) for (const subcommand of TRANSPORT_FLAGS[transport[1]].subcommands) addFlags(subcommand, [TRANSPORT_FLAGS[transport[1]].flag]);
+    else if (key === "core.sshcommand") overrides.set(key, ownValue(key, "ssh"));
+    else if (key === "core.alternaterefscommand") overrides.set(key, ownValue(key, DEFAULT_ALTERNATE_REFS_COMMAND));
+    // The environment variable outranks every core.gitProxy entry, and an empty one means no proxy.
+    else if (key === "core.gitproxy") env.GIT_PROXY_COMMAND = "";
+    else if (protocol) {
+      // Back to Git's own policy, so a local entry cannot switch on `ext::` (a remote URL that is
+      // a shell command) or any other helper.
+      overrides.set("protocol.allow", ownValue("protocol.allow", "user"));
+      for (const name of ALWAYS_ALLOWED_PROTOCOLS) overrides.set(`protocol.${name}.allow`, ownValue(`protocol.${name}.allow`, "always"));
+      overrides.set("protocol.ext.allow", ownValue("protocol.ext.allow", "never"));
+      if (protocol[1] && !overrides.has(key)) overrides.set(key, ownValue(key, "user"));
+    } else if (/^credential\.(.+\.)?helper$/.test(key)) {
+      // An empty value clears the helpers read so far (the local one); the developer's own follow it.
+      if (!helpers.some(([name]) => name === key)) helpers.push([key, ""], ...(own.get(key) ?? []).map((value) => [key, value]));
+    } else for (const [name, value] of SIGNING_OFF) overrides.set(name, value);
+  }
+  return remember(stamp, { overrides: [...overrides, ...helpers], env, flags, error: null }, includes);
+}
+
+function remember(stamp, guard, includes) {
+  if (stamp && !includes) guardCache.set(stamp.key, { stamp: stamp.value, guard });
+  else if (stamp) guardCache.delete(stamp.key);
+  return guard;
+}
+
+function guardFailure(guard) {
+  return { ok: false, stdout: "", stderr: guard.error, code: null, error: `could not read the repository's Git config, so no Git command was run: ${guard.error}` };
+}
+
+// The config files Git reads for the repository holding `cwd`, as a cache key and a value that
+// changes when any of them does. Null when the repository cannot be found by reading the
+// filesystem (no checkout, a bare repository), in which case nothing is cached.
+function configStamp(cwd) {
+  try {
+    let dir = path.resolve(cwd);
+    let dotGit = null;
+    for (;;) {
+      const candidate = path.join(dir, ".git");
+      // Git skips a `.git` that is not a repository (an empty folder, say) and keeps looking up,
+      // so this does too: stamping the wrong one would cache an answer for a config never read.
+      if (isGitEntry(candidate)) { dotGit = candidate; break; }
+      const up = path.dirname(dir);
+      if (up === dir) return null;
+      dir = up;
+    }
+    let gitDir = dotGit;
+    if (fs.statSync(dotGit).isFile()) {
+      const pointer = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, "utf8"));
+      if (!pointer) return null;
+      gitDir = path.resolve(dir, pointer[1].trim());
+    }
+    let commonDir = gitDir;
+    try {
+      commonDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, "commondir"), "utf8").trim());
+    } catch {}
+    const files = [...new Set([path.join(commonDir, "config"), path.join(commonDir, "config.worktree"), path.join(gitDir, "config.worktree")])];
+    const value = files.map((file) => {
+      try {
+        const stat = fs.statSync(file);
+        return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}:${stat.ino}`;
+      } catch {
+        return "-";
+      }
+    }).join("|");
+    return { key: gitDir, value };
+  } catch {
+    return null;
+  }
+}
+
+// A `.git` Git would accept: a worktree's pointer file, or a folder holding HEAD.
+function isGitEntry(candidate) {
+  try {
+    return fs.statSync(candidate).isFile() || fs.existsSync(path.join(candidate, "HEAD"));
+  } catch {
+    return false;
+  }
+}
+
+// `args` with the guard's flags for its subcommand placed right after the subcommand (which may
+// follow Git's own global options, some of which take the next word as their value).
+const GLOBAL_VALUE_OPTIONS = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source", "--exec-path"]);
+function subcommandIndex(args) {
+  let at = 0;
+  while (typeof args[at] === "string" && args[at].startsWith("-")) at += GLOBAL_VALUE_OPTIONS.has(args[at]) ? 2 : 1;
+  return at;
+}
+
+function guardedArgs(args, guard) {
+  const at = subcommandIndex(args);
+  const flags = guard.flags[args[at]];
+  return flags ? [...args.slice(0, at + 1), ...flags, ...args.slice(at + 1)] : args;
+}
+
+// --- Transfers with a local repository ----------------------------------------------------------
+//
+// A fetch or push runs programs on the other side too. When the other side is a repository on this
+// machine, those are its hooks (pre-receive, post-receive, update), run as the developer, and
+// nothing on this side can switch them off. Which repository a remote name reaches is decided by
+// the checkout's own config (`remote.<name>.url`, `pushurl`, `url.<base>.insteadOf`), which an
+// agent can write. So RoboRepo's own transfers go to hosted remotes only: one whose address is a
+// local path or a `file:` URL is refused. ROBOREPO_ALLOW_LOCAL_GIT_REMOTES=1 lifts this for
+// checks, whose fixtures use a local bare repository as their remote.
+const TRANSFER_SUBCOMMANDS = new Set(["fetch", "pull", "ls-remote", "push"]);
+// Options of those subcommands that take the next word as their value.
+const TRANSFER_VALUE_OPTIONS = new Set([
+  "--depth", "--deepen", "--shallow-since", "--shallow-exclude", "--upload-pack", "--receive-pack", "--exec", "--refmap",
+  "--negotiation-tip", "--recurse-submodules-default", "--server-option", "--push-option", "-o", "-j", "--jobs", "--sort", "--repo",
+]);
+
+export function isLocalGitRemote(address) {
+  // A `file:` URL, or a Windows drive path, which looks like the scp form below.
+  if (/^file:/i.test(address) || /^[A-Za-z]:[\\/]/.test(address)) return true;
+  // Anything with a colon before its first slash names another host or a helper: `scheme://…`,
+  // `ext::…`, or the scp form `host:path`. The rest is a path on this machine.
+  return !/^[^/]*:/.test(address);
+}
+
+function localRemoteRefusal(cwd, args) {
+  if (process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES === "1") return null;
+  const at = subcommandIndex(args);
+  const subcommand = args[at];
+  if (!TRANSFER_SUBCOMMANDS.has(subcommand)) return null;
+  // `--get-url` only prints an address; it contacts nothing.
+  if (subcommand === "ls-remote" && args.includes("--get-url")) return null;
+  let remote = null;
+  for (let i = at + 1; i < args.length; i += 1) {
+    if (args[i] === "--") { remote = args[i + 1] ?? null; break; }
+    if (args[i].startsWith("--repo=")) { remote = args[i].slice("--repo=".length); break; }
+    if (args[i] === "--repo") { remote = args[i + 1] ?? null; break; }
+    if (args[i].startsWith("-")) { if (TRANSFER_VALUE_OPTIONS.has(args[i])) i += 1; continue; }
+    remote = args[i];
+    break;
+  }
+  const read = (readArgs) => {
+    const result = spawnSync("git", [...HARDENING_ARGS, ...readArgs], {
+      cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8", maxBuffer: GIT_MAX_BUFFER, stdio: ["ignore", "pipe", "pipe"], env: gitEnvironment(),
+    });
+    return result.status === 0 ? result.stdout.split("\n").filter(Boolean) : [];
+  };
+  const refuse = (error) => ({ ok: false, stdout: "", stderr: error, code: null, error, localRemote: true });
+  // A fetch of several remotes at once (a `remotes.<group>` name, `--all`, `--multiple`) runs one
+  // child fetch per member. Those children get neither the address check below nor the flags that
+  // replace a local upload program, so RoboRepo fetches one named remote at a time.
+  const group = remote && read(["config", "--get-all", `remotes.${remote}`]).length > 0;
+  // Git accepts any unambiguous abbreviation of a long option (`--al`), and `fetch.all` makes a
+  // fetch with no remote named behave as `--all`.
+  const several = args.slice(at + 1).some((arg) => /^--(al|mu)/.test(arg)) || (!remote && read(["config", "--get", "fetch.all"])[0] === "true");
+  if (group || several) {
+    return refuse(`refusing git ${subcommand}: ${group ? `${remote} is a group of remotes` : "it names several remotes"}, and RoboRepo transfers with one named remote at a time.`);
+  }
+  // The address Git would use for the operand, with `insteadOf` applied. Git resolves a name in
+  // more ways than `git remote` lists (a rewrite rule, a legacy `.git/remotes` or `.git/branches`
+  // file, a folder of that name), so the answer is always taken from Git itself.
+  const resolve = (name) => read(name ? ["ls-remote", "--get-url", name] : ["ls-remote", "--get-url"]);
+  const addresses = resolve(remote);
+  if (subcommand === "push") {
+    // Every push address as well; with no remote named, any remote may be the push default.
+    const names = remote ? [remote] : [...read(["remote"]), ...read(["config", "--get", "remote.pushDefault"])];
+    for (const name of names) addresses.push(...resolve(name), ...read(["remote", "get-url", "--push", "--all", name]));
+  }
+  const local = addresses.find((address) => {
+    if (!isLocalGitRemote(address)) return false;
+    // A plain word Git only echoed back, with nothing of that name on disk, is no remote at all:
+    // Git rejects it itself, with a clearer message than "a local repository".
+    const plainWord = address === remote && !/[\\/]|^\./.test(address);
+    // Git tries `<name>.git` as well as `<name>`.
+    return !plainWord || [address, `${address}.git`].some((name) => fs.existsSync(path.resolve(cwd, name)));
+  });
+  if (!local) return null;
+  const error = `refusing git ${subcommand}: ${remote ?? "the default remote"} is the local repository ${local}, whose own hooks would run. RoboRepo transfers only with a hosted remote.`;
+  // `localRemote` on the result lets a caller that hides Git's own output (it can quote a URL with
+  // a token) still say why nothing ran: this message is RoboRepo's, and names only a path here.
+  return refuse(error);
 }
 
 // `git rev-parse --local-env-vars`: variables that point Git at a specific repository, index, or
@@ -264,8 +562,23 @@ function parseConfigParameters(text) {
 
 const sqQuote = (text) => `'${text.replace(/'/g, "'\\''")}'`;
 
-function execOptions(cwd, timeoutMs, { binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false } = {}) {
+function execOptions(cwd, timeoutMs, { binary = false, plumbing = null, maxBuffer = GIT_MAX_BUFFER, keepAgentGitConfig = false, guard = NO_GUARD } = {}) {
   const env = gitEnvironment({ keepAgentGitConfig });
+  // The repository-program overrides ride as GIT_CONFIG pairs: a pair carries any key (a driver
+  // name may hold `=`, which `-c` cannot), and it outranks every file. They go before the kept
+  // agent pairs, so a credential-helper reset among them clears the repository's helper and not
+  // the agent identity's, which the kept `include.path` pair adds after it.
+  if (guard.overrides.length > 0) {
+    const kept = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
+    const pairs = [...guard.overrides];
+    for (let i = 0; i < kept; i += 1) pairs.push([env[`GIT_CONFIG_KEY_${i}`], env[`GIT_CONFIG_VALUE_${i}`]]);
+    pairs.forEach(([key, value], i) => {
+      env[`GIT_CONFIG_KEY_${i}`] = key;
+      env[`GIT_CONFIG_VALUE_${i}`] = value;
+    });
+    env.GIT_CONFIG_COUNT = String(pairs.length);
+  }
+  Object.assign(env, guard.env);
   // Only explicit plumbing callers can choose a temporary index/object store. Ambient repository
   // variables remain stripped; callers must create and own these paths.
   for (const [key, value] of Object.entries(plumbing || {})) {

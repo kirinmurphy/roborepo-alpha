@@ -23,12 +23,21 @@ export function createPlanFixture(prefix) {
     SKIP_MCP: "1",
     ROBOREPO_PRESETS_ONBOARD: "skip",
     GIT_CONFIG_NOSYSTEM: "1",
+    // The fixture's origin is a local bare repository, which RoboRepo's own transfers refuse
+    // outside a check.
+    ROBOREPO_ALLOW_LOCAL_GIT_REMOTES: "1",
     GIT_AUTHOR_NAME: "Fixture",
     GIT_AUTHOR_EMAIL: "fixture@example.invalid",
     GIT_COMMITTER_NAME: "Fixture",
     GIT_COMMITTER_EMAIL: "fixture@example.invalid",
   };
-  for (const key of ["ROBOREPO_WORKSPACE_ROOT", "ROBOREPO_APP_ROOT", "GIT_DIR", "GIT_WORK_TREE"]) delete env[key];
+  for (const key of ["ROBOREPO_WORKSPACE_ROOT", "ROBOREPO_APP_ROOT"]) delete env[key];
+  // Repository-location overrides from a caller (a hook or another Git command running this check)
+  // would point fixture Git at the caller's repository or index, in subprocesses and in-process alike.
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"]) {
+    delete env[key];
+    delete process.env[key];
+  }
   // An agent shell injects core.hooksPath through GIT_CONFIG_*, which would shadow the hooks a check
   // installs and hide whether the store skips them.
   for (const key of Object.keys(env)) {
@@ -38,7 +47,7 @@ export function createPlanFixture(prefix) {
     }
   }
   // In-process plan-suite calls shell out to Git too.
-  Object.assign(process.env, { GIT_CONFIG_NOSYSTEM: "1", HOME: home, GIT_AUTHOR_NAME: env.GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL: env.GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME: env.GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL: env.GIT_COMMITTER_EMAIL });
+  Object.assign(process.env, { GIT_CONFIG_NOSYSTEM: "1", ROBOREPO_ALLOW_LOCAL_GIT_REMOTES: "1", HOME: home, GIT_AUTHOR_NAME: env.GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL: env.GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME: env.GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL: env.GIT_COMMITTER_EMAIL });
 
   const git = (cwd, ...args) => {
     const result = spawnSync("git", ["-C", cwd, ...args], { env, encoding: "utf8" });

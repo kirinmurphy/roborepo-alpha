@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const fixtureFile = path.join(repoRoot, "scripts/test/fixtures/safeguard-characterization.json");
@@ -78,7 +79,8 @@ fs.writeFileSync(path.join(codexHome, "config.toml"),
   `[shell_environment_policy.set]\nGH_CONFIG_DIR = "${botGh}"\nGH_TOKEN = ""\nGITHUB_TOKEN = ""\n`);
 
 const plainState = path.join(tmp, "plain-state");
-fs.mkdirSync(plainState);
+// The write-scope check reads the permission manifest only from the hook snapshot.
+seedHookSnapshot(plainState);
 const shellEnv = {
   ...baseEnv,
   ROBOREPO_GIT_HOOKS_DIR: gitHooks,
@@ -91,7 +93,7 @@ const identityEnv = { ...shellEnv, ROBOREPO_STATE_ROOT: identityState, GH_CONFIG
 // not exist, away from every temp folder that holds the fixtures.
 const nowhere = path.join(path.parse(tmp).root, "roborepo-characterization-nowhere");
 const fileHome = path.join(nowhere, "home");
-const fileEnv = { ...baseEnv, HOME: fileHome, REPO_ROOT: repoRoot, ROBOREPO_STATE_ROOT: plainState };
+const fileEnv = { ...baseEnv, HOME: fileHome, ROBOREPO_STATE_ROOT: plainState };
 
 const places = { work, onMain, linked, scratch, outside, home, nowhere, fileHome };
 const fill = (text) => text.replace(/\{(\w+)\}/g, (_, name) => places[name]);
