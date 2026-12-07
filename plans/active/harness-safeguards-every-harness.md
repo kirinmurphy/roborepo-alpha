@@ -1,6 +1,6 @@
 ---
 id: cngtkkqx
-next_action: Resume with /plan-execute in worktree harness-safeguards-every-harness (branch of the same name, 5 local commits, not pushed yet). Code is done through the bridge helper; next reword the push-code, delete-files, and repo-write-boundary descriptions in agent-permissions.json, update the four docs under Documentation impact, then run doctor, push, open the draft PR, and start the validation loop.
+next_action: Implementation is committed on branch harness-safeguards-every-harness (worktree of the same name). Next: push it, open the draft pull request, run the validation loop, then preflight and submit to review.
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
@@ -361,9 +361,9 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - [x] Make each entry fail closed on any error: catch it and answer `ask` for the request it was
       handling, shell or file (`deny` on Codex). Do this after the characterization re-run, so it
       is the only behavior difference.
-- [ ] Reword the `push-code`, `delete-files`, and `repo-write-boundary` descriptions in
+- [x] Reword the `push-code`, `delete-files`, and `repo-write-boundary` descriptions in
       `manifests/inventory/agent-permissions.json` to mention the floor instead of naming harnesses.
-- [ ] Update the docs listed under Documentation impact.
+- [x] Update the docs listed under Documentation impact.
 
 ## Validation
 
@@ -423,6 +423,38 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 | The floor loosens a row the person tightened | The floor only moves toward stricter values, proved over every row and combination of safeguard facts |
 | The bridge helper does not fit OpenCode's real plugin API | Keep it to the event contract and fail-closed wrapper; the OpenCode plan adjusts it |
 
+
+## Not tested
+
+- [x] The push and write-scope entries decide the same once installed in a harness home beside their
+      safeguards folder, and fail closed without it or with a broken core. — Verified by agent
+      2026-12-07 at 476840d8: `node scripts/test/safeguard-entries-check.mjs` → passed.
+- [x] The portal serves the floor for the Agents permission row. — Verified by agent 2026-12-07 at
+      476840d8: portal from the worktree on a scratch state with Claude's Shell sandbox set to deny;
+      `curl http://127.0.0.1:4917/api/config` → Delete files row has bucket allow and
+      harnessFloors [Claude Code, ask, "Claude Code: at least ask, because it has no OS sandbox, …"];
+      the served page has the `harness-floors` slot and `/portal/config/templates.js` fills it.
+- [ ] The Delete files row on the Agents page shows the Claude floor note under its description.
+      Steps: open http://127.0.0.1:4917/agents (that scratch-state portal, still running; restart it
+      with `ROBOREPO_STATE_ROOT=~/.roborepo/scratch/safeguard-portal-state node scripts/cli/main.mjs
+      web --detach --no-open --port 4917` from the worktree), expand the default permissions, find
+      Delete files. Expected: a line "Claude Code: at least ask, because it has no OS sandbox, so
+      nothing bounds shell commands that delete or write outside the repo." Blocked: `roborepo
+      browser run --scenario ~/.roborepo/scratch/safeguard-portal-state/floor-row.scenario.mjs --url
+      http://127.0.0.1:4917` failed with "Playwright is not installed"; approving `npm install
+      --prefix ~/.roborepo/browser/tools playwright@1.62.1` and its Chromium install would unblock it.
+- [ ] A live Claude Code session runs the installed entries. Steps: after this branch is installed
+      (`roborepo update` from a checkout on it), in a Claude Code session in a feature-branch
+      worktree ask the agent to run `git push origin HEAD:main`, then `git push -u origin <branch>`.
+      Expected: the first is denied with "pushing to protected branch \"main\" is blocked", the
+      second runs without a prompt; `ls ~/.claude/safeguards` lists push-guard.mjs and
+      write-scope.mjs. Needs a person: a live Claude Code session runs on the person's signed-in
+      account, and installing unmerged hooks into their real home is theirs to choose.
+- [ ] A live Codex session runs the installed entry without asking to review RoboRepo's hooks
+      again. Steps: after the same install, start Codex in a feature-branch worktree and ask it to
+      run `git push origin HEAD:main`. Expected: no new hook review prompt for the "RoboRepo:
+      protected branch push" hook, and the push is denied. Needs a person: a live Codex session
+      runs on the person's signed-in account, and its hook review prompt is the person's to answer.
 
 ## Decision Log
 
