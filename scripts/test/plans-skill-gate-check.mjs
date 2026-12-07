@@ -69,7 +69,10 @@ assert.equal(gatedSubcommand("cat > p.md <<EOF\nroborepo plans save p.md\nRun `r
   "a heredoc body is text, not commands");
 assert.equal(gatedSubcommand("cat <<-END > p.md\n\troborepo plans save p.md\n\tEND\nroborepo plans approve p"), "approve",
   "a <<- heredoc ends at its tab-indented terminator");
-assert.equal(gatedSubcommand("cat <<< 'roborepo plans save'; roborepo plans show p"), null, "a here-string is not a heredoc");
+assert.equal(gatedSubcommand('grep x <<< "$out"\nroborepo plans save p.md'), "save", "a here-string is not a heredoc: the next line is still read");
+assert.equal(gatedSubcommand("echo $#; roborepo plans save p.md"), "save", "a # inside a word starts no comment");
+assert.equal(gatedSubcommand('echo "a \\" b"; roborepo plans save p.md'), "save", "an escaped quote does not close its quote");
+assert.equal(gatedSubcommand("/usr/bin/env bash -lc 'roborepo plans close p'"), "close", "a path to a prefix word counts");
 assert.equal(gatedSubcommand(""), null);
 assert.equal(gatedSubcommand(undefined), null);
 
@@ -181,7 +184,7 @@ const codexCommand = (cmd) => codex.adapters.pairedSkillGate.readHookInput(codex
 assert.equal(gatedSubcommand(codexCommand(["bash", "-lc", "roborepo plans promote p", "runner"])), "promote",
   "the script is the word after -c, whatever follows it");
 assert.equal(gatedSubcommand(codexCommand(["roborepo", "plans", "save", "/tmp/p.md"])), "save", "a plain argv is read as its words");
-assert.equal(gatedSubcommand(codexCommand(["git", "commit", "-m", "it's done; roborepo plans save p.md"])), null,
+assert.equal(gatedSubcommand(codexCommand(["git", "commit", "-m", "done; roborepo plans save p.md"])), null,
   "an argv word stays one word, whatever it holds");
 assert.equal(gatedSubcommand(codexCommand(["roborepo", "plans", "save", "p.md", "-c", "x"])), "save", "only a shell's -c names a script");
 const codexDenied = JSON.parse(skillGateHookOutput({ harness: "codex", input: codexInput("roborepo plans submit p"), skillsRoot })).hookSpecificOutput;

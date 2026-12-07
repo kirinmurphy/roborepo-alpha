@@ -36,18 +36,20 @@ const MAX_SCRIPT_DEPTH = 3;
 // assignments and prefix words. A script given to `sh`, `bash`, or `zsh` with `-c` is read the same
 // way. Text inside quotes, a `#` comment, and a heredoc body are never commands.
 //
-// Known limit: a command substitution inside double quotes is not looked into.
+// Known limits: a command substitution inside double quotes is not looked into, and a `<<` shift in
+// shell arithmetic is read as a heredoc opener, which hides the lines after it.
 export function gatedSubcommand(commandText) {
   return typeof commandText === "string" ? gatedIn(commandText, 0) : null;
 }
 
 function gatedIn(text, depth) {
   for (const words of simpleCommands(text)) {
-    while (words.length && (ENV_ASSIGNMENT.test(words[0]) || PREFIX_WORDS.has(words[0]))) words.shift();
-    const program = path.basename(words[0] || "");
-    if (program === "roborepo" && words[1] === "plans" && GATED.has(words[2])) return words[2];
+    let first = 0;
+    while (first < words.length && (ENV_ASSIGNMENT.test(words[first]) || PREFIX_WORDS.has(path.basename(words[first])))) first += 1;
+    const program = path.basename(words[first] || "");
+    if (program === "roborepo" && words[first + 1] === "plans" && GATED.has(words[first + 2])) return words[first + 2];
     if (SHELLS.has(program) && depth < MAX_SCRIPT_DEPTH) {
-      const script = shellScript(words);
+      const script = shellScript(words.slice(first));
       const found = script === null ? null : gatedIn(script, depth + 1);
       if (found) return found;
     }
@@ -101,7 +103,11 @@ function simpleCommands(text) {
     } else if (char === "#" && word === null) {
       const lineEnd = text.indexOf("\n", index);
       index = (lineEnd === -1 ? text.length : lineEnd) - 1;
-    } else if (char === "<" && text[index + 1] === "<" && text[index + 2] !== "<") {
+    } else if (text.startsWith("<<<", index)) {
+      // A here-string: its word follows on the same line and is an ordinary argument.
+      endWord();
+      index += 2;
+    } else if (text.startsWith("<<", index)) {
       endWord();
       const opener = /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|\\?([^\s;|&()<>`]+))/.exec(text.slice(index));
       if (opener) {
