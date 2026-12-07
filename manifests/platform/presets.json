@@ -10,6 +10,7 @@
         "claude:CLAUDE.md",
         "claude:MANAGED_BY_ROBOREPO.md",
         "claude:git-hooks",
+        "claude:safeguards",
         "codex:config.toml",
         "codex:AGENTS.md",
         "codex:MANAGED_BY_ROBOREPO.md",
@@ -26,7 +27,7 @@
       "id": "hooks",
       "label": "Hooks",
       "description": "Claude and Codex lifecycle hooks.",
-      "rows": ["claude:hooks", "claude:safeguards", "codex:hooks.json", "codex:hooks", "codex:safeguards"]
+      "rows": ["claude:hooks", "codex:hooks.json", "codex:hooks", "codex:safeguards"]
     },
     {
       "id": "telemetry",

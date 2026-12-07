@@ -29,7 +29,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-shared-target-rows-"
 try {
   standalonePermissionManifestDiscovery();
   baseInstallShipsTheGitHooksItsConfigPointsAt();
-  hooksBundleShipsTheSafeguardsCore();
+  bundlesShipTheSafeguardsCore();
   coreHooksInstallAfterPackageHooks();
   updateShipsHooksNewToASelectedBundle();
   removingBundlePreservesSharedRows();
@@ -71,18 +71,40 @@ function baseInstallShipsTheGitHooksItsConfigPointsAt() {
   assert.equal(JSON.parse(read.stdout).hookSpecificOutput.permissionDecision, "allow", "a base-only home's write-scope entry allows a read inside the repo");
 }
 
-// The hook entries load the safeguards core from beside hooks/, and fail closed without it, so the
-// hooks bundle ships one copy of the core into each harness home.
-function hooksBundleShipsTheSafeguardsCore() {
-  const { home, env } = makeHome("hooks-only");
-  run(env, cli, "bundle", "apply", "hooks");
+// The hook entries load the safeguards core from beside hooks/, and fail closed without it. Claude's
+// base settings register its write-scope entry whatever bundles are selected, so base ships Claude's
+// core and removing the hooks bundle keeps it; Codex's entries come with the hooks bundle, and so does
+// its core.
+function bundlesShipTheSafeguardsCore() {
   const source = path.join(repoRoot, "globals/system/safeguards");
-  for (const harness of [".claude", ".codex"]) {
+  const shipped = (home, harness, label) => {
     for (const name of fs.readdirSync(source)) {
       const installed = path.join(home, harness, "safeguards", name);
-      assert.equal(fs.readFileSync(installed, "utf8"), fs.readFileSync(path.join(source, name), "utf8"), `hooks installs ${harness}/safeguards/${name}`);
+      assert.equal(fs.readFileSync(installed, "utf8"), fs.readFileSync(path.join(source, name), "utf8"), `${label} installs ${harness}/safeguards/${name}`);
     }
-  }
+  };
+  const base = makeHome("base-safeguards");
+  run(base.env, cli, "bundle", "apply", "base");
+  shipped(base.home, ".claude", "base");
+  const hooks = makeHome("hooks-safeguards");
+  run(hooks.env, cli, "bundle", "apply", "hooks");
+  shipped(hooks.home, ".codex", "hooks");
+
+  const { home, env } = makeHome("hooks-removed");
+  run(env, cli, "bundle", "apply", "base");
+  run(env, "--input-type=module", "-e", `import { renderPermissionsToHome } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}; renderPermissionsToHome({ home: process.env.HOME });`);
+  run(env, cli, "bundle", "apply", "hooks");
+  run(env, cli, "bundle", "remove", "hooks");
+  shipped(home, ".claude", "removing hooks keeps what base");
+  const project = path.join(home, "project");
+  fs.mkdirSync(path.join(project, ".git"), { recursive: true });
+  const write = spawnSync(process.execPath, [path.join(home, ".claude", "hooks", "provider", "repo-write-scope.mjs")], {
+    input: JSON.stringify({ cwd: project, tool_name: "Write", tool_input: { file_path: path.join(project, "a.txt") } }),
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(write.status, 0, write.stderr);
+  assert.equal(JSON.parse(write.stdout).hookSpecificOutput.permissionDecision, "allow", "after removing hooks, the write-scope entry still allows a write inside the repo");
 }
 
 function removingBundlePreservesSharedRows() {
