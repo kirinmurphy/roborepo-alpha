@@ -31,7 +31,10 @@ flowchart LR
 | `globals/harnesses/codex/hooks/protected-branch-push.mjs`, `codex-shell-identity.mjs` | Codex's push entry, and its reader for whether Codex's shells act as a Git host's bot |
 
 The core is one source, installed by the `hooks` bundle as `safeguards/` beside `hooks/` in each
-harness home (`manifests/platform/manifest.tsv`, `manifests/platform/presets.json`). It imports only
+harness home (`manifests/platform/manifest.tsv`, `manifests/platform/presets.json`). Every Claude
+permissions render also copies it to `~/.claude/safeguards/`, beside the write-scope entry it copies
+to `hooks/provider/` (`ensureClaudePermissionHookAssets` in `scripts/cli/permissions-render.mjs`),
+because the base settings register that entry whatever bundles are selected. It imports only
 Node built-ins, because it runs as installed files with no repository modules beside it.
 
 **Requests, context, decisions.** A request is `{ kind: 'shell' | 'file-read' | 'file-write',

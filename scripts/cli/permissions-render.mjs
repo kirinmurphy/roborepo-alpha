@@ -77,9 +77,16 @@ function rendersPerRepository(adapter) {
   return typeof adapter.trustWorktreeFolder !== "function" || typeof adapter.writablePaths === "function";
 }
 
+// The rendered settings register the provider hooks whatever bundles are selected, so their files go
+// with every render. The entries load the safeguards core from <claude home>/safeguards and fail
+// closed without it, so the core goes too: a base-only home would otherwise ask on every file access.
 function ensureClaudePermissionHookAssets(baseDir) {
-  const sourceDir = path.join(repoRoot, "globals", "harnesses", "claude", "hooks");
-  const destDir = path.join(baseDir, ".claude", "hooks", "provider");
+  copyFiles(path.join(repoRoot, "globals", "harnesses", "claude", "hooks"), path.join(baseDir, ".claude", "hooks", "provider"));
+  copyFiles(path.join(repoRoot, "globals", "system", "safeguards"), path.join(baseDir, ".claude", "safeguards"));
+}
+
+// Copies each file in sourceDir into destDir, leaving anything at a destination that is not a file.
+function copyFiles(sourceDir, destDir) {
   if (!fs.existsSync(sourceDir)) return;
   if (fs.existsSync(destDir) && !fs.lstatSync(destDir).isDirectory()) return;
   fs.mkdirSync(destDir, { recursive: true });

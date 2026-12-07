@@ -31,7 +31,7 @@ const core = await loadCore(coreDir)
 
 // Decides one hook input: { decision, reason } to answer with, or null to leave the call to Codex.
 export function decideHookInput(input) {
-  if (core.error) return failClosed(input, `the safeguards folder ${coreDir} is missing or cannot load (${core.error})`)
+  if (core.error) return failClosed(input, core.error)
   try {
     const request = core.protocol.shellRequest(input, SETTINGS)
     if (!request) return null
@@ -53,16 +53,21 @@ function coreFolder(installed, inCheckout) {
   return fs.existsSync(path.join(checkoutRoot, 'manifests', 'platform', 'manifest.tsv')) ? inCheckout : installed
 }
 
+// The core and Codex's identity reader, or { error } naming whichever could not load.
 async function loadCore(dir) {
-  try {
-    return {
-      push: await import(pathToFileURL(path.join(dir, 'push-guard.mjs')).href),
-      protocol: await import(pathToFileURL(path.join(dir, 'claude-pretooluse.mjs')).href),
-      identity: await import(pathToFileURL(path.join(here, 'codex-shell-identity.mjs')).href),
+  const load = async (file, what) => {
+    try {
+      return { module: await import(pathToFileURL(file).href) }
+    } catch (error) {
+      return { error: `${what} is missing or cannot load (${error?.message ?? error})` }
     }
-  } catch (error) {
-    return { error: error?.message ?? String(error) }
   }
+  const push = await load(path.join(dir, 'push-guard.mjs'), `the safeguards folder ${dir}`)
+  const protocol = push.error ? push : await load(path.join(dir, 'claude-pretooluse.mjs'), `the safeguards folder ${dir}`)
+  const identity = await load(path.join(here, 'codex-shell-identity.mjs'), `${path.join(here, 'codex-shell-identity.mjs')}`)
+  const failed = [push, protocol, identity].find((part) => part.error)
+  if (failed) return { error: failed.error }
+  return { push: push.module, protocol: protocol.module, identity: identity.module }
 }
 
 function failClosed(input, why) {

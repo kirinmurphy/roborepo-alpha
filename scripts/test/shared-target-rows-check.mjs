@@ -55,6 +55,20 @@ function baseInstallShipsTheGitHooksItsConfigPointsAt() {
       assert.equal(fs.statSync(installed).mode & 0o111, fs.statSync(path.join(source, name)).mode & 0o111, `${harness}/git-hooks/${name} keeps its mode`);
     }
   }
+
+  // A permissions render installs Claude's write-scope entry, which the base settings register, so it
+  // must bring the safeguards core the entry loads: without it the entry fails closed and asks on
+  // every file access, even inside the repo.
+  run(env, "--input-type=module", "-e", `import { renderPermissionsToHome } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}; renderPermissionsToHome({ home: process.env.HOME });`);
+  const project = path.join(home, "project");
+  fs.mkdirSync(path.join(project, ".git"), { recursive: true });
+  const read = spawnSync(process.execPath, [path.join(home, ".claude", "hooks", "provider", "repo-write-scope.mjs")], {
+    input: JSON.stringify({ cwd: project, tool_name: "Read", tool_input: { file_path: path.join(project, "a.txt") } }),
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(read.status, 0, read.stderr);
+  assert.equal(JSON.parse(read.stdout).hookSpecificOutput.permissionDecision, "allow", "a base-only home's write-scope entry allows a read inside the repo");
 }
 
 // The hook entries load the safeguards core from beside hooks/, and fail closed without it, so the
