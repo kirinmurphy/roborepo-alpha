@@ -686,17 +686,25 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - [x] Each regression test fails on `main` before its fix. — Verified by agent 2026-12-05 at
       a8e1c2ef: ran the branch's tests over `origin/main`'s source in a throwaway copy → all 12
       test files failed (table under Implementation plan).
-- [ ] After `roborepo update`, a live Default-mode Claude Code session prompts for
+- [x] After `roborepo update`, a live Default-mode Claude Code session prompts for
       `gh help "pnpm build"` (before this change it ran with no prompt) and still runs `pnpm build`
       in a project that has that script with no prompt. Steps: run `roborepo update`, start a new
       Claude Code session in any repo with a `build` script, ask it to run each command. Expected:
       a permission prompt for the first, none for the second. Needs a person: only the developer
       at the keyboard sees whether the harness, a third-party system the agent cannot observe from
-      inside its own session, showed a prompt.
-- [ ] In the same session, `roborepo git worktrees discard <a throwaway worktree> --scope all`
+      inside its own session, showed a prompt. — Run by the user 2026-12-07 at 408ec40a: `roborepo update`
+      from this branch, then a new Default-mode desktop session in the primary checkout ran both
+      commands → its transcript's `permissionDecision` records `gh help "pnpm build"` as a prompt the
+      user answered (`user_temporary`, `bashMiss:no-rule-match`) and `pnpm build` as accepted by a
+      hook with no prompt.
+- [x] In the same session, `roborepo git worktrees discard <a throwaway worktree> --scope all`
       shows a permission prompt, and `roborepo telemetry status` runs with none. Expected: a prompt
       for the first, none for the second. Needs a person: only the developer sees whether the
-      harness, a third-party system the agent cannot observe, showed a prompt.
+      harness, a third-party system the agent cannot observe, showed a prompt. — Run by the user
+      2026-12-07 at 408ec40a: same session, `roborepo git worktrees discard /tmp/nonexistent-wt
+      --scope all` and `roborepo telemetry status` → the transcript records the first as a prompt the
+      user answered (`user_temporary`, `rule:userSettings`) and the second as accepted by config with
+      no prompt.
 - [ ] After this merges and `roborepo update` has run on the developer's machine, a Codex session
       runs `git status` without the denial "manifest not found". Steps: merge, pull `main`, run
       `roborepo update`, start Codex, ask it to run `git status`. Expected: the command runs. Needs
