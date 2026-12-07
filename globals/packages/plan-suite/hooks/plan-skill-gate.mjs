@@ -10,7 +10,7 @@ import fs from "node:fs";
 // The input is JSON, so the two words may be apart by more than a space: a closing quote
 // (`"roborepo" plans`), an escaped tab, or the `","` between argv items. Matching loosely only
 // costs a `roborepo` start; the gate does the exact parse.
-const PLANS_COMMAND = /roborepo(?:\\[tn"]|[^A-Za-z0-9]){1,8}plans\b/;
+const PLANS_COMMAND = /roborepo(?:\\[tn"]|[\s"',\\]){1,8}plans\b/;
 // Long enough for a cold `roborepo` start and a transcript parse; a hung gate must not hang the shell.
 const GATE_TIMEOUT_MS = 10_000;
 

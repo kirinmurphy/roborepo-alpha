@@ -60,13 +60,11 @@ export function codexPairedSkillGate({ locate }) {
   return Object.freeze({ readHookInput, loadedSkills, denyOutput });
 }
 
-// Codex sends a shell command as one string or as argv. For a shell's argv (["bash", "-lc",
-// "<script>", ...]) the word after the `-c` option is the command, whatever follows it; any other
-// argv is read as its words.
+// Codex sends a shell command as one string or as argv. An argv becomes the shell text that runs
+// the same words, each single-quoted, so one word stays one word whatever it holds and a shell's
+// `-c` script (["bash", "-lc", "<script>"]) is read like any other.
 function commandText(command) {
   if (typeof command === "string") return command;
   if (!Array.isArray(command) || !command.every((word) => typeof word === "string")) return "";
-  const option = command.findIndex((word, index) => index > 0 && /^-\w*c$/.test(word));
-  if (option > 0 && option + 1 < command.length) return command[option + 1];
-  return command.join(" ");
+  return command.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(" ");
 }

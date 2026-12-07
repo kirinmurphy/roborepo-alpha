@@ -20,7 +20,10 @@ const GATED = new Set(GATED_SUBCOMMANDS);
 
 // Words a shell command may open with before the program it runs.
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const PREFIX_WORDS = new Set(["env", "command", "exec", "time", "nohup", "sudo", "{", "!", "then", "do", "else"]);
+const PREFIX_WORDS = new Set([
+  "env", "command", "exec", "time", "nohup", "sudo",
+  "{", "!", "if", "elif", "then", "else", "while", "until", "do",
+]);
 const SHELLS = new Set(["sh", "bash", "zsh"]);
 // A shell option group that ends in `c`, such as `-c` or `-lc`: the next word is a script.
 const SCRIPT_OPTION = /^-\w*c$/;
@@ -31,21 +34,36 @@ const MAX_SCRIPT_DEPTH = 3;
 // unquoted `;`, `|`, `&`, newlines, parentheses, and backticks, so `a && b`, a subshell, and a
 // command substitution are each checked on their own. Each one is read after leading variable
 // assignments and prefix words. A script given to `sh`, `bash`, or `zsh` with `-c` is read the same
-// way. Text inside quotes is an argument, never a command.
+// way. Text inside quotes, a `#` comment, and a heredoc body are never commands.
 //
-// Known limits: a heredoc body is read as commands, so a plans command on its own line there is
-// held; a command substitution inside double quotes is not looked into.
-export function gatedSubcommand(commandText, depth = 0) {
-  if (typeof commandText !== "string") return null;
-  for (const words of simpleCommands(commandText)) {
+// Known limit: a command substitution inside double quotes is not looked into.
+export function gatedSubcommand(commandText) {
+  return typeof commandText === "string" ? gatedIn(commandText, 0) : null;
+}
+
+function gatedIn(text, depth) {
+  for (const words of simpleCommands(text)) {
     while (words.length && (ENV_ASSIGNMENT.test(words[0]) || PREFIX_WORDS.has(words[0]))) words.shift();
     const program = path.basename(words[0] || "");
     if (program === "roborepo" && words[1] === "plans" && GATED.has(words[2])) return words[2];
     if (SHELLS.has(program) && depth < MAX_SCRIPT_DEPTH) {
-      const option = words.findIndex((word, index) => index > 0 && SCRIPT_OPTION.test(word));
-      const found = option > 0 ? gatedSubcommand(words[option + 1], depth + 1) : null;
+      const script = shellScript(words);
+      const found = script === null ? null : gatedIn(script, depth + 1);
       if (found) return found;
     }
+  }
+  return null;
+}
+
+// The script a shell's words hand it with `-c`, or null. The first word that is not an option is a
+// script file with its own arguments, so the search stops there.
+function shellScript(words) {
+  for (let index = 1; index < words.length; index += 1) {
+    if (SCRIPT_OPTION.test(words[index])) {
+      const script = words[index + 1] === "--" ? words[index + 2] : words[index + 1];
+      return script ?? null;
+    }
+    if (!words[index].startsWith("-")) return null;
   }
   return null;
 }
@@ -56,6 +74,8 @@ function simpleCommands(text) {
   let words = [];
   let word = null;
   let quote = null;
+  // Terminators of heredocs opened on the current line; their bodies start at the next newline.
+  let heredocs = [];
   const endWord = () => {
     if (word !== null) words.push(word);
     word = null;
@@ -78,7 +98,23 @@ function simpleCommands(text) {
       // A backslash before a newline continues the line; before anything else it keeps that character.
       const next = text[++index];
       if (next !== "\n") word = (word ?? "") + next;
-    } else if (/[;|&\n()`]/.test(char)) {
+    } else if (char === "#" && word === null) {
+      const lineEnd = text.indexOf("\n", index);
+      index = (lineEnd === -1 ? text.length : lineEnd) - 1;
+    } else if (char === "<" && text[index + 1] === "<" && text[index + 2] !== "<") {
+      endWord();
+      const opener = /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|\\?([^\s;|&()<>`]+))/.exec(text.slice(index));
+      if (opener) {
+        heredocs.push({ terminator: opener[2] ?? opener[3] ?? opener[4], stripTabs: opener[1] === "-" });
+        index += opener[0].length - 1;
+      } else {
+        index += 1;
+      }
+    } else if (char === "\n") {
+      endCommand();
+      for (const heredoc of heredocs) index = heredocBodyEnd(text, index, heredoc);
+      heredocs = [];
+    } else if (/[;|&()`]/.test(char)) {
       endCommand();
     } else if (/\s/.test(char)) {
       endWord();
@@ -88,6 +124,21 @@ function simpleCommands(text) {
   }
   endCommand();
   return commands;
+}
+
+// The index of the newline that ends a heredoc's terminator line, given the newline its body starts
+// after; the end of the text when the terminator never comes.
+function heredocBodyEnd(text, newline, { terminator, stripTabs }) {
+  let lineStart = newline + 1;
+  while (lineStart <= text.length) {
+    const found = text.indexOf("\n", lineStart);
+    const lineEnd = found === -1 ? text.length : found;
+    const line = text.slice(lineStart, lineEnd);
+    if ((stripTabs ? line.replace(/^\t+/, "") : line) === terminator) return lineEnd;
+    if (found === -1) break;
+    lineStart = found + 1;
+  }
+  return text.length;
 }
 
 // Each lifecycle skill under `skillsRoot`, mapped to the skills its `Always` `requires` rows name.

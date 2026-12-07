@@ -51,6 +51,25 @@ assert.equal(gatedSubcommand("bash script.sh roborepo plans save"), null, "a she
 assert.equal(gatedSubcommand("out=$(roborepo plans save p.md --json)"), "save", "a command substitution is looked into");
 assert.equal(gatedSubcommand("if true; then roborepo plans promote p; fi"), "promote");
 assert.equal(gatedSubcommand("! roborepo plans close p"), "close");
+assert.equal(gatedSubcommand("if roborepo plans save p.md; then echo ok; else roborepo plans show p; fi"), "save");
+assert.equal(gatedSubcommand("while true; do roborepo plans submit p; done"), "submit");
+assert.equal(gatedSubcommand("echo `roborepo plans archive p`"), "archive", "backticks are looked into");
+assert.equal(gatedSubcommand("bash -c -- 'roborepo plans save p.md'"), "save", "the script may follow --");
+assert.equal(gatedSubcommand("bash run.sh -c 'roborepo plans save p.md'"), null, "an option after a script file is the file's own");
+assert.equal(gatedSubcommand("bash -c"), null, "a shell with no script");
+const nested = (levels) => Array.from({ length: levels }).reduce((script) => `sh -c '${script.replaceAll("'", "'\\''")}'`, "roborepo plans save p.md");
+assert.equal(gatedSubcommand(nested(3)), "save", "a script inside a script inside a script is read");
+assert.equal(gatedSubcommand(nested(4)), null, "scripts are followed only so deep");
+assert.equal(gatedSubcommand("echo 'unterminated; roborepo plans save p.md"), null, "an unterminated quote runs to the end");
+assert.equal(gatedSubcommand("# don't forget\nroborepo plans save p.md"), "save", "a comment's apostrophe does not open a quote");
+assert.equal(gatedSubcommand("echo x # ; roborepo plans save p.md"), null, "a comment is not a command");
+assert.equal(gatedSubcommand("cat > p.md <<'EOF'\nWe don't gate reads.\nEOF\nroborepo plans save p.md"), "save",
+  "the command after a heredoc is found, whatever the body holds");
+assert.equal(gatedSubcommand("cat > p.md <<EOF\nroborepo plans save p.md\nRun `roborepo plans close p` (roborepo plans submit p)\nEOF"), null,
+  "a heredoc body is text, not commands");
+assert.equal(gatedSubcommand("cat <<-END > p.md\n\troborepo plans save p.md\n\tEND\nroborepo plans approve p"), "approve",
+  "a <<- heredoc ends at its tab-indented terminator");
+assert.equal(gatedSubcommand("cat <<< 'roborepo plans save'; roborepo plans show p"), null, "a here-string is not a heredoc");
 assert.equal(gatedSubcommand(""), null);
 assert.equal(gatedSubcommand(undefined), null);
 
@@ -162,6 +181,9 @@ const codexCommand = (cmd) => codex.adapters.pairedSkillGate.readHookInput(codex
 assert.equal(gatedSubcommand(codexCommand(["bash", "-lc", "roborepo plans promote p", "runner"])), "promote",
   "the script is the word after -c, whatever follows it");
 assert.equal(gatedSubcommand(codexCommand(["roborepo", "plans", "save", "/tmp/p.md"])), "save", "a plain argv is read as its words");
+assert.equal(gatedSubcommand(codexCommand(["git", "commit", "-m", "it's done; roborepo plans save p.md"])), null,
+  "an argv word stays one word, whatever it holds");
+assert.equal(gatedSubcommand(codexCommand(["roborepo", "plans", "save", "p.md", "-c", "x"])), "save", "only a shell's -c names a script");
 const codexDenied = JSON.parse(skillGateHookOutput({ harness: "codex", input: codexInput("roborepo plans submit p"), skillsRoot })).hookSpecificOutput;
 assert.equal(codexDenied.permissionDecision, "deny", "exec_command's cmd is gated");
 assert.match(codexDenied.permissionDecisionReason, /plan-y requires always-d/);
@@ -202,6 +224,13 @@ const quiet = runPrefilter(claudeInput("npm test"));
 assert.equal(quiet.status, 0);
 assert.equal(quiet.stdout, "");
 assert.ok(!fs.existsSync(marker), "a command that does not name roborepo plans never starts roborepo");
+for (const input of [
+  JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" }, cwd: "/w/roborepo/plans-skill-gate", transcript_path: "/t/-w-roborepo-plans-x/s.jsonl" }),
+  claudeInput("cat ~/.roborepo/plans/plans-config.json"),
+]) {
+  runPrefilter(input);
+  assert.ok(!fs.existsSync(marker), "a path that holds both words is not a plans command");
+}
 
 const relayed = runPrefilter(claudeInput("roborepo plans promote p"));
 assert.equal(relayed.status, 0);
