@@ -1,6 +1,6 @@
 ---
 id: 85symnc6
-next_action: Review is complete at the resolved base merge; the human approves the new commit through /plan-review, then merges kirinmurphy/roborepo-alpha#134 and runs /plan-close.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["glaslex3", "permva27", "qvcupvu0"]
