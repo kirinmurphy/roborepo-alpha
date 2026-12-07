@@ -254,8 +254,15 @@ None.
       gate-check-no-such-plan --json` → "Command blocked by PreToolUse hook … plan-promote requires
       technical-writing, test-harness, code-style"; after a `cat` of those three SKILL.md files,
       the same command → ran and printed `PLAN_NOT_FOUND`. Every call went through the code-mode
-      `exec` tool (`tools.exec_command`), so the gate fires there. Still open: whether invoking a
-      skill by name, without a shell read, counts as a load.
+      `exec` tool (`tools.exec_command`), so the gate fires there.
+      Repeated by the user 2026-12-07 at e64105fa, after the parse and prefilter changed, read by
+      the agent from the new session's rollout: the plain promote and `bash -lc 'roborepo plans
+      promote …'` → both "Command blocked by PreToolUse hook … plan-promote requires
+      technical-writing, test-harness, code-style"; after the `cat` of the three SKILL.md files,
+      the plain promote → no hook refusal; the command started and Codex's own sandbox then
+      stopped it ("Network access to 127.0.0.1 was blocked"), so it printed no `PLAN_NOT_FOUND`
+      this time.
+      Still open: whether invoking a skill by name, without a shell read, counts as a load.
 
 ## Review
 
