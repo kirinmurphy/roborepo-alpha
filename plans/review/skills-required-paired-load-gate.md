@@ -244,6 +244,13 @@ None.
       `tools.exec_command`) and note whether the gate fires there too. Also note whether invoking a
       skill by name in Codex, without a shell read, counts as loading it.
       Needs a person: Codex hook trust is approved only by the user, in Codex.
+      Partly run by the user 2026-12-07 at 1c0e41cb, read by the agent from the session's rollout:
+      after `cat ~/.codex/skills/plan-promote/SKILL.md`, `roborepo plans promote
+      gate-check-no-such-plan --json` → "Command blocked by PreToolUse hook … plan-promote requires
+      technical-writing, test-harness, code-style"; after a `cat` of those three SKILL.md files,
+      the same command → ran and printed `PLAN_NOT_FOUND`. Every call went through the code-mode
+      `exec` tool (`tools.exec_command`), so the gate fires there. Still open: whether invoking a
+      skill by name, without a shell read, counts as a load.
 
 ## Review
 
