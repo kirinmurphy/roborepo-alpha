@@ -55,6 +55,8 @@ function refuse(why) {
 function runCore(input, { coreDir, timeLimitMs }) {
   return new Promise((resolve) => {
     let settled = false
+    // Declared before the spawn: a spawn that throws synchronously finishes before any timer is set.
+    let timer = null
     const finish = (result) => {
       if (settled) return
       settled = true
@@ -68,7 +70,7 @@ function runCore(input, { coreDir, timeLimitMs }) {
       finish({ error: `the safeguards core could not start (${error?.message ?? error})` })
       return
     }
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       child.kill('SIGKILL')
       finish({ error: `the safeguards core ran past its ${timeLimitMs} ms limit` })
     }, timeLimitMs)

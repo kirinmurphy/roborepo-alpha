@@ -105,6 +105,10 @@ try {
   assert.ok(Date.now() - started < 5000, "the hung core was stopped at its limit");
   const missing = await bridgeDecision(bash("git push origin feat"), options({ coreDir: path.join(tmp, "no-such-core") }));
   assert.equal(missing.decision, "deny", "a missing core is denied");
+  // A path Node refuses outright makes spawn throw synchronously; that denies too, never rejects.
+  const unspawnable = await bridgeDecision(bash("git push origin feat"), options({ coreDir: `${tmp}/bad\0path` }));
+  assert.equal(unspawnable.decision, "deny", "a core that cannot be started is denied");
+  assert.match(unspawnable.reason, /could not start/, "the reason says the core could not start");
 
   console.log("safeguard bridge: allows only what the core allows, denies on a crash, a hang, a missing core, and an unreadable event");
 } finally {
