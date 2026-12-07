@@ -1,10 +1,10 @@
 ---
 id: cngtkkqx
-next_action: The design is settled and both open questions are answered; run /plan-promote on this plan to prepare it for implementation.
+next_action: Start implementation with /plan-execute; the first task records the characterization set of hook inputs and today's Claude and Codex decisions before any code moves.
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
-reviewed_commit: 89384654c8f92a4e1014619bea6e4f4302b78c20
+reviewed_commit: 4b2b5250
 worktree:
 ---
 
@@ -50,13 +50,16 @@ Each safeguard exists to stop a specific agent mistake:
 
 The Gemini provider got none of the four, and the only compensation was a sentence in the
 `delete-files` permission description and in `docs/user/reference/claude-hooks.md` asking the
-user to set file deletion to ask. Gemini is being removed in a separate change. The next harness
+user to set file deletion to ask. Gemini has since been removed (commit `265a286e`), along with
+those sentences. The next harness
 is OpenCode version 2, an open-source coding agent whose hooks are TS/JS plugins loaded into its
 own process and which has no OS sandbox. Without this groundwork it would arrive in the same state.
 
 ### Current state
 
-Facts below were read from the code at commit `89384654`.
+Facts below were read from the code at commit `89384654` and re-checked at `4b2b5250`. The only
+change between the two in the files this plan touches is the Gemini removal, which edited comments
+and permission descriptions but no decision logic.
 
 **Push guard.**
 
@@ -153,8 +156,8 @@ its position in `~/.codex/hooks.json`.
 ## Non-goals
 
 - Adding any new harness. The OpenCode provider and its plugin belong to the OpenCode plan.
-- Designing for the Gemini provider. Its removal deletes the Gemini sentences in the permission
-  description and user docs; this plan only checks they are gone.
+- Designing for the Gemini provider. It has been removed, and the Gemini sentences in the
+  permission descriptions and user docs went with it; this plan only keeps them from coming back.
 - Moving transcript lookup behind providers. `scripts/harnesses/transcript-locate.mjs` hardcodes
   the Claude and Codex transcript folders, but the `telemetry-transcripts` capability and its
   adapter wrappers already exist; moving the two paths and the `harness === "codex"` branch into
@@ -289,9 +292,12 @@ beside `agentShell`. No manifest field is added. The six facts and their sources
 The floor runs in two steps inside `resolveBehaviors`: resolve the rows as today, call the
 provider's `describe()` on them, then apply the floor to those rows. The provider (whose
 `describe()` is called) joins `resolveBehaviors`' options object beside `agentIdentityProviders`,
-and every call site passes it: both resolutions in the Claude renderer,
-the Claude sandbox settings in `scripts/harnesses/claude/index.mjs`, the Codex renderer,
-`scripts/harnesses/codex/index.mjs`, and `effectivePermissions` in `scripts/cli/config-mutate.mjs`.
+and every call site that renders or reports a bucket passes it: both resolutions in the Claude
+renderer (`claudePermissions` in `scripts/harnesses/permissions-render.mjs`), the Claude sandbox
+settings in `scripts/harnesses/claude/index.mjs`, the Codex rules renderer (`renderCodexRules`),
+the Codex config render in `scripts/harnesses/codex/index.mjs`, and both resolutions in
+`effectivePermissions` in `scripts/cli/config-mutate.mjs`. `claudeManagedRules` stays without the
+floor: it lists every rule RoboRepo could own in any bucket, so a bucket change cannot alter it.
 `effectivePermissions` feeds `roborepo config status`, the portal, and onboarding and takes no
 provider today; it gains a per-harness view so those surfaces show each harness's tightened rows
 and notes. Wherever the floor applies to `push-code` (no shell-hook push guard, or no agent-shell
@@ -333,7 +339,8 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       pushes, force pushes, branch moves, merges, deletes in a protected checkout, forge CLI writes,
       nested agent launches, sandbox bypass requests, bot identity on and off, file reads and
       writes inside and outside the checkout, malformed input) with each Claude and Codex decision
-      from the current hooks, run through the real stdin entry.
+      from the current hooks, run through the real stdin entry. Keep it as a test under
+      `scripts/test/` so the later re-run and CI use the same inputs.
 - [ ] Verify how Claude and Codex treat a hook that exits non-zero with no output, and record the
       result in `docs/internal/hooks-internals.md`.
 - [ ] Extract the push and write-scope decisions into `globals/system/safeguards/` with the request,
@@ -356,9 +363,6 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       is the only behavior difference.
 - [ ] Reword the `push-code`, `delete-files`, and `repo-write-boundary` descriptions in
       `manifests/inventory/agent-permissions.json` to mention the floor instead of naming harnesses.
-- [ ] Confirm the per-harness Gemini advice in the `delete-files` description and in
-      `docs/user/reference/claude-hooks.md` (including the "a harness without the hook (Gemini)"
-      push advice) is gone; remove any that remains.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
@@ -369,8 +373,8 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - The characterization set gives the same decision before and after the refactor for every input,
   on both the Claude and the Codex entry.
 - `globals/harnesses/claude/hooks-claude.json` and `generated/codex/hooks.json` have the same
-  commands, `statusMessage` labels, and order as at commit `89384654`, so Codex hook review
-  survives.
+  commands, `statusMessage` labels, and order as at commit `4b2b5250` (unchanged since
+  `89384654`), so Codex hook review survives.
 - With the core folder removed from a throwaway home, each entry answers `ask` (Claude) or `deny`
   (Codex) for a `git push` request, and Claude's write-scope entry answers `ask` for a write
   outside the checkout.
@@ -403,8 +407,8 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   and off.
 - A synthetic provider that cannot express `ask` renders `deny` for every row the floor sets to
   `ask`.
-- `grep -n Gemini docs/user/reference/claude-hooks.md` and a search of the `delete-files`
-  description in `manifests/inventory/agent-permissions.json` find no Gemini push or delete advice.
+- After the description rewording, `grep -n -i gemini docs/user/reference/claude-hooks.md
+  manifests/inventory/agent-permissions.json` still finds nothing (it finds nothing at `4b2b5250`).
 - `scripts/test/install-drift-check.mjs`, `scripts/test/forge-provider-parity-check.mjs`, and
   `scripts/test/permission-harness-notes-check.mjs` pass. This touches hooks, permission rendering,
   and install outputs, so CI runs the full gate (`npm run check`) on the pull request.
@@ -445,6 +449,11 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   leaves only the git `pre-push` backstop, which misses branch moves.
 - 2026-12-06: The owner chose to make "Agents Fix Their Own Pull Requests on Any Harness"
   (`f0jwe76j`) depend on this plan, so every harness it claims runs the push guard first.
+- 2026-12-07 (promotion): Gemini removal landed in `265a286e`, so the task to delete leftover
+  Gemini advice is dropped; a grep in Validation keeps it from returning. "Audit Global Agent
+  Permissions Management" (`permva27`) and Capability-Derived Resource Targeting say the Codex
+  static renderer skips ask rules; `renderCodexRules` renders them as `prompt`. This plan relies on
+  the code, and the drift in those plans is theirs to correct.
 
 ## Documentation impact
 
@@ -453,3 +462,4 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 | `docs/internal/harness-provider-interface.md` | The `safeguards.describe()` facts, the protocol a provider supplies, the bridge pattern and its trust rule |
 | `docs/internal/hooks-internals.md` | Core and entry layout, one source for both homes, the fail-closed import, verified crash behavior |
 | `docs/user/reference/claude-hooks.md` | How the floor tightens rules for a harness that lacks a safeguard, replacing per-harness advice |
+| `docs/user/reference/codex-hooks.md` | The protected-branch push row: the guard now denies when it crashes or its core folder is missing |
