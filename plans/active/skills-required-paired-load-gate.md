@@ -1,6 +1,6 @@
 ---
 id: kw3zm7a0
-next_action: "Implementation passed validation (clean on pass 3) and is in draft PR #139; /plan-execute submits once CI is green at the head commit."
+next_action: "Run /plan-review: walk the two live-run Not tested checks (Claude and Codex), read CodeRabbit's review of PR #139 (rate-limited during execute), and decide on marking the draft ready while the macOS CI leg gets no runner on main too."
 blocked_by: []
 depends_on: ["7bedr7ra"]
 related: ["0jped168"]
@@ -256,7 +256,10 @@ None.
 - Validation: clean on pass 3 at 8ed65989 (fresh-context subagent)
 - CI at 8ef9130d failed `package-catalog-check.mjs`: it still expected plan-suite to ship one hooks
   file. Fixed in 0cffe4d3; CI at 0cffe4d3 then failed the same count in the portal UI test
-  (`portal-ui.spec.mjs`), fixed in 45fc124a and passing locally. Run locally against this machine's own home, the check stops earlier at
+  (`portal-ui.spec.mjs`), fixed in 45fc124a and passing locally.
+- CI at 45fc124a: `check (ubuntu-latest)` and `windows-installer` passed.
+- Base failure: `check (macos-latest)` was cancelled after 15 minutes with no runner and no steps
+  run; `main`'s last four runs (1033aef3, 8d676be2, 247cd47e, ed8bc957) show the same Run locally against this machine's own home, the check stops earlier at
   "tighten should be last in Code Conventions" on `main` too, because it reads installed state; in a
   clean `HOME` it passes, and `main`'s CI passed it at 8d676be2
 
