@@ -36,8 +36,10 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // After a merge: findMergedPullRequests(cwd, repo, branch) -> the merged pull requests whose head
   // is `branch`, newest first, each with `mergeCommit: { oid }` and `mergedAt` added to the shape
   // above and `state` "MERGED"; commitCheckRuns(cwd, repo, sha) -> the check runs for one commit,
-  // in the run shape above plus `name`; deleteBranch(cwd, repo, branch) -> "deleted", or
-  // "already-gone" when the host has no such branch.
+  // in the run shape above plus `name`; deleteBranch(cwd, repo, branch, { expectedOid }) ->
+  // "deleted", "already-gone" when the host has no such branch, or "moved" when `expectedOid` is
+  // given and the branch no longer points at it. With `expectedOid` the check and the delete are one
+  // atomic step on the host, so a push after the caller's check is never deleted.
   "pull-requests": {
     group: "pullRequests",
     methods: [

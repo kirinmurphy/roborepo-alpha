@@ -497,7 +497,7 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host |
 | Post-merge commands | Runs the repo's `.roborepo/post-merge.json` commands from the primary checkout | Never; the commands wait (reported `refused`) when update-main was refused, local `main` has commits the remote lacks, or the primary checkout has another branch out, since its files are not the merged base. The commands are read from the fetched remote base. A failed command is reported |
 | Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
-| Remote branch | Deletes the branch on the Git host when it still exists | Never: one holding commits that did not land is kept |
+| Remote branch | Deletes the branch on the Git host when it still exists, and only while it is at the commit wrap-up checked (one atomic step on the host) | Never: one holding commits that did not land is kept, and so is one pushed to after the check (`refused`) |
 | Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base |
 
 A step whose work is already done reports `skipped`, so a rerun is safe. `--dry-run` runs every

@@ -335,6 +335,25 @@ try {
   // The plan-mode scene is reused by the refusals after these scenarios.
   const planModeScene = scene;
 
+  // A push to the remote branch after wrap-up checked it (here, while the post-merge commands run)
+  // is kept: the host deletes the branch only at the checked commit. Cleanup still runs.
+  scene = mergedScene("pushed-during", { postMerge: { schemaVersion: 1, commands: [{ name: "Passes", argv: [process.execPath, "-e", ""] }] } });
+  git(scene.root, "fetch", "--quiet", "origin");
+  const deleted = [];
+  report = await run(scene, { onCommandStart: () => {
+    const pusher = path.join(tmp, "pusher-during");
+    git(tmp, "clone", "--quiet", "--branch", scene.branch, scene.origin, pusher);
+    scene.late = fixture.commit(pusher, "Pushed during wrap-up", { "during.txt": "late\n" });
+    git(pusher, "push", "--quiet", "origin", `HEAD:${scene.branch}`);
+  }, onDelete: (branch, expectedOid) => deleted.push({ branch, expectedOid }) });
+  assertSteps(report, { "post-merge": "ok", "remote-branch": "refused", cleanup: "ok" });
+  assert.deepEqual(deleted, [{ branch: scene.branch, expectedOid: scene.head }], "the delete names the commit the guard checked");
+  assert.match(step(report, "remote-branch").summary, /moved past .* after it was checked, so it was kept/);
+  assert.equal(git(scene.origin, "rev-parse", `refs/heads/${scene.branch}`), scene.late, "the pushed commit survives");
+  assert.equal(fs.existsSync(scene.worktree.path), false, "the landed worktree is still removed");
+  assert.equal(report.safeToArchive, false);
+  console.log("✓ A push to the remote branch after the check is kept, the row is refused, and cleanup still runs.");
+
   // A fast-forward merge: the branch's commits sit on main's own line, and cleanup accepts the
   // merged pull request's head as proof that they landed.
   scene = mergedScene("fast-forward", { fastForward: true });
@@ -419,6 +438,18 @@ const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
 if (args[0] === "pr") process.stdout.write(JSON.stringify([{ number: 9, headRefName: "feature/x", mergeCommit: { oid: "abc" }, state: "MERGED" }]));
 if (args[0] === "run") process.stdout.write(JSON.stringify([{ databaseId: 3, name: "check", headBranch: "main", headSha: "abc", status: "completed", conclusion: "success", url: "u" }]));
+if (args[0] === "api" && args[1] === "graphql" && args.some((arg) => arg.startsWith("query=query("))) process.stdout.write(JSON.stringify({ data: { repository: { id: "R_1" } } }));
+if (args[0] === "api" && args[1] === "graphql" && args.some((arg) => arg.startsWith("query=mutation(")) && !args.includes("ref=refs/heads/feature/ok")) {
+  process.stdout.write(JSON.stringify({ errors: [{ message: "Something went wrong while executing your query." }] }));
+  process.stderr.write("gh: Something went wrong while executing your query.\\n");
+  process.exit(1);
+}
+if (args[0] === "api" && args.at(-1).endsWith("/git/ref/heads/feature/moved")) process.stdout.write(JSON.stringify({ object: { sha: "def" } }));
+if (args[0] === "api" && args.at(-1).endsWith("/git/ref/heads/feature/vanished")) {
+  process.stdout.write(JSON.stringify({ message: "Not Found" }));
+  process.stderr.write("gh: Not Found (HTTP 404)\\n");
+  process.exit(1);
+}
 if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
   process.stdout.write(JSON.stringify({ message: "Reference does not exist" }));
   process.stderr.write("gh: Reference does not exist (HTTP 422)\\n");
@@ -434,14 +465,24 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
       assert.deepEqual(await githubPullRequests.commitCheckRuns(tmp, repo, "abc"), [{ id: 3, name: "check", headBranch: "main", headSha: "abc", status: "completed", conclusion: "success", url: "u" }]);
       assert.equal(await githubPullRequests.deleteBranch(tmp, repo, "feature/x y"), "deleted");
       assert.equal(await githubPullRequests.deleteBranch(tmp, repo, "feature/gone"), "already-gone");
+      assert.equal(await githubPullRequests.deleteBranch(tmp, repo, "feature/ok", { expectedOid: "abc" }), "deleted");
+      assert.equal(await githubPullRequests.deleteBranch(tmp, repo, "feature/moved", { expectedOid: "abc" }), "moved");
+      assert.equal(await githubPullRequests.deleteBranch(tmp, repo, "feature/vanished", { expectedOid: "abc" }), "already-gone");
       const calls = fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
       assert.deepEqual(calls[0], ["pr", "list", "--repo", repo, "--head", "feature/x", "--state", "merged", "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,mergeCommit,mergedAt"]);
       assert.deepEqual(calls[1], ["run", "list", "--repo", repo, "--commit", "abc", "--limit", "100", "--json", "databaseId,name,headBranch,headSha,status,conclusion,url"]);
       assert.deepEqual(calls[2], ["api", "--hostname", "github.com", "--method", "DELETE", "repos/example/project/git/refs/heads/feature/x%20y"]);
+      // The conditional delete: the repository id, then one atomic updateRefs guarded by beforeOid.
+      assert.deepEqual(calls[4].slice(0, 4), ["api", "graphql", "--hostname", "github.com"]);
+      assert.deepEqual(calls[4].slice(-4), ["-f", "owner=example", "-f", "name=project"]);
+      assert.match(calls[5][5], /^query=mutation\(.*updateRefs\(input: \{ repositoryId: \$id, refUpdates: \[\{ name: \$ref, beforeOid: \$before, afterOid: \$after \}\] \}\)/);
+      assert.deepEqual(calls[5].slice(6), ["-f", "id=R_1", "-f", "ref=refs/heads/feature/ok", "-f", "before=abc", "-f", "after=000"]);
+      // A refused update is read back to tell a moved branch from a missing one.
+      assert.deepEqual(calls[8], ["api", "--hostname", "github.com", "repos/example/project/git/ref/heads/feature/moved"]);
     } finally {
       process.env.PATH = savedPath;
     }
-    console.log("✓ The GitHub adapter finds merged pull requests, reads a commit's runs, and deletes a branch, pinned to github.com.");
+    console.log("✓ The GitHub adapter finds merged pull requests, reads a commit's runs, and deletes a branch, conditionally on its commit when asked, pinned to github.com.");
   }
 
   // Neither skill's prose runs a Git or gh command that wrap-up runs.
@@ -490,9 +531,12 @@ async function run(scene, { plan = null, dryRun = false, runs = [{ id: 1, name: 
       state: "MERGED", url: "https://example.test/pull/1", mergeCommit: { oid: scene.merge }, mergedAt: "2026-12-06T00:00:00Z",
     }] : []; },
     commitCheckRuns: async (_cwd, _repo, sha) => { if (runsError) throw runsError; return runs.map((item) => ({ ...item, headSha: sha })); },
-    deleteBranch: async (_cwd, _repo, branch) => {
+    deleteBranch: async (_cwd, _repo, branch, { expectedOid = null } = {}) => {
       if (deleteError) throw deleteError;
-      onDelete(branch);
+      onDelete(branch, expectedOid);
+      const current = tryGit(scene.origin, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`);
+      if (current.status !== 0) return "already-gone";
+      if (expectedOid && current.stdout.trim() !== expectedOid) return "moved";
       return tryGit(scene.origin, "branch", "-D", branch).status === 0 ? "deleted" : "already-gone";
     },
   };

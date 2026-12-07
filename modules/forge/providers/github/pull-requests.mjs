@@ -25,6 +25,34 @@ export const githubRepository = {
 
 const json = async (cwd, args) => JSON.parse(await runGh(cwd, args));
 
+const REPOSITORY_ID = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }";
+// One atomic ref update: GitHub deletes the branch only while it still points at `before`.
+const DELETE_REF_AT = "mutation($id: ID!, $ref: GitRefname!, $before: GitObjectID!, $after: GitObjectID!) { updateRefs(input: { repositoryId: $id, refUpdates: [{ name: $ref, beforeOid: $before, afterOid: $after }] }) { clientMutationId } }";
+
+// Deletes `branch` only while it is at `expectedOid`. GitHub answers a refused update, whether the
+// branch moved or is already gone, with the same generic GraphQL error, so after a refusal the
+// branch is read to say which; the delete itself never runs on a branch that moved.
+async function deleteBranchAt(cwd, host, owner, name, branch, encoded, expectedOid) {
+  const id = (await json(cwd, ["api", "graphql", "--hostname", host, "-f", `query=${REPOSITORY_ID}`, "-f", `owner=${owner}`, "-f", `name=${name}`]))?.data?.repository?.id;
+  if (!id) throw new Error(`GitHub did not return an id for ${owner}/${name}`);
+  try {
+    await runGh(cwd, ["api", "graphql", "--hostname", host, "-f", `query=${DELETE_REF_AT}`, "-f", `id=${id}`,
+      "-f", `ref=refs/heads/${branch}`, "-f", `before=${expectedOid}`, "-f", `after=${"0".repeat(expectedOid.length)}`]);
+    return "deleted";
+  } catch (error) {
+    let current;
+    try {
+      current = (await json(cwd, ["api", "--hostname", host, `repos/${owner}/${name}/git/ref/heads/${encoded}`]))?.object?.sha ?? null;
+    } catch (readError) {
+      const described = describeGhFailure(readError);
+      if (described.kind === "http" && described.status === 404) return "already-gone";
+      throw describeGhFailure(error);
+    }
+    if (current && current !== expectedOid) return "moved";
+    throw describeGhFailure(error);
+  }
+}
+
 // `repo` is `github.com/<owner>/<name>`.
 export const githubPullRequests = {
   repositoryUrl: (repo) => `https://${repo}`,
@@ -70,9 +98,10 @@ export const githubPullRequests = {
       "--json", "databaseId,name,headBranch,headSha,status,conclusion,url"]);
     return runs.map((run) => ({ id: run.databaseId, name: run.name, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url }));
   },
-  async deleteBranch(cwd, repo, branch) {
+  async deleteBranch(cwd, repo, branch, { expectedOid = null } = {}) {
     const [host, owner, name] = repo.split("/");
     const ref = branch.split("/").map(encodeURIComponent).join("/");
+    if (expectedOid) return deleteBranchAt(cwd, host, owner, name, branch, ref, expectedOid);
     try {
       await runGh(cwd, ["api", "--hostname", host, "--method", "DELETE", `repos/${owner}/${name}/git/refs/heads/${ref}`]);
       return "deleted";

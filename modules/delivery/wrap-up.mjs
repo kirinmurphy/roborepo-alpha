@@ -431,13 +431,19 @@ async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRe
     }
   }
   if (dryRun) return { status: "ok", summary: `would delete ${target.branch} on the remote if it still exists`, evidence: {} };
-  // A host that refuses (a protected branch, missing permission, an outage) fails this row only:
-  // landing is proven, so cleanup still runs, and the report keeps every row before it.
+  // The host deletes the branch only while it is still at the commit checked above: post-merge
+  // commands and the server stop run between that check and this call, and a push in that window
+  // must survive. A host that refuses (a protected branch, missing permission, an outage) fails this
+  // row only: landing is proven, so cleanup still runs, and the report keeps every row before it.
+  const expectedOid = remoteTip ?? mergedHead ?? tip;
   let outcome;
   try {
-    outcome = await forge.pullRequests.deleteBranch(primary, forge.repo, target.branch);
+    outcome = await forge.pullRequests.deleteBranch(primary, forge.repo, target.branch, { expectedOid });
   } catch (error) {
     return { status: "failed", summary: `the Git host refused to delete ${target.branch}: ${error.message}; delete it on the host, or leave it`, evidence: { error: error.message } };
+  }
+  if (outcome === "moved") {
+    return { status: "refused", summary: `${remote}/${target.branch} moved past ${short(expectedOid)} after it was checked, so it was kept; someone pushed to it during the wrap-up`, evidence: { outcome, expectedOid } };
   }
   if (remoteTip) await git(primary, ["update-ref", "-d", trackingRef, remoteTip]);
   if (outcome === "already-gone") return { status: "skipped", summary: `${target.branch} was already deleted on the remote`, evidence: { outcome } };
