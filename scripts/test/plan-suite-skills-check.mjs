@@ -81,7 +81,7 @@ const SKILLS = {
       "fix agent-resolvable gaps before the verdict",
       "merge anything except the fast-forward of the local base branch",
       "push, delete branches, or remove worktrees by hand",
-      "merge --ff-only <remote>/<base>",
+      "roborepo delivery update-main <remote> --base <base>",
       "run, check off, or remove a `## Not tested` entry",
       "archive a plan; that is `/plan-archive`",
       "synchronize the base branch into the feature branch",
@@ -617,7 +617,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     assert.ok(!readSkill("plan-execute").includes(phrase), `plan-execute: the next step comes from the report command ("${phrase}")`);
   }
   const closeSkill = readSkill("plan-close");
-  const handOff = closeSkill.slice(closeSkill.indexOf("### 11. Hand off to dependent follow-up plans"), closeSkill.indexOf("## Refusal and blocker reporting"));
+  const handOff = closeSkill.slice(closeSkill.indexOf("### 10. Hand off to dependent follow-up plans"), closeSkill.indexOf("## Refusal and blocker reporting"));
   assert.ok(!/`\/plan-(promote|execute|review) <path>`/.test(handOff), "plan-close: the follow-up prompt comes from the report command, not the skill");
   includesAll("plan-close hand-off uses the report command", handOff, ["`roborepo plans report`", "Check the other prerequisites"]);
   // A superseded or abandoned plan is still in review, so only the --next option gives it the archive prompt.
@@ -652,9 +652,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   }
 
   const close = readSkill("plan-close");
-  const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Close", "### 9. Stop the worktree's servers", "### 10. Remove the closed worktree"]
-    .map((heading) => close.indexOf(heading));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-close: tests, verdict, Not tested, approval, landed, close, stop servers, then cleanup, in that order");
+  const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Close", "### 9. Wrap up the worktree and branches", "### 10. Hand off to dependent follow-up plans"]
+    // Search from the workflow: the Paired Skills table above it quotes step headings as Load when anchors.
+    .map((heading) => close.indexOf(heading, close.indexOf("## Workflow")));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-close: tests, verdict, Not tested, approval, landed, close, wrap-up, then follow-ups, in that order");
   for (const phrase of [
     "Close from the store's review/ folder",
     "### Idempotent retries",
@@ -683,14 +684,13 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "This step only confirms",
     "refuse, list them, and send the user to `/plan-review`",
     "Never run a check, check off an entry, or remove one here",
-    "canonical linked-worktree server cleanup command",
-    "canonical worktree cleanup command scoped to this plan",
-    "roborepo git worktrees discard --plan <id> --receipt <receipt> --apply --json",
-    "**Discard all listed leftovers and remove**",
-    "**Keep worktree**",
-    "no backup will be created",
-    "legacyRecoveryPending",
-    "recorded pending branch retirement",
+    "roborepo delivery update-main <remote> --base <base> --json",
+    "roborepo delivery wrap-up --plan <id> --remote <remote> --base <base> --json",
+    "load `merged-pr-wrapup`",
+    "Untracked leftovers move to a scratch folder",
+    "tracked edits that never reached the base keep the",
+    "never undoes the durable closure",
+    "branch retirement an earlier removal left pending",
     "Skip this step for an archived or refused plan",
     "## Refusal and blocker reporting",
     "report every issue explicitly",
@@ -862,7 +862,7 @@ validatePackageCatalog(catalog);
 
 const byId = new Map(catalog.map((pkg) => [pkg.id, pkg]));
 assert.ok(byId.has(PLAN_SUITE_PACKAGE), `catalog missing package: ${PLAN_SUITE_PACKAGE}`);
-assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).requires, ["technical-writing", "implementation-review", "test-harness", "code-style", "feature-verification", "response-output"], `${PLAN_SUITE_PACKAGE} requires`);
+assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).requires, ["technical-writing", "implementation-review", "test-harness", "code-style", "feature-verification", "response-output", "merged-pr-wrapup"], `${PLAN_SUITE_PACKAGE} requires`);
 assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).recommends || [], [], `${PLAN_SUITE_PACKAGE} recommends nothing`);
 assert.deepEqual(byId.get("technical-writing").recommends, ["code-style", "test-harness"], "technical-writing recommends");
 assert.deepEqual(byId.get("implementation-review").recommends, ["code-style"], "implementation-review recommends");

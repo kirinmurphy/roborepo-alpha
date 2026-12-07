@@ -1,5 +1,6 @@
 // Resolve a plan to the linked worktree that implemented it and stop that worktree's dev servers.
-// `/plan-close` runs this through `roborepo plans stop-servers` after a complete, landed close.
+// `roborepo delivery wrap-up --plan`, which `/plan-close` runs after a complete, landed close, calls
+// it directly; `roborepo plans stop-servers` is the manual entry point.
 //
 // The plan, not a path, is the input on purpose: a plan with no `worktree` was implemented on the
 // base branch, and its servers are the primary checkout's, which closing a plan must never touch.

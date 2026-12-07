@@ -1,6 +1,7 @@
-// Stop the dev servers one checkout is running. `/plan-close` uses this, through
-// `roborepo plans stop-servers`, once a plan's work has landed and its worktree only serves stale
-// code.
+// Stop the dev servers one checkout is running. `roborepo delivery wrap-up` uses this once a merged
+// pull request's work has landed and its worktree only serves stale code: directly for a quick
+// change, and through `stopPlanServers` for a closed plan. `roborepo plans stop-servers` and the
+// Home worktree actions use it too.
 //
 // A "server" is a process listening on a TCP port whose working directory's Git top level IS the
 // checkout. This is the same working-directory attribution Runtime uses (listeners.mjs), so what

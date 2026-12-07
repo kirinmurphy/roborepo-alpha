@@ -3,7 +3,7 @@
 // `github.com/<owner>/<name>`, so GH_HOST cannot send it to another instance. The answers keep gh's
 // field names, which the contract (modules/forge/contract.mjs) documents as the shared shape.
 import { normalizeGitRemote } from "../../../repositories/identity.mjs";
-import { githubClient, runGh } from "./client.mjs";
+import { describeGhFailure, githubClient, runGh } from "./client.mjs";
 
 // Only the transports agents' Git is routed through: HTTPS, and SSH, which the package rewrites.
 const GITHUB_TRANSPORT = /^(?:https:\/\/github\.com\/|ssh:\/\/(?:git@)?github\.com\/|git@github\.com:)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/;
@@ -24,6 +24,34 @@ export const githubRepository = {
 };
 
 const json = async (cwd, args) => JSON.parse(await runGh(cwd, args));
+
+const REPOSITORY_ID = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }";
+// One atomic ref update: GitHub deletes the branch only while it still points at `before`.
+const DELETE_REF_AT = "mutation($id: ID!, $ref: GitRefname!, $before: GitObjectID!, $after: GitObjectID!) { updateRefs(input: { repositoryId: $id, refUpdates: [{ name: $ref, beforeOid: $before, afterOid: $after }] }) { clientMutationId } }";
+
+// Deletes `branch` only while it is at `expectedOid`. GitHub answers a refused update, whether the
+// branch moved or is already gone, with the same generic GraphQL error, so after a refusal the
+// branch is read to say which; the delete itself never runs on a branch that moved.
+async function deleteBranchAt(cwd, host, owner, name, branch, encoded, expectedOid) {
+  const id = (await json(cwd, ["api", "graphql", "--hostname", host, "-f", `query=${REPOSITORY_ID}`, "-f", `owner=${owner}`, "-f", `name=${name}`]))?.data?.repository?.id;
+  if (!id) throw new Error(`GitHub did not return an id for ${owner}/${name}`);
+  try {
+    await runGh(cwd, ["api", "graphql", "--hostname", host, "-f", `query=${DELETE_REF_AT}`, "-f", `id=${id}`,
+      "-f", `ref=refs/heads/${branch}`, "-f", `before=${expectedOid}`, "-f", `after=${"0".repeat(expectedOid.length)}`]);
+    return "deleted";
+  } catch (error) {
+    let current;
+    try {
+      current = (await json(cwd, ["api", "--hostname", host, `repos/${owner}/${name}/git/ref/heads/${encoded}`]))?.object?.sha ?? null;
+    } catch (readError) {
+      const described = describeGhFailure(readError);
+      if (described.kind === "http" && described.status === 404) return "already-gone";
+      throw describeGhFailure(error);
+    }
+    if (current && current !== expectedOid) return "moved";
+    throw describeGhFailure(error);
+  }
+}
 
 // `repo` is `github.com/<owner>/<name>`.
 export const githubPullRequests = {
@@ -61,4 +89,27 @@ export const githubPullRequests = {
     };
   },
   comment: (cwd, repo, number, body) => runGh(cwd, ["pr", "comment", String(number), "--repo", repo, "--body-file", "-"], body),
+  findMergedPullRequests: (cwd, repo, branch) => json(cwd, [
+    "pr", "list", "--repo", repo, "--head", branch, "--state", "merged",
+    "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,mergeCommit,mergedAt",
+  ]),
+  async commitCheckRuns(cwd, repo, sha) {
+    const runs = await json(cwd, ["run", "list", "--repo", repo, "--commit", sha, "--limit", "100",
+      "--json", "databaseId,name,headBranch,headSha,status,conclusion,url"]);
+    return runs.map((run) => ({ id: run.databaseId, name: run.name, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url }));
+  },
+  async deleteBranch(cwd, repo, branch, { expectedOid = null } = {}) {
+    const [host, owner, name] = repo.split("/");
+    const ref = branch.split("/").map(encodeURIComponent).join("/");
+    if (expectedOid) return deleteBranchAt(cwd, host, owner, name, branch, ref, expectedOid);
+    try {
+      await runGh(cwd, ["api", "--hostname", host, "--method", "DELETE", `repos/${owner}/${name}/git/refs/heads/${ref}`]);
+      return "deleted";
+    } catch (error) {
+      // GitHub answers 422 "Reference does not exist" for a branch that is already gone.
+      const described = describeGhFailure(error);
+      if (described.kind === "http" && described.status === 422 && /reference does not exist/i.test(described.message)) return "already-gone";
+      throw described;
+    }
+  },
 };

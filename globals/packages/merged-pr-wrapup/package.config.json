@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "merged-pr-wrapup",
+  "label": "Merged PR Wrap-up",
+  "description": "Shared post-merge cleanup that /quick-change-close and /plan-close run through roborepo delivery wrap-up.",
+  "lifecycle": "optional",
+  "selectable": false,
+  "presentation": {
+    "visibility": "dependency",
+    "category": "skills-dev-lifecycle",
+    "order": 30
+  },
+  "resources": [
+    {
+      "type": "skill",
+      "id": "merged-pr-wrapup",
+      "source": "skills/merged-pr-wrapup",
+      "invocation": "auto",
+      "risk": "medium"
+    }
+  ]
+}

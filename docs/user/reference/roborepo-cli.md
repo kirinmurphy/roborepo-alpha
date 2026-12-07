@@ -458,8 +458,9 @@ main after it merges.
 | `roborepo delivery pr-ready` | Mark that PR ready for review |
 | `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed run at that PR head |
 | `roborepo delivery request-review` | Ask each automated reviewer installed on that PR (CodeRabbit today) for a review, once per head commit or again when the last request did not start one, and print how it answered |
-| `roborepo delivery update-main [<remote>] [--json]` | Fast-forward the primary checkout's default branch to `<remote>/<default>` (remote `origin` by default), from any worktree of the repo |
+| `roborepo delivery update-main [<remote>] [--base <branch>] [--json]` | Fast-forward the local default branch, or the branch `--base` names, to `<remote>/<branch>` (remote `origin` by default), from any worktree of the repo |
 | `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path and Git worktree name. Refuses a branch that exists locally or on the remote, and a folder that exists |
+| `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, run the repo's post-merge commands, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
 
 `request-review` applies a reviewer only when it has already commented on the PR, so a repo turns
 one on by installing it; on a PR opened under a minute ago it waits up to 20 seconds for that first
@@ -473,16 +474,59 @@ command again, to ask sooner. It exits 1 only when the PR fails the target check
 call, such as for missing permission.
 With the GitHub agent identity on, the request comes from the bot account; without it, from you.
 
-`update-main` lets a session working in a linked worktree bring the primary checkout's `main` up to
-date after its pull request merges, without running Git against the primary checkout itself. It
-fetches the remote, then fast-forwards and does nothing else: it never switches branches, stashes,
-resets, or merges. It refuses, changing nothing, when the primary checkout has another branch or a
-detached HEAD, has uncommitted or untracked files, has a `main` that diverged from the remote, or
-holds an ignored file the incoming commits would overwrite, and prints why with a command you can
-run yourself instead. It asks the remote for its default branch on every run, and needs Git 2.36 or
-later. It reports the old and new commit, or
-the same as JSON with `--json` (`status` is `updated`, `up-to-date`, `refused`, or `error`), and
-exits 1 for a refusal or error.
+`update-main` lets a session working in a linked worktree bring the local `main` up to date after
+its pull request merges, without running Git against the primary checkout itself. It fetches the
+remote, then fast-forwards and does nothing else: it never switches branches, stashes, resets, or
+merges. When the primary checkout or a linked worktree has `main` checked out, Git's fast-forward
+runs in that checkout and keeps any local file it would not overwrite; when no checkout has it,
+`main` moves through `git fetch <remote> main:main`, which touches no files. It refuses, changing
+nothing, when `main` diverged from the remote or a local file (ignored ones included) is in the way
+of the incoming commits, and prints why with a command you can run
+yourself instead. It asks the remote for its default branch on every run unless `--base` names the
+branch, and needs Git 2.36 or later. It reports the old and new commit, or the same as JSON with
+`--json` (`status` is `updated`, `up-to-date`, `refused`, or `error`), and exits 1 for a refusal or
+error.
+
+`wrap-up` is everything that follows a merged pull request, in one command; `/quick-change-close`
+and `/plan-close` run it. `--branch` names a quick change's branch (the default is the current
+worktree's), and `--plan` a closed plan. Its steps, in order:
+
+| Step | What it does | Stops the run when |
+| --- | --- | --- |
+| Target | Finds the worktree and branch | An unfinished plan names the worktree (it names `/plan-close <plan>`), or the plan is not closed |
+| Update main | Runs `update-main` | Never: a refusal is reported and the rest is checked against `<remote>/<base>` |
+| Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, another base, local commits after its head, or the host could not be asked |
+| Landing | Proves the branch's work is in the base, after a squash or rebase too; plan mode verifies the plan's recorded absorbing commit | Not landed |
+| CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host |
+| Post-merge commands | Runs the repo's `.roborepo/post-merge.json` commands from the primary checkout | Never; the commands wait (reported `refused`) when update-main was refused, local `main` has commits the remote lacks, or the primary checkout has another branch out, since its files are not the merged base. The commands are read from the fetched `<remote>/<base>`. A failed command is reported |
+| Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
+| Remote branch | Deletes the branch on the Git host when it still exists, and only while it is at the commit wrap-up checked (one atomic step on the host) | Never: one holding commits that did not land is kept, and so is one pushed to after the check (`refused`) |
+| Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base. By plan, also when the remote branch was not deleted: a plan records only its worktree, so the worktree and local branch stay for a rerun to find the branch |
+
+A step whose work is already done reports `skipped`, so a rerun is safe. `--dry-run` runs every
+check and reports what each changing step would do; it refreshes the remote's tracking refs so its
+evidence is current, and changes no branch, worktree, file, or remote. The text report prints one line per step and
+ends with `Safe to archive this session` only when every step is `ok` or `skipped`; `--json` gives
+the same as `steps` rows (`ok`, `skipped`, `refused`, `failed`, or `not-run`) and `safeToArchive`.
+It exits 1 when a step refused or failed.
+
+A repo lists its post-merge commands in the tracked file `.roborepo/post-merge.json`, read from the
+fetched `<remote>/<base>`, never from a working tree:
+
+```json
+{
+  "schemaVersion": 1,
+  "commands": [
+    { "name": "Re-apply RoboRepo to this machine", "argv": ["roborepo", "update"] }
+  ]
+}
+```
+
+Each `argv` runs without a shell, in order, from the primary checkout. `wrap-up` prints each one
+before it runs and reports each with its exit code, or why it stopped, and its last lines of output. A failed command does
+not stop the wrap-up, but keeps it from reporting the session safe to archive. A missing file runs
+nothing; an invalid one is reported and runs nothing. Commands run on every wrap-up, so list only
+commands that are safe to repeat.
 
 A normal workflow refreshes the configured remote, pushes the feature branch with its upstream,
 writes the finished PR description to a file, and updates the existing PR. The body file must

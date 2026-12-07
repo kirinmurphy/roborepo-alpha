@@ -72,6 +72,7 @@
       "Bash(roborepo delivery request-review:*)",
       "Bash(roborepo delivery update-main:*)",
       "Bash(roborepo delivery worktree:*)",
+      "Bash(roborepo delivery wrap-up:*)",
       "Bash(roborepo plans sync-base:*)",
       "Bash(roborepo plans stop-servers:*)",
       "Bash(roborepo scratch:*)",
