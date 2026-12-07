@@ -56,7 +56,7 @@ edits you did not make. A branch that looks wrong for the task is still the one 
 
 Never check out a new branch in the primary checkout, and never move a checkout that has `main` or
 another protected branch checked out; a hook refuses both. Isolate work in a worktree instead:
-`git worktree add -b <name> <path> <base>` makes the branch without touching any checkout.
+`roborepo delivery worktree <name>` makes the branch in a new worktree without touching any checkout.
 
 Ask before creating a branch or worktree, even to isolate work or to commit. Delivering finished
 work (Deliver Finished Work) authorizes exactly one new worktree and its branch, without asking.
@@ -135,17 +135,24 @@ unfinished experiments, when the user asks to keep work local, or when the repos
 remote. Follow the active skill's delivery rules when it defines its own.
 
 Create a new worktree for the work; never check out a new or different branch in the primary
-checkout. Do it before the first edit: confirm the branch name is unused, refresh the remote with
-`roborepo delivery fetch <remote>`, then run
-`git worktree add --no-track -b <branch> <folder>/<branch> <remote>/<default branch>` and move the
-session into the new worktree. Starting from the remote default branch keeps unpublished local
-commits out of the pull request. Take the folder, without asking, from the first that applies:
+checkout. Do it before the first edit: run `roborepo delivery worktree <branch> [<remote>]`, then
+move the session into the worktree it prints. The remote defaults to `origin`; name another
+configured remote, such as `upstream`, when the repo uses one. The command refuses a branch name already used locally or on
+the remote, refreshes the remote, and starts the branch from the remote default branch with no
+upstream, which keeps unpublished local commits out of the pull request. It runs without approval;
+never run `git worktree add` by hand for this. It puts the worktree in the repo's worktree folder,
+the first of these that applies:
 
 | Repo has | Worktree folder |
 | --- | --- |
 | A plan store | `<worktreeRoot>/<worktreeRepoName>` from `plans/plans-config.json` |
 | A worktree folder the user confirmed for cleanup on the portal's Home page | That folder |
 | Neither | `~/.worktrees/<repo name>` |
+
+Entering a worktree of this repo in that folder needs no permission prompt in Claude and Codex.
+There a prompt means the target is outside the folder, or, in Claude, another repo's worktree or the
+plan store worktree: check the path rather than approving around it. Other harnesses still ask for
+every worktree, as before.
 
 A session that already runs in a linked worktree on a feature branch holding no other work, such as
 one the app made for the session, delivers from that worktree: create no second worktree or branch.
@@ -204,4 +211,7 @@ read and write, and subagents that skill starts prompt too.
 - In the desktop app, enter a linked worktree of this repo with `EnterWorktree({ path })`.
   `change_directory` re-files the whole session under the worktree. `request_directory` alone
   leaves the session in the old folder, where edits still prompt.
+- A hook trusts `EnterWorktree({ path })` into a worktree of this repo in its worktree folder, so it
+  shows no prompt. A prompt means the target is outside that folder, not registered, or the plan
+  store worktree: check the path, and do not work around the prompt.
 

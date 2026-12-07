@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fetchTrackingRefs, updatePullRequest } from "../../modules/delivery/operations.mjs";
+import { createDeliveryWorktree, fetchTrackingRefs, updatePullRequest } from "../../modules/delivery/operations.mjs";
+import { STATE_ROOT } from "./roots.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 import { formatUpdateMain, updateMain } from "../../modules/delivery/update-main.mjs";
 import { formatWrapUp, wrapUp } from "../../modules/delivery/wrap-up.mjs";
@@ -211,10 +212,31 @@ async function wrapUpCommand(args) {
   }
 }
 
+const WORKTREE_USAGE = "Usage: roborepo delivery worktree <branch> [<remote>] [--json]";
+
+// Prints one report for every outcome, refusals included, and exits 1 for a refusal or error.
+async function worktreeCommand(args) {
+  const json = args.includes("--json");
+  const rest = args.filter((arg) => arg !== "--json");
+  try {
+    if (rest.length < 1 || rest.length > 2 || rest.some((arg) => arg.startsWith("-"))) throw new Error(WORKTREE_USAGE);
+    const report = await createDeliveryWorktree(process.cwd(), rest[0], { remote: rest[1] ?? "origin", stateRoot: STATE_ROOT });
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else if (report.ok) console.log(`Created worktree ${report.path}\nWorktree name: ${report.name}\nBranch: ${report.branch} from ${report.startPoint}, no upstream`);
+    else console.error(`Refused: ${report.reason}`);
+    if (!report.ok) process.exitCode = 1;
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
 export async function deliveryCommand(argv) {
   const [operation, value, ...extra] = argv;
   if (operation === "update-main") return updateMainCommand(argv.slice(1));
   if (operation === "wrap-up") return wrapUpCommand(argv.slice(1));
+  if (operation === "worktree") return worktreeCommand(argv.slice(1));
   try {
     const valid = extra.length === 0 && (
       (operation === "fetch" && typeof value === "string")
@@ -223,7 +245,7 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | update-main [<remote>] [--base <branch>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.

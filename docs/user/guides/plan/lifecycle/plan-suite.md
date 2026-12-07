@@ -260,7 +260,7 @@ Starts, resumes, or fixes the implementation of a plan, depending on where the p
 
 | Plan is in | `/plan-execute` |
 | --- | --- |
-| `ready/` | Creates or safely reuses a worktree under the repository's configured `worktreeRoot`, runs `roborepo plans start` (records the worktree, moves the plan to `active/`, commits, and validates), then implements |
+| `ready/` | Creates (with `roborepo delivery worktree`) or safely reuses a worktree in the repository's worktree folder, `<worktreeRoot>/<worktreeRepoName>`, runs `roborepo plans start` (records the worktree, moves the plan to `active/`, commits, and validates), then implements |
 | `active/` | Resumes in the plan's worktree from the first open task |
 | `review/` | Fixes only the open findings a review sent back, usually after you decided a question and chose a separate chat for the work; the plan stays in `review/` |
 | `backlog/` | Refuses and points you to `/plan-promote` |
@@ -333,8 +333,9 @@ conflict that needs a decision outside the plan, or a base it cannot fast-forwar
 under Needs you. When the fetch fails, the merge uses the last fetched copy of the base, and the
 report's Base line says so.
 
-Worktrees go where you confirmed in `/plan-suite-init`. In Claude, each run also asks once for access to the worktree folder, then works inside it, so edits
-there do not prompt one file at a time.
+Worktrees go where you confirmed in `/plan-suite-init`. In Claude and Codex, entering a worktree of
+the repo in that folder needs no approval; any other target still asks once. The run then works
+inside the worktree, so edits there do not prompt one file at a time.
 
 ## `/plan-review`
 

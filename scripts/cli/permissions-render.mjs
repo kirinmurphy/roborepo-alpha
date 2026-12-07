@@ -14,6 +14,7 @@ import {
   claudePermissions,
   renderClaudeSettings,
 } from "../harnesses/permissions-render.mjs";
+import { loadPermissionWorkspaceRootsForCwd } from "../harnesses/permission-workspace-roots.mjs";
 
 // Orchestration + manifest loading for agent-permission rendering. The pure render core
 // (resolveBehaviors, renderClaudeSettings, renderCodexConfig, ...) lives in
@@ -55,15 +56,25 @@ function permissionsTargetFor(manifest, baseDir) {
   return { file: path.join(baseDir, rootRel), homeDir, mayCreate, seedCurrent: true };
 }
 
-// A provider may widen its own sandbox for the current repository: `workspaceRoots` for folders
-// agents work in, `writablePaths` for individual paths outside them. Both are optional adapter
-// methods, and what they return is the provider's business.
+// A provider may widen its own sandbox for the current repository. Every provider's render receives
+// the repository's trusted worktree folders as `workspaceRoots`, unless its adapter overrides
+// `trustWorktreeFolder({ cwd })` with its own list (empty when it trusts the folder some other way,
+// or not at all). `writablePaths({ cwd })` is optional, for individual paths outside those folders.
 function permissionOptionsForProvider(provider, { cwd = process.cwd(), workspaceRoots } = {}) {
   const adapter = provider.adapters.permissions;
   const roots = Array.isArray(workspaceRoots) ? [...workspaceRoots] : [];
-  if (typeof adapter.workspaceRoots === "function") roots.push(...adapter.workspaceRoots({ cwd }));
+  roots.push(...trustedWorktreeRoots(adapter, cwd));
   const writablePaths = typeof adapter.writablePaths === "function" ? adapter.writablePaths({ cwd }) : [];
   return { workspaceRoots: [...new Set(roots)], writablePaths };
+}
+
+function trustedWorktreeRoots(adapter, cwd) {
+  return typeof adapter.trustWorktreeFolder === "function" ? adapter.trustWorktreeFolder({ cwd }) : loadPermissionWorkspaceRootsForCwd(cwd);
+}
+
+// Whether a provider's render depends on the folder `roborepo update` runs from.
+function rendersPerRepository(adapter) {
+  return typeof adapter.trustWorktreeFolder !== "function" || typeof adapter.writablePaths === "function";
 }
 
 function ensureClaudePermissionHookAssets(baseDir) {
@@ -211,7 +222,7 @@ export function previewPermissionRenders(
       provider,
       file: target.file,
       current,
-      cwdDependent: typeof adapter.workspaceRoots === "function" || typeof adapter.writablePaths === "function",
+      cwdDependent: rendersPerRepository(adapter),
       render: () => adapter.render(target.seedCurrent && current !== null ? current : "", manifest, overrides, target.file, { ...permissionOptionsForProvider(provider, { cwd }), agentIdentityProviders }),
     });
     // The rules file is written with the root config and follows the enabled agent identities, so the

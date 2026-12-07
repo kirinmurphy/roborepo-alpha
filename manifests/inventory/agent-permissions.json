@@ -101,7 +101,7 @@
     {
       "id": "repo-write-boundary",
       "label": "Repository boundary",
-      "description": "Writes inside the repository you are working in proceed; writes outside it follow this setting. Reads are wider: the whole repository family (a worktree, its primary checkout, and its sibling worktrees) is readable, because comparing a branch against main is routine while writing across checkouts is how one session clobbers another's work. Enforced at tool-call time for harnesses with hooks, so the boundary is the current checkout rather than a fixed directory. Claude enforces this with a PreToolUse hook; Codex with a managed-workspace permission profile, whose runtime workspace root is augmented by the current repo's worktree root from its plans config.",
+      "description": "Writes inside the repository you are working in proceed; writes outside it follow this setting. Reads are wider: the whole repository family (a worktree, its primary checkout, and its sibling worktrees) is readable, because comparing a branch against main is routine while writing across checkouts is how one session clobbers another's work. Enforced at tool-call time for harnesses with hooks, so the boundary is the current checkout rather than a fixed directory. Worktrees of the current repo in its worktree folder (~/.worktrees/<repo name>, unless its plans config or a cleanup folder you confirmed names another) are entered without a prompt in harnesses that support it; any other folder still asks.",
       "kind": "repo-scope",
       "tools": [
         "Read",
@@ -818,7 +818,7 @@
     {
       "id": "guarded-delivery",
       "label": "Guarded feature delivery",
-      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, or wrap up a merged pull request: prove it landed, run the repo's post-merge commands, and remove its worktree and branches. Each command validates its target.",
+      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, run the repo's post-merge commands, and remove its worktree and branches. Each command validates its target.",
       "kind": "commands",
       "commands": [
         [
@@ -850,6 +850,11 @@
           "roborepo",
           "delivery",
           "update-main"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "worktree"
         ],
         [
           "roborepo",
@@ -981,6 +986,11 @@
         "npm",
         "run",
         "check"
+      ],
+      [
+        "npm",
+        "run",
+        "check:prose"
       ],
       [
         "npx",

@@ -146,11 +146,16 @@ Everything else (the two symlink levels, the layer table) lives in
   `bash scripts/doctor.sh --quiet` and `git diff --check` before final/push. `doctor.sh` is the
   provider-registry health gate; do not substitute narrower render/catalog checks when the change
   touches harness, provider, test, or CI plumbing.
-- **Prose-only edits** to a skill, rules file, package description, or doc: run the checks that
-  read the edited file (`git grep -l <path> -- scripts/test`), `roborepo skill triggers --check`
-  when a skill description changed, and `docs-reference-check.mjs` for docs. No `doctor.sh`, no
-  `npm run check`. Skill shape limits (500-line `SKILL.md` body, `## Contents` in references over
-  100 lines, every reference linked) are enforced by `scripts/cli/skill-structure.mjs`.
+- **Prose-only edits** to a skill, rules file, package description, or doc: run
+  `npm run check:prose` as the baseline. It runs the `prose` group in
+  `scripts/test/check-groups.json`, the rendered-rules check, and the skill audit in check mode;
+  it passes in Claude's sandbox, changes no file, and has an allow rule in every harness. Beside
+  it, run the checks that read the edited file (`git grep -l <path> -- scripts/test`),
+  `roborepo skill triggers --check` when a skill description changed, and
+  `docs-reference-check.mjs` for docs. No `doctor.sh`, no `npm run check`. A new check file that
+  reads skill or rule text and passes in the sandbox joins the `prose` group. Skill shape limits
+  (500-line `SKILL.md` body, `## Contents` in references over 100 lines, every reference linked)
+  are enforced by `scripts/cli/skill-structure.mjs`.
 - **Full CI parity is expensive.** `npm run check` is the full local CI parity gate: main suite,
   install-collisions, package install, and Docker clean-machine checks when Docker is available.
   Do not use it as the default cleanup loop for ordinary review or CodeRabbit feedback. Prefer
@@ -239,6 +244,32 @@ Everything else (the two symlink levels, the layer table) lives in
   start dev servers through its preview tool: never add an entry to `.claude/launch.json`. Each
   entry hard-codes one worktree's path and port, nothing removes it, and the file fills with
   entries for worktrees that no longer exist. Capture your own evidence with `roborepo browser`.
+
+## Letting agents run an action without approval
+
+When an automated step keeps stopping for approval, do not allow the raw command. Follow this
+pattern; `roborepo delivery worktree` and `roborepo delivery update-main` are worked examples.
+
+1. Wrap the action in a `roborepo` command that checks its inputs and refuses unsafe states. An
+   allow rule matches text; it cannot check where a command writes or what state it starts from.
+2. Define the command under `manifests/platform/cli/command-definitions/`.
+3. Add it to a `commands` behavior in `manifests/inventory/agent-permissions.json`, usually an
+   existing `allow` one such as `guarded-delivery`. That one entry renders Claude's allow rule,
+   Codex's command approval, and the Config panel row. Re-render with
+   `node scripts/build/render-agent-permissions.mjs`.
+4. Check each harness's sandbox separately, in that harness's provider:
+   - **Claude:** if the command cannot run inside Claude's sandbox, add its subcommand to
+     `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs` with the
+     reason, unless a prefix (such as `delivery`) already covers it. Never exclude a command that
+     launches other programs.
+   - **Codex:** in a live check with Codex 0.166.0 (approval `never`, `workspace-write`), an
+     allowed `roborepo delivery fetch` wrote `.git` outside Codex's sandbox while a plain
+     `git fetch` failed inside it, so an allowed command ran unsandboxed without a prompt. If a
+     command still fails there, the Codex rule fragment tells agents to request it outside the
+     sandbox; grant exact paths through the adapter's `writablePaths`
+     (`scripts/harnesses/codex/plans-store-grants.mjs`) only when that is not enough.
+5. Run `roborepo update`, then run the command from a fresh session in default mode and confirm it
+   shows no prompt.
 
 ## The `roborepo` CLI (the single consumer front door)
 

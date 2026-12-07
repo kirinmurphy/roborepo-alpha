@@ -45,7 +45,7 @@ import { fileURLToPath } from 'node:url'
 // checkout that has a protected branch checked out, primary or linked, it denies every move off that
 // branch: to another branch, a new one, a detached commit, or a target it cannot read (`-`, a
 // variable). File checkouts, a switch to the branch already checked out, `git worktree add -b`, and
-// `git branch` stay allowed. Each denial names `git worktree add`. No Git hook can refuse a checkout
+// `git branch` stay allowed. Each denial names `roborepo delivery worktree`. No Git hook can refuse a checkout
 // (post-checkout runs after the move), so these have no backstop: a script or alias passes.
 //
 // The same file is installed for Claude and Codex; both send PreToolUse input on stdin and accept
@@ -1104,7 +1104,7 @@ function judgeBranchMove(dir, command, move) {
 function denyBranchMove(command, detail) {
   return {
     decision: 'deny',
-    reason: `roborepo: \`${command}\` ${detail}: create a worktree for the work instead, with \`git worktree add -b <branch> <folder> <base>\`.`,
+    reason: `roborepo: \`${command}\` ${detail}: create a worktree for the work instead, with \`roborepo delivery worktree <branch>\`.`,
   }
 }
 

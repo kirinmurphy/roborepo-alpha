@@ -174,6 +174,15 @@ try {
   assert.deepEqual(reportJson("redy0001", "plan-promote").nextSteps, [{ label: null, prompt: portalPrompt("redy0001", "plan-execute") }],
     "a promoted plan gets the execute prompt");
 
+  // ── A review asking for approval in this run points past it, not back to /plan-review ───────
+  assert.deepEqual(reportJson("reva0001", "plan-review").nextSteps,
+    [{ label: "after you approve here and merge the pull request", prompt: portalPrompt("reva0001", "plan-close") }],
+    "the run awaiting approval names /plan-close, not the /plan-review already running");
+  assert.deepEqual(reportJson("reva0001", "plan-review", "--outcome", "not-done").nextSteps, [{ label: null, prompt: portalPrompt("reva0001", "plan-review") }],
+    "a review that did not finish still resumes with /plan-review");
+  assert.deepEqual(reportJson("reva0001", "plan-execute").nextSteps, [{ label: null, prompt: portalPrompt("reva0001", "plan-review") }],
+    "other commands still send an unapproved review plan to /plan-review");
+
   // ── --next plan-archive: a superseded or abandoned plan's next step is archiving it ──────────
   for (const id of ["back0001", "actv0001", "reva0001", "revf0001", "revo0001"]) {
     assert.deepEqual(reportJson(id, "plan-close", "--next", "plan-archive").nextSteps, [{ label: null, prompt: portalPrompt(id, "plan-archive") }],

@@ -403,21 +403,46 @@ See [testing](testing.md#codex-credential-verification) for measured coverage an
 
 ## Provider-owned sandbox additions
 
-`permissions.workspaceRoots({ cwd })` and `permissions.writablePaths({ cwd })` are optional adapter
-methods. `renderPermissionsTo` calls them with the current directory and passes the results to the
-same provider's `permissions.render` as `options.workspaceRoots` and `options.writablePaths`. The
-platform never inspects the values, so a provider decides what its own sandbox needs.
+### Worktree trust
 
-Codex is the only implementer. Its sandbox stops writes outside the workspace roots, so it needs both:
+The platform decides which folders an agent may enter without a prompt, and each provider carries
+that decision out its own way. `modules/repositories/worktree-folder.mjs` owns the decision:
 
-- **Workspace roots:** `scripts/harnesses/permission-workspace-roots.mjs` reads the current
-  repository's plans config through the plan store.
-- **Writable paths:** `scripts/harnesses/codex/plans-store-grants.mjs` lists the exact paths a plans
-  store commit and fetch write in the common Git directory. `hooks/`, `config`, and `packed-refs`
-  stay denied. `scripts/test/codex-plans-store-grants-check.mjs` pins the list.
+- `resolveWorktreeFolder(checkout, { stateRoot })` returns the repository's one worktree folder: the
+  plans config's `<worktreeRoot>/<worktreeRepoName>`, else the folder the user confirmed for
+  cleanup on the portal, else `~/.worktrees/<repo name>`. A candidate that is the home folder, a
+  filesystem root, or a folder holding the checkout gives way to the next one.
+- `worktreeEntryDecision({ cwd, target, stateRoot })` trusts only a registered worktree of the same
+  repository inside that folder, never the plan store worktree. Any doubt answers untrusted.
 
-Both depend on the repository the render runs in, so they appear only after `roborepo update` runs
-inside a repository that has a plans store. The tracked `generated/codex/config.toml` has neither.
+The module names no harness and imports only from `modules/`, so an installed hook can load it from
+the app root. `permissions.trustWorktreeFolder({ cwd })` is the optional adapter method a provider
+uses to replace the default:
+
+| Provider | Worktree trust |
+| --- | --- |
+| Default (no override) | `renderPermissionsTo` passes the trusted roots from `scripts/harnesses/permission-workspace-roots.mjs` (the worktree folder plus the plans config's extra `workspaceRoots`) to `permissions.render` as `options.workspaceRoots` |
+| Codex | The default, which its render turns into sandbox workspace roots |
+| Claude | Override returning `[]`: the `EnterWorktree` safety check ignores every rendered setting, so the `PermissionRequest` hook `globals/harnesses/claude/hooks/worktree-entry-trust.mjs` asks `worktreeEntryDecision` at runtime and answers allow or nothing |
+
+A provider without an override renders per repository, so doctor's drift preview skips it from
+other folders. `scripts/test/delivery-synthetic-provider-check.mjs` proves a fabricated provider
+gets the default and one with an override gets only its own answer.
+
+### Writable paths
+
+`permissions.writablePaths({ cwd })` is an optional adapter method. `renderPermissionsTo` calls it
+with the current directory and passes the result to the same provider's `permissions.render` as
+`options.writablePaths`. The platform never inspects the values, so a provider decides what its own
+sandbox needs.
+
+Codex is the only implementer: `scripts/harnesses/codex/plans-store-grants.mjs` lists the exact
+paths a plans store commit and fetch write in the common Git directory. `hooks/`, `config`, and
+`packed-refs` stay denied. `scripts/test/codex-plans-store-grants-check.mjs` pins the list.
+
+Workspace roots and writable paths depend on the repository the render runs in, so they appear only
+after `roborepo update` runs inside a repository. The tracked `generated/codex/config.toml` has
+neither.
 
 Writable paths that hold for every checkout are not adapter output: `codexSandboxWritablePaths` in
 `scripts/harnesses/codex/index.mjs` (the manifest's `temporaryLocations` for Codex under the home

@@ -104,7 +104,7 @@ async function cleanupStatus(mainPath, worktrees, record) {
     hookReason: hook.reason || null,
     folder,
     folderSource: configured ? "plans-config" : folder ? "recorded" : null,
-    proposedFolder: folder ? null : proposedWorktreeFolder(worktrees),
+    proposedFolder: folder ? null : proposedWorktreeFolder(worktrees, mainPath),
     dismissed: Boolean(record?.worktreeCleanup?.noticeDismissedAt),
   };
 }

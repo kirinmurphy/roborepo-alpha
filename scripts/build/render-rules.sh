@@ -19,7 +19,7 @@ render_target() {
   local target="$1"
   shift
   local tmp
-  tmp="$(mktemp)"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/render-rules.XXXXXX")"
 
   {
     echo "# Generated Harness Rules"

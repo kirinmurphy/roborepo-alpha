@@ -176,8 +176,9 @@ try {
     git(repo, "init", "-qb", "main");
     write(repo, "seed", "seed\n");
     git(repo, "add", "."); git(repo, "commit", "-qm", "seed");
-    addPlansStore(repo, { "plans-config.json": JSON.stringify({ worktreeRoot: root }) });
-    const checkout = path.join(root, `${shape}-work`); git(repo, "worktree", "add", "-qb", "feature", checkout);
+    // Automatic cleanup acts only in the repository's own folder, <worktreeRoot>/<repo name>.
+    addPlansStore(repo, { "plans-config.json": JSON.stringify({ worktreeRoot: path.join(root, "trees") }) });
+    const checkout = path.join(root, "trees", shape, `${shape}-work`); git(repo, "worktree", "add", "-qb", "feature", checkout);
     write(checkout, "code", "feature\n");
     if (shape === "file-move") write(checkout, "notes/review/story.md", "---\nid: abc12345\n---\n\n# Story\n");
     git(checkout, "add", "."); git(checkout, "commit", "-qm", "feature");

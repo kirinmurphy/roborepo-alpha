@@ -26,9 +26,9 @@ import { cleanupWorktrees } from "../../scripts/cli/worktree-cleanup.mjs";
 import { activeWorktreeNames } from "../../scripts/cli/worktree-policy.mjs";
 import { openScratchFolder } from "../../scripts/cli/scratch.mjs";
 import { STATE_ROOT } from "../../scripts/cli/paths.mjs";
-import { fetchTrackingRefs } from "./operations.mjs";
+import { fetchTrackingRefs, remoteDefaultBranch } from "./operations.mjs";
 import { POST_MERGE_FILE, readPostMergeCommands, runPostMergeCommands } from "./post-merge-commands.mjs";
-import { primaryCheckout, remoteDefaultBranch, updateMain } from "./update-main.mjs";
+import { primaryCheckout, updateMain } from "./update-main.mjs";
 
 export const WRAP_UP_STEPS = Object.freeze(["target", "update-main", "merge-evidence", "landing", "ci", "post-merge", "servers", "remote-branch", "cleanup"]);
 // Conclusions that mean a run found a problem. A cancelled or skipped run is reported, not refused:

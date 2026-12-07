@@ -244,14 +244,17 @@ materializes those roots.
 
 The flow is:
 
-1. A repo's plans worktree carries `plans/plans-config.json` with `"worktreeRoot": "~/.worktrees"`.
+1. `modules/repositories/worktree-folder.mjs` resolves the repo's worktree folder: the plans
+   config's `<worktreeRoot>/<worktreeRepoName>`, else a confirmed cleanup folder, else
+   `~/.worktrees/<repo name>`.
 2. `roborepo config apply`, package-mode `roborepo update`, or a permissions toggle renders live
    permissions from the current working directory.
-3. The generic permission renderer passes provider context to each harness adapter.
-4. The Codex provider reads the current repo's plan config through the store and contributes
-   `~/.worktrees/<worktreeRepoName>` to `workspace_roots`.
-5. Claude ignores that Codex-only context. Claude gets repository scoping from its
-   tool-call hook.
+3. The generic permission renderer passes that folder, plus the plans config's extra
+   `workspaceRoots`, to every provider's render as `workspaceRoots`, unless the provider overrides
+   `permissions.trustWorktreeFolder`.
+4. Codex takes the default and writes the folder to `workspace_roots`.
+5. Claude overrides it with an empty list and trusts the folder at runtime through its
+   `EnterWorktree` permission hook.
 
 This keeps the provider seam intact: the platform owns the permission intent, the render
 orchestrator passes context, and each provider decides whether its native permission model can use
