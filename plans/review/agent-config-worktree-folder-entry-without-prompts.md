@@ -594,7 +594,8 @@ Live acceptance, after `roborepo update`:
   fallback if a command ever fails there. This differs from the plan's Context, which assumed an
   allowed command still runs inside the sandbox (the reason `plans-store-grants.mjs` exists);
   those grants are left as they are, since they are not this plan's to remove.
-- 2026-12-06: Gemini overrides `trustWorktreeFolder` with an empty list rather than taking the
+- 2026-12-06: Superseded by main's retirement of the Gemini provider (265a286e), merged in
+  60cdfd5a: the Gemini override and its files are gone. Gemini overrides `trustWorktreeFolder` with an empty list rather than taking the
   default. Its render ignores workspace roots either way, so Gemini behaves as before, but a
   provider that takes the default renders per repository, and doctor's drift preview skips such a
   provider from other folders. The override keeps Gemini's drift check. Alternative: mark
@@ -632,6 +633,8 @@ Live acceptance, after `roborepo update`:
 - [x] `delivery worktree` had no success test for a nested branch name — fixed in review (d87958a4)
 - [x] `delivery worktree` blamed a submodule or separate Git directory on "not inside a Git checkout"
       — fixed in review (d87958a4)
+- [x] `harness-provider-interface.md` and the development skill still named the retired Gemini
+      provider after main's retirement merged in — fixed in review (836d9a8c)
 
 ### Verification
 - Validation pass 1 at 864eaaa7 (fresh-context subagent): not clean; 3 fix findings fixed in
@@ -662,3 +665,21 @@ Live acceptance, after `roborepo update`:
 - Checks at 91897c7c: worktree-folder, delivery-worktree, worktree-lifecycle, worktree-entry-trust-hook,
   codex-plans-store-grants, delivery-synthetic-provider, agent-workflow-rules passed; doctor passed
   (101 checks) at 9f99b0f8.
+- Base sync 1 (f0e8891d): main's 0911860e conflicted in plan-execute/SKILL.md; kept main's step 4
+  and the branch's step 5. Scoped validation pass on that path: clean. CI green at f0e8891d
+  (check on ubuntu-latest and macos-latest, windows-installer).
+- Base sync 2 (60cdfd5a): main's 4b2b5250 (Gemini provider retired) conflicted in
+  permissions-render.mjs, config-panel-internals.md, and the Gemini files; took main's deletions
+  and kept the branch's worktree-trust default. Scoped validation pass: 2 fix findings (stale
+  Gemini text), fixed in 836d9a8c. delivery-synthetic-provider, codex-plans-store-grants,
+  permissions-render-live-characterization, agent-permission-defaults, permission-harness-notes,
+  core-hook-wiring, agent-workflow-rules passed; doctor passed (100 checks) at 60cdfd5a.
+- CI green at 836d9a8cb46b3e4f6afc601ff35c8fd5f542152e (check on ubuntu-latest and macos-latest,
+  windows-installer).
+- CodeRabbit: its review at 8e179dc2 was handled in review (fixes in c6a33c6e, 91150c90, 94f68026,
+  9f99b0f8); the re-review requested at 9f99b0f8 was rate-limited and has not arrived.
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 836d9a8cb46b3e4f6afc601ff35c8fd5f542152e
+- Base commit: 4b2b5250e8b12f4203fca2faca0192bf5134a7a9
