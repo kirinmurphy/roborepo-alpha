@@ -449,7 +449,9 @@ command its rules allow, or one rerun with `require_escalated`, still runs insid
   `refs/remotes/**` and their logs, and `FETCH_HEAD`. Its read-only paths are each protected
   branch's ref, lock, and log (`main`, `master`, each remote's recorded default branch,
   `ROBOREPO_PROTECTED_BRANCHES`), which Codex applies over `refs/heads/**`, so no sandboxed command
-  creates, moves, or deletes one. A reftable repository gets neither.
+  creates, moves, or deletes one. Each remote's `HEAD` is read-only too, because the
+  protected-branch push guards read the remote's default branch from it. A reftable repository
+  gets neither.
 
 `hooks/`, `config`, and `packed-refs` stay denied. `scripts/test/codex-plans-store-grants-check.mjs`
 pins the rendered lists.

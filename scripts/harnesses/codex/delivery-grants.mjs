@@ -14,6 +14,9 @@ import { repositoryGitDirs } from "../../../modules/plan-suite/plan-store.mjs";
 // would stop Git resolving the branch at all. Left out: `hooks/` and `config`, whose writes would
 // run code outside the sandbox, and `packed-refs`, which holds every branch. Git warns that it
 // cannot write `packed-refs.lock` and exits 0.
+//
+// Each remote's `HEAD` stays read-only too: the protected-branch push guards read the remote's
+// default branch from it, so repointing it would let a push to that branch through.
 const WRITABLE = ["objects/**", "worktrees/**", "refs/heads/**", "logs/refs/heads/**", "refs/remotes/**", "logs/refs/remotes/**", "FETCH_HEAD"];
 
 export function codexDeliveryGitGrants({ cwd = process.cwd(), env = process.env } = {}) {
@@ -22,11 +25,18 @@ export function codexDeliveryGitGrants({ cwd = process.cwd(), env = process.env 
   // protected branches out.
   if (!git || fs.existsSync(path.join(git.commonDir, "reftable"))) return { writable: [], readOnly: [] };
   const inCommonDir = (relative) => path.join(git.commonDir, relative);
-  const readOnly = [...protectedBranches(git.commonDir, env)].flatMap((branch) => {
-    const ref = `refs/heads/${branch}`;
-    return [ref, `${ref}.lock`, `logs/${ref}`, `logs/${ref}.lock`];
-  });
+  const lockedRefs = [
+    ...[...protectedBranches(git.commonDir, env)].map((branch) => `refs/heads/${branch}`),
+    ...remotes(git.commonDir).map((remote) => `refs/remotes/${remote}/HEAD`),
+  ];
+  const readOnly = lockedRefs.flatMap((ref) => [ref, `${ref}.lock`, `logs/${ref}`, `logs/${ref}.lock`]);
   return { writable: WRITABLE.map(inCommonDir), readOnly: readOnly.map(inCommonDir) };
+}
+
+// Remotes configured in the repository, plus any with tracking refs left from an earlier setup.
+function remotes(commonDir) {
+  const configured = [...(readText(path.join(commonDir, "config")) ?? "").matchAll(/^\s*\[remote\s+"([^"]+)"\]/gm)].map((match) => match[1]);
+  return [...new Set([...configured, ...readDir(path.join(commonDir, "refs", "remotes"))])];
 }
 
 // The same branches the protected-branch hooks refuse to push or merge into: main, master, each
@@ -37,7 +47,7 @@ function protectedBranches(commonDir, env) {
   for (const name of (env.ROBOREPO_PROTECTED_BRANCHES || "").split(",")) {
     if (name.trim()) names.add(name.trim());
   }
-  for (const remote of readDir(path.join(commonDir, "refs", "remotes"))) {
+  for (const remote of remotes(commonDir)) {
     const prefix = `ref: refs/remotes/${remote}/`;
     const head = readText(path.join(commonDir, "refs", "remotes", remote, "HEAD"))?.trim();
     if (head?.startsWith(prefix) && head.length > prefix.length) names.add(head.slice(prefix.length));

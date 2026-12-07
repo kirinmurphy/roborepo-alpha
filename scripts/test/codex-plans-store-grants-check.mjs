@@ -60,18 +60,28 @@ try {
     assert.ok(!grants.some((grant) => grant === path.join(common, forbidden) || grant.startsWith(`${path.join(common, forbidden)}/`)), `${forbidden} must stay denied`);
   }
 
-  // ---------------------------------------------------------------- protected branches stay read-only
+  // ---------------------------------------------------------------- protected branches and remote HEADs stay read-only
   const readOnlyGrants = (text) => [...text.matchAll(/^"(.+)" = "read"$/gm)].map((match) => match[1]);
-  const protectedEntries = (dir, branch) => [`refs/heads/${branch}`, `refs/heads/${branch}.lock`, `logs/refs/heads/${branch}`, `logs/refs/heads/${branch}.lock`].map((entry) => path.join(dir, entry));
-  assert.deepEqual(readOnlyGrants(toml), [...protectedEntries(common, "main"), ...protectedEntries(common, "master")]);
+  const lockedEntries = (dir, ref) => [ref, `${ref}.lock`, `logs/${ref}`, `logs/${ref}.lock`].map((entry) => path.join(dir, entry));
+  const protectedEntries = (dir, branch) => lockedEntries(dir, `refs/heads/${branch}`);
+  // The push guards read the remote's default branch from its HEAD, so it must not be repointed.
+  const remoteHeadEntries = (dir, remote) => lockedEntries(dir, `refs/remotes/${remote}/HEAD`);
+  assert.deepEqual(readOnlyGrants(toml), [...protectedEntries(common, "main"), ...protectedEntries(common, "master"), ...remoteHeadEntries(common, "origin")]);
   assert.ok(toml.indexOf('= "read"') > toml.lastIndexOf('= "write"'), "read-only entries follow the write grants they narrow");
   const { codexDeliveryGitGrants } = await import("../harnesses/codex/delivery-grants.mjs");
   fs.writeFileSync(path.join(common, "refs", "remotes", "origin", "HEAD"), "ref: refs/remotes/origin/trunk\n");
   assert.deepEqual(
     codexDeliveryGitGrants({ cwd: repo, env: { ROBOREPO_PROTECTED_BRANCHES: "release, " } }).readOnly,
-    ["main", "master", "release", "trunk"].flatMap((branch) => protectedEntries(common, branch)),
+    [...["main", "master", "release", "trunk"].flatMap((branch) => protectedEntries(common, branch)), ...remoteHeadEntries(common, "origin")],
     "the remote's recorded default branch and ROBOREPO_PROTECTED_BRANCHES are protected too",
   );
+  fixture.git(repo, "remote", "add", "upstream", path.join(fixture.tmp, "nowhere.git"));
+  assert.deepEqual(
+    codexDeliveryGitGrants({ cwd: repo, env: {} }).readOnly.slice(-8),
+    [...remoteHeadEntries(common, "origin"), ...remoteHeadEntries(common, "upstream")],
+    "a configured remote with no tracking refs yet still gets a read-only HEAD",
+  );
+  fixture.git(repo, "remote", "remove", "upstream");
   fs.rmSync(path.join(common, "refs", "remotes", "origin", "HEAD"));
   fs.mkdirSync(path.join(common, "reftable"));
   assert.deepEqual(codexDeliveryGitGrants({ cwd: repo }), { writable: [], readOnly: [] }, "a reftable repository gets no ref grants");
