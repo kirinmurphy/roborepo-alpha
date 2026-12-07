@@ -245,6 +245,7 @@ assert.equal(fs.readFileSync(marker, "utf8").trim(), "plans skill-gate --harness
 for (const [label, input] of [
   ["a quoted program name", claudeInput('"roborepo" plans save p.md')],
   ["a tab between the words", claudeInput("roborepo\tplans save p.md")],
+  ["a long run of spaces between the words", claudeInput(`roborepo${" ".repeat(40)}plans save p.md`)],
   ["an argv command", JSON.stringify({ tool_name: "shell", tool_input: { command: ["roborepo", "plans", "save", "p.md"] } })],
 ]) {
   fs.rmSync(marker, { force: true });
