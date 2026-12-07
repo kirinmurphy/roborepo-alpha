@@ -317,7 +317,8 @@ Both questions block only `/plan-promote`.
   agent can change in `.git/config`; and checking the `.git` file and the worktree's `gitdir`
   record by hand, which needed special cases for links and relative paths.
 - 2026-12-06 — **The trust file sits in each harness home (agent).** The chain finds it from its
-  own location, with no installer step and no variable to redirect it. Alternative: a file under
+  own location, with no installer step and no RoboRepo variable to redirect it (a `HOME=` prefix
+  is Open question 2). Alternative: a file under
   RoboRepo's state root, whose path the chain would need from an environment variable or a file the
   installer writes.
 - 2026-12-06 — **The local-address check reuses the guard's remote resolution, put in Git's order
