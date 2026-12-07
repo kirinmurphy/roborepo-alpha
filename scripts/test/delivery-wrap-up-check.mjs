@@ -290,6 +290,34 @@ try {
   }
   console.log("✓ A pending branch retirement is not retried once a base reset leaves the branch's landing unproven.");
 
+  // The worktree is removed mid-run, and a pending retirement under the same worktree name belongs to
+  // another branch: only the proven branch is deleted, and the other is left alone.
+  scene = mergedScene("reused-name");
+  const otherBranch = "other/reused-name";
+  git(scene.root, "branch", otherBranch, scene.head);
+  const reusedId = randomUUID();
+  const reusedFile = path.join(stateRoot, "worktree-cleanup", "transactions", `${reusedId}.json`);
+  try {
+    report = await run(scene, {
+      stop: async (worktreePath) => {
+        const name = path.basename(git(worktreePath, "rev-parse", "--absolute-git-dir"));
+        git(scene.root, "worktree", "remove", worktreePath);
+        write(reusedFile, JSON.stringify({
+          id: reusedId, state: "checkout-removed", scope: "proof",
+          target: { repositoryId: fs.realpathSync(scene.root), path: worktreePath, name, branch: otherBranch, tip: scene.head },
+          createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+        }));
+        return { ok: true, supported: true, warnings: [], servers: [] };
+      },
+    });
+    assertSteps(report, { cleanup: "ok" });
+    assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "the proven branch is deleted");
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${otherBranch}`).status, 0, "the other branch is kept");
+  } finally {
+    fs.rmSync(reusedFile, { force: true });
+  }
+  console.log("✓ A pending retirement for another branch under a reused worktree name is left alone.");
+
   // The primary checkout has another branch checked out: main moves through fetch main:main.
   scene = mergedScene("other-branch", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "other-branch-marker"))}, '')`] }] } });
   git(scene.root, "switch", "--quiet", "-c", "topic");
@@ -459,6 +487,44 @@ try {
     fs.rmSync(planPendingFile, { force: true });
   }
   console.log("✓ Plan mode with its worktree gone re-proves landing before a pending branch retirement, and keeps the branch after a base reset.");
+
+  // The same, with the base intact: a record whose tip no longer matches the branch keeps it and
+  // holds the session open; once the record matches, landing is proven and the branch is retired.
+  scene = mergedScene("plan-retire", { store: true });
+  git(scene.root, "fetch", "--quiet", "origin");
+  git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
+  git(scene.origin, "branch", "-D", scene.branch);
+  const planRetireName = path.basename(git(scene.worktree.path, "rev-parse", "--absolute-git-dir"));
+  git(scene.root, "worktree", "remove", "--force", scene.worktree.path);
+  const planRetireId = randomUUID();
+  const planRetireFile = path.join(stateRoot, "worktree-cleanup", "transactions", `${planRetireId}.json`);
+  const retireRecord = (tip) => write(planRetireFile, JSON.stringify({
+    id: planRetireId, state: "checkout-removed", scope: "proof",
+    target: { repositoryId: fs.realpathSync(scene.root), path: scene.worktree.path, name: planRetireName, branch: scene.branch, tip },
+    createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+  }));
+  const retireStore = fixture.storePath(scene.root);
+  write(path.join(retireStore, "plans/completed/plan-retire.md"), planDoc({ id: "ret12345", worktree: planRetireName, tasks: ["- [x] Build the thing."], extra: `\n## Verification\n\n- Absorbing commit: ${scene.merge}\n` }));
+  git(retireStore, "add", "plans/completed/plan-retire.md");
+  git(retireStore, "commit", "--quiet", "-m", "completed plan");
+  try {
+    retireRecord(scene.merge);
+    report = await run(scene, { plan: "ret12345" });
+    assertSteps(report, { cleanup: "refused" });
+    assert.match(step(report, "cleanup").summary, /kept local branch .*, which an earlier removal left behind: branch moved/);
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
+    assert.equal(report.safeToArchive, false);
+    retireRecord(scene.head);
+    report = await run(scene, { plan: "ret12345" });
+    assertSteps(report, { "remote-branch": "skipped", cleanup: "ok" });
+    assert.match(step(report, "cleanup").summary, /retired the branch an earlier removal left behind/);
+    assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch retired");
+    assert.equal(fs.existsSync(planRetireFile), false, "the pending record is cleared");
+    assert.equal(report.safeToArchive, true);
+  } finally {
+    fs.rmSync(planRetireFile, { force: true });
+  }
+  console.log("✓ Plan mode retires a branch an earlier removal left behind once its landing is proven, and holds the session open while the retry cannot run.");
 
   // Plan mode where the branch has no local ref and was not on the remote at this run's fetch: a
   // remote branch created after the fetch is someone else's and is not deleted.
