@@ -254,8 +254,10 @@ None.
 - Validation pass 2 at 67d5f37a (fresh-context subagent): 1 actionable, fixed; its note on
   subshell and `sudo` forms was also taken (8ed65989)
 - Validation: clean on pass 3 at 8ed65989 (fresh-context subagent)
-- Base failure: `node scripts/test/package-catalog-check.mjs` fails with "tighten should be last in
-  Code Conventions" on this branch and on `main` at 8d676be2 alike
+- CI at 8ef9130d failed `package-catalog-check.mjs`: it still expected plan-suite to ship one hooks
+  file. Fixed in 0cffe4d3. Run locally against this machine's own home, the check stops earlier at
+  "tighten should be last in Code Conventions" on `main` too, because it reads installed state; in a
+  clean `HOME` it passes, and `main`'s CI passed it at 8d676be2
 
 ## Documentation impact
 
