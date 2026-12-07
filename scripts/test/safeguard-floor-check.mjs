@@ -82,6 +82,13 @@ const hookNoSandbox = synthetic("hook-no-sandbox", { push: "shell-hook", writeSc
   const rows = resolveBehaviors(manifest, {}, { provider: hookNoSandbox });
   assert.equal(rowOf(rows, "delete-files").bucket, "ask", "delete-files asks without a sandbox despite the write-scope hook");
   assert.match(rowOf(rows, "delete-files").safeguardNote, /no OS sandbox, so nothing bounds shell commands that delete or write outside the repo/, "the note says shell writes are unbounded");
+  // A person who already set Delete files stricter keeps their bucket and still gets the note.
+  for (const bucket of ["ask", "deny"]) {
+    const strict = rowOf(resolveBehaviors(manifest, { "delete-files": bucket }, { provider: hookNoSandbox }), "delete-files");
+    assert.equal(strict.bucket, bucket, `Delete files at ${bucket} keeps it`);
+    assert.equal(strict.floorFrom, undefined, `Delete files at ${bucket} is not raised`);
+    assert.equal(strict.safeguardNote, "Synthetic hook-no-sandbox: it has no OS sandbox, so nothing bounds shell commands that delete or write outside the repo.", `Delete files at ${bucket} still says shell writes are unbounded`);
+  }
 }
 
 // The contract check: repo-write-boundary needs a sandbox, a shell-hook write-scope check, or a

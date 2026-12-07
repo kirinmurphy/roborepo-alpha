@@ -83,7 +83,11 @@ export function applySafeguardFloor(rows, facts, { harness, unlifted }) {
         break;
       case "delete-files":
         // No hook sees a shell `rm`, whatever write-scope check runs; only a sandbox bounds it.
-        if (!facts.osSandbox) atLeast([askOrDeny], noSandbox);
+        // A row already strict still gets the note: nothing bounds shell writes outside the repo.
+        if (!facts.osSandbox) {
+          atLeast([askOrDeny], noSandbox);
+          if (!reasons.length) reasons.push(noSandbox);
+        }
         break;
       case "repo-write-boundary":
         // No bucket can bound shell writes; say so where nothing else does.
