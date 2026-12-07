@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "wrap-up"
+  ],
+  "kind": "command",
+  "title": "wrap-up",
+  "description": "After a pull request merges: update main, prove the merge landed, run the repo's post-merge commands, and remove the worktree and branches",
+  "order": 70,
+  "usage": "roborepo delivery wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "wrap-up"
+    ]
+  }
+}

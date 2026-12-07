@@ -14,7 +14,8 @@
     "test-harness",
     "code-style",
     "feature-verification",
-    "response-output"
+    "response-output",
+    "merged-pr-wrapup"
   ],
   "resources": [
     {

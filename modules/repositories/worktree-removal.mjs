@@ -104,15 +104,25 @@ async function retireBranch(mainPath, branch, tip, runGit) {
   return runGit(mainPath, ["update-ref", "--no-deref", "-d", `refs/heads/${branch}`, tip], { timeoutMs: 10000 });
 }
 
-// Only a recorded successful checkout removal authorizes this narrow retry.
-export async function retryBranchRetirement(mainPath, selector, { apply = false, stateRoot, runGit = runGitProcess } = {}) {
+// Unexpired records of a checkout removal in this repo whose branch was not retired yet, for a
+// worktree name or branch. More than one means the retry is ambiguous.
+export function pendingBranchRetirements(mainPath, selector, { stateRoot }) {
   const dir = path.join(stateRoot, "worktree-cleanup", "transactions");
   let records = [];
   try { records = fs.readdirSync(dir).filter((name) => name.endsWith(".json")).map((name) => { try { return readTransaction(stateRoot, name.slice(0, -5)); } catch { return null; } }); } catch {}
-  const matches = records.filter((record) => record?.state === "checkout-removed" && (record.target?.repositoryId === mainPath || record.target?.repositoryPath === mainPath) && Date.parse(record.createdAt) + 7 * 86400000 > Date.now() && (record.target.name === selector || record.target.branch === selector));
+  return records.filter((record) => record?.state === "checkout-removed" && (record.target?.repositoryId === mainPath || record.target?.repositoryPath === mainPath) && Date.parse(record.createdAt) + 7 * 86400000 > Date.now() && (record.target.name === selector || record.target.branch === selector));
+}
+
+// Only a recorded successful checkout removal authorizes this narrow retry.
+// `expect` ({ id, branch, tip, absent }) is the record a caller checked before taking the lock; a
+// different record found here (another cleanup changed it in between) is kept for reassessment, and
+// `absent` keeps a branch the caller saw as gone but that is back.
+export async function retryBranchRetirement(mainPath, selector, { apply = false, stateRoot, expect = null, runGit = runGitProcess } = {}) {
+  const matches = pendingBranchRetirements(mainPath, selector, { stateRoot });
   const kept = (reason) => ({ action: "kept", eligible: false, reason });
   if (matches.length !== 1) return kept("no unambiguous pending branch retirement; reassessment required");
   const record = matches[0], target = record.target;
+  if (expect && (record.id !== expect.id || target.branch !== expect.branch || target.tip !== expect.tip)) return kept("pending retirement changed since it was checked; reassessment required");
   if (fs.existsSync(target.path)) return kept("checkout exists; cannot replay discard");
   const common = await runGit(mainPath, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   // A target path alone is not repo identity; the administrative name and branch are verified too.
@@ -123,6 +133,7 @@ export async function retryBranchRetirement(mainPath, selector, { apply = false,
     const current = await runGit(mainPath, ["rev-parse", "--verify", `refs/heads/${target.branch}`]);
     branchExists = current.ok;
     if (branchExists && current.stdout.trim() !== target.tip) return kept("branch moved; reassessment required");
+    if (branchExists && expect?.absent) return kept("branch reappeared since it was checked; reassessment required");
     if (!branchExists) {
       const exists = await runGit(mainPath, ["show-ref", "--verify", "--quiet", `refs/heads/${target.branch}`]);
       if (exists.code !== 1) return kept("branch state unavailable");

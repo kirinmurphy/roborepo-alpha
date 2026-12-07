@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "commands": [
+    { "name": "Re-apply RoboRepo to this machine", "argv": ["roborepo", "update"] }
+  ]
+}

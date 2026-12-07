@@ -1,0 +1,23 @@
+{
+  "tests": [
+    {
+      "skill": "merged-pr-wrapup",
+      "match": [
+        "run the shared post-merge cleanup for this merged pull request with roborepo delivery wrap-up"
+      ],
+      "nearMiss": [
+        "merge this pull request",
+        "the pull request is still open, check its CI",
+        "review this diff for bugs"
+      ],
+      "triggerPhrases": [
+        "post-merge cleanup",
+        "roborepo delivery wrap-up"
+      ],
+      "skipPhrases": [
+        "pull requests that are still open",
+        "merging a pull request"
+      ]
+    }
+  ]
+}

@@ -27,6 +27,7 @@ export function recordedAbsorbingCommit(markdown) {
 
 // `markdown` is the plan's text, where /plan-close writes its verification; it defaults to the file
 // in the store. `branch` skips resolving the plan's worktree when the caller already has it.
+// `roborepo delivery wrap-up --plan` calls this too, after the plan has closed.
 export async function planLanding({ primary, record, base, branch = null, markdown = null }) {
   if (!record.plan.worktree) return { landed: true, reason: "implemented on the base branch", absorbingCommit: null };
   const resolvedBranch = branch || linkedWorktreeNamed(primary, record.plan.worktree)?.branch || null;
@@ -34,7 +35,9 @@ export async function planLanding({ primary, record, base, branch = null, markdo
     return { landed: false, reason: `worktree ${record.plan.worktree} has no resolvable branch`, absorbingCommit: null };
   }
   const content = markdown ?? fs.readFileSync(record.absolutePath, "utf8");
-  const baseRef = `refs/heads/${base}`;
+  // `base` is a branch name, or a full ref such as `refs/remotes/origin/main` when the caller could
+  // not update the local branch.
+  const baseRef = base.startsWith("refs/") ? base : `refs/heads/${base}`;
   const landing = await inspectBranchLanding(primary, resolvedBranch, { base: baseRef, recorded: recordedAbsorbingCommit(content) });
   // A fast-forward merge puts a branch's commits on the base's own line, which the generic branch
   // check can't tell from a branch that never had work. The preflight already ruled that out here, so

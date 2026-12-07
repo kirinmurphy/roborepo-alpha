@@ -422,8 +422,10 @@ roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply --js
 ```
 
 Use `--scope leftovers` to require landed committed work, or `--plan <id>` to select that scope
-for a closed plan. `/plan-close` asks **Discard all listed leftovers and remove** or **Keep
-worktree** only for unresolved leftovers; durable plan closure stays committed either way.
+for a closed plan. `/plan-close` and `/quick-change-close` never discard: through
+`roborepo delivery wrap-up` they move untracked leftovers to a scratch folder deleted 14 days
+after its last change, and keep the worktree when tracked edits never reached the base. Discard
+stays available as this manual command; durable plan closure stays committed either way.
 Discard reads raw bytes without running Git filters, streams large files, and refuses incomplete
 inventories after 120 seconds. Receipts store identities and digests, never file contents.
 
