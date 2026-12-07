@@ -224,12 +224,19 @@ None.
       session, and a security-audit session allowed; an older session that ran `/plan-close` and
       `/plan-review` without their required skills refused, naming implementation-review,
       test-harness, technical-writing, and code-style.
-- [ ] Live Claude run. Steps: with plan-suite on and this branch installed (`roborepo update` from
+- [x] Live Claude run. Steps: with plan-suite on and this branch installed (`roborepo update` from
       the branch's checkout), start a new Claude session, run `/plan-promote <scratch backlog plan>`,
       do not load `test-harness`, and ask the agent to run `roborepo plans promote <plan> --json`.
       Expected: the command is refused with a reason naming `plan-promote` and `test-harness`. Then
       load `test-harness` and rerun; expected: the promote runs. Needs a person: it installs this
       branch's hooks into the machine-wide Claude config and drives a new interactive session.
+      — Verified by agent 2026-12-07 at 1c0e41cb: the user installed the branch (`roborepo` linked
+      to the branch's checkout, then `roborepo update`) and asked for the run in a new Claude
+      session. With only `plan-promote` loaded, `roborepo plans promote gate-check-no-such-plan
+      --json` → refused by the hook: "plan-promote requires technical-writing, test-harness,
+      code-style". After loading those three, the same command → ran and printed `PLAN_NOT_FOUND`.
+      A plan name that does not exist stood in for the scratch backlog plan, so the store could
+      not change.
 - [ ] Live Codex run. Steps: the same as the Claude run, in a new Codex session, after approving the
       new "RoboRepo: plan skill gate" hook in Codex's hook review screen. Expected: the same
       refusal, and the promote runs once the agent reads `test-harness`'s SKILL.md. Repeat the
