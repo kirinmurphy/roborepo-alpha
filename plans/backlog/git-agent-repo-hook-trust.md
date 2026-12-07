@@ -130,13 +130,15 @@ Git builds that list from the common directory and each linked worktree's own re
 added with relative paths (`worktree.useRelativePaths`) is.
 
 A recorded worktree can still be written by an agent working elsewhere when it sits in a folder
-every session's sandbox may write: the manifest's `temporaryLocations` (the system temp folders and
-agent scratch). A worktree there, or one deleted from there without `git worktree prune` and then
-recreated, would pass. The chain does not trust a checkout whose top level is inside one of those
-folders. It holds them as a fixed list (`/tmp`, `/private/tmp`, `/var/folders`,
-`/private/var/folders`, and the home folder's `.roborepo/scratch`, with the home folder taken from
-the chain's own location), and a check fails when `temporaryLocations` gains a folder the list
-does not cover.
+every session's sandbox may write: the manifest's `temporaryLocations` (the system temp folders,
+agent scratch, and Claude's side-session notes). A worktree there, or one deleted from there
+without `git worktree prune` and then recreated, would pass. The chain does not trust a checkout
+whose top level is inside one of those folders. It holds them as a fixed list: `/tmp`,
+`/private/tmp`, `/var/folders`, `/private/var/folders`, and, under the home folder,
+`.roborepo/scratch` and `Library/Application Support/Claude/side-session-notes` (quoted, since it
+holds spaces). The home folder is two levels above the chain's folder as Git invoked it
+(`dirname "$0"`), resolved only after that, so a linked `~/.claude` still yields the home folder.
+A check fails when `temporaryLocations` gains a folder the list does not cover.
 
 Commands, under the existing `roborepo git` namespace:
 
