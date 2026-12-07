@@ -327,6 +327,12 @@ allow rule removes the approval, but the command still runs inside Codex's sandb
 `git fetch` and `git worktree add` both fail (see "Why Codex cannot create a worktree inside its
 sandbox").
 
+**Superseded on 2026-12-07** (see the Decision Log entry of that date): under RoboRepo's installed
+`managed-workspace` profile, neither an allowed command nor an escalated rerun leaves the
+sandbox, so the Codex adapter now grants the repo's Git paths for creating and committing in a
+worktree (`scripts/harnesses/codex/delivery-grants.mjs`), with protected branches kept read-only.
+The rest of this section records the earlier design.
+
 Codex gets past it by escalating, which the owner chose (see the Decision Log). The live check on
 2026-12-06 found escalation unnecessary: an allowed command already ran outside Codex's sandbox (see
 the Decision Log entry of that date); the rule keeps escalation as the fallback. The Codex rule
@@ -527,8 +533,43 @@ Live acceptance, after `roborepo update`:
       "cannot open '.git/FETCH_HEAD': Operation not permitted". `roborepo delivery worktree` itself
       is not in the installed rules until the merged `roborepo update`, so `fetch`, from the same
       allow behavior, stood in for it.
+- [x] Under a profile rendered by this branch, Codex's sandbox lets `roborepo delivery worktree`
+      create a worktree and commit there, and refuses to move or create a protected branch. —
+      Verified by agent 2026-12-07 at a1cd12a5: rendered the Codex profile with this branch's
+      `renderPermissionsTo` for a fixture repo (origin default `trunk`) into a throwaway
+      `CODEX_HOME`, then `codex sandbox` (Codex 0.174.0) ran `node scripts/cli/main.mjs delivery
+      worktree probe-cx-k3tg` → "Created worktree …/probe-cx-k3tg … from origin/trunk, no upstream",
+      exit 0; `git commit` in it → exit 0 (packed-refs.lock warning); `git update-ref
+      refs/heads/trunk …` and `refs/heads/main …` → "Unable to create …/trunk.lock (main.lock):
+      Operation not permitted". Control on the installed profile: the same fetch failed sandboxed,
+      and `codex exec` with `require_escalated` (rollout shows the flag) failed the same way.
 
 ## Decision Log
+
+- 2026-12-07 (user decision): Codex creates worktrees through profile grants, option A. The Codex
+  adapter grants the repo's common Git directory `objects/**`, `worktrees/**`, `refs/heads/**`,
+  `refs/remotes/**` and their logs, and `FETCH_HEAD`, and lists each protected branch's ref, lock,
+  and log (`main`, `master`, each remote's recorded default branch, `ROBOREPO_PROTECTED_BRANCHES`)
+  as `"read"`, which Codex applies over the wider grant. Owner's answer: "A: grant Git paths
+  (Recommended)". Accepted cost: sandboxed Codex commands can create, move, or delete
+  non-protected local branches and edit worktree admin files; a worktree's `.git` pointer file was
+  already writable under the worktree folder root. Rejected: option B, leaving Codex creation out
+  of this plan. Evidence: an escalated rerun stays inside the profile (Codex 0.174.0); Codex rules
+  have no sandbox override; per-command grants (`exec_permission_approvals`) are off as "under
+  development"; `"deny"` on a protected ref breaks Git reading it, `"read"` does not. This
+  replaces the 2026-12-06 entries that rejected Git path grants and relied on an allowed command
+  leaving the sandbox, which held only without the managed profile.
+- 2026-12-07: Read-only carve-outs reach the render through a new optional adapter method,
+  `permissions.readOnlyPaths({ cwd })`, beside `writablePaths`, rather than Codex's render
+  computing them from the cwd itself. It keeps the per-repository inputs in one platform call and
+  marks the provider as rendering per repository.
+- 2026-12-07: `refs/remotes/**` is granted for every remote, not only `origin`, so
+  `roborepo delivery worktree <branch> upstream` works too. Remote-tracking refs are a cache the
+  guarded fetch rewrites before each creation.
+- 2026-12-07: The guarded fetch's sandbox refusal (PR #138) now adds that, where the sandbox profile
+  grants each repo's Git paths, the fix is `roborepo update` from that repo, and the Codex rule
+  fragment says the same instead of asking to rerun outside the sandbox. The grants are rendered
+  for the repo `roborepo update` runs in, like the plans store grants.
 
 - 2026-12-06 (user decision): The two live acceptance checks (a fresh desktop session and a fresh
   Codex session after `roborepo update` from `main`) run after merge, before `/plan-close`
