@@ -40,6 +40,7 @@ const EXEMPT = new Map([
   ["ci.sh", "the CI runner itself"],
   ["pre-push-check.sh", "the pre-push hook's runner (scripts/git-hooks/pre-push), not a suite entry point; pre-push-gate-check.mjs runs a copy of it"],
   ["run-checks.mjs", "the discover-and-run runner; the gate runs the check-groups.json groups it names through it"],
+  ["run-prose-checks.mjs", "the `npm run check:prose` runner for prose-only edits; it runs the prose group, whose files the ci group also runs"],
   ["telemetry-schemas-persistence-child.mjs", "child process spawned by telemetry-schemas-check.mjs"],
   ["telemetry-spool-bench.mjs", "micro-benchmark against the live spool; run by hand, not asserted"],
   ["test-telemetry-pid.sh", "binds a real port; manual smoke, deliberately out of the automated suite"],

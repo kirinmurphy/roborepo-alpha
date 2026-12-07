@@ -978,6 +978,11 @@
         "check"
       ],
       [
+        "npm",
+        "run",
+        "check:prose"
+      ],
+      [
         "npx",
         "tsc"
       ],
