@@ -469,7 +469,8 @@ Say which findings or manual checks prevent approval and what decision or action
 forward. A pending, stale, or missing review ends its Needs you with the next actionable question
 under **Continue until a human decision**, unless the human chose to stop or defer; Next step and
 Record still follow. A complete review awaiting approval must include
-step 6's exact-commit approval question. After explicit approval,
+step 6's exact-commit approval question; its next step is the report command's `/plan-close`, for
+after the human approves here and merges, never another `/plan-review`. After explicit approval,
 record it through step 6a before ending. Describe reused evidence as historical when it matters.
 Say whether the feature branch was pushed, or give the push command that did not run and why. Link
 the pull request with its draft or ready state and CI's result at the reviewed commit.
