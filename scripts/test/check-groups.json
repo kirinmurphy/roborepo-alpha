@@ -45,6 +45,7 @@
     "safeguard-characterization-check.mjs",
     "safeguard-entries-check.mjs",
     "safeguard-floor-check.mjs",
+    "safeguard-bridge-check.mjs",
     "pre-push-gate-check.mjs",
     "minimize-bash-output-check.mjs",
     "codex-command-permission-check.mjs",

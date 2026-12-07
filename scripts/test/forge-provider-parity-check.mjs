@@ -111,11 +111,10 @@ try {
   // Each home gets its entry and a core folder whose push guard carries the fake entry.
   for (const [harness, entry] of [["claude", CLAUDE_HOOK], ["codex", CODEX_HOOK]]) {
     const core = path.join(path.dirname(hooks[harness]), "..", "safeguards");
-    fs.mkdirSync(core, { recursive: true });
+    fs.cpSync(path.join(repoRoot, "globals/system/safeguards"), core, { recursive: true });
     fs.mkdirSync(path.dirname(hooks[harness]), { recursive: true });
     fs.writeFileSync(hooks[harness], read(entry));
     fs.writeFileSync(path.join(core, "push-guard.mjs"), withFake);
-    fs.writeFileSync(path.join(core, "claude-pretooluse.mjs"), read("globals/system/safeguards/claude-pretooluse.mjs"));
   }
   fs.writeFileSync(path.join(codexHome, "hooks", "codex-shell-identity.mjs"), read("globals/harnesses/codex/hooks/codex-shell-identity.mjs"));
   const stateRoot = path.join(tmp, "state");

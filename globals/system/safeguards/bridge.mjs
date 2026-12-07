@@ -1,0 +1,92 @@
+import { spawn } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { harnessAnswer } from './answer.mjs'
+
+// The in-process bridge: how a harness whose hooks are code modules loaded into its own process
+// (not shell commands) runs RoboRepo's safeguards. A provider ships a small RoboRepo-owned module the
+// harness loads; that module translates the host's event into a core request and calls
+// bridgeDecision, then turns the answer into the host's own reply.
+//
+// The core runs in a child Node process (bridge-child.mjs), not in the host's process: it is
+// synchronous (it runs `git`), so only a separate process can be stopped at a time limit, and a
+// crash there cannot take the host down. Everything that goes wrong denies, naming RoboRepo: an
+// event the bridge cannot read, a child that exits non-zero, runs past the limit, or prints no
+// readable decision.
+//
+// Trust: the bridge is RoboRepo code installed from RoboRepo files. Its location comes from the
+// provider adapter in the static harness registry, never from workspace or package config.
+//
+// The bridge never stands in for the permission floor: a harness may fail to load it, so the floor
+// treats a bridge-run safeguard as absent when it renders static rules.
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const DEFAULT_TIME_LIMIT_MS = 10000
+
+// The harness's answer for one host event: { decision, reason }, or null to leave the call to the
+// harness. Always resolves; never rejects.
+//
+//   toRequest   (event) => a core request, or null when the event is not one RoboRepo judges. A
+//               throw means the event could not be read, which denies.
+//   context     the core context, as plain data (it crosses a process boundary):
+//               { gitHooksDir, backstopWired, shellIdentity: 'environment' | 'none', appRoot,
+//                 temporaryLocationsFor, managedHomes }
+//   harness, acceptsAsk   as for harnessAnswer
+//   timeLimitMs how long the core may run
+//   coreDir     the safeguards folder holding bridge-child.mjs and the core (default: this folder)
+export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here }) {
+  let request
+  try {
+    request = toRequest(event)
+  } catch (error) {
+    return refuse(`could not read this ${harness} event (${error?.message ?? error})`)
+  }
+  if (!request) return null
+  const decision = await runCore({ request, context }, { coreDir, timeLimitMs })
+  if (decision.error) return refuse(decision.error)
+  return harnessAnswer(decision, { harness, acceptsAsk })
+}
+
+function refuse(why) {
+  return { decision: 'deny', reason: `roborepo: ${why}, so this call cannot be checked and is blocked. Run \`roborepo update\` if it persists.` }
+}
+
+// The core's decision from a child process, or { error } when it did not give one.
+function runCore(input, { coreDir, timeLimitMs }) {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(result)
+    }
+    let child
+    try {
+      child = spawn(process.execPath, [path.join(coreDir, 'bridge-child.mjs')], { stdio: ['pipe', 'pipe', 'ignore'] })
+    } catch (error) {
+      finish({ error: `the safeguards core could not start (${error?.message ?? error})` })
+      return
+    }
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      finish({ error: `the safeguards core ran past its ${timeLimitMs} ms limit` })
+    }, timeLimitMs)
+    let stdout = ''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.on('error', (error) => finish({ error: `the safeguards core could not start (${error?.message ?? error})` }))
+    child.on('close', (code) => {
+      if (code !== 0) return finish({ error: `the safeguards core exited with ${code ?? 'a signal'}` })
+      try {
+        const decision = JSON.parse(stdout)
+        if (!['allow', 'ask', 'deny', 'defer'].includes(decision?.decision)) throw new Error('no decision')
+        finish(decision)
+      } catch {
+        finish({ error: 'the safeguards core printed no readable decision' })
+      }
+    })
+    child.stdin.on('error', () => {})
+    child.stdin.end(JSON.stringify(input))
+  })
+}

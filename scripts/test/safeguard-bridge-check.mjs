@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// Conformance check for the in-process bridge (globals/system/safeguards/bridge.mjs) against a stub
+// host: a harness whose hooks are code modules hands the bridge its own events. The bridge must
+// allow only what the core allows, and deny whenever the core cannot answer: a child that crashes,
+// one that hangs past the time limit, and an event the bridge cannot read.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const safeguards = path.join(repoRoot, "globals/system/safeguards");
+const { bridgeDecision } = await import(pathToFileURL(path.join(safeguards, "bridge.mjs")).href);
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-safeguard-bridge-")));
+const gitEnv = {
+  GIT_CONFIG_GLOBAL: path.join(tmp, "gitconfig"),
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com",
+};
+fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
+// The child inherits this process's environment, as a host's child would.
+Object.assign(process.env, gitEnv, { ROBOREPO_STATE_ROOT: path.join(tmp, "state"), ROBOREPO_TEMP_ROOTS: path.join(tmp, "scratch") });
+for (const name of ["GIT_CONFIG_COUNT", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN"]) delete process.env[name];
+
+function gitOk(cwd, ...args) {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: process.env });
+  assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`);
+}
+const remote = path.join(tmp, "remote.git");
+const work = path.join(tmp, "work");
+gitOk(tmp, "init", "-q", "--bare", "-b", "main", remote);
+gitOk(tmp, "init", "-q", "-b", "main", work);
+gitOk(work, "commit", "-q", "--allow-empty", "-m", "init");
+gitOk(work, "remote", "add", "origin", remote);
+gitOk(work, "push", "-q", "origin", "main");
+gitOk(work, "remote", "set-head", "origin", "main");
+gitOk(work, "switch", "-q", "-c", "feat");
+
+// The stub host: events are { tool, args }, and the host's plugin bridge maps them to requests.
+function toRequest(event) {
+  if (typeof event?.tool !== "string") throw new Error("event has no tool");
+  if (event.tool === "bash") return { kind: "shell", command: event.args.command, cwd: work, sandboxBypassRequested: false };
+  if (event.tool === "write") return { kind: "file-write", filePath: event.args.filePath, cwd: work };
+  return null;
+}
+const options = (overrides = {}) => ({
+  toRequest,
+  context: {
+    gitHooksDir: path.join(repoRoot, "globals/system/git-hooks"),
+    backstopWired: true,
+    shellIdentity: "none",
+    appRoot: repoRoot,
+    temporaryLocationsFor: "stub",
+    managedHomes: [],
+  },
+  harness: "Stub Host",
+  acceptsAsk: true,
+  timeLimitMs: 5000,
+  ...overrides,
+});
+const bash = (command) => ({ tool: "bash", args: { command } });
+
+// A safeguards folder whose push guard is replaced, to stand in for a broken core.
+function brokenCore(name, pushGuard) {
+  const dir = path.join(tmp, name);
+  fs.cpSync(safeguards, dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "push-guard.mjs"), pushGuard);
+  return dir;
+}
+
+try {
+  // The bridge allows only what the core allows.
+  assert.equal((await bridgeDecision(bash("git push origin feat"), options()))?.decision, "allow", "a verified push is allowed");
+  assert.equal((await bridgeDecision(bash("git push origin main"), options()))?.decision, "deny", "a protected push is denied");
+  assert.equal((await bridgeDecision(bash("git push --all origin"), options()))?.decision, "ask", "an unverifiable push asks");
+  assert.equal(await bridgeDecision(bash("ls"), options()), null, "a command the core defers is left to the host");
+  assert.equal(await bridgeDecision({ tool: "read", args: {} }, options()), null, "an event RoboRepo does not judge is left to the host");
+  assert.equal((await bridgeDecision({ tool: "write", args: { filePath: path.join(work, "a.txt") } }, options()))?.decision, "allow", "a write in the checkout is allowed");
+  // A host that cannot ask gets a deny for the core's ask, and the reason says why.
+  const noAsk = await bridgeDecision(bash("git push --all origin"), options({ acceptsAsk: false }));
+  assert.equal(noAsk.decision, "deny", "an ask becomes a deny where the host cannot ask");
+  assert.match(noAsk.reason, /Stub Host cannot ask you to confirm it/, "the deny names the host");
+  // Without a wired backstop the core never verifies a push.
+  assert.equal((await bridgeDecision(bash("git push origin feat"), options({ context: { ...options().context, backstopWired: false } })))?.decision, "ask", "an unwired backstop asks");
+
+  // Every failure denies.
+  const malformed = await bridgeDecision({ nonsense: true }, options());
+  assert.equal(malformed.decision, "deny", "an event the bridge cannot read is denied");
+  assert.match(malformed.reason, /^roborepo: could not read this Stub Host event/, "the reason names RoboRepo");
+  const crashed = await bridgeDecision(bash("git push origin feat"), options({ coreDir: brokenCore("crash", "export function decideShellRequest() { process.exit(3) }\nexport function environmentShellsActAsBot() { return false }\n") }));
+  assert.equal(crashed.decision, "deny", "a core that crashes is denied");
+  assert.match(crashed.reason, /exited with 3/, "the reason says the core exited");
+  const thrown = await bridgeDecision(bash("git push origin feat"), options({ coreDir: brokenCore("throw", "throw new Error('broken')\n") }));
+  assert.equal(thrown.decision, "deny", "a core that throws on load is denied");
+  const silent = await bridgeDecision(bash("git push origin feat"), options({ coreDir: brokenCore("silent", "export function decideShellRequest() { return { decision: 'maybe' } }\nexport function environmentShellsActAsBot() { return false }\n") }));
+  assert.equal(silent.decision, "deny", "a core with no readable decision is denied");
+  const started = Date.now();
+  const hung = await bridgeDecision(bash("git push origin feat"), options({ timeLimitMs: 300, coreDir: brokenCore("hang", "export function decideShellRequest() { for (;;) {} }\nexport function environmentShellsActAsBot() { return false }\n") }));
+  assert.equal(hung.decision, "deny", "a core that hangs past the limit is denied");
+  assert.match(hung.reason, /ran past its 300 ms limit/, "the reason names the limit");
+  assert.ok(Date.now() - started < 5000, "the hung core was stopped at its limit");
+  const missing = await bridgeDecision(bash("git push origin feat"), options({ coreDir: path.join(tmp, "no-such-core") }));
+  assert.equal(missing.decision, "deny", "a missing core is denied");
+
+  console.log("safeguard bridge: allows only what the core allows, denies on a crash, a hang, a missing core, and an unreadable event");
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

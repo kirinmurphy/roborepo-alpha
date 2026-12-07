@@ -13,6 +13,9 @@
 // It does no I/O: each entry reads stdin and prints its answer itself, so it can still answer when
 // this folder is missing.
 
+// The hook answer for a core decision: { decision, reason } to print, or null to print nothing.
+export { harnessAnswer as hookAnswer } from './answer.mjs'
+
 // A shell request, or null when the input is not a shell call this protocol reads.
 export function shellRequest(input, settings) {
   if (!isObject(input)) return null
@@ -46,23 +49,6 @@ export function fileRequest(input, settings) {
   }
 }
 
-// The hook answer for a core decision: { decision, reason } to print, or null to print nothing.
-export function hookAnswer(decision, settings) {
-  if (!decision || decision.decision === 'defer') return null
-  if (decision.decision === 'ask' && !settings.acceptsAsk) {
-    return { decision: 'deny', reason: refusalReason(decision, settings.harness) }
-  }
-  return { decision: decision.decision, reason: decision.reason }
-}
-
-// An ask's reason reworded as a deny, for a harness that cannot ask. A core ask may carry `refusal`
-// ({ lead, scope, instead }) to say what to do instead; one without it keeps its own reason.
-function refusalReason(decision, harness) {
-  const cannotAsk = `${harness} cannot ask you to confirm it, so agents may not run it`
-  if (!decision.refusal) return `${decision.reason} ${cannotAsk}.`
-  const { lead, scope = '', instead } = decision.refusal
-  return `${lead}. ${cannotAsk}${scope}. ${instead}`
-}
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
