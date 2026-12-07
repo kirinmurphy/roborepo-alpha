@@ -251,6 +251,8 @@ a committed baseline Playwright attaches to a failure is copied into the evidenc
 
 **Playwright is installed only when needed.** RoboRepo does not ship it, and enabling the package
 downloads nothing. A run uses the project's own `playwright` or `@playwright/test` when it has one.
+In a linked Git worktree with no `node_modules` of its own, the project's install is the one in the
+primary checkout.
 Otherwise the result is `blocked`, and its limitation holds an `npm install --prefix
 ~/.roborepo/browser/tools …` command. It installs the Playwright package into RoboRepo's tool
 directory, never into the project, and Chromium and ffmpeg into Playwright's shared per-user browser
