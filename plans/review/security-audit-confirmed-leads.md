@@ -1,6 +1,6 @@
 ---
 id: qvcupvu0
-next_action: The review is complete and waits for the developer's approval of the reviewed commit; answer the approval question in /plan-review.
+next_action: Approved; merge pull request 127, then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: ["x29i67oz", "4qzo8h0s", "permva27", "git-exec-consolidation", "d9ywaa8d", "5c9yallm"]
@@ -818,6 +818,7 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Status: complete
 - Reviewed implementation commit: 0ccf5881c3ff5307d9b164f78620a3c715bf75cf
 - Base commit: 1033aef3bc6351f5ca2a3cf25c556b1486e28df0
+- Approval answer: the user chose "Approve 0ccf5881" in the /plan-review session on 2026-12-07, after the review packet for that commit.
 
 ### Approval
 - Decision: approved
