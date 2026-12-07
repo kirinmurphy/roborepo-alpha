@@ -253,6 +253,17 @@ for (const [label, input] of [
   assert.ok(fs.existsSync(marker), `${label} starts roborepo`);
 }
 
+// Quotes arrive JSON-escaped, the case where a careless pattern retries every split of the run.
+fs.rmSync(marker, { force: true });
+const quoteRun = spawnSync(process.execPath, [prefilter, "claude"], {
+  input: claudeInput(`echo roborepo${'"'.repeat(5000)} done`),
+  encoding: "utf8",
+  timeout: 5000,
+  env: { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` },
+});
+assert.equal(quoteRun.status, 0, "a long run of quotes after roborepo is scanned in time");
+assert.ok(!fs.existsSync(marker), "and, without plans after it, never starts roborepo");
+
 assert.equal(runPrefilter("").status, 0, "empty input exits 0");
 
 fs.rmSync(tmp, { recursive: true, force: true });
