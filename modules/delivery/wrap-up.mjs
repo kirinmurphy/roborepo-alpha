@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { forgeProviderById, providerForRemoteUrl } from "../forge/index.mjs";
 import { runGitProcess } from "../repositories/git-exec.mjs";
+import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
 import { linkedWorktrees } from "../repositories/worktree-inventory.mjs";
 import { inspectBranchLanding, inspectCommitLanding } from "../repositories/worktree-landed.mjs";
 import { removeLandedBranch } from "../repositories/worktree-removal.mjs";
@@ -404,7 +405,7 @@ async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRe
     // branch name, so a remote branch by that name means the deletion cannot be confirmed.
     const guess = target.worktreeName;
     if (guess && forge && !protectedBranches.has(guess)) {
-      const listed = await git(primary, ["-c", "protocol.ext.allow=never", "ls-remote", "--heads", "--", remote, `refs/heads/${guess}`]);
+      const listed = await runGitProcess(primary, ["-c", "protocol.ext.allow=never", "ls-remote", "--heads", "--", remote, `refs/heads/${guess}`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
       if (!listed.ok || listed.stdout.trim()) {
         return { status: "refused", summary: listed.ok
           ? `the plan's branch is unknown because its worktree is gone, and ${remote} still has a branch named ${guess}; check that it is the plan's branch, then delete it on the host`
