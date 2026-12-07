@@ -433,11 +433,14 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       entry that loads it — fixed (5ead7be9)
 - [x] A harness without a sandbox got no "shell writes are unbounded" note when Delete files was
       already ask or deny — fixed (7d926f1d)
+- [x] The bridge rejected instead of denying when starting its core threw synchronously — fixed
+      (2d5cdc26)
 
 ### Verification
 - Validation pass 1 at 476840d8 (fresh-context subagent): 1 blocking finding, fixed in 749fceba
 - Validation pass 2 at 749fceba (fresh-context subagent): 1 blocking finding, fixed in 5ead7be9
 - Validation pass 3 at 5ead7be9 (fresh-context subagent): 1 actionable finding, fixed in 7d926f1d
+- Validation pass 4 at 7d926f1d (fresh-context subagent): 1 actionable finding, fixed in 2d5cdc26
 
 ## Not tested
 
