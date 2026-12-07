@@ -111,8 +111,9 @@ classification method (which transcript fields mean "prompted") is unverified fo
   and records its pid per port; `roborepo web stop [--port <n>]` kills only that recorded pid
   (`scripts/cli/telemetry.mjs`). Neither is allow-listed, so agents start `node scripts/cli/main.mjs
   web` and kill by port instead.
-- **Transcript reading** for Claude lives in the Claude harness provider
-  (`scripts/harnesses/claude/transcript-locate.mjs`, `transcript-parse.mjs`), moved there in #136.
+- **Transcript reading** is shared code in `scripts/harnesses/transcript-locate.mjs` and
+  `scripts/harnesses/transcript-parse.mjs`; the Claude provider (`scripts/harnesses/claude/index.mjs`)
+  supplies the transcript root and filename match.
 - **Prose checks.** `npm run check:prose` (`scripts/test/run-prose-checks.mjs`) runs the `prose`
   check group, `render-rules.sh --check`, and the skill audit; not `skill triggers --check` or
   `skill render-commands --check`. Every step must pass inside Claude's sandbox, so it imports the
@@ -161,6 +162,8 @@ classification method (which transcript fields mean "prompted") is unverified fo
   `preflight` call before `submit`, and delete the id-generation instruction now that `plans save`
   generates ids.
 - Non-Bash prompts (`EnterWorktree`, `Read`, `Edit`, `Write`) are out of scope.
+- Allow rules for the `./bin/roborepo …` form, which a worktree uses to run its own build, are out of
+  scope; that widens every allow entry and belongs with kqgr1d65's `plans serve`.
 
 ## Relationship to other plans
 
@@ -194,8 +197,9 @@ from Phase 1 and can land in either order.
 
 ### Phase 0: count prompts the same way every time
 
-A script, `scripts/dev/count-permission-prompts.mjs`, finds and reads Claude transcripts through the
-Claude provider's `transcript-locate.mjs` and `transcript-parse.mjs` for a date window, and prints
+A script, `scripts/dev/count-permission-prompts.mjs`, finds and reads Claude transcripts for a date window
+through the Claude provider's transcript root and the shared `transcript-locate.mjs` and
+`transcript-parse.mjs`, and prints
 prompts per day, per cause, and per command pattern, plus hook refusals by reason. Only the
 classification is new: the research pass's definition of a prompt (see Terms) and its pattern
 groups. `--json` gives the same data for the plan's Verification lines. A check runs it over a
@@ -248,7 +252,7 @@ separate decision from building the script.
 | `roborepo delivery pr-open [--body-file <f>] [--title <t>]` | After a plain `git push`, confirms the remote head equals local, then opens a draft PR. Body updates stay with the existing `delivery pr-body` | Remote head differs from local; a PR already open for the branch; base mismatch; a protected branch |
 | `roborepo delivery move-edits --to <worktree> -- <paths…>` | Stashes only the named paths, applies them in the target worktree, drops the stash only after a clean apply; a failed apply leaves the stash and reports its name | A named path with no changes; a target that is not a linked worktree of this repo; a target with uncommitted edits to a named path |
 | `roborepo dev git-fixture <name> [--bare-remote] [--default-branch X] [--branch Y] [--commits N]` | Creates a throwaway repo (and bare remote) under scratch and prints its path | Any path inside a real checkout |
-| `roborepo web --detach` / `roborepo web stop` (existing) | Allow-listed as they are; agents in a worktree run that worktree's `./bin/roborepo` | Unchanged |
+| `roborepo web --detach` / `roborepo web stop` (existing) | Allow-listed as they are, in the plain `roborepo …` form the rendered allow rules match. Starting a worktree's own build stays a separate decision (see Non-goals) | Unchanged |
 | `roborepo dev sandbox-home run <name> -- <subcommand…>` | Runs a `roborepo` subcommand with `HOME` and state root under a scratch folder | A name that resolves outside scratch |
 
 Forge calls go through `modules/forge/providers/github/pull-requests.mjs` and the method list in
@@ -368,7 +372,8 @@ the targeted patterns' prompts are zero or explained.
 | Loosening the push guard lets a real push through unread | Each relaxation is scoped to text the shell cannot execute (quoted heredoc body, regex pattern) or a temp-root remote; the existing push-guard check keeps every current refusal case |
 | A broad ask still wins over a narrower allow | The split removes broad asks for these namespaces, so precedence does not matter |
 | New commands drift from what skills say | Each skill edit lands in the same change as its command; `plan-suite-skills-check.mjs` covers the text |
-| Plan-suite skill edits collide with other open plans | Phase 4 rebases on kw3zm7a0 and lands in 4a/4b slices |
+| Plan-suite skill edits collide with other open plans that edit the same skills | Phase 4 lands in 4a/4b slices and rebases on whichever of those plans merged first |
+| New store-writing commands bypass the required-skill gate | Phase 4 lands after kw3zm7a0 and adds them to its gated subcommand list |
 | Transcript format changes break the counter | The fixture check fails first; telemetry capture (57sy12d1) can replace it |
 
 ## Decision Log
