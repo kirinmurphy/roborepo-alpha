@@ -250,23 +250,28 @@ export function startPortalServer(handlers) {
 
 // Loopback bind keeps the portal local, but browser pages can still attempt cross-origin POSTs, and
 // a DNS-rebound page can attempt reads (see hostAllowed).
-// Mutating routes require both a loopback Origin (when present) and the per-server token embedded
-// only in served portal HTML. Read-only routes stay tokenless for curl/debugging.
-const LOOPBACK_ORIGIN = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
+// Mutating routes require both the portal's own Origin (when present) and the per-server token
+// embedded only in served portal HTML. Read-only routes stay tokenless for curl/debugging.
+// "The portal's own" means a loopback name on the port this server answers on: another local
+// server (a dev server an agent started, say) is loopback too, and its pages are not the portal's.
+const LOOPBACK_ORIGIN = /^(https?):\/\/(127\.0\.0\.1|localhost)(?::(\d+))?$/;
 function originAllowed(req) {
   const origin = req.headers.origin;
   if (!origin) return true;
-  return LOOPBACK_ORIGIN.test(origin);
+  const match = LOOPBACK_ORIGIN.exec(origin);
+  if (!match) return false;
+  const port = Number(match[3] ?? (match[1] === "https" ? 443 : 80));
+  return port === req.socket?.localPort;
 }
 
 // Reads are tokenless, so the Host header is what stops DNS rebinding: a hostile page whose own
 // hostname has been re-pointed at 127.0.0.1 reaches this server, but its requests still name that
-// hostname. Only loopback names are served. A request with no Host header (HTTP/1.0) cannot have come
-// from a browser page and is let through.
+// hostname. Only loopback names are served. A request with no Host header is refused too: every
+// browser and every HTTP/1.1 client sends one, so its absence is no reason to skip the check.
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
 function hostAllowed(req) {
   const host = req.headers.host;
-  if (!host) return true;
+  if (!host) return false;
   const hostname = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
   return LOOPBACK_HOSTNAMES.has(hostname.toLowerCase());
 }

@@ -56,7 +56,8 @@ function saveCursor(collectorDir, sessionId, cursor) {
   if (!collectorDir || !sessionId) return;
   try {
     fs.mkdirSync(collectorDir, { recursive: true });
-    fs.writeFileSync(cursorPath(collectorDir, sessionId), JSON.stringify(cursor));
+    // Private, as every file in the collector is: it holds per-session activity.
+    fs.writeFileSync(cursorPath(collectorDir, sessionId), JSON.stringify(cursor), { mode: 0o600 });
   } catch {
     // Best-effort; a failed write just means the next call re-parses from this call's offset (or 0).
   }

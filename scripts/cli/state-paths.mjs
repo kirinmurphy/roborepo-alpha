@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
+import { hookSnapshotDir, relocateAppliedPolicy, writeHookSnapshot } from "./hook-snapshot.mjs";
 
 export const stateDir = STATE_ROOT;
 
@@ -34,26 +35,37 @@ export function writeJsonStateAtomic(filePath, data) {
   }
 }
 export const installStatePath = path.join(stateDir, "install-state.json");
-// Where the running application lives, for code that runs outside it. Installed harness hooks are
-// copies under the harness home, so they cannot walk back to the manifests that ship with the app,
-// and install-state.json is written only by the development installer. Without this record an
-// npm-installed hook has no platform manifest and silently defers every decision it exists to make.
+// Where the running application lives, recorded for code that runs outside it.
 export const appRootRecordPath = path.join(stateDir, "app-root.json");
+// What installed harness hooks read in place of the application folder: see hook-snapshot.mjs.
+export const hookSnapshotPath = hookSnapshotDir(stateDir);
 
+// Records the application folder and refreshes the hook snapshot from it. Called only from init,
+// the preset apply, and the permission render behind update, package enable and disable, and
+// permission changes. Agents may run update without a prompt; the push guard hook asks first when
+// the policy differs from what the snapshot records as applied (see hook-snapshot.mjs). Installed hooks read the permission manifest and
+// their modules from the snapshot alone, so a step that sets hooks up and skips this leaves them
+// with no policy: the Codex permission hook then denies every shell command.
 export function recordAppRoot() {
-  if (readJsonState(appRootRecordPath, {})?.appRoot === appRoot) return;
-  writeJsonState(appRootRecordPath, { appRoot });
+  if (readJsonState(appRootRecordPath, {})?.appRoot !== appRoot) writeJsonState(appRootRecordPath, { appRoot });
+  writeHookSnapshot(appRoot, stateDir);
 }
 
 // The recorded path is the concrete npm install directory, which moves when npm reinstalls under a
-// different Node version. Every CLI run calls this so a stale record heals on the next command;
-// until then hooks fall back to deferring, the same as having no record. It only refreshes an
-// existing record: creating one is init's and the permission render's job, and creating it here
-// would bring the file back after uninstall removed it.
+// different Node version. Every CLI run calls this so a stale record heals on the next command. It
+// only refreshes an existing record: creating one is init's and the permission render's job, and
+// creating it here would bring the file back after uninstall removed it.
+//
+// It never refreshes the hook snapshot's contents. This runs on every CLI call, including the
+// commands agents run without a prompt, so refreshing the snapshot here would copy an agent's edit
+// of the permission manifest into the policy hooks trust with nobody asked. It only moves the
+// applied-policy record to this folder when it is the one `roborepo` on PATH runs from, or the folder
+// the record names is gone: the approved digests stay.
 export function refreshAppRootRecord() {
   try {
     const recorded = readJsonState(appRootRecordPath, null);
     if (recorded && recorded.appRoot !== appRoot) writeJsonState(appRootRecordPath, { appRoot });
+    relocateAppliedPolicy(stateDir, appRoot);
   } catch {
     // An unwritable state root must not block the command the user actually ran.
   }

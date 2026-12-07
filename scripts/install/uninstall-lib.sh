@@ -520,6 +520,9 @@ remove_runtime_state() {
   remove_path_keeping_workspace "${state_dir}/github-agent" "${workspace}"
   remove_path "${state_dir}/install-state.json" "remove"
   remove_path "${state_dir}/app-root.json" "remove"
+  # The copy of the permission manifest and hook-loaded modules that installed hooks read
+  # (scripts/cli/hook-snapshot.mjs).
+  remove_path "${state_dir}/hook-snapshot" "remove"
   remove_path "${state_dir}/initialization.json" "remove"
   remove_path "${state_dir}/experimental.json" "remove"
 
@@ -635,6 +638,7 @@ check_no_active_remnants() {
   for path in \
     "${state_dir}/install-state.json" \
     "${state_dir}/app-root.json" \
+    "${state_dir}/hook-snapshot" \
     "${state_dir}/presets" \
     "${state_dir}/rules" \
     "${state_dir}/command-overrides.json" \

@@ -17,7 +17,7 @@ import {
   readPackageCategories,
 } from "./package-catalog.mjs";
 import { buildPackageLiveState } from "./package-probes.mjs";
-import { effectiveEnabledIds, packageSelectionStates } from "./package-state.mjs";
+import { effectiveEnabledIds, isDefaultEnabled, packageSelectionStates } from "./package-state.mjs";
 import { sourceBadge } from "./package-service.mjs";
 import { bundleSelectionStates, selectedBundleRoots } from "./bundle-selection.mjs";
 import { recommendedBy, recommendedClosure, requiredBy, requiredClosure } from "./package-graph.mjs";
@@ -189,7 +189,7 @@ export function readConfigSnapshot() {
     status: packageLiveState.get(pkg.id)?.status || "disabled",
     catalogStatus: pkg.status || "available",
     capabilities: pkg.capabilities || [],
-    defaultEnabled: pkg.defaultEnabled === true,
+    defaultEnabled: isDefaultEnabled(pkg),
     desired: packageLiveState.get(pkg.id)?.desired || false,
     cliCommands: [...new Set([...(pkg.cliCommands || []), ...pkg.components.filter((c) => c.type === "command").map((c) => c.name)])],
     enabled: packageLiveState.get(pkg.id)?.desired || false,

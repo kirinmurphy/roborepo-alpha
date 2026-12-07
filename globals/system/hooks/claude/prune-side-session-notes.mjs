@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 
 // SessionStart: prune the Claude desktop app's side-session notes folder by its retention policy.
 //
@@ -17,34 +17,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 // It never blocks or slows a session in a way that matters: every failure is silent, and an
 // absent folder (Linux, or no side sessions yet) is a no-op. Removals are reported on stderr only.
 //
-// This file runs as a copy under the harness home, so the retention module is found through the
-// app root the CLI records at install, as the repository-boundary hook finds the manifest.
+// This file runs as a copy under the harness home, outside the agent's sandbox, so the retention
+// module it imports is trusted code. It is loaded from the hook snapshot under the state root,
+// which the CLI refreshes only in steps the developer approves, and from nowhere else: the
+// application folder can be a checkout agents edit, and a module loaded from there would run
+// whatever an agent wrote into it at the next session start.
 
 const quiet = () => process.exit(0)
 
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch {
-    return null
-  }
-}
-
 const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
 
-function appRoots() {
-  return [
-    process.env.REPO_ROOT,
-    readJson(path.join(stateDir, 'app-root.json'))?.appRoot,
-    readJson(path.join(stateDir, 'install-state.json'))?.repo,
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..'),
-  ].filter((root) => typeof root === 'string' && root)
-}
-
 try {
-  const root = appRoots().find((candidate) => fs.existsSync(path.join(candidate, 'modules', 'retention', 'index.mjs')))
-  if (!root) quiet()
-  const retention = await import(pathToFileURL(path.join(root, 'modules', 'retention', 'index.mjs')).href)
+  const module = path.join(stateDir, 'hook-snapshot', 'modules', 'retention', 'index.mjs')
+  if (!fs.existsSync(module)) quiet()
+  const retention = await import(pathToFileURL(module).href)
   const store = retention.findRetentionStore(stateDir, retention.SIDE_SESSION_NOTES_STORE_ID)
   if (!store) quiet()
   const { removed } = retention.pruneFolderSet({ dirPath: store.target, policy: store.policy })

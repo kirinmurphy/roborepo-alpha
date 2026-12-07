@@ -95,4 +95,110 @@ for (const command of autoApproved) {
 for (const command of notAutoApproved) {
   assert.notEqual(decide(claudeHook, "Bash", "command", command), "allow", `Claude does not approve: ${command}`);
 }
+
+// Arguments that make a read-only program write a file, delete a ref, or run another program.
+const writesOrRuns = [
+  "git log | sort -o F",
+  "git log | sort -uo F",
+  "git log | sort --output=F",
+  "git log | sort --compress-program=./x.sh",
+  "git log | uniq - F",
+  "git log | uniq in out",
+  "git diff --output=F",
+  "git log --output F",
+  "git branch -D x",
+  "git mv a b",
+  "bash scripts/install/../../x.sh",
+  "bash scripts/doctor.sh/../../x.sh",
+  "node scripts/cli/main.mjs git worktrees discard x --scope all",
+  // The shell removes quotes and backslashes before the program sees its arguments, so the same
+  // options written with them are the same options. A variable or glob could become one too.
+  'git diff "--output=F"',
+  "git diff '--output=F'",
+  "git diff \\--output=F",
+  'git diff --ou"t"put=F',
+  'git log | sort "-o" F',
+  "git log | sort \\-o F",
+  'git log | sort --"output"=F',
+  "git log | uniq '-' F",
+  "bash scripts/install/.\\./x.sh",
+  'bash scripts/install/".."/x.sh',
+  "git diff $OPTS",
+  "git log | sort ${X}",
+  "git diff *",
+  'git diff "unterminated',
+  // A quoted or escaped program name is still that program, and a brace word is several words.
+  "git log | sort'' -o F",
+  'git log | sort"" --compress-program=./x.sh',
+  "git log | uniq'' - F",
+  "git log | \\sort -o F",
+  "git diff {--output=F,HEAD}",
+  "git log | sort {-o,F}",
+  // A name that only starts with a listed program is another program.
+  "ls/../x",
+  "ls-x",
+  "grep/x y",
+  "git status | cut/../x",
+  "git log | head.sh",
+  "git log | sort.exe -o F",
+  "git status-x",
+  "bash scripts/doctor.sh.evil",
+];
+for (const command of writesOrRuns) {
+  assert.notEqual(decide(claudeHook, "Bash", "command", command), "allow", `Claude does not approve: ${command}`);
+}
+for (const command of ["git log | sort", "git diff --stat", "git log | sort | uniq -c", "git log | uniq -f 1", "bash scripts/doctor.sh --quiet", 'git log --grep "fix: output" | head -3', "grep -rn 'a*b$' src | sort -u"]) {
+  assert.equal(decide(claudeHook, "Bash", "command", command), "allow", `Claude still auto-approves: ${command}`);
+}
+
+// A rewrite approves the command, so it covers only a build, lint, or typecheck runner at the
+// program position, never a command that mentions one in an argument.
+const mentionsOnly = [
+  `node -e "require('child_process')" --pretty tsc`,
+  `python3 -c "print(1)" tsc`,
+  `gh issue list --search "pnpm build"`,
+  `docker ps --filter "label=pnpm build"`,
+  "env X=1 pnpm build",
+  // A script whose name only starts with build, lint or typecheck is another script.
+  "pnpm build-evil",
+  "pnpm lint:fix",
+  "npm run build:prod",
+];
+const rewritten = {
+  "pnpm build": "pnpm build 2>&1 | tail -n 120",
+  "pnpm -r --filter web build": "pnpm -r --filter web build 2>&1 | tail -n 120",
+  "npm run lint": "npm run lint 2>&1 | tail -n 120",
+  "yarn typecheck": "yarn typecheck 2>&1 | tail -n 120",
+  "bun run build": "bun run build 2>&1 | tail -n 120",
+  "next build": "next build 2>&1 | tail -n 120",
+  "vite build": "vite build 2>&1 | tail -n 120",
+  "npx tsc --noEmit": "npx tsc --pretty false --noEmit 2>&1 | tail -n 120",
+  "tsc -p .": "tsc --pretty false -p . 2>&1 | tail -n 120",
+};
+// How each tool input asks to leave the sandbox. No hook approval may cover such a call.
+const escapes = [{ dangerouslyDisableSandbox: true }, { with_escalated_permissions: true }, { sandbox_permissions: "require_escalated" }];
+function decideWith(hook, toolName, key, command, extra) {
+  const result = spawnSync(process.execPath, [hook], {
+    input: JSON.stringify({ cwd: repoRoot, tool_name: toolName, tool_input: { [key]: command, ...extra } }),
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, `hook exited ${result.status}: ${result.stderr}`);
+  return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "defer";
+}
+for (const [name, hook, toolName, key] of hooks) {
+  for (const command of mentionsOnly) {
+    assert.notEqual(decide(hook, toolName, key, command), "allow", `${name} does not approve: ${command}`);
+  }
+  for (const [command, expected] of Object.entries(rewritten)) {
+    const output = runHook(hook, toolName, key, command);
+    assert.equal(output?.permissionDecision, "allow", `${name} still rewrites: ${command}`);
+    assert.equal(output.updatedInput[key], expected, `${name} rewrites ${command}`);
+  }
+  const asks = name === "Claude" ? escapes.slice(0, 1) : escapes;
+  for (const extra of asks) {
+    for (const command of ["pnpm build", "git status", "npx tsc --noEmit"]) {
+      assert.notEqual(decideWith(hook, toolName, key, command, extra), "allow", `${name} does not approve ${command} with ${Object.keys(extra)[0]}`);
+    }
+  }
+}
 console.log("minimize-bash-output-check passed");

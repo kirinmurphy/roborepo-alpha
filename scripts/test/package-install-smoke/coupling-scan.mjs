@@ -19,8 +19,11 @@ export function assertNoSourceCoupling(homeDir, checkoutPath) {
 // - app-root.json tells installed harness hooks, which run as copies outside the package, where the
 //   package's manifests live. Every CLI run rewrites it when the install directory has moved, and a
 //   stale value only makes the hooks defer, as they would with no record.
+// - applied-policy.json, in the hook snapshot, tells the push guard which folder's policy files to
+//   compare with the digests the last update applied. A CLI run from the install directory that
+//   PATH's `roborepo` resolves to moves it there, as does any run once the folder it names is gone.
 // Generated harness files and workspace records must never hold the path.
-const STATE_POINTER_FILES = new Set(["install-state.json", "app-root.json"]);
+const STATE_POINTER_FILES = new Set(["install-state.json", "app-root.json", "applied-policy.json"]);
 
 export function assertNoVersionedPathCoupling(scanRoot, prefixDir, packageName, { allowStatePointers = true } = {}) {
   const versionedRoot = fs.realpathSync(path.join(prefixDir, "lib", "node_modules", packageName));

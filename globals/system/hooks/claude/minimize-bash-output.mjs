@@ -3,6 +3,7 @@ import fs from 'node:fs'
 const input = JSON.parse(fs.readFileSync(0, 'utf8'))
 const toolInput = input.tool_input || {}
 const command = toolInput.command || ''
+const program = command.trim()
 const cwd = input.cwd || process.cwd()
 
 const hasTail = s => /\|\s*tail\b/.test(s)
@@ -13,7 +14,11 @@ const addTail = s => hasTail(s) ? s : `${s} 2>&1 | tail -n 120`
 // those are left alone. The auto-approve branch below checks every command itself.
 const compound = /[;&|<>`\n]|\$\(/.test(command)
 
+// A call that asks to leave the sandbox is never approved here: the developer decides that one.
+const leavesSandbox = toolInput.dangerouslyDisableSandbox === true
+
 const allow = (nextCommand, reason = 'Rewriting Bash command to a lower-noise form', { checked = false } = {}) => {
+  if (leavesSandbox) return
   if (compound && !checked) return
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
@@ -37,17 +42,17 @@ const allow = (nextCommand, reason = 'Rewriting Bash command to a lower-noise fo
 // short list of read-only / repo-local safe commands (optionally prefixed by a no-op
 // `cd <cwd> &&`), strip the cd and auto-allow, but only when nothing else is chained on.
 //
-// SAFE = read-only inspection (grep/git status|diff|log/ls/cat-of-known) or this repo's own
-// maintenance scripts and CLI. Anything with rm/mv/write redirection beyond /tmp is NOT here.
+// SAFE = read-only inspection (grep/git status|diff|log/ls) or this repo's own maintenance
+// scripts. Nothing here writes a file, deletes a ref, or runs a program the command names.
+// Each name ends at a space or the end of the command: `ls/../x`, `sort.exe` and `ls-x` are other
+// programs, which a word boundary would let through.
 const SAFE_PREFIXES = [
-  /^grep\b/,
-  /^git (status|diff|log|show|branch)\b/,
-  /^git mv\b/,
-  /^ls\b/,
-  /^bash scripts\/(doctor|verify-install)\.sh\b/,
-  /^bash scripts\/(test\/test-cli|test\/test-install-collisions|build\/link-skills|build\/render-rules)\.sh\b/,
+  /^grep(?=\s|$)/,
+  /^git (status|diff|log|show)(?=\s|$)/,
+  /^ls(?=\s|$)/,
+  /^bash scripts\/(doctor|verify-install)\.sh(?=\s|$)/,
+  /^bash scripts\/(test\/test-cli|test\/test-install-collisions|build\/link-skills|build\/render-rules)\.sh(?=\s|$)/,
   /^bash scripts\/install\//,
-  /^node scripts\/cli\/main\.mjs\b/,
 ]
 
 // Strip a single redundant `cd <cwd> &&` (or `cd "<cwd>" &&`) at the very front. Only when the
@@ -60,13 +65,82 @@ const stripRedundantCd = s => {
   return s
 }
 
+// The words the shell would hand a program for `part`, with quotes and backslashes removed, or
+// null when the text holds something this cannot read exactly: an open quote, a variable, a glob,
+// or a brace (`{--output=F,HEAD}` expands to two words). The checks below read these words, never the raw text: `"--output=F"`, `\--output=F` and
+// `--ou"t"put=F` all reach Git as the option `--output=F`.
+const shellWordsOf = part => {
+  const out = []
+  let word = null
+  for (let i = 0; i < part.length; i += 1) {
+    const ch = part[i]
+    if (ch === "'") {
+      const close = part.indexOf("'", i + 1)
+      if (close === -1) return null
+      word = (word ?? '') + part.slice(i + 1, close)
+      i = close
+    } else if (ch === '"') {
+      word ??= ''
+      for (i += 1; part[i] !== '"'; i += 1) {
+        if (i >= part.length || part[i] === '$') return null
+        if (part[i] === '\\' && i + 1 < part.length) i += 1
+        word += part[i]
+      }
+    } else if (ch === '\\') {
+      if (i + 1 >= part.length) return null
+      word = (word ?? '') + part[i += 1]
+    } else if (/\s/.test(ch)) {
+      if (word !== null) out.push(word)
+      word = null
+    } else if (/[$*?[{}]/.test(ch) || (ch === '~' && word === null)) {
+      return null
+    } else {
+      word = (word ?? '') + ch
+    }
+  }
+  if (word !== null) out.push(word)
+  return out
+}
+
+// A prefix says which program runs, not what its arguments make it do. These are the arguments
+// that turn a read-only program into one that writes a file or runs another program. Only the
+// programs below are read this closely; a part they cannot read exactly is not approved.
+const CHECKED_ARGUMENTS = new Set(['git', 'bash', 'sort', 'uniq'])
+const writesOrRuns = part => {
+  // The program is named plainly, or the part is not approved: `sort'' -o F` still runs sort.
+  const program = part.split(/\s+/)[0]
+  if (!/^[A-Za-z0-9_./-]+$/.test(program)) return true
+  if (!CHECKED_ARGUMENTS.has(program)) return false
+  const words = shellWordsOf(part)
+  if (!words) return true
+  const [name, ...args] = words
+  if (name === 'git') {
+    // `--output` (and any abbreviation Git accepts) writes the diff to a file.
+    return args.some(arg => /^--out/.test(arg))
+  }
+  if (name === 'bash') {
+    // `scripts/install/../../x.sh` matches the prefix and runs a script from anywhere.
+    return (args[0] || '').split('/').includes('..')
+  }
+  if (name === 'sort') {
+    // -o / --output write a file; --compress-program runs one. GNU sort accepts unique
+    // abbreviations of long options and `o` inside a cluster of short ones.
+    return args.some(arg => /^--(o|co)/.test(arg) || /^-[A-Za-z]*o/.test(arg))
+  }
+  // uniq: a second operand is an output file. As a pipeline filter uniq needs no operand at all,
+  // so anything but an option (and the number -f, -s or -w takes) is refused.
+  return args.some((arg, i) => !/^--?[A-Za-z][A-Za-z-]*(=?\d+)?$/.test(arg)
+    && !(/^\d+$/.test(arg) && /^-[A-Za-z]*[fsw]$/.test(args[i - 1] || '')))
+}
+
 // A prefix only describes the first command. The approval covers the whole string, so it holds only
 // when every command in it is safe: a pipeline of safe commands and read-only filters, with no
 // `;`, `&&`, `||`, background `&`, redirection, or substitution. A `|` inside quotes splits a
 // pattern apart, which only ever fails closed.
-const READ_ONLY_FILTERS = /^(head|tail|wc|sort|uniq|cut|grep)\b/
+const READ_ONLY_FILTERS = /^(head|tail|wc|sort|uniq|cut|grep)(?=\s|$)/
 const onlySafeCommands = s => !/[;&<>`\n]|\$\(|\|\|/.test(s)
-  && s.split('|').every((part, i) => (i === 0 ? SAFE_PREFIXES : [...SAFE_PREFIXES, READ_ONLY_FILTERS]).some(re => re.test(part.trim())))
+  && s.split('|').every((part, i) => (i === 0 ? SAFE_PREFIXES : [...SAFE_PREFIXES, READ_ONLY_FILTERS]).some(re => re.test(part.trim()))
+    && !writesOrRuns(part.trim()))
 
 const normalized = stripRedundantCd(command.trim())
 if (onlySafeCommands(normalized)) {
@@ -99,24 +173,21 @@ if (
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+lint\b/.test(command) ||
-  /\bpnpm\b.*\blint\b/.test(command) ||
-  /\byarn\s+lint\b/.test(command) ||
-  /\bbun\s+run\s+lint\b/.test(command)
-) {
+// A rewrite is an approval, so it covers only a command whose program is one of these build, lint,
+// or typecheck runners. Matching the words anywhere would also approve any command that merely
+// mentions them, such as `gh issue list --search "pnpm build"`.
+const SCRIPT_RUNNER = String.raw`(?:npm\s+run|pnpm(?:\s+(?:-r|--recursive))?(?:\s+--filter(?:\s+|=)\S+)?(?:\s+run)?|yarn(?:\s+run)?|bun\s+run)`
+// The script name ends at a space or the end: `pnpm build:prod` and `pnpm build-all` are other scripts.
+const runsScript = name => new RegExp(`^${SCRIPT_RUNNER}\\s+${name}(?=\\s|$)`).test(program)
+const runsTsc = /^(?:npx\s+)?tsc(?=\s|$)/.test(program)
+
+if (runsScript('lint')) {
   allow(addTail(command))
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+typecheck\b/.test(command) ||
-  /\bpnpm\b.*\btypecheck\b/.test(command) ||
-  /\byarn\s+typecheck\b/.test(command) ||
-  /\bbun\s+run\s+typecheck\b/.test(command) ||
-  /\btsc\b/.test(command)
-) {
-  const next = /\btsc\b/.test(command) && !/--pretty\b/.test(command)
+if (runsScript('typecheck') || runsTsc) {
+  const next = runsTsc && !/--pretty\b/.test(command)
     ? command.replace(/\btsc\b/, 'tsc --pretty false')
     : command
 
@@ -124,14 +195,7 @@ if (
   process.exit(0)
 }
 
-if (
-  /\bnpm\s+run\s+build\b/.test(command) ||
-  /\bpnpm\b.*\bbuild\b/.test(command) ||
-  /\byarn\s+build\b/.test(command) ||
-  /\bbun\s+run\s+build\b/.test(command) ||
-  /\bnext\s+build\b/.test(command) ||
-  /\bvite\s+build\b/.test(command)
-) {
+if (runsScript('build') || /^(?:next|vite)\s+build(?=\s|$)/.test(program)) {
   allow(addTail(command))
   process.exit(0)
 }

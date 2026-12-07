@@ -57,6 +57,11 @@ Bash chain:
   `cd <cwd> &&`, auto-allows a short list of known-safe read-only / repo-maintenance
   commands, denies `--watch`/`--verbose`/`--debug` flags, and tail-pipes noisy
   `lint`/`typecheck`/`build` output) so results stay small and don't flood context.
+  Each rewrite is also an approval, so it is kept narrow: a rewrite applies only when a build, lint,
+  or typecheck runner is the command's program (`pnpm build`, `npx tsc`), never when one is merely
+  mentioned in an argument; the read-only list refuses arguments that write a file or run a program
+  (`git diff --output`, `sort -o`, a script path with `..`); and a call that asks to leave the
+  sandbox (`dangerouslyDisableSandbox`) is never approved here.
 
 #### Write guard — PreToolUse: Write|Edit
 
@@ -78,7 +83,7 @@ Runs `provider/worktree-entry-trust.mjs`. Claude Code raises a hard-coded safety
 any `EnterWorktree` target outside `<repo>/.claude/worktrees/`, and RoboRepo's worktrees live in
 the repo's worktree folder instead (`~/.worktrees/<repo name>` by default). The hook reads
 `tool_input.path` and `cwd`, asks the platform's `worktreeEntryDecision`
-(`modules/repositories/worktree-folder.mjs`, loaded from the app root in `~/.roborepo/app-root.json`),
+(`modules/repositories/worktree-folder.mjs`, loaded from the hook snapshot in `~/.roborepo/hook-snapshot/`),
 and answers `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
 only for a registered worktree of the same repo inside that folder. For anything else, and on any
 error, it prints nothing, so Claude shows its normal prompt. It never answers deny.
@@ -182,8 +187,16 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 | `PreToolUse` | Emits allow/deny for classified commands; emits nothing for ordinary ask entries |
 | `PermissionRequest` | Approves only a verified generic push, denies classified forbidden requests, otherwise defers |
 
-The generic `git push` ask rule delegates to the sibling `protected-branch-push.mjs` process using
-the original payload. Only explicit allow/deny results are accepted; missing, failed, timed-out,
+A generic `git push` delegates to the sibling `protected-branch-push.mjs` process using the
+original payload, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent
+identity (`agentIdentityBucket`). An allow that skipped the guard would cover a push to a protected
+branch or one that names its own transport program (`--receive-pack`, `--exec`). The guard also
+withholds its allow when the repository's own Git config (local or worktree scope) names a program
+the push would run: `remote.<name>.receivepack` or `uploadpack`, `core.sshCommand`, `core.gitProxy`,
+`core.alternateRefsCommand`, `core.askPass`, a credential helper, a `protocol.*.allow` entry, or a helper push
+address such as `ext::`. Claude then asks and Codex denies; the same keys in your global config
+change nothing. A repository that sets one of them locally on purpose (a per-repo deploy key through
+`core.sshCommand`) prompts on every agent push. Only explicit allow/deny results are accepted; missing, failed, timed-out,
 or inconclusive results deny that matched push. Chained non-push commands cannot inherit approval.
 Other matching ask rules preserve confirmation, and any matching deny wins over allow or ask.
 
