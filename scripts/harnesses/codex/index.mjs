@@ -174,11 +174,22 @@ export const codexProvider = defineHarnessProvider({
     configEdit: tomlConfigEdit,
     // Agent shells read config.toml's [shell_environment_policy.set] table.
     agentShell: { envValue: (text, name) => tomlConfigEdit.get(text, ["shell_environment_policy", "set", name]).value },
+    // The push guard runs as a PreToolUse command hook. Codex has no file-tool hook: its sandbox,
+    // read-only or workspace-write, always bounds file scope. Codex renders ask rules as `prompt`.
+    safeguards: {
+      describe: () => ({
+        push: "shell-hook",
+        writeScope: null,
+        nativeWriteBoundary: false,
+        staticAsk: true,
+        osSandbox: true,
+      }),
+    },
     projectInventory: codexProjectInventory,
     permissions: {
       writablePaths: codexPlansStoreWritablePaths,
       render: (current, manifest, overrides, target, options = {}) => {
-        const behaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders: options.agentIdentityProviders });
+        const behaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders: options.agentIdentityProviders, provider: codexProvider });
         const arbitraryCommands = resolveArbitraryCommands(manifest, overrides.commands);
         const writablePaths = [...codexSandboxWritablePaths(manifest), ...(options.writablePaths ?? [])];
         return renderCodexConfig(current, behaviors, arbitraryCommands, target, { ...options, writablePaths });

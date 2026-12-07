@@ -5,7 +5,7 @@ import { repoRoot } from "./paths.mjs";
 import { writeRootConfig } from "./root-config-writes.mjs";
 import { commandOverridesPath, recordAppRoot } from "./state-paths.mjs";
 import { enabledAgentIdentityProviderIds } from "./agent-identity-package.mjs";
-import { listHarnessProviders } from "../harnesses/registry.mjs";
+import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
 import {
   resolveBehaviors,
   resolveArbitraryCommands,
@@ -103,11 +103,11 @@ export const CODEX_RULES_HOME_SUB = "rules/roborepo.rules";
 // checkout (an old install did that) is left alone, so this never writes into the repo; the install
 // step replaces that link. A link anywhere else (a dotfiles folder) is written through, like a real
 // folder. Returns whether the file changed.
-export function writeCodexRulesFile(codexHome, { manifest = loadPermissionManifest(), agentIdentityProviders = enabledAgentIdentityProviderIds() } = {}) {
+export function writeCodexRulesFile(codexHome, { manifest = loadPermissionManifest(), agentIdentityProviders = enabledAgentIdentityProviderIds(), provider = getHarnessProvider("codex") } = {}) {
   const file = path.join(codexHome, CODEX_RULES_HOME_SUB);
   const dir = path.dirname(file);
   if (linksIntoCheckout(dir)) return false;
-  const content = renderCodexRules(manifest, {}, { agentIdentityProviders });
+  const content = renderCodexRules(manifest, {}, { agentIdentityProviders, provider });
   const isFile = fs.existsSync(file) && fs.lstatSync(file).isFile();
   if (isFile && fs.readFileSync(file, "utf8") === content) return false;
   fs.mkdirSync(dir, { recursive: true });
@@ -130,7 +130,7 @@ function previewCodexRulesFile(provider, codexHome, { manifest, agentIdentityPro
     file,
     current: isFile ? fs.readFileSync(file, "utf8") : null,
     cwdDependent: false,
-    render: () => renderCodexRules(manifest, {}, { agentIdentityProviders }),
+    render: () => renderCodexRules(manifest, {}, { agentIdentityProviders, provider }),
   };
 }
 
@@ -187,7 +187,7 @@ export function renderPermissionsTo(
     writeRootConfig(provider.id, target.file, rendered);
     if (provider.id === "claude") ensureClaudePermissionHookAssets(baseDir);
     touched.push(target.file);
-    if (provider.id === "codex" && writeCodexRulesFile(target.homeDir, { manifest, agentIdentityProviders })) {
+    if (provider.id === "codex" && writeCodexRulesFile(target.homeDir, { manifest, agentIdentityProviders, provider })) {
       touched.push(path.join(target.homeDir, CODEX_RULES_HOME_SUB));
     }
   }

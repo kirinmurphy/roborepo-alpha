@@ -66,9 +66,15 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
 //   agentShell: the environment the harness gives its agents' shell commands, as RoboRepo renders it
 //     into the live root config. envValue(rootConfigText, name) is that variable's value, or
 //     undefined. A harness whose agent shells get no RoboRepo-rendered environment omits the group.
+//   safeguards: which of RoboRepo's safeguards the harness enforces, for the safeguard floor
+//     (safeguard-floor.mjs). describe(rows) takes the resolved permission rows and returns
+//     { push, writeScope, nativeWriteBoundary, staticAsk, osSandbox }: push and writeScope are
+//     "shell-hook", "bridge", or null; the rest are booleans. A harness without the group is
+//     treated as enforcing none of them.
 export const OPTIONAL_ADAPTER_GROUPS = Object.freeze({
   projectInventory: ["classify", "describe"],
   agentShell: ["envValue"],
+  safeguards: ["describe"],
 });
 
 const PLATFORMS = new Set(["darwin", "linux", "win32"]);

@@ -149,8 +149,8 @@ function isToggleableItem(section, item) {
 
 // Translate the live /agents behavior view into wizard steps, in manifest order, then add the
 // Permissions panel. The wizard re-reads state after each toggle, so marks always reflect truth.
-export function buildOnboardSteps({ showWebNotice = false } = {}) {
-  const view = buildBehaviorView(readConfigSnapshot());
+export function buildOnboardSteps({ showWebNotice = false, snapshot = readConfigSnapshot() } = {}) {
+  const view = buildBehaviorView(snapshot);
   const steps = [];
 
   for (const section of view.filter((entry) => entry.items?.some((item) => item.toggle === "package"))) {
@@ -191,9 +191,11 @@ export function buildOnboardSteps({ showWebNotice = false } = {}) {
         // Harness-level caveats (e.g. a harness with no per-command ask tier) are surfaced once
         // as a section notice from the provider manifest, not repeated per item.
         const harnessNote = it.codexOnly ? " (Codex only)" : it.claudeOnly ? " (Claude only)" : "";
+        // A harness that lacks a safeguard renders the row stricter than its setting.
+        const floorNotes = (it.harnessFloors ?? []).map((floor) => ` ${floor.note}`).join("");
         return {
           label: it.label,
-          description: `${it.description || ""}${harnessNote}`.trim(),
+          description: `${it.description || ""}${harnessNote}${floorNotes}`.trim(),
           states: ["allow", "ask", "deny"],
           state: it.bucket,
           wasState: it.bucket, // original state; diffed against `state` on finish to batch the work

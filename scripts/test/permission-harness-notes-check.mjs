@@ -61,6 +61,28 @@ try {
     assert.ok(row, `${id} is an onboarding row`);
     assert.equal(/\((Claude|Codex) only\)$/.exec(row.description)?.[1] ?? null, harness, `${id} onboarding note`);
   }
+  // A harness that lacks a safeguard renders some rows stricter; each surface names it and says why.
+  const { effectivePermissions } = await import("../cli/config-mutate.mjs");
+  const bare = {
+    id: "bare",
+    manifest: { displayName: "Bare Harness", capabilities: ["permissions"] },
+    adapters: { safeguards: { describe: () => ({ push: null, writeScope: null, nativeWriteBoundary: true, staticAsk: true, osSandbox: false }) } },
+  };
+  const snapshot = { ...readConfigSnapshot(), permissions: effectivePermissions({ providers: [bare] }) };
+  const floored = buildBehaviorView(snapshot).find((section) => section.kind === "permissions").items;
+  const deleteFiles = floored.find((item) => item.id === "delete-files");
+  assert.deepEqual(deleteFiles.harnessFloors.map((floor) => [floor.harness, floor.bucket]), [["Bare Harness", "ask"]], "delete-files row carries the harness floor");
+  assert.equal(deleteFiles.bucket, "allow", "the row's own setting is unchanged");
+  const floorPrinted = [];
+  console.log = (line = "") => floorPrinted.push(String(line));
+  try {
+    printConfigStatus([{ ...permissions, items: [{ ...deleteFiles, overridden: true, defaultBucket: deleteFiles.bucket }] }]);
+  } finally {
+    console.log = log;
+  }
+  assert.ok(floorPrinted.some((line) => line.includes("Bare Harness: at least ask, because it has no OS sandbox")), "config status prints the floor note");
+  const floorWizard = buildOnboardSteps({ snapshot }).flatMap((step) => step.items ?? []).find((item) => item.label === deleteFiles.label);
+  assert.match(floorWizard.description, /Bare Harness: at least ask, because it has no OS sandbox/, "onboarding shows the floor note");
   console.log("permission-harness-notes: ok");
 } finally {
   fs.rmSync(home, { recursive: true, force: true });

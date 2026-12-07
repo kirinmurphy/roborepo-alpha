@@ -39,6 +39,7 @@ function printPermissionRow(item) {
   const harnessNote = item.codexOnly ? "  [Codex only]" : item.claudeOnly ? "  [Claude only]" : "";
   console.log(`  ${item.bucket.padEnd(6)} ${item.label}${override}${harnessNote}`);
   if (item.description) console.log(`         ${item.description}`);
+  for (const floor of item.harnessFloors ?? []) console.log(`         ${floor.note}`);
 }
 
 // Permissions splits into what the user changed and what shipped as-is — the same split the portal
