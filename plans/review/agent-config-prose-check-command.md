@@ -295,6 +295,11 @@ orchestration of the same check files.
   `agent-permission-defaults-check.mjs` (Claude and Codex) passed. CI green at
   bf1aa7f0c60eaae6b6d3133ce4a2f0457eb9ae5e (check ubuntu-latest, check macos-latest,
   windows-installer).
+- Merged tip 781f533ff3934b83d3fbcfd304798340662cbfe7 (clean merge of main 4b2b5250; approval stays
+  fresh, no authored commits): `npm run check:prose` (3/3), `prose-checks-runner-check.mjs`,
+  `orphan-test-check.mjs`, and `render-agent-permissions.mjs --check` passed. CI green at
+  781f533ff3934b83d3fbcfd304798340662cbfe7 (kirinmurphy/roborepo-alpha#134: check ubuntu-latest,
+  check macos-latest, windows-installer).
 
 ### Result
 - Status: complete
@@ -305,3 +310,35 @@ orchestration of the same check files.
 - Decision: approved
 - Reviewed implementation commit: bf1aa7f0c60eaae6b6d3133ce4a2f0457eb9ae5e
 - Confirmed by: human
+
+## Completion summary
+
+`npm run check:prose` is the one command for the prose-tier checks in this repo. It runs the
+11-file `prose` group, the rendered-rules check, and the skill audit in check mode; it passes in
+Claude's shell sandbox, changes no tracked file, and has an allow rule for Claude and Codex from one
+manifest entry. The roborepo-development skill names it as the baseline for prose-only edits.
+Landed in main through kirinmurphy/roborepo-alpha#134.
+
+## Verification
+
+- Landed: main 2325dd339f1486b533620516052ee9f2bf77649d (merge of kirinmurphy/roborepo-alpha#134,
+  head 781f533ff3934b83d3fbcfd304798340662cbfe7); its tree is identical to the PR head.
+- Absorbing commit: 2325dd339f1486b533620516052ee9f2bf77649d
+- Approved commit: bf1aa7f0c60eaae6b6d3133ce4a2f0457eb9ae5e (human); approval fresh at the merged
+  tip, no authored commits after it.
+- Gate: PR CI green at 781f533ff3934b83d3fbcfd304798340662cbfe7 (check ubuntu-latest, check
+  macos-latest, windows-installer). The main push run for 2325dd33 was cancelled, not failed; the
+  PR run covers the identical tree.
+- Focused checks on main at 2325dd33, 2026-12-07: `npm run check:prose` (3/3 passed),
+  `node scripts/test/prose-checks-runner-check.mjs`, `node scripts/test/orphan-test-check.mjs`,
+  and `node scripts/build/render-agent-permissions.mjs --check` passed; `git status --short` empty
+  after the run.
+- Claims checked against main: `mktemp "${TMPDIR:-/tmp}/render-rules.XXXXXX"` in
+  `render-rules.sh`; 11-file `prose` group; runner check in the `ci` group; runner exempt in the
+  orphan check; `check:prose` npm script; allow rules in `generated/claude/settings.json` and
+  `generated/codex/rules/roborepo.rules`; the skill audit step passes `--check`, never `--write`.
+- Docs of record: the "Prose-only edits" bullet in `local/skills/roborepo-development/SKILL.md`
+  matches the landed command.
+- Implementation review at close: no findings.
+- Not verified: the Gemini prompt check, dropped by the user on 2026-12-06 (Gemini retired in
+  kirinmurphy/roborepo-alpha#132).
