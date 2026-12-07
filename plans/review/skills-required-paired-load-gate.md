@@ -273,6 +273,9 @@ None.
       review (f3a2fa78)
 - [x] A here-string (`<<<`) opened a heredoc that hid every later line, and the test named for it
       did not test it — fixed in review (17a45a7e)
+- [x] With its length limit removed (241e1233), the prefilter's separator pattern matched an escaped
+      quote two ways, so about 30 quotes after `roborepo` stalled the hook past 10 seconds — fixed
+      in review (c413131c)
 
 ### Verification
 - Validation pass 1 at 7678d346 (fresh-context subagent): 1 blocking, 1 actionable, both fixed
@@ -304,10 +307,15 @@ None.
   1 actionable, fixed (17a45a7e). Pass 5 at 17a45a7e: clean. Notes left as they are: a `<<` shift
   in shell arithmetic is read as a heredoc opener; a program at a path named like a shell keyword
   (`./do`) is stepped over; options to prefix words (`sudo -u x`, `env -i`) are not.
+- Review Validator pass 6 at 241e1233: 1 blocking (the stall above), already fixed in c413131c; the
+  same pass ran the hook at e64105fa on 40 and 2,000,000 escaped quotes, tabs, and backslash runs,
+  each in about 0.1 s. Its one unexplained 30 s run on 4,000,000 backslashes did not recur in its
+  three reruns or in five more at e64105fa (about 0.1 s each). 28093257 and e64105fa changed only
+  the hooks reference and a code comment.
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: 17a45a7eaf9210582b6e67e814e920fc4878b3b9
+- Reviewed implementation commit: e64105fa85c783bbaab10834f4712a02a0ae4590
 - Base commit: 80f85424a14e07704d6f265816c0054ef606a2ae
 
 ## Documentation impact
