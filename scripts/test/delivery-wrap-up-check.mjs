@@ -337,6 +337,10 @@ try {
     assert.equal(changed.action, "kept");
     assert.match(changed.reason, /changed since it was checked/);
     assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "branch kept for a changed record");
+    const reappeared = await retryBranchRetirement(boundRoot, boundName, { apply: true, stateRoot, expect: { id: boundId, branch: scene.branch, tip: scene.head, absent: true } });
+    assert.equal(reappeared.action, "kept");
+    assert.match(reappeared.reason, /reappeared since it was checked/);
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "branch kept when it was checked as gone");
     const matched = await retryBranchRetirement(boundRoot, boundName, { apply: true, stateRoot, expect: { id: boundId, branch: scene.branch, tip: scene.head } });
     assert.equal(matched.action, "removed");
     assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "branch retired for the checked record");
@@ -552,6 +556,8 @@ try {
     }
     assertSteps(report, { cleanup: "refused" });
     assert.match(step(report, "cleanup").summary, new RegExp(`kept local branch ${scene.branch}: more than one earlier removal is pending`));
+    assert.deepEqual(step(report, "cleanup").evidence.branches, [scene.branch]);
+    assert.equal(report.safeToArchive, false);
     assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
     // A dry run says it would retire the branch and changes nothing.
     report = await run(scene, { plan: "ret12345", dryRun: true });
@@ -564,6 +570,23 @@ try {
     assert.match(step(report, "cleanup").summary, new RegExp(`retired local branch ${scene.branch}, which an earlier removal left behind`));
     assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch retired");
     assert.equal(fs.existsSync(planRetireFile), false, "the pending record is cleared");
+    assert.equal(report.safeToArchive, true);
+    // A record whose branch is already gone is only cleared, and says so.
+    retireRecord(scene.head);
+    report = await run(scene, { plan: "ret12345" });
+    assertSteps(report, { cleanup: "ok" });
+    assert.match(step(report, "cleanup").summary, /cleared an earlier removal's pending record; its branch was already gone/);
+    assert.equal(fs.existsSync(planRetireFile), false, "the stale record is cleared");
+    // Several records whose branches are all gone hold nothing open.
+    retireRecord(scene.head);
+    const thirdRetireFile = path.join(stateRoot, "worktree-cleanup", "transactions", `${randomUUID()}.json`);
+    fs.copyFileSync(planRetireFile, thirdRetireFile);
+    try {
+      report = await run(scene, { plan: "ret12345" });
+    } finally {
+      fs.rmSync(thirdRetireFile, { force: true });
+    }
+    assertSteps(report, { cleanup: "skipped" });
     assert.equal(report.safeToArchive, true);
   } finally {
     fs.rmSync(planRetireFile, { force: true });

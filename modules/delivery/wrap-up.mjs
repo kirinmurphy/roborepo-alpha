@@ -490,25 +490,9 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
       // A removal that left its branch behind is retried; otherwise there is nothing left.
       if (!options.remove) return { status: "skipped", summary: "the worktree and branch are already gone", evidence: {} };
       // The retry deletes the branch an earlier removal recorded after checking only its tip, and
-      // the base can have moved since: prove that tip landed in the base as it is now first. The
-      // retry acts only when exactly one record matches.
+      // the base can have moved since. It runs only for exactly one record, the one checked here
+      // and bound to the retry: a record that appears or changes before cleanup's lock is kept.
       const pending = pendingBranchRetirements(primary, options.remove, { stateRoot: d.stateRoot });
-      const pendingBranch = pending.length === 1 ? pending[0].target?.branch ?? null : null;
-      const pendingLeft = Boolean(pendingBranch && await revParse(primary, `refs/heads/${pendingBranch}`));
-      if (pendingLeft) {
-        const again = await proveLanding({ primary, target: { ...target, branch: pendingBranch }, baseRef, tip: pending[0].target.tip, mergedPullRequest });
-        if (again.status !== "ok") {
-          return { status: "refused", summary: `kept local branch ${pendingBranch}, which an earlier removal left behind: its landing in ${baseRef} could not be proven again: ${again.summary}`, evidence: { landing: again.evidence } };
-        }
-      }
-      const bound = pending.length === 1 ? { id: pending[0].id, branch: pending[0].target?.branch ?? null, tip: pending[0].target?.tip ?? null } : null;
-      const [retry] = await cleanupWorktrees({ ...options, retryRecord: bound });
-      if (retry?.action === "removed") {
-        return { status: "ok", summary: pendingLeft ? `retired local branch ${pendingBranch}, which an earlier removal left behind` : "cleared an earlier removal's pending record; its branch was already gone", evidence: { rows: [retry] } };
-      }
-      if (pendingLeft && dryRun && retry?.eligible) return { status: "ok", summary: `would retire local branch ${pendingBranch}, which an earlier removal left behind`, evidence: { rows: [retry] } };
-      // A branch an earlier removal left behind is still here: the session is not done.
-      if (pendingLeft) return { status: "refused", summary: `kept local branch ${pendingBranch}, which an earlier removal left behind: ${retry?.reason ?? "the retry did not run"}`, evidence: { rows: [retry] } };
       if (pending.length > 1) {
         // Several records for one name are ambiguous, so none is retried; only a branch still here
         // holds the session open, and only a person can say which one is safe to delete.
@@ -517,9 +501,26 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
           if (await revParse(primary, `refs/heads/${branch}`)) left.push(branch);
         }
         if (left.length) {
-          return { status: "refused", summary: `kept local branch${left.length === 1 ? "" : "es"} ${left.join(", ")}: more than one earlier removal is pending for ${options.remove}, so none was retired; check that each branch's work is in ${base}, then delete it with git branch -D`, evidence: { rows: [retry], branches: left } };
+          return { status: "refused", summary: `kept local branch${left.length === 1 ? "" : "es"} ${left.join(", ")}: more than one earlier removal is pending for ${options.remove}, so none was retired; check that each branch's work is in ${base}, then delete it with git branch -D`, evidence: { branches: left } };
         }
       }
+      if (pending.length !== 1) return { status: "skipped", summary: "the worktree and branch are already gone", evidence: {} };
+      const record = pending[0];
+      const pendingBranch = record.target?.branch ?? null;
+      const pendingLeft = Boolean(pendingBranch && await revParse(primary, `refs/heads/${pendingBranch}`));
+      if (pendingLeft) {
+        const again = await proveLanding({ primary, target: { ...target, branch: pendingBranch }, baseRef, tip: record.target.tip, mergedPullRequest });
+        if (again.status !== "ok") {
+          return { status: "refused", summary: `kept local branch ${pendingBranch}, which an earlier removal left behind: its landing in ${baseRef} could not be proven again: ${again.summary}`, evidence: { landing: again.evidence } };
+        }
+      }
+      const [retry] = await cleanupWorktrees({ ...options, retryRecord: { id: record.id, branch: pendingBranch, tip: record.target?.tip ?? null, absent: !pendingLeft } });
+      if (retry?.action === "removed") {
+        return { status: "ok", summary: pendingLeft ? `retired local branch ${pendingBranch}, which an earlier removal left behind` : "cleared an earlier removal's pending record; its branch was already gone", evidence: { rows: [retry] } };
+      }
+      if (pendingLeft && dryRun && retry?.eligible) return { status: "ok", summary: `would retire local branch ${pendingBranch}, which an earlier removal left behind`, evidence: { rows: [retry] } };
+      // A branch an earlier removal left behind is still here: the session is not done.
+      if (pendingLeft) return { status: "refused", summary: `kept local branch ${pendingBranch}, which an earlier removal left behind: ${retry?.reason ?? "the retry did not run"}`, evidence: { rows: [retry] } };
       return { status: "skipped", summary: "the worktree and branch are already gone", evidence: { rows: [retry] } };
     }
     if (landing.status !== "ok" || currentTip !== tip) {
@@ -532,11 +533,12 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
     if (again.status !== "ok") {
       return { status: "refused", summary: `kept local branch ${target.branch}: its landing in ${baseRef} could not be proven again: ${again.summary}`, evidence: { landing: again.evidence } };
     }
-    // The retry acts on whichever branch the pending record names, and a reused worktree name can
-    // name another branch; only this one was just proven, so the retry runs only for it.
+    // The retry acts on whichever branch and tip the pending record names, and a reused worktree
+    // name can name another branch; only this branch at this tip was just proven, so the retry runs
+    // only for that record.
     const pending = pendingBranchRetirements(primary, options.remove, { stateRoot: d.stateRoot });
-    if (pending.length === 1 && pending[0].target?.branch === target.branch) {
-      const [retry] = await cleanupWorktrees({ ...options, retryRecord: { id: pending[0].id, branch: target.branch, tip: pending[0].target.tip } });
+    if (pending.length === 1 && pending[0].target?.branch === target.branch && pending[0].target?.tip === tip) {
+      const [retry] = await cleanupWorktrees({ ...options, retryRecord: { id: pending[0].id, branch: target.branch, tip } });
       if (retry?.action === "removed") return { status: "ok", summary: `deleted local branch ${target.branch}`, evidence: { rows: [retry] } };
     }
     const removed = await removeLandedBranch(primary, target.branch, { stateRoot: d.stateRoot, tip });

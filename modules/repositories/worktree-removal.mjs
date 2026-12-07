@@ -114,8 +114,9 @@ export function pendingBranchRetirements(mainPath, selector, { stateRoot }) {
 }
 
 // Only a recorded successful checkout removal authorizes this narrow retry.
-// `expect` ({ id, branch, tip }) is the record a caller checked before taking the lock; a different
-// record found here (another cleanup changed it in between) is kept for reassessment.
+// `expect` ({ id, branch, tip, absent }) is the record a caller checked before taking the lock; a
+// different record found here (another cleanup changed it in between) is kept for reassessment, and
+// `absent` keeps a branch the caller saw as gone but that is back.
 export async function retryBranchRetirement(mainPath, selector, { apply = false, stateRoot, expect = null, runGit = runGitProcess } = {}) {
   const matches = pendingBranchRetirements(mainPath, selector, { stateRoot });
   const kept = (reason) => ({ action: "kept", eligible: false, reason });
@@ -132,6 +133,7 @@ export async function retryBranchRetirement(mainPath, selector, { apply = false,
     const current = await runGit(mainPath, ["rev-parse", "--verify", `refs/heads/${target.branch}`]);
     branchExists = current.ok;
     if (branchExists && current.stdout.trim() !== target.tip) return kept("branch moved; reassessment required");
+    if (branchExists && expect?.absent) return kept("branch reappeared since it was checked; reassessment required");
     if (!branchExists) {
       const exists = await runGit(mainPath, ["show-ref", "--verify", "--quiet", `refs/heads/${target.branch}`]);
       if (exists.code !== 1) return kept("branch state unavailable");

@@ -22,7 +22,7 @@ import { STATE_ROOT } from "./paths.mjs";
 // `remove` match only a worktree's administrative name, never another worktree's branch;
 // `branchOnly` makes it match only a worktree's branch, never another worktree's name. `landedTip`
 // is a tip the caller proved merged (a fast-forward), rechecked against the same base.
-// `retryRecord` ({ id, branch, tip }) binds a pending-retirement retry to the record the caller
+// `retryRecord` ({ id, branch, tip, absent }) binds a pending-retirement retry to the record the caller
 // checked: any other record, read again under the lock, is kept.
 export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, exactName = false, branchOnly = false, landedTip = null, retryRecord = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
   const mainPath = mainCheckout(cwd);
