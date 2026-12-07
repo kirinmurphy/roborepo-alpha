@@ -175,11 +175,13 @@ Rules every step keeps:
 - Steps that can refuse: resolve target, merge evidence, landing, and CI. Any of those refusals
   leaves the worktree, branch, and remote branch in place. A refused update-main and a failed
   post-merge command are reported and the run continues.
-- After the stop-servers step, two outcomes keep the worktree and local branch: servers still
-  running (checked before the remote branch is touched, so it is kept too), and cleanup's guard
-  keeping the worktree (the remote branch is already deleted by then, which is safe because landing
-  is proven). Both report that step as `refused`, with the running servers or the kept paths as
-  evidence.
+- After the stop-servers step, three outcomes keep the worktree and local branch: servers still
+  running (checked before the remote branch is touched, so it is kept too); in plan mode, a remote
+  branch that was not deleted (`failed` or `refused`), because a plan records only its worktree and
+  a rerun needs the branch name; and cleanup's guard keeping the worktree (the remote branch is
+  already deleted by then, which is safe because landing is proven). Each reports its step as
+  `refused`, with the running servers, the remote row, or the kept paths as evidence. In branch
+  mode a remote branch that was not deleted still lets cleanup run.
 - A failed post-merge command is reported and does not stop the wrap-up, as a failed
   `roborepo update` does in the local skill today.
 - Leftovers move only when cleanup reports `state: landed` with untracked paths remaining. Any
@@ -497,4 +499,5 @@ Acceptance:
 | `docs/user/guides/setup-and-daily-use.md` | Add `/quick-change-close` as the step after a quick change's pull request merges |
 | `docs/internal/cli-internals.md` | Under "Git host calls", add the three new `pull-requests` methods and `modules/delivery/wrap-up.mjs` |
 | `docs/internal/skills-and-commands.md` | Add `/quick-change-close` -> `quick-change-close`, and `merged-pr-wrapup` as a dependency of `plan-suite` |
-- 2026-12-07 (user decision): The remote branch is deleted only while it is at the commit wrap-up checked. The host does the check and the delete as one step (GitHub `updateRefs` with `beforeOid`); a branch that moved is kept and its row is `refused`, and cleanup still runs because landing is proven. Instead of: deleting by name after the post-merge commands and server stop, which could delete a push made in between.
+- 2026-12-07 (user decision, review): In plan mode, a remote branch that was not deleted (`failed` or `refused`) keeps the worktree and local branch, and cleanup reports `refused`. A plan records only its worktree, so once both were removed a rerun could not tell which remote branch to delete when the names differ, and reported safe to archive with it still there. Branch mode is unchanged: its rerun names the branch. Instead of: running cleanup anyway (the earlier choice), or accepting the gap.
+- 2026-12-07 (user decision): The remote branch is deleted only while it is at the commit wrap-up checked. The host does the check and the delete as one step (GitHub `updateRefs` with `beforeOid`); a branch that moved is kept and its row is `refused`, and in branch mode cleanup still runs because landing is proven (plan mode: see the next entry). Instead of: deleting by name after the post-merge commands and server stop, which could delete a push made in between.
