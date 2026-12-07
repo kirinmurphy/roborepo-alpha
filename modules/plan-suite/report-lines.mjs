@@ -64,8 +64,16 @@ function statusFor({ plan, command, outcome, approval }) {
   if (plan.lifecycle === "completed" && command !== "plan-close") return line("done", "Already closed");
   if (plan.lifecycle === "archived" && command !== "plan-archive") return line("failed", "Already archived");
   if (spec.goal({ lifecycle: plan.lifecycle, approval })) return line("done", spec.done);
-  if (command === "plan-review" && approval?.review?.state === "fresh") return line("waiting", "Awaiting your approval");
+  if (awaitsApprovalHere({ plan, command, outcome, approval })) return line("waiting", "Awaiting your approval");
   return failed();
+}
+
+// `/plan-review` finished its review and is asking for approval in the same run: the review is
+// fresh, the approval is not, and the plan is still open.
+function awaitsApprovalHere({ plan, command, outcome, approval }) {
+  return command === "plan-review" && outcome !== "not-done"
+    && !["completed", "archived"].includes(plan.lifecycle)
+    && approval?.state !== "fresh" && approval?.review?.state === "fresh";
 }
 
 // A plan directly under plans/ has no lifecycle folder; it is named by where it sits.
@@ -83,6 +91,11 @@ function nextStepsFor({ primary, snapshot, record, approval, base, repositoryNam
   // next step is another promotion rather than execution.
   if (command === "plan-promote" && outcome === "not-done" && plan.lifecycle !== "archived") {
     return { steps: [stepFor(record, repositoryName)("plan-promote")], waiting: [] };
+  }
+  // The run that wrote this report is asking for approval, so the reader answers it here rather
+  // than running /plan-review again; what follows their approval is closing the plan.
+  if (awaitsApprovalHere({ plan, command, outcome, approval })) {
+    return { steps: [stepFor(record, repositoryName)("plan-close", "after you approve here and merge the pull request")], waiting: [] };
   }
   return { steps: stepsByFolder(record, approval, repositoryName), waiting: [] };
 }
