@@ -3,7 +3,7 @@
 
 import path from "node:path";
 import { blockedResult, unavailableProbe } from "./result.mjs";
-import { browserBinaries, browserInstallCommand, installCommand, resolvePlaywright } from "./playwright-resolve.mjs";
+import { browserBinaries, browserInstallCommand, installCommand, projectSearchDirs, resolvePlaywright } from "./playwright-resolve.mjs";
 import { isSpecScenario, runSpecScenario } from "./playwright-spec.mjs";
 import { runScriptScenario } from "./playwright-script.mjs";
 
@@ -52,7 +52,7 @@ async function locate({ fromDirs, stateRoot }) {
   const playwright = resolvePlaywright({ fromDirs, stateRoot });
   if (!playwright) {
     return {
-      blocked: [`Playwright is not installed in ${fromDirs.join(" or ")} or RoboRepo's tool directory. Install it (needs approval): ${installCommand(stateRoot)}`],
+      blocked: [`Playwright is not installed in ${projectSearchDirs(fromDirs).join(" or ")} or RoboRepo's tool directory. Install it (needs approval): ${installCommand(stateRoot)}`],
       playwright: null,
     };
   }
