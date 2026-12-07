@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: Human approval of the reviewed commit 05738abd704a1322fead85bca62587cdb3bde1e4 via /plan-review, plus a decision on the open CodeRabbit item about a renamed plan branch; after approval and merge, run /plan-close.
+next_action: Human approval of the reviewed commit c4b8dd5673c66e0e6d589dafa9ab384c8d53d4bf via /plan-review, plus a decision on the open CodeRabbit item about a renamed plan branch; after approval and merge, run /plan-close.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -359,6 +359,9 @@ Acceptance:
 - [x] Plan-mode remote-branch check ran `ls-remote` with the 1.5 s local Git timeout and without the agent's Git config — fixed in review (16f707fc)
 - [x] A post-merge command stopped for its timeout that exited 0 showed as `(0)` in the wrap-up summary — fixed in review (07ac4bf7)
 - [x] The give-up text claimed a post-merge command was stopped when only a process it started held its output; the timeout texts and the summary's reason had no tests — fixed in review (05738abd)
+- [x] No test covered a pending branch retirement that is retried after its landing is proven; a retry that kept its branch reported it as already gone and could mark the session safe to archive — fixed in review (72f5d5c1)
+- [x] With several pending removals for one name, the refusal named a command that could not clear it and held the session open with every branch gone; the dry-run and ambiguous paths had no tests — fixed in review (b99c0910)
+- [x] The branch-known retry was bound to the record's tip rather than the tip just proven; the cleared-record and all-branches-gone outcomes had no tests — fixed in review (4c2308eb)
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
@@ -381,13 +384,21 @@ Acceptance:
 - Review Validator pass 3 at 36d04336 (PR-feedback fixes 1a3a4a04, b8b63a39, 36d04336, each regression test confirmed to fail on the previous code): 1 actionable `fix` finding, fixed in 07ac4bf7.
 - Review Validator pass 4 at 07ac4bf7: 2 actionable `fix` findings and 1 note, fixed in 05738abd.
 - Review Validator pass 5 at 05738abd: no blocking or actionable findings; two wording notes.
+- Review base sync 3: clean merge of main 1033aef3 at 5cfade8b (a fetch error message in `operations.mjs`); no overlap with this branch's files.
+- PR-feedback fixes after Autofix was turned on: 496b6198 (plan-mode pending retirement re-proven; no remote delete without an expected commit), 72f5d5c1, b99c0910, 4c2308eb (retry bound to the one checked record and proven tip). Each regression test confirmed to fail on the previous code.
+- Review Validator pass 6 at 496b6198: 1 actionable `fix` finding, 2 notes; fixed in 72f5d5c1.
+- Review Validator pass 7 at 72f5d5c1: 2 actionable `fix` findings, 2 notes; fixed in b99c0910.
+- Review Validator pass 8 at b99c0910: 3 actionable `fix` findings, 1 note; fixed in 4c2308eb. The review loop reached its eight-pass cap, so 4c2308eb was not revalidated by a Validator.
+- Checks at 4c2308eb: delivery-wrap-up, worktree-lifecycle, worktree-discard, worktree-snapshot, retention-policy, plan-suite-skills, skill-trigger-fixtures, docs-reference all exit 0.
+- PR-feedback fix c4b8dd56 after the cap (not revalidated by a Validator): cleanup binds no pending record unless it checked one, and reports a branch that came back as kept; delivery-wrap-up, worktree-lifecycle, worktree-discard, worktree-snapshot, retention-policy exit 0.
+- CI on PR #135 at c4b8dd5673c66e0e6d589dafa9ab384c8d53d4bf: check (ubuntu-latest), check (macos-latest), windows-installer pass.
 - Checks at 05738abd: delivery-wrap-up, delivery-post-merge-commands, delivery-update-main, delivery-operations, worktree-lifecycle, docs-reference, plan-suite-skills, skill-trigger-fixtures all exit 0.
 - CI on PR #135 at 05738abd704a1322fead85bca62587cdb3bde1e4: check (ubuntu-latest), check (macos-latest), windows-installer pass. macOS passed after one `roborepo delivery retry-ci 47865665087`: the first attempt was cancelled because no hosted macOS runner picked the job up.
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: 05738abd704a1322fead85bca62587cdb3bde1e4
-- Base commit: 8d676be2101df4cf95237be16bb4a787b85b91d7
+- Reviewed implementation commit: c4b8dd5673c66e0e6d589dafa9ab384c8d53d4bf
+- Base commit: 1033aef3bc6351f5ca2a3cf25c556b1486e28df0
 
 ## Risks
 
