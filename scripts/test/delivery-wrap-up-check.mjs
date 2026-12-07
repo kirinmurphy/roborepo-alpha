@@ -337,6 +337,10 @@ try {
     assert.equal(changed.action, "kept");
     assert.match(changed.reason, /changed since it was checked/);
     assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "branch kept for a changed record");
+    // The binding wrap-up passes when it checked no record matches even a single pending one.
+    const unbound = await retryBranchRetirement(boundRoot, boundName, { apply: true, stateRoot, expect: { id: null, branch: null, tip: null } });
+    assert.equal(unbound.action, "kept");
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "branch kept when no record was checked");
     const reappeared = await retryBranchRetirement(boundRoot, boundName, { apply: true, stateRoot, expect: { id: boundId, branch: scene.branch, tip: scene.head, absent: true } });
     assert.equal(reappeared.action, "kept");
     assert.match(reappeared.reason, /reappeared since it was checked/);

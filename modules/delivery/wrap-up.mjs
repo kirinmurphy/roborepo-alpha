@@ -31,6 +31,9 @@ import { fetchTrackingRefs, remoteDefaultBranch } from "./operations.mjs";
 import { POST_MERGE_FILE, readPostMergeCommands, runPostMergeCommands } from "./post-merge-commands.mjs";
 import { primaryCheckout, updateMain } from "./update-main.mjs";
 
+// A retry binding no record matches.
+const NO_RETRY = Object.freeze({ id: null, branch: null, tip: null });
+
 export const WRAP_UP_STEPS = Object.freeze(["target", "update-main", "merge-evidence", "landing", "ci", "post-merge", "servers", "remote-branch", "cleanup"]);
 // Conclusions that mean a run found a problem. A cancelled or skipped run is reported, not refused:
 // a newer push or a concurrency group cancels runs that found nothing.
@@ -468,6 +471,9 @@ function cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, tip, mer
     // administrative name happens to match it.
     branchOnly: !exactName && !plan,
     landedTip: tip && mergedPullRequest?.headRefOid === tip ? tip : null,
+    // No pending branch retirement is retried unless the caller binds the one record it checked: a
+    // worktree that disappears before cleanup takes its lock would otherwise retry an unchecked one.
+    retryRecord: NO_RETRY,
     confirm: true,
     baseRef,
     ...(plan ? { plan: target.record.plan.id, base } : {}),
@@ -520,7 +526,9 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
       }
       if (pendingLeft && dryRun && retry?.eligible) return { status: "ok", summary: `would retire local branch ${pendingBranch}, which an earlier removal left behind`, evidence: { rows: [retry] } };
       // A branch an earlier removal left behind is still here: the session is not done.
-      if (pendingLeft) return { status: "refused", summary: `kept local branch ${pendingBranch}, which an earlier removal left behind: ${retry?.reason ?? "the retry did not run"}`, evidence: { rows: [retry] } };
+      if (pendingBranch && await revParse(primary, `refs/heads/${pendingBranch}`)) {
+        return { status: "refused", summary: `kept local branch ${pendingBranch}, which an earlier removal left behind: ${retry?.reason ?? "the retry did not run"}`, evidence: { rows: [retry] } };
+      }
       return { status: "skipped", summary: "the worktree and branch are already gone", evidence: { rows: [retry] } };
     }
     if (landing.status !== "ok" || currentTip !== tip) {
