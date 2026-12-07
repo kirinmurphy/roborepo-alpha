@@ -448,6 +448,7 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   ed8bc957.)
 - CI at 7d926f1d: passed
 - CI at b72c2171 (head, after merging main 1033aef3 and the pull request feedback fixes): passed
+- Base merge of main 98b5b45f at 96a21fec, porting #127 into the core: not covered by a validation pass; `/plan-review`'s Validator covers it
 
 ## Not tested
 
@@ -538,6 +539,18 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   without breaking every CLI command.
 - 2026-12-07 (execution): The bridge context crosses a process boundary, so the shell identity
   check is named (`shellIdentity: 'environment' | 'none'`) instead of passed as a function.
+
+- 2026-12-07 (base merge): Main's "Stop agents from approving their own way out of the sandbox"
+  (#127) changed the old push guard and write-scope hooks this branch replaced. Its rules were
+  ported into the core: transport-program options and local transport config ask before a push,
+  any global `git` option before `push` drops the verified allow, `roborepo update` asks while
+  unapproved policy changes are pending, both checks read the manifest only from the hook snapshot,
+  and the write-scope check never approves writes into `.git`, ~/.ssh, a harness home, Claude's
+  project settings, or `.mcp.json`. The harness-specific names (harness homes, Claude's settings
+  files, `.mcp.json`) come from the entries as `harnessHomes` and `guardedProjectFiles`, so the core
+  still names no harness; `appRoot` left the context. `globals/system/safeguards` joined
+  POLICY_ENTRIES. Main's own push-guard and write-scope checks pass against the core, and the
+  characterization set still matches all 58 recorded decisions.
 
 ## Documentation impact
 
