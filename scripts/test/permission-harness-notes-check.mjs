@@ -73,10 +73,11 @@ try {
   const deleteFiles = floored.find((item) => item.id === "delete-files");
   assert.deepEqual(deleteFiles.harnessFloors.map((floor) => [floor.harness, floor.bucket]), [["Bare Harness", "ask"]], "delete-files row carries the harness floor");
   assert.equal(deleteFiles.bucket, "allow", "the row's own setting is unchanged");
+  assert.equal(deleteFiles.overridden, false, "the floored row is a default, not a customized row");
   const floorPrinted = [];
   console.log = (line = "") => floorPrinted.push(String(line));
   try {
-    printConfigStatus([{ ...permissions, items: [{ ...deleteFiles, overridden: true, defaultBucket: deleteFiles.bucket }] }]);
+    printConfigStatus([{ ...permissions, items: [deleteFiles] }]);
   } finally {
     console.log = log;
   }

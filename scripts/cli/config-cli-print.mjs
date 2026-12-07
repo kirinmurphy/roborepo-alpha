@@ -69,6 +69,14 @@ function printPermissions(section) {
   const uncategorized = defaults.filter((item) => !counted.has(item));
   if (uncategorized.length > 0) console.log(`    ${String(uncategorized.length).padStart(3)}  Other`);
   console.log("    see them all: roborepo web");
+
+  // A default a harness renders stricter, because it lacks a safeguard, prints in full: the count
+  // alone would hide why that harness prompts.
+  const floored = defaults.filter((item) => item.harnessFloors?.length);
+  if (floored.length > 0) {
+    console.log("\n  Stricter on some harnesses");
+    for (const item of floored) printPermissionRow(item);
+  }
 }
 
 // Renders the behaviorView (from buildBehaviorView) as the `roborepo config status` terminal report.
