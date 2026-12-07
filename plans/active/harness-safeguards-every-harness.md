@@ -424,6 +424,15 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 | The bridge helper does not fit OpenCode's real plugin API | Keep it to the event contract and fail-closed wrapper; the OpenCode plan adjusts it |
 
 
+## Review
+
+### Findings
+- [x] A base-only home got Claude's write-scope entry from a permissions render but not the core it
+      loads, so the entry asked on every Read, Write, and Edit — fixed (749fceba)
+
+### Verification
+- Validation pass 1 at 476840d8 (fresh-context subagent): 1 blocking finding, fixed in 749fceba
+
 ## Not tested
 
 - [x] The push and write-scope entries decide the same once installed in a harness home beside their
@@ -501,8 +510,10 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   old shared hook did. Codex never sends it, so the characterization set records the sandbox-bypass
   cases for Claude only.
 - 2026-12-07 (execution): The core folder ships in the "hooks" bundle (`claude:safeguards`,
-  `codex:safeguards` in presets.json), not "base": only hook entries load it, and an entry without
-  it fails closed.
+  `codex:safeguards` in presets.json), not "base", and every Claude permissions render also copies
+  it beside the write-scope entry it installs (`ensureClaudePermissionHookAssets`), because the base
+  settings register that entry whatever bundles are selected. Without the second path a base-only
+  home asked on every file access (found by Validator pass 1).
 - 2026-12-07 (execution): Ask-to-deny refusal wording carries a structured `refusal` on core asks
   ({ lead, scope, instead }) so Codex's denials keep their old sentences with the harness name
   supplied by the entry; the wording lives in a shared `answer.mjs` that the bridge also uses.
