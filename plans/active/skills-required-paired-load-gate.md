@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: ["7bedr7ra"]
 related: ["0jped168"]
 reviewed_commit: 4b2b5250
-worktree:
+worktree: skills-required-paired-load-gate
 ---
 
 # Commit-Time Gate for Required Paired Skills
