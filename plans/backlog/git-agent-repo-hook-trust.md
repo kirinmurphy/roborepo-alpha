@@ -271,7 +271,7 @@ Both questions block only `/plan-promote`.
 ## Documentation impact
 
 - `docs/internal/hooks-internals.md`: the section "Agent git hooks and the repository pre-push
-  hook" describes the trust check, the checkout binding, and the skip line; the push guard's
+  hook" describes the trust check, the recorded-worktree check, and the skip line; the push guard's
   transport ask gains the local-destination case.
 - `docs/user/reference/claude-hooks.md`: the Git hooks paragraph says an untrusted repository's
   hooks do not run for agents and how to trust one; the push hook's list of asks gains a push to a
