@@ -31,7 +31,7 @@ code without the plan's work.
    fast-forwards the local base branch, and nothing else, whichever checkout has it.
 3. Report the base commit before and after, from its `before` and `after`.
 
-If it reports `refused`, because the local base branch has commits the remote lacks, a local file
+If it reports `refused`, because the local base branch has commits the remote lacks, or a local file
 is in the way in the checkout that has the base branch, stop and report its `reason`
 and `command`. Never reset, rebase, stash, or create a merge commit to force it; those edits and
 commits belong to someone else. Merge only into the base branch: merging it into the plan's

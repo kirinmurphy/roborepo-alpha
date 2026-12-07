@@ -1,6 +1,6 @@
 // Repo post-merge commands: the commands a repo lists in its tracked `.roborepo/post-merge.json`,
 // which `roborepo delivery wrap-up` runs from the primary checkout after each of its pull requests
-// merges. The file is read from a commit (the updated base branch), never from a working tree, so
+// merges. The file is read from a commit (the fetched `<remote>/<base>`), never from a working tree, so
 // what runs is what was reviewed and merged.
 //
 //   { "schemaVersion": 1, "commands": [{ "name": "Re-apply RoboRepo", "argv": ["roborepo", "update"] }] }
