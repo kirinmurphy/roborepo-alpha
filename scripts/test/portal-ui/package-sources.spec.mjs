@@ -563,6 +563,38 @@ test("adding a repo with one package installs it and turns it on", async ({ page
   }
 });
 
+// A package's manifest is written by whoever published it. Its link reaches the page only as an
+// http or https address: a `javascript:` entry never becomes an anchor.
+test("a package link with a script scheme is never rendered as an anchor", async ({ page }) => {
+  const repo = path.join(tmp, "ui-links");
+  fs.mkdirSync(repo, { recursive: true });
+  fixtureGit(repo, "init", "-q");
+  const withUrls = (id, label, urls) => JSON.stringify({ ...JSON.parse(manifest(id, label)), urls });
+  commit(repo, {
+    "packages/uiscriptlink/package.config.json": withUrls("uiscriptlink", "UI Script Link", [{ label: "Docs", url: "javascript:document.title='ran'" }]),
+    "packages/uiscriptlink/rules.md": "## UI script link\n",
+    "packages/uiweblink/package.config.json": withUrls("uiweblink", "UI Web Link", [{ label: "Script", url: "javascript:document.title='ran'" }, { label: "Docs", url: "https://example.com/docs" }]),
+    "packages/uiweblink/rules.md": "## UI web link\n",
+  });
+  try {
+    expect(cli("package", "source", "add", pathToFileURL(repo).href, "--id", "uilinks").status).toBe(0);
+    for (const id of ["uiscriptlink", "uiweblink"]) {
+      expect(cli("package", "install", `uilinks/${id}`, "--yes").status).toBe(0);
+      // Rows of packages that are on are listed; the rest sit in a folded list.
+      expect(cli("package", "enable", id).status).toBe(0);
+    }
+    await page.goto("/agents");
+    await page.getByRole("tab", { name: /Remote/ }).click();
+    await expect(card(page, "UI Web Link")).toBeVisible();
+    await expect(card(page, "UI Web Link").locator('[data-slot="link-icon"]')).toHaveAttribute("href", "https://example.com/docs");
+    await expect(card(page, "UI Script Link").locator('[data-slot="link-icon"]')).toBeHidden();
+    const hrefs = await page.locator("a[href]").evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href")));
+    expect(hrefs.filter((href) => /^\s*(javascript|data|vbscript|file):/i.test(href))).toEqual([]);
+  } finally {
+    removeOwned({ packages: ["uiscriptlink", "uiweblink"], sources: ["uilinks"] });
+  }
+});
+
 // The add dialog shows the id a URL would get. Sent before the lookup for a new URL answers, the add
 // leaves the id to the service rather than sending the one derived for the URL typed before.
 test("an add sent before the id lookup answers lets the service derive the id", async ({ page }) => {

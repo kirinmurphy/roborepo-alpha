@@ -5,7 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 // The rest of this repo derives the directory this way.
 import { fileURLToPath } from "node:url";
-import { loadPackageCatalog, validatePackageCatalog } from "../cli/package-catalog.mjs";
+import { loadPackageCatalog, validatePackageCatalog, webLinks } from "../cli/package-catalog.mjs";
 import { loadSlashCommandPlan } from "../cli/slash-commands.mjs";
 import { readConfigSnapshot } from "../cli/config.mjs";
 import { buildOnboardSteps } from "../cli/presets.mjs";
@@ -446,6 +446,28 @@ try {
     const dependencyOnly = loadWith({ selectable: false, presentation: { category: "code-conventions", visibility: "dependency" } });
     assert(dependencyOnly.stdout.trim() === JSON.stringify([false, "dependency", []]), `dependency-only: ${dependencyOnly.stderr}`);
     assert(loadWith({ selectable: "no" }).stderr.includes("selectable must be a boolean"), "a non-boolean selectable should be rejected");
+
+    // A package link is http or https. Any other scheme would run script in the portal or open a
+    // local file from the anchor the Agents page builds, so the catalog drops the entry.
+    const docs = { label: "Docs", url: "https://example.com/docs" };
+    assert(JSON.stringify(webLinks([
+      { label: "Script", url: "javascript:fetch('http://127.0.0.1:9')" },
+      { label: "Script, mixed case", url: " JavaScript:alert(1)" },
+      { label: "Data", url: "data:text/html,<script>alert(1)</script>" },
+      { label: "File", url: "file:///etc/hosts" },
+      { label: "Relative", url: "/agents" },
+      { label: "No url" },
+      null,
+      docs,
+      { label: "Plain http", url: "http://example.com" },
+    ])) === JSON.stringify([docs, { label: "Plain http", url: "http://example.com" }]), "only http and https links are kept");
+    assert(webLinks("javascript:alert(1)").length === 0, "a urls field that is not a list is no links");
+    loadWith({ urls: [{ label: "Script", url: "javascript:alert(1)" }, docs] });
+    const loadedUrls = spawnSync(process.execPath, [
+      "-e",
+      `import(${JSON.stringify(path.resolve("scripts/cli/package-catalog.mjs"))}).then((m) => console.log(JSON.stringify(m.loadPackageCatalog({ includeUnavailable: true })[0].urls)))`,
+    ], { env: { ...process.env, ROBOREPO_APP_ROOT: shapeRoot, ROBOREPO_STATE_ROOT: path.join(shapeRoot, "state") }, encoding: "utf8" });
+    assert(loadedUrls.stdout.trim() === JSON.stringify([docs]), `a loaded package keeps only its web links: ${loadedUrls.stderr}`);
     assert(loadWith({ presentation: { category: "code-conventions", visibility: "secret" } }).stderr.includes("presentation.visibility must be one of"), "an unknown visibility should be rejected");
     assert(loadWith({ recommends: "test-harness" }).stderr.includes("recommends must be an array"), "a non-array recommends should be rejected");
   } finally {

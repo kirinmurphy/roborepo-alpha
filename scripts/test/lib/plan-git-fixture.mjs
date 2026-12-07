@@ -23,6 +23,9 @@ export function createPlanFixture(prefix) {
     SKIP_MCP: "1",
     ROBOREPO_PRESETS_ONBOARD: "skip",
     GIT_CONFIG_NOSYSTEM: "1",
+    // The fixture's origin is a local bare repository, which RoboRepo's own transfers refuse
+    // outside a check.
+    ROBOREPO_ALLOW_LOCAL_GIT_REMOTES: "1",
     GIT_AUTHOR_NAME: "Fixture",
     GIT_AUTHOR_EMAIL: "fixture@example.invalid",
     GIT_COMMITTER_NAME: "Fixture",
@@ -38,7 +41,7 @@ export function createPlanFixture(prefix) {
     }
   }
   // In-process plan-suite calls shell out to Git too.
-  Object.assign(process.env, { GIT_CONFIG_NOSYSTEM: "1", HOME: home, GIT_AUTHOR_NAME: env.GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL: env.GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME: env.GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL: env.GIT_COMMITTER_EMAIL });
+  Object.assign(process.env, { GIT_CONFIG_NOSYSTEM: "1", ROBOREPO_ALLOW_LOCAL_GIT_REMOTES: "1", HOME: home, GIT_AUTHOR_NAME: env.GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL: env.GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME: env.GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL: env.GIT_COMMITTER_EMAIL });
 
   const git = (cwd, ...args) => {
     const result = spawnSync("git", ["-C", cwd, ...args], { env, encoding: "utf8" });

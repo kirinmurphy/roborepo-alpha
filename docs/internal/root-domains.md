@@ -79,8 +79,9 @@ Mode is detected by looking for `.git` or `local/skills` in `appRoot`. `ROBOREPO
 
 ```text
 ~/.roborepo/                 stateRoot
-├── app-root.json            where the running app lives, for installed hooks to find its manifests
+├── app-root.json            where the running app lives
 ├── config-state/            per-harness applied config
+├── hook-snapshot/           the permission manifest and hook-loaded modules installed hooks read
 ├── install-state.json       which install last wrote to your home dir
 ├── presets/                 onboarding answers
 ├── package-runtime/         assets installed by enabled packages, per package id
@@ -93,6 +94,31 @@ Mode is detected by looking for `.git` or `local/skills` in `appRoot`. `ROBOREPO
     ├── overrides/
     └── workspace.json       marks the directory as a workspace
 ```
+
+Installed hooks read the permission manifest, and the modules they import, from `hook-snapshot/`
+and from nowhere else. Hooks run outside the agent's sandbox, and in development mode `appRoot` is a
+checkout agents edit, so a hook that read `appRoot` would let an agent's edit change its decisions
+with nobody asked. `recordAppRoot` (`scripts/cli/state-paths.mjs`) refreshes the snapshot, called
+by `roborepo init`, `roborepo update`, a package enable or disable, and a permission change. Agents
+may run `roborepo update` without a prompt, so the snapshot also records a digest of each policy
+file it applied (`applied-policy.json`): the manifest, the hook-loaded modules, the source of the
+permission hooks, the hook wiring (`hooks-claude.json`, `hooks-codex.json`), and the pre-rendered
+harness config under `generated/` that the installer merges into each harness home. The push guard hook asks before `roborepo update` (Codex: refuses it) while
+those files in `appRoot` differ from the record, so a merge that leaves the policy alone updates
+with no prompt and one that changes it, or an agent's edit, needs the developer. The record keeps
+naming that folder until a CLI run from the folder `roborepo` on PATH resolves to (a new install
+after a Node upgrade) moves it there, or until the folder is gone; either keeps the approved digests.
+A run from any other folder, such as a worktree's `node scripts/cli/main.mjs`, leaves it put. The check and the copy are two steps: a background
+process that swaps the files between them goes unseen until the next update. A hook with no snapshot has no policy: the Claude write-scope hook
+defers to the static rules, and the Codex permission hook denies shell commands until
+`roborepo update` writes one. `scripts/cli/hook-snapshot.mjs` lists what the snapshot holds.
+
+The snapshot covers the hooks' policy and imports, not the CLI. In development mode `roborepo`
+itself runs from the checkout: the telemetry hooks call `roborepo telemetry capture`, and commands
+such as `roborepo plans` are allowed and run outside the sandbox. An agent edit to `scripts/cli` or
+to a module the CLI loads therefore runs unsandboxed at the next hook or allowed command. This is
+accepted for development installs, where the person at the keyboard is developing RoboRepo; a
+package install is not affected, because its `appRoot` is not agent-writable.
 
 ## Two entry points, two modes
 
