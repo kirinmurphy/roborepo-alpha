@@ -164,15 +164,16 @@ classification method (which transcript fields mean "prompted") is unverified fo
   generates ids.
 - Non-Bash prompts (`EnterWorktree`, `Read`, `Edit`, `Write`) are out of scope.
 - Allow rules for the `./bin/roborepo …` form, which a worktree uses to run its own build, are out of
-  scope because it widens every allow entry. Recommended home: kqgr1d65's `plans serve`, which
-  starts a plan's worktree build but does not yet say how that run is allowed.
+  scope because it widens every allow entry. The recommended route to a worktree portal is
+  kqgr1d65's `plans serve`: a plain, allow-listed command that starts the worktree's own build, so
+  the `./bin/roborepo` form may not be needed at all.
 
 ## Relationship to other plans
 
 | Plan | Lifecycle | How this plan sequences against it |
 | --- | --- | --- |
 | One Command Wraps Up Every Merged Pull Request (qkbk9i19) | review | It owns post-merge cleanup, plan-close's base fast-forward, and agent leftovers (moved to scratch). This plan does not touch those lines. It adds a forge method for CI runs of a commit, which `delivery ci` reuses. If it is archived instead, the plan-close base fast-forward and leftover handling return here |
-| A current server is running whenever a plan is ready to review (kqgr1d65) | backlog | `plans serve` decides when to serve a plan. This plan only allow-lists the existing `roborepo web --detach` and `web stop`, which `plans serve` can call. No sequencing constraint. Recommended for that plan: own the allow form for a worktree's own build (`./bin/roborepo`), which this plan leaves out |
+| A current server is running whenever a plan is ready to review (kqgr1d65) | backlog | `plans serve` decides when to serve a plan. This plan only allow-lists the existing `roborepo web --detach` and `web stop`, which `plans serve` can call. No sequencing constraint. Its allow-listed `plans serve` is the recommended way to start a worktree's own portal build, which this plan leaves out |
 | GitHub Integration Part 02 (f0jwe76j) | backlog | Its portable Auto-fix skill reads checks and threads with raw `gh`. It should call `delivery ci` and `delivery review-threads` once Phase 3 lands |
 | GitHub Integration Part 03 (developer-runtime-remote-branch-status) | backlog | Its PR and CI lookup is a forge read like `delivery ci`. Recommended: both live in `modules/forge/providers/github/pull-requests.mjs` (that plan still names `modules/forge/github.mjs`, which no longer exists), and whichever lands first adds the method |
 | Start a delivery worktree from a named base branch (r7zlk6zh) | backlog | Unaffected; `plans start` creating its own worktree is left out of this plan |
