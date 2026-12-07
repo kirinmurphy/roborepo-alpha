@@ -1,0 +1,13 @@
+{
+  "path": ["plans", "skill-gate"],
+  "kind": "internal",
+  "title": "Hold plan-store writes until required skills load",
+  "description": "Hook command: read a harness's shell-tool hook input on standard input and print the output that refuses a plan-store write while a loaded plan-suite skill's always-required skills are not loaded",
+  "usage": "roborepo plans skill-gate --harness <id>",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/plans-command.mjs",
+    "export": "plansCommand",
+    "prependArgs": ["skill-gate"]
+  }
+}

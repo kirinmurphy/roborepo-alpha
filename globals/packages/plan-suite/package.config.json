@@ -145,7 +145,14 @@
     {
       "type": "hooks",
       "source": "hooks-claude.json",
-      "harness": "claude"
+      "harness": "claude",
+      "scripts": ["hooks/plan-skill-gate.mjs"]
+    },
+    {
+      "type": "hooks",
+      "source": "hooks-codex.json",
+      "harness": "codex",
+      "scripts": ["hooks/plan-skill-gate.mjs"]
     }
   ]
 }

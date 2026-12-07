@@ -17,6 +17,7 @@ import { transitionPlan } from "../../modules/plan-suite/transition.mjs";
 import { stopPlanServers } from "../../modules/plan-suite/stop-servers.mjs";
 import { repairPlansMissingFrontmatter } from "../../modules/plan-suite/repair.mjs";
 import { plansSessionTitleCommand } from "./plans-session-title.mjs";
+import { plansSkillGateCommand } from "./plans-skill-gate.mjs";
 import { identifyRepositoryRoot } from "./repository-source-refresh.mjs";
 
 const PLANS_USAGE = [
@@ -34,6 +35,7 @@ const PLANS_USAGE = [
   "       roborepo plans sync-base [--continue] [--base <branch>] [--json]",
   "       roborepo plans stop-servers <plan> [--dry-run] [--json]",
   "       roborepo plans session-title --harness <id>   (hook: reads the hook input on stdin)",
+  "       roborepo plans skill-gate --harness <id>      (hook: reads the hook input on stdin)",
   "       roborepo plans repair <root> [--dry-run]",
   "       roborepo plans order place <plan> [--top|--bottom] [--json]",
 ].join("\n");
@@ -57,6 +59,7 @@ export function plansCommand(args) {
   if (sub === "sync-base") return plansSyncBaseCommand(rest);
   if (sub === "stop-servers") return plansStopServersCommand(rest);
   if (sub === "session-title") return plansSessionTitleCommand(rest);
+  if (sub === "skill-gate") return plansSkillGateCommand(rest);
   console.error(`unknown: roborepo plans ${sub ?? ""}`.trim());
   console.error(PLANS_USAGE);
   process.exit(2);

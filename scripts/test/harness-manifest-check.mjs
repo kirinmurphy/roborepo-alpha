@@ -101,6 +101,7 @@ const completeAdapters = {
   transcripts: { locate() {}, parse() {} },
   session: { launch() {} },
   sessionTitle: { readHookInput() {}, hookOutput() {} },
+  pairedSkillGate: { readHookInput() {}, loadedSkills() {}, denyOutput() {} },
 };
 const claudeManifest = loadFixture("valid-claude.json");
 const provider = defineHarnessProvider({ manifest: claudeManifest, adapters: completeAdapters });
@@ -189,6 +190,25 @@ assertThrows(
   assert(output.hookSpecificOutput.hookEventName === "UserPromptSubmit" && output.hookSpecificOutput.sessionTitle === "/plan-review: X",
     "Claude's hook output sets sessionTitle on UserPromptSubmit");
   assert(!getHarnessProvider("codex").manifest.capabilities.includes("session-title"), "codex does not declare session-title");
+}
+
+// paired-skill-gate: both harnesses declare it with complete adapters. Their behavior against
+// fixture hook input and transcripts is checked in plans-skill-gate-check.mjs.
+{
+  const { getHarnessProvider } = await import("../harnesses/registry.mjs");
+  for (const id of ["claude", "codex"]) {
+    const harness = getHarnessProvider(id);
+    assert(harness.manifest.capabilities.includes("paired-skill-gate"), `${id} declares paired-skill-gate`);
+    validateCapabilityAdapters(harness.manifest.capabilities, harness.adapters);
+    const output = JSON.parse(harness.adapters.pairedSkillGate.denyOutput({ reason: "r" }));
+    assert(output.hookSpecificOutput.hookEventName === "PreToolUse" && output.hookSpecificOutput.permissionDecision === "deny"
+      && output.hookSpecificOutput.permissionDecisionReason === "r", `${id}'s deny output refuses the PreToolUse call with the reason`);
+  }
+  assertThrows(
+    () => validateCapabilityAdapters(["paired-skill-gate"], { pairedSkillGate: { readHookInput() {}, denyOutput() {} } }),
+    "loadedSkills",
+    "paired-skill-gate without loadedSkills",
+  );
 }
 
 console.log("ok: harness manifest and schema checks passed");

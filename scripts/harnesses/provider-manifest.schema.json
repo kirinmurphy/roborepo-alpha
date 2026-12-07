@@ -103,7 +103,8 @@
         "telemetry-transcripts",
         "session-launch",
         "session-resume",
-        "session-title"
+        "session-title",
+        "paired-skill-gate"
       ]
     },
     "detection": {

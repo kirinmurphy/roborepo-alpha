@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// The plan-suite paired-skill gate: which commands it holds, the required set it reads from
+// SKILL.md, each harness adapter against fixture hook input and transcripts, the fail-open paths,
+// the real CLI, and the prefilter hook script that fronts it.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { GATED_SUBCOMMANDS, alwaysRequiredSkills, gatedSubcommand, missingRequiredSkills } from "../../modules/plan-suite/skill-gate.mjs";
+import { plansSkillGateCommand, skillGateHookOutput } from "../cli/plans-skill-gate.mjs";
+import { getHarnessProvider } from "../harnesses/registry.mjs";
+import { codexPairedSkillGate } from "../harnesses/codex/paired-skill-gate.mjs";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "plans-skill-gate-"));
+const write = (name, text) => {
+  const file = path.join(tmp, name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+};
+const jsonl = (records) => `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
+
+// --- Which commands are held ------------------------------------------------------------------
+
+for (const sub of ["save", "approve", "promote", "start", "submit", "reopen", "close", "archive"]) {
+  assert.ok(GATED_SUBCOMMANDS.includes(sub), `${sub} is gated`);
+}
+assert.equal(gatedSubcommand("roborepo plans promote abc --json"), "promote");
+assert.equal(gatedSubcommand("cd /x && roborepo plans save $TMPDIR/p.md --json"), "save", "a chained command is found");
+assert.equal(gatedSubcommand("ROBOREPO_X=1 env roborepo plans submit abc"), "submit", "leading assignments and prefix words are skipped");
+assert.equal(gatedSubcommand("/usr/local/bin/roborepo plans close abc"), "close", "a path to roborepo counts");
+assert.equal(gatedSubcommand("roborepo plans show abc"), null, "a read is not gated");
+assert.equal(gatedSubcommand("roborepo plans validate abc --json"), null);
+assert.equal(gatedSubcommand('git commit -m "roborepo plans save"'), null, "naming the command in another command's text is not running it");
+assert.equal(gatedSubcommand("echo roborepo plans save"), null);
+assert.equal(gatedSubcommand(""), null);
+assert.equal(gatedSubcommand(undefined), null);
+
+// --- The required set -------------------------------------------------------------------------
+
+const table = (rows) => `# Skill\n\n## Paired Skills\n\n| Skill | Relationship | Load when | Contributes |\n| --- | --- | --- | --- |\n${rows.join("\n")}\n\n## Next\n`;
+const skillsRoot = path.join(tmp, "skills");
+write("skills/plan-x/SKILL.md", table([
+  "| `always-a` | requires | **Always**: every run | x |",
+  "| `anchored-b` | requires | At step 5 | x |",
+  "| `optional-c` | recommends | Always | x |",
+]));
+write("skills/plan-y/SKILL.md", table(["| `always-d` | requires | Always | x |"]));
+write("skills/plan-none/SKILL.md", "# No table\n");
+assert.deepEqual(alwaysRequiredSkills(skillsRoot), new Map([["plan-none", []], ["plan-x", ["always-a"]], ["plan-y", ["always-d"]]]),
+  "only Always requires rows count; anchored and recommends rows do not");
+assert.deepEqual(missingRequiredSkills(["plan-x"], { skillsRoot }), [{ skill: "plan-x", missing: ["always-a"] }]);
+assert.deepEqual(missingRequiredSkills(["plan-x", "always-a"], { skillsRoot }), []);
+assert.deepEqual(missingRequiredSkills(["plan-x", "plan-y", "always-a"], { skillsRoot }), [{ skill: "plan-y", missing: ["always-d"] }],
+  "the set is the union over every loaded lifecycle skill");
+assert.deepEqual(missingRequiredSkills(["always-a", "other"], { skillsRoot }), [], "no lifecycle skill loaded, nothing required");
+
+const real = alwaysRequiredSkills();
+for (const skill of ["plan-promote", "plan-execute", "plan-review", "plan-close", "plan-archive"]) {
+  assert.ok(real.get(skill)?.length > 0, `${skill} has Always required skills`);
+}
+assert.deepEqual(real.get("plan-write"), [], "plan-write anchors every row");
+assert.ok(real.get("plan-promote").includes("test-harness"));
+
+// --- Claude adapter ---------------------------------------------------------------------------
+
+const claudeTranscript = write("claude.jsonl", jsonl([
+  { type: "api-request-shape", shape: { system: "<command-name>/plan-y</command-name> and Skill always-d" } },
+  { type: "user", message: { role: "user", content: "<command-message>plan-x</command-message>\n<command-name>/plan-x</command-name>\n<command-args>p</command-args>" } },
+  { type: "user", message: { role: "user", content: [{ type: "tool_result", content: "<command-name>/always-a</command-name>" }] } },
+  { type: "system", subtype: "compact_boundary" },
+  { type: "assistant", message: { content: [{ type: "text", text: "loading" }, { type: "tool_use", name: "Skill", input: { skill: "other" } }] } },
+  "not json",
+]));
+const claude = getHarnessProvider("claude");
+assert.deepEqual(claude.adapters.pairedSkillGate.loadedSkills({ transcriptPath: claudeTranscript }).sort(), ["other", "plan-x"],
+  "a typed slash command and a Skill call count; tool results and non-message records do not");
+
+const claudeInput = (command, transcriptPath = claudeTranscript, tool = "Bash") =>
+  JSON.stringify({ tool_name: tool, tool_input: { command }, transcript_path: transcriptPath, session_id: "s" });
+
+const denied = skillGateHookOutput({ harness: "claude", input: claudeInput("roborepo plans promote p"), skillsRoot });
+const deny = JSON.parse(denied).hookSpecificOutput;
+assert.equal(deny.hookEventName, "PreToolUse");
+assert.equal(deny.permissionDecision, "deny");
+assert.match(deny.permissionDecisionReason, /plan-x requires always-a/, "the refusal names the lifecycle skill and the missing skill");
+assert.match(deny.permissionDecisionReason, /recheck the work/);
+
+const loadedAll = write("claude-loaded.jsonl", jsonl([
+  { type: "user", message: { content: "<command-name>/plan-x</command-name>" } },
+  { type: "assistant", message: { content: [{ type: "tool_use", name: "Skill", input: { skill: "always-a" } }] } },
+]));
+assert.equal(skillGateHookOutput({ harness: "claude", input: claudeInput("roborepo plans promote p", loadedAll), skillsRoot }), null, "all loaded: allowed");
+
+const missingFile = path.join(tmp, "missing.jsonl");
+assert.equal(skillGateHookOutput({ harness: "claude", input: claudeInput("roborepo plans show p", missingFile), skillsRoot }), null,
+  "an ungated command is allowed without reading the transcript");
+assert.equal(skillGateHookOutput({ harness: "claude", input: claudeInput("roborepo plans promote p", missingFile, "Read"), skillsRoot }), null,
+  "a tool that runs no shell command is not gated");
+const noLifecycle = write("claude-none.jsonl", jsonl([{ type: "assistant", message: { content: [{ type: "tool_use", name: "Skill", input: { skill: "always-a" } }] } }]));
+assert.equal(skillGateHookOutput({ harness: "claude", input: claudeInput("roborepo plans save p.md", noLifecycle), skillsRoot }), null,
+  "a session that loaded no lifecycle skill is not gated");
+
+// --- Platform default and fail-open -----------------------------------------------------------
+
+const noCapability = { manifest: { capabilities: ["hooks"] }, adapters: {} };
+assert.equal(skillGateHookOutput({ harness: "fixture", input: claudeInput("roborepo plans promote p"), skillsRoot, provider: noCapability }), null,
+  "a provider without the capability runs no gate");
+assert.equal(skillGateHookOutput({ harness: "unknown", input: claudeInput("roborepo plans promote p"), skillsRoot }), null, "an unknown harness runs no gate");
+
+const printed = (args, input) => {
+  let out = "";
+  plansSkillGateCommand(args, { input, write: (text) => { out += text; } });
+  return out;
+};
+assert.equal(printed(["--harness", "claude"], "{not json"), "", "malformed input: silent allow");
+assert.equal(printed(["--harness", "claude"], claudeInput("roborepo plans promote p", missingFile)), "", "unreadable transcript: silent allow");
+assert.equal(printed(["--harness", "claude"], JSON.stringify({ tool_name: "Bash", tool_input: { command: "roborepo plans promote p" } })), "",
+  "no transcript path: silent allow");
+assert.equal(printed([], claudeInput("roborepo plans promote p")), "", "no harness argument: silent allow");
+
+// --- Codex adapter ----------------------------------------------------------------------------
+
+const codexTranscript = write("codex.jsonl", jsonl([
+  { type: "session_meta", payload: { id: "codex-s" } },
+  { type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "~/.codex/skills/always-d/SKILL.md" }] } },
+  { type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: "{\"cmd\":\"sed -n 1,200p /Users/me/.codex/skills/plan-y/SKILL.md\"}" } },
+  { type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: "await tools.exec_command({cmd:\"cat ~/.roborepo/skills/other/SKILL.md\"})" } },
+  { type: "response_item", payload: { type: "local_shell_call", action: { command: ["bash", "-lc", "cat skills/also/SKILL.md"] } } },
+]));
+const codex = getHarnessProvider("codex");
+assert.deepEqual(codex.adapters.pairedSkillGate.loadedSkills({ transcriptPath: codexTranscript }).sort(), ["also", "other", "plan-y"],
+  "any tool call naming a SKILL.md path counts; messages listing skill paths do not");
+
+const codexInput = (command, extra = {}) => JSON.stringify({ tool_name: "exec_command", tool_input: { command }, transcript_path: codexTranscript, session_id: "codex-s", ...extra });
+const codexRead = codex.adapters.pairedSkillGate.readHookInput(codexInput(["bash", "-lc", "cd x && roborepo plans submit p --json"]));
+assert.equal(gatedSubcommand(codexRead.command), "submit", "a shell argv's script is the command");
+const codexDenied = JSON.parse(skillGateHookOutput({ harness: "codex", input: codexInput("roborepo plans submit p"), skillsRoot })).hookSpecificOutput;
+assert.equal(codexDenied.permissionDecision, "deny");
+assert.match(codexDenied.permissionDecisionReason, /plan-y requires always-d/);
+
+const located = codexPairedSkillGate({ locate: (sessionId) => (sessionId === "codex-s" ? codexTranscript : null) });
+assert.deepEqual(located.loadedSkills(located.readHookInput(JSON.stringify({ tool_name: "shell", tool_input: { command: "x" }, session_id: "codex-s" }))).sort(),
+  ["also", "other", "plan-y"], "without a transcript path, the session id locates the rollout");
+assert.throws(() => located.loadedSkills({ transcriptPath: null, sessionId: "nope" }), /no transcript/);
+
+// --- The real CLI, against the shipped skills -------------------------------------------------
+
+const promoteOnly = write("claude-promote.jsonl", jsonl([{ type: "user", message: { content: "<command-name>/plan-promote</command-name>" } }]));
+const cli = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "plans", "skill-gate", "--harness", "claude"], {
+  input: claudeInput("roborepo plans promote p --json", promoteOnly),
+  encoding: "utf8",
+});
+assert.equal(cli.status, 0, cli.stderr);
+const cliReason = JSON.parse(cli.stdout).hookSpecificOutput.permissionDecisionReason;
+assert.match(cliReason, /plan-promote requires .*test-harness/, "the shipped plan-promote requires test-harness");
+
+// --- The prefilter hook script ----------------------------------------------------------------
+
+const prefilter = path.join(repoRoot, "globals/packages/plan-suite/hooks/plan-skill-gate.mjs");
+const fakeBin = path.join(tmp, "bin");
+const marker = path.join(tmp, "roborepo-started");
+write("bin/roborepo", `#!/bin/sh\necho "$@" > "${marker}"\ncat > /dev/null\necho '{"gate":"ran"}'\n`);
+fs.chmodSync(path.join(fakeBin, "roborepo"), 0o755);
+const runPrefilter = (input) => spawnSync(process.execPath, [prefilter, "claude"], {
+  input,
+  encoding: "utf8",
+  env: { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` },
+});
+
+const quiet = runPrefilter(claudeInput("npm test"));
+assert.equal(quiet.status, 0);
+assert.equal(quiet.stdout, "");
+assert.ok(!fs.existsSync(marker), "a command that does not name roborepo plans never starts roborepo");
+
+const relayed = runPrefilter(claudeInput("roborepo plans promote p"));
+assert.equal(relayed.status, 0);
+assert.equal(relayed.stdout.trim(), '{"gate":"ran"}', "the gate's output is relayed");
+assert.equal(fs.readFileSync(marker, "utf8").trim(), "plans skill-gate --harness claude");
+
+assert.equal(runPrefilter("").status, 0, "empty input exits 0");
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log("plans-skill-gate-check: ok");

@@ -52,7 +52,8 @@
     "telemetry-capture",
     "telemetry-rate-limits",
     "telemetry-transcripts",
-    "session-launch"
+    "session-launch",
+    "paired-skill-gate"
   ],
   "extensions": {
     "app": {
