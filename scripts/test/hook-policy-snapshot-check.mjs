@@ -28,7 +28,13 @@ const HOOKS = {
   codexPush: path.join(repoRoot, "globals/harnesses/codex/hooks/protected-branch-push.mjs"),
   codexPermissions: path.join(repoRoot, "globals/harnesses/codex/hooks/permission-check.mjs"),
   prune: path.join(repoRoot, "globals/system/hooks/claude/prune-side-session-notes.mjs"),
+  worktreeEntry: path.join(repoRoot, "globals/harnesses/claude/hooks/worktree-entry-trust.mjs"),
 };
+// Every hook RoboRepo installs, so a hook added later is held to the same rule without being named.
+const HOOK_FOLDERS = ["globals/system/hooks", "globals/harnesses/claude/hooks", "globals/harnesses/codex/hooks"];
+const allHookFiles = HOOK_FOLDERS.flatMap((folder) => fs.readdirSync(path.join(repoRoot, folder), { recursive: true })
+  .filter((name) => name.endsWith(".mjs") || name.endsWith(".js"))
+  .map((name) => path.join(repoRoot, folder, name)));
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-hook-snapshot-")));
 try {
@@ -40,6 +46,35 @@ try {
     for (const other of ["process.env.REPO_ROOT", "app-root.json", "install-state.json"]) {
       assert.ok(!source.includes(other), `${name} must not read policy or code through ${other}`);
     }
+  }
+  // A hook that loads code or reads RoboRepo state must be one of HOOKS above, which this check runs.
+  const named = new Set(Object.values(HOOKS));
+  for (const file of allHookFiles) {
+    const source = fs.readFileSync(file, "utf8");
+    const relative = path.relative(repoRoot, file);
+    for (const other of ["process.env.REPO_ROOT", "app-root.json", "install-state.json"]) {
+      assert.ok(!source.includes(other), `${relative} must not read policy or code through ${other}`);
+    }
+    if (/\bimport\(/.test(source)) assert.ok(named.has(file), `${relative} imports code at runtime: add it to HOOKS`);
+  }
+  // The modules hooks load, and everything they import or read beside themselves, stay inside the
+  // snapshot: a file outside it would load from the checkout the snapshot was copied from, or fail.
+  const inSnapshot = (relative) => HOOK_SNAPSHOT_ENTRIES.some((entry) => relative === entry || relative.startsWith(`${entry}/`));
+  const HOOK_LOADED_MODULES = ["modules/retention/index.mjs", "modules/repositories/worktree-folder.mjs"];
+  const pending = [...HOOK_LOADED_MODULES];
+  const visited = new Set();
+  while (pending.length) {
+    const relative = pending.pop();
+    if (visited.has(relative)) continue;
+    visited.add(relative);
+    assert.ok(inSnapshot(relative), `a hook loads ${relative}, which the hook snapshot does not hold`);
+    if (!relative.endsWith(".mjs")) continue;
+    const file = path.join(repoRoot, relative);
+    const source = fs.readFileSync(file, "utf8");
+    for (const match of [
+      ...source.matchAll(/(?:\bfrom|\bimport\(?)\s*["'](\.{1,2}\/[^"']+)["']/g),
+      ...source.matchAll(/new URL\(\s*["'](\.{1,2}\/[^"']+)["']\s*,\s*import\.meta\.url/g),
+    ]) pending.push(path.relative(repoRoot, path.resolve(path.dirname(file), match[1])));
   }
   // Codex's push guard is the same file as Claude's, so the delete case below covers both.
   assert.equal(fs.readFileSync(HOOKS.codexPush, "utf8"), fs.readFileSync(HOOKS.claudePush, "utf8"), "the two push guard copies are identical");

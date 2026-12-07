@@ -83,7 +83,7 @@ Runs `provider/worktree-entry-trust.mjs`. Claude Code raises a hard-coded safety
 any `EnterWorktree` target outside `<repo>/.claude/worktrees/`, and RoboRepo's worktrees live in
 the repo's worktree folder instead (`~/.worktrees/<repo name>` by default). The hook reads
 `tool_input.path` and `cwd`, asks the platform's `worktreeEntryDecision`
-(`modules/repositories/worktree-folder.mjs`, loaded from the app root in `~/.roborepo/app-root.json`),
+(`modules/repositories/worktree-folder.mjs`, loaded from the hook snapshot in `~/.roborepo/hook-snapshot/`),
 and answers `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
 only for a registered worktree of the same repo inside that folder. For anything else, and on any
 error, it prints nothing, so Claude shows its normal prompt. It never answers deny.

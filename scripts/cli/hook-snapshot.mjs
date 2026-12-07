@@ -25,9 +25,17 @@ import path from "node:path";
 export const HOOK_SNAPSHOT_DIRNAME = "hook-snapshot";
 // Relative to the application folder: the permission manifest, and each module folder a hook
 // imports. Add a module folder here when a hook starts importing from it.
+// hook-policy-snapshot-check.mjs fails when a snapshot module imports a file outside these entries.
 export const HOOK_SNAPSHOT_ENTRIES = Object.freeze([
   "manifests/inventory/agent-permissions.json",
   "modules/retention",
+  // The EnterWorktree trust hook's worktreeEntryDecision (modules/repositories/worktree-folder.mjs)
+  // and what it imports, including the files they read beside themselves.
+  "modules/repositories",
+  "modules/plan-suite",
+  "modules/forge",
+  "scripts/cli/markdown-render.mjs",
+  "manifests/platform/plan-lifecycle.json",
 ]);
 
 // Relative to the application folder: everything that decides what an agent may do without a

@@ -2176,6 +2176,11 @@ function quotesClose(text) {
 const POLICY_ENTRIES = [
   'manifests/inventory/agent-permissions.json',
   'modules/retention',
+  'modules/repositories',
+  'modules/plan-suite',
+  'modules/forge',
+  'scripts/cli/markdown-render.mjs',
+  'manifests/platform/plan-lifecycle.json',
   'globals/system/hooks',
   'globals/system/git-hooks',
   'globals/harnesses/claude/hooks',
