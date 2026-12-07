@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: Run /plan-review on this plan to review the wrap-up command, the two skills, and the fixes made after the validation loop's cap; then decide whether the remote-branch deletion should be conditional on the checked tip.
+next_action: Run /plan-review on this plan to review the wrap-up command, the two skills, and the fixes made after the validation loop's cap, including the conditional remote-branch delete (0ee63636).
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -370,6 +370,7 @@ Acceptance:
 - CI fixes after the loop (not revalidated by a Validator; `/plan-review` covers them): 26874e34 skips wrap-up in the bare dry-run purity sweep; 6a1d57a3 rewords a test probe the main-module guard grep flagged; 9265556c expects `quick-change-close` in Development Workflows. Review-comment fixes in 99fb8006.
 - CI on PR #135 at 99fb8006: check (ubuntu-latest) pass, check (macos-latest) pass after one `roborepo delivery retry-ci` (the first attempt failed in an unrelated Portal UI Playwright teardown, `route.fetch: Test ended`, in a Tokens-page spec), windows-installer pass.
 - Handoff after review: merged main at e62d50fa (Gemini retirement: dropped the new command's Gemini output; paired-skill rule: anchored the `merged-pr-wrapup` row to step 9). 9 PR review comments fixed in 31cb9e12, not revalidated by a Validator. Checks at 31cb9e12: delivery-wrap-up (33), delivery-update-main, delivery-post-merge-commands, 21 plan-suite and worktree suites, doctor: all exit 0. CI on PR #135 at 31cb9e12: check (ubuntu-latest), check (macos-latest), windows-installer pass. Local `package-catalog-check` fails on main too (tighten ordering), not from this branch.
+- Conditional remote-branch delete in 0ee63636 (not revalidated by a Validator): delivery-wrap-up (34), forge-provider-contract, delivery-synthetic-provider, delivery-operations, docs-reference, plan-suite-skills, cli-command-catalog, worktree-lifecycle all exit 0. Live on github.com with a throwaway branch: wrong expected commit gives `moved` and the branch stayed; right commit gives `deleted`; again gives `already-gone`.
 
 ## Risks
 
@@ -468,3 +469,4 @@ Acceptance:
 | `docs/user/guides/setup-and-daily-use.md` | Add `/quick-change-close` as the step after a quick change's pull request merges |
 | `docs/internal/cli-internals.md` | Under "Git host calls", add the three new `pull-requests` methods and `modules/delivery/wrap-up.mjs` |
 | `docs/internal/skills-and-commands.md` | Add `/quick-change-close` -> `quick-change-close`, and `merged-pr-wrapup` as a dependency of `plan-suite` |
+- 2026-12-07 (user decision): The remote branch is deleted only while it is at the commit wrap-up checked. The host does the check and the delete as one step (GitHub `updateRefs` with `beforeOid`); a branch that moved is kept and its row is `refused`, and cleanup still runs because landing is proven. Instead of: deleting by name after the post-merge commands and server stop, which could delete a push made in between.
