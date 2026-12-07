@@ -1,6 +1,6 @@
 ---
 id: 85symnc6
-next_action: Approved; merge kirinmurphy/roborepo-alpha#134, then run /plan-close on this plan.
+next_action: Review is complete at the resolved base merge; the human approves the new commit through /plan-review, then merges kirinmurphy/roborepo-alpha#134 and runs /plan-close.
 blocked_by: []
 depends_on: []
 related: ["glaslex3", "permva27", "qvcupvu0"]
@@ -256,6 +256,11 @@ orchestration of the same check files.
   in a Gemini CLI session. The CLI is not installed here, Gemini is being retired in
   kirinmurphy/roborepo-alpha#132, and `agent-permission-defaults-check.mjs` already asserts the
   rendered Gemini allow rule.
+- **Base merge conflict on the Gemini permission file resolved by keeping main's deletion (2026-12-06).**
+  Main retired Gemini (kirinmurphy/roborepo-alpha#132) and deleted
+  `generated/gemini/policies/generated-permissions.toml`; this branch had added the
+  `check:prose` rule to it. With Gemini gone the rule has no file to live in; the manifest entry
+  still renders for Claude and Codex.
 
 ## Review
 
@@ -281,11 +286,20 @@ orchestration of the same check files.
   `prose-checks-runner-check.mjs`, and `orphan-test-check.mjs` passed there; CI green at
   68ffb302987966d4786f06eff3a753f44e8bc4a2 (check ubuntu-latest, check macos-latest,
   windows-installer).
+- Base sync 2026-12-06: merge of main 265a286e (Gemini retirement) at
+  bf1aa7f0c60eaae6b6d3133ce4a2f0457eb9ae5e needed one hand resolution: modify/delete conflict on
+  `generated/gemini/policies/generated-permissions.toml`, resolved by deleting it (identical to main
+  for that path). Scoped review of that path: no findings.
+- At bf1aa7f0c60eaae6b6d3133ce4a2f0457eb9ae5e: `render-agent-permissions.mjs --check`,
+  `npm run check:prose` (3/3), `prose-checks-runner-check.mjs`, `orphan-test-check.mjs`, and
+  `agent-permission-defaults-check.mjs` (Claude and Codex) passed. CI green at
+  bf1aa7f0c60eaae6b6d3133ce4a2f0457eb9ae5e (check ubuntu-latest, check macos-latest,
+  windows-installer).
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: 53b4f7f6d341af1af40e8e78d62f4cb8f42d2259
-- Base commit: 6f420d7ffe25c093eb0124d01c9c0df9848c73e5
+- Reviewed implementation commit: bf1aa7f0c60eaae6b6d3133ce4a2f0457eb9ae5e
+- Base commit: 265a286e52a48bfe8a7f6a4c56b3f1206665d53a
 
 ### Approval
 - Decision: approved
