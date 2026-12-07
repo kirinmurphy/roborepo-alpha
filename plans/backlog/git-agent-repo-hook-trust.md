@@ -232,6 +232,10 @@ fail on `main`; the others guard behavior that works today:
 | Every `temporaryLocations` folder in the manifest | Covered by the chain's fixed list | Regression |
 | `roborepo git trust` | Prints that agents can now run the repository's hooks outside the sandbox | Regression |
 | Push after `roborepo git trust` | Its `pre-push` runs | Guard |
+| Push after `roborepo git untrust` | Its `pre-push` does not run | Regression |
+| `roborepo git trusted` after `trust` | Lists the repository | Regression |
+| Checkout whose top level path holds a newline | Does not run | Regression |
+| Chain run through a linked `~/.claude` | Finds the trust file and the temporary folders under the real home folder | Guard |
 | Push from a linked worktree of a trusted repository, absolute or relative paths | Runs | Guard |
 | Same push without the agent settings | Runs, trusted or not | Guard |
 
@@ -297,7 +301,8 @@ Both questions block only `/plan-promote`.
   hook" describes the trust check, the recorded-worktree check, and the skip line; the push guard's
   transport ask gains the local-destination case.
 - `docs/user/reference/claude-hooks.md`: the Git hooks paragraph says an untrusted repository's
-  hooks do not run for agents and how to trust one; the push hook's list of asks gains a push to a
+  hooks do not run for agents, how to trust one, and that trusting a repository whose hooks live in
+  the checkout lets agents run them outside the sandbox again; the push hook's list of asks gains a push to a
   local folder.
 - `docs/user/reference/roborepo-cli.md`: the three new `roborepo git` commands.
 - `docs/user/reference/repositories.md`: the worktree-cleanup hook runs for agents only in a
