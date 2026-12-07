@@ -41,7 +41,9 @@ function remotes(commonDir) {
 
 // The same branches the protected-branch hooks refuse to push or merge into: main, master, each
 // remote's recorded default branch, and ROBOREPO_PROTECTED_BRANCHES. The plans store branch is
-// left out; the store's own grants write it.
+// left out; the store's own grants write it. Unlike the hooks, which read these when they run, this
+// list is fixed when `roborepo update` renders the profile: a default branch recorded or changed
+// later is protected from the next update on.
 function protectedBranches(commonDir, env) {
   const names = new Set(["main", "master"]);
   for (const name of (env.ROBOREPO_PROTECTED_BRANCHES || "").split(",")) {
