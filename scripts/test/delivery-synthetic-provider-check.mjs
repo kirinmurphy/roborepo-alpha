@@ -34,7 +34,7 @@ try {
   // "acme": declares the four delivery capabilities under test. Paths are deliberately NOT
   // claude/codex-shaped (~/.acme, AGENT.md) so any code that guesses a filename from a
   // hardcoded table instead of reading the manifest resolves the wrong path and fails visibly.
-  // Fabricated providers. Paths are deliberately NOT claude/codex/gemini-shaped (~/.acme, AGENT.md)
+  // Fabricated providers. Paths are deliberately NOT claude/codex-shaped (~/.acme, AGENT.md)
   // so any code that guesses a filename from a hardcoded table instead of reading the manifest
   // resolves the wrong path and fails visibly. "acme" uses the platform's default worktree trust;
   // "zeta" overrides it with its own answer, which must replace the default rather than add to it.

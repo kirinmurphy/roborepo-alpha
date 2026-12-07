@@ -424,7 +424,6 @@ uses to replace the default:
 | Default (no override) | `renderPermissionsTo` passes the trusted roots from `scripts/harnesses/permission-workspace-roots.mjs` (the worktree folder plus the plans config's extra `workspaceRoots`) to `permissions.render` as `options.workspaceRoots` |
 | Codex | The default, which its render turns into sandbox workspace roots |
 | Claude | Override returning `[]`: the `EnterWorktree` safety check ignores every rendered setting, so the `PermissionRequest` hook `globals/harnesses/claude/hooks/worktree-entry-trust.mjs` asks `worktreeEntryDecision` at runtime and answers allow or nothing |
-| Gemini | Override returning `[]`: its policy has no workspace roots, so entering a worktree prompts as before |
 
 A provider without an override renders per repository, so doctor's drift preview skips it from
 other folders. `scripts/test/delivery-synthetic-provider-check.mjs` proves a fabricated provider

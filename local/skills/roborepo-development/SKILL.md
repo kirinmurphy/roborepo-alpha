@@ -250,7 +250,7 @@ pattern; `roborepo delivery worktree` and `roborepo delivery update-main` are wo
 2. Define the command under `manifests/platform/cli/command-definitions/`.
 3. Add it to a `commands` behavior in `manifests/inventory/agent-permissions.json`, usually an
    existing `allow` one such as `guarded-delivery`. That one entry renders Claude's allow rule,
-   Codex's and Gemini's command approval, and the Config panel row. Re-render with
+   Codex's command approval, and the Config panel row. Re-render with
    `node scripts/build/render-agent-permissions.mjs`.
 4. Check each harness's sandbox separately, in that harness's provider:
    - **Claude:** if the command cannot run inside Claude's sandbox, add its subcommand to
