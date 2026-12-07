@@ -106,8 +106,9 @@ permission hooks, the hook wiring (`hooks-claude.json`, `hooks-codex.json`), and
 harness config under `generated/` that the installer merges into each harness home. The push guard hook asks before `roborepo update` (Codex: refuses it) while
 those files in `appRoot` differ from the record, so a merge that leaves the policy alone updates
 with no prompt and one that changes it, or an agent's edit, needs the developer. The record keeps
-naming that folder until it is gone; then the next CLI run moves it to the new install folder (npm
-reinstalls under a new Node version) and keeps the approved digests. The check and the copy are two steps: a background
+naming that folder until a CLI run from the folder `roborepo` on PATH resolves to (a new install
+after a Node upgrade) moves it there, or until the folder is gone; either keeps the approved digests.
+A run from any other folder, such as a worktree's `node scripts/cli/main.mjs`, leaves it put. The check and the copy are two steps: a background
 process that swaps the files between them goes unseen until the next update. A hook with no snapshot has no policy: the Claude write-scope hook
 defers to the static rules, and the Codex permission hook denies shell commands until
 `roborepo update` writes one. `scripts/cli/hook-snapshot.mjs` lists what the snapshot holds.

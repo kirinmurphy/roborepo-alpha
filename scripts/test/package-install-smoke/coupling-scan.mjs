@@ -20,8 +20,8 @@ export function assertNoSourceCoupling(homeDir, checkoutPath) {
 //   package's manifests live. Every CLI run rewrites it when the install directory has moved, and a
 //   stale value only makes the hooks defer, as they would with no record.
 // - applied-policy.json, in the hook snapshot, tells the push guard which folder's policy files to
-//   compare with the digests the last update applied. A CLI run moves it to the install directory
-//   once the folder it names is gone, so it never names a removed folder for long.
+//   compare with the digests the last update applied. A CLI run from the install directory that
+//   PATH's `roborepo` resolves to moves it there, as does any run once the folder it names is gone.
 // Generated harness files and workspace records must never hold the path.
 const STATE_POINTER_FILES = new Set(["install-state.json", "app-root.json", "applied-policy.json"]);
 

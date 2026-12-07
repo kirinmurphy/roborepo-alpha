@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   APPLIED_POLICY_FILENAME, HOOK_SNAPSHOT_DIRNAME, HOOK_SNAPSHOT_ENTRIES, POLICY_ENTRIES, POLICY_GUARDED_COMMANDS,
-  hookSnapshotDir, policyFileDigests, relocateAppliedPolicy, writeHookSnapshot,
+  hookSnapshotDir, pathResolvedAppRoot, policyFileDigests, relocateAppliedPolicy, writeHookSnapshot,
 } from "../cli/hook-snapshot.mjs";
 import { snapshotManifestPath } from "./lib/hook-snapshot.mjs";
 
@@ -300,7 +300,7 @@ try {
     const approved = JSON.parse(fs.readFileSync(recordFile, "utf8")).files;
     const moved = path.join(tmp, "policy-app-moved");
     fs.cpSync(app, moved, { recursive: true });
-    relocateAppliedPolicy(policyState, moved);
+    relocateAppliedPolicy(policyState, moved, { installedAppRoot: app });
     assert.equal(JSON.parse(fs.readFileSync(recordFile, "utf8")).appRoot, app, "a run from another folder leaves the record in place");
     const manifestFile = path.join(app, "manifests/inventory/agent-permissions.json");
     const manifestText = fs.readFileSync(manifestFile, "utf8");
@@ -308,17 +308,42 @@ try {
     assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "ask", "an edit in the recorded folder still asks after a run from elsewhere");
     fs.writeFileSync(manifestFile, manifestText);
 
-    // npm moves the application folder when it reinstalls under a new Node version, removing the old
-    // one. The next CLI run points the record at the new folder and keeps the approved digests, so
-    // an unchanged policy still needs no prompt, and an edit at the new location still asks.
-    fs.rmSync(app, { recursive: true, force: true });
-    relocateAppliedPolicy(policyState, moved);
+    // A Node upgrade under nvm, fnm or Volta installs a new folder and keeps the old one. The first
+    // run from the folder PATH's `roborepo` now resolves to points the record there and keeps the
+    // approved digests, so an unchanged policy still needs no prompt, and an edit there still asks.
+    relocateAppliedPolicy(policyState, moved, { installedAppRoot: moved });
     const relocated = JSON.parse(fs.readFileSync(recordFile, "utf8"));
-    assert.equal(relocated.appRoot, moved, "the record follows an application folder that moved");
+    assert.equal(relocated.appRoot, moved, "the record follows the folder PATH's roborepo runs from");
     assert.deepEqual(relocated.files, approved, "and keeps the digests the last update applied");
     assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "defer", "a moved, unchanged policy needs no prompt");
-    fs.appendFileSync(path.join(moved, "manifests/inventory/agent-permissions.json"), " ");
+    const movedManifest = path.join(moved, "manifests/inventory/agent-permissions.json");
+    const movedText = fs.readFileSync(movedManifest, "utf8");
+    fs.appendFileSync(movedManifest, " ");
     assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "ask", "an edit in the moved folder asks");
+    fs.writeFileSync(movedManifest, movedText);
+
+    // When the recorded folder is gone (npm replaced it in place), any run moves the record.
+    const third = path.join(tmp, "policy-app-third");
+    fs.cpSync(moved, third, { recursive: true });
+    fs.rmSync(moved, { recursive: true, force: true });
+    relocateAppliedPolicy(policyState, third, { installedAppRoot: null });
+    assert.equal(JSON.parse(fs.readFileSync(recordFile, "utf8")).appRoot, third, "a record naming a removed folder follows the next run");
+
+    // PATH's roborepo resolves through symlinks to the folder holding its bin/roborepo; the first
+    // executable one wins, and one that is not a bin/roborepo link tells nothing.
+    const pathBin = path.join(tmp, "path-bin");
+    fs.mkdirSync(pathBin);
+    fs.symlinkSync(path.join(third, "bin", "roborepo"), path.join(pathBin, "roborepo"));
+    fs.mkdirSync(path.join(third, "bin"), { recursive: true });
+    fs.writeFileSync(path.join(third, "bin", "roborepo"), "#!/bin/sh\n", { mode: 0o755 });
+    const emptyBin = path.join(tmp, "empty-bin");
+    fs.mkdirSync(emptyBin);
+    assert.equal(pathResolvedAppRoot([emptyBin, pathBin].join(path.delimiter)), fs.realpathSync(third), "PATH's roborepo names its application folder");
+    const shimBin = path.join(tmp, "shim-bin");
+    fs.mkdirSync(shimBin);
+    fs.writeFileSync(path.join(shimBin, "roborepo"), "#!/bin/sh\n", { mode: 0o755 });
+    assert.equal(pathResolvedAppRoot([shimBin, pathBin].join(path.delimiter)), null, "a roborepo that is not a bin/roborepo link names nothing");
+    assert.equal(pathResolvedAppRoot(emptyBin), null, "no roborepo on PATH names nothing");
   }
 
   // --- With no snapshot a hook has no policy, whatever else names a checkout --------------------

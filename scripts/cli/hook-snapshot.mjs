@@ -106,13 +106,43 @@ export function policyFileDigests(appRoot) {
   return digests;
 }
 
-// Points the applied-policy record at `appRoot` when the folder it names is gone (npm removes it
-// when it reinstalls under a new Node version), leaving the approved digests as they are. Every
-// CLI run calls this. While the recorded folder still exists the record stays put, even when this
-// run comes from another folder (a worktree's `node scripts/cli/main.mjs`): the push guard must
-// keep comparing the folder `roborepo update` applies from, or an edit there would go unasked. A
-// missing or unreadable record is left alone; only a snapshot writer creates one.
-export function relocateAppliedPolicy(stateRoot, appRoot) {
+// The application folder of the `roborepo` the shell finds first on `envPath`: the folder holding
+// the `bin/roborepo` it resolves to, through any symlinks (npm's global bin, ~/.local/bin). That is
+// the folder an agent's `roborepo update` applies from. Null when PATH holds no `roborepo`, or the
+// first one is not a link to a `bin/roborepo` (a Windows shim), so the caller cannot tell.
+export function pathResolvedAppRoot(envPath = process.env.PATH ?? "") {
+  for (const dir of envPath.split(path.delimiter)) {
+    if (!dir) continue;
+    let real;
+    try {
+      real = fs.realpathSync(path.join(dir, "roborepo"));
+      if (!fs.statSync(real).isFile()) continue;
+      fs.accessSync(real, fs.constants.X_OK);
+    } catch {
+      continue;
+    }
+    if (path.basename(real) !== "roborepo" || path.basename(path.dirname(real)) !== "bin") return null;
+    return path.dirname(path.dirname(real));
+  }
+  return null;
+}
+
+const sameFolder = (a, b) => {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return false;
+  }
+};
+
+// Points the applied-policy record at `appRoot`, leaving the approved digests as they are, when
+// `appRoot` is now the folder `roborepo update` applies from: the `roborepo` on PATH resolves to it
+// (a Node upgrade under nvm, fnm or Volta installs a new folder and keeps the old one), or the
+// recorded folder is gone. Every CLI run calls this. A run from any other folder (a worktree's
+// `node scripts/cli/main.mjs`) leaves the record put, so the push guard keeps comparing the folder
+// the next `roborepo update` applies from, and an edit there still asks. A missing or unreadable
+// record is left alone; only a snapshot writer creates one.
+export function relocateAppliedPolicy(stateRoot, appRoot, { installedAppRoot = pathResolvedAppRoot() } = {}) {
   const file = path.join(hookSnapshotDir(stateRoot), APPLIED_POLICY_FILENAME);
   let record;
   try {
@@ -121,7 +151,9 @@ export function relocateAppliedPolicy(stateRoot, appRoot) {
     return;
   }
   if (!record || typeof record !== "object" || record.appRoot === appRoot) return;
-  if (typeof record.appRoot === "string" && fs.existsSync(record.appRoot)) return;
+  const recordedGone = typeof record.appRoot !== "string" || !fs.existsSync(record.appRoot);
+  const installed = typeof installedAppRoot === "string" && sameFolder(installedAppRoot, appRoot);
+  if (!recordedGone && !installed) return;
   const temp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(temp, JSON.stringify({ ...record, appRoot }, null, 2) + "\n");
