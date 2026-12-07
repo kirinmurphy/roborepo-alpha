@@ -16,9 +16,10 @@ import { repositoryGitDirs } from "../../../modules/plan-suite/plan-store.mjs";
 // worktree warns that it cannot write `packed-refs.lock` and exits 0; deleting a branch held only
 // in `packed-refs` fails.
 //
-// `worktrees/**` also makes each worktree's `commondir` and `config.worktree` writable, which can
-// point a later unsandboxed Git run at another Git directory. That adds no new route: each
-// worktree's own `.git` pointer file, under the writable worktree folder, can already do the same.
+// `worktrees/**` also makes each worktree's `commondir` writable, which can point a later
+// unsandboxed Git run at another Git directory. That adds no new route: each worktree's own `.git`
+// pointer file, under the writable worktree folder, can already do the same. Its `config.worktree`
+// is writable too, and takes effect only if the read-only common `config` enables worktree config.
 //
 // Each remote's `HEAD` stays read-only too: the protected-branch push guards read the remote's
 // default branch from it, so repointing it would let a push to that branch through.
