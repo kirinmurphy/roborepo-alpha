@@ -182,8 +182,14 @@ export function buildPrompt(command, selectedPlans, { mode = "repository-aware" 
   }
   return [
     ...commandLines,
-    ...plans.map((item) => `Work with plan \`${item.plan.id || item.plan.title}\` at \`${item.plan.relativePath}\` in repository \`${item.repository.name}\`.`),
+    ...plans.map((item) => `Work with plan ${promptPlanName(item.plan)} at \`${item.plan.relativePath}\` in repository \`${item.repository.name}\`.`),
   ].join("\n");
+}
+
+// A prompt names its plan by H1 title and id as well as path, so a reader sees which plan it is
+// without looking the id up; the session title line may cut the title short.
+function promptPlanName(plan) {
+  return `"${plan.title}"${plan.id ? ` (\`${plan.id}\`)` : ""}`;
 }
 
 // One plan with a plan command gets a title line, which names the session's stage for the agent and
