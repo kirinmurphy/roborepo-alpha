@@ -59,7 +59,7 @@ export function recordAppRoot() {
 // It never refreshes the hook snapshot's contents. This runs on every CLI call, including the
 // commands agents run without a prompt, so refreshing the snapshot here would copy an agent's edit
 // of the permission manifest into the policy hooks trust with nobody asked. It only moves the
-// applied-policy record's location along with this record's: the approved digests stay.
+// applied-policy record to this folder when the folder it names is gone: the approved digests stay.
 export function refreshAppRootRecord() {
   try {
     const recorded = readJsonState(appRootRecordPath, null);

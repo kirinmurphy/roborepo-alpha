@@ -98,11 +98,12 @@ export function policyFileDigests(appRoot) {
   return digests;
 }
 
-// Points the applied-policy record at `appRoot` when the application folder has moved (npm
-// reinstalls under a new Node version), leaving the approved digests as they are. Every CLI run
-// calls this, as it does for app-root.json: a move changes where the policy files are, not what
-// was approved, so the push guard keeps comparing the right folder. A missing or unreadable record
-// is left alone; only a snapshot writer creates one.
+// Points the applied-policy record at `appRoot` when the folder it names is gone (npm removes it
+// when it reinstalls under a new Node version), leaving the approved digests as they are. Every
+// CLI run calls this. While the recorded folder still exists the record stays put, even when this
+// run comes from another folder (a worktree's `node scripts/cli/main.mjs`): the push guard must
+// keep comparing the folder `roborepo update` applies from, or an edit there would go unasked. A
+// missing or unreadable record is left alone; only a snapshot writer creates one.
 export function relocateAppliedPolicy(stateRoot, appRoot) {
   const file = path.join(hookSnapshotDir(stateRoot), APPLIED_POLICY_FILENAME);
   let record;
@@ -112,6 +113,7 @@ export function relocateAppliedPolicy(stateRoot, appRoot) {
     return;
   }
   if (!record || typeof record !== "object" || record.appRoot === appRoot) return;
+  if (typeof record.appRoot === "string" && fs.existsSync(record.appRoot)) return;
   const temp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(temp, JSON.stringify({ ...record, appRoot }, null, 2) + "\n");

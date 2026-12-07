@@ -258,16 +258,28 @@ try {
     writeHookSnapshot(app, policyState);
     assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "defer", "after an approved update the next one needs no prompt");
 
-    // npm moves the application folder when it reinstalls under a new Node version. Every CLI run
-    // points the record at the new folder and keeps the approved digests, so an unchanged policy
-    // still needs no prompt, and an edit at the new location still asks.
+    // A CLI run from another folder while the application folder still exists (a worktree's
+    // `node scripts/cli/main.mjs`) leaves the record where it is, so the push guard keeps comparing
+    // the folder `roborepo update` applies from, and an edit there still asks.
     const recordFile = path.join(hookSnapshotDir(policyState), APPLIED_POLICY_FILENAME);
     const approved = JSON.parse(fs.readFileSync(recordFile, "utf8")).files;
     const moved = path.join(tmp, "policy-app-moved");
     fs.cpSync(app, moved, { recursive: true });
     relocateAppliedPolicy(policyState, moved);
+    assert.equal(JSON.parse(fs.readFileSync(recordFile, "utf8")).appRoot, app, "a run from another folder leaves the record in place");
+    const manifestFile = path.join(app, "manifests/inventory/agent-permissions.json");
+    const manifestText = fs.readFileSync(manifestFile, "utf8");
+    fs.appendFileSync(manifestFile, " ");
+    assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "ask", "an edit in the recorded folder still asks after a run from elsewhere");
+    fs.writeFileSync(manifestFile, manifestText);
+
+    // npm moves the application folder when it reinstalls under a new Node version, removing the old
+    // one. The next CLI run points the record at the new folder and keeps the approved digests, so
+    // an unchanged policy still needs no prompt, and an edit at the new location still asks.
+    fs.rmSync(app, { recursive: true, force: true });
+    relocateAppliedPolicy(policyState, moved);
     const relocated = JSON.parse(fs.readFileSync(recordFile, "utf8"));
-    assert.equal(relocated.appRoot, moved, "the record follows the application folder");
+    assert.equal(relocated.appRoot, moved, "the record follows an application folder that moved");
     assert.deepEqual(relocated.files, approved, "and keeps the digests the last update applied");
     assert.equal(guard(HOOKS.claudePush, "roborepo update").permissionDecision, "defer", "a moved, unchanged policy needs no prompt");
     fs.appendFileSync(path.join(moved, "manifests/inventory/agent-permissions.json"), " ");
