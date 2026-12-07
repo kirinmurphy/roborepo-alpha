@@ -46,7 +46,7 @@ export function codexPairedSkillGate({ locate }) {
         continue;
       }
       const payload = record?.payload;
-      if (record.type !== "response_item" || !TOOL_CALL.test(payload?.type || "")) continue;
+      if (record?.type !== "response_item" || !TOOL_CALL.test(payload?.type || "")) continue;
       const args = JSON.stringify(payload.arguments ?? payload.input ?? payload.action ?? "");
       for (const match of args.matchAll(SKILL_FILE)) skills.add(match[1]);
     }

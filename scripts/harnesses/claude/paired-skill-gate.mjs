@@ -32,11 +32,11 @@ function loadedSkills({ transcriptPath }) {
       continue;
     }
     const content = record?.message?.content;
-    if (record.type === "assistant" && Array.isArray(content)) {
+    if (record?.type === "assistant" && Array.isArray(content)) {
       for (const block of content) {
         if (block?.type === "tool_use" && block.name === "Skill" && typeof block.input?.skill === "string") skills.add(block.input.skill);
       }
-    } else if (record.type === "user") {
+    } else if (record?.type === "user") {
       for (const match of userText(content).matchAll(COMMAND_NAME)) skills.add(match[1]);
     }
   }

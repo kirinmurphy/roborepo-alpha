@@ -75,6 +75,7 @@ const claudeTranscript = write("claude.jsonl", jsonl([
   { type: "user", message: { role: "user", content: "<command-message>plan-x</command-message>\n<command-name>/plan-x</command-name>\n<command-args>p</command-args>" } },
   { type: "user", message: { role: "user", content: [{ type: "tool_result", content: "<command-name>/always-a</command-name>" }] } },
   { type: "system", subtype: "compact_boundary" },
+  null,
   { type: "assistant", message: { content: [{ type: "text", text: "loading" }, { type: "tool_use", name: "Skill", input: { skill: "other" } }] } },
   "not json",
 ]));
@@ -129,6 +130,7 @@ assert.equal(printed([], claudeInput("roborepo plans promote p")), "", "no harne
 
 const codexTranscript = write("codex.jsonl", jsonl([
   { type: "session_meta", payload: { id: "codex-s" } },
+  null,
   { type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "~/.codex/skills/always-d/SKILL.md" }] } },
   { type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: "{\"cmd\":\"sed -n 1,200p /Users/me/.codex/skills/plan-y/SKILL.md\"}" } },
   { type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: "await tools.exec_command({cmd:\"cat ~/.roborepo/skills/other/SKILL.md\"})" } },
