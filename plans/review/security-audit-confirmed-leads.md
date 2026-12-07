@@ -669,6 +669,12 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - **2026-12-07, review: `allowGuardedByHook` after Gemini's retirement (agent).** `main` retired the
   Gemini harness, so the flag no longer changes any render; `agent-permission-defaults-check.mjs`
   still uses it to require that every allowed policy-applying command is one the push guard gates.
+- **2026-12-07, review: the applied-policy record follows PATH's `roborepo` (user).** Moving the
+  record on every CLI run (7453ea0f) let a run from a worktree point the push guard at that worktree;
+  moving it only once its folder is gone missed Node upgrades under version managers that keep the
+  old folder. A CLI run now moves the record when it runs from the folder the `roborepo` on PATH
+  resolves to, or when the recorded folder is gone. Rejected: the guard resolving PATH itself (the
+  hook's PATH can differ from the agent's shell), and moving on every run.
 
 ## Not tested
 
@@ -749,6 +755,8 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 
 - [x] Review: E2 — the EnterWorktree trust hook that arrived from `main` in 308d9482 (`worktree-entry-trust.mjs`) imports `modules/repositories/worktree-folder.mjs` from `REPO_ROOT`, `app-root.json`, `install-state.json` or its own folder, not the hook snapshot, and answers `allow`; the snapshot check's fixed hook list missed it — fixed in review (87494c12), by the user's decision: the hook imports from the snapshot, which now holds the module's import closure
 - [x] Review: Q5 — `relocateAppliedPolicy` (7453ea0f) repoints the applied-policy record on every CLI run, so one run from another folder makes the push guard compare that folder and miss an edit in the install folder; relocate only when the recorded folder no longer exists — fixed in review (6c6d509b)
+- [x] Review pass 2: Q5 — after 6c6d509b the record stayed on an old install folder that nvm, fnm or Volta keeps after a Node upgrade, so the next agent `roborepo update` applied the new folder's policy unprompted — fixed in review (7aa763ad), by the user's decision: the record also follows the folder PATH's `roborepo` resolves to
+- [x] Review pass 2: `worktree-folder.mjs`'s header said a hook loads it from the app root — fixed in review (4e54b331)
 
 ### Verification
 - Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
@@ -776,3 +784,5 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Review Validator pass at 308d9482 (fresh-context subagent): 2 blocking, 1 note. 307690d8 had no findings; the merge's hand resolution was confirmed against `git merge-tree`. Note: the Decision Log's `allowGuardedByHook` rationale cites the Gemini render, which the merge removed; the flag is now enforced only by `agent-permission-defaults-check.mjs`.
 - Review fixes: 6c6d509b (record moves only once its folder is gone; the new case fails on 308d9482) and 87494c12 (the new edited-checkout case in `worktree-entry-trust-hook-check.mjs` fails on 6c6d509b). At 87494c12 the snapshot, trust-hook, permission-defaults, retention, Codex command, managed-uninstall, push-guard, write-scope, shared-target, temporary-locations, delivery-worktree and worktree-folder checks, `doctor` and `npm run check:prose` passed.
 - Review request at 87494c12: `roborepo delivery request-review` printed "CodeRabbit: no answer within 60 s. Check the pull request".
+- Review Validator pass 2 at 87494c12 (fresh-context subagent): 1 blocking (escalated, decided by the user, fixed in 7aa763ad), 1 actionable (fixed in 4e54b331). Note: POLICY_ENTRIES now holds `modules/repositories`, `modules/plan-suite` and `modules/forge`, so a merge that changes them makes the next agent `roborepo update` prompt (Codex: refuse).
+- Checks at 7aa763ad: hook-policy-snapshot-check (its nvm-layout case fails on 87494c12), worktree-entry-trust-hook-check, protected-branch-push-check, managed-uninstall-check, agent-permission-defaults-check, `npm run check:prose` and `doctor` passed.
