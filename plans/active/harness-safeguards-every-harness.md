@@ -1,6 +1,6 @@
 ---
 id: cngtkkqx
-next_action: Implementation is on branch harness-safeguards-every-harness with draft PR https://github.com/kirinmurphy/roborepo-alpha/pull/140. Next: finish the validation loop, read CI at the head, then run the completion preflight and submit to review.
+next_action: Submitted for review with pull request https://github.com/kirinmurphy/roborepo-alpha/pull/140 ready at b72c2171. Next: /plan-review, which walks the three open Not tested entries (Agents page note, live Claude and Codex sessions).
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
@@ -447,6 +447,7 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   Validation bullet's comparison with 4b2b5250 would show main's own later EnterWorktree entry from
   ed8bc957.)
 - CI at 7d926f1d: passed
+- CI at b72c2171 (head, after merging main 1033aef3 and the pull request feedback fixes): passed
 
 ## Not tested
 
