@@ -332,6 +332,54 @@ try {
   assert.equal(fs.readFileSync(path.join(tmp, "plan-count"), "utf8"), "xx", "the post-merge commands ran on both runs");
   console.log("✓ Plan mode reused the recorded absorbing commit and cleaned up; a rerun skipped each mutating step and ran the post-merge commands again.");
 
+  // The plan-mode scene is reused by the refusals after these scenarios.
+  const planModeScene = scene;
+
+  // A fast-forward merge: the branch's commits sit on main's own line, and cleanup accepts the
+  // merged pull request's head as proof that they landed.
+  scene = mergedScene("fast-forward", { fastForward: true });
+  assert.equal(scene.merge, scene.head, "the merge was a fast-forward");
+  report = await run(scene);
+  assertSteps(report, { landing: "ok", "remote-branch": "ok", cleanup: "ok" });
+  assert.equal(report.safeToArchive, true);
+  assertGone(scene);
+  console.log("✓ A fast-forward merge is wrapped up: the worktree, local branch, and remote branch are removed.");
+
+  // Local main has a commit origin/main lacks: post-merge commands are read from origin/main and
+  // wait, since the primary checkout's files are not the merged base.
+  scene = mergedScene("local-ahead", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "local-ahead-marker"))}, '')`] }] } });
+  git(scene.root, "fetch", "--quiet", "origin");
+  git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
+  fixture.commit(scene.root, "Unpushed", { "unpushed.txt": "local\n" });
+  report = await run(scene);
+  assertSteps(report, { "update-main": "ok", "post-merge": "refused", cleanup: "ok" });
+  assert.match(step(report, "post-merge").summary, /local main is at .*, not origin\/main/);
+  assert.equal(fs.existsSync(path.join(tmp, "local-ahead-marker")), false, "no command ran from the unpushed commit");
+  assert.equal(report.safeToArchive, false);
+  console.log("✓ With unpushed commits on local main, post-merge commands wait and the session is not safe to archive.");
+
+  // Plan mode after its worktree and branch are gone, while a remote branch by the worktree's name
+  // remains: the deletion cannot be confirmed, so the session is not safe to archive.
+  scene = mergedScene("plan-gone", { store: true });
+  git(scene.root, "fetch", "--quiet", "origin");
+  git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
+  git(scene.worktree.path, "push", "--quiet", "origin", `HEAD:refs/heads/${scene.worktree.name}`);
+  git(scene.root, "worktree", "remove", "--force", scene.worktree.path);
+  git(scene.root, "branch", "-D", scene.branch);
+  const goneStore = fixture.storePath(scene.root);
+  write(path.join(goneStore, "plans/completed/plan-gone.md"), planDoc({ id: "gon12345", worktree: scene.worktree.name, tasks: ["- [x] Build the thing."], extra: `\n## Verification\n\n- Absorbing commit: ${scene.merge}\n` }));
+  git(goneStore, "add", "plans/completed/plan-gone.md");
+  git(goneStore, "commit", "--quiet", "-m", "completed plan");
+  report = await run(scene, { plan: "gon12345" });
+  assertSteps(report, { "remote-branch": "refused", cleanup: "skipped" });
+  assert.match(step(report, "remote-branch").summary, new RegExp(`still has a branch named ${scene.worktree.name}`));
+  assert.equal(report.safeToArchive, false);
+  git(scene.origin, "branch", "-D", scene.worktree.name);
+  report = await run(scene, { plan: "gon12345" });
+  assertSteps(report, { "remote-branch": "skipped" });
+  console.log("✓ Plan mode with its worktree gone refuses to confirm a remote branch still named for it, and skips once it is gone.");
+  scene = planModeScene;
+
   // Plan mode refuses a plan it cannot find, and one that has not closed.
   report = await run(scene, { plan: "own-missing" });
   assertSteps(report, { target: "refused" });
@@ -410,7 +458,7 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
 
 // A repository whose `feature/<name>` branch has its own commit, pushed, then squash-merged into
 // origin/main from a separate clone, as a host merge would. Returns the paths and commits.
-function mergedScene(name, { store = false, postMerge = null, beforeMerge = null } = {}) {
+function mergedScene(name, { store = false, postMerge = null, beforeMerge = null, fastForward = false } = {}) {
   const root = fixture.repository(`repo-${name}`, { "README.md": "fixture\n" }, { store });
   const origin = git(root, "remote", "get-url", "origin");
   const branch = `feature/${name}`;
@@ -423,8 +471,12 @@ function mergedScene(name, { store = false, postMerge = null, beforeMerge = null
   if (beforeMerge) beforeMerge(scene);
   const seed = path.join(tmp, `seed-${name}`);
   git(tmp, "clone", "--quiet", origin, seed);
-  git(seed, "merge", "--quiet", "--squash", `origin/${branch}`);
-  git(seed, "commit", "--quiet", "-m", `Feature (#1)`);
+  if (fastForward) {
+    git(seed, "merge", "--quiet", "--ff-only", `origin/${branch}`);
+  } else {
+    git(seed, "merge", "--quiet", "--squash", `origin/${branch}`);
+    git(seed, "commit", "--quiet", "-m", `Feature (#1)`);
+  }
   git(seed, "push", "--quiet", "origin", "main");
   return { ...scene, merge: git(seed, "rev-parse", "HEAD") };
 }

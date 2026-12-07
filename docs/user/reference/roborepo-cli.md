@@ -474,11 +474,11 @@ With the GitHub agent identity on, the request comes from the bot account; witho
 `update-main` lets a session working in a linked worktree bring the local `main` up to date after
 its pull request merges, without running Git against the primary checkout itself. It fetches the
 remote, then fast-forwards and does nothing else: it never switches branches, stashes, resets, or
-merges. When the primary checkout has `main` checked out, Git's fast-forward runs there and keeps
-any local file it would not overwrite; when it has another branch or a detached HEAD, `main` moves
-through `git fetch <remote> main:main`, which touches no files. It refuses, changing nothing, when
-`main` diverged from the remote, a local file (ignored ones included) is in the way of the incoming
-commits, or another worktree has `main` checked out, and prints why with a command you can run
+merges. When the primary checkout or a linked worktree has `main` checked out, Git's fast-forward
+runs in that checkout and keeps any local file it would not overwrite; when no checkout has it,
+`main` moves through `git fetch <remote> main:main`, which touches no files. It refuses, changing
+nothing, when `main` diverged from the remote or a local file (ignored ones included) is in the way
+of the incoming commits, and prints why with a command you can run
 yourself instead. It asks the remote for its default branch on every run unless `--base` names the
 branch, and needs Git 2.36 or later. It reports the old and new commit, or the same as JSON with
 `--json` (`status` is `updated`, `up-to-date`, `refused`, or `error`), and exits 1 for a refusal or
@@ -495,7 +495,7 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, another base, local commits after its head, or the host could not be asked |
 | Landing | Proves the branch's work is in the base, after a squash or rebase too; plan mode verifies the plan's recorded absorbing commit | Not landed |
 | CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host |
-| Post-merge commands | Runs the repo's `.roborepo/post-merge.json` commands from the primary checkout | Never; the commands wait (reported `refused`) when update-main was refused or the primary checkout has another branch out, since its files are not the merged base. A failed command is reported |
+| Post-merge commands | Runs the repo's `.roborepo/post-merge.json` commands from the primary checkout | Never; the commands wait (reported `refused`) when update-main was refused, local `main` has commits the remote lacks, or the primary checkout has another branch out, since its files are not the merged base. The commands are read from the fetched remote base. A failed command is reported |
 | Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
 | Remote branch | Deletes the branch on the Git host when it still exists | Never: one holding commits that did not land is kept |
 | Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base |

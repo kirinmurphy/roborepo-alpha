@@ -13,6 +13,7 @@ import { runGitProcess } from "../repositories/git-exec.mjs";
 export const POST_MERGE_FILE = ".roborepo/post-merge.json";
 const TAIL_LINES = 10;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
+const KILL_GRACE_MS = 5000;
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 // The problems in a parsed file; empty means valid.
@@ -57,7 +58,7 @@ function lastLines(text) {
   return text.split("\n").map((line) => line.trimEnd()).filter(Boolean).slice(-TAIL_LINES);
 }
 
-function runOne(cwd, argv, timeoutMs) {
+function runOne(cwd, argv, timeoutMs, graceMs) {
   return new Promise((resolve) => {
     let output = "";
     let child;
@@ -67,23 +68,41 @@ function runOne(cwd, argv, timeoutMs) {
       resolve({ code: null, error: error.message, output });
       return;
     }
-    const timer = setTimeout(() => child.kill("SIGTERM"), timeoutMs);
+    let settled = false;
+    const timers = [];
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      timers.forEach(clearTimeout);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve(result);
+    };
+    // A command that ignores SIGTERM gets SIGKILL after a grace period, and a descendant holding the
+    // output pipes open cannot hold the wrap-up: after a second grace period the run moves on.
+    timers.push(setTimeout(() => {
+      child.kill("SIGTERM");
+      timers.push(setTimeout(() => {
+        child.kill("SIGKILL");
+        timers.push(setTimeout(() => finish({ code: null, error: `did not finish within ${Math.round(timeoutMs / 1000)}s and was stopped`, output }), graceMs));
+      }, graceMs));
+    }, timeoutMs));
     const collect = (chunk) => { output = (output + chunk).slice(-64 * 1024); };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
-    child.on("error", (error) => { clearTimeout(timer); resolve({ code: null, error: error.message, output }); });
-    child.on("close", (code, signal) => { clearTimeout(timer); resolve({ code, error: signal ? `stopped by ${signal}` : null, output }); });
+    child.on("error", (error) => finish({ code: null, error: error.message, output }));
+    child.on("close", (code, signal) => finish({ code, error: signal ? `stopped by ${signal}` : null, output }));
   });
 }
 
 // Runs each command in order from `cwd`. `onStart(command)` is called before each one runs, so the
 // caller can print it first. Each result is `{ name, argv, ok, exitCode, error, tail }`, where
 // `tail` is the last lines of the command's combined output.
-export async function runPostMergeCommands(cwd, commands, { onStart = () => {}, timeoutMs = COMMAND_TIMEOUT_MS } = {}) {
+export async function runPostMergeCommands(cwd, commands, { onStart = () => {}, timeoutMs = COMMAND_TIMEOUT_MS, graceMs = KILL_GRACE_MS } = {}) {
   const results = [];
   for (const command of commands) {
     onStart(command);
-    const run = await runOne(cwd, command.argv, timeoutMs);
+    const run = await runOne(cwd, command.argv, timeoutMs, graceMs);
     results.push({ name: command.name, argv: command.argv, ok: run.code === 0, exitCode: run.code, error: run.error, tail: lastLines(run.output) });
   }
   return results;

@@ -100,8 +100,11 @@ export async function updateMain(cwd, remote = "origin", { base = null } = {}) {
       sh("log", "--oneline", "--left-right", `${branch}...${upstream}`));
   }
 
-  if (checkedOut !== branch) {
-    // With the branch not checked out here, `fetch <remote> <branch>:<branch>` updates it without
+  // A base another worktree has checked out is fast-forwarded there, under the same guards as the
+  // primary checkout; `fetch base:base` would be refused for it.
+  const holder = checkedOut === branch ? checkout : await worktreeHolding(checkout, branch);
+  if (!holder) {
+    // With the branch checked out nowhere, `fetch <remote> <branch>:<branch>` updates it without
     // touching any files. Git refuses it when the update is not a fast-forward, and when another
     // worktree has the branch checked out.
     const fetched = await gitResult(checkout, [
@@ -116,26 +119,39 @@ export async function updateMain(cwd, remote = "origin", { base = null } = {}) {
   // `--ff-only` makes Git refuse anything but a fast-forward, and Git refuses it when an incoming
   // commit would overwrite an uncommitted or untracked local file. `--no-overwrite-ignore` adds
   // ignored files to what Git protects.
-  const merged = await gitResult(checkout, ["merge", "--ff-only", "--no-overwrite-ignore", "--quiet", target]);
+  const inHolder = (...args) => ["git", "-C", holder, ...args].map(shellQuote).join(" ");
+  const merged = await gitResult(holder, ["merge", "--ff-only", "--no-overwrite-ignore", "--quiet", target]);
   if (!merged.ok) {
     // A plain pull would overwrite the files this refusal protects, so the command shown only lists
     // what is in the way; Git's message names the paths.
-    return refuse(`Git refused the fast-forward: ${merged.stderr.trim() || `exit ${merged.code}`}`, sh("status", "--ignored", "--short"));
+    return refuse(`Git refused the fast-forward in ${holder}: ${merged.stderr.trim() || `exit ${merged.code}`}`, inHolder("status", "--ignored", "--short"));
   }
   // Git merges into whatever HEAD names when it runs, so a branch switch after the reads above would
   // move that branch instead. This cannot prevent that race, only report it: name what moved rather
   // than claiming the base branch was updated.
-  const nowHead = await gitResult(checkout, ["symbolic-ref", "--quiet", "HEAD"]);
+  const nowHead = await gitResult(holder, ["symbolic-ref", "--quiet", "HEAD"]);
   const moved = nowHead.ok ? nowHead.stdout.trim().replace(/^refs\/heads\//, "") : "a detached HEAD";
   const after = await git(checkout, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
   if (moved !== branch || after !== target) {
-    throw new Error(`The primary checkout changed during the fast-forward: HEAD names ${moved}, and ${branch} is at ${shortSha(after)}, expected ${shortSha(target)}. See what moved with: ${sh("reflog", "-n", "5", nowHead.ok ? moved : "HEAD")}`);
+    throw new Error(`The checkout ${holder} changed during the fast-forward: HEAD names ${moved}, and ${branch} is at ${shortSha(after)}, expected ${shortSha(target)}. See what moved with: ${inHolder("reflog", "-n", "5", nowHead.ok ? moved : "HEAD")}`);
   }
-  return { ...report, ok: true, status: "updated", after };
+  return { ...report, ok: true, status: "updated", after, ...(holder !== checkout ? { updatedIn: holder } : {}) };
+}
+
+// The linked worktree that has `branch` checked out, or null.
+async function worktreeHolding(checkout, branch) {
+  const listed = await git(checkout, ["worktree", "list", "--porcelain"]);
+  for (const block of listed.split("\n\n")) {
+    const fields = block.split("\n");
+    if (fields.includes(`branch refs/heads/${branch}`) && !fields.some((field) => field.startsWith("prunable"))) {
+      return fields.find((field) => field.startsWith("worktree "))?.slice("worktree ".length) ?? null;
+    }
+  }
+  return null;
 }
 
 export function formatUpdateMain(report) {
-  const where = `${report.branch} in ${report.checkout}`;
+  const where = `${report.branch} in ${report.updatedIn ?? report.checkout}`;
   if (report.status === "updated") {
     return `Fast-forwarded ${where} from ${report.before ? shortSha(report.before) : "(none)"} to ${shortSha(report.after)} (${report.upstream})`;
   }

@@ -122,22 +122,35 @@ try {
   assert.equal(fs.readFileSync(path.join(fixture.primary, "file.txt"), "utf8"), "initial\n");
   console.log("✓ update-main updated main through fetch main:main while the primary checkout had another branch out.");
 
-  // Another worktree has main checked out: Git refuses to fetch into it, and nothing changes.
+  // Another worktree has main checked out: the fast-forward runs in that worktree.
   fixture = setup("main-elsewhere");
+  const elsewhere = advanceRemote(fixture);
+  git(fixture.primary, "switch", "-c", "topic");
+  git(fixture.worktree, "switch", "main");
+  result = updateMain(fixture.worktree, ["--json"]);
+  assert.equal(result.status, 0, result.stdout || result.stderr);
+  report = JSON.parse(result.stdout);
+  assert.deepEqual(pick(report), { ok: true, status: "updated", before: fixture.initial, after: elsewhere, branch: "main", upstream: "origin/main" });
+  assert.equal(report.updatedIn, fs.realpathSync(fixture.worktree));
+  assert.equal(fs.readFileSync(path.join(fixture.worktree, "file.txt"), "utf8"), "initial\nmerged\n");
+  assert.equal(git(fixture.primary, "symbolic-ref", "--short", "HEAD"), "topic");
+  assert.equal(git(fixture.primary, "rev-parse", "topic"), fixture.initial);
+  console.log("✓ update-main fast-forwarded main in the worktree that had it checked out.");
+
+  // A local edit in that worktree is in the way: Git refuses there, and nothing changes.
+  fixture = setup("main-elsewhere-blocked");
   advanceRemote(fixture);
   git(fixture.primary, "switch", "-c", "topic");
   git(fixture.worktree, "switch", "main");
+  fs.appendFileSync(path.join(fixture.worktree, "file.txt"), "local edit\n");
   result = updateMain(fixture.worktree, ["--json"]);
   assert.equal(result.status, 1);
   report = JSON.parse(result.stdout);
   assert.equal(report.status, "refused");
-  assert.match(report.reason, /Git refused to update main: .*refusing to fetch/i);
-  assert.equal(report.command, `git -C ${shellQuote(fixture.primary)} worktree list`);
+  assert.match(report.reason, /Git refused the fast-forward in /);
+  assert.equal(report.command, `git -C ${shellQuote(fs.realpathSync(fixture.worktree))} status --ignored --short`);
   assertUnchanged(fixture, "topic");
-  result = updateMain(fixture.worktree);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /^Refused: .*Nothing changed\.\nRun yourself: git -C /);
-  console.log("✓ update-main reported Git's refusal when another worktree had main checked out.");
+  console.log("✓ update-main reported Git's refusal from the worktree that had main checked out.");
 
   // An untracked file the fast-forward does not touch is kept and main is updated; a modified file
   // the incoming commit changes makes Git refuse.

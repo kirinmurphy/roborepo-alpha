@@ -12,7 +12,7 @@ export async function assessWorktreePreservation(cwd, options = {}) {
   return withTemporaryStorage("preservation", (temporary) => inspectPreservation(cwd, temporary, options));
 }
 
-async function inspectPreservation(cwd, temporary, { branch, base = null, recorded = null, timeoutMs = 30000, runGit: executeGit = runGitProcess } = {}) {
+async function inspectPreservation(cwd, temporary, { branch, base = null, recorded = null, landedTip = null, timeoutMs = 30000, runGit: executeGit = runGitProcess } = {}) {
   const deadline = Date.now() + timeoutMs;
   let landing = null;
   let inventory = null;
@@ -35,6 +35,12 @@ async function inspectPreservation(cwd, temporary, { branch, base = null, record
     }
     const baseCommit = required(await git(["rev-parse", base])).trim();
     landing = await inspectBranchLanding(cwd, branch, { base, recorded, runGit });
+    // A fast-forward merge puts the branch's commits on the base's own line, which the branch check
+    // cannot tell from a branch with no work. A caller that proved this exact tip merged (a merged
+    // pull request at this head) has it checked again here, against the same base.
+    if (landing.reason === "no own work" && landedTip && landedTip === inventory.tip) {
+      landing = await inspectCommitLanding(cwd, landedTip, { base, runGit });
+    }
     const result = (state, reason, extra = {}) => ({ state, reason, landing, fingerprint: inventory.fingerprint, tip: inventory.tip, baseCommit, baseRef: base, remainingPaths, blockingPaths: [], cleanupWarnings: landing?.cleanupWarnings || [], ...extra });
     if (landing.tip && landing.tip !== inventory.tip) throw new Error("branch changed during assessment");
     const baseline = parseTree(required(await git(["ls-tree", "-r", "-z", inventory.tip], { maxBuffer: GIT_MAX_BINARY_BUFFER })));

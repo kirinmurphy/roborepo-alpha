@@ -174,8 +174,12 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   }
   report.add("ci", ci.status, ci.summary, ci.evidence);
 
-  // Repo post-merge commands, read from the base branch the run just checked.
-  const declared = await readPostMergeCommands(primary, baseRef);
+  // Repo post-merge commands, read from the fetched upstream base: a local base with unpushed
+  // commits could otherwise run a command nobody merged.
+  const upstreamRef = `refs/remotes/${remote}/${base}`;
+  const upstreamTip = await revParse(primary, upstreamRef);
+  const localTip = baseRef.startsWith("refs/heads/") ? await revParse(primary, baseRef) : null;
+  const declared = await readPostMergeCommands(primary, upstreamTip ? upstreamRef : baseRef);
   if (declared.errors.length) {
     report.add("post-merge", "failed", `${POST_MERGE_FILE} is invalid, so no command ran: ${declared.errors.join("; ")}`, { errors: declared.errors });
   } else if (!declared.commands.length) {
@@ -184,6 +188,8 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
     // The commands run in the primary checkout, which still holds the old base when update-main was
     // refused; running them there would apply what the merge replaced.
     report.add("post-merge", "refused", `not run: ${base} was not updated, so the primary checkout still holds the files from before the merge; update ${base}, then rerun`, { commands: declared.commands });
+  } else if (!dryRun && upstreamTip && localTip !== upstreamTip) {
+    report.add("post-merge", "refused", `not run: local ${base} is at ${short(localTip)}, not ${remote}/${base} at ${short(upstreamTip)}, so the primary checkout's files are not the merged ${base}; push or reset the extra commits, then rerun`, { commands: declared.commands });
   } else if (!dryRun && (await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout?.trim() !== base) {
     // update-main moves the base through `fetch base:base` when the primary checkout has another
     // branch out, so its files are that branch's, not the merged base's.
@@ -204,11 +210,11 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   if (servers.status === "refused") return report.finish();
 
   // Remote branch.
-  const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead: mergedPullRequest?.headRefOid ?? null, dryRun });
+  const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead: mergedPullRequest?.headRefOid ?? null, mergeCommit: mergedPullRequest?.mergeCommit?.oid ?? null, dryRun });
   report.add("remote-branch", deleted.status, deleted.summary, deleted.evidence);
 
   // Guarded cleanup, with untracked leftovers moved to scratch once.
-  const cleaned = await cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, dryRun });
+  const cleaned = await cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, mergedPullRequest, dryRun });
   // Recovery copies an older cleanup kept are reviewed separately, never migrated here.
   const pending = Math.max(0, ...(cleaned.evidence.rows || []).map((row) => row?.legacyRecoveryPending || 0));
   if (pending) cleaned.summary += `; ${pending} legacy recovery cop${pending === 1 ? "y is" : "ies are"} pending review: roborepo git worktrees legacy-recovery`;
@@ -392,8 +398,21 @@ async function stopServers({ d, target, plan, primary, dryRun }) {
   return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}`, evidence: { servers } };
 }
 
-async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead, dryRun }) {
-  if (!target.branch) return { status: "skipped", summary: "the branch name is unknown because its worktree is gone", evidence: {} };
+async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead, mergeCommit, dryRun }) {
+  if (!target.branch) {
+    // A plan whose worktree is gone no longer names its branch. Its worktree name usually is the
+    // branch name, so a remote branch by that name means the deletion cannot be confirmed.
+    const guess = target.worktreeName;
+    if (guess && forge && !protectedBranches.has(guess)) {
+      const listed = await git(primary, ["-c", "protocol.ext.allow=never", "ls-remote", "--heads", "--", remote, `refs/heads/${guess}`]);
+      if (!listed.ok || listed.stdout.trim()) {
+        return { status: "refused", summary: listed.ok
+          ? `the plan's branch is unknown because its worktree is gone, and ${remote} still has a branch named ${guess}; check that it is the plan's branch, then delete it on the host`
+          : `the plan's branch is unknown because its worktree is gone, and ${remote} could not be read to confirm no branch named ${guess} is left`, evidence: { branch: guess } };
+      }
+    }
+    return { status: "skipped", summary: "the branch name is unknown because its worktree is gone", evidence: {} };
+  }
   if (protectedBranches.has(target.branch)) return { status: "skipped", summary: `${target.branch} is the default or base branch; it is never deleted`, evidence: {} };
   if (!forge) return { status: "skipped", summary: "the remote is not on a Git host RoboRepo can delete branches on", evidence: {} };
   // The tracking ref is as of this run's fetch, which does not prune: after the host deleted the
@@ -402,9 +421,12 @@ async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRe
   // head, or anything in the base.
   const trackingRef = `refs/remotes/${remote}/${target.branch}`;
   const remoteTip = await revParse(primary, trackingRef);
-  if (remoteTip && remoteTip !== tip && remoteTip !== mergedHead) {
+  if (remoteTip && remoteTip !== tip) {
     const covered = async (ref) => ref && (await git(primary, ["merge-base", "--is-ancestor", remoteTip, ref])).code === 0;
-    if (!await covered(tip) && !await covered(mergedHead) && !await covered(baseRef)) {
+    // The merged pull request's head counts as landed only while its merge is still in the base:
+    // landing was proven for the local tip, and the base may have been reset since the merge.
+    const mergeInBase = Boolean(mergeCommit) && (await git(primary, ["merge-base", "--is-ancestor", mergeCommit, baseRef])).code === 0;
+    if (!await covered(tip) && !(mergeInBase && await covered(mergedHead)) && !await covered(baseRef)) {
       return { status: "refused", summary: `${remote}/${target.branch} is at ${short(remoteTip)}, which is not in ${base}; it was kept`, evidence: { remoteTip } };
     }
   }
@@ -422,7 +444,8 @@ async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRe
   return { status: "ok", summary: `deleted ${target.branch} on the remote`, evidence: { outcome } };
 }
 
-function cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, dryRun }) {
+function cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, tip, mergedPullRequest, dryRun }) {
+  const exactName = Boolean(target.worktree?.name ?? target.worktreeName);
   return {
     cwd: primary,
     currentPath: cwd,
@@ -430,7 +453,11 @@ function cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, dryRun }
     apply: !dryRun,
     remove: target.worktree?.name ?? target.worktreeName ?? target.branch,
     // A worktree name selects only that worktree, never another one whose branch has that name.
-    exactName: Boolean(target.worktree?.name ?? target.worktreeName),
+    exactName,
+    // With no worktree found, the branch name selects only that branch, never a worktree whose
+    // administrative name happens to match it.
+    branchOnly: !exactName && !plan,
+    landedTip: tip && mergedPullRequest?.headRefOid === tip ? tip : null,
     confirm: true,
     baseRef,
     ...(plan ? { plan: target.record.plan.id, base } : {}),
@@ -441,9 +468,9 @@ function cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, dryRun }
 
 const describeRow = (row) => [row.action, row.reason].filter(Boolean).join(": ");
 
-async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, dryRun }) {
+async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, mergedPullRequest, dryRun }) {
   if (plan && !target.worktreeName) return { status: "skipped", summary: "the plan has no worktree to remove", evidence: {} };
-  const options = cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, dryRun });
+  const options = cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, tip, mergedPullRequest, dryRun });
   // Read again: the `post-merge` cleanup hook that update-main's fast-forward can start may have
   // removed the worktree, its branch, or both since the run began.
   const worktree = target.worktree ? worktreeFor(primary, { name: target.worktree.name }) : null;
@@ -462,6 +489,11 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
       return { status: "refused", summary: `kept local branch ${target.branch}: it moved or its landing was not proven in this run`, evidence: { rows: [retry] } };
     }
     if (dryRun) return { status: "ok", summary: `would delete local branch ${target.branch}`, evidence: { rows: [retry] } };
+    // The base can move while post-merge commands run; prove landing again against it now.
+    const again = await proveLanding({ primary, target, baseRef, tip, mergedPullRequest });
+    if (again.status !== "ok") {
+      return { status: "refused", summary: `kept local branch ${target.branch}: its landing in ${baseRef} could not be proven again: ${again.summary}`, evidence: { rows: [retry], landing: again.evidence } };
+    }
     const removed = await removeLandedBranch(primary, target.branch, { stateRoot: d.stateRoot, tip });
     return removed.ok
       ? { status: "ok", summary: `deleted local branch ${target.branch}`, evidence: {} }
