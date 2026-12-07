@@ -69,6 +69,7 @@ function runOne(cwd, argv, timeoutMs, graceMs) {
       return;
     }
     let settled = false;
+    let timedOut = false;
     const timers = [];
     const finish = (result) => {
       if (settled) return;
@@ -81,17 +82,25 @@ function runOne(cwd, argv, timeoutMs, graceMs) {
     // A command that ignores SIGTERM gets SIGKILL after a grace period, and a descendant holding the
     // output pipes open cannot hold the wrap-up: after a second grace period the run moves on.
     timers.push(setTimeout(() => {
+      timedOut = true;
       child.kill("SIGTERM");
       timers.push(setTimeout(() => {
         child.kill("SIGKILL");
-        timers.push(setTimeout(() => finish({ code: null, error: `did not finish within ${Math.round(timeoutMs / 1000)}s and was stopped`, output }), graceMs));
+        timers.push(setTimeout(() => finish({ code: null, timedOut, error: `did not finish within ${Math.round(timeoutMs / 1000)}s and was stopped`, output }), graceMs));
       }, graceMs));
     }, timeoutMs));
     const collect = (chunk) => { output = (output + chunk).slice(-64 * 1024); };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
     child.on("error", (error) => finish({ code: null, error: error.message, output }));
-    child.on("close", (code, signal) => finish({ code, error: signal ? `stopped by ${signal}` : null, output }));
+    // A command stopped for running too long fails whatever its exit code: one that exits 0 when it
+    // gets SIGTERM did not finish its work.
+    child.on("close", (code, signal) => finish({
+      code,
+      timedOut,
+      error: timedOut ? `did not finish within ${Math.round(timeoutMs / 1000)}s and was stopped${signal ? ` by ${signal}` : ""}` : signal ? `stopped by ${signal}` : null,
+      output,
+    }));
   });
 }
 
@@ -103,7 +112,7 @@ export async function runPostMergeCommands(cwd, commands, { onStart = () => {}, 
   for (const command of commands) {
     onStart(command);
     const run = await runOne(cwd, command.argv, timeoutMs, graceMs);
-    results.push({ name: command.name, argv: command.argv, ok: run.code === 0, exitCode: run.code, error: run.error, tail: lastLines(run.output) });
+    results.push({ name: command.name, argv: command.argv, ok: run.code === 0 && !run.timedOut, exitCode: run.code, error: run.error, tail: lastLines(run.output) });
   }
   return results;
 }

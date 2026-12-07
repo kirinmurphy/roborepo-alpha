@@ -73,16 +73,20 @@ try {
     const stuck = await runPostMergeCommands(repo, [
       { name: "Ignores SIGTERM", argv: [process.execPath, "-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"] },
       { name: "Holds the pipe", argv: ["/bin/sh", "-c", "sleep 30 & exit 0"] },
+      { name: "Exits 0 on SIGTERM", argv: [process.execPath, "-e", "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)"] },
       { name: "Next", argv: [process.execPath, "-e", ""] },
     ], { timeoutMs: 2000, graceMs: 300 });
     assert.deepEqual(stuck.map(({ name, ok }) => ({ name, ok })), [
       { name: "Ignores SIGTERM", ok: false },
       { name: "Holds the pipe", ok: false },
+      { name: "Exits 0 on SIGTERM", ok: false },
       { name: "Next", ok: true },
     ]);
     assert.match(stuck[0].error, /SIGKILL/);
     assert.match(stuck[1].error, /did not finish within 2s/);
-    console.log("✓ A command that ignores SIGTERM is killed, a held output pipe is given up on, and the next command runs.");
+    assert.equal(stuck[2].exitCode, 0);
+    assert.match(stuck[2].error, /did not finish within 2s and was stopped/);
+    console.log("✓ A command that ignores SIGTERM is killed, a held output pipe is given up on, one that exits 0 on SIGTERM still fails, and the next command runs.");
   }
 
   // RoboRepo's own file is valid and runs `roborepo update`.
