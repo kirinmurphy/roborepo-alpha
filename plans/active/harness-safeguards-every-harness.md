@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
 reviewed_commit: 4b2b5250
-worktree:
+worktree: harness-safeguards-every-harness
 ---
 
 # Safeguards Run on Every Harness
