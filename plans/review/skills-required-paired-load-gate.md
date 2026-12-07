@@ -109,7 +109,7 @@ sequenceDiagram
 | A platform module under `modules/plan-suite/` | Platform | Lifecycle skill list, gated subcommands, required-set derivation with `pairedSkillRows` and `isAlwaysCondition` |
 | `paired-skill-gate` capability | Platform | Declares adapter group `pairedSkillGate` with methods `readHookInput`, `loadedSkills`, `denyOutput` |
 | `scripts/harnesses/claude/` adapter | Claude provider | Reads the `PreToolUse` payload and its `transcript_path`: `Skill` tool calls and `<command-name>/plan-…</command-name>` prompts count as loads; writes the `permissionDecision: deny` output |
-| `scripts/harnesses/codex/` adapter | Codex provider | Finds the transcript from the payload (falling back to `locateTranscript`); any earlier shell command whose text names `<skills root>/<skill>/SKILL.md` counts as a load of `<skill>`; writes the deny output in the shape `protected-branch-push.mjs` uses |
+| `scripts/harnesses/codex/` adapter | Codex provider | Finds the transcript from the payload (falling back to `locateTranscript`); a skill counts as loaded when a person picks it by name, or when any earlier shell command's text names `<skills root>/<skill>/SKILL.md`; writes the deny output in the shape `protected-branch-push.mjs` uses |
 | `globals/packages/plan-suite/hooks-claude.json` and a new `hooks-codex.json` | Package | Register the prefilter on `PreToolUse` for shell commands |
 
 Behavior:
@@ -212,6 +212,12 @@ None.
   `scripts/cli/hook-command-input.mjs`, shared by both hook commands.
 - 2026-12-07: A shell argv command (`["bash", "-lc", "<script>"]`) is read as its script, so a
   Codex call wrapped in a shell is still checked.
+- 2026-12-07 (review, user decision): Codex counts a skill picked by name (`$<skill>`) as loaded.
+  The live run showed Codex then adds the skill's text as a message and the agent never reads the
+  file, so the gate saw no plan command in the session and refused nothing. The user chose to fix
+  it in this plan rather than accept it or follow up separately. The adapter matches the message
+  Codex adds, which opens with `<skill><name>…</name>`, not the person's mention. This replaces
+  the spike entry's "counts only once the agent reads the file".
 
 ## Not tested
 
@@ -270,6 +276,9 @@ None.
       load; only a tool call that names the SKILL.md path does. (The live promote in that session
       printed `PLAN_NOT_FOUND`, which shows nothing by itself: the session had already read all
       four skill files.)
+      That was the behavior at e64105fa. fd239c14 changed it: the same gate call against the same
+      records → loaded skills `["plan-promote"]`, refused, naming technical-writing, test-harness,
+      and code-style.
 
 ## Review
 
@@ -294,6 +303,8 @@ None.
 - [x] With its length limit removed (241e1233), the prefilter's separator pattern matched an escaped
       quote two ways, so about 30 quotes after `roborepo` stalled the hook past 10 seconds — fixed
       in review (c413131c)
+- [x] In Codex, a plan command picked by name was never seen as loaded, so the gate refused nothing
+      in such a session — decided by the user, fixed in review (fd239c14)
 
 ### Verification
 - Validation pass 1 at 7678d346 (fresh-context subagent): 1 blocking, 1 actionable, both fixed
@@ -330,10 +341,14 @@ None.
   each in about 0.1 s. Its one unexplained 30 s run on 4,000,000 backslashes did not recur in its
   three reruns or in five more at e64105fa (about 0.1 s each). 28093257 and e64105fa changed only
   the hooks reference and a code comment.
+- CI at e64105fa: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed.
+- Review Validator pass 7 at fd239c14, also covering c413131c and e64105fa: clean. Notes left as
+  they are: a user message that begins exactly with the `<skill><name>plan-…</name>` header counts
+  as a load; the by-name fixture has no non-array content or non-string text record.
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: e64105fa85c783bbaab10834f4712a02a0ae4590
+- Reviewed implementation commit: fd239c147296a45432ed83d41396d550e529c2e3
 - Base commit: 80f85424a14e07704d6f265816c0054ef606a2ae
 
 ## Documentation impact
