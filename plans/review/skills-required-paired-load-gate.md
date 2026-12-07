@@ -279,6 +279,10 @@ None.
       That was the behavior at e64105fa. fd239c14 changed it: the same gate call against the same
       records → loaded skills `["plan-promote"]`, refused, naming technical-writing, test-harness,
       and code-style.
+      — Run by the user 2026-12-07 at fd239c14, read by the agent from the rollout: a new Codex
+      session, `$plan-promote` picked by name, no skill file read, one tool call, `roborepo plans
+      promote gate-check-no-such-plan --json` → "Command blocked by PreToolUse hook … plan-promote
+      requires technical-writing, test-harness, code-style".
 
 ## Review
 
