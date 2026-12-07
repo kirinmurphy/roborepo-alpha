@@ -53,7 +53,27 @@ try {
   const failedFetch = delivery(checkout, ["fetch", "unreachable"]);
   refused(failedFetch, /Fetch from remote unreachable failed/);
   assert.ok(!failedFetch.stderr.includes("ghp_fetchPathSecret"), "a failed fetch never prints the remote URL");
+  assert.doesNotMatch(failedFetch.stderr, /sandbox/, "an ordinary fetch failure is not blamed on a sandbox");
   git(checkout, "remote", "remove", "unreachable");
+  if (process.platform !== "win32") {
+    // A sandbox that keeps .git read-only fails the fetch with EPERM on a ref lock. A stand-in git
+    // reproduces that stderr, so the refusal must name the sandbox without quoting Git's output.
+    const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const sandboxBin = path.join(root, "sandbox-bin");
+    fs.mkdirSync(sandboxBin);
+    fs.writeFileSync(path.join(sandboxBin, "git"), [
+      "#!/bin/sh",
+      'for arg in "$@"; do if [ "$arg" = fetch ]; then',
+      `  echo "error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/ghp_lockPathSecret/main.lock': Operation not permitted" >&2`,
+      "  exit 255",
+      "fi; done",
+      `exec "${realGit}" "$@"`,
+      "",
+    ].join("\n"), { mode: 0o755 });
+    const sandboxed = delivery(checkout, ["fetch", "origin"], { PATH: `${sandboxBin}${path.delimiter}${process.env.PATH}` });
+    refused(sandboxed, /Fetch from remote origin failed .*Git could not write this repo's \.git directory, which a sandbox causes: run the same command outside the sandbox/);
+    assert.ok(!sandboxed.stderr.includes("ghp_lockPathSecret"), "a sandboxed fetch failure never quotes Git's output");
+  }
   console.log("✓ Guarded fetch refreshed origin/main and preserved local branches and tags.");
 
   git(checkout, "switch", "-c", "feature/check");
