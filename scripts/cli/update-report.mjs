@@ -334,7 +334,7 @@ function compareEntries(beforeEntries, afterEntries) {
 }
 
 // Skills report as one line per skill, with harness fan-out as a detail. A new harness produces
-// "linked skill X (gemini)" rather than an "added" row per skill, so a run that only wired up an
+// "linked skill X (codex)" rather than an "added" row per skill, so a run that only wired up an
 // extra harness never reads as N brand-new skills.
 function compareSkills(before, after) {
   const bodies = compareEntries(before.skills, after.skills);

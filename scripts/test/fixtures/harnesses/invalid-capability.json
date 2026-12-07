@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "id": "gemini",
-  "displayName": "Gemini CLI",
-  "commandName": "gemini",
-  "adapter": "gemini",
+  "id": "acme",
+  "displayName": "Acme CLI",
+  "commandName": "acme",
+  "adapter": "acme",
   "detection": {
-    "executables": ["gemini"],
+    "executables": ["acme"],
     "minimumConfidence": "probable"
   },
   "paths": {
-    "home": { "path": "~/.gemini", "kind": "directory" }
+    "home": { "path": "~/.acme", "kind": "directory" }
   },
   "capabilities": ["root-config", "time-travel"]
 }

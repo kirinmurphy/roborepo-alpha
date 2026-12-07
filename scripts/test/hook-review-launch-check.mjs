@@ -115,37 +115,37 @@ function terminalLauncherHandlesPlatformsAndFailures() {
   assert.equal(launchInTerminal({ name: "x", executable }, { platform: "linux", dir }).reason, "unsupported_platform");
 }
 
-// Gemini reports no readiness, so these reads never start a harness runtime.
+// Claude readiness reads settings.json without starting a harness runtime.
 async function statusCacheFollowsHookChanges() {
-  const first = loadHookReadiness("gemini", { now: 1_000 });
-  assert.equal(loadHookReadiness("gemini", { now: 20_000 }), first, "routine reads share the cached result");
-  assert.equal(loadHookReadiness("gemini", { now: 1_500, fresh: true }), first, "a fresh read joins one that just started");
-  const fresh = loadHookReadiness("gemini", { now: 20_000, fresh: true });
+  const first = loadHookReadiness("claude", { now: 1_000 });
+  assert.equal(loadHookReadiness("claude", { now: 20_000 }), first, "routine reads share the cached result");
+  assert.equal(loadHookReadiness("claude", { now: 1_500, fresh: true }), first, "a fresh read joins one that just started");
+  const fresh = loadHookReadiness("claude", { now: 20_000, fresh: true });
   assert.notEqual(fresh, first, "a fresh read past the join window starts a new read");
 
   invalidateHookReadiness();
-  const afterChange = loadHookReadiness("gemini", { now: 20_001 });
+  const afterChange = loadHookReadiness("claude", { now: 20_001 });
   assert.notEqual(afterChange, fresh, "a hook change drops the cached read, even one still in flight");
 
   const reported = reportPackageHookChange({ ok: true }, ["telemetry"]);
   assert.deepEqual(reported.hookHarnesses.sort(), ["claude", "codex"]);
-  assert.notEqual(loadHookReadiness("gemini", { now: 20_002 }), afterChange, "a package change with hooks invalidates");
-  const unchanged = loadHookReadiness("gemini", { now: 20_003 });
+  assert.notEqual(loadHookReadiness("claude", { now: 20_002 }), afterChange, "a package change with hooks invalidates");
+  const unchanged = loadHookReadiness("claude", { now: 20_003 });
   assert.deepEqual(reportPackageHookChange({ ok: true }, ["code-style"]).hookHarnesses, [], "a package without hooks names no harness");
-  assert.equal(loadHookReadiness("gemini", { now: 20_004 }), unchanged, "and leaves the cache alone");
+  assert.equal(loadHookReadiness("claude", { now: 20_004 }), unchanged, "and leaves the cache alone");
   assert.deepEqual(reportPackageHookChange({ ok: false }, ["telemetry"]).hookHarnesses, [], "a failed change offers nothing");
   await Promise.all([first, fresh, afterChange, unchanged]);
 }
 
 async function launchAvailabilityUsesCachedGuidance() {
   invalidateHookReadiness();
-  const status = await loadHookReadiness("gemini", { now: 1000 });
+  const status = await loadHookReadiness("claude", { now: 1000 });
   status.guidance = { review: { executable: "/fixture/codex", args: [] } };
-  assert.equal((await loadHookReviewStatus("gemini", { now: 1001, platform: "darwin" })).reviewLaunch.supported, true,
+  assert.equal((await loadHookReviewStatus("claude", { now: 1001, platform: "darwin" })).reviewLaunch.supported, true,
     "launch availability matches the guidance already attached to cached readiness");
-  assert.equal((await loadHookReviewStatus("gemini", { now: 1002, platform: "linux" })).reviewLaunch.supported, false);
+  assert.equal((await loadHookReviewStatus("claude", { now: 1002, platform: "linux" })).reviewLaunch.supported, false);
   status.guidance = null;
-  assert.equal((await loadHookReviewStatus("gemini", { now: 1003, platform: "darwin" })).reviewLaunch.supported, false);
+  assert.equal((await loadHookReviewStatus("claude", { now: 1003, platform: "darwin" })).reviewLaunch.supported, false);
   invalidateHookReadiness();
 }
 

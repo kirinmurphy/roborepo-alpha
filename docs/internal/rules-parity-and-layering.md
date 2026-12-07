@@ -7,17 +7,15 @@ Every managed harness should share the same global behavior defaults without han
 ## Current Behavior
 
 - The rule targets manifest renders tracked files for Claude and Codex:
-  `generated/claude/CLAUDE.md` and `generated/codex/AGENTS.md`. Gemini has no tracked rules
-  target today.
+  `generated/claude/CLAUDE.md` and `generated/codex/AGENTS.md`.
 - The two rendered files express the same core behavior through shared fragments: skill loading,
   verification, and temp-file hygiene.
-- Live Claude, Codex, and Gemini home rules are inline in `~/.claude/CLAUDE.md`,
-  `~/.codex/AGENTS.md`, and `~/.gemini/GEMINI.md`, inside managed blocks. Their paths come from
-  provider manifests; Gemini's live render has no tracked snapshot in `generated/`.
+- Live Claude and Codex home rules are inline in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`,
+  inside managed blocks. Their paths come from provider manifests.
 - The three Chat-Time Output behaviors (skill visibility, session capture, impact awareness) are no longer base fragments. They ship as default-on rules packages under `globals/packages/<id>/rules.md` and merge into every managed harness's rules file when enabled, so they can be toggled per behavior. A rules resource with no `harness` merges into every rules-capable harness. See [config-control-panel.md](../user/reference/config-control-panel.md).
 - Harness-specific fragments hold differences that should reach one harness only.
 - Root harness config files are conditional defaults for providers with a baseline. Claude and
-  Codex have tracked baselines; Gemini has no tracked root-config baseline yet.
+  Codex have tracked baselines.
 - The installer preserves user-owned root config through the `keep`, `overwrite`, and `abort`
   collision policies documented in [Config Collision Handling](../user/reference/config-collision-handling.md).
 - Repo-local instructions still layer through project files such as `CLAUDE.md`, `AGENTS.md`, and repo instructions.
@@ -38,7 +36,7 @@ globals/system/rules/
   claude/                       # globals/system/rules/<harness-id>/ — one dir per harness
     90-claude-specific.md       # that needs rules the others should not get. Created on
   codex/                        # demand; a harness with no divergent rules has no dir
-    90-codex-specific.md        # (Gemini has none today).
+    90-codex-specific.md
 globals/packages/
   <package>/
     rules.md
@@ -57,13 +55,12 @@ Live generated outputs:
 ~/.claude/CLAUDE.md                         # full Claude render, inline managed block
 ~/.codex/AGENTS.md                          # full Codex render, inline managed block
 ~/.codex/AGENTS.override.md                 # updated only when it already exists
-~/.gemini/GEMINI.md                         # full Gemini render, inline managed block
 ```
 
 The live paths above are the provider manifests' declared `rules` paths. Codex also declares
 `rulesOverride`; nothing derives a rules filename from a harness id. The shell renderer's
 `manifests/platform/rule-targets.tsv` tracks only Claude and Codex snapshots, while
-`scripts/cli/rules-render.mjs` writes each installed provider's live rules file, including Gemini.
+`scripts/cli/rules-render.mjs` writes each installed provider's live rules file.
 
 Tracked generated snapshots remain in the repo because setup and drift checks should work without running a build step first. Live home files are rendered by `scripts/cli/rules-render.mjs` from the tracked fragments plus the enabled-package registry.
 

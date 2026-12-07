@@ -45,7 +45,7 @@ run_case() {
   export ROBOREPO_PRESETS_ONBOARD=skip
   export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-  for harness in claude codex gemini; do
+  for harness in claude codex; do
     if command -v "$harness" >/dev/null 2>&1; then
       echo "FAIL: clean PATH unexpectedly exposes $harness at $(command -v "$harness")" >&2
       exit 1

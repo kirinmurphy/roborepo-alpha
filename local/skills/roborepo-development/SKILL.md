@@ -52,7 +52,7 @@ schema, resource-type validation depth, apply/reconcile behavior, and the comple
 - `globals/system/` holds required shared behavior; `globals/packages/<package>/` holds selectable
   features; `globals/harnesses/<id>/` holds provider-specific source. `generated/<id>/` is rendered
   install output. The provider registry determines which harnesses receive it.
-- `.claude/`, `.codex/`, and `.gemini/` in this checkout are PROJECT-SCOPE config, not the user's
+- `.claude/` and `.codex/` in this checkout are PROJECT-SCOPE config, not the user's
   global harness homes.
 - `globals/packages/<package>/skills/<name>/` is the canonical package-owned shared layer;
   `globals/system/skills/<name>/` holds required system skills. Enabled shared skills are
@@ -60,7 +60,7 @@ schema, resource-type validation depth, apply/reconcile behavior, and the comple
   native global skill directory.
 - `local/skills/<name>/` is the repo-only layer. `scripts/build/link-skills.sh` links it into the
   project-scope skill directory of every registered provider that supports skills (currently
-  Claude, Codex, and Gemini). It is not a source for global installation or client export.
+  Claude and Codex). It is not a source for global installation or client export.
 - Mutable global config files should not be direct symlinks to repo source; use a generated or
   exported active file so runtime trust, hook approval, and machine-local state stay outside the
   shared baseline.
@@ -80,7 +80,7 @@ Everything else (the two symlink levels, the layer table) lives in
 - **Cross-harness behavior is parity in outcome, not parity in execution.** Put shared guarantees
   in the capability contract and provider adapters (`scripts/harnesses/contract.mjs`), rather than
   porting one provider's native mechanism to another. Check the registered providers before changing
-  cross-harness behavior; Claude, Codex, and Gemini can implement the same capability differently.
+  cross-harness behavior; Claude and Codex can implement the same capability differently.
   `validateCapabilityAdapters` checks that each declared capability has its required methods, but
   it cannot prove their behavior. Add behavior checks for the providers affected by the change.
 - **Harness-specific code lives in providers; platform code never names a harness.** Common
@@ -167,7 +167,7 @@ Everything else (the two symlink levels, the layer table) lives in
 - **Cross-platform floor:** Node cores use only `node:` built-ins (no shelling to
   `zip`/`unzip`/`ln`), so the same code runs on macOS/Linux/Windows. Keep it that way.
 - **Skill discovery paths come from provider manifests.** Currently the project-scope directories
-  are `.claude/skills`, `.codex/skills`, and `.gemini/skills`; global paths use the corresponding
+  are `.claude/skills` and `.codex/skills`; global paths use the corresponding
   home directories. `link_global_skills` in `scripts/install/install-lib.sh` links each enabled
   shared skill into supporting harnesses. Do not add a hardcoded two-provider list to platform code.
 - **`internal` is VISIBILITY, not availability.** Two different axes get conflated constantly:

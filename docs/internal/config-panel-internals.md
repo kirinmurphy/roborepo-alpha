@@ -253,9 +253,8 @@ The flow is:
    `workspaceRoots`, to every provider's render as `workspaceRoots`, unless the provider overrides
    `permissions.trustWorktreeFolder`.
 4. Codex takes the default and writes the folder to `workspace_roots`.
-5. Claude and Gemini override it with an empty list. Claude trusts the folder at runtime through
-   its `EnterWorktree` permission hook; Gemini cannot express a path predicate and keeps the
-   documented skip.
+5. Claude overrides it with an empty list and trusts the folder at runtime through its
+   `EnterWorktree` permission hook.
 
 This keeps the provider seam intact: the platform owns the permission intent, the render
 orchestrator passes context, and each provider decides whether its native permission model can use
@@ -330,7 +329,7 @@ reason for each entry.
 
 Writable temp folders and denied credentials are not repeated: Claude merges the `Edit` allow and
 `Read`/`Edit` deny rules from the `permissions` key into the sandbox. `go-online` never affects
-Claude. Codex and Gemini skip both kinds. See [testing](testing.md#claude-sandbox-verification) for
+Claude. Codex skips both kinds. See [testing](testing.md#claude-sandbox-verification) for
 the projection and enforcement checks.
 
 Three command behaviors changed alongside the sandbox. They are ordinary `commands` behaviors, so
@@ -339,9 +338,9 @@ every provider renders them; `delete-files` and `switch-branches` depend on the 
 
 | Behavior | Change | Reason |
 | --- | --- | --- |
-| `delete-files` | Default `ask` → `allow` | Claude's shell sandbox confines deletes; `protected-branch-push.mjs` asks (Codex: denies) before deletes and discarded work in a checkout on a protected branch. Gemini has neither |
+| `delete-files` | Default `ask` → `allow` | Claude's shell sandbox confines deletes; `protected-branch-push.mjs` asks (Codex: denies) before deletes and discarded work in a checkout on a protected branch. |
 | `merge-pull-requests` | New, default `deny` | Split from `change-github-directly` so it shows as its own row; agents never merge into the base branch. The protected-branch hook's `HOST_CLIS.github.denied` list also names `pr merge`, for the flag-first form |
-| `push-code` | Default stays `ask`; `askDecidedByHook` | Claude renders no rule for its ask (`permissions-render.mjs`), because an ask rule outranks the protected-branch hook's allow of a verified push; the hook asks about the rest. Codex and Gemini render it as before. Under the GitHub agent identity, Claude keeps this default (no `git push` rule), while Codex renders its `agentIdentityBucket` (`allow`) |
+| `push-code` | Default stays `ask`; `askDecidedByHook` | Claude renders no rule for its ask (`permissions-render.mjs`), because an ask rule outranks the protected-branch hook's allow of a verified push; the hook asks about the rest. Codex renders it as before. Under the GitHub agent identity, Claude keeps this default (no `git push` rule), while Codex renders its `agentIdentityBucket` (`allow`) |
 | `switch-branches` | Default stays `ask` | `git checkout *` and `git switch *` are now in `excludedCommands`, because the desktop app runs sandboxed commands without consulting ask rules. `protected-branch-push.mjs` denies, not asks, a move of a checkout on a protected branch and creating and checking out a branch in the primary checkout; its deny outranks this ask |
 
 `plan-store-commands` and `plan-lifecycle` (`roborepo plans sync-base` and `stop-servers`) together

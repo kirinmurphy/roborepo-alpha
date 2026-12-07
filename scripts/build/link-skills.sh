@@ -138,7 +138,7 @@ prune_layer() {
 #
 # Derived from the provider registry rather than a literal .claude/.codex pair, so a newly
 # registered provider gets its repo-local skills without editing this script. The dir name comes
-# from the provider's own home path (~/.gemini -> .gemini), not from its id, since a provider's
+# from the provider's own home path (~/.codex -> .codex), not from its id, since a provider's
 # home directory is not required to be named after it.
 #
 # repo_internal_skill_dirs (scripts/lib/manifests-data.sh) is the single definition, shared with

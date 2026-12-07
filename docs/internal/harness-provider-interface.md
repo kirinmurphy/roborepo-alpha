@@ -9,13 +9,12 @@ For what the supported harnesses do from a user's point of view, read
 ## Why the Interface Exists
 
 Every harness stores the same *ideas* in a different *shape*. Rules are Markdown in
-`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or `~/.gemini/GEMINI.md`. Permissions are a JSON key in
-Claude's `settings.json`, a marker block inside Codex's `config.toml`, and a roborepo-owned TOML file
-in Gemini's `~/.gemini/policies/` directory. MCP servers are a CLI call for Claude, a TOML table for
-Codex, and a JSON key for Gemini.
+`~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`. Permissions are a JSON key in Claude's
+`settings.json` and a marker block inside Codex's `config.toml`. MCP servers are a CLI call for
+Claude and a TOML table for Codex.
 
 Without an abstraction, every feature would carry its own `if claude … else if codex …` ladder, and
-each ladder would be a place to forget a harness. That failure mode is not hypothetical: Gemini once
+each ladder would be a place to forget a harness. That failure mode is not hypothetical: a provider once
 passed 108 `doctor` checks while missing two entire artifact classes, because it sat *outside* the
 delivery loops rather than failing inside them. Nothing had a row to fail on, and no rows reads
 exactly like every row passing.
@@ -30,7 +29,7 @@ Support for a harness is split across three layers with a strict rule about what
 **Platform** — `scripts/cli/`, `scripts/build/`, `scripts/install/`
 Owns *behavior*: what a rules file should contain, when permissions are re-rendered, how a package
 install proceeds. Knows the vocabulary of capabilities. Must never know that Codex uses TOML or where
-Gemini keeps its policy files.
+any harness keeps its files.
 
 **Provider** — `scripts/harnesses/<id>/`, `globals/harnesses/<id>/`
 Owns *everything specific to one harness*: its file formats, path layout, native tool names,
@@ -55,25 +54,24 @@ Pure data, no code. Validated against `scripts/harnesses/provider-manifest.schem
 ```jsonc
 {
   "schemaVersion": 1,
-  "id": "gemini",                    // lowercase slug; the harness's identity everywhere
-  "displayName": "Gemini CLI",       // shown to users; never derive this from the id
-  "commandName": "gemini",           // the executable
-  "adapter": "gemini",               // which scripts/harnesses/<dir>/ implements it
+  "id": "acme",                      // lowercase slug; the harness's identity everywhere
+  "displayName": "Acme CLI",         // shown to users; never derive this from the id
+  "commandName": "acme",             // the executable
+  "adapter": "acme",                 // which scripts/harnesses/<dir>/ implements it
 
   "detection": {                     // ONLY these locations are ever checked
-    "executables": ["gemini"],
-    "homeCandidates": ["~/.gemini"],
-    "configCandidates": ["~/.gemini/settings.json"],
+    "executables": ["acme"],
+    "homeCandidates": ["~/.acme"],
+    "configCandidates": ["~/.acme/settings.json"],
     "minimumConfidence": "probable"
   },
 
   "paths": {                         // every path this harness owns, home-relative
-    "home":       { "path": "~/.gemini",               "kind": "directory" },
-    "rootConfig": { "path": "~/.gemini/settings.json", "kind": "file" },
-    "rules":      { "path": "~/.gemini/GEMINI.md",     "kind": "file" },
-    "skills":     { "path": "~/.gemini/skills",        "kind": "directory" },
-    "commands":   { "path": "~/.gemini/commands",      "kind": "directory" },
-    "policies":   { "path": "~/.gemini/policies",      "kind": "directory" }
+    "home":       { "path": "~/.acme",               "kind": "directory" },
+    "rootConfig": { "path": "~/.acme/settings.json", "kind": "file" },
+    "rules":      { "path": "~/.acme/AGENT.md",      "kind": "file" },
+    "skills":     { "path": "~/.acme/skills",        "kind": "directory" },
+    "commands":   { "path": "~/.acme/commands",      "kind": "directory" }
   },
 
   "capabilities": [                  // the contract: what this harness accepts
@@ -82,12 +80,10 @@ Pure data, no code. Validated against `scripts/harnesses/provider-manifest.schem
   ],
 
   "extensions": {                    // native-shape hints platform code reads generically
-    "roborepo": {
+    "app": {
       "rootConfigFormat": "json",
       "hooksStorage": "embedded-in-root-config",
-      "mcpStorage": "json-mcpServers-key",
-      "permissionsStorage": "policy-engine-toml-directory",
-      "toolNameMap": { "Write": "write_file", "Edit": "replace", "Read": "read_file" }
+      "mcpStorage": "json-mcpServers-key"
     }
   }
 }
@@ -127,12 +123,12 @@ Executable code, exported through `defineHarnessProvider`, which validates the m
 that every declared capability has its required methods before returning a frozen provider.
 
 ```js
-export const geminiProvider = defineHarnessProvider({
-  manifest: geminiManifest,
+export const acmeProvider = defineHarnessProvider({
+  manifest: acmeManifest,
   adapters: {
-    discovery:  { detect: () => detectHarnessProvider(geminiManifest) },
-    rootConfig: { merge: mergeGeminiSettings, render: normalizeGeminiRootConfig },
-    permissions:{ render: renderGeminiPermissions },
+    discovery:  { detect: () => detectHarnessProvider(acmeManifest) },
+    rootConfig: { merge: mergeAcmeSettings, render: normalizeAcmeRootConfig },
+    permissions:{ render: renderAcmePermissions },
     hooks:      { merge: mergeRootConfigHooks, unmerge: unmergeRootConfigHooks, /* … */ },
     mcp:        { addServer, removeServer, list, /* … */ },
   },
@@ -172,7 +168,7 @@ them; a provider may omit one, and one it supplies must have every method.
 `agentShell.envValue` reads one variable from the environment the harness gives its agents' shell
 commands, in the harness's own config layout (Claude: `env`; Codex:
 `[shell_environment_policy.set]`), and returns undefined when it is not set. A harness whose agent
-shells get no RoboRepo-rendered environment (Gemini) omits the group and is not checked.
+shells get no RoboRepo-rendered environment omits the group and is not checked.
 
 `classify` names a native project file from its relative path alone (area, kind, label, loading
 hint, and whether it is text or structured); `describe` extracts display metadata from text the
@@ -182,7 +178,7 @@ reads before its first message, and whether in full or only by name and descript
 root-level instructions count. Providers never touch the filesystem and never return raw config
 values. Shared vocabulary and
 parsing helpers live in `scripts/harnesses/project-inventory.mjs`; Claude's and Codex's patterns in
-`scripts/harnesses/<id>/project-inventory.mjs`. Gemini has none yet, which the inspector reports as
+`scripts/harnesses/<id>/project-inventory.mjs`. A provider without one is reported by the inspector as
 unsupported. `createHarnessRuntime().projectInventoryProviders()` returns every registered provider
 with its enablement, because repo files are listed whether or not this machine runs the harness.
 
@@ -199,7 +195,6 @@ trust key and definition hash into it); it is never trust material itself.
 | --- | --- | --- |
 | Claude | Reads the `hooks` key of `settings.json` | Always `not-required`: Claude has no per-hook approval. It is not proof a hook runs: an interactive session holds settings hooks until the user trusts the workspace, while `-p` and SDK sessions treat it as trusted. Package status says "configured" rather than "active" for these hooks |
 | Codex | Asks `codex app-server` for `hooks/list`, using the executable `selectedHarnessExecutable` picks (a `PATH` CLI first) | Codex's own `trustStatus`; `isManaged` maps to `managed`. A missing, old, or slow runtime returns the file's entries with `trust: "unknown"` instead of throwing |
-| Gemini | Still the `notYetMigrated` stub; readiness skips it | — |
 
 Two optional `hooks` methods feed the readiness comparison: `core()` returns the harness's core hook
 fragment, and `guidance()` returns next-step copy for a harness that gates hooks on trust (Codex).
@@ -245,7 +240,7 @@ RoboRepo did not install never enters the revision. Package status (`probeHooks`
 `/api/config/hooks/<harness>/status`, `doctor --installed`, and the CLI completion hint
 (`scripts/cli/hook-review-guidance.mjs`) all consume it.
 
-`hooks.merge` order differs on purpose. Claude and Gemini prepend a fragment's entries, because
+`hooks.merge` order differs on purpose. Claude prepends a fragment's entries, because
 Claude treats the first decisive hook result as final. Codex appends, because Codex keys trust by
 position (`<file>:<event>:<group index>:<handler index>`) and prepending would revoke trust the
 user already granted. Codex launches matching command hooks concurrently, so order carries no
@@ -272,7 +267,6 @@ Claude and Codex actually do rather than the table above, which describes the de
 const PROVIDERS = new Map([
   [claudeProvider.id, claudeProvider],
   [codexProvider.id, codexProvider],
-  [geminiProvider.id, geminiProvider],
 ]);
 ```
 
@@ -320,8 +314,8 @@ Two constraints worth knowing before editing these scripts:
 
 1. **Write the manifest** at `globals/harnesses/<id>/provider.json`. Start with the capabilities you
    can verify against the real tool. Confirm native shapes from the harness's own package or docs,
-   not by analogy to another harness — Gemini's permission decisions are `allow`/`deny`/`ask_user`,
-   and guessing `ask` from Claude's vocabulary would have produced a file the Policy Engine rejects.
+   not by analogy to another harness — a permission vocabulary guessed from Claude's `ask` could
+   produce a file the harness rejects.
 
 2. **Write the adapter** at `scripts/harnesses/<id>/index.mjs`. Export via `defineHarnessProvider`.
    Use `stubAdapterGroups` for capabilities whose logic still lives in platform code, matching what
@@ -359,19 +353,26 @@ harness:
 | `telemetry-synthetic-provider-check.mjs` | Telemetry analysis and capability lookups generalize |
 | `delivery-synthetic-provider-check.mjs` | Artifact **delivery** reaches a provider in no hardcoded list |
 
-The third is the one that guards the Gemini failure mode directly. It registers `acme` *without*
-Gemini, so a loop merely widened from two ids to three still fails. It also asserts every provider
+The third is the one that guards the delivery-loop failure mode directly. It registers `acme`,
+which appears in no hardcoded list, so a loop merely widened to name the known ids still fails. It also asserts every provider
 declaring a capability resolves the path that capability needs — the coherence check that catches a
 harness sitting outside the mechanism.
 
 When you add a provider, these tests should pass without modification. Needing to edit one is a
 signal that something reintroduced a fixed-provider assumption.
 
+## Retired Providers
+
+Gemini CLI support was retired: its provider, adapter, generated outputs, and package declarations
+were removed, and roborepo no longer reads or writes `~/.gemini`. User-facing upgrade steps are in
+[Supported Harnesses](../user/guides/harnesses/supported-harnesses.md#gemini-cli-support-was-retired).
+The `policy-engine-toml-directory` permissions storage mode went with it.
+
 ## Where to Go Next
 
 - [Supported Harnesses](../user/guides/harnesses/supported-harnesses.md) — the user-facing view
 - `scripts/harnesses/contract.mjs` — capability vocabulary and validation
-- `scripts/harnesses/gemini/` — the most recently added provider, and the clearest worked example
+- `scripts/harnesses/codex/` — the most recently added provider, and a worked example
 
 ### Optional headless summary arguments
 
@@ -391,7 +392,7 @@ Known credential paths reach Codex through its existing `permissions.render` ada
 render core delegates anchor translation to `scripts/harnesses/codex/credential-permissions.mjs`.
 The resolved `read-secrets` bucket controls projection: `deny` renders native filesystem entries;
 `allow` renders none; `ask` renders none and identifies unsupported path-specific prompting.
-Claude's rendering and Gemini's unsupported path-scoping state are unchanged.
+Claude's rendering is unchanged.
 
 This provider-specific boundary has a dedicated deterministic check,
 `scripts/test/codex-credential-projection-check.mjs`, and an explicit native runner,

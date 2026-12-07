@@ -298,7 +298,7 @@ None. The test uses a temporary sandbox and removes it when complete.
 
 ### When To Use
 
-Use this when the question depends on RoboRepo starting without Claude, Codex, or Gemini already available.
+Use this when the question depends on RoboRepo starting without Claude or Codex already available.
 
 Examples:
 

@@ -1074,11 +1074,11 @@ mcp_dry_env="HOME='${mcp_dry_home}' ROBOREPO_STATE_ROOT='${mcp_dry_home}/.robore
 
 mcp_docs="$( bash -c "${mcp_dry_env} node '${fixture_cli}' mcp add fixture-docs --dry-run" )"
 assert "mcp add: fixture-docs preset maps to Claude user-scope uvx command" \
-  bash -c "echo '${mcp_docs}' | grep -Fq 'claude mcp add --scope user fixture-docs -- uvx fixture-docs-mcp' && echo '${mcp_docs}' | grep -Fq 'would add permission: mcp__fixture-docs -> generated/claude/settings.json' && echo '${mcp_docs}' | grep -Fq 'codex MCP already present: fixture-docs' && echo '${mcp_docs}' | grep -Fq 'would add Gemini MCP: fixture-docs -> '"$( printf '%s' "${mcp_dry_home}" | tr -s / )"'/.gemini/settings.json'"
+  bash -c "echo '${mcp_docs}' | grep -Fq 'claude mcp add --scope user fixture-docs -- uvx fixture-docs-mcp' && echo '${mcp_docs}' | grep -Fq 'would add permission: mcp__fixture-docs -> generated/claude/settings.json' && echo '${mcp_docs}' | grep -Fq 'codex MCP already present: fixture-docs'"
 
 mcp_tool="$( bash -c "${mcp_dry_env} node '${fixture_cli}' mcp add fixture-tool --dry-run" )"
 assert "mcp add: fixture-tool preset maps to Claude user-scope uvx command" \
-  bash -c "echo '${mcp_tool}' | grep -Fq 'claude mcp add --scope user fixture-tool -- uvx fixture-tool-mcp' && echo '${mcp_tool}' | grep -Fq 'would add permission: mcp__fixture-tool -> generated/claude/settings.json' && echo '${mcp_tool}' | grep -Fq 'codex MCP already present: fixture-tool' && echo '${mcp_tool}' | grep -Fq 'would add Gemini MCP: fixture-tool -> '"$( printf '%s' "${mcp_dry_home}" | tr -s / )"'/.gemini/settings.json'"
+  bash -c "echo '${mcp_tool}' | grep -Fq 'claude mcp add --scope user fixture-tool -- uvx fixture-tool-mcp' && echo '${mcp_tool}' | grep -Fq 'would add permission: mcp__fixture-tool -> generated/claude/settings.json' && echo '${mcp_tool}' | grep -Fq 'codex MCP already present: fixture-tool'"
 
 
 mcp_pkg_home="${work}/mcp-pkg-home"
@@ -1094,7 +1094,7 @@ assert "mcp add: URL defaults to http transport" \
 
 mcp_skip_permission="$( bash -c "${mcp_dry_env} node '${fixture_cli}' mcp add fixture-docs --dry-run --skip-claude-permission" )"
 assert "mcp add: --skip-claude-permission skips settings update" \
-  bash -c "echo '${mcp_skip_permission}' | grep -Fq 'claude mcp add --scope user fixture-docs -- uvx fixture-docs-mcp' && ! echo '${mcp_skip_permission}' | grep -Fq 'would add permission' && echo '${mcp_skip_permission}' | grep -Fq 'codex MCP already present: fixture-docs' && echo '${mcp_skip_permission}' | grep -Fq 'would add Gemini MCP: fixture-docs -> '"$( printf '%s' "${mcp_dry_home}" | tr -s / )"'/.gemini/settings.json'"
+  bash -c "echo '${mcp_skip_permission}' | grep -Fq 'claude mcp add --scope user fixture-docs -- uvx fixture-docs-mcp' && ! echo '${mcp_skip_permission}' | grep -Fq 'would add permission' && echo '${mcp_skip_permission}' | grep -Fq 'codex MCP already present: fixture-docs'"
 
 mcp_only_claude="$( bash -c "${mcp_dry_env} node '${fixture_cli}' mcp add fixture-docs --dry-run --harness claude" )"
 assert "mcp add: --harness claude skips Codex config update" \
@@ -1258,7 +1258,7 @@ mkdir -p "${pkg_doctor_root}"
 # Copy tracked and new untracked working-tree files except the dev-only paths and the project-scope
 # skill symlinks that point into local/skills (excluding those avoids dangling links). The harness
 # skill dirs are matched by pattern rather than named individually: the original claude/codex pair
-# silently stopped covering .gemini/skills when Gemini was added, leaving a dangling link that made
+# silently stopped covering a later provider's skills dir, leaving a dangling link that made
 # package-mode doctor fail for a reason unrelated to the check under test. `\.[a-z]+/skills/` keeps
 # covering the next provider without an edit here.
 ( cd "${repo_root}" && git ls-files --cached --others --exclude-standard | while IFS= read -r file; do [[ -e "${file}" ]] && printf '%s\n' "${file}"; done | grep -vE '^(local/skills/|scripts/test/|\.[a-z]+/skills/)' \
@@ -1661,14 +1661,6 @@ assert "harness: provider manifest and schema validation" \
 assert "harness: registry, discovery, state, and harness-runtime" \
   node "${repo_root}/scripts/test/harness-registry-check.mjs"
 
-# Gemini CLI provider adapter: the first real
-# (non-synthetic) third harness provider. Pins Policy Engine TOML decision mapping (manifest "ask"
-# bucket -> Gemini's native "ask_user"), the verified Claude-tool-name -> Gemini-tool-name table
-# (write_file/replace/read_file), settings.json rootConfig merge, hooks embedded in settings.json
-# (Claude-shaped, not a Codex-style sidecar), and mcpServers JSON add/remove/list.
-assert "harness: gemini adapter (Policy Engine render, rootConfig, hooks, mcp)" \
-  node "${repo_root}/scripts/test/gemini-adapter-characterization-check.mjs"
-
 # Package harness validation resolves against the provider registry, not a hardcoded
 # local Set -- pins rejection of an unregistered harness id, acceptance of registered ones, and
 # rejection of a resource targeting a harness whose manifest doesn't declare the capability that
@@ -2005,14 +1997,14 @@ assert "config: synthetic third-provider harnesses list and root-config paths" \
 
 # The install-side counterpart to the above: proves artifact DELIVERY (live permission rendering,
 # capability/path coherence, the shared harness-id helper) reaches a provider that is not in any
-# hardcoded id list. Guards the bug class that let Gemini pass 108 doctor checks while missing two
+# hardcoded id list. Guards the bug class that let a provider pass 108 doctor checks while missing two
 # whole artifact classes -- being outside a delivery loop produces no failing rows, which reads
 # identically to passing.
 assert "delivery: synthetic third-provider receives permissions and resolves capability paths" \
   node "${repo_root}/scripts/test/delivery-synthetic-provider-check.mjs"
 
 # Windows installer parity. install-windows.ps1 is PowerShell and is otherwise untouched by this
-# bash suite, so its harness list can silently drift from globals/harnesses/ (it did: Gemini shipped
+# bash suite, so its harness list can silently drift from globals/harnesses/ (it did: a provider shipped
 # with no Windows support at all). CI runs this on windows-latest unconditionally; locally it runs
 # only when PowerShell Core happens to be installed (`brew install --cask powershell@preview`),
 # since it is static analysis and needs no Windows.

@@ -18,8 +18,8 @@ for (const observation of coverage.observations) {
   assert.ok(observation.controls.includes("unrestricted reads and writes"));
 }
 assert.deepEqual(coverage.unverified, ["desktop session policy", "product structured-read tools", "browser", "MCP", "escalated processes", "Linux", "Windows"]);
-assert.deepEqual(coverage.unsupported, ["Gemini credential path denial", "Codex path-specific ask"]);
-assert.equal(getHarnessProvider("gemini").manifest.capabilities.includes("permissions"), true, "unsupported path protection must not make the provider unloadable");
+assert.deepEqual(coverage.unsupported, ["Codex path-specific ask"]);
+assert.equal(getHarnessProvider("codex").manifest.capabilities.includes("permissions"), true, "unsupported path protection must not make the provider unloadable");
 const patterns = manifest.behaviors.find((b) => b.id === "read-secrets").paths;
 assert.equal(patterns.length, 15, "all credential forms must have independent enforcement fixtures");
 for (const write of ["allow", "deny", "ask"]) {

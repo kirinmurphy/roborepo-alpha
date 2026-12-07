@@ -144,7 +144,6 @@ How the title gets set depends on the harness:
 | Claude Code CLI | A hook sets the stage title when a prompt opens with a plan command for a plan it can find, or carries a `Session title:` line. `/plan-write` for a new plan takes the words after the command instead; any other command with an unknown plan sets no title. The title follows the session to its next plan command |
 | Claude desktop app | The same hook sets the stage title, as in the Claude Code CLI |
 | Codex | The agent prints a `/rename <title>` line for you to paste when a plan command starts |
-| Gemini | Not yet supported |
 
 A title you set yourself is never replaced, unless it starts with one of the stage prefixes above.
 A copied Plans page prompt for one plan includes a `Session title:` line with the title to use.

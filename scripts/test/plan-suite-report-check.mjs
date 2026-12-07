@@ -164,6 +164,8 @@ try {
   }
   assert.match(reportJson("back0001", "plan-write").nextSteps[0].prompt, /^\/plan-promote\n\nSession title: \/plan-promote: Back\n.*plans\/backlog\/test-back\.md/s,
     "the prompt carries the command, a session title, and the plan's path");
+  assert.match(reportJson("back0001", "plan-write").nextSteps[0].prompt, /^Work with plan "Back" \(`back0001`\) at `plans\/backlog\/test-back\.md`/m,
+    "the prompt names the plan by its H1 title, id, and filename, never the id alone");
   assert.match(reportJson("back0001", "plan-write").nextSteps[0].prompt, /in repository `report-remote-name`/, "the repo is named by its remote, as on the Plans page");
 
   // ── A held promotion is promoted again, not executed ───────────────────────────────────────

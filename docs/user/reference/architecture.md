@@ -12,29 +12,22 @@ flowchart LR
   repo["roborepo"]
   codexGen["generated/codex/"]
   claudeGen["generated/claude/"]
-  geminiGen["generated/gemini/"]
   codexHome["~/.codex"]
   claudeHome["~/.claude"]
-  geminiHome["~/.gemini"]
   codexRuntime["Codex runtime state<br/>auth, logs, history, sqlite, cache, sessions"]
   claudeRuntime["Claude runtime state<br/>local settings, logs, history, cache, sessions, todos"]
-  geminiRuntime["Gemini CLI runtime state<br/>auth, logs, cache, sessions"]
 
   repo -->|renders| codexGen
   repo -->|renders| claudeGen
-  repo -->|renders| geminiGen
 
   codexGen -. copy/render plus root config export .-> codexHome
   claudeGen -. copy/render plus root config export .-> claudeHome
-  geminiGen -. copy/render plus root config export .-> geminiHome
 
   codexRuntime -->|lives in| codexHome
   claudeRuntime -->|lives in| claudeHome
-  geminiRuntime -->|lives in| geminiHome
 
   codexRuntime -. ignored .-> gitignore[".gitignore"]
   claudeRuntime -. ignored .-> gitignore
-  geminiRuntime -. ignored .-> gitignore
 
   shellRepo["shell/"]
   globalsRepo["globals/"]
@@ -169,9 +162,7 @@ checks that source dirs exist in the repo.
 `roborepo doctor` also warns when the installed harness config is behind what `roborepo update` would
 install: permission rules, sandbox and hook settings RoboRepo renders into a harness's settings, and
 hook and other files it copies there. Only what RoboRepo owns is compared, so rules and files you
-added never count. The exception is a file RoboRepo owns whole, such as Gemini's
-`generated-permissions.toml`: any edit to it counts, and update overwrites it. Other files beside it
-are not compared. Codex's `config.toml` permission block is not compared, because update widens
+added never count. Codex's `config.toml` permission block is not compared, because update widens
 its sandbox for the folder it runs from.
 
 ### Project skills

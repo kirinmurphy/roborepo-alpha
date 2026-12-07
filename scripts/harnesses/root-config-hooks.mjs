@@ -1,5 +1,5 @@
 // Shared read/merge/unmerge wrapper for providers whose hooks live nested under a JSON root
-// config's "hooks" key — Claude's settings.json and Gemini's settings.json share this exact shape
+// config's "hooks" key — Claude's settings.json has this shape
 // (a plain object with other top-level keys alongside "hooks"), unlike Codex's dedicated hooks.json
 // sidecar, whose whole file content IS the hooks map (see codex/index.mjs's own readHooksFile, a
 // genuinely different shape, not folded in here).

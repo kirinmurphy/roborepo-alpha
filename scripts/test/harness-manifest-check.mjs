@@ -36,12 +36,11 @@ function loadFixture(name) {
 // Real app-owned manifests must validate cleanly.
 validateProviderManifest(loadFixture("valid-claude.json"));
 validateProviderManifest(loadFixture("valid-codex.json"));
-validateProviderManifest(loadFixture("valid-gemini.json"));
 validateProviderManifest(loadFixture("valid-with-extensions.json"));
 assert(true, "app-owned manifests validate");
 
 // Every capability referenced by the fixtures must be a known capability.
-for (const file of ["valid-claude.json", "valid-codex.json", "valid-gemini.json"]) {
+for (const file of ["valid-claude.json", "valid-codex.json"]) {
   const manifest = loadFixture(file);
   for (const capability of manifest.capabilities) {
     assert(HARNESS_CAPABILITIES.includes(capability), `${file}: capability "${capability}" missing from HARNESS_CAPABILITIES`);
@@ -176,8 +175,8 @@ assertThrows(
   "adapter action result with bad status",
 );
 
-// session-title: Claude declares it with a working adapter; Codex and Gemini have no way to set a
-// title from a hook, so they leave it undeclared rather than declaring placeholder methods.
+// session-title: Claude declares it with a working adapter; Codex has no way to set a
+// title from a hook, so it leaves it undeclared rather than declaring placeholder methods.
 {
   const { getHarnessProvider } = await import("../harnesses/registry.mjs");
   const claude = getHarnessProvider("claude");
@@ -189,9 +188,7 @@ assertThrows(
   const output = JSON.parse(claude.adapters.sessionTitle.hookOutput({ title: "/plan-review: X" }));
   assert(output.hookSpecificOutput.hookEventName === "UserPromptSubmit" && output.hookSpecificOutput.sessionTitle === "/plan-review: X",
     "Claude's hook output sets sessionTitle on UserPromptSubmit");
-  for (const id of ["codex", "gemini"]) {
-    assert(!getHarnessProvider(id).manifest.capabilities.includes("session-title"), `${id} does not declare session-title`);
-  }
+  assert(!getHarnessProvider("codex").manifest.capabilities.includes("session-title"), "codex does not declare session-title");
 }
 
 console.log("ok: harness manifest and schema checks passed");
