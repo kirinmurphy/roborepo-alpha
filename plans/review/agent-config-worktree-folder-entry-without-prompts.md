@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: "Ask the owner to approve PR #130 at its reviewed commit; after merge, /plan-close runs the two live checks and the case study in After merge."
+next_action: "Fix Codex: under the installed `managed-workspace` permissions profile, Codex runs the allowed `roborepo delivery worktree` inside its sandbox, where the fetch cannot write `.git/refs/remotes`, so no worktree is made. Land the fix in a follow-up change, rerun the Codex live check after `roborepo update`, then rerun /plan-close."
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -411,6 +411,12 @@ examples, and at the case study below for the reasoning.
       with this branch's hook loaded through `--settings` (see Not tested); the installed-config and
       desktop and Codex runs wait for the merged install; see After merge.
 
+- [ ] Fix the Codex live check failure found by `/plan-close` on 2026-12-07: under the installed
+      `managed-workspace` permissions profile, `roborepo delivery worktree` runs inside Codex's sandbox
+      and its fetch fails writing `.git/refs/remotes/origin/*`, so Codex cannot create a worktree.
+      With `-s workspace-write` instead of the profile, the allowed command runs outside the sandbox.
+      Then rerun the Codex live check below.
+
 ### After merge, before `/plan-close` completes
 
 `/plan-close` writes a case study with the `case-study` skill before it completes this plan. Subject:
@@ -678,6 +684,25 @@ Live acceptance, after `roborepo update`:
   windows-installer).
 - CodeRabbit: its review at 8e179dc2 was handled in review (fixes in c6a33c6e, 91150c90, 94f68026,
   9f99b0f8); the re-review requested at 9f99b0f8 was rate-limited and has not arrived.
+
+- Approval: the owner answered "Approve 836d9a8c" in the /plan-close session on 2026-12-07; recorded
+  with `roborepo plans approve` after the merge.
+- Landed: `roborepo plans landed` → absorbing commit ed8bc957f5fd5ec48f721992e328d365cde21ba9 on main.
+- Live check, Claude (2026-12-07, after the owner ran `roborepo update` from ed8bc957): a fresh
+  desktop session in default mode ran `roborepo delivery worktree probe-live-k3tg` and entered it
+  with `EnterWorktree`; the owner confirmed no prompt for either. A second fresh session's first call,
+  `EnterWorktree` into `~/.worktrees/roborepo/repo_plans`, was decided by Claude's safety prompt:
+  its transcript records `permissionDecision` `user_temporary`, `reasonCode` `safetyCheck` (the owner
+  approved it once). The installed hook printed nothing for `repo_plans` and the allow JSON for the
+  probe worktree when run directly.
+- Live check, Codex (2026-12-07): failed. `codex exec` (Codex 0.166.0, approval `never`, installed
+  `managed-workspace` profile, writable roots include `~/.worktrees/roborepo`) ran `roborepo delivery
+  worktree probe-codex-k3tg` sandboxed → "Fetch from remote origin failed (exit 255)"; `codex sandbox`
+  shows the cause: "Unable to create '.git/refs/remotes/origin/HEAD.lock': Operation not permitted".
+  No escalation was requested. Control: `codex exec -s workspace-write` in the same checkout ran
+  `roborepo delivery fetch origin` → "Refreshed refs/remotes/origin/*", exit 0, so the allow rule takes
+  the command outside the sandbox only without the managed profile. Codex also logged
+  "hook: PreToolUse Failed" for one hook on both runs (not investigated).
 
 ### Result
 - Status: complete
