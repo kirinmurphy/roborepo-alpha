@@ -16,7 +16,7 @@ import { runGitProcess } from "../repositories/git-exec.mjs";
 import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
 import { linkedWorktrees } from "../repositories/worktree-inventory.mjs";
 import { inspectBranchLanding, inspectCommitLanding } from "../repositories/worktree-landed.mjs";
-import { removeLandedBranch } from "../repositories/worktree-removal.mjs";
+import { pendingBranchRetirements, removeLandedBranch } from "../repositories/worktree-removal.mjs";
 import { buildRepositoryPlanSnapshot, selectRepositoryPlan } from "../plan-suite/index.mjs";
 import { planLanding, recordedAbsorbingCommit } from "../plan-suite/landing-gate.mjs";
 import { linkedWorktreeNamed } from "../plan-suite/plan-git.mjs";
@@ -437,6 +437,9 @@ async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRe
   // must survive. A host that refuses (a protected branch, missing permission, an outage) fails this
   // row only: landing is proven, so cleanup still runs, and the report keeps every row before it.
   const expectedOid = remoteTip ?? mergedHead ?? tip;
+  // The fetch reads every remote branch, so no tracking ref means the branch was not there then. One
+  // created since is someone else's and is never deleted without a commit to hold the host to.
+  if (!expectedOid) return { status: "skipped", summary: `${target.branch} was not on ${remote} when this run fetched; a branch created since is left alone`, evidence: {} };
   let outcome;
   try {
     outcome = await forge.pullRequests.deleteBranch(primary, forge.repo, target.branch, { expectedOid });
@@ -486,6 +489,16 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
     if (!target.branch || !currentTip) {
       // A removal that left its branch behind is retried; otherwise there is nothing left.
       if (!options.remove) return { status: "skipped", summary: "the worktree and branch are already gone", evidence: {} };
+      // The retry deletes the branch an earlier removal recorded after checking only its tip, and
+      // the base can have moved since: prove that tip landed in the base as it is now first.
+      const [pending] = pendingBranchRetirements(primary, options.remove, { stateRoot: d.stateRoot });
+      if (!dryRun && pending?.target?.branch && await revParse(primary, `refs/heads/${pending.target.branch}`)) {
+        const pendingBranch = pending.target.branch;
+        const again = await proveLanding({ primary, target: { ...target, branch: pendingBranch }, baseRef, tip: pending.target.tip, mergedPullRequest });
+        if (again.status !== "ok") {
+          return { status: "refused", summary: `kept local branch ${pendingBranch}, which an earlier removal left behind: its landing in ${baseRef} could not be proven again: ${again.summary}`, evidence: { landing: again.evidence } };
+        }
+      }
       const [retry] = await cleanupWorktrees(options);
       if (retry?.action === "removed") return { status: "ok", summary: "retired the branch an earlier removal left behind", evidence: { rows: [retry] } };
       return { status: "skipped", summary: "the worktree and branch are already gone", evidence: { rows: [retry] } };

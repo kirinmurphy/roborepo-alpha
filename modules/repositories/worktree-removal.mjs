@@ -104,12 +104,18 @@ async function retireBranch(mainPath, branch, tip, runGit) {
   return runGit(mainPath, ["update-ref", "--no-deref", "-d", `refs/heads/${branch}`, tip], { timeoutMs: 10000 });
 }
 
-// Only a recorded successful checkout removal authorizes this narrow retry.
-export async function retryBranchRetirement(mainPath, selector, { apply = false, stateRoot, runGit = runGitProcess } = {}) {
+// Unexpired records of a checkout removal in this repo whose branch was not retired yet, for a
+// worktree name or branch. More than one means the retry is ambiguous.
+export function pendingBranchRetirements(mainPath, selector, { stateRoot }) {
   const dir = path.join(stateRoot, "worktree-cleanup", "transactions");
   let records = [];
   try { records = fs.readdirSync(dir).filter((name) => name.endsWith(".json")).map((name) => { try { return readTransaction(stateRoot, name.slice(0, -5)); } catch { return null; } }); } catch {}
-  const matches = records.filter((record) => record?.state === "checkout-removed" && (record.target?.repositoryId === mainPath || record.target?.repositoryPath === mainPath) && Date.parse(record.createdAt) + 7 * 86400000 > Date.now() && (record.target.name === selector || record.target.branch === selector));
+  return records.filter((record) => record?.state === "checkout-removed" && (record.target?.repositoryId === mainPath || record.target?.repositoryPath === mainPath) && Date.parse(record.createdAt) + 7 * 86400000 > Date.now() && (record.target.name === selector || record.target.branch === selector));
+}
+
+// Only a recorded successful checkout removal authorizes this narrow retry.
+export async function retryBranchRetirement(mainPath, selector, { apply = false, stateRoot, runGit = runGitProcess } = {}) {
+  const matches = pendingBranchRetirements(mainPath, selector, { stateRoot });
   const kept = (reason) => ({ action: "kept", eligible: false, reason });
   if (matches.length !== 1) return kept("no unambiguous pending branch retirement; reassessment required");
   const record = matches[0], target = record.target;

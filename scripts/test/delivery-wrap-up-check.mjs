@@ -428,6 +428,61 @@ try {
   report = await run(scene, { plan: "gon12345" });
   assertSteps(report, { "remote-branch": "skipped" });
   console.log("✓ Plan mode with its worktree gone refuses to confirm a remote branch still named for it, and skips once it is gone.");
+
+  // Plan mode with its worktree already gone and its branch left to a pending retirement: when the
+  // base is reset mid-run, landing is proven again before the retirement runs, so the branch is kept.
+  // The repo's post-merge command resets the base, after landing was checked.
+  scene = mergedScene("plan-pending", { store: true, postMerge: { schemaVersion: 1, commands: [{ name: "Reset base", argv: ["git", "reset", "--quiet", "--hard", "HEAD~1"] }] } });
+  git(scene.root, "fetch", "--quiet", "origin");
+  git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
+  git(scene.origin, "branch", "-D", scene.branch);
+  const planPendingName = path.basename(git(scene.worktree.path, "rev-parse", "--absolute-git-dir"));
+  git(scene.root, "worktree", "remove", "--force", scene.worktree.path);
+  const planPendingId = randomUUID();
+  const planPendingFile = path.join(stateRoot, "worktree-cleanup", "transactions", `${planPendingId}.json`);
+  write(planPendingFile, JSON.stringify({
+    id: planPendingId, state: "checkout-removed", scope: "proof",
+    target: { repositoryId: fs.realpathSync(scene.root), path: scene.worktree.path, name: planPendingName, branch: scene.branch, tip: scene.head },
+    createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+  }));
+  const pendingStore = fixture.storePath(scene.root);
+  write(path.join(pendingStore, "plans/completed/plan-pending.md"), planDoc({ id: "pnd12345", worktree: planPendingName, tasks: ["- [x] Build the thing."], extra: `\n## Verification\n\n- Absorbing commit: ${scene.merge}\n` }));
+  git(pendingStore, "add", "plans/completed/plan-pending.md");
+  git(pendingStore, "commit", "--quiet", "-m", "completed plan");
+  try {
+    report = await run(scene, { plan: "pnd12345" });
+    assertSteps(report, { "post-merge": "ok", cleanup: "refused" });
+    assert.match(step(report, "cleanup").summary, /which an earlier removal left behind: its landing .* could not be proven again/);
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
+    assert.equal(report.safeToArchive, false);
+  } finally {
+    fs.rmSync(planPendingFile, { force: true });
+  }
+  console.log("✓ Plan mode with its worktree gone re-proves landing before a pending branch retirement, and keeps the branch after a base reset.");
+
+  // Plan mode where the branch has no local ref and was not on the remote at this run's fetch: a
+  // remote branch created after the fetch is someone else's and is not deleted.
+  scene = mergedScene("plan-unborn", { store: true });
+  git(scene.root, "fetch", "--quiet", "origin");
+  git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
+  git(scene.origin, "branch", "-D", scene.branch);
+  git(scene.root, "update-ref", "-d", `refs/remotes/origin/${scene.branch}`);
+  git(scene.root, "update-ref", "-d", `refs/heads/${scene.branch}`);
+  const unbornStore = fixture.storePath(scene.root);
+  write(path.join(unbornStore, "plans/completed/plan-unborn.md"), planDoc({ id: "unb12345", worktree: scene.worktree.name, tasks: ["- [x] Build the thing."], extra: `\n## Verification\n\n- Absorbing commit: ${scene.merge}\n` }));
+  git(unbornStore, "add", "plans/completed/plan-unborn.md");
+  git(unbornStore, "commit", "--quiet", "-m", "completed plan");
+  const unbornDeletes = [];
+  report = await run(scene, { plan: "unb12345", onDelete: (branch) => unbornDeletes.push(branch), stopPlan: async () => {
+    // Written in the bare origin directly: a push from this repo would also set its tracking ref.
+    git(scene.origin, "update-ref", `refs/heads/${scene.branch}`, scene.head);
+    return { ok: true, supported: true, warnings: [], servers: [] };
+  } });
+  assertSteps(report, { "remote-branch": "skipped" });
+  assert.match(step(report, "remote-branch").summary, /was not on origin when this run fetched/);
+  assert.deepEqual(unbornDeletes, [], "no delete was sent without an expected commit");
+  assert.equal(git(scene.origin, "rev-parse", `refs/heads/${scene.branch}`), scene.head, "the branch created after the fetch survives");
+  console.log("✓ Plan mode never deletes a remote branch that was not there when the run fetched.");
   scene = planModeScene;
 
   // Plan mode refuses a plan it cannot find, and one that has not closed.
