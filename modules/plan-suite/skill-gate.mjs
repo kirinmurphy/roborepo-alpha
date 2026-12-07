@@ -20,15 +20,16 @@ const GATED = new Set(GATED_SUBCOMMANDS);
 
 // Words a shell command may open with before the program it runs.
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const PREFIX_WORDS = new Set(["env", "command", "exec", "time", "nohup"]);
+const PREFIX_WORDS = new Set(["env", "command", "exec", "time", "nohup", "sudo"]);
 
 // The gated subcommand a shell command runs, or null. Each `&&`, `||`, `;`, `|`, `&`, or newline
-// separated part is checked on its own, after any leading variable assignments and prefix words.
-// Quoting is stripped, not interpreted: a part whose first word is not `roborepo` never matches.
+// separated part is checked on its own, after any subshell or group opener, leading variable
+// assignments, and prefix words. Quoting is stripped, not interpreted: a part whose first word is
+// not `roborepo` never matches.
 export function gatedSubcommand(commandText) {
   if (typeof commandText !== "string") return null;
   for (const part of commandText.split(/&&|\|\||[;|&\n]/)) {
-    const words = part.trim().split(/\s+/).map((word) => word.replace(/^["']|["']$/g, ""));
+    const words = part.trim().replace(/^[({\s]+/, "").split(/\s+/).map((word) => word.replace(/^["']|["']$/g, ""));
     while (words.length && (ENV_ASSIGNMENT.test(words[0]) || PREFIX_WORDS.has(words[0]))) words.shift();
     if (path.basename(words[0] || "") !== "roborepo" || words[1] !== "plans") continue;
     if (GATED.has(words[2])) return words[2];

@@ -577,7 +577,8 @@ Each command's `SKILL.md` opens its workflow with a `Load first` line naming the
 `scripts/test/plan-suite-skills-check.mjs` keeps that line in step with the Paired Skills table. No
 command asks you to enable a package while it runs.
 
-The first column is also enforced. In Claude and Codex, the plan skill gate refuses a command that
+The first column is also enforced, except `/plan-write`'s, whose loads depend on its mode. In
+Claude and Codex, the plan skill gate refuses a command that
 writes the plan store (`roborepo plans save`, `approve`, `promote`, `start`, `submit`, `reopen`,
 `close`, `archive`) while a command loaded in the session has not had its first-column skills
 loaded. The refusal names the command and each missing skill, and asks the agent to load them and
