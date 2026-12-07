@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: Run /plan-review on this plan to review the wrap-up command, the two skills, and the fixes made after the validation loop's cap, including the conditional remote-branch delete (0ee63636).
+next_action: Human approval of the reviewed commit 05738abd704a1322fead85bca62587cdb3bde1e4 via /plan-review, plus a decision on the open CodeRabbit item about a renamed plan branch; after approval and merge, run /plan-close.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -109,8 +109,8 @@ The code under both columns is mostly shared already. The prose is not.
   finds open pull requests and reads one CI run by id. It has no lookup for a merged pull request
   by branch, no read of the CI runs for a commit, and no remote branch deletion. Every
   `pull-requests` method is listed in `FORGE_CAPABILITY_REQUIRED_METHODS` in
-  `modules/forge/contract.mjs`, which refuses a provider missing one at load, and the third
-  provider built by `scripts/test/delivery-synthetic-provider-check.mjs` implements that list.
+  `modules/forge/contract.mjs`, which refuses a provider missing one at load;
+  `scripts/test/forge-provider-contract-check.mjs` asserts that list.
 - Agents run `roborepo delivery update-main` and `roborepo plans stop-servers` without a permission
   prompt because `manifests/inventory/agent-permissions.json` allows them; the files under
   `generated/` are rebuilt from it.
@@ -204,7 +204,7 @@ Rules every step keeps:
 | Argument parsing and text output | `scripts/cli/delivery.mjs` | Where `update-main` is parsed |
 | Command definition | `manifests/platform/cli/command-definitions/delivery/wrap-up.command.json` | One file per command |
 | Agent permission | `manifests/inventory/agent-permissions.json`, beside `delivery update-main`; regenerate `generated/` | Agents run it unprompted, like `update-main` and `plans stop-servers` today |
-| Merged-PR lookup, CI runs for a commit, remote branch deletion | `modules/forge/providers/github/pull-requests.mjs`, listed in `FORGE_CAPABILITY_REQUIRED_METHODS` in `modules/forge/contract.mjs`, with the matching synthetic provider in `scripts/test/delivery-synthetic-provider-check.mjs` | Every forge call goes through the provider contract |
+| Merged-PR lookup, CI runs for a commit, remote branch deletion | `modules/forge/providers/github/pull-requests.mjs`, listed in `FORGE_CAPABILITY_REQUIRED_METHODS` in `modules/forge/contract.mjs`, asserted by `scripts/test/forge-provider-contract-check.mjs` | Every forge call goes through the provider contract |
 | Leftover move | `modules/delivery/wrap-up.mjs` | Only `wrap-up` uses it |
 | Repo post-merge commands: read and run | `modules/delivery/post-merge-commands.mjs` | A file format with its own validation and tests |
 
@@ -291,8 +291,8 @@ Tasks run in this order; each lands with its own tests.
 
 ## Validation
 
-Tests use real Git fixtures (`scripts/test/lib/plan-git-fixture.mjs`) and the synthetic forge
-provider. They assert what a user observes: which worktrees, branches, and files remain, and what
+Tests use real Git fixtures (`scripts/test/lib/plan-git-fixture.mjs`) and a fake pull-request
+adapter backed by a bare origin. They assert what a user observes: which worktrees, branches, and files remain, and what
 the report says.
 
 | Scenario | Expected |
@@ -356,6 +356,9 @@ Acceptance:
 - [x] Post-merge commands could run in a primary checkout that had another branch out — fixed (642b747d)
 - [x] The skill pointed reruns at a `checkout` field the report did not have — fixed (642b747d): the report now carries `primary`
 - [x] The skill and CLI reference did not describe the refused post-merge row — fixed (642b747d)
+- [x] Plan-mode remote-branch check ran `ls-remote` with the 1.5 s local Git timeout and without the agent's Git config — fixed in review (16f707fc)
+- [x] A post-merge command stopped for its timeout that exited 0 showed as `(0)` in the wrap-up summary — fixed in review (07ac4bf7)
+- [x] The give-up text claimed a post-merge command was stopped when only a process it started held its output; the timeout texts and the summary's reason had no tests — fixed in review (05738abd)
 
 ### Verification
 - Validation pass 1 at 3662f89c (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, both fixed in 9a92985a.
@@ -371,6 +374,20 @@ Acceptance:
 - CI on PR #135 at 99fb8006: check (ubuntu-latest) pass, check (macos-latest) pass after one `roborepo delivery retry-ci` (the first attempt failed in an unrelated Portal UI Playwright teardown, `route.fetch: Test ended`, in a Tokens-page spec), windows-installer pass.
 - Handoff after review: merged main at e62d50fa (Gemini retirement: dropped the new command's Gemini output; paired-skill rule: anchored the `merged-pr-wrapup` row to step 9). 9 PR review comments fixed in 31cb9e12, not revalidated by a Validator. Checks at 31cb9e12: delivery-wrap-up (33), delivery-update-main, delivery-post-merge-commands, 21 plan-suite and worktree suites, doctor: all exit 0. CI on PR #135 at 31cb9e12: check (ubuntu-latest), check (macos-latest), windows-installer pass. Local `package-catalog-check` fails on main too (tighten ordering), not from this branch.
 - Conditional remote-branch delete in 0ee63636 (not revalidated by a Validator): delivery-wrap-up (34), forge-provider-contract, delivery-synthetic-provider, delivery-operations, docs-reference, plan-suite-skills, cli-command-catalog, worktree-lifecycle all exit 0. Live on github.com with a throwaway branch: wrong expected commit gives `moved` and the branch stayed; right commit gives `deleted`; again gives `already-gone`.
+- Review base sync 1: merged main 247cd47e into the branch at 4c015a17. Seven conflicts resolved by hand, each keeping both sides: main's new `delivery worktree` command beside `delivery wrap-up` (CLI, permission manifest, generated outputs, two docs), and `remoteDefaultBranch`, which main moved to `modules/delivery/operations.mjs`, now imported from there by `update-main.mjs` and `wrap-up.mjs`. 13 suites exit 0 on the merge: delivery-wrap-up, delivery-update-main, delivery-worktree, delivery-operations, delivery-synthetic-provider, delivery-post-merge-commands, forge-provider-contract, cli-command-catalog, agent-permission-defaults, permissions-render-live-characterization, docs-reference, worktree-lifecycle, plan-suite-skills.
+- Review base sync 2: clean merge of main 8d676be2 at d5b15ddc; it touches only transcript-locate code.
+- Review Validator pass 1 at 4c015a17 (fresh-context subagent, full `origin/main...HEAD`): merge resolution correct; 1 actionable `fix` finding and 3 notes, fixed in 16f707fc and d92ccf20.
+- Review Validator pass 2 at d5b15ddc: clean.
+- Review Validator pass 3 at 36d04336 (PR-feedback fixes 1a3a4a04, b8b63a39, 36d04336, each regression test confirmed to fail on the previous code): 1 actionable `fix` finding, fixed in 07ac4bf7.
+- Review Validator pass 4 at 07ac4bf7: 2 actionable `fix` findings and 1 note, fixed in 05738abd.
+- Review Validator pass 5 at 05738abd: no blocking or actionable findings; two wording notes.
+- Checks at 05738abd: delivery-wrap-up, delivery-post-merge-commands, delivery-update-main, delivery-operations, worktree-lifecycle, docs-reference, plan-suite-skills, skill-trigger-fixtures all exit 0.
+- CI on PR #135 at 05738abd704a1322fead85bca62587cdb3bde1e4: check (ubuntu-latest), check (macos-latest), windows-installer pass. macOS passed after one `roborepo delivery retry-ci 47865665087`: the first attempt was cancelled because no hosted macOS runner picked the job up.
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 05738abd704a1322fead85bca62587cdb3bde1e4
+- Base commit: 8d676be2101df4cf95237be16bb4a787b85b91d7
 
 ## Risks
 
