@@ -659,6 +659,17 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
   that every allowed policy-applying command is one the hook gates. The hook finds the application
   folder in the snapshot's own record, not `app-root.json`, which hooks must not read.
 
+- **2026-12-07, review: the EnterWorktree trust hook from `main` loads from the hook snapshot (user).**
+  `main` added `worktree-entry-trust.mjs`, a PermissionRequest hook that answers `allow`, loading
+  `worktreeEntryDecision` through the recorded app root. Options were: snapshot the module and its
+  import closure, a self-contained hook, or accepting it next to Q2. The user chose the snapshot.
+  `modules/repositories`, `modules/plan-suite`, `modules/forge`, `scripts/cli/markdown-render.mjs`
+  and `manifests/platform/plan-lifecycle.json` join HOOK_SNAPSHOT_ENTRIES and so POLICY_ENTRIES:
+  an agent's `roborepo update` now prompts after a merge that changes them.
+- **2026-12-07, review: `allowGuardedByHook` after Gemini's retirement (agent).** `main` retired the
+  Gemini harness, so the flag no longer changes any render; `agent-permission-defaults-check.mjs`
+  still uses it to require that every allowed policy-applying command is one the push guard gates.
+
 ## Not tested
 
 - [x] A browser refuses to render a portal page in a frame. — Verified by agent 2026-12-05 at
@@ -736,8 +747,8 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 
 - [x] D: the pre-rendered harness config the installer merges into each harness home (`generated/claude/settings.json`, the Codex config, hooks and rules, the Gemini policies) was not part of the checked policy — fixed (307690d8), with a check that every `generated/` file the install manifest copies is covered
 
-- [ ] Review: E2 — the EnterWorktree trust hook that arrived from `main` in 308d9482 (`worktree-entry-trust.mjs`) imports `modules/repositories/worktree-folder.mjs` from `REPO_ROOT`, `app-root.json`, `install-state.json` or its own folder, not the hook snapshot, and answers `allow`; the snapshot check's fixed hook list missed it — escalated to the human
-- [ ] Review: Q5 — `relocateAppliedPolicy` (7453ea0f) repoints the applied-policy record on every CLI run, so one run from another folder makes the push guard compare that folder and miss an edit in the install folder; relocate only when the recorded folder no longer exists
+- [x] Review: E2 — the EnterWorktree trust hook that arrived from `main` in 308d9482 (`worktree-entry-trust.mjs`) imports `modules/repositories/worktree-folder.mjs` from `REPO_ROOT`, `app-root.json`, `install-state.json` or its own folder, not the hook snapshot, and answers `allow`; the snapshot check's fixed hook list missed it — fixed in review (87494c12), by the user's decision: the hook imports from the snapshot, which now holds the module's import closure
+- [x] Review: Q5 — `relocateAppliedPolicy` (7453ea0f) repoints the applied-policy record on every CLI run, so one run from another folder makes the push guard compare that folder and miss an edit in the install folder; relocate only when the recorded folder no longer exists — fixed in review (6c6d509b)
 
 ### Verification
 - Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
@@ -763,3 +774,5 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - CI at 7453ea0f: passed on all three legs (macos-latest, ubuntu-latest, windows-installer).
 - Review, base merge: `roborepo plans sync-base --base main` merged `ed8bc957` as 308d9482 (main retired the Gemini harness). Conflicts in `config-panel-internals.md`, `agent-permission-defaults-check.mjs`, and the deleted Gemini policy files, resolved by removing the branch's Gemini rules, assertions and prose; `generated/gemini/policies` left POLICY_ENTRIES in all three copies. Afterwards `render-agent-permissions.mjs --check`, `doctor`, and the permission-defaults, snapshot, retired-harness, harness-registry, worktree-entry-trust, delivery-worktree and worktree-folder checks passed.
 - Review Validator pass at 308d9482 (fresh-context subagent): 2 blocking, 1 note. 307690d8 had no findings; the merge's hand resolution was confirmed against `git merge-tree`. Note: the Decision Log's `allowGuardedByHook` rationale cites the Gemini render, which the merge removed; the flag is now enforced only by `agent-permission-defaults-check.mjs`.
+- Review fixes: 6c6d509b (record moves only once its folder is gone; the new case fails on 308d9482) and 87494c12 (the new edited-checkout case in `worktree-entry-trust-hook-check.mjs` fails on 6c6d509b). At 87494c12 the snapshot, trust-hook, permission-defaults, retention, Codex command, managed-uninstall, push-guard, write-scope, shared-target, temporary-locations, delivery-worktree and worktree-folder checks, `doctor` and `npm run check:prose` passed.
+- Review request at 87494c12: `roborepo delivery request-review` printed "CodeRabbit: no answer within 60 s. Check the pull request".
