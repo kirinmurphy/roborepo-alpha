@@ -114,11 +114,14 @@ export function pendingBranchRetirements(mainPath, selector, { stateRoot }) {
 }
 
 // Only a recorded successful checkout removal authorizes this narrow retry.
-export async function retryBranchRetirement(mainPath, selector, { apply = false, stateRoot, runGit = runGitProcess } = {}) {
+// `expect` ({ id, branch, tip }) is the record a caller checked before taking the lock; a different
+// record found here (another cleanup changed it in between) is kept for reassessment.
+export async function retryBranchRetirement(mainPath, selector, { apply = false, stateRoot, expect = null, runGit = runGitProcess } = {}) {
   const matches = pendingBranchRetirements(mainPath, selector, { stateRoot });
   const kept = (reason) => ({ action: "kept", eligible: false, reason });
   if (matches.length !== 1) return kept("no unambiguous pending branch retirement; reassessment required");
   const record = matches[0], target = record.target;
+  if (expect && (record.id !== expect.id || target.branch !== expect.branch || target.tip !== expect.tip)) return kept("pending retirement changed since it was checked; reassessment required");
   if (fs.existsSync(target.path)) return kept("checkout exists; cannot replay discard");
   const common = await runGit(mainPath, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   // A target path alone is not repo identity; the administrative name and branch are verified too.

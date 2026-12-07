@@ -22,7 +22,9 @@ import { STATE_ROOT } from "./paths.mjs";
 // `remove` match only a worktree's administrative name, never another worktree's branch;
 // `branchOnly` makes it match only a worktree's branch, never another worktree's name. `landedTip`
 // is a tip the caller proved merged (a fast-forward), rechecked against the same base.
-export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, exactName = false, branchOnly = false, landedTip = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
+// `retryRecord` ({ id, branch, tip }) binds a pending-retirement retry to the record the caller
+// checked: any other record, read again under the lock, is kept.
+export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, exactName = false, branchOnly = false, landedTip = null, retryRecord = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null } = {}) {
   const mainPath = mainCheckout(cwd);
   if (!mainPath) throw new Error("a non-bare Git checkout is required");
   const gitDir = path.join(mainPath, ".git");
@@ -39,7 +41,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
   if (remove && !confirm) throw new Error("confirmed removal requires --confirm");
   const selects = (item, selector) => (!branchOnly && item.name === selector) || (!exactName && item.branch === selector);
   if (retrySelector && !worktrees.some((item) => !item.prunable && selects(item, retrySelector))) {
-    const retry = async () => [{ ...await retryBranchRetirement(mainPath, retrySelector, { apply, stateRoot }), legacyRecoveryPending: await legacyRecoveryCount(mainPath) }];
+    const retry = async () => [{ ...await retryBranchRetirement(mainPath, retrySelector, { apply, stateRoot, expect: retryRecord }), legacyRecoveryPending: await legacyRecoveryCount(mainPath) }];
     if (!apply) return retry();
     const locked = await withCleanupLock(stateRoot, retry, { repositoryPath: mainPath });
     return locked.locked ? [{ action: "kept", reason: "cleanup already running" }] : locked.result;

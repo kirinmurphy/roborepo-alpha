@@ -14,6 +14,7 @@ const { tmp, git, tryGit } = fixture;
 const stateRoot = path.join(tmp, "home", ".roborepo");
 process.env.ROBOREPO_STATE_ROOT = stateRoot;
 const { wrapUp, formatWrapUp } = await import("../../modules/delivery/wrap-up.mjs");
+const { retryBranchRetirement } = await import("../../modules/repositories/worktree-removal.mjs");
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 try {
@@ -318,6 +319,32 @@ try {
   }
   console.log("✓ A pending retirement for another branch under a reused worktree name is left alone.");
 
+  // A retry bound to the record wrap-up checked keeps the branch when the record it reads under the
+  // lock differs (another cleanup changed it in between), and retires it when the record matches.
+  scene = mergedScene("bound-record");
+  const boundName = path.basename(git(scene.worktree.path, "rev-parse", "--absolute-git-dir"));
+  git(scene.root, "worktree", "remove", scene.worktree.path);
+  const boundId = randomUUID();
+  const boundFile = path.join(stateRoot, "worktree-cleanup", "transactions", `${boundId}.json`);
+  const boundRoot = fs.realpathSync(scene.root);
+  write(boundFile, JSON.stringify({
+    id: boundId, state: "checkout-removed", scope: "proof",
+    target: { repositoryId: boundRoot, path: scene.worktree.path, name: boundName, branch: scene.branch, tip: scene.head },
+    createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+  }));
+  try {
+    const changed = await retryBranchRetirement(boundRoot, boundName, { apply: true, stateRoot, expect: { id: randomUUID(), branch: scene.branch, tip: scene.head } });
+    assert.equal(changed.action, "kept");
+    assert.match(changed.reason, /changed since it was checked/);
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "branch kept for a changed record");
+    const matched = await retryBranchRetirement(boundRoot, boundName, { apply: true, stateRoot, expect: { id: boundId, branch: scene.branch, tip: scene.head } });
+    assert.equal(matched.action, "removed");
+    assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "branch retired for the checked record");
+  } finally {
+    fs.rmSync(boundFile, { force: true });
+  }
+  console.log("✓ A pending-retirement retry acts only on the record that was checked.");
+
   // The primary checkout has another branch checked out: main moves through fetch main:main.
   scene = mergedScene("other-branch", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "other-branch-marker"))}, '')`] }] } });
   git(scene.root, "switch", "--quiet", "-c", "topic");
@@ -514,10 +541,27 @@ try {
     assert.match(step(report, "cleanup").summary, /kept local branch .*, which an earlier removal left behind: branch moved/);
     assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
     assert.equal(report.safeToArchive, false);
+    // Two records for one name are ambiguous: none is retried, and the branch still here is named.
     retireRecord(scene.head);
+    const secondRetireFile = path.join(stateRoot, "worktree-cleanup", "transactions", `${randomUUID()}.json`);
+    fs.copyFileSync(planRetireFile, secondRetireFile);
+    try {
+      report = await run(scene, { plan: "ret12345" });
+    } finally {
+      fs.rmSync(secondRetireFile, { force: true });
+    }
+    assertSteps(report, { cleanup: "refused" });
+    assert.match(step(report, "cleanup").summary, new RegExp(`kept local branch ${scene.branch}: more than one earlier removal is pending`));
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
+    // A dry run says it would retire the branch and changes nothing.
+    report = await run(scene, { plan: "ret12345", dryRun: true });
+    assertSteps(report, { cleanup: "ok" });
+    assert.match(step(report, "cleanup").summary, /would retire local branch .*, which an earlier removal left behind/);
+    assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "dry run keeps the branch");
+    assert.ok(fs.existsSync(planRetireFile), "dry run keeps the pending record");
     report = await run(scene, { plan: "ret12345" });
     assertSteps(report, { "remote-branch": "skipped", cleanup: "ok" });
-    assert.match(step(report, "cleanup").summary, /retired the branch an earlier removal left behind/);
+    assert.match(step(report, "cleanup").summary, new RegExp(`retired local branch ${scene.branch}, which an earlier removal left behind`));
     assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch retired");
     assert.equal(fs.existsSync(planRetireFile), false, "the pending record is cleared");
     assert.equal(report.safeToArchive, true);
