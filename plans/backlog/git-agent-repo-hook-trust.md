@@ -1,6 +1,6 @@
 ---
 id: qqiklnvo
-next_action: Run /plan-promote on this plan to settle which hooks the agent chain skips for an untrusted repository, then start it with /plan-execute.
+next_action: Run /plan-promote on this plan to settle which hooks the agent chain skips and whether a prefixed Git command escapes the chain, then start it with /plan-execute.
 blocked_by: []
 depends_on: ["qvcupvu0"]
 related: ["qvcupvu0"]
@@ -12,12 +12,13 @@ worktree:
 
 ## Summary
 
-When an AI agent runs `git push`, `git pull`, `git fetch`, `git checkout` or `git switch`, Claude
-runs the command outside the agent's sandbox, and Git runs the repository's own hook scripts as
-part of it. Those scripts, and every file they call, live in the checkout the agent edits. So an
-agent can edit a hook script, or a file it calls, then push to a feature branch, which needs no
-prompt, and its code runs unsandboxed. A push to a repository folder on the same machine also runs
-that repository's receiving hooks.
+When an AI agent runs `git push`, `git pull`, `git fetch`, `git checkout` or `git switch`, the
+command can run outside the agent's sandbox: Claude excludes these commands from its sandbox, and
+Codex prompts for most of them. Git runs the repository's own hook scripts as part of the command.
+Those scripts, and every file they call, live in the checkout the agent edits. So an agent can edit
+a hook script, or a file it calls, then push to a feature branch, which needs no prompt, and its
+code runs unsandboxed. A push to a repository folder on the same machine also runs that
+repository's receiving hooks.
 
 This plan stops both. By default, RoboRepo's agent Git hooks skip a repository's own hooks for
 those commands. A developer marks a repository as trusted with one prompted command,
@@ -26,23 +27,26 @@ is a folder on this machine asks first (Codex, which cannot ask, refuses it).
 
 ## Context
 
-RoboRepo installs agent Git hooks into each harness: `~/.claude/git-hooks` and
+RoboRepo installs agent Git hooks into each harness home: `~/.claude/git-hooks` and
 `~/.codex/git-hooks`, copied from `globals/system/git-hooks/`. Agent shells point Git at them
 through `GIT_CONFIG_*` variables (`core.hooksPath`, in Git's `command` scope), set in
 `generated/claude/settings.json` and `generated/codex/config.toml`. Each agent hook runs its own
 check, then calls `roborepo_chain_hook` in `globals/system/git-hooks/chain.sh`, which runs the
-repository's hook of the same name: from the repository's own `core.hooksPath`, or else from
-`<git-common-dir>/hooks`. `docs/internal/hooks-internals.md` describes the chain. A developer's own
-terminal does not set these variables, so the chain runs only for agents.
+repository's hook of the same name: from the repository's own `core.hooksPath`, or else from the
+`hooks` folder of its **Git common directory** (the `.git` folder that a repository's primary
+checkout and all its linked worktrees share). `docs/internal/hooks-internals.md` describes the
+chain. A developer's own terminal does not set these variables, so the chain runs only for agents.
 
 Claude's sandbox excludes `git push *`, `git pull *`, `git fetch *`, `git checkout *` and
-`git switch *` (`excludedCommands` in `generated/claude/settings.json`). Those commands, and every
-hook Git runs for them, run outside it. Codex runs them under prompt rules
-(`generated/codex/rules/roborepo.rules`); whether an approved Codex command then runs outside its
-sandbox is not verified here. The chain change applies to both harnesses either way.
+`git switch *` (`excludedCommands` in `generated/claude/settings.json`), so those commands, and
+every hook Git runs for them, run outside it. Codex has prompt rules for push, pull, checkout and
+switch (`generated/codex/rules/roborepo.rules`); whether an approved Codex command then runs
+outside its sandbox is not verified here. The chain change applies to both harnesses either way.
 
-The **state root** is RoboRepo's own data folder, `~/.roborepo` unless `ROBOREPO_STATE_ROOT` names
-another. Agents cannot write to it from inside the sandbox.
+The **push guard** is RoboRepo's PreToolUse hook for shell commands that push, delete, merge or
+switch branches: `globals/system/hooks/claude/protected-branch-push.mjs`, with a byte-identical
+Codex copy at `globals/harnesses/codex/hooks/protected-branch-push.mjs`. It approves a push to a
+non-protected branch with no prompt.
 
 The security-audit plan, Stop agents from approving their own way out of the sandbox (`qvcupvu0`),
 raised this gap during its validation and left it out of scope.
@@ -57,8 +61,6 @@ raised this gap during its validation and left it out of scope.
 
 ## Non-goals
 
-- Running hook code inside a sandbox.
-- Approving hook scripts by their content.
 - Changing which Git commands are excluded from Claude's sandbox.
 - The code a development install of RoboRepo runs from its own checkout (an accepted limit,
   decision Q2 in `qvcupvu0`).
@@ -72,16 +74,16 @@ each write a marker. The push ran with Claude's agent Git settings
 
 | What ran | Result |
 | --- | --- |
-| The push guard hook, for `git push origin feature` | `allow`: "push to a non-protected branch, checked by the protected-branch hooks" |
+| The push guard, for `git push origin feature` | `allow`: "push to a non-protected branch, checked by the protected-branch hooks" |
 | The checkout's `.git/hooks/pre-push` | Ran (marker written) |
 | The receiving repository's `pre-receive` and `post-receive` | Both ran (markers written) |
 
-The push guard returned the same `allow` for a hosted `https://` remote. Its existing transport
-step (`localTransport()` in `globals/system/hooks/claude/protected-branch-push.mjs`) asks only
-when the repository's own config names a transport program; it does not look at where the push
-lands. RoboRepo's own fetches and pushes already refuse a local repository
-(`isLocalGitRemote` and `localRemoteRefusal` in `modules/repositories/git-exec.mjs`, from decision
-Q3 in `qvcupvu0`); the agent's own `git push` does not go through that code.
+The push guard returned the same `allow` for a hosted `https://` remote. Its transport step,
+`localTransport()`, asks only when the repository's own config names a transport program; it does
+not look at where the push lands. RoboRepo's own fetches and pushes already refuse a local
+repository (`localRemoteRefusal` in `modules/repositories/git-exec.mjs`, which classifies each
+address with `isLocalGitRemote`, from decision Q3 in `qvcupvu0`); the agent's own `git push` does
+not go through that code.
 
 ```mermaid
 flowchart LR
@@ -111,34 +113,37 @@ run.
 ### Trusted repositories
 
 A repository is trusted when the real path of its Git common directory is listed in
-`<state root>/trusted-git-hooks`, one path per line. Every worktree of a repository shares its
-common directory, so trusting it once covers them all.
+`roborepo-trusted-git-hooks`, a file in the harness home beside the agent hooks folder
+(`~/.claude/roborepo-trusted-git-hooks`, `~/.codex/roborepo-trusted-git-hooks`), one path per
+line. The chain finds it from its own location, so no variable an agent sets can point it
+elsewhere, and agents cannot write to the harness homes from inside the sandbox. One trust covers
+every worktree, since they share the common directory.
 
-The chain trusts a checkout only when it belongs to that common directory. Git lets a `.git` file
-name any directory, so a folder an agent writes can claim a trusted repository's common directory
-(reproduced: its own hook then ran through the trusted repository's relative `core.hooksPath`).
-The chain therefore requires one of:
+A `.git` file can name any Git directory, so a folder an agent writes can claim a trusted
+repository's common directory, and its own hook would then run (reproduced through a relative
+`core.hooksPath`). The chain trusts a checkout only when it is bound to that common directory:
 
-- the checkout's Git directory is the common directory itself (the primary checkout), or
-- the Git directory is `<common>/worktrees/<name>`, and that folder's `gitdir` file names this
-  checkout's `.git` file (a linked worktree Git created).
+| Checkout | Bound when |
+| --- | --- |
+| Primary | `<top level>/.git` is a directory, and it is the common directory |
+| Linked worktree | The Git directory is `<common>/worktrees/<name>`, and its `gitdir` file names `<top level>/.git` |
 
-The chain reads the trust file from a state-root path the installer writes into the agent hooks
-folder, not from `ROBOREPO_STATE_ROOT`, which an agent could set on its own command. The agent
-hooks folders sit in the harness homes, which agents cannot write from inside the sandbox.
+A folder whose `.git` file names the trusted repository's `.git` directly fails the first row,
+because its `.git` is a file; one that names a crafted worktree folder fails the second.
 
 Commands, under the existing `roborepo git` namespace:
 
 | Command | Does | Permission |
 | --- | --- | --- |
-| `roborepo git trust [<path>]` | Adds the repository at `<path>` (default: the current one) | `ask`, run outside the sandbox so it can write the state root |
+| `roborepo git trust [<path>]` | Adds the repository at `<path>` (default: the current one) to every installed harness's trust file | `ask`, run outside the sandbox so it can write the harness homes |
 | `roborepo git untrust [<path>]` | Removes it | `ask`, run outside the sandbox |
 | `roborepo git trusted` | Lists trusted repositories | `allow` (read-only) |
 
 ### The chain skips an untrusted repository's hooks
 
-For the hooks in the table above, `roborepo_chain_hook` runs the repository's hook only when the
-repository is trusted. Otherwise it skips it and prints one line to standard error:
+For the hooks chosen in Open question 1 (recommended: every hook in the Current state table),
+`roborepo_chain_hook` runs the repository's hook only when the repository is trusted and the
+checkout is bound to it. Otherwise it skips the hook and prints one line to standard error:
 
 ```text
 roborepo: skipped this repository's pre-push hook (agent Git commands run it outside the sandbox).
@@ -150,48 +155,63 @@ whatever the trust state, as today.
 
 ### Pushes to a local folder ask
 
-The push guard's `localTransport()` step also asks (Codex: denies, by its existing ask-to-deny
-rule) when the push lands in a local repository, with the reason that the receiving repository's
-hooks would run. It copies the resolution `isLocalGitRemote` already uses for RoboRepo's own
-transfers: `ls-remote --get-url` (which applies `insteadOf`, legacy remote files and folders),
-every push URL (`remote get-url --push --all`), a push with no remote named (`remote.pushDefault`),
-remote groups, and Windows drive and scp-style paths. The guard imports only Node's own modules, so
-the logic is copied, with a check that keeps the two in step.
+The push guard already resolves the one remote a push uses (`defaultRemote()`:
+`branch.<b>.pushRemote`, then `branch.<b>.remote`, then `remote.pushDefault`, then `origin`). Its
+`localTransport()` step also asks (Codex: denies, by its existing ask-to-deny rule) when any
+address for that remote is local, with the reason that the receiving repository's hooks would run:
+
+| Address read with | Covers |
+| --- | --- |
+| `git ls-remote --get-url <remote>` | `insteadOf` rewrites, legacy remote files, a remote named by its path |
+| `git remote get-url --push --all <remote>` | Every push URL, after `pushInsteadOf` |
+
+Each address is classified by a copy of `isLocalGitRemote`: a path, a `file:` URL, or a Windows
+drive path is local; an scp-style `host:path` is not. The guard imports only Node's own modules, so
+the classifier is copied, not imported.
 
 ## Implementation plan
 
-- [ ] Settle which hooks the chain skips (see Open questions); record the choice in the Decision
-      Log
-- [ ] Add `roborepo git trust`, `untrust` and `trusted`, with the trust file under the state root;
-      declare them beside the other `git` commands in
+- [ ] Settle Open questions 1 and 2; record the choices in the Decision Log
+- [ ] Add `roborepo git trust`, `untrust` and `trusted`, writing each installed harness's trust
+      file; declare them beside the other `git` commands in
       `manifests/platform/cli/command-definitions/git/`
 - [ ] Permission rules: `trust` and `untrust` in an `ask` behavior and in
       `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` (`scripts/harnesses/claude/sandbox-settings.mjs`),
       `trusted` in `inspect-install`; re-render with
       `node scripts/build/render-agent-permissions.mjs`
-- [ ] Installer: write the state-root path into each agent hooks folder
 - [ ] `chain.sh`: the checkout binding check, the trust lookup, and the skip line; RoboRepo's own
       checks unchanged
-- [ ] Push guard, both identical copies (`globals/system/hooks/claude/protected-branch-push.mjs`
-      and `globals/harnesses/codex/hooks/protected-branch-push.mjs`): the local-destination step,
-      copied from `isLocalGitRemote`, with a check that the copies agree
-- [ ] Uninstall removes the trust file; add it to `OWNED_STATE_ENTRIES` in
-      `scripts/test/managed-uninstall-check.mjs`
+- [ ] Push guard, both copies: the local-address step in `localTransport()`; the existing
+      `scripts/test/forge-provider-parity-check.mjs` keeps the copies identical
+- [ ] Uninstall removes both trust files; cover it in `scripts/test/managed-uninstall-check.mjs`
 - [ ] Docs listed under Documentation impact
 - [ ] Trust this repository in the developer's primary checkout, or record that the developer
       chose not to (see Risks)
 
 ## Validation
 
-Regression tests, each failing on `main` before the change:
+Regression tests, each failing on `main` before the change.
+
+New `scripts/test/agent-git-hook-trust-check.mjs`, under the agent Git settings:
+
+| Case | Expected |
+| --- | --- |
+| Push from an untrusted repository | Its `pre-push` does not run; the skip line prints |
+| Push after `roborepo git trust` | Its `pre-push` runs |
+| Push from a linked worktree of a trusted repository | Runs |
+| Folder whose `.git` file names the trusted `.git` | Does not run |
+| Folder whose `.git` file names a crafted `worktrees/<name>` | Does not run |
+| `git pull --rebase` in an untrusted repository | `post-commit` and `post-rewrite` do not run |
+| Same push without the agent settings | Runs, trusted or not |
+
+Other checks:
 
 | Test | Asserts |
 | --- | --- |
-| New `scripts/test/agent-git-hook-trust-check.mjs` | Under the agent Git settings, an untrusted repository's `pre-push` does not run and the skip line prints; after `roborepo git trust` it runs; a linked worktree of a trusted repository runs it; a folder whose `.git` file claims the trusted common directory does not; `ROBOREPO_STATE_ROOT` pointing at another trust file changes nothing; without the agent settings it runs either way; `git pull --rebase` skips `post-commit` and `post-rewrite` the same way |
-| `scripts/test/protected-branch-push-check.mjs` | A push to a bare repository in a folder asks, and so do a `file://` URL, an `insteadOf` rewrite to a folder, a second `pushurl` that is a folder, and `remote.pushDefault` naming a local remote; a push to an `https://` remote still allows |
+| `scripts/test/protected-branch-push-check.mjs` | A push to a bare repository in a folder asks, and so do a `file://` URL, an `insteadOf` rewrite to a folder, and a second `pushurl` that is a folder; a push to an `https://` remote still allows |
 | `scripts/test/codex-command-permission-check.mjs` | The Codex copy denies the same local pushes |
 | `scripts/test/agent-permission-defaults-check.mjs` | `trust` and `untrust` prompt on every harness and run outside the sandbox; `trusted` is allowed |
-| `scripts/test/managed-uninstall-check.mjs` | Uninstall removes the trust file |
+| `scripts/test/managed-uninstall-check.mjs` | Uninstall removes both trust files |
 
 Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate.
 
@@ -206,14 +226,13 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
   repository is trusted.
 - **Repositories that rely on hooks for agents** (formatting on commit, lint on push) lose them
   until trusted. The skip line on standard error is the only signal.
-- **The chain reads the trust file on every chained agent hook.** A missing or unreadable file
-  means nothing is trusted, which fails closed.
+- **A missing or unreadable trust file** means nothing is trusted, which fails closed.
 
 ## Open questions
 
 1. **Which hooks the chain skips.** A hook cannot see whether the Git command that fired it runs
-   in the sandbox. Some hooks in the table fire for sandboxed commands too: an agent's own
-   `git commit` runs `prepare-commit-msg`, `commit-msg` and `post-commit`, and can run
+   in the sandbox. Some hooks in the Current state table also fire for sandboxed commands: an
+   agent's own `git commit` runs `prepare-commit-msg`, `commit-msg` and `post-commit`, and can run
    `pre-auto-gc`.
 
    | Option | Gains | Loses |
@@ -221,14 +240,25 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
    | Skip every hook in the table (recommended) | Closes the gap fully | An untrusted repository's commit hooks stop running for agent commits too |
    | Skip only `pre-push`, `post-checkout`, `post-merge`, `pre-merge-commit`, `pre-rebase`, `post-rewrite` | Agent commits keep commit hooks | A pull still runs the repository's `prepare-commit-msg`, `commit-msg` and `post-commit` outside the sandbox, after the developer approved only "git pull" |
 
-   Recommendation: the first. This question blocks only `/plan-promote`.
+   Recommendation: the first.
+
+2. **Whether a prefixed Git command escapes the chain.** `GIT_CONFIG_COUNT=0 git pull` or
+   `git -c core.hooksPath=.git/hooks fetch` would run the repository's hooks without RoboRepo's
+   agent hooks at all. The push guard already asks for a push written this way; for pull, fetch,
+   checkout and switch it is not known whether Claude's `excludedCommands` still matches such a
+   command, and so runs it outside the sandbox. `/plan-promote` checks this; if it does, the guard
+   asks for those prefixes too.
+
+Both questions block only `/plan-promote`.
 
 ## Documentation impact
 
 - `docs/internal/hooks-internals.md`: the section "Agent git hooks and the repository pre-push
-  hook" describes the trust check, the checkout binding, and the skip line.
+  hook" describes the trust check, the checkout binding, and the skip line; the push guard's
+  transport ask gains the local-destination case.
 - `docs/user/reference/claude-hooks.md`: the Git hooks paragraph says an untrusted repository's
-  hooks do not run for agents, and how to trust one.
+  hooks do not run for agents and how to trust one; the push hook's list of asks gains a push to a
+  local folder.
 - `docs/user/reference/roborepo-cli.md`: the three new `roborepo git` commands.
 - `docs/user/reference/repositories.md`: the worktree-cleanup hook runs for agents only in a
   trusted repository.
@@ -252,9 +282,13 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
 - 2026-12-06 — **Trust is per Git common directory, bound to the checkout (agent).** Every
   worktree shares the common directory, so one command covers them all. Alternative: per remote
   URL, which an agent can change in `.git/config`.
-- 2026-12-06 — **The local-destination check copies `isLocalGitRemote` (agent).** It already
-  handles rewrites, multiple push URLs, push defaults and groups. Alternative: a new resolver
-  around `git remote get-url --push`, which misses all but the first push URL and rewrites of a
-  bare URL.
+- 2026-12-06 — **The trust file sits in each harness home (agent).** The chain finds it from its
+  own location, with no installer step and no variable to redirect it. Alternative: a file under
+  RoboRepo's state root, whose path the chain would need from an environment variable or a file the
+  installer writes.
+- 2026-12-06 — **The local-address check reuses the guard's own remote resolution (agent).** The
+  guard already knows which remote a push uses, so it needs only that remote's addresses and a
+  copy of the `isLocalGitRemote` classifier. Alternative: copying all of `localRemoteRefusal`,
+  whose push-default and group handling the guard does not need.
 - 2026-12-06 — **Commands are `roborepo git trust`, `untrust` and `trusted` (agent).** A
   `roborepo git hooks` namespace would sit beside the unrelated `roborepo git worktrees hook`.
