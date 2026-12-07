@@ -757,6 +757,7 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - [x] Review: Q5 — `relocateAppliedPolicy` (7453ea0f) repoints the applied-policy record on every CLI run, so one run from another folder makes the push guard compare that folder and miss an edit in the install folder; relocate only when the recorded folder no longer exists — fixed in review (6c6d509b)
 - [x] Review pass 2: Q5 — after 6c6d509b the record stayed on an old install folder that nvm, fnm or Volta keeps after a Node upgrade, so the next agent `roborepo update` applied the new folder's policy unprompted — fixed in review (7aa763ad), by the user's decision: the record also follows the folder PATH's `roborepo` resolves to
 - [x] Review pass 2: `worktree-folder.mjs`'s header said a hook loads it from the app root — fixed in review (4e54b331)
+- [x] Review pass 3: the relocation rule's comments claimed Volta, whose shim names no folder; npm's Windows shims were not followed; PATH was scanned on every CLI run — fixed in review (408ec40a)
 
 ### Verification
 - Validation pass 1 at a8e1c2ef (fresh-context subagent): 3 blocking, 5 actionable, 2 notes. Six fixed in a0f58b08; two escalated. The notes (`pnpm build:prod` matched the build rule; a Git global option hid the subcommand from the diff-helper flags) are fixed in the same commit.
@@ -786,3 +787,6 @@ answered by the user on 2026-12-06; the answer is in the Decision Log.
 - Review request at 87494c12: `roborepo delivery request-review` printed "CodeRabbit: no answer within 60 s. Check the pull request".
 - Review Validator pass 2 at 87494c12 (fresh-context subagent): 1 blocking (escalated, decided by the user, fixed in 7aa763ad), 1 actionable (fixed in 4e54b331). Note: POLICY_ENTRIES now holds `modules/repositories`, `modules/plan-suite` and `modules/forge`, so a merge that changes them makes the next agent `roborepo update` prompt (Codex: refuse).
 - Checks at 7aa763ad: hook-policy-snapshot-check (its nvm-layout case fails on 87494c12), worktree-entry-trust-hook-check, protected-branch-push-check, managed-uninstall-check, agent-permission-defaults-check, `npm run check:prose` and `doctor` passed.
+- Review Validator pass 3 at 7aa763ad (fresh-context subagent): no blocking; 2 actionable and 1 note, fixed in 408ec40a. Note, not fixed: the record follows the run's environment (`PATH`, `ROBOREPO_APP_ROOT`), so an unsandboxed `roborepo` run with a changed `PATH` can point the guard at another folder; in a development install such a run already executes checkout code (Q2).
+- Review Validator pass 4 at 408ec40a (fresh-context subagent): clean; two optional notes (`roborepo.cmd` is also tried off Windows; the default PATH lookup has no direct test).
+- Checks at 408ec40a: hook-policy-snapshot-check, protected-branch-push-check, managed-uninstall-check, worktree-entry-trust-hook-check and `doctor` passed.
