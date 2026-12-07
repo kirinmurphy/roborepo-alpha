@@ -369,6 +369,7 @@ Acceptance:
 - Checks at 642b747d (all exit 0): delivery-wrap-up (27 checks), delivery-operations, delivery-update-main, delivery-post-merge-commands, forge-provider-contract, worktree-lifecycle, plan-suite-commands, plan-suite-skills, cli-command-catalog, skill-trigger-fixtures, docs-reference; `bash scripts/doctor.sh --quiet` passed (103 checks); `git diff --check` clean.
 - CI fixes after the loop (not revalidated by a Validator; `/plan-review` covers them): 26874e34 skips wrap-up in the bare dry-run purity sweep; 6a1d57a3 rewords a test probe the main-module guard grep flagged; 9265556c expects `quick-change-close` in Development Workflows. Review-comment fixes in 99fb8006.
 - CI on PR #135 at 99fb8006: check (ubuntu-latest) pass, check (macos-latest) pass after one `roborepo delivery retry-ci` (the first attempt failed in an unrelated Portal UI Playwright teardown, `route.fetch: Test ended`, in a Tokens-page spec), windows-installer pass.
+- Handoff after review: merged main at e62d50fa (Gemini retirement: dropped the new command's Gemini output; paired-skill rule: anchored the `merged-pr-wrapup` row to step 9). 9 PR review comments fixed in 31cb9e12, not revalidated by a Validator. Checks at 31cb9e12: delivery-wrap-up (33), delivery-update-main, delivery-post-merge-commands, 21 plan-suite and worktree suites, doctor: all exit 0. CI on PR #135 at 31cb9e12: check (ubuntu-latest), check (macos-latest), windows-installer pass. Local `package-catalog-check` fails on main too (tighten ordering), not from this branch.
 
 ## Risks
 
