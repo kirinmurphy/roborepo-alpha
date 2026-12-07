@@ -42,6 +42,7 @@
     "worktree-discard-check.mjs",
     "core-hook-wiring-check.mjs",
     "protected-branch-push-check.mjs",
+    "safeguard-characterization-check.mjs",
     "pre-push-gate-check.mjs",
     "minimize-bash-output-check.mjs",
     "codex-command-permission-check.mjs",

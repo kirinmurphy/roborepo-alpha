@@ -17,6 +17,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
 const CLAUDE_HOOK = "globals/system/hooks/claude/protected-branch-push.mjs";
 const CODEX_HOOK = "globals/harnesses/codex/hooks/protected-branch-push.mjs";
+const PUSH_GUARD = "globals/system/safeguards/push-guard.mjs";
 const identityProviders = providersWithCapability("agent-identity");
 
 // A `const NAME = { ... }` object literal out of a hook's source, evaluated. The hooks run on load,
@@ -34,9 +35,8 @@ function hookTable(source, name) {
   throw new Error(`${name} is not closed`);
 }
 
-// The two push hook copies are one file.
-const hookSource = read(CLAUDE_HOOK);
-assert.equal(read(CODEX_HOOK), hookSource, "the Claude and Codex protected-branch-push hooks are byte-identical");
+// The push decision, HOST_CLIS included, lives in one core both harnesses' entries load.
+const hookSource = read(PUSH_GUARD);
 
 // HOST_CLIS mirrors every provider with an agent account.
 const hostClis = hookTable(hookSource, "HOST_CLIS");
@@ -52,7 +52,7 @@ for (const provider of identityProviders) {
   assert.deepEqual({ packageId: entry.packageId, stateFolder: entry.stateFolder, displayName: entry.displayName }, { packageId: agent.packageId, stateFolder: agent.stateFolder, displayName }, `${provider.id}: the hook entry's agent fields equal the manifest's`);
   assert.equal(typeof entry.liftRefusal, "function", `${provider.id}: the hook entry says what still refuses a lifted command`);
 }
-console.log("✓ The push hooks' HOST_CLIS table equals each provider's manifest, and both copies are identical.");
+console.log("✓ The push guard's HOST_CLIS table equals each provider's manifest.");
 
 // The Codex permission hook's package table.
 assert.deepEqual(
@@ -108,10 +108,16 @@ try {
   assert.notEqual(withFake, hookSource);
   const codexHome = path.join(tmp, ".codex");
   const hooks = { claude: path.join(tmp, "claude", "hooks", "protected-branch-push.mjs"), codex: path.join(codexHome, "hooks", "protected-branch-push.mjs") };
-  for (const file of Object.values(hooks)) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, withFake);
+  // Each home gets its entry and a core folder whose push guard carries the fake entry.
+  for (const [harness, entry] of [["claude", CLAUDE_HOOK], ["codex", CODEX_HOOK]]) {
+    const core = path.join(path.dirname(hooks[harness]), "..", "safeguards");
+    fs.mkdirSync(core, { recursive: true });
+    fs.mkdirSync(path.dirname(hooks[harness]), { recursive: true });
+    fs.writeFileSync(hooks[harness], read(entry));
+    fs.writeFileSync(path.join(core, "push-guard.mjs"), withFake);
+    fs.writeFileSync(path.join(core, "claude-pretooluse.mjs"), read("globals/system/safeguards/claude-pretooluse.mjs"));
   }
+  fs.writeFileSync(path.join(codexHome, "hooks", "codex-shell-identity.mjs"), read("globals/harnesses/codex/hooks/codex-shell-identity.mjs"));
   const stateRoot = path.join(tmp, "state");
   for (const packageId of ["github-agent-identity", "fake-forge-agent-identity"]) {
     const file = path.join(stateRoot, "package-runtime", packageId, "gitconfig");

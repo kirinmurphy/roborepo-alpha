@@ -19,10 +19,16 @@ const codexHooks = path.join(repoRoot, "globals/harnesses/codex/hooks");
 const hook = path.join(claudeHooks, "protected-branch-push.mjs");
 const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
 
-// Both harnesses install their own copy of the PreToolUse hook; a fix landed in one must land in the
-// other. The git hooks have one source, installed into each harness home.
-assert.equal(fs.readFileSync(path.join(codexHooks, "protected-branch-push.mjs"), "utf8"), fs.readFileSync(hook, "utf8"),
-  "protected-branch-push.mjs differs between Claude and Codex");
+// The push decision has one source, the safeguards core; each harness's entry only speaks its hook
+// protocol. A decision function in an entry would be a second copy for a fix to miss.
+const safeguards = path.join(repoRoot, "globals/system/safeguards");
+const decisionDefinitions = spawnSync("git", ["grep", "--untracked", "-l", "-e", "function classifyPush(", "-e", "function decideShellRequest(", "--", "globals"], { cwd: repoRoot, encoding: "utf8" });
+assert.deepEqual(decisionDefinitions.stdout.trim().split("\n").filter(Boolean), ["globals/system/safeguards/push-guard.mjs"],
+  "the push decision is defined only in the safeguards core");
+for (const entry of [hook, path.join(codexHooks, "protected-branch-push.mjs")]) {
+  assert.match(fs.readFileSync(entry, "utf8"), /'push-guard\.mjs'/, `${path.relative(repoRoot, entry)} loads the core`);
+}
+// The git hooks have one source, installed into each harness home.
 // The .sh files are helpers the hooks source, not hooks git runs.
 for (const name of fs.readdirSync(gitHooks).filter((name) => !name.endsWith(".sh"))) {
   assert.ok(fs.statSync(path.join(gitHooks, name)).mode & 0o111, `git hook ${name} is executable`);
@@ -631,13 +637,15 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("echo hi #c\n".repeat(20000) + "git push origin main");
   assert.ok(Date.now() - started < 5000, "long chains of assignments or lines took over 5 seconds");
 }
-// Codex runs a command whose hook result is "ask" without prompting, so its copy turns every ask
-// into a deny. It knows it is Codex's from its directory, in this repo and where it is installed.
+// Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask
+// into a deny, in this repo and where it is installed beside its own core folder.
 const codexHook = path.join(codexHooks, "protected-branch-push.mjs");
 const installedHome = path.join(tmp, "home");
-for (const dir of [".codex", ".claude"]) {
+for (const [dir, entry, extras] of [[".codex", codexHook, ["codex-shell-identity.mjs"]], [".claude", hook, []]]) {
   fs.mkdirSync(path.join(installedHome, dir, "hooks"), { recursive: true });
-  fs.copyFileSync(hook, path.join(installedHome, dir, "hooks", "protected-branch-push.mjs"));
+  fs.copyFileSync(entry, path.join(installedHome, dir, "hooks", "protected-branch-push.mjs"));
+  for (const name of extras) fs.copyFileSync(path.join(path.dirname(entry), name), path.join(installedHome, dir, "hooks", name));
+  fs.cpSync(safeguards, path.join(installedHome, dir, "safeguards"), { recursive: true });
 }
 const askCases = [
   ...cases.filter(([, expected]) => expected === "ask").map(([command]) => command),

@@ -240,6 +240,9 @@ try {
     if (!result.stdout.trim()) return "defer";
     return JSON.parse(result.stdout).hookSpecificOutput.permissionDecision;
   };
+  // Without the safeguards folder beside it, the entry cannot decide, and asks rather than going quiet.
+  assert.equal(decideInstalled(), "ask", "a copied hook without its safeguards folder fails closed");
+  fs.cpSync(path.join(repoRoot, "globals/system/safeguards"), path.join(tmp, "installed-home", ".claude", "safeguards"), { recursive: true });
   assert.equal(decideInstalled(), "defer", "a copied hook with no recorded app root has no manifest and must defer");
   fs.writeFileSync(path.join(packageState, "app-root.json"), JSON.stringify({ appRoot: repoRoot }));
   assert.equal(decideInstalled(), "ask", "a copied hook should find the manifest through the recorded app root");

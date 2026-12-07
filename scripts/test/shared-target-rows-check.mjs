@@ -29,6 +29,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-shared-target-rows-"
 try {
   standalonePermissionManifestDiscovery();
   baseInstallShipsTheGitHooksItsConfigPointsAt();
+  hooksBundleShipsTheSafeguardsCore();
   coreHooksInstallAfterPackageHooks();
   updateShipsHooksNewToASelectedBundle();
   removingBundlePreservesSharedRows();
@@ -52,6 +53,20 @@ function baseInstallShipsTheGitHooksItsConfigPointsAt() {
       const installed = path.join(home, harness, "git-hooks", name);
       assert.ok(fs.existsSync(installed), `base installs ${harness}/git-hooks/${name}`);
       assert.equal(fs.statSync(installed).mode & 0o111, fs.statSync(path.join(source, name)).mode & 0o111, `${harness}/git-hooks/${name} keeps its mode`);
+    }
+  }
+}
+
+// The hook entries load the safeguards core from beside hooks/, and fail closed without it, so the
+// hooks bundle ships one copy of the core into each harness home.
+function hooksBundleShipsTheSafeguardsCore() {
+  const { home, env } = makeHome("hooks-only");
+  run(env, cli, "bundle", "apply", "hooks");
+  const source = path.join(repoRoot, "globals/system/safeguards");
+  for (const harness of [".claude", ".codex"]) {
+    for (const name of fs.readdirSync(source)) {
+      const installed = path.join(home, harness, "safeguards", name);
+      assert.equal(fs.readFileSync(installed, "utf8"), fs.readFileSync(path.join(source, name), "utf8"), `hooks installs ${harness}/safeguards/${name}`);
     }
   }
 }

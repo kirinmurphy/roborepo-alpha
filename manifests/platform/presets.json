@@ -26,7 +26,7 @@
       "id": "hooks",
       "label": "Hooks",
       "description": "Claude and Codex lifecycle hooks.",
-      "rows": ["claude:hooks", "codex:hooks.json", "codex:hooks"]
+      "rows": ["claude:hooks", "claude:safeguards", "codex:hooks.json", "codex:hooks", "codex:safeguards"]
     },
     {
       "id": "telemetry",
