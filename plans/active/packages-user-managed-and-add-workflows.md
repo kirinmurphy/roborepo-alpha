@@ -1,6 +1,6 @@
 ---
 id: user-managed-packages-and-add-workflows
-next_action: Answer Open Question 1 (keep, drop, or fix `roborepo add skill --command`, which today leaves a workspace package Blocked), then rerun /plan-execute to apply the answer and submit the plan for review.
+next_action: Run /plan-review to review the finished `roborepo add skill` work on its pull request, and judge how the Partly installed and Blocked badges look on the Agents page's Local tab (the one open Not tested entry).
 blocked_by: []
 depends_on: ["bysyzl1e"]
 related: ["jdsobwn", "62hoz5a9", "o9zwxuav", "4qzo8h0s", "74h2tlim", "package-cli-test-guide"]
@@ -49,8 +49,8 @@ replaced by their design, or moved out of scope; see Reconciliation and Non-goal
 - Adding permission rules. Permissions are not a package resource type; they come from
   `manifests/inventory/agent-permissions.json` plus the user's personal overrides, listed on the
   Agents page's Permissions tab and applied with `roborepo config permissions`.
-- Adding plugins and standalone slash commands. A skill's slash command is covered by `--command`,
-  which `package dev add-skill` already supports.
+- Adding plugins and standalone slash commands, including a slash command for an added skill: only
+  built-in packages get command wrappers, so `add` offers no `--command` (see the Decision Log).
 - Writing new skills. `/skill-write` owns that, and `package dev create` serves developers.
 - A portal add button or form on the Local tab. Part 04b decided that Local has no add: content
   reaches the workspace through `/skill-write`, an agent, or this command.
@@ -93,7 +93,7 @@ replaced by their design, or moved out of scope; see Reconciliation and Non-goal
 ### The command
 
 ```txt
-roborepo add skill <folder> [--id <id>] [--command] [--off] [--json]
+roborepo add skill <folder> [--id <id>] [--off] [--json]
 roborepo add skill <github-url> [--json]
 roborepo add                      # asks for the skill folder or URL
 ```
@@ -105,8 +105,7 @@ A local add:
 1. Checks that the folder holds `SKILL.md`.
 2. Picks a package id: `--id`, else the folder's name, as a slug. An id already in the catalog is
    refused with the conflicting package named; nothing is overwritten.
-3. Writes `<workspace>/<id>/package.config.json` with one `skill` resource (and a slash-command
-   entrypoint with `--command`), and copies the folder into the package. The original stays where
+3. Writes `<workspace>/<id>/package.config.json` with one `skill` resource, and copies the folder into the package. The original stays where
    it was.
 4. Validates the catalog. On failure it deletes the new package folder and reports the error.
 5. Turns the package on through the existing enable path, unless `--off`.
@@ -166,21 +165,21 @@ Remove:      roborepo package remove my-reviewer   (leaves the folder in your wo
 - [x] Extract the workspace-scaffolding step from `createPackage` so it takes a resource list and
       source files; `package dev create` keeps its output.
 - [x] Add `scripts/cli/add.mjs` and `add.command.json` with `add skill <folder>`, including
-      `--command`, `--id`, `--off`, and refusal of an existing id or a folder without `SKILL.md`.
+      `--id`, `--off`, and refusal of an existing id or a folder without `SKILL.md`.
 - [x] Add the receipt, in text and `--json`, including the partial or blocked reason.
 - [x] Route `add skill <github-url>` through `package source add` and the install service.
 - [x] Add bare `roborepo add`, which asks for the folder or URL.
 - [x] List `add` among the primary commands in top-level help.
 - [x] Show `Partly installed` and `Blocked` badges on Local and Remote package rows.
 - [x] Update the docs in Documentation impact.
-- [ ] Settle what `--command` does for a workspace package. Blocked by Open Question 1.
+- [x] Settle what `--command` does for a workspace package: dropped from `add` (Open Question 1, answer B).
 
 ## Validation
 
 | Check | Proves |
 | --- | --- |
 | New `scripts/test/add-command-check.mjs`, in a mock home | `add skill <folder>` writes a valid workspace package with one `skill` resource, turns it on, leaves the original folder unchanged, and prints a receipt naming the package, files written, and the three commands |
-| Same check | `--command` adds the slash-command entrypoint; `--off` leaves the package off |
+| Same check | `--id` names the package; `--off` leaves the package off |
 | Same check | An existing id or a folder without `SKILL.md` is refused and nothing is written; a failed catalog validation leaves no package folder |
 | Same check | A skill whose name matches a native harness skill reports `blocked` or `partial` with the reason, and the native skill is untouched |
 | Same check | `package remove <id>` after an add turns it off and leaves the workspace folder, as for any Local package |
@@ -249,21 +248,14 @@ Acceptance:
   `.git` is left out and links are dereferenced, so a copied repo never nests in the workspace's Git
   history. `installWithConfirmation` was extracted from `package install` instead of copying its
   confirmation loop; `package-service.mjs` is untouched, as the audit plan boundary requires.
+- **2026-12-08: `add` has no `--command`.** Decided by the user (Open Question 1, answer B). Only
+  built-in packages get command wrappers, so the flag always left a workspace package Blocked.
+  Installing wrappers for workspace packages (answer A) is a separate install path, left to its
+  own plan if wanted.
 
 ## Open Questions
 
-1. **What should `--command` do for a workspace package?** Evidence: `roborepo add skill <folder>
-   --command` writes the slash-command entrypoint the plan asked for, but only built-in packages get
-   generated command wrappers (`installPackageCommands` reads them from the repo's generated folder),
-   so the package reads `partial` with "command wrapper(s) missing" and the portal shows **Blocked**.
-   `package dev add-skill --command` already has the same gap and prints a note about it.
-   - A. Install command wrappers for workspace packages. Pros: `--command` works as named. Cons: new
-     rendering and install path for user content, well beyond this plan.
-   - B. Drop `--command` from `add`. Pros: no flag that always yields a Blocked package; a smaller
-     surface. Cons: a user who wants manual invocation edits `package.config.json` by hand.
-   - C. Keep it as is. Pros: no change. Cons: the flag reliably produces a broken-looking package.
-   Recommendation: B, and leave A to its own plan if wanted. Blocked rather than decided because
-   either change alters the plan's stated scope. Blocks: the last checklist task.
+None open.
 
 ## Not tested
 
@@ -295,7 +287,8 @@ Acceptance:
 - [x] An apply that stopped on an error still exited 0, unlike `package enable` — fixed (1d3b505e): receipt names the error, exit 1
 - [x] The `add.mjs` header said the package is always turned on, though `--off` leaves it off — fixed (d76f8aa3)
 - [x] The receipt probed a package without what it `requires`, so an installed dependency read as missing — fixed (f5563ee9), with a requiring-package repo case
-- [ ] `--command` on a workspace package always reads Blocked — escalated, see Open Question 1
+- [x] `--command` on a workspace package always reads Blocked — dropped from `add` per the user's answer B
+- [x] No test asserted that `add` now refuses `--command` — fixed (c008ab51)
 
 ### Verification
 - Validation pass 1 at 00efc513 (fresh-context subagent): 2 actionable fix findings and 1 note, all fixed in 37ac1250; Open Question 1 confirmed as escalated
@@ -304,6 +297,9 @@ Acceptance:
 - Validation pass 4 at d76f8aa3 (fresh-context subagent): 1 actionable fix finding, fixed in f5563ee9 with the note that enable's outcome now names a blocked component's reason; the note asking for a Remote-tab badge assertion was left, since every tab renders through the same `partialBadge`
 - Validation: clean on pass 5 at f5563ee9 (fresh-context subagent); only Open Question 1 stays open, escalated
 - At f5563ee9: `npm run test:portal-ui -- package-sources` → 12 passed; `add-command-check.mjs`, `package-lifecycle-check.mjs`, `cli-command-catalog-check.mjs`, `package-relationships-check.mjs` → passed
+- Validation pass 6 at 93eec9b7 (fresh-context subagent): 1 actionable fix finding, fixed in c008ab51
+- Validation: clean on pass 7 at c008ab51 (fresh-context subagent); 2 notes left (stderr match on the `--command` case, already covered by exit 2 and writes-nothing; a long doc line)
+- At c008ab51: `add-command-check.mjs`, `docs-reference-check.mjs` → passed; at 93eec9b7: `cli-command-catalog-check.mjs`, `npm run check:prose`, pre-push doctor → passed
 - Base failure: `package-catalog-check.mjs` fails "tighten should be last in Code Conventions" on `main` in the primary checkout too
 
 ## Documentation impact
