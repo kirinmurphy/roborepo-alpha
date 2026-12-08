@@ -422,5 +422,9 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
 ### Findings
 - [x] The chain's newline refusal missed a trailing newline: command substitution strips it, so a
       folder named `<recorded worktree>` plus a newline read as that worktree — fixed (bbf42cea)
+- [x] The recorded-worktree list was read line by line, so a recorded path holding a newline gave a
+      fragment a forged folder could sit at; now read NUL-separated (`--porcelain -z`) — fixed (0bd7a9ea)
+- [x] `roborepo harness withdraw` removing the trust file had no assertion; added to
+      `scripts/test/test-cli.sh` — fixed (0bd7a9ea)
 
 ### Verification
