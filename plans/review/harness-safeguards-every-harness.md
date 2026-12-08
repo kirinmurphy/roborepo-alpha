@@ -484,6 +484,11 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - Reviewed implementation commit: fd6040ae5bb2ccb7edc87900977a29b380939856
 - Base commit: 9f90f0ca097a30f5d75d9071c923e6b6f5262a3e
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: fd6040ae5bb2ccb7edc87900977a29b380939856
+- Confirmed by: human
+
 ## Not tested
 
 - [x] The push and write-scope entries decide the same once installed in a harness home beside their
