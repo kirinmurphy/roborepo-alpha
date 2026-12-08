@@ -43,10 +43,11 @@ export function codexDeliveryGitGrants({ cwd = process.cwd(), env = process.env 
 // Remotes in the repository's effective Git config (its own `config`, its includes, and the global
 // config), plus any with tracking refs left from an earlier setup.
 function remotes(commonDir) {
-  const listed = spawnSync("git", ["--git-dir", commonDir, "config", "--name-only", "--get-regexp", "^remote\\..+\\.url$"], { encoding: "utf8" });
+  // Any key counts, not just `url`: a remote with only a `pushurl` still accepts pushes.
+  const listed = spawnSync("git", ["--git-dir", commonDir, "config", "--name-only", "--get-regexp", "^remote\\..+\\.[^.]+$"], { encoding: "utf8" });
   // Exit 1 means no remote is configured; any other failure falls back to the repository's own file.
   const configured = listed.status === 0 || listed.status === 1
-    ? listed.stdout.split("\n").filter(Boolean).map((key) => key.slice("remote.".length, -".url".length))
+    ? listed.stdout.split("\n").filter(Boolean).map((key) => key.slice("remote.".length, key.lastIndexOf(".")))
     : [...(readText(path.join(commonDir, "config")) ?? "").matchAll(/^\s*\[remote\s+"([^"]+)"\]/gim)].map((match) => match[1]);
   return [...new Set([...configured, ...readDir(path.join(commonDir, "refs", "remotes"))])];
 }

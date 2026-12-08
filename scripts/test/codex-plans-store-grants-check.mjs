@@ -84,12 +84,12 @@ try {
     "a configured remote with no tracking refs yet still gets a read-only HEAD",
   );
   fixture.git(repo, "remote", "remove", "upstream");
-  fs.writeFileSync(path.join(fixture.tmp, "included.config"), `[remote "mirror"]\n\turl = ${path.join(fixture.tmp, "nowhere.git")}\n`);
+  fs.writeFileSync(path.join(fixture.tmp, "included.config"), `[remote "mirror"]\n\turl = ${path.join(fixture.tmp, "nowhere.git")}\n[remote "pusher"]\n\tpushurl = ${path.join(fixture.tmp, "nowhere.git")}\n`);
   fixture.git(repo, "config", "include.path", path.join(fixture.tmp, "included.config"));
   assert.deepEqual(
-    codexDeliveryGitGrants({ cwd: repo, env: {} }).readOnly.slice(-4),
-    remoteHeadEntries(common, "mirror"),
-    "a remote defined only in an included config still gets a read-only HEAD",
+    codexDeliveryGitGrants({ cwd: repo, env: {} }).readOnly.slice(-8),
+    [...remoteHeadEntries(common, "mirror"), ...remoteHeadEntries(common, "pusher")],
+    "a remote defined only in an included config, even by its push URL alone, still gets a read-only HEAD",
   );
   fixture.git(repo, "config", "--unset", "include.path");
   assert.ok(
