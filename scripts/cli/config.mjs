@@ -449,6 +449,8 @@ function permissionItems(perms) {
       // parity across harnesses.
       codexOnly: !!b.codexOnly,
       claudeOnly: !!b.claudeOnly,
+      // Harnesses that render this row stricter than its setting, because they lack a safeguard.
+      harnessFloors: b.harnessFloors ?? [],
     })),
     ...(perms?.arbitrary || []).map((c) => ({
       id: c.id,

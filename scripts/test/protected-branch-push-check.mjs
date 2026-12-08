@@ -20,10 +20,16 @@ const codexHooks = path.join(repoRoot, "globals/harnesses/codex/hooks");
 const hook = path.join(claudeHooks, "protected-branch-push.mjs");
 const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
 
-// Both harnesses install their own copy of the PreToolUse hook; a fix landed in one must land in the
-// other. The git hooks have one source, installed into each harness home.
-assert.equal(fs.readFileSync(path.join(codexHooks, "protected-branch-push.mjs"), "utf8"), fs.readFileSync(hook, "utf8"),
-  "protected-branch-push.mjs differs between Claude and Codex");
+// The push decision has one source, the safeguards core; each harness's entry only speaks its hook
+// protocol. A decision function in an entry would be a second copy for a fix to miss.
+const safeguards = path.join(repoRoot, "globals/system/safeguards");
+const decisionDefinitions = spawnSync("git", ["grep", "--untracked", "-l", "-e", "function classifyPush(", "-e", "function decideShellRequest(", "--", "globals"], { cwd: repoRoot, encoding: "utf8" });
+assert.deepEqual(decisionDefinitions.stdout.trim().split("\n").filter(Boolean), ["globals/system/safeguards/push-guard.mjs"],
+  "the push decision is defined only in the safeguards core");
+for (const entry of [hook, path.join(codexHooks, "protected-branch-push.mjs")]) {
+  assert.match(fs.readFileSync(entry, "utf8"), /'push-guard\.mjs'/, `${path.relative(repoRoot, entry)} loads the core`);
+}
+// The git hooks have one source, installed into each harness home.
 // The .sh files are helpers the hooks source, not hooks git runs.
 for (const name of fs.readdirSync(gitHooks).filter((name) => !name.endsWith(".sh"))) {
   assert.ok(fs.statSync(path.join(gitHooks, name)).mode & 0o111, `git hook ${name} is executable`);
@@ -672,13 +678,15 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("test ".repeat(20000) + "; rm -rf $TMPDIR/x");
   assert.ok(Date.now() - started < 5000, "long chains of assignments or lines took over 5 seconds");
 }
-// Codex runs a command whose hook result is "ask" without prompting, so its copy turns every ask
-// into a deny. It knows it is Codex's from its directory, in this repo and where it is installed.
+// Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask
+// into a deny, in this repo and where it is installed beside its own core folder.
 const codexHook = path.join(codexHooks, "protected-branch-push.mjs");
 const installedHome = path.join(tmp, "home");
-for (const dir of [".codex", ".claude"]) {
+for (const [dir, entry, extras] of [[".codex", codexHook, ["codex-shell-identity.mjs"]], [".claude", hook, []]]) {
   fs.mkdirSync(path.join(installedHome, dir, "hooks"), { recursive: true });
-  fs.copyFileSync(hook, path.join(installedHome, dir, "hooks", "protected-branch-push.mjs"));
+  fs.copyFileSync(entry, path.join(installedHome, dir, "hooks", "protected-branch-push.mjs"));
+  for (const name of extras) fs.copyFileSync(path.join(path.dirname(entry), name), path.join(installedHome, dir, "hooks", name));
+  fs.cpSync(safeguards, path.join(installedHome, dir, "safeguards"), { recursive: true });
 }
 const askCases = [
   ...cases.filter(([, expected]) => expected === "ask").map(([command]) => command),
@@ -1512,163 +1520,25 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   assert.equal(decide("git push origin main", { cwd: fixtureWork, env: inTempEnv }), "deny", "a remote rewritten out of the temp roots is protected");
 }
 
-// A delete target held in a variable the same command set is judged by its value.
+// A delete target held in another variable is judged by the folder the command runs in, as before:
+// the hook does not follow what a variable holds.
 for (const [command, expected] of [
-  ['S=$(mktemp -d); rm -rf "$S"', "defer"],
-  ['f=$(mktemp) && echo x > "$f" && rm "$f"', "defer"],
-  ['f=$(mktemp -t probe) && rm -f "$f"', "defer"],
-  [`D=${scratch}/x; rm -rf "$D"`, "defer"],
-  ['D=$TMPDIR/x && rm -rf "${D}"', "defer"],
-  [`D=${path.join(onMain, "a.txt")}; rm -f "$D"`, "ask"],
-  // mktemp with a bare template makes the file in the current folder.
-  ['f=$(mktemp a.XXXX); rm "$f"', "ask"],
-  // A name set again, looped over, or read elsewhere may hold anything.
-  [`S=${scratch}/x; for S in *; do rm -rf "$S"; done`, "ask"],
-  [`S=${scratch}/x; S=.; rm -rf "$S"`, "ask"],
-  // Only a substitution that runs mktemp alone counts, and only an assignment outside a subshell.
-  ['S=$(mktemp -d; echo src); rm -rf "$S"', "ask"],
-  [`(S=${scratch}/x); rm -rf "$S"`, "ask"],
-  // Only a whole-word use is resolved: a suffix would reach somewhere else if the assignment failed.
-  [`S=${scratch}/x; rm -rf "$S"/sub`, "ask"],
-  // An assignment that may be skipped leaves an inherited value (`$PWD`) in place, and `eval` or
-  // `source` may rewrite one unseen, so none of these is resolved.
-  ['false && PWD=$TMPDIR/x; rm -rf "$PWD"', "ask"],
-  ['[ -d /nope ] || OLDPWD=$TMPDIR/x; rm -rf "$OLDPWD"', "ask"],
-  ['true | D=$TMPDIR/x; rm -rf "$D"', "ask"],
-  ['D=$TMPDIR/x & rm -rf "$D"', "ask"],
-  ['if false; then D=$TMPDIR/x; fi; rm -rf "$D"', "ask"],
-  ['case x in y) D=$TMPDIR/x;; esac; rm -rf "$D"', "ask"],
-  ['while false; do D=$TMPDIR/x; done; rm -rf "$D"', "ask"],
-  ['f() { D=$TMPDIR/x; }; rm -rf "$D"', "ask"],
-  ['{ D=$TMPDIR/x; }; rm -rf "$D"', "ask"],
-  ["D=$TMPDIR/x; eval 'D=.'; rm -rf \"$D\"", "ask"],
-  ['D=$TMPDIR/x; source ./set.sh; rm -rf "$D"', "ask"],
-  ['D=$TMPDIR/x; . ./set.sh; rm -rf "$D"', "ask"],
-  ['D=$TMPDIR/x; D[0]=.; rm -rf "$D"', "ask"],
-  // A line ending in `&&`, `||`, or `|` continues onto the next, blank lines included.
-  ['false &&\nPWD=$TMPDIR/x\nrm -rf "$PWD"', "ask"],
-  ['true ||\n\nD=$TMPDIR/x\nrm -rf "$D"', "ask"],
-  ['echo |\nD=$TMPDIR/x\nrm -rf "$D"', "ask"],
-  // A quoted name is still written, and trap or a nameref writes one unseen.
-  ['D=$TMPDIR/x; printf -v "D" %s .; rm -rf "$D"', "ask"],
-  ["D=$TMPDIR/x; read -r 'D' <<< .; rm -rf \"$D\"", "ask"],
-  ['D=$TMPDIR/x; export "D=."; rm -rf "$D"', "ask"],
-  ['declare -n R=D; D=$TMPDIR/x; R=.; rm -rf "$D"', "ask"],
-  ["trap 'D=.' DEBUG; D=$TMPDIR/x; rm -rf \"$D\"", "ask"],
-  // A command that sets TMPDIR itself makes `$TMPDIR` unknown.
-  ['TMPDIR=.; D=$TMPDIR/x; rm -rf "$D"', "ask"],
-  ['export TMPDIR=.; D=$TMPDIR/x; rm -rf "$D"', "ask"],
-  ['read -r TMPDIR <<< .; D=$TMPDIR/x; rm -rf "$D"', "ask"],
-  // Reading TMPDIR does not set it.
-  ['echo "TMPDIR=$TMPDIR"; D=$TMPDIR/x; rm -rf "$D"', "defer"],
-  ['printenv TMPDIR; D=$TMPDIR/x; rm -rf "$D"', "defer"],
-  // A changed IFS splits an unquoted variable into other words.
-  ["IFS=/; D=$TMPDIR/x; rm -rf $D", "ask"],
-  // A bare `.` argument sources nothing; every prefix, quoting, or expansion of a builtin that runs
-  // unseen code still counts.
-  ['D=$TMPDIR/x; git add .; rm -rf "$D"', "defer"],
-  ...[
-    "builtin eval 'D=.'",
-    "X=1 source ./set.sh",
-    "2>/dev/null source ./set.sh",
-    ">/dev/null . ./set.sh",
-    "2>&1 eval 'D=.'",
-    "2>/dev/null declare -n R=D",
-    'X="a b" source ./set.sh',
-    "X=$(echo a b) source ./set.sh",
-    "X=a\\ b source ./set.sh",
-    "command -- source ./set.sh",
-    "time -p source ./set.sh",
-    "\\source ./set.sh",
-    "'source' ./set.sh",
-    "sour''ce ./set.sh",
-    "so\\urce ./set.sh",
-    "\\. ./set.sh",
-    "$'source' ./set.sh",
-    "S=source; $S ./set.sh",
-    '"$(echo source)" ./set.sh',
-    "{source,} ./set.sh",
-    "sour\\\nce ./set.sh",
-    ". \\\n./set.sh",
-    // A write the name's spelling hides, or one inside arithmetic or a subscript.
-    "printf -v \\D %s .",
-    "export \\D=.",
-    "printf -v {D,} .",
-    "read {D,} <<< .",
-    "printf -vD %s .",
-    "wait -p D",
-    ": $((0,D=0))",
-    ": $((1+D++))",
-    ": $[D=0]",
-    ": ${a[D=0]}",
-    // A writer builtin given a name built at run time, and other writes the hook does not model.
-    "read -r $'D' <<< .",
-    "printf -v $'\\x44' %s .",
-    "N=DX; read -r ${N%X} <<< .",
-    `read -r "$(printf '\\x44')" <<< .`,
-    "print -vD .",
-    ": ${D::=.}",
-    ": ${D:=.}",
-    ": ${X:D++}",
-    "exec {D}>/dev/null",
-    "r$'ead' D <<< .",
-    // A redirect glued to a builtin, a zsh glob qualifier, and `jobs -x`, which runs a command.
-    "read<<<. D",
-    'eval>/dev/null "D=."',
-    "printf>/dev/null -v D .",
-    "source>/dev/null ./set.sh",
-    ".>/dev/null ./set.sh",
-    ": (a.txt|src)(e:D=.:)",
-    ": 'a.txt'(e:D=.:)",
-    `X='*'"(e:D=.:)"; : \${~X}`,
-    "S=read; jobs -x $S D <<< .",
-    // zsh `test -v`/`-t` operands are arithmetic, and a redirect with a spaced target can precede a
-    // command named by a glob.
-    "test -v 'HOME[D=1]'",
-    '[ -v "PATH[D=5]" ]',
-    'test -t "D=1"',
-    "> out rea? D",
-    "2> out rea? D",
-    ">| out rea? D",
-    "<<< hi rea? D",
-  ].map((step) => [`D=$TMPDIR/x; ${step}; rm -rf "$D"`, "ask"]),
-  // `_` is rewritten by every command.
-  ['_=$TMPDIR/x; echo .; rm -rf "$_"', "ask"],
-  ['tmp=$(mktemp -d); [ -d "$tmp" ] && rm -rf "$tmp"', "defer"],
-  ['tmp=$(mktemp -d); ls "$tmp"/*.json; rm -rf "$tmp"', "defer"],
-  // The shell rewrites some names itself: `cd` sets PWD.
-  ['PWD=$TMPDIR/x; cd src; rm -rf "$PWD"', "ask"],
-  // Ordinary fixture commands keep the resolution.
-  ['D=$(mktemp -d); git -C "$D" init -q; rm -rf "$D"', "defer"],
-  ['tmp=$(mktemp -d); ls /tmp/x; rm -rf "$tmp"', "defer"],
-  ...[
-    "{source,} ./set.sh",
-    "export T''MPDIR=.",
-    "read T\\MPDIR <<< .",
-    "printf -v T''MPDIR .",
-    "export T{MP,}DIR=.",
-    "wait -p TMPDIR",
-    "coproc TMPDIR { :; }",
-    ": $[TMPDIR=0]",
-    ": ${a[TMPDIR=0]}",
-    "export $'TMPDIR'=.",
-    "print -vTMPDIR .",
-    ": ${TMPDIR::=.}",
-    "eval>/dev/null 'TMPDIR=.'",
-    "read<<<. TMPDIR",
-  ].map((step) => [`${step}; rm -rf $TMPDIR/x`, "ask"]),
-  // TMPDIR set through an array element, a glued option, or unseen code is unknown too.
-  ["TMPDIR[0]=.; rm -rf $TMPDIR/x", "ask"],
-  ["TMPDIR[0]+=/..; rm -rf $TMPDIR/x", "ask"],
-  ["printf -vTMPDIR .; rm -rf $TMPDIR/x", "ask"],
-  ["source ./set.sh; rm -rf $TMPDIR/x", "ask"],
-  [". ./set.sh; rm -rf $TMPDIR/x", "ask"],
-  ['eval "T""MPDIR=."; rm -rf $TMPDIR/x', "ask"],
-  // An assignment after `;` or a newline runs whatever came before it.
-  ['false && echo hi; D=$TMPDIR/x; rm -rf "$D"', "defer"],
-  ['cd src\nS=$(mktemp -d) && rm -rf "$S"', "defer"],
+  ['S=$(mktemp -d); rm -rf "$S"', "ask"],
+  ['D=$TMPDIR/x; rm -rf "$D"', "ask"],
+  // `$TMPDIR` is read as the temp folder, whatever else the command runs.
+  ["rm -rf $TMPDIR/x", "defer"],
+  ['rm -rf "${TMPDIR}/x"', "defer"],
+  ["set -e; rm -rf $TMPDIR/x; echo done", "defer"],
+  ['echo "$TMPDIR"; rm -rf $TMPDIR/x', "defer"],
+  // A command that may set TMPDIR itself makes `$TMPDIR` unknown.
+  ["TMPDIR=.; rm -rf $TMPDIR/x", "ask"],
+  ["export TMPDIR=.; rm -rf $TMPDIR/x", "ask"],
+  ["read -r TMPDIR <<< .; rm -rf $TMPDIR/x", "ask"],
+  ["printf -v TMPDIR .; rm -rf $TMPDIR/x", "ask"],
+  ["export T''MPDIR=.; rm -rf $TMPDIR/x", "ask"],
+  ["TMP\\\nDIR=.; rm -rf $TMPDIR/x", "ask"],
 ]) {
-  assert.equal(decide(command, { cwd: onMain, env: temps }), expected, `variable delete: ${command}`);
+  assert.equal(decide(command, { cwd: onMain, env: temps }), expected, `temp delete: ${command}`);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

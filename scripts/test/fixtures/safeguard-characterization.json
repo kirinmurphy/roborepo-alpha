@@ -1,0 +1,217 @@
+{
+  "unprotected-push": {
+    "claude": "allow",
+    "codex": "allow"
+  },
+  "unprotected-push-head": {
+    "claude": "allow",
+    "codex": "allow"
+  },
+  "protected-push-main": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "protected-push-default": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "protected-push-plans-store": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "force-push-flag": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "force-push-refspec": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "push-all": {
+    "claude": "ask",
+    "codex": "deny"
+  },
+  "push-no-verify": {
+    "claude": "ask",
+    "codex": "deny"
+  },
+  "push-chained": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "push-through-shell": {
+    "claude": "ask",
+    "codex": "deny"
+  },
+  "push-env-prefix": {
+    "claude": "ask",
+    "codex": "deny"
+  },
+  "push-mentioned": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "branch-create-primary": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "branch-move-off-main": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "branch-create-linked": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "merge-into-main": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "pull-ff-main": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "merge-into-feature": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "delete-on-main": {
+    "claude": "ask",
+    "codex": "deny"
+  },
+  "reset-hard-on-main": {
+    "claude": "ask",
+    "codex": "deny"
+  },
+  "clean-on-main": {
+    "claude": "ask",
+    "codex": "deny"
+  },
+  "delete-on-feature": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "delete-in-temp": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "gh-api-write": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "gh-api-read": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "gh-pr-merge": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "gh-global-flag-merge": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "gh-pr-view": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "gh-auth-token": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "gh-api-as-bot": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "gh-api-merge-as-bot": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "gh-api-bot-token-override": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "nested-codex-override": {
+    "claude": "deny",
+    "codex": "deny"
+  },
+  "nested-codex-plain": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "nested-codex-no-identity": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "plain-command": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "unsandboxed-delete": {
+    "claude": "ask"
+  },
+  "unsandboxed-temp-delete": {
+    "claude": "defer"
+  },
+  "unsandboxed-push": {
+    "claude": "allow"
+  },
+  "codex-bash-tool-name": {
+    "codex": "deny"
+  },
+  "not-json": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "empty-object": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "non-shell-tool": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "command-not-string": {
+    "claude": "defer",
+    "codex": "defer"
+  },
+  "read-inside": {
+    "claude": "allow"
+  },
+  "write-inside": {
+    "claude": "allow"
+  },
+  "edit-inside-new-folder": {
+    "claude": "allow"
+  },
+  "read-sibling-worktree": {
+    "claude": "allow"
+  },
+  "write-sibling-worktree": {
+    "claude": "ask"
+  },
+  "write-other-repo": {
+    "claude": "ask"
+  },
+  "read-outside": {
+    "claude": "ask"
+  },
+  "write-outside": {
+    "claude": "ask"
+  },
+  "write-temp": {
+    "claude": "allow"
+  },
+  "write-harness-home": {
+    "claude": "defer"
+  },
+  "write-outside-no-repo": {
+    "claude": "defer"
+  },
+  "file-not-json": {
+    "claude": "defer"
+  },
+  "file-no-path": {
+    "claude": "defer"
+  }
+}

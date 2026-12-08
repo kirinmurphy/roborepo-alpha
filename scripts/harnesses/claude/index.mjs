@@ -44,9 +44,9 @@ function readCoreHooksFragment() {
 // repository's .claude/settings.local.json can still add entries, since Claude merges sandbox
 // arrays across settings scopes.
 function renderClaudeRootConfig(current, manifest, overrides = {}, options = {}) {
-  const rendered = JSON.parse(renderClaudeSettings(current, manifest, overrides, options));
+  const rendered = JSON.parse(renderClaudeSettings(current, manifest, overrides, { ...options, provider: claudeProvider }));
   rendered.hooks = mergeHooksMap(rendered.hooks || {}, readCoreHooksFragment()).hooks;
-  const sandbox = claudeSandboxSettings(resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders: options.agentIdentityProviders }));
+  const sandbox = claudeSandboxSettings(resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders: options.agentIdentityProviders, provider: claudeProvider }));
   if (sandbox) rendered.sandbox = sandbox;
   return `${JSON.stringify(rendered, null, 2)}\n`;
 }
@@ -124,6 +124,17 @@ export const claudeProvider = defineHarnessProvider({
     configEdit: jsonConfigEdit,
     // Agent shells read settings.json's `env`.
     agentShell: { envValue: (text, name) => jsonConfigEdit.get(text, ["env", name]).value },
+    // The push guard and write-scope check run as PreToolUse command hooks; Claude renders ask rules;
+    // its shell sandbox is on unless the rows turn it off (sandbox-shell set to deny).
+    safeguards: {
+      describe: (rows) => ({
+        push: "shell-hook",
+        writeScope: "shell-hook",
+        nativeWriteBoundary: false,
+        staticAsk: true,
+        osSandbox: claudeSandboxSettings(rows)?.enabled === true,
+      }),
+    },
     projectInventory: claudeProjectInventory,
     sessionTitle: claudeSessionTitle,
     pairedSkillGate: claudePairedSkillGate,

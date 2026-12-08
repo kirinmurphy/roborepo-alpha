@@ -52,7 +52,7 @@ Two checks enforce this, for Claude and Codex alike:
 
 | Check | When it runs | What it does |
 | --- | --- | --- |
-| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. Asks before deleting any remote branch (`--delete`, `:branch`). Does not stop a push whose every destination is a local repository under a temp folder (a throwaway test fixture), whatever the branch is called, unless a Git `insteadOf` rule matching a written path could rewrite it. A linked worktree under a temp folder whose main repository is elsewhere shares that repository's branches, so it does not count, nor does a repository whose `refs`, `reftable`, or `packed-refs` (or anything inside them) link out of the temp folder, nor a path that is not a repository yet. A remote name the hook cannot read (`origin` of a repository the command clones first) is judged as any other push. `$TMPDIR` in the target or in `git -C` is read as the temp folder, unless the command may set `TMPDIR` itself (the variable-delete row below lists what counts). The `pre-push` hook still refuses `main`, `master`, and the remote's default branch there, so a fixture push goes through only to a feature branch. A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
+| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. Asks before deleting any remote branch (`--delete`, `:branch`). Does not stop a push whose every destination is a local repository under a temp folder (a throwaway test fixture), whatever the branch is called, unless a Git `insteadOf` rule matching a written path could rewrite it. A linked worktree under a temp folder whose main repository is elsewhere shares that repository's branches, so it does not count, nor does a repository whose `refs`, `reftable`, or `packed-refs` (or anything inside them) link out of the temp folder, nor a path that is not a repository yet. A remote name the hook cannot read (`origin` of a repository the command clones first) is judged as any other push. `$TMPDIR` in the target or in `git -C` is read as the temp folder, unless the command names `TMPDIR` other than as `$TMPDIR` (`TMPDIR=.`, `export TMPDIR`, `read TMPDIR`), since it may set it. The `pre-push` hook still refuses `main`, `master`, and the remote's default branch there, so a fixture push goes through only to a feature branch. A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
 | Git `pre-push` hook | When git pushes | Checks the exact refs git sends, including through aliases and scripts. Refuses protected destinations and any update that is not a fast-forward. Looks up the remote's default branch from the remote when it is not recorded locally, and refuses when it cannot |
 
 Anything else in the same command (`git push origin feat && npm publish`) keeps the hook from
@@ -173,12 +173,11 @@ which on `main` is the one you most want intact. The same hook adds that check:
 
 | Delete target | Result |
 | --- | --- |
-| A temporary location (`/tmp`, `/private/tmp`, the macOS per-user temp folders `/var/folders/<xx>/<id>/T`, `~/.roborepo/scratch`, the Claude app's side-session notes) or `$TMPDIR` | Runs, no prompt |
+| A temporary location (`/tmp`, `/private/tmp`, the macOS per-user temp folders `/var/folders/<xx>/<id>/T`, `~/.roborepo/scratch`, the Claude app's side-session notes) or `$TMPDIR` (unless the command names `TMPDIR` other than as `$TMPDIR`, since it may set it) | Runs, no prompt |
 | A checkout or worktree on a feature branch | Runs, no prompt |
 | A checkout with a protected branch checked out, including its `.git` folder | Asks (Codex: denied) |
 | A folder holding such a checkout up to two levels down | Asks (Codex: denied) |
 | A path the shell expands | Judged by its literal part: `$TMPDIR/x` is temp, `/repo/src/*` is `/repo/src`; a word that starts with an expansion (`"$f"`, `*.log`) is judged by the folder the command runs in |
-| A whole-word variable the same command set once, in an assignment that always runs (`S=$(mktemp -d); rm -rf "$S"`, `D=/tmp/x && rm -rf "$D"`) | Judged by its value. `$(mktemp …)` counts as the folder mktemp writes to: the temp folder with no template, `-t`, or `--tmpdir`, else the template's folder. These keep the rule above: a name assigned twice; a name the shell sets itself (`PWD`, `_`, `REPLY`, zsh's `path`); a word with more after the variable (`"$S"/sub`); an assignment in a subshell, after `&&`, `\|\|`, or `\|` (on the same line or the next), or in the background; and every variable in a command that could write one another way. Resolution needs a command made only of plain words (`*` and `?` globs included), quoted text with no expansion inside, `$NAME`, `${NAME}`, a `$(…)` with no quote, `$`, backslash, or parenthesis inside, `[ … ]` tests, separators, and redirects: anything else (`{`, `(`, a glued `[`, `~`, `!`, a backtick, a backslash, another `$` form such as `$((…))` or `${D:=x}`) asks. It also asks for any bash or zsh builtin or reserved word other than a few harmless ones (`echo`, `cd`, `test`, `true`, `false`, `pwd`, `type`, `exit`, …), anywhere in the command, arguments and quoted text included (`git commit -m "read me"` and `set -e` count), for `test` or `[` with `-v` or `-t` (zsh reads those operands as arithmetic), for `.` followed by a file (`git add .` does not count), for a command named by an expansion or glob (`$S ./f`), and for an assignment to `IFS`. `$TMPDIR` is not read as the temp folder in any of those commands, nor in one that assigns `TMPDIR`; reading it, as in `echo "$TMPDIR"`, does not count. A function from your own shell profile is not checked |
 
 It recognizes `rm`, `rmdir`, `unlink`, `find … -delete` or `-exec rm`, `xargs rm`, `git rm`,
 `git clean -f`, `git reset --hard`, `git restore` of the working tree, and `git stash drop` or
@@ -318,6 +317,29 @@ The package works through these settings in agent shells only:
 
 It also adds a short rule to the agents' instructions: when `git` or `gh` fails authentication, the
 bot's token has likely expired, so the agent stops and asks you to rerun `roborepo git github setup`.
+
+## When a Safeguard Is Missing
+
+Some permission defaults are safe only because a safeguard backs them: `git push` needs no rule
+because the protected-branch hook checks where each push lands, and `rm` is allowed because the
+shell sandbox bounds it. A harness that lacks the safeguard gets a stricter setting instead, without
+you changing anything:
+
+| Harness lacks | Rendered for that harness |
+| --- | --- |
+| The protected-branch hook, or RoboRepo's environment for its agent shells | Pushing code asks; the GitHub bot does not loosen pushing, posting, or `gh api` |
+| The protected-branch hook | Merging pull requests and rewriting history ask, even if you allowed them |
+| An OS sandbox, including Claude's own with Shell sandbox set to deny | Deleting files asks |
+
+A rule never gets looser this way, and a rule you set stricter stays as you set it. Where a harness
+cannot ask, it denies instead. Each tightened row says which harness and why in `roborepo config
+status`, onboarding, and the Permissions panel in `/agents`. Claude and Codex lose nothing to this on
+RoboRepo's defaults; the one change you may see is Delete files asking after you turn Claude's shell
+sandbox off.
+
+If the protected-branch hook or the repository-scope hook cannot load the shared safeguards files
+it runs (`~/.claude/safeguards/`), or fails, it asks instead of staying silent: a hook that crashes
+lets the call through. Run `roborepo update` to restore the files.
 
 ## When Installed Hooks Run
 
