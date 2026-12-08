@@ -91,6 +91,13 @@ try {
     [...remoteHeadEntries(common, "mirror"), ...remoteHeadEntries(common, "pusher")],
     "a remote defined only in an included config, even by its push URL alone, still gets a read-only HEAD",
   );
+  process.env.GIT_CONFIG = path.join(fixture.tmp, "empty.config");
+  fs.writeFileSync(process.env.GIT_CONFIG, "");
+  assert.ok(
+    codexDeliveryGitGrants({ cwd: repo, env: {} }).readOnly.includes(path.join(common, "refs/remotes/mirror/HEAD")),
+    "an inherited GIT_CONFIG does not hide the repository's remotes",
+  );
+  delete process.env.GIT_CONFIG;
   fixture.git(repo, "config", "--unset", "include.path");
   assert.ok(
     !codexDeliveryGitGrants({ cwd: repo, env: { ROBOREPO_PROTECTED_BRANCHES: "repo-plans" } }).readOnly.some((entry) => entry.includes("repo-plans")),

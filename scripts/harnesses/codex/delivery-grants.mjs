@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { PLANS_BRANCH, repositoryGitDirs } from "../../../modules/plan-suite/plan-store.mjs";
+import { REPOSITORY_ENV } from "../../../modules/repositories/git-exec.mjs";
 
 // Codex keeps `.git` read-only even inside a workspace root, and under a permission profile a
 // command its rules allow, or one rerun with `require_escalated`, still runs inside the profile
@@ -41,10 +42,15 @@ export function codexDeliveryGitGrants({ cwd = process.cwd(), env = process.env 
 }
 
 // Remotes in the repository's effective Git config (its own `config`, its includes, and the global
-// config), plus any with tracking refs left from an earlier setup.
+// config), plus any with tracking refs left from an earlier setup. Like the protected branches, the
+// list is fixed at render time: a remote added later, or one an `includeIf` turns on only in some
+// worktrees, keeps a writable HEAD until it has tracking refs and the profile is rendered again.
 function remotes(commonDir) {
   // Any key counts, not just `url`: a remote with only a `pushurl` still accepts pushes.
-  const listed = spawnSync("git", ["--git-dir", commonDir, "config", "--name-only", "--get-regexp", "^remote\\..+\\.[^.]+$"], { encoding: "utf8" });
+  // An inherited GIT_CONFIG or GIT_COMMON_DIR (from a hook, say) would make Git read another config
+  // and answer "none" with exit 1, which skips the fallback below.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !REPOSITORY_ENV.includes(key)));
+  const listed = spawnSync("git", ["--git-dir", commonDir, "config", "--name-only", "--get-regexp", "^remote\\..+\\.[^.]+$"], { encoding: "utf8", env });
   // Exit 1 means no remote is configured; any other failure falls back to the repository's own file.
   const configured = listed.status === 0 || listed.status === 1
     ? listed.stdout.split("\n").filter(Boolean).map((key) => key.slice("remote.".length, key.lastIndexOf(".")))
