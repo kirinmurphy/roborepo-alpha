@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: "Run /plan-review on PR #141 (Codex creates worktrees through profile grants, protected branches read-only). After it merges and the owner runs `roborepo update` from main, the owner reruns the Codex live check (interactive `codex` in the primary checkout runs `roborepo delivery worktree <probe>` and writes a file there, no prompt), then /plan-close."
+next_action: "Owner approves PR #141 at 86ddd9ff in /plan-review, merges it, runs `roborepo update` from main, reruns the Codex live check (interactive `codex` in the primary checkout runs `roborepo delivery worktree <probe>` and writes a file there, no prompt), then /plan-close."
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -671,7 +671,7 @@ Live acceptance, after `roborepo update`:
 ## Review
 
 ### Findings
-- [ ] Codex cannot create a worktree under the installed `managed-workspace` profile: the fetch in
+- [x] Codex cannot create a worktree under the installed `managed-workspace` profile: the fetch in
       `roborepo delivery worktree` fails writing `.git/refs/remotes/origin/HEAD.lock`, and Codex
       0.174.0's rule-approved rerun outside the sandbox (`require_escalated`, no prompt) still fails the
       same way, so the profile keeps it sandboxed. Without the profile (`codex exec -s workspace-write`,
@@ -685,6 +685,11 @@ Live acceptance, after `roborepo update`:
       and the refusal text and Codex rule now point to `roborepo update`.
 - [x] The `refs/remotes/**` grant let a sandboxed command repoint `refs/remotes/<remote>/HEAD`,
       which the push guards read to find the default branch — fixed (13f238a4)
+- [x] The read-only Codex profile test never asserted that no `"read"` entries render, so the
+      empty-writable branch of the narrowing was untested — fixed in review (494304ca, c662695f)
+- [x] `delivery-grants.mjs` comments did not name which command warns on `packed-refs.lock`, that
+      remotes defined outside the repo's own `config` are not seen, or that `worktrees/**` makes
+      each worktree's `commondir` writable — fixed in review (494304ca, c662695f)
 - [x] A confirmed cleanup folder that holds the checkout is skipped while the opt-in still accepts
       and Home still proposes it — owner chose option (a); fixed (see Decision Log, 2026-12-06)
 - [x] No test proved the `default` folder alone never enables cleanup — fixed (c106bee3)
@@ -778,11 +783,32 @@ Live acceptance, after `roborepo update`:
   fails the `sync-work-extra` menu assertion on main's checkout (1033aef3) too.
 - CI green at a3abc9857b6ce94dbb51759e956c04a99f8127bd on PR #141 (check on ubuntu-latest and
   macos-latest, windows-installer); PR marked ready. CodeRabbit's review request was rate-limited.
+- Review of the Codex fix, pass 1 at a3abc985 (fresh-context subagent): 1 fix finding (untested
+  read-only branch) and 3 comment notes, fixed in 494304ca. Two escalations were checked and
+  dropped. `worktrees/**` exposing `commondir`: `codex sandbox` on the installed profile rewrote a
+  worktree's `.git` pointer under `~/.worktrees/roborepo` (exit 0), so the route already existed.
+  A case-folded `refs/heads/MAIN.lock`: a Seatbelt literal deny on `main.lock` also refused
+  `MAIN.lock`.
+- Pass 2 at 494304ca: 1 fix finding (`config.worktree` comment) and 1 note, fixed in c662695f.
+  Pass 3 at c662695f: clean. CI green at c662695f.
+- Base sync 3 (0a545239): main's 80f85424 (#127) merged cleanly. Overlap pass: clean.
+- Base sync 4 (2f3ac56a): main's 98b5b45f (#135) merged cleanly. Overlap pass: clean.
+- CI green at 2f3ac56a. Base sync 5 (86ddd9ff): main's 6d54fa60 (#142) merged cleanly. It
+  touches no file this branch changes.
+- Checks at 2f3ac56a2ea50af6ccec1fae24840c9b9ef19970: codex-plans-store-grants, delivery-worktree,
+  delivery-operations, delivery-synthetic-provider, permissions-render-live-characterization,
+  worktree-entry-trust-hook, worktree-folder, core-hook-wiring, agent-permission-defaults, and
+  delivery-wrap-up all passed. The pre-push doctor passed (102 checks), and
+  `roborepo config rules --check` passed.
+- CI green at 86ddd9ffd0d8f9917208be4fd09444555dfa1c99 on PR #141 (check on ubuntu-latest and
+  macos-latest, windows-installer).
+- `roborepo delivery request-review` at a3abc985: "CodeRabbit: no answer within 60 s"; the review
+  was rate-limited and has not arrived.
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: 836d9a8cb46b3e4f6afc601ff35c8fd5f542152e
-- Base commit: 4b2b5250e8b12f4203fca2faca0192bf5134a7a9
+- Reviewed implementation commit: 86ddd9ffd0d8f9917208be4fd09444555dfa1c99
+- Base commit: 6d54fa60d71f4d94d9b93a6a82ef1bc3419215ec
 
 ### Approval
 - Decision: approved
