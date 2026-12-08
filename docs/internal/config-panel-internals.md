@@ -73,8 +73,10 @@ a plans store, the post-apply permissions refresh updates Codex's live profile w
 family's concrete worktree root. With `"worktreeRoot": "~/.worktrees"` and `"worktreeRepoName": "my-repo"`
 in `plans/plans-config.json`, a normal checkout and a nested worktree such as
 `~/.worktrees/my-repo/feature` both render `~/.worktrees/my-repo`. The refresh also asks each provider
-for `permissions.writablePaths({ cwd })`, where the Codex provider
-(`scripts/harnesses/codex/plans-store-grants.mjs`) lists the exact Git paths a plans commit writes. Codex profiles require
+for `permissions.writablePaths({ cwd })` and `permissions.readOnlyPaths({ cwd })`, where the Codex
+provider lists the exact Git paths a plans commit writes (`scripts/harnesses/codex/plans-store-grants.mjs`)
+and the paths creating and committing in a worktree write, with protected branches kept read-only
+(`scripts/harnesses/codex/delivery-grants.mjs`). Codex profiles require
 concrete `workspace_roots`, so the Codex provider materializes the path instead of using a glob for
 every repository under `~/.worktrees`. Separately from that per-repository output, every Codex render
 adds `codexSandboxWritablePaths` (`scripts/harnesses/codex/index.mjs`): the manifest's

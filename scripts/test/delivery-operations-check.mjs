@@ -71,7 +71,7 @@ try {
       "",
     ].join("\n"), { mode: 0o755 });
     const sandboxed = delivery(checkout, ["fetch", "origin"], { PATH: `${sandboxBin}${path.delimiter}${process.env.PATH}` });
-    refused(sandboxed, /Fetch from remote origin failed .*Git could not write this repo's \.git directory, which a sandbox causes: run the same command outside the sandbox/);
+    refused(sandboxed, /Fetch from remote origin failed .*Git could not write this repo's \.git directory, which a sandbox causes: run the same command outside the sandbox, or, .*run `roborepo update` from this repo first/);
     assert.ok(!sandboxed.stderr.includes("ghp_lockPathSecret"), "a sandboxed fetch failure never quotes Git's output");
   }
   console.log("✓ Guarded fetch refreshed origin/main and preserved local branches and tags.");

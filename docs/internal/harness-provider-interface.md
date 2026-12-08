@@ -437,11 +437,28 @@ with the current directory and passes the result to the same provider's `permiss
 `options.writablePaths`. The platform never inspects the values, so a provider decides what its own
 sandbox needs.
 
-Codex is the only implementer: `scripts/harnesses/codex/plans-store-grants.mjs` lists the exact
-paths a plans store commit and fetch write in the common Git directory. `hooks/`, `config`, and
-`packed-refs` stay denied. `scripts/test/codex-plans-store-grants-check.mjs` pins the list.
+`permissions.readOnlyPaths({ cwd })` is its optional companion, passed as `options.readOnlyPaths`:
+paths inside a writable grant that must stay read-only.
 
-Workspace roots and writable paths depend on the repository the render runs in, so they appear only
+Codex is the only implementer, and its profile needs both, because under a permission profile a
+command its rules allow, or one rerun with `require_escalated`, still runs inside the profile:
+
+- `scripts/harnesses/codex/plans-store-grants.mjs` lists the exact paths a plans store commit and
+  fetch write in the common Git directory.
+- `scripts/harnesses/codex/delivery-grants.mjs` lists what `roborepo delivery worktree`, its fetch,
+  and commits in the new worktree write: `objects/**`, `worktrees/**`, `refs/heads/**`,
+  `refs/remotes/**` and their logs, and `FETCH_HEAD`. Its read-only paths are each protected
+  branch's ref, lock, and log (`main`, `master`, each remote's recorded default branch,
+  `ROBOREPO_PROTECTED_BRANCHES` except the plans store branch, which the store's grants write),
+  which Codex applies over `refs/heads/**`, so no sandboxed command
+  creates, moves, or deletes one. Each remote's `HEAD` is read-only too, because the
+  protected-branch push guards read the remote's default branch from it. A reftable repository
+  gets neither.
+
+`hooks/`, `config`, and `packed-refs` stay denied. `scripts/test/codex-plans-store-grants-check.mjs`
+pins the rendered lists.
+
+Workspace roots, writable paths, and read-only paths depend on the repository the render runs in, so they appear only
 after `roborepo update` runs inside a repository. The tracked `generated/codex/config.toml` has
 neither.
 
