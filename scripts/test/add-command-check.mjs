@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `roborepo add skill` in an isolated home: a folder becomes a workspace package that is turned on,
-// leaves the original alone, and prints a receipt; --command and --off; refusals that write
+// leaves the original alone, and prints a receipt; --off and --id; refusals that write
 // nothing (a taken id, a folder without SKILL.md, a catalog that does not validate); a native
 // harness skill of the same name reported as not applied and left untouched; `package remove`
 // afterwards; and a GitHub-style URL (a file:// fixture repo) going through the source add and the
@@ -120,15 +120,15 @@ try {
     assert.ok(fs.existsSync(path.join(packageDir, "package.config.json")), "remove leaves the workspace folder");
   }
 
-  // --command adds the slash-command entrypoint; --off leaves the package off; --id names it.
+  // --off leaves the package off; --id names it.
   {
     const folder = makeSkillFolder("Deploy Notes");
-    const { status, receipt, output } = addJson(folder, "--id", "deploy-notes", "--command", "--off");
+    const { status, receipt, output } = addJson(folder, "--id", "deploy-notes", "--off");
     assert.equal(status, 0, output);
     const config = JSON.parse(fs.readFileSync(path.join(roots.workspaceDir, "deploy-notes", "package.config.json"), "utf8"));
     const [resource] = config.resources;
-    assert.equal(resource.invocation, "manual");
-    assert.deepEqual(resource.entrypoints.map((entry) => [entry.type, entry.name]), [["slash-command", "deploy-notes"]]);
+    assert.equal(resource.invocation, "auto");
+    assert.equal(resource.entrypoints, undefined);
     assert.ok(!registry().includes("deploy-notes"), "--off leaves the package off");
     assert.equal(receipt.package.on, false);
     assert.equal(receipt.package.status, "disabled");

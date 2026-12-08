@@ -16,14 +16,13 @@ import { installWithConfirmation } from "./package-source-command.mjs";
 import { ADDED_SKILLS_CATEGORY, normalizeGitUrl, readSkillFrontmatter } from "./package-source-git.mjs";
 import { packageStatusSummary, withRequiredPackages } from "./package-status.mjs";
 import { buildPackageLiveState, skillHarnessViews } from "./package-probes.mjs";
-import { harnessIdsWithCapability } from "./rules-render.mjs";
 import { effectiveEnabledIds } from "./package-state.mjs";
 import { makePrompter, selectMenu } from "./prompts.mjs";
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 const VALUED_FLAGS = new Set(["id", "package"]);
-const SWITCH_FLAGS = new Set(["command", "off", "yes", "json"]);
-const USAGE = "usage: roborepo add skill <folder> [--id <id>] [--command] [--off] [--json]\n       roborepo add skill <github-url> [--package <id>] [--off] [--yes] [--json]";
+const SWITCH_FLAGS = new Set(["off", "yes", "json"]);
+const USAGE = "usage: roborepo add skill <folder> [--id <id>] [--off] [--json]\n       roborepo add skill <github-url> [--package <id>] [--off] [--yes] [--json]";
 
 export async function addCommand(args = []) {
   const json = args.includes("--json");
@@ -116,19 +115,9 @@ async function addLocalSkill(target, flags) {
     throw new PackageServiceError(`${target} contains your workspace; choose the skill's own folder`, { code: "refused" });
   }
 
-  const withCommand = flags.has("command");
   const frontmatter = readSkillFrontmatter(path.join(folder, "SKILL.md"));
   const description = frontmatter.description || `Skill added from ${path.basename(folder)}.`;
-  const resource = withCommand
-    ? {
-        type: "skill",
-        id,
-        source: `skills/${id}`,
-        invocation: "manual",
-        risk: "medium",
-        entrypoints: [{ type: "slash-command", name: id, description, harnesses: harnessIdsWithCapability("slash-commands") }],
-      }
-    : { type: "skill", id, source: `skills/${id}`, invocation: "auto", risk: "low" };
+  const resource = { type: "skill", id, source: `skills/${id}`, invocation: "auto", risk: "low" };
   const config = {
     schemaVersion: 1,
     id,
@@ -182,8 +171,8 @@ function refuseTakenId(id, packageDir) {
 // A GitHub repo
 
 async function addRemoteSkill(target, flags) {
-  if (flags.has("id") || flags.has("command")) {
-    throw new PackageServiceError("--id and --command apply to a folder; a GitHub skill keeps the name and setup its repo gives it", { code: "usage" });
+  if (flags.has("id")) {
+    throw new PackageServiceError("--id applies to a folder; a GitHub skill keeps the name its repo gives it", { code: "usage" });
   }
   let normalized;
   try {

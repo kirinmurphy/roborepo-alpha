@@ -240,8 +240,8 @@ they share one wording.
 `scripts/cli/add.mjs` is a third front end, and it adds no package format or confirmation of its
 own:
 
-- **A folder** becomes an ordinary workspace package with one `skill` resource (plus a
-  `slash-command` entrypoint with `--command`), in the `added-skills` category. `scaffoldPackage` in
+- **A folder** becomes an ordinary workspace package with one `skill` resource, in the
+  `added-skills` category. `scaffoldPackage` in
   `packages.mjs`, which `package dev create` also uses, copies the folder in (dereferencing links,
   leaving out `.git`) and writes `package.config.json`. A package that then fails
   `validatePackageCatalog` is deleted. `enablePackage` turns it on unless `--off`. From then on it
