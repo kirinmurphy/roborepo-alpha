@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
 reviewed_commit: b183dd3e8f3375e42eb8e6c26b56b8c488c76000
-worktree:
+worktree: agent-repeated-steps-into-commands
 ---
 
 # Move Repeated Agent Steps into Commands
