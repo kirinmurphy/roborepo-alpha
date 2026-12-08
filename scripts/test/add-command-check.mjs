@@ -213,7 +213,7 @@ try {
   // Flags: a value flag with no value, and an unknown flag, are refused before anything is written.
   {
     const folder = makeSkillFolder("flag-check");
-    for (const args of [["--id", "--off"], ["--of"], ["--command"], ["--id"], ["--package", "x"], ["--yes"]]) {
+    for (const args of [["--id", "--off"], ["--of"], ["--command"], ["--id"], ["--package", "x"], ["--yes"], ["--off=false"]]) {
       const result = addJson(folder, ...args);
       assert.equal(result.status, 2, `${args.join(" ")} is refused\n${result.output}`);
     }
@@ -260,13 +260,29 @@ try {
     const withDep = makeRepo("needs-dep", {
       "packages/dep-base/package.config.json": JSON.stringify({ schemaVersion: 1, id: "dep-base", label: "Dep Base", description: "Required.", presentation: { category: "integrations" }, resources: [{ type: "rules", harness: "claude", source: "rules.md" }] }),
       "packages/dep-base/rules.md": "## Dep base rules\n",
-      "packages/dep-top/package.config.json": JSON.stringify({ schemaVersion: 1, id: "dep-top", label: "Dep Top", description: "Requires dep-base.", requires: ["dep-base"], presentation: { category: "integrations" }, resources: [{ type: "rules", harness: "claude", source: "rules.md" }] }),
-      "packages/dep-top/rules.md": "## Dep top rules\n",
+      "packages/dep-top/package.config.json": JSON.stringify({ schemaVersion: 1, id: "dep-top", label: "Dep Top", description: "Requires dep-base.", requires: ["dep-base"], presentation: { category: "integrations" }, resources: [{ type: "skill", id: "dep-top", source: "skills/dep-top", invocation: "auto", risk: "low" }] }),
+      "packages/dep-top/skills/dep-top/SKILL.md": skillMd("dep-top", "Requires dep-base."),
     });
     const top = addJson(withDep.url, "--package", "dep-top", "--yes");
     assert.equal(top.status, 0, top.output);
     assert.equal(top.receipt.package.status, "enabled", top.output);
     assert.equal(top.receipt.package.reason, null, "an installed requirement is not reported as missing");
+
+    // `add skill` offers only packages that hold a skill; a rules-only one is package install's.
+    const rulesOnly = addJson(withDep.url, "--package", "dep-base", "--yes");
+    assert.equal(rulesOnly.status, 2, rulesOnly.output);
+    assert.match(rulesOnly.stderr, /does not offer dep-base; it offers: dep-top/);
+
+    // A switch flag given a value is refused, so `--yes=false` cannot skip the confirmation.
+    const declined = addJson(several.url, "--package", "alpha-tool", "--yes=false");
+    assert.equal(declined.status, 2, declined.output);
+    assert.ok(!registry().includes("alpha-tool"));
+
+    // --off on a package already on leaves it on, and the receipt says so.
+    const again = addJson(single.url, "--off", "--yes");
+    assert.equal(again.status, 0, again.output);
+    assert.equal(again.receipt.package.on, true, "the receipt reads the package's actual state");
+    assert.ok(again.receipt.applied.includes("Claude Code skills"));
 
     const ssh = addJson("git@github.com:owner/repo.git");
     assert.equal(ssh.status, 2, ssh.output);

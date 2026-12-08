@@ -13,7 +13,7 @@ import { loadPackageCatalog, validatePackageCatalog } from "./package-catalog.mj
 import { PackageMutationError, enablePackage, scaffoldPackage } from "./packages.mjs";
 import { PackageServiceError, addSource, listAvailablePackages, listSources } from "./package-service.mjs";
 import { installWithConfirmation } from "./package-source-command.mjs";
-import { ADDED_SKILLS_CATEGORY, normalizeGitUrl, readSkillFrontmatter } from "./package-source-git.mjs";
+import { ADDED_SKILLS_CATEGORY, contentsSummary, normalizeGitUrl, readSkillFrontmatter } from "./package-source-git.mjs";
 import { packageStatusSummary, withRequiredPackages } from "./package-status.mjs";
 import { buildPackageLiveState, skillHarnessViews } from "./package-probes.mjs";
 import { effectiveEnabledIds } from "./package-state.mjs";
@@ -69,6 +69,8 @@ function parseArgs(args) {
       if (!value) throw new PackageServiceError(`--${key} needs a value\n${USAGE}`, { code: "usage" });
       flags.set(key, value);
     } else {
+      // `--yes=false` must not read as `--yes`: it would skip the install's confirmation.
+      if (value !== undefined) throw new PackageServiceError(`--${key} takes no value\n${USAGE}`, { code: "usage" });
       flags.set(key, true);
     }
   }
@@ -107,13 +109,14 @@ async function addLocalSkill(target, flags) {
   const id = String(flags.get("id") || slugify(path.basename(folder)));
   if (!SLUG_RE.test(id)) throw new PackageServiceError(`invalid id: ${id}; use lowercase letters, digits, and dashes`, { code: "usage" });
 
-  initializeWorkspace();
+  // Every refusal comes before initializeWorkspace, so a refused add writes nothing at all.
   const packageDir = path.join(workspacePackagesDir, id);
   refuseTakenId(id, packageDir);
   // Copying a folder that holds the workspace would copy the new package into itself.
   if (isInside(packageDir, folder)) {
     throw new PackageServiceError(`${target} contains your workspace; choose the skill's own folder`, { code: "refused" });
   }
+  initializeWorkspace();
 
   const frontmatter = readSkillFrontmatter(path.join(folder, "SKILL.md"));
   const description = frontmatter.description || `Skill added from ${path.basename(folder)}.`;
@@ -143,11 +146,18 @@ async function addLocalSkill(target, flags) {
     throw new PackageServiceError(`${id} did not validate, so nothing was added: ${err.message}`, { code: "invalid" });
   }
 
-  const on = !flags.has("off");
-  const enabled = on ? await enablePackage([id]) : null;
+  let enabled = null;
+  if (!flags.has("off")) {
+    try {
+      enabled = await enablePackage([id]);
+    } catch (err) {
+      if (!(err instanceof PackageMutationError)) throw err;
+      // The package is valid and stays, so a retry with the same id would be refused as taken.
+      throw new PackageServiceError(`added ${id} to your workspace at ${packageDir}, but could not turn it on: ${err.message}\nTurn it on later with roborepo package enable ${id}`, { code: "refused" });
+    }
+  }
   return receiptFor(id, {
     tab: "Local",
-    on,
     enabled,
     wrote: written.map((rel) => (rel === "package.config.json" ? path.join(packageDir, rel) : `${path.join(packageDir, rel)}/`)).reverse(),
     copiedFrom: folder,
@@ -184,36 +194,34 @@ async function addRemoteSkill(target, flags) {
   // the same repo needs no extra step.
   const existing = listSources().find((source) => source.type === "git" && source.location === normalized.url);
   let sourceId;
-  let offered;
   if (existing) {
     sourceId = existing.id;
-    offered = offeredBy(sourceId);
   } else {
     const added = addSource({ location: target });
     sourceId = added.source.id;
-    offered = added.packages;
-    console.log(`added package source ${sourceId}: ${offered.length} package(s) available`);
+    console.log(`added package source ${sourceId}: ${added.packages.length} package(s) available`);
     if (added.warning) console.log(added.warning);
   }
-  const packageId = await choosePackage(sourceId, offered, flags);
+  const packageId = await choosePackage(sourceId, skillPackagesOf(sourceId), flags);
   const reference = `${sourceId}/${packageId}`;
   const installed = await installWithConfirmation(reference, flags);
   if (!installed) return null;
-  const on = !flags.has("off");
-  const enabled = on ? await enablePackage([packageId]) : null;
+  const enabled = flags.has("off") ? null : await enablePackage([packageId]);
   const item = installed.result.installed.find((entry) => entry.qualifiedName === reference) || installed.result.installed.at(-1);
   return receiptFor(packageId, {
     tab: "Remote",
-    on,
     enabled,
     installedFrom: { source: sourceId, repo: normalized.display, revision: item?.revision || null },
     removeNote: "turns it off and deletes the installed copy",
   });
 }
 
-// What a source offers, by package id, whether or not it is installed.
-function offeredBy(sourceId) {
-  return [...new Set(listAvailablePackages().filter((pkg) => pkg.sourceId === sourceId).map((pkg) => pkg.id))];
+// The packages a source offers that hold at least one skill, by id, whether or not installed. A
+// rules-only package is `package install`'s to offer, not `add skill`'s.
+function skillPackagesOf(sourceId) {
+  const offered = listAvailablePackages().filter((pkg) => pkg.sourceId === sourceId);
+  const withSkill = offered.filter((pkg) => (pkg.contents || contentsSummary(pkg.sourceRoot)).skills.length > 0);
+  return [...new Set(withSkill.map((pkg) => pkg.id))];
 }
 
 async function choosePackage(sourceId, offered, flags) {
@@ -238,9 +246,11 @@ async function choosePackage(sourceId, offered, flags) {
 // The facts the receipt prints, also returned as --json. `applied` lists each installed harness
 // that now shows the skill; `blocked` gives each harness that does not, and why, from the live-state
 // probes. `status` is the package's probed status (`enabled`, `partial`, or `disabled` when --off).
-function receiptFor(id, { tab, on, enabled = null, wrote = [], copiedFrom = null, installedFrom = null, removeNote }) {
+// `on` is read back rather than taken from --off: `--off` on a package that was already on leaves it on.
+function receiptFor(id, { tab, enabled = null, wrote = [], copiedFrom = null, installedFrom = null, removeNote }) {
   const catalog = loadPackageCatalog({ includeUnavailable: true });
   const pkg = catalog.find((entry) => entry.id === id);
+  const on = effectiveEnabledIds(catalog).includes(id);
   const summary = packageStatusSummary(id, { catalog });
   // Probed with what it requires, as `package status` is, or each dependency would read missing.
   const live = buildPackageLiveState(withRequiredPackages(pkg, catalog), { effectiveIds: effectiveEnabledIds(catalog) }).get(id);

@@ -230,7 +230,7 @@ function skillEntryState(target, cachePath) {
   }
   if (!stat.isSymbolicLink()) return "native";
   const link = fs.readlinkSync(target);
-  if (link === cachePath) return "linked";
+  if (link === cachePath) return fs.existsSync(target) ? "linked" : "missing";
   return !link.startsWith(stateSkillsDir + path.sep) && fs.existsSync(target) ? "native" : "missing";
 }
 
