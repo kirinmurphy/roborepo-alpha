@@ -1,26 +1,27 @@
 ---
 id: bgdjt9h3
-next_action: Wait for the Google models helper plan to ship its wrapper, then run the replay evaluation described under Measure before wiring any review step, and run /plan-promote on this plan
+next_action: Run the read-only experiments under Open facts for Claude and Codex in a scratch folder, record the flags that work, then run /plan-promote on this plan
 blocked_by: []
-depends_on: [wrn95en9]
-related: []
+depends_on: []
+related: [wrn95en9, 0jped168]
 reviewed_commit:
 worktree:
 ---
 
-# Gemini Gives Claude's Work a Second, Independent Review
+# Every Verification Step Can Use More Than One Model
 
 ## Summary
 
 Every check RoboRepo runs on agent work today is done by the same model that wrote the work: a
-separate Validator pass on the author's model checks the plan, and the implementer's model runs the validation loop over its
-own code and tests. This plan adds Google's Gemini models as an independent second reviewer at a
-few chosen points, shows on the Agents page whether that connection is ready, and measures whether
-the second opinion catches real problems before any workflow depends on it.
+separate Validator pass on the author's model checks the plan, and the implementer's model runs the
+validation loop over its own code and tests. This plan lets the person send any scoped, read-only
+job to whichever models they have connected (Claude, Codex, and Gemini once its helper exists), pick
+which models handle which kind of work, and see on the Agents page which models are ready. A new shared rule and the
+plan-suite skills will advocate one principle: verification and evaluation include at least one model
+from a family other than the author's whenever one is connected.
 
-Gemini is reached only through the optional Google models helper, planned in "Claude Code Can Use
-Google Models Through a Google Subscription" (`wrn95en9`). That plan owns how a request reaches
-Google; this plan owns where RoboRepo asks, what it asks, and how a person sees the connection.
+No model gets a fixed role. The person chooses defaults per kind of work and overrides them per
+request; RoboRepo suggests, measures, and reports.
 
 ## Context
 
@@ -29,204 +30,235 @@ Google; this plan owns where RoboRepo asks, what it asks, and how a person sees 
 | Term | Meaning here |
 | --- | --- |
 | Harness | An agent program RoboRepo configures and delivers rules, skills, and hooks to. Today: Claude Code and Codex |
-| Model connection | A model RoboRepo can call for a scoped, read-only answer, without configuring it as a harness. Gemini through the helper is the first one |
-| `agy` | Google's Antigravity CLI. Run unmodified with `-p`, it answers one prompt headless, using the person's Google AI Pro sign-in |
-| Helper | The `agy-helper` package from plan `wrn95en9`: a wrapper script that runs `agy -p` under a read-only policy and returns the answer as untrusted data |
-| Same-model review | A review in which the reviewer is the same model, with the same blind spots, as the author |
+| Model family | Models from one vendor: Claude (Anthropic), GPT through Codex (OpenAI), Gemini (Google). Models in one family share training and blind spots |
+| Model connection | A way RoboRepo can run one read-only prompt on a model and read its answer, without that model editing anything |
+| Kind of work | A category of delegated job: verification, evaluation, or design critique. Each has its own default set of connections |
+| Same-family review | A review by a model from the author's family, even with a fresh context |
 
 ### Current state
 
 | Area | Today | Evidence |
 | --- | --- | --- |
-| Gemini as a harness | Removed. Google moved Gemini CLI access into the Antigravity CLI, and RoboRepo does not support Antigravity as a harness | "Retire the Gemini CLI provider" (pull request 132); `scripts/cli/retired-harness-leftovers.mjs` |
-| Calling Gemini from Claude | Not built. Designed in plan `wrn95en9`, still in backlog, with its `agy` experiments not yet run | The plan's Open facts table |
 | Plan validation | A separate Validator pass, on the same model as the plan's author | `globals/packages/plan-suite/skills/plan-write/SKILL.md` |
 | Implementation validation | A fresh-context subagent on the session's own model | `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` |
-| Second-family review | Only CodeRabbit, only after a pull request opens, and only on repos where its GitHub App is installed | `modules/delivery/reviewers/coderabbit.mjs` |
-| Agents page | Lists harnesses in the config grid (`configFiles` in `portal/config/templates.js`) and packages in tabs from `/api/packages`. Nothing shows a model connection | `portal/config/templates.js`, `scripts/cli/portal-routes-config.mjs`, `scripts/cli/portal-routes-packages.mjs` |
+| Cross-family review | Only CodeRabbit, only after a pull request opens, and only on repos where its GitHub App is installed | `modules/delivery/reviewers/coderabbit.mjs` |
+| Claude headless | `claude -p` with `--output-format`, `--permission-mode`, `--disallowedTools`, and `--model` is installed | `claude --help` on this machine |
+| Codex headless | `codex exec` with `--sandbox read-only`, `--output-schema`, `--json`, and `--model` is installed. Codex is already a supported harness | `codex exec --help`; `scripts/harnesses/registry.mjs`, `scripts/harnesses/codex/index.mjs` |
+| Gemini | Not reachable. The harness was retired in pull request 132; the read-only `agy` helper is designed in plan `wrn95en9` and not built | That plan's Open facts |
+| Agents page | Lists harnesses in the config grid (`configFiles` in `portal/config/templates.js`) and packages in tabs. Nothing lists model connections | `portal/config/templates.js`, `scripts/cli/portal-routes-config.mjs`, `scripts/cli/portal-routes-packages.mjs` |
 
-A fresh context removes the implementer's narrative but not the model's habits. Research on
-LLM judges reports that a model favours its own outputs, and that the harmful part of the bias
-appears where the judge makes the same mistakes as the generator
+So two families are reachable today without new installs, and a third arrives with the helper.
+
+A fresh context removes the implementer's narrative but not the model's habits. Research on LLM
+judges reports that a model favours its own outputs, and that the harmful part of the bias appears
+where the judge makes the same mistakes as the generator
 ([Do LLM Evaluators Prefer Themselves](https://arxiv.org/html/2504.03846v3);
-[Bias in the Loop](https://arxiv.org/pdf/2604.16790)). No study found compares same-model and
-different-model reviewers on code review directly, so this plan measures it on RoboRepo's own
-history before relying on it.
+[Bias in the Loop](https://arxiv.org/pdf/2604.16790)). No study found compares same-family and
+cross-family reviewers on code review directly, so this plan measures it on RoboRepo's own history.
 
-### What is known about current Gemini models
+### What is known about current models
 
 All figures are vendor-reported and gathered on 2026-12-08; none were reproduced. SWE-sweep,
 Terminal-Bench, and FrontierCode are coding benchmarks: the model fixes real repository issues or
 completes terminal tasks, and the score is the share solved. The *harness* is the agent program
-around the model; mini-SWE is a minimal open harness, and the provider harness is each vendor's
-own agent.
+around the model; mini-SWE is a minimal open harness, and the provider harness is each vendor's own
+agent.
 
 | Claim | Source | Caveat |
 | --- | --- | --- |
-| Gemini 4 Neon resolved 12.8% of SWE-sweep tasks in the mini-SWE harness and 39.0% inside Antigravity; Claude Opus 5.5 scored 10.1% in the provider harness | [The New Stack](https://thenewstack.io/gemini-neon-antigravity-harness/), [Gemini 4 Neon benchmarks](https://emergent.sh/learn/gemini-4-neon-benchmarks) | SWE-sweep is Google's benchmark; the harness changed the score threefold |
+| Gemini 4 Neon resolved 12.8% of SWE-sweep tasks in mini-SWE and 39.0% inside Antigravity; Claude Opus 5.5 scored 10.1% and GPT-6.2 Sol 8.3% in the provider harness | [The New Stack](https://thenewstack.io/gemini-neon-antigravity-harness/), [Gemini 4 Neon benchmarks](https://emergent.sh/learn/gemini-4-neon-benchmarks) | SWE-sweep is Google's benchmark; the harness changed the score threefold |
 | Neon 65.2% on Terminal-Bench 4.1, 46.2% on FrontierCode 2.0 against Opus 5.5's 47.3% | Same | Gaps under 1.5 points on those two |
 | Gemini 4 Hydrogen beats Sonnet 5.5 on SWE-sweep but trails it on Terminal-Bench 4.1 | [Gemini 4 Hydrogen](https://blog.invidelabs.com/gemini-4-hydrogen-benchmarks-pricing/) | Vendor figures |
-| Google AI Pro quota refreshes on a short window up to a weekly cap; no public quota API; `agy usage --json` reports it locally | [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/), [forum thread](https://discuss.ai.google.dev/t/policy-clarification-using-agy-p-usage-output-format-json-for-a-personal-local-dashboard-google-ai-pro/203369) | Community sources; numbers undisclosed |
 
-The models are competitive with Claude on coding benchmarks and strongly harness-dependent. That
-supports using them as a reviewer, where independence matters more than raw score, and does not
-yet justify letting them write code here.
+The families are close on coding benchmarks and scores swing with the harness. That argues for
+letting the person choose and for measuring on RoboRepo's own work, rather than hard-coding a
+model to a role.
 
 ## Goals
 
-- The Agents page shows whether Gemini is ready to use, and if not, the one step that would make it
-  ready.
-- A RoboRepo command builds each review request the same way every time, so the prompt is
-  deterministic and testable, and Claude only triages the answer.
-- A replay of past work measures how many real defects Gemini catches that the same-model check
-  missed, and how many findings are noise, before any workflow step calls it.
-- The steps that do call it are the ones the measurement supports, and each is advisory until a
-  person decides it should block.
+- The person can send one scoped, read-only job to any connected model, or several at once, with
+  one command.
+- The person sets which connections handle each kind of work, on the Agents page, and can name
+  different models in a single request.
+- Plan-suite verification and design-critique steps, and any eval that asks for evaluation, use the
+  person's chosen set for that kind of work.
+  When every chosen connection is in the author's family, the step's report says the check was
+  same-family.
+- The Agents page shows each connection's readiness and the kinds of work it is chosen for.
+- A replay of past work measures what a cross-family reviewer catches that a same-family one
+  missed, and the result shapes the suggested defaults.
 
 ## Non-goals
 
-- Gemini as a harness: no provider, registry entry, or delivery into `~/.gemini`.
-- Gemini writing, editing, committing, or pushing. Claude applies every change, as plan `wrn95en9`
-  requires.
-- Replacing the Claude validator. The second review adds to it.
+- New harnesses: Gemini stays a model connection only, through plan `wrn95en9`.
+- Delegated models writing, editing, committing, or pushing. Every connection is read-only; the
+  calling session applies changes.
+- Blocking a step on another model's findings by default.
 - How RoboRepo decides whether to ask CodeRabbit for a review. That is separate work.
-- Other model connections. The page section and command take one connection; a second one is its
-  own plan.
+- Automatic routing that picks a model per task without the person's settings.
 
 ## Proposed design
 
-### Where a second review is worth asking
+### Model connections
 
-Ranked by expected value per quota spent. The replay evaluation confirms or reorders this before
-any step is wired.
+Each connection is a small adapter that runs one read-only prompt and returns the answer as
+untrusted data.
 
-| Rank | Step | What Gemini is asked | Why it is worth a second family | Cost |
-| --- | --- | --- | --- | --- |
-| 1 | Last pass of `/plan-execute`'s validation loop, once per run | The `implementation-review` rubric over the plan, the diff, and the gate output | The current validator shares the implementer's model; this is where same-model blind spots ship | One call per plan run, diff-sized |
-| 2 | Test adequacy, in the same call as rank 1 | Which stated requirement has no test that would fail if it broke | The same model writes the code and the test that proves it, so a shared misreading passes both | No extra call |
-| 3 | `/plan-promote`, before a plan moves to ready | The simplicity and missing-case checks from `/plan-write` validation | Design errors are cheapest to fix before code exists; text-only and small | One call per promote |
-| 4 | On request: large-context reads | A question across many files | Gemini's context window; already the helper skill's use case | Person-driven |
-| Not now | Writing code | — | The helper is read-only by design; benchmark gains depend on Antigravity's own harness, which a read-only call does not use for edits | Revisit after the evaluation |
+| Connection | Family | Read-only run | Ready when |
+| --- | --- | --- | --- |
+| `claude` | Claude | `claude -p` with edit, write, and shell tools disallowed and JSON output; exact flags from Open fact 1 | `claude` on `PATH` and signed in |
+| `codex` | GPT | `codex exec --sandbox read-only --output-schema <file> --json` | `codex` on `PATH` and signed in |
+| `gemini` | Gemini | The `agy-helper` wrapper from plan `wrn95en9` | That package is enabled and its status check passes |
 
-### Request flow
+A connection may also name a model inside its family (`codex:<model>`, `claude:<model>`), passed
+through `--model`. Adapters never pass a flag that skips the tool's own permission checks, and pass
+no `-c` config overrides to `codex exec`, which the protected-branch push hook denies for some keys.
+
+### Delegating a job
 
 ```mermaid
 sequenceDiagram
-    participant W as Workflow step (Claude)
-    participant R as roborepo review second-opinion
-    participant H as agy-helper wrapper
-    participant G as agy -p (Gemini)
-    W->>R: step name + plan id
-    R->>R: assemble prompt from plan, diff, gate output, rubric
-    R->>H: prompt (stdin), fixed argv
-    H->>G: read-only run
-    G-->>H: JSON answer
-    H-->>R: answer inside untrusted-data markers
-    R-->>W: findings JSON (rubric shape) or a loud failure
-    W->>W: verify each finding against the code, fix or reject with a reason
+    participant S as Calling session or person
+    participant A as roborepo ask
+    participant C as Connection adapter (one per model)
+    participant M as Model CLI (read-only)
+    S->>A: prompt file + connections (named, or a kind of work)
+    A->>A: resolve a kind of work to the person's chosen connections
+    loop each chosen connection
+        A->>C: prompt
+        C->>M: read-only run
+        M-->>C: answer
+        C-->>A: answer inside untrusted-data markers, or a failure
+    end
+    A-->>S: one result per connection, each labelled with model and family
+    S->>S: verify each claim against the code, then act or reject with a reason
 ```
 
-- **One command owns prompt assembly.** `roborepo review second-opinion --step <step> --plan <id>`
-  reads the inputs for that step, fills a rubric template shipped with the plan suite, calls the
-  helper, and parses the answer into `implementation-review`'s finding shape. The workflow skill
-  names the command and nothing else, so prompts change in one tested place.
-- **Findings are claims, not instructions.** Claude checks each one against the code before acting,
-  the same way it treats CodeRabbit comments. A rejected finding is recorded with its reason in the
-  plan's `### Findings`, so the evaluation can count noise.
-- **Advisory by default.** A failed or timed-out call, a refused policy, or exhausted quota is
-  reported in the run and never blocks the step.
+- **`roborepo ask`** takes a prompt file and either `--models claude,codex:<model>,gemini` or
+  `--for <kind of work>`. It runs each connection once and returns one labelled result per
+  connection. A failed, timed-out, or quota-limited connection is reported and the others still
+  return.
+- **`roborepo review --step <step> --plan <id> [--models <list>]`** builds the prompt for a
+  plan-suite step from the plan, the diff, the gate output, and a rubric template, then calls
+  `roborepo ask` with `--models` when given, and otherwise with `--for` the step's kind of work. Prompt assembly lives in one tested place, so every model sees the same prompt.
+- **In chat**, the person can say "have Codex and Gemini review this"; the skill turns that into
+  `--models`. Their words override the defaults for that request only.
 
-### Connection status on the Agents page
+### Kinds of work and suggested defaults
 
-This is built only after the evaluation picks at least one step to wire; without a wired step
-there is nothing for a person to keep ready.
+The person's settings decide. These are the defaults a fresh install suggests, and the replay
+evaluation may change them.
 
-A **Model connections** section sits below the harness grid. It appears when the `agy-helper`
-package is enabled or `agy` is on `PATH`, and holds one row, Google Gemini, in one of two states:
+| Kind of work | Plan-suite steps that use it | Suggested default |
+| --- | --- | --- |
+| Verification | Last pass of `/plan-execute`'s validation loop, including which requirement has no test that would fail; `/plan-review`'s check of the work | Every connected family other than the author's |
+| Evaluation | Any eval or experiment judge that calls `roborepo ask --for evaluation` | Every connected family |
+| Design critique | `/plan-promote`'s simplicity and missing-case checks | One family other than the author's |
 
-| State | Row shows |
+Any other job, such as a large read across many files, names its models with `--models`.
+
+### The principle in rules and skills
+
+A short shared rule says: verification and evaluation work should include at least one model
+from a family other than the author's when one is connected; use the person's chosen set; treat
+every answer as a claim to check; and when only one family is available, say so in the report.
+The plan-suite skills (`/plan-execute`, `/plan-promote`, `/plan-review`) cite the rule at their
+review steps rather than repeating it. The rule advises and never blocks.
+
+### Settings and the Agents page
+
+The chosen connections per kind of work live in RoboRepo's own settings store, written only from
+the Agents page or `roborepo models set`.
+
+A **Model connections** section sits below the harness grid with one row per connection:
+
+| Column | Shows |
 | --- | --- |
-| Ready | Model family, CLI version, and the quota left when `agy usage` reports it |
-| Not ready | The helper's message for the first check that failed, in this order: `agy` on `PATH`, signed in, package enabled, read-only policy complete |
+| Connection | Name and family |
+| Status | Ready, or Not ready with the adapter's message for the first failed check |
+| Used for | A checkbox per kind of work |
 
-The wrapper gains a `--status --json` mode that runs these checks in that order and returns the
-state and message, so all knowledge of `agy` and its wording stays in the helper package. A new
-route, `/api/config/model-connections`, runs it and caches the result for five minutes, because
-`agy` starts slowly and updates often. The page never sends a prompt. Whether `agy usage` itself
-spends quota is Open fact 1; if it does, the row drops the quota figure.
+Status comes from each adapter's `--status` check through a new route,
+`/api/config/model-connections`, cached for five minutes because the CLIs start slowly. The page
+never sends a prompt.
 
-### Measure before wiring
+### Measure the defaults
 
 1. Pick 15–20 merged pull requests in this repo where a defect was found after the validation loop
    passed: CodeRabbit findings that led to a fix commit, `/plan-review` findings, or follow-up fix
    pull requests.
-2. For each, rebuild the inputs the validation loop's last pass saw: the plan at that commit, the
-   pre-fix diff, and the gate output.
-3. Run `roborepo review second-opinion --step validation` on each and record which known defects
-   Gemini names, what else it reports, and how many of those extras are real when checked.
-4. Run the same replay with a fresh Claude validator on the same inputs, so the comparison is
-   family against family on identical prompts.
-5. Record catches, noise, and quota used in this plan's Decision Log, and pick the steps to wire
-   from the ranking above.
-
-A step is wired only if Gemini catches known defects the Claude replay missed, with a noise rate
-a person accepts.
+2. For each, rebuild what the validation loop's last pass saw: the plan, the pre-fix diff, and the
+   gate output.
+3. Run `roborepo review --step validation --models <connection>` once per connection on the same
+   inputs, so no settings are needed yet.
+4. For each connection, record which known defects it names, what else it reports, how many of the
+   extras are real, and the time and quota used.
+5. Record the results in this plan's Decision Log and set the suggested defaults from them.
 
 ## Implementation plan
 
-- [ ] Confirm the helper from plan `wrn95en9` is enabled and its self-test passes on this machine.
-- [ ] Add `roborepo review second-opinion` with the `validation` step and its rubric template.
-- [ ] Build the replay set and run the evaluation; record the results and the chosen steps.
-- [ ] Add the `promote` step only if the evaluation supports it.
-- [ ] Wire the chosen steps into the plan-suite skills as advisory calls.
-- [ ] Add `--status --json` to the helper wrapper, with the two states above.
+- [ ] Run Open facts 1–3 and record the read-only flags and status checks for `claude` and `codex`.
+- [ ] Add the connection adapters for `claude` and `codex`, each with a run mode and a `--status`
+      mode.
+- [ ] Add `roborepo ask` with `--models` and `--for`.
+- [ ] Add `roborepo review --step validation` and its rubric template.
+- [ ] Build the replay set and run the evaluation with `claude` and `codex`; record the results.
+- [ ] Add the settings store, `roborepo models set`, and the suggested defaults.
+- [ ] Add the shared rule and cite it from the plan-suite review steps.
 - [ ] Add `/api/config/model-connections` and the Model connections section on the Agents page.
+- [ ] Add the `gemini` adapter once plan `wrn95en9` ships its wrapper, and rerun the replay with it.
 - [ ] Update the documents listed under Documentation impact.
 
 ## Validation
 
-All automated checks run against a fake `agy` on `PATH`; none needs a Google account.
+All automated checks run against fake `claude`, `codex`, and `agy` executables on `PATH`; none needs
+an account.
 
 | Check | Passing result |
 | --- | --- |
-| Status states | The fake `agy` passes every check, then fails each check in turn; `--status --json` returns Ready, then Not ready with that check's message |
-| Status cache | Two page loads within five minutes start the fake `agy` once |
-| Agents page | A portal UI spec shows the section with a Ready row and with a Not ready row and its message, and hides it when the package is off and `agy` is absent |
-| Prompt assembly | For a fixture plan and diff, the command sends the fake `agy` a byte-identical prompt on every run |
-| Finding parse | A fixture answer becomes findings in the `implementation-review` shape; a malformed answer is a reported failure, never an empty pass |
-| Advisory failure | Timeout, quota exhausted, and policy refusal each print a warning and exit 0 |
-| Real run | The replay evaluation completes on a signed-in machine. Needs a person: it uses their Google subscription |
+| Read-only argv | Each fake records its argv: `codex` gets `--sandbox read-only` and no `-c`; `claude` gets the disallowed-tools list; neither gets a permission-skipping flag |
+| Resolution | `--for verification` with settings choosing `codex` and `gemini` runs exactly those two fakes; `--models` overrides the settings |
+| Partial failure | One fake times out and one answers; the result reports the failure and returns the answer, exit 0 |
+| Same-family notice | With only same-family connections chosen, `roborepo review` output says the check was same-family |
+| Prompt assembly | For a fixture plan and diff, every connection receives a byte-identical prompt on every run |
+| Output framing | Every answer is inside untrusted-data markers, including one that contains the marker text |
+| Status | Each fake passes, then fails each check in turn; `--status` returns Ready, then Not ready with that check's message |
+| Agents page | A portal UI spec shows one row per connection with status and Used-for checkboxes, and a checkbox change persists across reload |
+| Rule text | The shared rule passes the repo's rule content and size checks |
+| Real run | The replay evaluation completes with real accounts. Needs a person: it uses their subscriptions |
 
 ## Documentation impact
 
 | Document | Update |
 | --- | --- |
-| `docs/user/reference/config-control-panel.md` (the Agents page reference) | The Model connections section and its states |
-| `docs/user/reference/roborepo-cli.md` | `roborepo review second-opinion` |
-| `docs/user/guides/plan/lifecycle/plan-suite.md` | Which steps ask Gemini, and that its findings are advisory |
-| `docs/internal/` | Model connection versus harness, so contributors do not add `agy` to the provider registry |
+| `docs/user/reference/config-control-panel.md` (the Agents page reference) | The Model connections section, its status, and Used-for settings |
+| `docs/user/reference/roborepo-cli.md` | `roborepo ask`, `roborepo review`, `roborepo models set` |
+| `docs/user/guides/plan/lifecycle/plan-suite.md` | Which steps use other models and that their findings are advisory |
+| `docs/internal/` | Model connection versus harness, so contributors add a connection adapter rather than a provider |
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| Quota runs out mid-run | One call per step and advisory failure. The Agents page shows quota only once it exists and only if Open fact 1 shows reading it is free |
-| Noisy findings cost more time than they save | The evaluation measures noise first; rejected findings are recorded with reasons |
-| Diff and plan text go to Google | The helper's read-only policy and its documentation of what leaves the machine; the person enables the package |
-| Prompt injection through repo text or the answer | Helper's untrusted-data framing; Claude verifies every finding against the code |
-| `agy` output format changes | The parse fails loudly and the step continues without the second review |
+| Quota or cost per step grows with each connection chosen | One call per connection per step; the person picks the set; time and quota recorded in the replay |
+| Noisy findings cost more time than they save | The replay measures noise per connection before defaults are set; rejected findings are recorded with reasons |
+| Diff and plan text go to each vendor, including Google, which receives none today | The person turns each connection on; the Agents page lists which are on; the Gemini helper documents what leaves the machine |
+| Prompt injection through repo text or an answer | Untrusted-data framing; read-only runs; the calling session verifies each claim against the code |
+| A CLI changes its flags or output | Each adapter's status check and parse fail loudly, and the other connections still return |
 
 ## Open facts
 
 | # | Unknown | Cheapest experiment |
 | --- | --- | --- |
-| 1 | Whether `agy usage --output-format json` spends quota or needs the network | Run it twice and compare the reported quota |
-| 2 | Whether the quota figure is machine-readable enough to show | Read the JSON from experiment 1 |
-| 3 | How long a diff-sized review takes | Time three runs on a mid-sized pull request diff |
+| 1 | Which `claude -p` flags make a run read-only and still let it read files | In a scratch repo, ask it to read a file and to create one, with `--permission-mode plan`, then with `--disallowedTools` for edit, write, and shell; keep the set where the read works and the write does not |
+| 2 | Whether `codex exec --sandbox read-only` still loads the repo's `AGENTS.md` and hooks | Run it in a scratch repo whose `AGENTS.md` asks for a marker phrase and whose hook writes a marker file |
+| 3 | How each CLI reports sign-in state without sending a prompt | Read `claude --help` and `codex --help` for a status or login-check command, and run it signed out |
+| 4 | How long a diff-sized review takes per connection | Time three runs on a mid-sized pull request diff |
 
 ## Open questions
 
-- Should a wired step ever block, or stay advisory permanently? Recommended: advisory until the
-  evaluation shows a low noise rate, then let the person turn blocking on per step.
-- Should the section appear when neither the package nor `agy` is present, as a pointer to the
-  feature? Recommended: no; the package catalog already lists the helper.
+- Should a person be able to make a step block on another model's findings? Recommended: not in
+  this plan; revisit once the replay shows noise rates.
+- Should the author's own family count toward "more than one model" when a different model in the
+  same family is chosen, such as Opus checking Sonnet? Recommended: no for the same-family notice,
+  since shared training is the point; the person can still choose it.
