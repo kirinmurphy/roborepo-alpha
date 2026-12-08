@@ -241,7 +241,8 @@ Acceptance:
   blocked and **Partly installed** otherwise, with each probe's reason on hover. It stays on every
   tab, System included, because hiding it there would remove a signal that already shipped.
 - **2026-12-08: A partly applied add exits 0.** Decided during execution, matching `package enable`,
-  which exits 0 on `partial` and 1 only on `blocked`; the receipt and `--json` carry the status.
+  which exits 0 on `partial` and 1 when an apply stops on an error; `add` does the same after
+  printing the receipt, and `--json` carries `status`, `applyOk`, and the reason.
 - **2026-12-08: Copy details.** Decided during execution. The skill takes the package id; the
   description comes from SKILL.md frontmatter (`readSkillFrontmatter`, now exported from
   `package-source-git.mjs`); the category is `added-skills`, as for skills installed from GitHub;
@@ -290,10 +291,13 @@ Acceptance:
 - [x] `skillHarnessViews` counted any symlink as applied, though enable leaves a link to the user's own folder in place — fixed (37ac1250), with a linked-skill case in `add-command-check.mjs`
 - [x] `cli-command-catalog-check.mjs` did not assert `add` in Primary commands — fixed (37ac1250)
 - [x] `roborepo add` accepted a value flag with no value (`--id --off` made a package named `true`) and ignored unknown flags — fixed (37ac1250)
+- [x] A copy that failed partway left a half-written package folder and a raw stack trace — fixed (1d3b505e), with a dangling-link case
+- [x] An apply that stopped on an error still exited 0, unlike `package enable` — fixed (1d3b505e): receipt names the error, exit 1
 - [ ] `--command` on a workspace package always reads Blocked — escalated, see Open Question 1
 
 ### Verification
 - Validation pass 1 at 00efc513 (fresh-context subagent): 2 actionable fix findings and 1 note, all fixed in 37ac1250; Open Question 1 confirmed as escalated
+- Validation pass 2 at 37ac1250 (fresh-context subagent): 2 actionable fix findings and 2 notes (SSH address message, source left added), all fixed in 1d3b505e
 - Base failure: `package-catalog-check.mjs` fails "tighten should be last in Code Conventions" on `main` in the primary checkout too
 
 ## Documentation impact
