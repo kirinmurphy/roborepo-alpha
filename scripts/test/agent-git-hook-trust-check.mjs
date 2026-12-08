@@ -198,6 +198,11 @@ const notRun = (dir, why) => {
   const withNewline = path.join(base, "new\nline");
   gitOk(repo, ["worktree", "add", "-q", withNewline, "-b", "newline"]);
   notRun(withNewline, "a worktree whose top level path holds a newline");
+  // Command substitution strips trailing newlines: `<repo>\n` must not read as the recorded `<repo>`.
+  const trailing = `${repo}\n`;
+  fs.mkdirSync(trailing);
+  fs.writeFileSync(path.join(trailing, ".git"), `gitdir: ${path.join(repo, ".git")}\n`);
+  notRun(trailing, "a folder named after a recorded worktree plus a trailing newline");
 }
 
 // A worktree in a folder every session may write is never trusted.

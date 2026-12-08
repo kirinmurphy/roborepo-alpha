@@ -22,16 +22,34 @@ roborepo_repo_hooks_dir() {
   printf '%s\n' "$dir"
 }
 
-# The real path of a folder, or failure. CDPATH is cleared so cd resolves only the given path and
-# prints nothing into the result.
-roborepo_real_dir() {
+ROBOREPO_NL='
+'
+
+roborepo_has_newline() {
+  case $1 in *"$ROBOREPO_NL"*) return 0 ;; esac
+  return 1
+}
+
+# Prints the one line a command printed, or fails when it failed or its output holds a line break.
+# Command substitution strips every trailing newline, so a path `<worktree>\n` would otherwise read
+# as `<worktree>`; the `.` sentinel keeps them, and exactly the one newline the command ends with is
+# removed.
+roborepo_one_line() {
+  out=$("$@" && echo .) || return 1
+  out=${out%.}
+  out=${out%"$ROBOREPO_NL"}
+  roborepo_has_newline "$out" && return 1
+  printf '%s\n' "$out"
+}
+
+roborepo_physical_pwd() {
   CDPATH= cd -- "$1" 2>/dev/null && pwd -P
 }
 
-roborepo_has_newline() {
-  case $1 in *'
-'*) return 0 ;; esac
-  return 1
+# The real path of a folder, or failure, including for a path whose real form holds a line break.
+# CDPATH is cleared so cd resolves only the given path and prints nothing into the result.
+roborepo_real_dir() {
+  roborepo_one_line roborepo_physical_pwd "$1"
 }
 
 # Succeeds when $1 (a real path) is inside one of the folders any agent session's sandbox may
@@ -55,16 +73,14 @@ roborepo_repo_trusted() {
   [ -r "$trust_file" ] || return 1
   home=$(roborepo_real_dir "$hooks_dir/../..") || return 1
 
-  common=$(git rev-parse --git-common-dir 2>/dev/null </dev/null) || return 1
+  common=$(roborepo_one_line git rev-parse --git-common-dir 2>/dev/null </dev/null) || return 1
   common=$(roborepo_real_dir "$common") || return 1
-  roborepo_has_newline "$common" && return 1
   grep -Fxq -- "$common" "$trust_file" || return 1
 
   # A `.git` file or link can name any Git directory, so the checkout must be one that
   # `git worktree list` reports, which Git builds from the common directory and each worktree's
   # own record.
-  top=$(git rev-parse --show-toplevel 2>/dev/null </dev/null) || return 1
-  roborepo_has_newline "$top" && return 1
+  top=$(roborepo_one_line git rev-parse --show-toplevel 2>/dev/null </dev/null) || return 1
   top=$(roborepo_real_dir "$top") || return 1
   roborepo_in_temporary_folder "$top" "$home" && return 1
   listed=$(git worktree list --porcelain 2>/dev/null </dev/null) || return 1
