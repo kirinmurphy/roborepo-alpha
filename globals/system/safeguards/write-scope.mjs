@@ -57,10 +57,24 @@ export function decideFileRequest(request, context) {
   const platform = loadPlatform()
   const home = os.homedir()
   const isRead = request.kind === 'file-read'
-  const target = realpath(physicalPath(request.filePath))
   // cwd is the session's working directory, which may be a subdirectory of the checkout.
   const root = repositoryRoot(request.cwd || process.cwd(), home)
+  // A path holding `..` has two readings that can land in different places when a link precedes
+  // the `..`: the OS follows the link first, while a harness tool may drop `x/..` as text before it
+  // writes (Claude Code's Write does). Which one a harness uses is its own business, so both are
+  // judged and the stricter answer wins: neither reading can carry a write past the boundary.
+  const targets = [...new Set([realpath(path.resolve(request.filePath)), realpath(physicalPath(request.filePath))])]
+  const situation = { context, platform, home, isRead, root }
+  return targets
+    .map((target) => decideTarget(target, situation))
+    .reduce((strictest, answer) => (STRICTNESS[answer.decision] > STRICTNESS[strictest.decision] ? answer : strictest))
+}
 
+// How far each answer is from approving: a defer approves nothing, so it out-ranks an allow.
+const STRICTNESS = { allow: 0, defer: 1, ask: 2, deny: 3 }
+
+// Decides one resolved target.
+function decideTarget(target, { context, platform, home, isRead, root }) {
   // The repository check comes FIRST, before the temporary locations. A checkout can live under a
   // temporary path — cloning into /tmp to test something is normal — and when it does, the
   // repository boundary is still the boundary that matters. Testing those first would hand back

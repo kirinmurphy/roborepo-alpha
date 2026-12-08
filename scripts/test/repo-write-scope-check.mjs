@@ -219,6 +219,11 @@ try {
   fs.symlinkSync(path.join(repoB, "deep"), path.join(repoA, "link-to-sibling-folder"));
   assert.equal(decide(repoA, `${repoA}${path.sep}link-to-sibling-folder${path.sep}..${path.sep}x.txt`), "ask", "`..` after a link into another checkout is judged where the write lands");
   assert.equal(decide(repoA, `${repoA}${path.sep}src${path.sep}..${path.sep}x.txt`), "allow", "`..` that stays in the checkout is still inside it");
+  // The other reading: Claude's Write drops `deep/..` as text, so a link deeper into the checkout
+  // must not let `..` climb past it into a sibling checkout.
+  fs.mkdirSync(path.join(repoA, "a", "b", "c"), { recursive: true });
+  fs.symlinkSync(path.join(repoA, "a", "b", "c"), path.join(repoA, "deep"));
+  assert.equal(decide(repoA, `${repoA}${path.sep}deep${path.sep}..${path.sep}..${path.sep}${path.basename(repoB)}${path.sep}x.txt`), "ask", "`..` read as text past a link into another checkout asks");
   if (process.platform !== "win32") {
     // A backslash is a file-name character here, so this names one file inside the other checkout.
     const backslashName = path.join(repoB, `x\\..\\..\\${path.basename(repoA)}\\f.txt`);
