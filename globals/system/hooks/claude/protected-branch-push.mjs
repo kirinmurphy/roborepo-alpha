@@ -801,11 +801,11 @@ function landsInTemp(cwd, remote) {
 }
 
 // Whether a repository's refs all live under a temp root: its Git folder, `packed-refs`, and every
-// folder or link under `refs/`, since any of them may be a symlink into a real repository. A refs
-// tree too large to walk quickly is not trusted.
+// folder or link under `refs/` and `reftable/` (the other ref storage format), since any of them may
+// be a symlink into a real repository. A refs tree too large to walk quickly is not trusted.
 function refsInTemp(commonDir) {
   if (![commonDir, path.join(commonDir, 'packed-refs')].every((part) => inTemp(physicalPath(part)))) return false
-  const pending = [path.join(commonDir, 'refs')]
+  const pending = [path.join(commonDir, 'refs'), path.join(commonDir, 'reftable')]
   for (let walked = 0; pending.length; walked += 1) {
     if (walked > 500) return false
     const dir = pending.pop()
@@ -1257,24 +1257,10 @@ function containedCheckout(dir, depth) {
 }
 
 // `word` with a leading `$TMPDIR` or `${TMPDIR}` replaced by the temp folder the hook runs with,
-// which is the one the command's shell has, unless the command itself may set TMPDIR
-// (`TMPDIR=…`, `export TMPDIR`, `read TMPDIR`) or run code the hook cannot read (`source`, `eval`):
-// then the word keeps its `$` and is not trusted.
+// which is the one the command's shell has, unless the command assigns TMPDIR (`TMPDIR=…`) or may
+// write a variable the hook cannot see (mayRewriteUnseen: `read`, `export`, `source`, …): then the
+// word keeps its `$` and is not trusted. Reading it (`echo "TMPDIR=$TMPDIR"`) does not count.
 let tmpdirRewritten = false
-const TMPDIR_ASSIGNED = /(?:^|[\s;&|(`{])TMPDIR\+?=/
-const VARIABLE_WRITERS = /\b(?:export|declare|typeset|readonly|local|read|unset|printf|for|select|getopts|mapfile|readarray|wait|coproc)\b/
-
-// Whether `text` may set TMPDIR: an unquoted `TMPDIR=` word, or TMPDIR named, however quoted or
-// escaped, in a command that runs a builtin able to write a variable. Reading it
-// (`echo "TMPDIR=$TMPDIR"`, `printenv TMPDIR`) does not count. Arithmetic and subscripts, which can
-// also write it, are refused by UNMODELED.
-function tmpdirWritten(text) {
-  const joined = joinLines(text)
-  if (TMPDIR_ASSIGNED.test(joined)) return true
-  return asShellReads(joined)
-    .split(/[;&|\n]/)
-    .some((segment) => VARIABLE_WRITERS.test(segment) && timesNamed(segment, 'TMPDIR') > 0)
-}
 
 function expandTmpdir(word) {
   if (tmpdirRewritten) return word
@@ -1553,69 +1539,68 @@ function programIndex(words) {
 }
 
 // Names a command sets in exactly one place, in an assignment that surely runs, and uses only as
-// `$NAME` or `${NAME}`. A name written anywhere else (`for f in`, `read f`, `export f`,
-// `printf -v f`, `f[0]=`, a second `f=`) may take another value the hook cannot follow, so its
-// delete keeps being judged by the folder the command runs in. So is every name when the command
-// could skip the assignment (`false && D=…`, an `if`, `case`, loop, or function body) or rewrite it
-// unseen (`eval`, `source`, `.`): an assignment that did not run leaves an inherited value such as
-// `$PWD` in place.
+// `$NAME` or `${NAME}`; the delete of any other name keeps being judged by the folder the command
+// runs in. The hook models only plain assignments (`D=…`), so it resolves nothing in a command that
+// could write a variable any other way or skip the assignment (mayRewriteUnseen), and nothing the
+// shell itself rewrites (SHELL_MANAGED). An assignment that did not run leaves an inherited value
+// such as `$PWD` in place.
 function assignedOnce(text) {
   const plain = withoutComments(text)
-  // Quotes, escapes, and line continuations do not hide a name from the shell
-  // (`printf -v "D"`, `export \D=…`), so names are counted in the words as the shell reads them.
-  const words = asShellReads(joinLines(plain))
+  const counts = assignmentCounts(plain)
   // A changed IFS splits an unquoted `$D` into other words, each deleted where the command runs.
-  if (MAY_SKIP.test(words) || mayRewriteUnseen(plain) || /\w\s*\(\s*\)/.test(plain) || namedAsWord('IFS').test(words)) return new Set()
-  return new Set([...unconditionalAssignments(plain)].filter((name) => timesNamed(words, name) === 1))
+  if (mayRewriteUnseen(plain) || counts.has('IFS')) return new Set()
+  return new Set([...unconditionalAssignments(plain)].filter((name) => counts.get(name) === 1 && !SHELL_MANAGED.has(name.toLowerCase())))
 }
+
+// How many times each name is assigned with `NAME=`, `NAME+=`, or `NAME=(…)`, in one pass. A name
+// inside quotes counts too, which only makes the hook ask more.
+function assignmentCounts(text) {
+  const counts = new Map()
+  for (const [, name] of joinLines(text).matchAll(/(?:^|[\s;&|(`{])([A-Za-z_]\w*)\+?=/g)) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return counts
+}
+
+// Variables the shell writes itself (`cd` sets PWD), and zsh arrays tied to another name
+// (`path+=…` writes PATH), compared in lower case.
+const SHELL_MANAGED = new Set(['pwd', 'oldpwd', 'dirstack', 'reply', 'optarg', 'optind', 'random', 'srandom', 'seconds', 'lineno', 'bashpid', 'epochseconds', 'epochrealtime', 'bash_rematch', 'match', 'mbegin', 'mend', 'psvar', 'argv', 'status', 'pipestatus', 'ifs', 'tmpdir', 'path', 'cdpath', 'fpath', 'manpath', 'module_path', 'mailpath', 'fignore', 'watch', 'zsh_eval_context', 'histchars'])
 
 // Constructs whose effect on variables the hook does not model, so a command with one resolves no
-// variable and trusts no `$TMPDIR`: brace expansion (`{source,} f`), arithmetic, which can assign
-// (`$((D=0))`, `$[D=0]`, `((…))`, `let`, `[[ 1 -eq D=0 ]]`), and subscripts, which are arithmetic
-// too (`a[D=0]=1`, `${a[D=0]}`). Run on joinLines' text.
-const UNMODELED = /\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}|\$\(\(|\$\[|\(\(|\blet\b|\[\[|\w\[/
+// variable and trusts no `$TMPDIR`. Quoted text counts too, which only makes the hook ask more:
+// - brace expansion (`{source,} f`);
+// - arithmetic, which can assign: `$((D=0))`, `$[D=0]`, `((…))`, `[[ 1 -eq D=0 ]]`, a substring
+//   offset (`${X:D++}`), and subscripts (`a[D=0]=1`, `${a[D=0]}`);
+// - a `${…}` that assigns (`${D:=x}`, zsh `${D::=x}`) or takes zsh flags (`${(e)X}` evaluates);
+// - a redirect that stores a file descriptor in a name (`exec {D}>f`);
+// - a function definition (`f() …`) or zsh glob qualifier (`*(e:…:)` runs code).
+// Run on joinLines' text.
+const UNMODELED = /\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}|\$\(\(|\$\[|\(\(|\[\[|\w\[|\$\{[^}]*=|\$\{[^}:]*:(?![-+=?])|\$\{\(|\{\w+\}[<>]|[\w*?\]]\(/
 
-// `name` as a word of its own, not as `$name`, an option (`-f`), or part of a longer name. Run on
-// asShellReads' text, where `${name}` reads as `$name}`.
-function namedAsWord(name, flags = '') {
-  return new RegExp(`(?:^|[^\\w$-])${name}(?!\\w)`, flags)
-}
+// Every bash and zsh builtin and reserved word except those that can neither write a variable, run
+// code the hook cannot read, nor skip a later command. Each counts anywhere in the command, as an
+// argument too (`git commit -m "read me"` asks), since a command's start is hard to find
+// (`2>/dev/null source f`, `X="a b" eval …`). `.` counts only before a file: `git add .` sources
+// nothing. A shell function from the user's own profile is not covered.
+const SHELL_BUILTINS = 'alias autoload bg bind bindkey break builtin bye caller case cd chdir command compadd comparguments compcall compctl compdescribe compfiles compgen complete compopt compgroups compquote compset comptags comptry compvalues continue coproc declare dirs disable disown do done echo echotc echoti elif else emulate enable end esac eval exec exit export false fc fg fi float for foreach function functions getln getopts hash help history if in integer jobs kill let limit local log logout mapfile nocorrect noglob popd print printf private pushd pushln pwd r read readarray readonly rehash repeat return sched select set setopt shift shopt source suspend test then time times trap true ttyctl type typeset ulimit umask unalias unfunction unhash unlimit unset unsetopt until vared wait whence where which while zcompile zformat zle zmodload zparseopts zregexparse zstyle { }'
+const SAFE_BUILTINS = new Set('bye cd chdir command builtin dirs disown echo exec exit false help in jobs kill log logout noglob nocorrect popd pushd pwd return test time times true type ulimit umask whence where which'.split(' '))
+const UNSAFE_BUILTIN = new RegExp(
+  `(?:^|[\\s;&|(\`$])(?:${SHELL_BUILTINS.split(' ')
+    .filter((word) => !SAFE_BUILTINS.has(word))
+    .map((word) => word.replace(/[{}]/g, '\\$&'))
+    .join('|')}|\\.(?=[ \\t]+[^\\s;&|)]))(?=[\\s;&|)\`]|$)`,
+)
 
-// How many times `words` (asShellReads' text) names `name`: as a word of its own, or glued to a short
-// option in a command that runs a variable-writing builtin (`printf -vD`, `wait -pD`), where
-// `rm -rf` still names no `f`.
-function timesNamed(words, name) {
-  const glued = new RegExp(`(?:^|\\s)-[A-Za-z]+${name}(?!\\w)`, 'g')
-  const inWriters = words
-    .split(/[;&|\n]/)
-    .filter((segment) => VARIABLE_WRITERS.test(segment))
-    .reduce((count, segment) => count + (segment.match(glued)?.length ?? 0), 0)
-  return (words.match(namedAsWord(name, 'g'))?.length ?? 0) + inWriters
-}
+// A command named by an expansion or a glob (`$S ./f`, `r$'ead' D`, `"$(echo source)" f`) may be
+// any builtin, after any assignments, redirects, wrappers, or options. Run on commandShape's text.
+const DYNAMIC_COMMAND = /(?:^|[;&|(\n{])[ \t]*(?:(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=[^\s;&|]*|\d*[<>]&?[^\s;&|]*|-[^\s;&|]*|!|time|command|builtin|exec|nohup|env|noglob|nocorrect)[ \t]+)*[^\s;&|$?*[=]*(?:[$?*]|\[(?=\S))/
 
 // `text` without line continuations, which the shell removes before it splits words (`sour\⏎ce`).
 function joinLines(text) {
   return text.replace(/\\\n/g, '')
 }
 
-// The words as the shell reads them: quotes and backslashes dropped, and `${` read as `$`.
-function asShellReads(text) {
-  return shellWords(text).replace(/\$\{/g, '$')
-}
-// Keywords that may skip an assignment, and `declare`/`typeset`/`local` (`-n` makes one name write
-// another). They count anywhere in the command: matching only where a command starts misses
-// prefixes such as `2>/dev/null source f` or `X="a b" eval …`.
-const MAY_SKIP = /(?:^|[\s;&|(`$])(?:if|then|elif|else|fi|case|esac|for|select|while|until|do|done|function|declare|typeset|local|\{|\})(?=[\s;&|)`]|$)/
-// Builtins that run code the hook cannot read: `eval`, `source`, `trap` (between commands), and `.`
-// followed by a file. A bare `.` argument (`git add .`) is no source.
-const RUNS_UNSEEN_CODE = /(?:^|[\s;&|(`$])(?:eval|source|trap|\.(?=[ \t]+[^\s;&|)]))(?=[\s;&|)`]|$)/
-// A command named by an expansion (`$S ./f`, `"$(echo source)" f`) may be any of the above, after
-// any assignments, redirects, wrappers, or options. Run on commandShape's text.
-const DYNAMIC_COMMAND = /(?:^|[;&|(\n{])[ \t]*(?:(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=[^\s;&|]*|\d*[<>]&?[^\s;&|]*|-[^\s;&|]*|!|time|command|builtin|exec|nohup|env)[ \t]+)*\$/
-
-// Whether `text` may rewrite a variable in a way the hook cannot read or does not model.
+// Whether `text` may write a variable, or skip an assignment, in a way the hook does not model.
 function mayRewriteUnseen(text) {
-  return UNMODELED.test(joinLines(text)) || RUNS_UNSEEN_CODE.test(shellWords(text)) || DYNAMIC_COMMAND.test(commandShape(text))
+  return UNMODELED.test(joinLines(text)) || UNSAFE_BUILTIN.test(shellWords(text)) || DYNAMIC_COMMAND.test(commandShape(text))
 }
 
 // The words as the shell reads them, with line continuations, quotes, and backslashes dropped:
@@ -2602,7 +2587,7 @@ export function decideHookInput(input) {
   const toolInput = input.tool_input || input.toolInput || {}
   const rawCommand = toolInput.command ?? toolInput.cmd
   const command = Array.isArray(rawCommand) ? rawCommand.map((w) => `'${String(w).replaceAll("'", "'\\''")}'`).join(' ') : rawCommand
-  tmpdirRewritten = typeof command === 'string' && (tmpdirWritten(command) || mayRewriteUnseen(command))
+  tmpdirRewritten = typeof command === 'string' && (assignmentCounts(command).has('TMPDIR') || mayRewriteUnseen(command))
   // Quotes, backslashes, backslash-newlines, and brace punctuation split a word without changing what
   // runs (`pu''sh`, `pu\sh`, `{push,}`), so the quick check reads the text without them. Any `$` or
   // backtick can build a word the quick check cannot see (`$'pu\x73h'`, `pu$(true)sh`), so it sends

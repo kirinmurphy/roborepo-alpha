@@ -665,6 +665,7 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("\n".repeat(40000) + "echo $a");
   decide("echo hi #c\n".repeat(20000) + "git push origin main");
   decide("echo" + " TMPDIR".repeat(20000) + "; rm -rf $TMPDIR/x");
+  decide(Array.from({ length: 20000 }, (_, i) => `a${i}=1`).join("\n") + "\nrm -rf $a1");
   assert.ok(Date.now() - started < 5000, "long chains of assignments or lines took over 5 seconds");
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its copy turns every ask
@@ -1484,6 +1485,15 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
     fs.symlinkSync(real, path.join(bare, part));
     assert.notEqual(decide(`git push ${bare} HEAD:feat`, { cwd: fixtureWork, env: inTempEnv }), "allow", `symlinked ${part}`);
   }
+  // The same holds for the reftable ref format, where Git supports it.
+  const realReftable = path.join(tmp, "real-reftable.git");
+  if (git(tmp, ["init", "-q", "--bare", "--ref-format=reftable", realReftable]).status === 0) {
+    const bare = path.join(fixture, "linked-reftable.git");
+    gitOk(fixture, "init", "-q", "--bare", "--ref-format=reftable", bare);
+    fs.rmSync(path.join(bare, "reftable"), { recursive: true, force: true });
+    fs.symlinkSync(path.join(realReftable, "reftable"), path.join(bare, "reftable"));
+    assert.notEqual(decide(`git push ${bare} HEAD:feat`, { cwd: fixtureWork, env: inTempEnv }), "allow", "symlinked reftable");
+  }
   // Rewrite rules for other prefixes, such as the agent identity's GitHub rules, leave a written path trusted.
   gitOk(fixtureWork, "config", "url.https://github.com/.insteadOf", "git@github.com:");
   assert.equal(decide(`git push ${fixtureRemote} HEAD:main`, { cwd: fixtureWork, env: inTempEnv }), "allow", "an unrelated insteadOf keeps the temp trust");
@@ -1583,7 +1593,23 @@ for (const [command, expected] of [
     ": $((1+D++))",
     ": $[D=0]",
     ": ${a[D=0]}",
+    // A writer builtin given a name built at run time, and other writes the hook does not model.
+    "read -r $'D' <<< .",
+    "printf -v $'\\x44' %s .",
+    "N=DX; read -r ${N%X} <<< .",
+    `read -r "$(printf '\\x44')" <<< .`,
+    "print -vD .",
+    ": ${D::=.}",
+    ": ${D:=.}",
+    ": ${X:D++}",
+    "exec {D}>/dev/null",
+    "r$'ead' D <<< .",
   ].map((step) => [`D=$TMPDIR/x; ${step}; rm -rf "$D"`, "ask"]),
+  // The shell rewrites some names itself: `cd` sets PWD.
+  ['PWD=$TMPDIR/x; cd src; rm -rf "$PWD"', "ask"],
+  // Ordinary fixture commands keep the resolution.
+  ['D=$(mktemp -d); git -C "$D" init -q; rm -rf "$D"', "defer"],
+  ['tmp=$(mktemp -d); ls /tmp/x; rm -rf "$tmp"', "defer"],
   ...[
     "{source,} ./set.sh",
     "export T''MPDIR=.",
@@ -1594,6 +1620,9 @@ for (const [command, expected] of [
     "coproc TMPDIR { :; }",
     ": $[TMPDIR=0]",
     ": ${a[TMPDIR=0]}",
+    "export $'TMPDIR'=.",
+    "print -vTMPDIR .",
+    ": ${TMPDIR::=.}",
   ].map((step) => [`${step}; rm -rf $TMPDIR/x`, "ask"]),
   // TMPDIR set through an array element, a glued option, or unseen code is unknown too.
   ["TMPDIR[0]=.; rm -rf $TMPDIR/x", "ask"],
