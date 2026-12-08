@@ -317,6 +317,8 @@ Checks at 1a613633:
 - [x] Variable deletes still resolved after a line ending in `&&`/`||`/`|`, with a quoted name
       written elsewhere, under `trap` or a `declare -n` nameref, or with `$TMPDIR` in a command that
       sets `TMPDIR` (which also reached `git -C $TMPDIR/…`) — fixed (18a081b)
+- [x] A linked worktree of a real repo placed under a temp folder was trusted as a throwaway push
+      target, so `git push . HEAD:main` there wrote the real repo's `main` unprompted — fixed (6224a32)
 
 ## Decision Log
 
