@@ -1,6 +1,6 @@
 ---
 id: kwvf60xu
-next_action: Decide whether `roborepo mcp add` keeps writing the workspace MCP servers file or starts writing a Local package (Open questions), then run /plan-promote on this plan once Part 05 has shipped `roborepo add skill`.
+next_action: Decide whether `roborepo mcp add` keeps writing the workspace MCP servers file or starts writing a Local package (Open question 1), then run /plan-promote on this plan once Part 05 has shipped `roborepo add skill`.
 blocked_by: []
 depends_on: ["user-managed-packages-and-add-workflows"]
 related: ["4qzo8h0s", "7k3m9qd", "jdsobwn", "package-cli-test-guide"]
@@ -59,7 +59,11 @@ often a Git repo the user pushes, that definition must never hold a secret.
 | Workspace | The user's folder of local content; its packages appear on the Agents page's Local tab. Paths are set in `scripts/cli/roots.mjs` |
 | Resource | One entry in a package's `package.config.json` `resources` list, typed by `RESOURCE_TYPES` in `scripts/cli/package-catalog.mjs` |
 | MCP preset | A named server definition in `manifests/inventory/mcp-presets.json`, which ships with the app and is empty today |
-| Workspace MCP servers file | `<workspace>/mcp/servers.json`, written by `roborepo mcp add`; not a package |
+| Built-in MCP servers file | `manifests/inventory/mcp-servers.json`, the app's own server list; `roborepo mcp add` writes it outside package mode (a development checkout) |
+| Workspace MCP servers file | `<workspace>/mcp/servers.json`, written by `roborepo mcp add` in package mode; not a package. Its log line says "mcp-servers.json recorded", which names the other file |
+| Part 04b | The completed plan "Manage Package Sources in the Portal" (`62hoz5a9`), which built the System / Local / Remote tabs |
+| Package hook shape | A hooks file whose top-level keys are hook events: `{ "SessionStart": [ { "matcher": "", "hooks": [ … ] } ] }`. What a `hooks` resource expects |
+| Claude settings hook shape | The same events nested one level down, as in `~/.claude/settings.json`: `{ "hooks": { "SessionStart": [ … ] } }` |
 
 ### What each resource type does in a workspace package today
 
@@ -92,9 +96,13 @@ resource field.
 ### What `roborepo mcp add` does today
 
 `mcpAdd` in `scripts/cli/mcp.mjs` registers a server with Claude (through its CLI) and with
-config-file harnesses (Codex), then, in package mode, records it in the workspace MCP servers file.
-`mcpApply` re-applies that file. Only `scripts/cli/mcp.mjs` reads the file; the portal does not show
-it, so these servers are not on the Local tab and cannot be turned off or removed as a package.
+config-file harnesses (Codex), grants Claude the `mcp__<name>` permission
+(`ensureClaudeMcpPermission`), then, in package mode, records it in the workspace MCP servers file.
+`mcpApply` re-applies that file. The MCP commands, workspace validation
+(`loadWorkspaceMcpServers` and `validateMcpServer` in `scripts/cli/workspace-resources.mjs`), and
+`roborepo workspace move` read it; the portal does not show it, so these servers are not on the
+Local tab and cannot be turned off or removed as a package. Package enable
+(`installMcpPreset`) grants the same Claude permission, so a packaged server keeps that behavior.
 
 Arguments after `--` are appended to the server's `args` (`parseMcpAdd` in
 `scripts/cli/mcp-parse.mjs`) and recorded in the workspace file as written. A token passed that way
@@ -112,8 +120,8 @@ roborepo add mcp <name-or-url> [--name <name>] [--env NAME]... [--harness <id>].
 
 Each follows Part 05's local-add steps: pick and check the package id, write the package through
 Part 05's shared workspace-scaffolding function, validate the catalog (deleting the new folder on
-failure), enable unless `--off`, and print Part 05's receipt. `scripts/cli/add.mjs` gains one
-handler per kind; it owns no package format of its own.
+failure), enable unless `--off`, and print Part 05's receipt. `scripts/cli/add.mjs` (created by
+Part 05) gains one handler per kind; it owns no package format of its own.
 
 | Kind | Package written | Notes |
 | --- | --- | --- |
@@ -123,8 +131,8 @@ handler per kind; it owns no package format of its own.
 
 `add hook` rewrites a command's reference to a `--script` file's original path into the path that
 enable installs it at (`$HOME/.claude/hooks/<file>` for Claude). Whether the Codex hooks path
-installs scripts is not verified; promotion checks it, and until then `--script` is refused for a
-harness that does not.
+installs scripts is not verified (Open question 3); `--script` is refused for any harness that does
+not.
 
 ### An MCP resource that carries its own server
 
@@ -143,29 +151,32 @@ The `mcp` resource accepts either `preset` (unchanged) or an inline `server`, ne
 }
 ```
 
-- `env` is a list of variable **names**. Validation refuses an entry containing `=` and any other
-  key holding a value object, so a literal value cannot enter a package by hand-editing either.
+- `env` is a list of variable **names** the server needs. Validation refuses any `env` entry that is
+  not a plain name string, such as `NAME=value` or an object `{ "NAME": "value" }`, so a literal
+  value cannot enter a package by hand-editing either.
 - `add mcp --env NAME=value` is refused with a message saying to set the value in the shell and
   pass `--env NAME`.
+- Arguments after `--` are recorded as given; nothing can tell a token from an ordinary argument
+  reliably. The receipt is the guard: it prints the recorded `commandOrUrl` and `args` in full and
+  says they will be committed with the workspace, and the docs say to pass secrets through `--env`.
 - A leading home-folder path in `commandOrUrl` or an `args` entry is written as `~`. Enable expands
   `~` to the current home before registering, because harnesses start stdio servers without a shell.
-- The receipt prints the recorded `commandOrUrl` and `args` in full, so the user sees exactly what
-  will be committed with the workspace.
 
 Code changes, each keyed off the resource rather than the preset name:
 
-- `scripts/cli/package-catalog.mjs`: validate the `server` form.
+- `scripts/cli/package-catalog.mjs`: validate the `server` form by reusing `validateMcpServer` from
+  `scripts/cli/workspace-resources.mjs`, which already checks `name`, `commandOrUrl`, `args`, and
+  `harnesses`, extended with the `env` rule.
 - `scripts/cli/packages.mjs`: one resolver returns a server spec from either form; install and
-  remove use it. The env names are passed to each harness in the form it supports.
+  remove use it.
 - `scripts/cli/package-probes.mjs`: `probeMcp` reads the name from the resolved spec.
 - `scripts/cli/package-source-git.mjs`: the install preview lists inline servers by name and
   command. This file sits beside the audit plan's service; coordinate with `4qzo8h0s` before
   editing it.
 
-How each harness receives env names is **not verified**. Promotion must check, against each
-harness's current MCP config format, whether it can pass a variable through by name from the
-environment it runs in (for example a `${NAME}` reference or a pass-through list), and record the
-result here. If a harness cannot, `add mcp --env` refuses that harness rather than writing a value.
+How a server receives those variables is Open question 4. The simplest outcome is that each harness
+already starts stdio servers with its own environment, so `env` only documents names and the receipt
+lists them, with no per-harness wiring.
 
 ### Flow
 
@@ -199,15 +210,25 @@ flowchart LR
    right shape and leaves catalog validation unchanged, because tightening it would turn some
    existing third-party packages from `partial` into invalid. Tightening it is a separate decision.
 
+3. **Codex hook scripts (promotion check).** Enable copies a Claude hook's scripts to
+   `~/.claude/hooks/`. Whether the Codex hooks path installs scripts at all is not verified; the
+   answer decides whether `add hook --harness codex --script` is supported or refused.
+
+4. **How MCP env names reach a server (promotion check).** Not verified. First check whether Claude
+   and Codex start a stdio server with the environment they run in. If they do, `env` needs no
+   harness wiring. If one does not, check whether its config can reference a variable by name (such
+   as `${NAME}` or a pass-through list); if it cannot, `add mcp --env` refuses that harness rather
+   than writing a value.
+
 ## Implementation checklist
 
-- [ ] Check how Claude and Codex accept MCP environment variables by name, and record the result in
-      this plan.
+- [ ] Answer Open questions 3 and 4 and record the results in this plan.
 - [ ] Settle Open question 1.
 - [ ] Add the inline `server` form to the `mcp` resource: validation, install, remove, probe, and
       install preview.
 - [ ] Add `add rules`, `add hook`, and `add mcp` handlers to `scripts/cli/add.mjs` and to
-      `add.command.json`, using Part 05's scaffolding and receipt.
+      `manifests/platform/cli/command-definitions/add.command.json` (both created by Part 05),
+      using Part 05's scaffolding and receipt.
 - [ ] Refuse literal env values; write home paths as `~` and expand them on enable.
 - [ ] Normalize a Claude-settings-shaped hooks file; copy and rewrite `--script` paths.
 - [ ] Apply the decision on `roborepo mcp add`.
@@ -217,12 +238,13 @@ flowchart LR
 
 | Check | Proves |
 | --- | --- |
-| Part 05's `scripts/test/add-command-check.mjs`, extended, in a mock home | `add rules` writes a valid package and renders the text into Claude and Codex rules; `add hook` with either input shape enables as `enabled` and wires the entry; `--script` installs the script and the command points at it |
+| `scripts/test/add-command-check.mjs` (created by Part 05), extended, in a mock home | `add rules` writes a valid package and renders the text into Claude and Codex rules; `add hook` with either input shape enables as `enabled` and wires the entry; `--script` installs the script and the command points at it |
 | Same check | `add mcp` writes a package with an inline server, enables it with every MCP-capable harness, and disable removes it |
 | Same check | `add mcp --env KEY=value` is refused and writes nothing; `--env KEY` is recorded by name; a home path is written as `~` and expanded in the harness config |
 | Same check | No file under the workspace contains a value passed only through the environment |
-| `scripts/test/package-catalog-check.mjs` | An inline `server` validates; `preset` and `server` together, an `env` entry containing `=`, and a value object are refused |
-| `scripts/test/package-lifecycle-check.mjs` and `mcp-package-lifecycle-characterization-check.mjs` | Built-in preset packages behave as before |
+| Same check | The receipt prints the recorded `args` and says they are committed with the workspace |
+| `scripts/test/package-catalog-check.mjs` | An inline `server` validates; `preset` and `server` together, an `env` entry containing `=`, and an object `env` entry are refused |
+| `scripts/test/package-lifecycle-check.mjs` and `scripts/test/mcp-package-lifecycle-characterization-check.mjs` | Built-in preset packages behave as before |
 | `scripts/test/mcp-add-characterization-check.mjs` | `roborepo mcp add` behaves as Open question 1 decides |
 
 Acceptance:
