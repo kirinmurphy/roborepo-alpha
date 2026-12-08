@@ -1,6 +1,6 @@
 ---
 id: bgdjt9h3
-next_action: Run the read-only experiments under Open facts for Claude and Codex in a scratch folder, record the flags that work, then run /plan-promote on this plan
+next_action:
 blocked_by: []
 depends_on: []
 related: [wrn95en9, 0jped168]
@@ -262,3 +262,7 @@ an account.
 - Should the author's own family count toward "more than one model" when a different model in the
   same family is chosen, such as Opus checking Sonnet? Recommended: no for the same-family notice,
   since shared training is the point; the person can still choose it.
+
+## Archived
+
+2026-12-08: Superseded by "Every Verification Step Can Use More Than One Model" (jpts45qf), the same plan saved under the harness namespace; plans cannot be renamed yet.
