@@ -1,6 +1,6 @@
 ---
 id: kw3zm7a0
-next_action: "Approved at 78db855a and pull request #139 is marked ready; merge it, then run /plan-close."
+next_action:
 blocked_by: []
 depends_on: ["7bedr7ra"]
 related: ["0jped168"]
