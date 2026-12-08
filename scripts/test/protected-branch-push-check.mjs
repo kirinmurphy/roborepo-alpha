@@ -1453,6 +1453,12 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
     [fixtureWork, "git push --force origin main", "deny"],
     [fixtureWork, `git push ${remote} HEAD:main`, "deny"],
     [work, "git push origin main", "deny"],
+    // A remote the hook cannot read yet (a repository the command clones first) is a name, not a path.
+    [work, "git clone https://github.com/x/y.git $TMPDIR/c && git -C $TMPDIR/c push origin main", "deny"],
+    [work, "git clone https://github.com/x/y.git $TMPDIR/c && git -C $TMPDIR/c push origin --delete feature", "ask"],
+    [work, "git -C $TMPDIR/nope push origin main", "deny"],
+    // A command that sets TMPDIR itself makes `$TMPDIR` unknown.
+    [work, `TMPDIR=${path.dirname(work)}; git -C $TMPDIR/${path.basename(work)} push origin main`, "deny"],
   ]) {
     assert.equal(decide(command, { cwd, env: inTempEnv }), expected, `fixture: ${command}`);
   }
@@ -1499,6 +1505,19 @@ for (const [command, expected] of [
   ['D=$TMPDIR/x; source ./set.sh; rm -rf "$D"', "ask"],
   ['D=$TMPDIR/x; . ./set.sh; rm -rf "$D"', "ask"],
   ['D=$TMPDIR/x; D[0]=.; rm -rf "$D"', "ask"],
+  // A line ending in `&&`, `||`, or `|` continues onto the next, blank lines included.
+  ['false &&\nPWD=$TMPDIR/x\nrm -rf "$PWD"', "ask"],
+  ['true ||\n\nD=$TMPDIR/x\nrm -rf "$D"', "ask"],
+  ['echo |\nD=$TMPDIR/x\nrm -rf "$D"', "ask"],
+  // A quoted name is still written, and trap or a nameref writes one unseen.
+  ['D=$TMPDIR/x; printf -v "D" %s .; rm -rf "$D"', "ask"],
+  ["D=$TMPDIR/x; read -r 'D' <<< .; rm -rf \"$D\"", "ask"],
+  ['D=$TMPDIR/x; export "D=."; rm -rf "$D"', "ask"],
+  ['declare -n R=D; D=$TMPDIR/x; R=.; rm -rf "$D"', "ask"],
+  ["trap 'D=.' DEBUG; D=$TMPDIR/x; rm -rf \"$D\"", "ask"],
+  // A command that sets TMPDIR itself makes `$TMPDIR` unknown.
+  ['TMPDIR=.; D=$TMPDIR/x; rm -rf "$D"', "ask"],
+  ['export TMPDIR=.; D=$TMPDIR/x; rm -rf "$D"', "ask"],
   // An assignment after `;` or a newline runs whatever came before it.
   ['false && echo hi; D=$TMPDIR/x; rm -rf "$D"', "defer"],
   ['cd src\nS=$(mktemp -d) && rm -rf "$S"', "defer"],

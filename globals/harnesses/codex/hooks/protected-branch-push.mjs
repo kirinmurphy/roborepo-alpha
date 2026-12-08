@@ -777,8 +777,12 @@ function classifyPush(cwd, args) {
 function landsInTemp(cwd, remote) {
   const configured = git(cwd, ['remote', 'get-url', '--push', '--all', remote])
   if (!configured) {
-    const rules = git(cwd, ['config', '--get-regexp', '^url\\..*\\.(push)?insteadof$'])
-    const prefixes = rules ? rules.split('\n').map((line) => line.slice(line.indexOf(' ') + 1)) : []
+    // A bare name (`origin`) is a remote this hook could not read, perhaps of a repository the
+    // command has yet to clone, not a path: it is judged as any other push.
+    if (!remote.includes('/') && !remote.startsWith('.')) return false
+    // `-z` keeps a base URL with a space whole: entries end in NUL, and a newline ends each key.
+    const rules = git(cwd, ['config', '-z', '--get-regexp', '^url\\..*\\.(push)?insteadof$'])
+    const prefixes = rules.split('\0').filter(Boolean).map((entry) => entry.slice(entry.indexOf('\n') + 1))
     if (prefixes.some((prefix) => remote.startsWith(prefix))) return false
   }
   const addresses = configured ? configured.split('\n') : [remote]
@@ -1226,8 +1230,13 @@ function containedCheckout(dir, depth) {
 }
 
 // `word` with a leading `$TMPDIR` or `${TMPDIR}` replaced by the temp folder the hook runs with,
-// which is the one the command's shell has.
+// which is the one the command's shell has, unless the command itself may set TMPDIR
+// (`TMPDIR=…`, `export TMPDIR`, `read TMPDIR`): then the word keeps its `$` and is not trusted.
+let tmpdirRewritten = false
+// TMPDIR written anywhere other than right after `$` or `${`.
+const TMPDIR_WRITTEN = /(?<![$\w{])TMPDIR\b/
 function expandTmpdir(word) {
+  if (tmpdirRewritten) return word
   const tmpdir = /^\$\{?TMPDIR\}?(\/|$)/.exec(word)
   return tmpdir ? `${process.env.TMPDIR || os.tmpdir()}/${word.slice(tmpdir[0].length)}` : word
 }
@@ -1513,12 +1522,16 @@ function assignedOnce(text) {
   const plain = withoutComments(text)
   if (MAY_SKIP_OR_REWRITE.test(plain) || /\w\s*\(\s*\)/.test(plain)) return new Set()
   const written = new Map()
-  for (const [, name] of plain.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)(?=[\s=+;&|)[]|$)/g)) {
+  // Quotes do not hide a name from the shell (`printf -v "D"`, `export "D=…"`), so they are dropped.
+  const unquoted = plain.replace(/['"]/g, ' ')
+  for (const [, name] of unquoted.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)(?=[\s=+;&|)[]|$)/g)) {
     written.set(name, (written.get(name) ?? 0) + 1)
   }
   return new Set([...unconditionalAssignments(plain)].filter((name) => written.get(name) === 1))
 }
-const MAY_SKIP_OR_REWRITE = /(?:^|[\s;&|(`])(?:if|then|elif|else|fi|case|esac|for|select|while|until|do|done|function|eval|source|\.|\{|\})(?=[\s;&|)`]|$)/
+// Also `trap` (runs code between commands) and `declare`/`typeset`/`local` (`-n` makes one name
+// write another).
+const MAY_SKIP_OR_REWRITE = /(?:^|[\s;&|(`])(?:if|then|elif|else|fi|case|esac|for|select|while|until|do|done|function|eval|source|trap|declare|typeset|local|\.|\{|\})(?=[\s;&|)`]|$)/
 
 // Names set by a top-level command of assignments alone that runs whatever came before it: it
 // follows the start, `;`, or a newline (not `&&`, `||`, or `|`), and is not piped or put in the
@@ -1537,6 +1550,12 @@ function unconditionalAssignments(text) {
   }
   const end = (after) => {
     endWord()
+    // A line ending in `&&`, `||`, or `|` continues onto the next, so an empty command keeps the
+    // separator before it.
+    if (!words.length) {
+      if (before === ';' || before === '\n') before = after
+      return
+    }
     const safeBefore = before === ';' || before === '\n'
     const safeAfter = after !== '|' && after !== '&'
     if (safeBefore && safeAfter && words.length && words.every((w) => /^[A-Za-z_]\w*=/.test(w))) {
@@ -2482,6 +2501,7 @@ export function decideHookInput(input) {
   const toolInput = input.tool_input || input.toolInput || {}
   const rawCommand = toolInput.command ?? toolInput.cmd
   const command = Array.isArray(rawCommand) ? rawCommand.map((w) => `'${String(w).replaceAll("'", "'\\''")}'`).join(' ') : rawCommand
+  tmpdirRewritten = typeof command === 'string' && TMPDIR_WRITTEN.test(command)
   // Quotes, backslashes, backslash-newlines, and brace punctuation split a word without changing what
   // runs (`pu''sh`, `pu\sh`, `{push,}`), so the quick check reads the text without them. Any `$` or
   // backtick can build a word the quick check cannot see (`$'pu\x73h'`, `pu$(true)sh`), so it sends
