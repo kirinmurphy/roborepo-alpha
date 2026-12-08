@@ -30,6 +30,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-shared-target-rows-"
 try {
   standalonePermissionManifestDiscovery();
   baseInstallShipsTheGitHooksItsConfigPointsAt();
+  bundlesShipTheSafeguardsCore();
   coreHooksInstallAfterPackageHooks();
   updateShipsHooksNewToASelectedBundle();
   removingBundlePreservesSharedRows();
@@ -55,6 +56,74 @@ function baseInstallShipsTheGitHooksItsConfigPointsAt() {
       assert.equal(fs.statSync(installed).mode & 0o111, fs.statSync(path.join(source, name)).mode & 0o111, `${harness}/git-hooks/${name} keeps its mode`);
     }
   }
+
+  // A permissions render installs Claude's write-scope entry, which the base settings register, so it
+  // must bring the safeguards core the entry loads: without it the entry fails closed and asks on
+  // every file access, even inside the repo.
+  run(env, "--input-type=module", "-e", `import { renderPermissionsToHome } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}; renderPermissionsToHome({ home: process.env.HOME });`);
+  const project = path.join(home, "project");
+  fs.mkdirSync(path.join(project, ".git"), { recursive: true });
+  const read = spawnSync(process.execPath, [path.join(home, ".claude", "hooks", "provider", "repo-write-scope.mjs")], {
+    input: JSON.stringify({ cwd: project, tool_name: "Read", tool_input: { file_path: path.join(project, "a.txt") } }),
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(read.status, 0, read.stderr);
+  assert.equal(JSON.parse(read.stdout).hookSpecificOutput.permissionDecision, "allow", "a base-only home's write-scope entry allows a read inside the repo");
+
+  // A render installs a missing core file but never replaces one the person edited.
+  const edited = path.join(home, ".claude", "safeguards", "answer.mjs");
+  const missing = path.join(home, ".claude", "safeguards", "bridge.mjs");
+  // A dangling link counts as present: writing through it would create its foreign target.
+  const dangling = path.join(home, ".claude", "safeguards", "push-guard.mjs");
+  const foreignTarget = path.join(home, "elsewhere", "push-guard.mjs");
+  fs.writeFileSync(edited, "// edited by the person\n");
+  fs.rmSync(missing);
+  fs.rmSync(dangling);
+  // The target's folder exists, so a write-through would succeed and the assertion below would see it.
+  fs.mkdirSync(path.dirname(foreignTarget), { recursive: true });
+  fs.symlinkSync(foreignTarget, dangling);
+  run(env, "--input-type=module", "-e", `import { renderPermissionsToHome } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}; renderPermissionsToHome({ home: process.env.HOME });`);
+  assert.equal(fs.readFileSync(edited, "utf8"), "// edited by the person\n", "a render keeps an edited core file");
+  assert.ok(fs.existsSync(missing), "a render installs a missing core file");
+  assert.ok(fs.lstatSync(dangling).isSymbolicLink(), "a render keeps a dangling link in the core folder");
+  assert.ok(!fs.existsSync(foreignTarget), "a render never writes through a dangling link");
+}
+
+// The hook entries load the safeguards core from beside hooks/, and fail closed without it. Claude's
+// base settings register its write-scope entry whatever bundles are selected, so base ships Claude's
+// core and removing the hooks bundle keeps it; Codex's entries come with the hooks bundle, and so does
+// its core.
+function bundlesShipTheSafeguardsCore() {
+  const source = path.join(repoRoot, "globals/system/safeguards");
+  const shipped = (home, harness, label) => {
+    for (const name of fs.readdirSync(source)) {
+      const installed = path.join(home, harness, "safeguards", name);
+      assert.equal(fs.readFileSync(installed, "utf8"), fs.readFileSync(path.join(source, name), "utf8"), `${label} installs ${harness}/safeguards/${name}`);
+    }
+  };
+  const base = makeHome("base-safeguards");
+  run(base.env, cli, "bundle", "apply", "base");
+  shipped(base.home, ".claude", "base");
+  const hooks = makeHome("hooks-safeguards");
+  run(hooks.env, cli, "bundle", "apply", "hooks");
+  shipped(hooks.home, ".codex", "hooks");
+
+  const { home, env } = makeHome("hooks-removed");
+  run(env, cli, "bundle", "apply", "base");
+  run(env, "--input-type=module", "-e", `import { renderPermissionsToHome } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}; renderPermissionsToHome({ home: process.env.HOME });`);
+  run(env, cli, "bundle", "apply", "hooks");
+  run(env, cli, "bundle", "remove", "hooks");
+  shipped(home, ".claude", "removing hooks keeps what base");
+  const project = path.join(home, "project");
+  fs.mkdirSync(path.join(project, ".git"), { recursive: true });
+  const write = spawnSync(process.execPath, [path.join(home, ".claude", "hooks", "provider", "repo-write-scope.mjs")], {
+    input: JSON.stringify({ cwd: project, tool_name: "Write", tool_input: { file_path: path.join(project, "a.txt") } }),
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(write.status, 0, write.stderr);
+  assert.equal(JSON.parse(write.stdout).hookSpecificOutput.permissionDecision, "allow", "after removing hooks, the write-scope entry still allows a write inside the repo");
 }
 
 function removingBundlePreservesSharedRows() {

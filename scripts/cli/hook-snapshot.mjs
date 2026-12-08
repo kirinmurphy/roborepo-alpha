@@ -48,6 +48,8 @@ export const POLICY_ENTRIES = Object.freeze([
   ...HOOK_SNAPSHOT_ENTRIES,
   "globals/system/hooks",
   "globals/system/git-hooks",
+  // The safeguards core the push guard and write-scope entries load beside their hooks folder.
+  "globals/system/safeguards",
   "globals/harnesses/claude/hooks",
   "globals/harnesses/codex/hooks",
   // Which hooks Claude and Codex run: update merges these into each harness's settings, so an
