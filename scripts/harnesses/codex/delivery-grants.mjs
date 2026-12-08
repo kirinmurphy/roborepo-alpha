@@ -1,6 +1,7 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { repositoryGitDirs } from "../../../modules/plan-suite/plan-store.mjs";
+import { PLANS_BRANCH, repositoryGitDirs } from "../../../modules/plan-suite/plan-store.mjs";
 
 // Codex keeps `.git` read-only even inside a workspace root, and under a permission profile a
 // command its rules allow, or one rerun with `require_escalated`, still runs inside the profile
@@ -39,17 +40,21 @@ export function codexDeliveryGitGrants({ cwd = process.cwd(), env = process.env 
   return { writable: WRITABLE.map(inCommonDir), readOnly: readOnly.map(inCommonDir) };
 }
 
-// Remotes configured in the repository's own `config`, plus any with tracking refs left from an
-// earlier setup. A remote defined only in an included or global config is not seen, so its HEAD
-// stays writable until a render after it has tracking refs here.
+// Remotes in the repository's effective Git config (its own `config`, its includes, and the global
+// config), plus any with tracking refs left from an earlier setup.
 function remotes(commonDir) {
-  const configured = [...(readText(path.join(commonDir, "config")) ?? "").matchAll(/^\s*\[remote\s+"([^"]+)"\]/gm)].map((match) => match[1]);
+  const listed = spawnSync("git", ["--git-dir", commonDir, "config", "--name-only", "--get-regexp", "^remote\\..+\\.url$"], { encoding: "utf8" });
+  // Exit 1 means no remote is configured; any other failure falls back to the repository's own file.
+  const configured = listed.status === 0 || listed.status === 1
+    ? listed.stdout.split("\n").filter(Boolean).map((key) => key.slice("remote.".length, -".url".length))
+    : [...(readText(path.join(commonDir, "config")) ?? "").matchAll(/^\s*\[remote\s+"([^"]+)"\]/gim)].map((match) => match[1]);
   return [...new Set([...configured, ...readDir(path.join(commonDir, "refs", "remotes"))])];
 }
 
 // The same branches the protected-branch hooks refuse to push or merge into: main, master, each
 // remote's recorded default branch, and ROBOREPO_PROTECTED_BRANCHES. The plans store branch is
-// left out; the store's own grants write it. Unlike the hooks, which read these when they run, this
+// left out even when listed: the store's own grants write it, and a read-only entry for the same
+// path would repeat a key in the profile's TOML table. Unlike the hooks, which read these when they run, this
 // list is fixed when `roborepo update` renders the profile: a default branch recorded or changed
 // later is protected from the next update on.
 function protectedBranches(commonDir, env) {
@@ -62,6 +67,7 @@ function protectedBranches(commonDir, env) {
     const head = readText(path.join(commonDir, "refs", "remotes", remote, "HEAD"))?.trim();
     if (head?.startsWith(prefix) && head.length > prefix.length) names.add(head.slice(prefix.length));
   }
+  names.delete(PLANS_BRANCH);
   return names;
 }
 

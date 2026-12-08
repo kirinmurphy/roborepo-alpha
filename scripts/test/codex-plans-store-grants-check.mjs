@@ -10,6 +10,8 @@ import path from "node:path";
 import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
 
 const fixture = createPlanFixture("roborepo-codex-store-grants-");
+// The renders below read the protected branches from this process's environment.
+delete process.env.ROBOREPO_PROTECTED_BRANCHES;
 const home = path.join(fixture.tmp, "home");
 process.env.ROBOREPO_STATE_ROOT = path.join(home, ".roborepo");
 const { loadPermissionManifest, renderPermissionsTo } = await import("../cli/permissions-render.mjs");
@@ -82,6 +84,23 @@ try {
     "a configured remote with no tracking refs yet still gets a read-only HEAD",
   );
   fixture.git(repo, "remote", "remove", "upstream");
+  fs.writeFileSync(path.join(fixture.tmp, "included.config"), `[remote "mirror"]\n\turl = ${path.join(fixture.tmp, "nowhere.git")}\n`);
+  fixture.git(repo, "config", "include.path", path.join(fixture.tmp, "included.config"));
+  assert.deepEqual(
+    codexDeliveryGitGrants({ cwd: repo, env: {} }).readOnly.slice(-4),
+    remoteHeadEntries(common, "mirror"),
+    "a remote defined only in an included config still gets a read-only HEAD",
+  );
+  fixture.git(repo, "config", "--unset", "include.path");
+  assert.ok(
+    !codexDeliveryGitGrants({ cwd: repo, env: { ROBOREPO_PROTECTED_BRANCHES: "repo-plans" } }).readOnly.some((entry) => entry.includes("repo-plans")),
+    "the plans branch stays writable for the store even when listed as protected",
+  );
+  process.env.ROBOREPO_PROTECTED_BRANCHES = "repo-plans";
+  const listedPlans = render(repo);
+  delete process.env.ROBOREPO_PROTECTED_BRANCHES;
+  const keys = [...listedPlans.matchAll(/^"(.+)" = /gm)].map((match) => match[1]);
+  assert.equal(new Set(keys).size, keys.length, "no path appears twice in the profile's filesystem table");
   fs.rmSync(path.join(common, "refs", "remotes", "origin", "HEAD"));
   fs.mkdirSync(path.join(common, "reftable"));
   assert.deepEqual(codexDeliveryGitGrants({ cwd: repo }), { writable: [], readOnly: [] }, "a reftable repository gets no ref grants");
