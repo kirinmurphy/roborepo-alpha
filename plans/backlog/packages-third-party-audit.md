@@ -1,10 +1,10 @@
 ---
 id: 4qzo8h0s
-next_action: Wait for Package Management Part 04 (jdsobwn) to merge, then run /plan-promote on this plan to confirm the reviewer flags for each harness and refine the checklist.
+next_action: Ready to build. Run /plan-execute on this plan; start with the audit module (scripts/cli/package-audit.mjs) and its rules, then wire it into the package service before the CLI, portal, and Trusted-tier removal.
 blocked_by: []
 depends_on: ["jdsobwn"]
-related: ["f5exs0bd", "user-managed-packages-and-add-workflows"]
-reviewed_commit: 7a965b03495410876285d9214343ae08e562dd8f
+related: ["62hoz5a9", "f5exs0bd", "user-managed-packages-and-add-workflows"]
+reviewed_commit: b183dd3e8f3375e42eb8e6c26b56b8c488c76000
 worktree:
 ---
 
@@ -13,8 +13,8 @@ worktree:
 ## Summary
 
 A package from a public GitHub repo can put skills, hooks, scripts, and settings changes into the
-user's harnesses. With package sources (Part 04, in review), RoboRepo lists what such a package
-contains and asks for confirmation, but it does not look inside the files. It also has a "Trusted"
+user's harnesses. With package sources, RoboRepo lists what such a package contains and asks for
+confirmation, in the CLI and in the portal, but it does not look inside the files. It also has a "Trusted"
 tier: a list of vetted repos that may skip the confirmation. That list ships empty and goes stale
 as soon as a repo changes.
 
@@ -33,8 +33,8 @@ first. The audit has three layers:
 
 ### What a third-party package is today
 
-Package Management Part 04 (jdsobwn, in review on branch `packages-multi-source-distribution`)
-adds package sources. A `git` source is a public GitHub repo, fetched at one commit:
+Package Management Part 04 (jdsobwn, merged in #84) added package sources. A `git` source is a
+public GitHub repo, fetched at one commit:
 
 - **Refresh** (`refreshGitSource` in `scripts/cli/package-source-git.mjs`) fetches the commit, builds
   RoboRepo-shaped package folders into the cache, and records each package's `contents` (from
@@ -42,6 +42,9 @@ adds package sources. A `git` source is a public GitHub repo, fetched at one com
 - **Install** (`previewInstall`, `installPackage`, `installOne` in `scripts/cli/package-service.mjs`)
   shows the contents summary, requires confirmation when any package in the plan has
   `trust: "unverified"`, verifies the copy against the recorded integrity, and writes a lock record.
+  `previewInstallAll` and `installAll` do the same for every package a source offers that is not
+  installed yet, as one plan. All four bind the confirmed install to the previewed plan
+  (`expectedPlan`, compared with `planDigest`).
 - **Update** (`updatePackage`) refreshes to the newest commit, computes the files added, removed, and
   changed (`treeDiff`), and always requires confirmation.
 - **Trust tiers:** a git source is `trusted` when its URL is in
@@ -53,6 +56,25 @@ What the contents summary covers: skills, slash commands, rules, hooks, MCP serv
 (each as `<harness>: <op> <setting.path>`), runtime assets, services, script files (by extension or
 executable bit), requirements, and plugin files that are not installed. A repo containing a symbolic
 link is refused. Nothing reads what a script or a SKILL.md actually says.
+
+### The portal already installs and updates
+
+Package Management Part 04b (62hoz5a9, merged in #88) brought these actions to the portal's
+package pages. `scripts/cli/portal-routes-packages.mjs` serves them, `portal/config/api.js` calls
+them, and `portal/config/app.js` with `portal/config/templates.js` shows the dialogs:
+
+| Route | Calls | Runs in |
+| --- | --- | --- |
+| `GET /api/packages/install-preview` | `previewInstall` | The portal server process |
+| `GET /api/packages/install-all-preview` | `previewInstallAll` | The portal server process |
+| `POST /api/packages/install` | `installPackage(ref, { confirmed: true, expectedPlan })` | The portal server process |
+| `POST /api/packages/install-all` | `installAll(source, { confirmed: true, expectedPlan })` | The portal server process |
+| `POST /api/packages/update` | `updatePackage`, unconfirmed then confirmed with `expectedRevision` and `expectedFrom` | A child process (`runPackageServiceInChild` in `scripts/cli/package-service-runner.mjs`) |
+
+The install dialog (`installPreviewBody`) shows the contents and the unverified warning, and is
+skipped when `needsConfirmation` is false. The update dialog (`updateChangeBody`) shows the file
+change list. The child runner exists because Git calls are synchronous and can take minutes; inside
+the server they would stop every page from answering.
 
 ### Why a vetted list is not enough
 
@@ -75,13 +97,15 @@ link is refused. Nothing reads what a script or a SKILL.md actually says.
 | --- | --- | --- |
 | Cisco skill-scanner (`cisco-ai-skill-scanner`, Apache-2.0) | Optional second layer | Built for SKILL.md packages; its static, pattern and dataflow engines run offline; emits SARIF (the standard JSON format for static-analysis results) |
 | The harness's headless mode (`extensions.app.headlessPromptArgs` in `globals/harnesses/*/provider.json`, run by `runDeepRead` in `scripts/cli/telemetry.mjs`) | Pattern for the LLM review runner | Already selects an enabled harness with a runnable executable and degrades to a note when none exists |
+| The portal's package-service child runner (`runPackageServiceInChild`) | Runs portal previews and installs once they can start an LLM review | Already keeps long synchronous work out of the portal server and returns refusals with their code and details |
 
 ## Goals
 
 - Every third-party package is audited before it installs and before it updates, whatever repo it
   comes from.
 - The confirmation prompt leads with what the audit found, then what the package (or the update)
-  adds to the user's harnesses.
+  adds to the user's harnesses, in the CLI and in the portal's install, install-all, and update
+  dialogs alike.
 - The deterministic audit runs offline and needs nothing beyond RoboRepo itself.
 - A user who has Cisco skill-scanner gets its findings folded into the same report, with no setup.
 - A first install gets an LLM review through the user's own harness when one is available; the
@@ -96,8 +120,11 @@ link is refused. Nothing reads what a script or a SKILL.md actually says.
   plan covers them.
 - Auditing `builtin` or `path` (local folder) sources. Their content is RoboRepo's own or the
   user's.
-- The portal install flow. The portal does not install packages yet; the add workflows plan
-  (user-managed-packages-and-add-workflows) builds that screen and consumes this plan's preview data.
+- New portal add screens. The add workflows plan (user-managed-packages-and-add-workflows) builds
+  them; they call the same service functions and render the audit with this plan's shared template
+  (see Boundary with the add workflows plan).
+- Overriding a critical finding from the portal. The portal shows the refusal and the CLI command
+  that overrides it; only `--allow-critical` on the command line installs past a critical finding.
 - Making Cisco skill-scanner a required dependency, or installing it for the user.
 - Blocking an install on an LLM verdict. The review advises; it never refuses on its own.
 - Snyk Agent Scan. It sends package content to Snyk's API and needs a Snyk account.
@@ -153,9 +180,15 @@ sequenceDiagram
    reuses it instead of running a second review. The scope is `full` for an install, or the
    installed copy's integrity for an update's changed-files review, so a partial review is never
    reused as a full one.
-5. The CLI prints the prompt (see Prompt order) and asks for confirmation.
+5. The CLI prints the prompt (see Prompt order) and asks for confirmation. The portal shows the
+   same report in its install dialog (see Portal).
 6. `installPackage` requires confirmation for every git package and records the fingerprints of the
    findings shown as accepted in the lock record.
+
+`previewInstallAll` and `installAll` follow the same steps for each git package in their plan: one
+report per package, one confirmation for the whole plan, and a refusal for the whole plan when any
+package in it has a critical finding without `allowCritical`. The confirmed install stays bound to
+the previewed plan by `expectedPlan`, as today.
 
 ### Happy path: update
 
@@ -194,9 +227,13 @@ one confirmed call, as today, and prints the findings and delta with the result.
 | `builtin` or `path` package | Unchanged: no audit, no confirmation |
 
 `package install` takes `--allow-critical`; `package update` takes `--allow-critical` and
-`--review`. Install has no `--review`, because a first install always gets the review.
+`--review`. Install has no `--review`, because a first install always gets the review. In the
+service these are the `allowCritical` and `review` options of `previewInstall`, `installPackage`,
+`previewInstallAll`, `installAll`, and `updatePackage` (`review` on update only). Every git package
+now needs confirmation, so `needsConfirmation` is true for any plan holding one.
 
-The policy applies the same way to `package install` and `package update`. On update it judges
+The policy applies the same way to `package install`, `package install --all`, and
+`package update`, and to the portal routes that call them. On update it judges
 every finding in the new revision, not only the new ones: an accepted critical finding still needs
 `--allow-critical` each time. `--yes` confirms but does not override a critical finding, in an
 interactive or a non-interactive run.
@@ -217,6 +254,43 @@ Install and update print the same layout, so a finding appears in exactly one pl
 
 The capability delta's findings decide whether the update review runs; they are printed in
 sections 1 and 3, not repeated in section 2.
+
+### Portal
+
+The portal's install, install-all, and update dialogs get the same audit as the CLI, from the same
+service calls:
+
+- **Shared rendering.** One template function, `auditReportBody` in `portal/config/templates.js`,
+  renders a package's audit report in Prompt order. `installPreviewBody` and `updateChangeBody`
+  call it, and so does the install-all dialog for each package. The CLI keeps its own text
+  printer in `scripts/cli/package-source-command.mjs`; both read the same report shape.
+- **Always confirmed.** `needsConfirmation` is now true for every git package, so `installPackages`
+  in `portal/config/app.js` always shows the dialog for one; its comment about the trusted catalog
+  goes.
+- **Critical refusal.** A `refused` response carries the report in its details. The dialog shows the
+  report with no Install button, and names the CLI command with `--allow-critical` that installs it
+  anyway. The portal never sends `allowCritical`.
+- **Out of the server process.** A preview can now start an LLM review, which runs a harness for up
+  to its timeout. The install-preview, install-all-preview, install, and install-all routes move to
+  `runPackageServiceInChild`, as update already does; `previewInstall`, `previewInstallAll`,
+  `installPackage`, and `installAll` join the runner's `OPERATIONS`.
+- **Update review on request.** The portal has no `--review` toggle; an update with an empty delta
+  shows no review, as in the CLI without `--review`.
+
+### Boundary with the add workflows plan
+
+The add workflows plan (user-managed-packages-and-add-workflows) builds portal and CLI add screens
+and may be built at the same time as this plan. Both touch `scripts/cli/package-service.mjs` and
+`portal/config/`. The split:
+
+| This plan owns | The add workflows plan owns |
+| --- | --- |
+| The audit, the confirmation policy, and accepted findings inside `previewInstall`, `installPackage`, `previewInstallAll`, `installAll`, and `updatePackage` | Its add flows, which call those functions instead of installing by another path |
+| The audit report shape returned in previews and in `confirmationRequired` and `refused` details | Showing that report in its screens through `auditReportBody` |
+| `auditReportBody` and its use in the existing install, install-all, and update dialogs | Its own add dialogs and receipts |
+| Removing the Trusted tier and the trusted catalog | Dropping its "pick from the trusted catalog" add option, which this removal supersedes |
+
+Whichever plan merges second rebases onto the first; neither changes the other's functions.
 
 ### RoboRepo checks (deterministic)
 
@@ -245,12 +319,19 @@ copies kept under `plugin/`. They are not installed, but a skill can tell the ag
 
 - Detected by looking for its executable on `PATH`. RoboRepo never installs it, so it does not
   fall back to `uvx`, which would download the scanner.
-- Run with only its offline engines, on the built package folder, with SARIF output parsed into
-  findings tagged `cisco-skill-scanner`.
+- The executable is `skill-scanner`, from the PyPI package `cisco-ai-skill-scanner` (Apache-2.0,
+  2.3.3 when checked, Python 3.11 to 3.14).
+- Run with only its offline engines, on the built package folder:
+  `skill-scanner scan-all <folder> --recursive --use-behavioral --format sarif`. The static engine
+  runs by default; `--use-behavioral` adds its offline dataflow engine. RoboRepo never passes the
+  options that reach the network or need a key (`--use-llm`, `--use-osv`, `--use-virustotal`,
+  `--use-aidefense`), and never `scan-repo`, which fetches a repo itself. The SARIF output is parsed
+  into findings tagged `cisco-skill-scanner`.
 - Absent, failing, or timing out: the report records the engine as skipped with the reason, and the
   install continues.
 - **Suggesting it.** When it is absent, the prompt's engine status line names it as skipped and
-  gives the one command that installs it, with a short reason ("adds malicious-code checks RoboRepo
+  gives the one command that installs it, `uv tool install cisco-ai-skill-scanner` (its README
+  names `pipx install cisco-ai-skill-scanner` as the alternative), with a short reason ("adds malicious-code checks RoboRepo
   does not do"). `doctor --installed` gives the same suggestion as a hint, only while at least one
   git package is installed. RoboRepo shows the command and never runs it: the scanner is a Python
   tool the user installs themselves.
@@ -262,7 +343,18 @@ copies kept under `plugin/`. They are not installed, but a skill can tell the ag
 - A new provider manifest field, `extensions.app.headlessReviewArgs`, holds that template. It is
   separate from `headlessPromptArgs` because the reviewer must run with tools disabled or read-only:
   the content under review may be written to hijack the agent reading it. The harness contract
-  validates it the same way as `headlessPromptArgs`.
+  validates it like `headlessPromptArgs` (exactly one whole-argument `{prompt}`), except that it
+  allows an empty-string argument, which Claude's `--tools ""` needs.
+- The templates, checked against Claude Code 2.1.309 and Codex CLI 0.174.0 help:
+
+  | Harness | `headlessReviewArgs` | What keeps the reviewer from acting |
+  | --- | --- | --- |
+  | Claude | `["-p", "--tools", "", "--strict-mcp-config", "--permission-prompts", "none", "--", "{prompt}"]` | `--tools ""` disables every built-in tool; `--strict-mcp-config` with no `--mcp-config` loads no MCP server; anything that would prompt is denied |
+  | Codex | `["exec", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "--", "{prompt}"]` | The read-only sandbox blocks writes and network for any command the model runs; `--ephemeral` keeps the review out of the user's session history |
+
+  Claude's `--bare` is not used: it reads only `ANTHROPIC_API_KEY`, so it would fail for a user
+  signed in with OAuth. Codex has no switch that removes its shell tool, so the read-only sandbox is
+  its limit. Implementation confirms each template with one live run per harness before it ships.
 - The prompt passes file contents as delimited data and asks for JSON findings in a fixed shape.
   Each finding's `rule` must be one of a fixed list (`exfiltration`, `privilege-escalation`,
   `safety-bypass`, `hidden-instructions`, `remote-code`, `other`), so fingerprints stay stable
@@ -294,10 +386,14 @@ and never a failure. Its next update records accepted findings.
 | `trusted` in `TRUST_LEVELS` and in the git-source trust check | `scripts/cli/package-sources.mjs` |
 | The "not in RoboRepo's trusted catalog" message after `source add` | `scripts/cli/package-source-command.mjs` |
 | The ` · Trusted` badge and `[trusted]` marker | `scripts/cli/package-service.mjs` (`sourceBadge`), `scripts/cli/packages.mjs` |
+| The trusted-catalog wording of `UNVERIFIED_SOURCE_WARNING` (reworded to say every third-party package is audited and confirmed) and the `trusted` field of the `addSource` result | `scripts/cli/package-service.mjs` |
+| The comment on `installPackages` that describes the trusted catalog | `portal/config/app.js` |
 
-Git sources keep `trust: "unverified"`, so lock records and source files need no migration. No
-source or lock record can hold `trusted` yet, because the trusted catalog ships empty and Part 04
-has not merged, so `trusted` is simply removed from the allowed values.
+Git sources keep `trust: "unverified"`, so lock records and source files need no migration.
+`addSource` sets `trusted` only for a URL in the catalog, and the catalog has shipped with
+`"entries": []` since Part 04 merged, so no source or lock record written by RoboRepo holds
+`trusted`; it is simply removed from the allowed values. A hand-edited source record that holds it
+fails validation with the existing "unknown trust" error.
 
 ### Where the code goes
 
@@ -312,6 +408,11 @@ has not merged, so `trusted` is simply removed from the allowed values.
 | `scripts/cli/package-provenance-doctor.mjs` | Unaccepted findings in installed packages |
 | `scripts/cli/package-lock.mjs` | `acceptedFindings` in `validateLockRecord`, which today keeps only a fixed set of fields |
 | `scripts/cli/package-install-store.mjs` | Passing `acceptedFindings` through `promoteMaterialized` into the lock record |
+| `scripts/cli/package-service-runner.mjs` | `previewInstall`, `previewInstallAll`, `installPackage`, and `installAll` as child operations |
+| `scripts/cli/portal-routes-packages.mjs` | The install and install-all routes running in the child; `refused` answered with the report in its details |
+| `portal/config/templates.js` | `auditReportBody`, used by `installPreviewBody`, `updateChangeBody`, and the install-all dialog |
+| `portal/config/app.js` | Always showing the install dialog for a git package; the critical-refusal dialog with the CLI override command |
+| `globals/harnesses/claude/provider.json`, `globals/harnesses/codex/provider.json`, `scripts/harnesses/provider-manifest.schema.json`, `scripts/harnesses/contract.mjs` | `extensions.app.headlessReviewArgs` and its validation |
 
 The Cisco adapter and the LLM review are separate modules because each runs an outside process and
 is tested with its own fake executable. The rules stay inside `package-audit.mjs` because they
@@ -321,21 +422,28 @@ change together with the report shape.
 
 - [ ] Add `scripts/cli/package-audit.mjs` with the report shape, the rules table, fingerprints, and
       `auditPackage(dir)`.
-- [ ] Verify the cached folder's integrity in `previewInstall` and audit each planned git package.
-- [ ] Add the confirmation policy to `previewInstall`, `installPackage`, and `updatePackage`: every
-      git package needs confirmation, and a critical finding needs `allowCritical`.
+- [ ] Verify the cached folder's integrity in `previewInstall` and `previewInstallAll`, and audit
+      each planned git package.
+- [ ] Add the confirmation policy to `previewInstall`, `installPackage`, `previewInstallAll`,
+      `installAll`, and `updatePackage`: every git package needs confirmation, and a critical
+      finding needs `allowCritical`.
 - [ ] Check the new revision's integrity in `updatePackage` before auditing it.
 - [ ] Add `acceptedFindings` to lock records (`validateLockRecord`, `promoteMaterialized`) and
       write it on install and update.
 - [ ] Add the capability delta to `updatePackage` and to its `confirmationRequired` details.
 - [ ] Add `scripts/cli/package-audit-cisco.mjs` and run it when the executable is present.
 - [ ] Add `extensions.app.headlessReviewArgs` to the provider manifest schema and contract, and to the
-      Claude and Codex provider manifests with flags that disable tools.
+      Claude and Codex provider manifests with the templates in LLM review; confirm each with one
+      live run.
 - [ ] Add `scripts/cli/package-audit-review.mjs`; run it on first install, and on update when the
       delta is not empty or `--review` is passed.
 - [ ] Print findings, delta, and review status in `package install` and `package update`; add
       `--allow-critical` to both commands and `--review` to `package update`, with their command
-      definitions.
+      definitions. `package install --all` gets `--allow-critical` too.
+- [ ] Move the portal's install-preview, install-all-preview, install, and install-all routes into
+      the package-service child runner.
+- [ ] Add `auditReportBody` to the portal and use it in the install, install-all, and update
+      dialogs; always confirm a git package; show a critical refusal with the CLI override command.
 - [ ] Report unaccepted findings in `doctor --installed`, and the "installed before audits" hint.
 - [ ] Remove the Trusted tier (see Removing the Trusted tier).
 - [ ] Update the docs listed under Documentation impact.
@@ -370,6 +478,14 @@ change together with the report shape.
   SARIF findings appear tagged with its engine.
 - After a new rule is added that matches an installed package, `doctor --installed` reports that
   finding; a finding accepted at install is not reported.
+- `package install <source> --all` on a source with one critical package is refused for the whole
+  plan without `--allow-critical`; with no critical package it needs one confirmation and records
+  accepted findings for each package.
+- In the portal, installing a git package always opens the install dialog with its audit report in
+  Prompt order; a critical finding shows the report, no Install button, and the CLI command with
+  `--allow-critical`; the update dialog shows the report above the file list.
+- A portal install preview that waits on a slow LLM review does not stop other portal pages from
+  answering.
 - No code path, command, or doc mentions the trusted catalog.
 
 ### Tests
@@ -378,12 +494,14 @@ change together with the report shape.
 | --- | --- |
 | `scripts/test/package-audit-check.mjs` (new) | Each rule fires on a positive fixture and stays quiet on a near-miss; Unicode and padding cases; fingerprints; capability delta; content over the review size cap is listed as not reviewed; a new `low` finding leaves the capability delta empty; Cisco adapter with a fake executable that prints a SARIF fixture and asserts it was asked for offline engines only, plus absent (no `uvx` fallback, install suggestion shown), failing, and timeout cases; LLM review with a fake harness (the pattern in `scripts/test/telemetry-synthetic-provider-check.mjs`, which uses `node` as the provider executable) for valid JSON, invalid output, JSON naming a rule outside the fixed list, a `critical` severity recorded as `high` (and not refusing the install), and timeout |
 | `scripts/test/package-source-git-check.mjs` | Confirmation policy on install and update, `--allow-critical`, integrity mismatch at preview and update refused with exit 7, an update re-confirming a package whose critical finding was already accepted still needs `--allow-critical`, `low` findings printed without a mark, a pre-audit install gains `acceptedFindings` on its next update, a `path` package installs with no audit and no confirmation, accepted fingerprints in the lock, update delta; review runs on a non-empty delta, runs with `--review` on an empty one, and runs once across preview and install and across the two update calls (fake harness that counts calls); a cached update review is not reused for a full install; install with no harness completes and reports the review skipped; `--yes` update prints findings with the result; `--yes` without `--allow-critical` is refused on a critical finding; a reinstall after `package remove` runs the review again; `package install` of an already-installed package runs no review; printed output follows Prompt order, with new and accepted marks on update; a source record with `trust: "trusted"` is rejected; trusted-catalog cases removed |
-| `git grep -n -i "trusted" -- 'scripts/cli/package*' scripts/cli/packages.mjs docs/internal/package-sources.md docs/internal/cli-internals.md docs/user/reference/roborepo-cli.md docs/user/reference/config-control-panel.md docs/architecture/config-code-separation.md local/skills/roborepo-development/references/package-development.md manifests/inventory manifests/platform/cli/command-definitions/package` | Run once before review. Every Trusted-tier name on the removal list matches this search, so any hit left must be an unrelated use of the word, checked by hand |
+| `git grep -n -i "trusted" -- 'scripts/cli/package*' scripts/cli/packages.mjs docs/internal/package-sources.md docs/internal/cli-internals.md docs/internal/config-panel-internals.md portal/config docs/user/reference/roborepo-cli.md docs/user/reference/config-control-panel.md docs/architecture/config-code-separation.md local/skills/roborepo-development/references/package-development.md manifests/inventory manifests/platform/cli/command-definitions/package` | Run once before review. Every Trusted-tier name on the removal list matches this search, so any hit left must be an unrelated use of the word, checked by hand |
 | `scripts/test/package-provenance-check.mjs` | `doctor --installed` suggests installing Cisco skill-scanner only while a git package is installed; reports an unaccepted `critical` finding as a failure and `high` or `medium` as a hint, stays quiet on `low` and on an accepted finding, and gives a hint (not a failure) for a record without `acceptedFindings`; the lock keeps `acceptedFindings` through a read and write |
-| `scripts/test/harness-registry-check.mjs` | `headlessReviewArgs` validation |
+| `scripts/test/harness-registry-check.mjs` | `headlessReviewArgs` validation: an empty-string argument is accepted, a missing or repeated `{prompt}` is rejected; the shipped Claude and Codex manifests pass |
+| `scripts/test/portal-package-routes-check.mjs` | The install, install-all, and their preview routes run through the child runner and return the audit report; a critical finding answers `refused` with the report in its details; the routes never pass `allowCritical` |
+| `scripts/test/portal-ui/package-sources.spec.mjs` (`npm run test:portal-ui`) | The install dialog lists findings before contents; the critical-refusal dialog has no Install button and shows the override command; the update dialog shows findings above the file list |
 
-These touch the package install and update flows and the provider manifest contract, so the tests
-for those flows run locally and CI runs the full gate (`npm run check`).
+These touch the package install and update flows, the portal routes, and the provider manifest
+contract, so the tests for those flows run locally and CI runs the full gate (`npm run check`).
 
 ## Risks
 
@@ -394,25 +512,38 @@ for those flows run locally and CI runs the full gate (`npm run check`).
 | A scanner bypass makes a malicious package look clean | The confirmation stays mandatory for every third-party package; the audit informs it |
 | LLM review adds latency and token cost to first install | Runs once per package revision and scope, cached by integrity and scope; on update only when the capability delta is not empty or on request |
 | Cisco skill-scanner changes its output format | Parse SARIF only; an unparseable run is recorded as skipped |
+| Cisco's offline engines catch little on their own (its README reports that rules alone catch a small share of malicious skills and recommends its LLM judge) | It stays an optional extra layer; the LLM review through the user's harness covers intent, and the confirmation remains the gate |
+| `package install --all` on a large repo runs one LLM review per package | Each review is cached by integrity and scope, so a retry does not repeat finished reviews; the portal runs it in the child runner, whose 15-minute ceiling ends a stuck run |
+| Built at the same time as the add workflows plan, both editing `package-service.mjs` and `portal/config/` | The split in Boundary with the add workflows plan; the plan that merges second rebases |
 
 ## Open questions
 
-- **Reviewer flags per harness.** Which Claude and Codex flags run headless with tools disabled or
-  read-only? These must be confirmed against each CLI's current help during `/plan-promote`, not
-  assumed.
+None.
 
-- **The scanner's install command.** The research found the PyPI package `cisco-ai-skill-scanner`.
-  Confirm the package name, the executable name RoboRepo looks for on `PATH`, and the command to
-  suggest (`uv tool install` or `pipx install`) against its current README during `/plan-promote`.
+## Decision Log
+
+- **2026-12-08: The portal gets the audit in this plan.** Settled during promotion. The premise that
+  the portal did not install packages was stale: Part 04b (62hoz5a9) merged portal install,
+  install-all, and update. Leaving the portal out would let a portal user confirm a third-party
+  install without seeing the audit, so this plan renders the report in the existing dialogs and the
+  add workflows plan reuses that rendering.
+- **2026-12-08: No critical override in the portal.** Settled during promotion as the conservative
+  default: the portal shows the refusal and the CLI command with `--allow-critical`. A portal
+  override can be added later without changing the service.
+- **2026-12-08: Reviewer flags and scanner command confirmed.** Claude and Codex templates checked
+  against their current `--help`; `skill-scanner` and `uv tool install cisco-ai-skill-scanner`
+  checked against the package's PyPI page. Recorded in LLM review and Cisco skill-scanner.
+- **2026-12-08: `installAll` is in scope.** The install-all path Part 04 added installs third-party
+  packages too, so it gets the same audit and policy as a single install.
 
 ## Related plans
 
-- **Package Management Part 04 (jdsobwn)** introduced the trusted catalog this plan removes. It is a
-  prerequisite because the git source and install store must merge first.
-- **Package Management Part 06 (f5exs0bd)** has a task to serve the trusted catalog from the registry.
-  That task becomes obsolete and should be removed when this plan is promoted.
-- **User-managed packages and add workflows** describes a "Browse trusted" path and a Trusted
-  badge in the portal add screen. Those parts need revising to show audit results instead.
+| Plan | Relationship | What it means here |
+| --- | --- | --- |
+| Package Management Part 04 (jdsobwn) | Landed dependency (#84, in completed/) | Introduced the git source, install store, and the trusted catalog this plan removes |
+| Package Management Part 04b (62hoz5a9) | Landed dependency (#88, in completed/) | Introduced the portal install, install-all, and update dialogs this plan adds the audit to |
+| Package Management Part 05: user-managed packages and add workflows | Plan-vs-plan conflict, superseded here; may be built in parallel | Its Purpose, acceptance criteria, and 2026-10-24 decision still offer "pick from the trusted catalog" in the portal add flow. This plan removes the catalog, so that option goes; that plan's own text needs updating in its own promotion or revision. Code boundary in Boundary with the add workflows plan |
+| Package Management Part 06 (f5exs0bd) | Plan-vs-plan drift | Its task "Serve the trusted catalog from the registry" and its note that the catalog ships as a data file become obsolete once this plan lands; that plan needs a separate revision to drop them |
 
 ## Documentation impact
 
@@ -423,6 +554,7 @@ for those flows run locally and CI runs the full gate (`npm run check`).
 | `docs/architecture/config-code-separation.md` | Replace the trusted catalog mention with the audit |
 | `local/skills/roborepo-development/references/package-development.md` | Remove `trusted` from the `package source` subcommand list |
 | `docs/user/reference/roborepo-cli.md` | Remove `package source trusted`; add `--allow-critical` and `--review`; describe the audit output and the optional Cisco skill-scanner |
-| `docs/user/reference/config-control-panel.md` | Remove the ` · Trusted` badge |
+| `docs/user/reference/config-control-panel.md` | Remove the ` · Trusted` badge, the trusted-catalog wording of the install preview, and `trusted` from the CLI-only list; describe the audit report in the install and update dialogs and the critical refusal |
+| `docs/internal/config-panel-internals.md` | Replace the trusted-catalog wording of `confirmInstall`; add `auditReportBody` and the install routes moving to the child runner |
 | `docs/internal/harness-provider-interface.md` | Document `extensions.app.headlessReviewArgs` |
 | `manifests/inventory/README.md` | Remove the `trusted-package-sources.json` row |
