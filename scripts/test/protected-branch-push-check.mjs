@@ -669,6 +669,7 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("echo " + "-a{ ".repeat(20000) + "; rm -rf $TMPDIR/x");
   decide("a=b{ ".repeat(20000) + "; rm -rf $TMPDIR/x");
   decide("${a".repeat(20000) + "; rm -rf $TMPDIR/x");
+  decide("test ".repeat(20000) + "; rm -rf $TMPDIR/x");
   assert.ok(Date.now() - started < 5000, "long chains of assignments or lines took over 5 seconds");
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its copy turns every ask
@@ -1617,6 +1618,15 @@ for (const [command, expected] of [
     ": 'a.txt'(e:D=.:)",
     `X='*'"(e:D=.:)"; : \${~X}`,
     "S=read; jobs -x $S D <<< .",
+    // zsh `test -v`/`-t` operands are arithmetic, and a redirect with a spaced target can precede a
+    // command named by a glob.
+    "test -v 'HOME[D=1]'",
+    '[ -v "PATH[D=5]" ]',
+    'test -t "D=1"',
+    "> out rea? D",
+    "2> out rea? D",
+    ">| out rea? D",
+    "<<< hi rea? D",
   ].map((step) => [`D=$TMPDIR/x; ${step}; rm -rf "$D"`, "ask"]),
   // `_` is rewritten by every command.
   ['_=$TMPDIR/x; echo .; rm -rf "$_"', "ask"],

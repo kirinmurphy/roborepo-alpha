@@ -1552,8 +1552,9 @@ function assignedOnce(text) {
   return new Set([...unconditionalAssignments(plain)].filter((name) => counts.get(name) === 1 && !SHELL_MANAGED.has(name.toLowerCase())))
 }
 
-// How many times each name is assigned with `NAME=`, `NAME+=`, or `NAME=(…)`, in one pass. A name
-// inside quotes counts too, which only makes the hook ask more.
+// How many times each name is assigned with `NAME=`, `NAME+=`, or `NAME=(…)` at the start of a word,
+// in one pass. A `NAME=` right after a quote or `[` is not counted; writes of that kind are left to
+// mayRewriteUnseen.
 function assignmentCounts(text) {
   const counts = new Map()
   for (const [, name] of joinLines(text).matchAll(/(?:^|[\s;&|(`{])([A-Za-z_]\w*)\+?=/g)) counts.set(name, (counts.get(name) ?? 0) + 1)
@@ -1611,7 +1612,14 @@ const UNSAFE_BUILTIN = new RegExp(
 
 // A command named by an expansion or a glob (`$S ./f`, `rea? D`) may be any builtin, after any
 // assignments, redirects, wrappers, or options. Run on commandShape's text.
-const DYNAMIC_COMMAND = /(?:^|[;&|(\n{])[ \t]*(?:(?:[A-Za-z_]\w*\+?=[^\s;&|]*|\d*[<>]&?[^\s;&|]*|-[^\s;&|]*|!|time|command|builtin|exec|nohup|env|noglob|nocorrect)[ \t]+)*[^\s;&|$?*[=]*(?:[$?*]|\[(?=\S))/
+const DYNAMIC_COMMAND = /(?:^|[;&|(\n{])[ \t]*(?:(?:[A-Za-z_]\w*\+?=[^\s;&|]*|(?:\d*|&)[<>]{1,3}[|&]?[ \t]*[^\s;&|]*|-[^\s;&|]*|!|time|command|builtin|exec|nohup|env|noglob|nocorrect)[ \t]+)*[^\s;&|$?*[=]*(?:[$?*]|\[(?=\S))/
+
+// zsh reads `test` and `[` operands of `-v` (a subscript) and `-t` (a descriptor) as arithmetic,
+// which can assign (`test -v 'HOME[D=1]'`), so those forms count as writes. Run on shellWords' text;
+// each command is checked once, so a long line stays linear.
+function testArithmetic(words) {
+  return words.split(/[;&|\n]/).some((segment) => /(?:^|[\s(])(?:test|\[)\s/.test(segment) && /\s-[vt](?=\s|$)/.test(segment))
+}
 
 // `text` without line continuations, which the shell removes before it splits words (`sour\⏎ce`).
 function joinLines(text) {
@@ -1622,7 +1630,9 @@ function joinLines(text) {
 // Syntax outside the allowlist short-circuits the rest, which keeps the scans linear.
 function mayRewriteUnseen(text) {
   const plain = withoutComments(text)
-  return !onlyModeledSyntax(plain) || UNSAFE_BUILTIN.test(shellWords(plain)) || DYNAMIC_COMMAND.test(commandShape(plain))
+  if (!onlyModeledSyntax(plain)) return true
+  const words = shellWords(plain)
+  return UNSAFE_BUILTIN.test(words) || testArithmetic(words) || DYNAMIC_COMMAND.test(commandShape(plain))
 }
 
 // The words as the shell reads them, with line continuations, quotes, and backslashes dropped:
