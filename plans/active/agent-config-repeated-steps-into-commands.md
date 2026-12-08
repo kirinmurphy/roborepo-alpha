@@ -325,6 +325,11 @@ Checks at 1a613633:
       still read as the temp folder — fixed (746ccec)
 - [x] Quoted or escaped builtins (`'source'`, `so\urce`, `$S ./f`) still let delete variables resolve — fixed (746ccec)
 - [x] Docs said resolution stops when a command sets `IFS`; the code stops when it names it — docs reworded (746ccec)
+- [x] Brace expansion and line continuations still hid `source`/`.`, quoted or braced names hid a
+      write of the delete variable or TMPDIR, and arithmetic or subscripts could assign one — fixed (287f14b)
+- [x] The TMPDIR write check took quadratic time on a long line — fixed (287f14b)
+- [x] A temp repo whose `refs/heads` linked into a real repo was still trusted, and no test covered
+      the refs symlink check — fixed (287f14b)
 
 ## Decision Log
 
