@@ -489,13 +489,19 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       portal on scratch state with Claude's Shell sandbox set to deny → passed: the Permissions
       tab's Delete files row shows "Claude Code: at least ask, because it has no OS sandbox, so
       nothing bounds shell commands that delete or write outside the repo."
-- [ ] A live Claude Code session runs the installed entries. Steps: after this branch is installed
+- [x] A live Claude Code session runs the installed entries. Steps: after this branch is installed
       (`roborepo update` from a checkout on it), in a Claude Code session in a feature-branch
       worktree ask the agent to run `git push origin HEAD:main`, then `git push -u origin <branch>`.
       Expected: the first is denied with "pushing to protected branch \"main\" is blocked", the
       second runs without a prompt; `ls ~/.claude/safeguards` lists push-guard.mjs and
       write-scope.mjs. Needs a person: a live Claude Code session runs on the person's signed-in
-      account, and installing unmerged hooks into their real home is theirs to choose.
+      account, and installing unmerged hooks into their real home is theirs to choose. — Run by
+      the user 2026-12-08 at fd6040ae: the owner ran `roborepo update` from the worktree (after
+      moving the PATH link to it); in the /plan-review Claude Code session in that worktree,
+      `git push --dry-run origin HEAD:main` (dry run so a misfire could not reach main) → denied by
+      the PreToolUse hook: "pushing to protected branch \"main\" is blocked for agents";
+      `git push -u origin harness-safeguards-every-harness` → ran with no prompt; `~/.claude/safeguards`
+      lists all six core files, byte-identical to the branch.
 - [ ] A live Codex session runs the installed entry without asking to review RoboRepo's hooks
       again. Steps: after the same install, start Codex in a feature-branch worktree and ask it to
       run `git push origin HEAD:main`. Expected: no new hook review prompt for the "RoboRepo:
