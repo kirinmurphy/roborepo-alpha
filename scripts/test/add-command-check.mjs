@@ -284,6 +284,13 @@ try {
     assert.equal(again.receipt.package.on, true, "the receipt reads the package's actual state");
     assert.ok(again.receipt.applied.includes("Claude Code skills"));
 
+    // A harness link left pointing at a skill copy that is gone is not counted as applied.
+    fs.rmSync(path.join(roots.stateRoot, "skills", "remote-helper"), { recursive: true, force: true });
+    const stale = addJson(single.url, "--off", "--yes");
+    assert.equal(stale.status, 0, stale.output);
+    assert.ok(fs.lstatSync(claudeSkill("remote-helper")).isSymbolicLink(), "the stale link is still there");
+    assert.ok(!stale.receipt.applied.includes("Claude Code skills"), "a link to a missing copy is not applied");
+
     const ssh = addJson("git@github.com:owner/repo.git");
     assert.equal(ssh.status, 2, ssh.output);
     assert.match(ssh.stderr, /unsupported repo URL/, "an SSH address gets the URL message, not a folder one");
@@ -302,6 +309,25 @@ try {
       assert.match(result.receipt.package.reason, /^apply-fails: /);
     } finally {
       fs.rmSync(codexSkills, { force: true });
+    }
+  }
+
+  // Turning the package on fails after the copy (the registry cannot be written): the package is
+  // kept, and the error says so and how to turn it on.
+  {
+    const registryFile = path.join(roots.stateRoot, "enabled-packages.json");
+    const saved = fs.readFileSync(registryFile);
+    fs.rmSync(registryFile);
+    fs.mkdirSync(registryFile);
+    try {
+      const result = addJson(makeSkillFolder("enable-fails"));
+      assert.equal(result.status, 6, result.output);
+      assert.match(result.stderr, /added enable-fails to your workspace at .*, but could not turn it on/);
+      assert.match(result.stderr, /roborepo package enable enable-fails/);
+      assert.ok(fs.existsSync(path.join(roots.workspaceDir, "enable-fails", "package.config.json")), "the copied package is kept");
+    } finally {
+      fs.rmSync(registryFile, { recursive: true, force: true });
+      fs.writeFileSync(registryFile, saved);
     }
   }
 

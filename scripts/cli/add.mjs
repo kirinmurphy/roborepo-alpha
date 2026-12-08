@@ -151,8 +151,8 @@ async function addLocalSkill(target, flags) {
     try {
       enabled = await enablePackage([id]);
     } catch (err) {
-      if (!(err instanceof PackageMutationError)) throw err;
-      // The package is valid and stays, so a retry with the same id would be refused as taken.
+      // Any failure here (the harness write guard throws a plain Error) leaves a valid package that
+      // stays, so a retry with the same id would be refused as taken: say so and how to recover.
       throw new PackageServiceError(`added ${id} to your workspace at ${packageDir}, but could not turn it on: ${err.message}\nTurn it on later with roborepo package enable ${id}`, { code: "refused" });
     }
   }
@@ -245,7 +245,7 @@ async function choosePackage(sourceId, offered, flags) {
 
 // The facts the receipt prints, also returned as --json. `applied` lists each installed harness
 // that now shows the skill; `blocked` gives each harness that does not, and why, from the live-state
-// probes. `status` is the package's probed status (`enabled`, `partial`, or `disabled` when --off).
+// probes. `status` is the package's probed status (`enabled`, `partial`, or `disabled` when it is off).
 // `on` is read back rather than taken from --off: `--off` on a package that was already on leaves it on.
 function receiptFor(id, { tab, enabled = null, wrote = [], copiedFrom = null, installedFrom = null, removeNote }) {
   const catalog = loadPackageCatalog({ includeUnavailable: true });
