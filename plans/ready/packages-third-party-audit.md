@@ -3,7 +3,7 @@ id: 4qzo8h0s
 next_action: Ready to build. Run /plan-execute on this plan; start with the audit module (scripts/cli/package-audit.mjs) and its rules, then wire it into the package service before the CLI, portal, and Trusted-tier removal.
 blocked_by: []
 depends_on: ["jdsobwn"]
-related: ["62hoz5a9", "f5exs0bd", "user-managed-packages-and-add-workflows"]
+related: ["62hoz5a9", "f5exs0bd", "user-managed-packages-and-add-workflows", "2jo35cbq"]
 reviewed_commit: b183dd3e8f3375e42eb8e6c26b56b8c488c76000
 worktree:
 ---
@@ -526,7 +526,7 @@ None.
 | Package Management Part 04b (62hoz5a9) | Landed dependency (#88, in completed/) | Introduced the portal install, install-all, and update dialogs this plan adds the audit to |
 | Package Management Part 05: user-managed packages and add workflows | Plan-vs-plan conflict, superseded here; may be built in parallel | Its Purpose, acceptance criteria, and 2026-10-24 decision still offer "pick from the trusted catalog" in the portal add flow. This plan removes the catalog, so that option goes; that plan's own text needs updating in its own promotion or revision. Code boundary in Boundary with the add workflows plan |
 | Package Management Part 06 (f5exs0bd) | Plan-vs-plan drift | Its task "Serve the trusted catalog from the registry" and its note that the catalog ships as a data file become obsolete once this plan lands; that plan needs a separate revision to drop them |
-| Optional follow-up: Cisco skill-scanner as an extra audit layer (separate backlog plan, unprioritized) | Follow-up that depends on this plan | Adds an optional outside scanner to the audit report and a one-time offer to install it. Nothing in this plan builds or waits for it |
+| Optional follow-up: Add Cisco Skill-Scanner as an Optional Extra Package Audit (2jo35cbq, backlog, unprioritized) | Follow-up that depends on this plan | Adds an optional outside scanner to the audit report and a one-time offer to install it. Nothing in this plan builds or waits for it |
 
 ## Documentation impact
 
