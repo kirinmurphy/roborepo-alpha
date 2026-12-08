@@ -478,6 +478,8 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - Base failure: `package-catalog-check.mjs` fails locally ("tighten should be last in Code
   Conventions") with main's copy too, because it reads the real home, where the owner's local
   workspace skills sort after `tighten`; CI, with no local skills, passes it
+- Approval: the owner replied "Approve fd6040ae" in the /plan-review session on 2026-12-08, after
+  the review packet for that commit
 
 ### Result
 - Status: complete
