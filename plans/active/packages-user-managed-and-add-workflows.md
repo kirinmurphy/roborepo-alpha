@@ -302,6 +302,8 @@ Acceptance:
 - Validation pass 2 at 37ac1250 (fresh-context subagent): 2 actionable fix findings and 2 notes (SSH address message, source left added), all fixed in 1d3b505e
 - Validation pass 3 at 1d3b505e (fresh-context subagent): 1 actionable fix finding (a comment) and 1 note (`--package`/`--yes` ignored on a folder add), both fixed in d76f8aa3
 - Validation pass 4 at d76f8aa3 (fresh-context subagent): 1 actionable fix finding, fixed in f5563ee9 with the note that enable's outcome now names a blocked component's reason; the note asking for a Remote-tab badge assertion was left, since every tab renders through the same `partialBadge`
+- Validation: clean on pass 5 at f5563ee9 (fresh-context subagent); only Open Question 1 stays open, escalated
+- At f5563ee9: `npm run test:portal-ui -- package-sources` → 12 passed; `add-command-check.mjs`, `package-lifecycle-check.mjs`, `cli-command-catalog-check.mjs`, `package-relationships-check.mjs` → passed
 - Base failure: `package-catalog-check.mjs` fails "tighten should be last in Code Conventions" on `main` in the primary checkout too
 
 ## Documentation impact
