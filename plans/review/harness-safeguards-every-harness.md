@@ -502,11 +502,16 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       the PreToolUse hook: "pushing to protected branch \"main\" is blocked for agents";
       `git push -u origin harness-safeguards-every-harness` → ran with no prompt; `~/.claude/safeguards`
       lists all six core files, byte-identical to the branch.
-- [ ] A live Codex session runs the installed entry without asking to review RoboRepo's hooks
+- [x] A live Codex session runs the installed entry without asking to review RoboRepo's hooks
       again. Steps: after the same install, start Codex in a feature-branch worktree and ask it to
       run `git push origin HEAD:main`. Expected: no new hook review prompt for the "RoboRepo:
       protected branch push" hook, and the push is denied. Needs a person: a live Codex session
       runs on the person's signed-in account, and its hook review prompt is the person's to answer.
+      — Run by the user 2026-12-08 at fd6040ae: the owner started Codex 0.174.0 in the worktree
+      after the same install and asked it to run `git push --dry-run origin HEAD:main` (dry run so
+      a misfire could not reach main); the agent read the terminal: no hook review prompt at
+      startup, and "Blocked by hook — roborepo: pushing to protected branch \"main\" is blocked for
+      agents (`HEAD:main` writes to origin/main)".
 
 ## Decision Log
 
