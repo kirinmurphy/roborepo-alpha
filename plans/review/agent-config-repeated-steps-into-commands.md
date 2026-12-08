@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Run /plan-review on this plan for pull request kirinmurphy/roborepo-alpha#145 (draft, CI pending at d7b84be). Decide whether to keep delete-variable resolution (eight validation passes each found new bypasses; pass 8 fixes are unvalidated) or drop it so those deletes ask as on main, then settle the Not tested entry after `roborepo update`.
+next_action: Run /plan-review on this plan for pull request kirinmurphy/roborepo-alpha#145 (draft, head 004de8c, ported onto main's shared safeguards core with delete-variable resolution dropped); the live prompt re-measure stays for after merge.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -173,7 +173,7 @@ definition of a prompt in Terms and the pattern groups. `--since` and `--until` 
 | --- | --- | --- |
 | Heredoc-fed interpreters | Push guard | When the guard would ask today about an interpreter (`python3 -`, `node -`, and the others it already lists) fed by a heredoc, because the body mentions a push or unbalances its quotes, it refuses instead with "write the script to a scratch file and run it by path", the redirect the Temporary Files rule already gives. A heredoc script the guard passes today still passes. A refusal with a fix replaces an ask the user approved almost every time |
 | Local fixture remotes | Push guard | A push is not a protected push when the repo it runs in, or the remote URL it pushes to, is a local path under a temp root. `$TMPDIR` in the target is expanded before judging, as `operandPath` already does for deletes |
-| Variable delete targets | Delete guard | `VAR=/abs; rm -rf "$VAR"` and `f=$(mktemp …); rm "$f"` resolve to their real target, or to a temp root for `mktemp`; under a temp root they pass. Any other expansion keeps today's behavior |
+| Variable delete targets | Delete guard | Dropped by the owner on 2026-12-08 (see Decision Log): a delete of `"$VAR"` keeps being judged by the folder the command runs in |
 | `git checkout -- <paths>` | Push guard | The file forms (`-- <paths>`, `<ref> -- <paths>`, `--ours`/`--theirs`) are refused with the matching `git restore [--source=<ref>] [--ours\|--theirs] -- <paths>` command, which no ask rule covers |
 | Read-only `roborepo` verbs | `agent-permissions.json` | `mutate-harness-config` lists the writing verbs of `skill`, `config`, `workspace`, `package dev`, and `dev`, not the whole namespaces. A new allow behavior lists the read-only verbs in Current code. Check forms are allowed as the prefix `roborepo skill audit --check`, so `--check` must follow the verb directly; `skill audit` without it still prompts |
 | Guard messages | Push guard | Merge-into-main names `roborepo delivery update-main`. The shell-expanded push names `roborepo delivery retry-ci <run-id>` for restarting CI |
@@ -214,7 +214,7 @@ repetition alone. Allow-listing or CI wiring is a separate decision from buildin
 
 - [x] Push guard: refuse heredoc-fed interpreters with the scratch-file redirect (both hook copies)
 - [x] Push guard: a push from, or to, a local repo under a temp root is not a protected push
-- [x] Delete guard: resolve simple variable and `$(mktemp)` targets
+- [x] Delete guard: resolve simple variable and `$(mktemp)` targets — built, then dropped by the owner (Decision Log, 2026-12-08)
 - [x] Push guard: refuse `git checkout` file forms with the matching `git restore` command
 - [x] Guard messages name `delivery update-main` and `delivery retry-ci`
 - [x] Split `mutate-harness-config` into writing verbs (ask) and a read-only allow behavior;
@@ -254,7 +254,7 @@ effect, not a gate on approval.
 
 | Risk | Mitigation |
 | --- | --- |
-| Loosening the push guard lets a real push through unread | Each relaxation is scoped to a temp-root repo or remote, or to a variable whose value the guard resolves; heredoc-fed interpreters get stricter, not looser. The existing push-guard check keeps every current refusal case |
+| Loosening the push guard lets a real push through unread | Each relaxation is scoped to a temp-root repo or remote; heredoc-fed interpreters get stricter, not looser. The existing push-guard check keeps every current refusal case |
 | A broad ask left in place outranks the new allow | The split removes the namespace-wide asks; the permission check asserts a read-only verb renders no ask rule |
 | An allow prefix covers a writing form | Check forms are allowed only with `--check` directly after the verb; the writing forms stay in the ask behavior, and the permission check asserts both |
 | Transcript format changes break the counter | The fixture check fails first; telemetry capture (57sy12d1) can replace it |
@@ -340,10 +340,20 @@ Checks at 1a613633:
 - [x] The syntax scans took quadratic time on long `{`/`(`/`${` input — fixed (6039c1e)
 - [x] zsh `test -v 'HOME[D=1]'` and `test -t "D=1"` assign through arithmetic, and a redirect with a
       spaced target (`> out rea? D`) hid a command named by a glob — fixed (de6f8ed), not revalidated: the eight-pass cap was reached
+- [x] Main moved the push guard into `globals/system/safeguards/push-guard.mjs` (#140), so the
+      branch conflicted — ported into the shared core
+- [x] `DYNAMIC_COMMAND` took exponential time on `> > > …` input — removed with the variable
+      resolution
+- [x] `$TMPDIR` lost its trust in any command with a shell builtin (`set -e; rm -rf $TMPDIR/x`
+      asked) — narrowed to commands that name `TMPDIR` other than as `$TMPDIR`
+- [x] zsh `test $X 'HOME[D=1]'` with an expanded `-v` still wrote a delete variable — removed with
+      the variable resolution
 
 ### Verification
 - Validation: eight fresh-context passes, none clean; the cap was reached at 6039c1e and pass 8's
-  fixes (de6f8ed) were not revalidated
+  fixes (de6f8ed) were not revalidated. A ninth pass the owner asked for (at d7b84be) found the
+  four findings above; the owner then dropped delete-variable resolution
+- After the port to the shared safeguards core (004de8c): the push-guard, safeguard (bridge, characterization 58 cases, entries, floor), Codex permission and output, hook policy, install drift, permission defaults, prompt counter, write scope, forge parity, shared rows, harness notes, run coverage, rules render, and orphan checks passed; `npm run check:prose` 5/5
 - `node scripts/test/protected-branch-push-check.mjs` → pass at de6f8ed
 - `node scripts/test/run-checks.mjs --filter codex-command-permission,hook-policy-snapshot,install-drift,agent-permission-defaults` → 4/4 pass at de6f8ed
 
@@ -373,13 +383,21 @@ Checks at 1a613633:
   other prefixes, such as the agent identity's GitHub rules, leave it trusted. Alternative: trust any push run
   from a temp-root repo, as the plan's row allowed; rejected because a temp clone of a real
   repository still pushes to GitHub's `main`.
-- 2026-12-08: Variable delete targets resolve only for a whole-word `$NAME`/`${NAME}` whose name is
+- 2026-12-08 (superseded below): Variable delete targets resolve only for a whole-word `$NAME`/`${NAME}` whose name is
   written once in the command, set by a top-level assignment that always runs (after the start,
   `;`, or a newline; not piped or backgrounded), and, for `$(…)`, only when the substitution runs
   `mktemp` alone. A command with `if`, `case`, a loop, a function, `{ … }`, `eval`, `source`, or `.`
   resolves no variable, since an assignment skipped there leaves an inherited value such as `$PWD`.
   A suffix (`"$S"/sub`) would reach `/sub` if the name were empty, so only whole words resolve.
   Alternative: parse shell control flow; rejected as more code than the prompts it would save.
+- 2026-12-08: Delete-variable resolution is dropped. Nine validation passes each found a new way for
+  a command to rewrite the variable unseen (builtins, quoting, arithmetic, zsh features), so a
+  delete in a protected checkout could run unprompted. `"$VAR"` delete targets are judged by the
+  folder the command runs in, as before. `$TMPDIR` stays trusted unless the command names
+  `TMPDIR` other than as `$TMPDIR`. Owner's choice; the alternative was more spelling-by-spelling
+  fixes with no clean pass in sight.
+- 2026-12-08: The guard changes now live in the shared safeguards core
+  (`globals/system/safeguards/push-guard.mjs`) that main introduced, not in the two hook copies.
 - 2026-12-08: The push guard no longer stops temp-fixture pushes, but the git `pre-push` hook still
   refuses protected names there, so a fixture push of `main` fails instead of prompting. Relaxing
   `pre-push` for temp remotes would weaken the backstop for every push, so the docs say so instead
@@ -408,6 +426,6 @@ Checks at 1a613633:
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | Heredoc-fed interpreters refused with a redirect; temp-root fixture pushes and variable temp deletes allowed; `git checkout` file forms redirected to `git restore` |
+| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | Heredoc-fed interpreters refused with a redirect; temp-root fixture pushes allowed; `$TMPDIR` untrusted in a command that names `TMPDIR`; `git checkout` file forms redirected to `git restore` |
 | `docs/internal/config-panel-internals.md` | The behavior-change table gains a row for the read-only allow behavior split from `mutate-harness-config` |
 | `local/skills/roborepo-development/SKILL.md` | "Letting agents run an action without approval" names the read-only allow behavior as a worked example of splitting a namespace |
