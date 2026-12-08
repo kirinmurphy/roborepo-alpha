@@ -213,6 +213,12 @@ try {
   assert.equal(decide(repoA, path.join(repoA, "link-to-settings")), "defer", "a dangling link to Claude's settings defers");
   assert.equal(decide(repoA, path.join(repoA, "link-to-sibling")), "ask", "a dangling link into another checkout asks");
   assert.equal(decide(repoA, path.join(repoA, "link-inside")), "allow", "a dangling link that stays in the checkout is an ordinary file");
+  // The OS follows a link before a later `..`, so `<repo>/link/../x` with `link` pointing into
+  // another checkout writes beside the link's target. Built as strings: path.join would drop the pair.
+  fs.mkdirSync(path.join(repoB, "deep"), { recursive: true });
+  fs.symlinkSync(path.join(repoB, "deep"), path.join(repoA, "link-to-sibling-folder"));
+  assert.equal(decide(repoA, `${repoA}${path.sep}link-to-sibling-folder${path.sep}..${path.sep}x.txt`), "ask", "`..` after a link into another checkout is judged where the write lands");
+  assert.equal(decide(repoA, `${repoA}${path.sep}src${path.sep}..${path.sep}x.txt`), "allow", "`..` that stays in the checkout is still inside it");
   for (const target of [".github/workflows/ci.yml", ".claude/skills/x/SKILL.md", "src/settings.json", ".gitignore"]) {
     assert.equal(decide(repoA, path.join(repoA, target)), "allow", `${target} inside the checkout is an ordinary file`);
   }

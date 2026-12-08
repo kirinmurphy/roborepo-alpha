@@ -116,6 +116,11 @@ try {
   // A relative file path resolves against the request's cwd, not the host's folder.
   const relative = await bridgeDecision({ tool: "write", args: {} }, options({ toRequest: () => ({ kind: "file-write", filePath: "notes.txt", cwd: work }) }));
   assert.equal(relative?.decision, "allow", "a relative path inside the checkout is judged inside it");
+  // The cwd is joined, not resolved, so a `..` after a link leaving the checkout lands outside it.
+  fs.mkdirSync(path.join(tmp, "elsewhere", "deep"), { recursive: true });
+  fs.symlinkSync(path.join(tmp, "elsewhere", "deep"), path.join(work, "out"));
+  const escaped = await bridgeDecision({ tool: "write", args: {} }, options({ toRequest: () => ({ kind: "file-write", filePath: "out/../x.txt", cwd: work }) }));
+  assert.notEqual(escaped?.decision, "allow", "a relative `..` after a link out of the checkout is not judged inside it");
   // An empty path is no path: it is left to the host, never judged as the request's folder.
   const empty = await bridgeDecision({ tool: "write", args: {} }, options({ toRequest: () => ({ kind: "file-write", filePath: "", cwd: work }) }));
   assert.equal(empty, null, "an empty file path is left to the host");

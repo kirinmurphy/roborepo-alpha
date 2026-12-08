@@ -57,7 +57,7 @@ export function decideFileRequest(request, context) {
   const platform = loadPlatform()
   const home = os.homedir()
   const isRead = request.kind === 'file-read'
-  const target = realpath(path.resolve(request.filePath))
+  const target = realpath(physicalPath(request.filePath))
   // cwd is the session's working directory, which may be a subdirectory of the checkout.
   const root = repositoryRoot(request.cwd || process.cwd(), home)
 
@@ -252,6 +252,46 @@ function realpath(p, links = 0) {
       trailing.unshift(path.basename(dir))
       dir = up
     }
+  }
+}
+
+// The path the filesystem reaches for `p`, resolved one component at a time the way the OS does:
+// a link is followed before any later `..` applies, so `<repo>/link/../x` with `link` pointing
+// outside names a file beside the link's target, not `<repo>/x`. path.resolve would drop the
+// `link/..` pair first and judge a path the write never reaches. A relative path starts at this
+// process's folder.
+function physicalPath(p, links = 0) {
+  const absolute = path.isAbsolute(p) ? p : `${process.cwd()}${path.sep}${p}`
+  const { root } = path.parse(absolute)
+  const parts = absolute.slice(root.length).split(/[\\/]+/)
+  let current = root
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    if (part === '' || part === '.') continue
+    if (part === '..') {
+      current = path.dirname(current)
+      continue
+    }
+    const next = path.join(current, part)
+    const linked = links < 40 ? rawLinkTarget(next) : null
+    if (linked) {
+      const rest = parts.slice(i + 1)
+      return physicalPath(rest.length ? `${linked}${path.sep}${rest.join(path.sep)}` : linked, links + 1)
+    }
+    current = next
+  }
+  return current
+}
+
+// The link's own text, joined to its folder without normalizing, so a `..` inside it is applied in
+// filesystem order too; null when `file` is not a link.
+function rawLinkTarget(file) {
+  try {
+    if (!fs.lstatSync(file).isSymbolicLink()) return null
+    const text = fs.readlinkSync(file)
+    return path.isAbsolute(text) ? text : `${path.dirname(file)}${path.sep}${text}`
+  } catch {
+    return null
   }
 }
 
