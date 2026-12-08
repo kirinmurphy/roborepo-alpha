@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: ["qvcupvu0"]
 related: ["qvcupvu0", "cngtkkqx"]
 reviewed_commit:
-worktree:
+worktree: git-agent-repo-hook-trust
 ---
 
 # Agent Git commands run a repo's own hooks only where you trust the repo
