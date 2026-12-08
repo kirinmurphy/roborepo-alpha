@@ -733,9 +733,87 @@
       "category": "configuration"
     },
     {
+      "id": "check-harness-config",
+      "label": "Check harness configuration",
+      "description": "Read-only checks of RoboRepo's skills, rules, workspace, and package sources (skill audit/triggers/render-commands --check, skill inspect, config status, config rules --check, config rules check-home, config root inspect, workspace status/validate, package dev validate, dev fixture status). Changes nothing. Each check form is listed with --check directly after its command, so the same command without it, which writes, still prompts.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "skill",
+          "audit",
+          "--check"
+        ],
+        [
+          "roborepo",
+          "skill",
+          "triggers",
+          "--check"
+        ],
+        [
+          "roborepo",
+          "skill",
+          "render-commands",
+          "--check"
+        ],
+        [
+          "roborepo",
+          "skill",
+          "inspect"
+        ],
+        [
+          "roborepo",
+          "config",
+          "status"
+        ],
+        [
+          "roborepo",
+          "config",
+          "rules",
+          "--check"
+        ],
+        [
+          "roborepo",
+          "config",
+          "rules",
+          "check-home"
+        ],
+        [
+          "roborepo",
+          "config",
+          "root",
+          "inspect"
+        ],
+        [
+          "roborepo",
+          "workspace",
+          "status"
+        ],
+        [
+          "roborepo",
+          "workspace",
+          "validate"
+        ],
+        [
+          "roborepo",
+          "package",
+          "dev",
+          "validate"
+        ],
+        [
+          "roborepo",
+          "dev",
+          "fixture",
+          "status"
+        ]
+      ],
+      "bucket": "allow",
+      "category": "observability"
+    },
+    {
       "id": "mutate-harness-config",
       "label": "Change harness configuration",
-      "description": "roborepo namespaces that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
+      "description": "roborepo commands that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage, package dev create/add-skill, the skill, config, and workspace commands that write, dev fixture start/stop). Prompts. Their read-only checks are in Check harness configuration. A writing form that shares its prefix with an allowed check (skill audit, skill triggers, skill render-commands, and config rules without --check) is listed nowhere, so it prompts by default: an ask rule on it would outrank the check's allow. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
       "kind": "commands",
       "commands": [
         [
@@ -774,15 +852,55 @@
         [
           "roborepo",
           "package",
-          "dev"
+          "dev",
+          "create"
         ],
         [
           "roborepo",
-          "skill"
+          "package",
+          "dev",
+          "add-skill"
         ],
         [
           "roborepo",
-          "config"
+          "skill",
+          "export-to-project"
+        ],
+        [
+          "roborepo",
+          "skill",
+          "link-project"
+        ],
+        [
+          "roborepo",
+          "skill",
+          "sync-global"
+        ],
+        [
+          "roborepo",
+          "skill",
+          "prune-orphans"
+        ],
+        [
+          "roborepo",
+          "skill",
+          "adopt"
+        ],
+        [
+          "roborepo",
+          "config",
+          "apply"
+        ],
+        [
+          "roborepo",
+          "config",
+          "permissions"
+        ],
+        [
+          "roborepo",
+          "config",
+          "rules",
+          "render"
         ],
         [
           "roborepo",
@@ -806,7 +924,18 @@
         ],
         [
           "roborepo",
-          "workspace"
+          "workspace",
+          "use"
+        ],
+        [
+          "roborepo",
+          "workspace",
+          "move"
+        ],
+        [
+          "roborepo",
+          "workspace",
+          "apply"
         ],
         [
           "roborepo",
@@ -830,7 +959,15 @@
         ],
         [
           "roborepo",
-          "dev"
+          "dev",
+          "fixture",
+          "start"
+        ],
+        [
+          "roborepo",
+          "dev",
+          "fixture",
+          "stop"
         ],
         [
           "roborepo",

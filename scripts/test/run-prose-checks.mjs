@@ -2,12 +2,13 @@
 
 // The baseline check for skill, rule, and doc text edits in this repo: `npm run check:prose`.
 //
-// It runs the `prose` group in check-groups.json, the rendered-rules check, and the skill audit in
-// check mode. Every step must pass inside Claude's shell sandbox and change no tracked file, so the
-// command can carry one allow entry in agent-permissions.json and never needs to leave the sandbox.
-// That is why the skill audit runs by importing its module instead of calling the `roborepo`
-// binary, which cannot run in the sandbox, and why it runs in a child process: `skillAudit` calls
-// `process.exit(1)` when the audit is stale.
+// It runs the `prose` group in check-groups.json, the rendered-rules check, and in check mode the
+// skill audit, the skill trigger fixtures, and the rendered slash commands. Every step must pass
+// inside Claude's shell sandbox and change no tracked file, so the command can carry one allow
+// entry in agent-permissions.json and never needs to leave the sandbox. That is why each skill step
+// runs its module or script directly instead of calling the `roborepo` binary, which cannot run in
+// the sandbox, and why each runs in a child process: `skillAudit` and `skillTriggerCheck` call
+// `process.exit(1)` when they fail.
 //
 // Every step runs even after one fails; the exit code is 1 when any step failed.
 
@@ -20,6 +21,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..");
 
 const skillAuditUrl = pathToFileURL(path.join(repoRoot, "scripts", "cli", "skill-audit.mjs")).href;
+const skillTriggersUrl = pathToFileURL(path.join(repoRoot, "scripts", "cli", "skill-trigger-check.mjs")).href;
 
 export const PROSE_STEPS = [
   {
@@ -40,6 +42,20 @@ export const PROSE_STEPS = [
       "-e",
       `import { skillAudit } from ${JSON.stringify(skillAuditUrl)}; skillAudit(["--check"]);`,
     ],
+  },
+  {
+    name: "skill triggers",
+    command: process.execPath,
+    args: [
+      "--input-type=module",
+      "-e",
+      `import { skillTriggerCheck } from ${JSON.stringify(skillTriggersUrl)}; await skillTriggerCheck(["--check"]);`,
+    ],
+  },
+  {
+    name: "rendered slash commands",
+    command: process.execPath,
+    args: [path.join(repoRoot, "scripts", "build", "render-slash-commands.mjs"), "--check"],
   },
 ];
 

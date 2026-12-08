@@ -76,12 +76,13 @@ async function hooksRead({ hooksPath = resolveHarnessPath(claudeManifest, "rootC
   return hookRecordsFromFile(hooksPath, { trust: "not-required" });
 }
 
-// Claude names each transcript "<session_id>.jsonl" one level under projects/<encoded-cwd>/.
-const TRANSCRIPT_ROOT = path.join(os.homedir(), ".claude", "projects");
+// Claude names each transcript "<session_id>.jsonl" one level under projects/<encoded-cwd>/;
+// subagent transcripts sit two levels further down, under <session_id>/subagents/.
+export const CLAUDE_TRANSCRIPT_ROOT = path.join(os.homedir(), ".claude", "projects");
 
 function locate(sessionId) {
   return locateTranscriptIn(sessionId, {
-    root: TRANSCRIPT_ROOT,
+    root: CLAUDE_TRANSCRIPT_ROOT,
     matches: (name, id) => name === id + ".jsonl",
     maxDepth: 2,
   });

@@ -121,7 +121,9 @@ for (const reviewer of ["user", "auto_review"]) {
     const decide = (command) => {
       const result = spawnSync(process.execPath, [hook], {
         input: JSON.stringify({ cwd: work, tool_name: "Bash", tool_input: { command } }),
-        encoding: "utf8", env: { ...gitEnv, ROBOREPO_STATE_ROOT: state, ROBOREPO_GIT_HOOKS_DIR: gitHooks },
+        // The repositories here sit under the system temp folder, where the hook treats a push as
+        // throwaway; narrowed temp roots make it judge them like real ones.
+        encoding: "utf8", env: { ...gitEnv, ROBOREPO_STATE_ROOT: state, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ROBOREPO_TEMP_ROOTS: path.join(home, "throwaway") },
       });
       assert.equal(result.status, 0, result.stderr);
       return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : undefined;

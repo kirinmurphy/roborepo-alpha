@@ -52,7 +52,7 @@ Two checks enforce this, for Claude and Codex alike:
 
 | Check | When it runs | What it does |
 | --- | --- | --- |
-| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE`, `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. Asks before deleting any remote branch (`--delete`, `:branch`). A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
+| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. Asks before deleting any remote branch (`--delete`, `:branch`). Allows a push whose every destination is a local repository under a temp folder (a throwaway test fixture), whatever the branch is called, unless a Git `insteadOf` rule could rewrite a written path; `$TMPDIR` in the target or in `git -C` is read as the temp folder. A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
 | Git `pre-push` hook | When git pushes | Checks the exact refs git sends, including through aliases and scripts. Refuses protected destinations and any update that is not a fast-forward. Looks up the remote's default branch from the remote when it is not recorded locally, and refuses when it cannot |
 
 Anything else in the same command (`git push origin feat && npm publish`) keeps the hook from
@@ -60,7 +60,7 @@ approving it, so the other commands are left to the sandbox and the permission r
 feature push in such a chain still lands only where the hook checked. A push the hook cannot read
 asks instead: one with a `git -c` or environment prefix, one behind a wrapper (`env`, `command`), in
 a subshell or `$(…)`, through `xargs`, or through an alias. So does a push in a script handed to a
-shell (`bash -c`, `eval`, `watch`, `env -S`, a `bash <<EOF` heredoc or `<<<` here-string), a push
+shell (`bash -c`, `eval`, `watch`, `env -S`, a `<<<` here-string, or a heredoc piped into it), a push
 whose words the shell builds (`git $CMD`, `$GIT push`, `git {push,}`), and a push after a command
 that changes what it reads (`export`, `unset`, a `GIT_*` or `PATH` assignment, `git config`,
 `git remote set-url`, `source`). A command that only mentions a push, such as `echo git push`,
@@ -78,6 +78,12 @@ of the command could run it as a script (a shell, even one glued to a bracket or
 nothing in it (a quoted delimiter such as `<<'EOF'`, or no `$(…)` or backticks in the body). So a
 commit message, pull request body, or written file that mentions `git push` asks nothing, and every
 other body is read like the rest of the command.
+
+A script fed to an interpreter or shell through a heredoc (`python3 - <<'EOF'`, `node <<EOF`,
+`bash <<EOF`) is denied, not asked about, when its body mentions a push the hook cannot check or
+unbalances the quotes the hook reads. The denial says to write the script to a file in the scratch
+folder and run it by path (`python3 <file>`), or to make a file edit with the Edit tool. A heredoc
+script that does neither still runs as before.
 
 Some pushes the hook cannot see at all, so it neither asks nor allows them, and the decision falls
 to the permission rules and the `pre-push` hook below:
@@ -125,8 +131,9 @@ forms stay allowed because they bring in no new commits:
 A fast-forward from anything else is denied: `git merge --ff-only feature` would land the feature
 branch, and `git pull --ff-only <path or URL>` another repository's history. So is one with
 `--upload-pack` or `git -c`/`--config-env`, which can point the fetch at another repository under
-the remote's name. To bring `main` into a
-feature branch, run `roborepo plans sync-base` from that branch's worktree.
+the remote's name. The denial names the guarded commands: to bring `main` into a feature branch, run
+`roborepo plans sync-base` from that branch's worktree, and to bring `main` itself up to date, run
+`roborepo delivery update-main`, which agents run without approval and which only fast-forwards.
 
 The agents' git hooks back this up, however the command reached git, such as through an alias:
 `pre-merge-commit` refuses a merge commit on a protected branch, `pre-commit` refuses finishing one
@@ -145,7 +152,8 @@ subshells, and `sh -c` as for deletes:
 | Create and check out a branch: `switch -c`/`-C`, `checkout -b`/`-B`, `--orphan` | The primary checkout, on any branch | Denied |
 | The same | A checkout on a protected branch, primary or linked | Denied |
 | Move to another branch, a detached commit (`--detach`, `checkout <commit>`), or a target the hook cannot read (`-`, `@{-1}`, a variable) | A checkout on a protected branch | Denied |
-| A file checkout (`checkout -- <file>`, `checkout <tree-ish> <file>`), a switch to the branch already checked out | Anywhere | Not affected |
+| A file checkout written with `--` or a conflict side (`checkout -- <file>`, `checkout <tree-ish> -- <file>`, `checkout --ours`/`--theirs <file>`) | Anywhere | Denied with the matching `git restore [--source=<tree-ish> --staged --worktree] [--ours\|--theirs] -- <file>` command, which no approval rule covers. The `switch-branches` ask rule cannot tell these from a branch move |
+| A file checkout without `--` (`checkout <tree-ish> <file>`), `--patch`, a switch to the branch already checked out | Anywhere | Not affected |
 | `git worktree add -b`, `git branch <name>` | Anywhere | Not affected: neither moves a checkout |
 | Any branch move | A linked worktree on a feature branch | Not affected |
 
@@ -170,6 +178,7 @@ which on `main` is the one you most want intact. The same hook adds that check:
 | A checkout with a protected branch checked out, including its `.git` folder | Asks (Codex: denied) |
 | A folder holding such a checkout up to two levels down | Asks (Codex: denied) |
 | A path the shell expands | Judged by its literal part: `$TMPDIR/x` is temp, `/repo/src/*` is `/repo/src`; a word that starts with an expansion (`"$f"`, `*.log`) is judged by the folder the command runs in |
+| A whole-word variable the same command set once, outside a subshell (`S=$(mktemp -d); rm -rf "$S"`, `D=/tmp/x && rm -rf "$D"`) | Judged by its value. `$(mktemp …)` counts as the folder mktemp writes to: the temp folder with no template, `-t`, or `--tmpdir`, else the template's folder. A name set twice, looped over, or read elsewhere, and a word with more after the variable (`"$S"/sub`), keep the rule above |
 
 It recognizes `rm`, `rmdir`, `unlink`, `find … -delete` or `-exec rm`, `xargs rm`, `git rm`,
 `git clean -f`, `git reset --hard`, `git restore` of the working tree, and `git stash drop` or

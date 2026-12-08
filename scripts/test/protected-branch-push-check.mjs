@@ -102,8 +102,12 @@ function hookInput(command, { cwd = work, toolName = "Bash", key = "command", ev
   return { cwd, hook_event_name: event, tool_name: toolName, tool_input: { [key]: command } };
 }
 
+// This check's repositories live under the system temp folder, where the hook treats a push as
+// landing in a throwaway repository. Its temp roots are narrowed to one folder inside, so the
+// repositories here are judged like real ones unless a case says otherwise.
+const throwawayRoot = path.join(tmp, "throwaway");
 function hookEnvironment(env) {
-  return { ...gitEnv, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ...env };
+  return { ...gitEnv, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ROBOREPO_TEMP_ROOTS: throwawayRoot, ...env };
 }
 
 function decideInProcess(command, options) {
@@ -197,11 +201,20 @@ const cases = [
   ["[[ $a =~ ^(x|y)#$ ]] && git push origin main", "deny"],
   ["[[ $a == @(x)#y ]] && git push origin main", "deny"],
   ["(echo a)#x; git push origin main", "defer"],
-  ["node <<'EOF'\nconsole.log(`it's`)\nEOF\ngit commit -m 'fix #2'; git push origin main", "ask"],
-  // A body that a program reads and that unbalances the quotes hides nothing: the hook asks.
-  ["bash <<EOF\necho don't\nEOF\necho 'x #y'; git push origin main", "ask"],
-  ["python3 - <<'EOF'\ns = 'it\\'s'\nEOF\ngit commit -m 'fix #2'; git push origin main", "ask"],
+  // A script an interpreter reads from a heredoc, whose body unbalances the quotes or mentions a push
+  // the hook cannot check, is refused with the fix: write it to a file and run it by path.
+  ["node <<'EOF'\nconsole.log(`it's`)\nEOF\ngit commit -m 'fix #2'; git push origin main", "deny"],
+  ["bash <<EOF\necho don't\nEOF\necho 'x #y'; git push origin main", "deny"],
+  ["python3 - <<'EOF'\ns = 'it\\'s'\nEOF\ngit commit -m 'fix #2'; git push origin main", "deny"],
+  ["python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['git','push','origin','main'])\nEOF", "deny"],
+  ["node - <<'EOF'\nconst note = 'run git push later'\nEOF", "deny"],
+  // A heredoc script the hook passed before still passes, and a push read outside it is judged as ever.
   ["python3 - <<'EOF'\nprint('ok')\nEOF", "defer"],
+  ["python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['git', 'push', 'origin', 'feat'])\nEOF", "defer"],
+  ["python3 - <<'EOF'\nprint('ok')\nEOF\ngit push origin feat", "defer"],
+  ["python3 - <<'EOF'\nprint('ok')\nEOF\ngit push origin main", "deny"],
+  // A heredoc another program stores as data is no script: the push in it is plain text.
+  ["cat > notes.md <<'EOF'\nthen git push origin main\nEOF", "defer"],
   ["echo $(true; git push origin feat:main)", "deny"],
   ["python3 -c 'import os; os.system(\"git push origin main\")'", "ask"],
   ["echo 'all: ; git push origin main' > Makefile; make", "ask"],
@@ -267,7 +280,9 @@ const cases = [
   ["git tag -a v1 -F - <<'EOF'\nnotes about git push\nEOF", "defer"],
   ["cat > x <<'EOF'\ngit push origin main\nEOF\n\"$(which sh)\" x", "deny"],
   ["2>/dev/null cat > notes.md <<'EOF'\nthen git push origin feat\nEOF", "defer"],
-  ["bash <<'EOF'\n(git push origin feat)\nEOF", "ask"],
+  // A shell reading its script from the heredoc is refused with the run-it-from-a-file fix; one
+  // reading it through a pipe still asks.
+  ["bash <<'EOF'\n(git push origin feat)\nEOF", "deny"],
   ["cat <<'EOF' | sh\necho $(git push origin feat)\nEOF", "ask"],
   ["echo '<<EOF'\n(git push origin feat)\nEOF", "ask"],
   ["echo x # <<EOF\n(git push origin feat)\nEOF", "ask"],
@@ -1067,7 +1082,7 @@ const deleteCases = [
   [onFeature, "git switch main && rm a.txt", "ask"],
   [onFeature, "git checkout main && rm a.txt", "ask"],
   [onFeature, "git checkout - && rm a.txt", "ask"],
-  [onFeature, "git checkout -- a.txt && rm a.txt", "defer"],
+  [onFeature, "git checkout -- a.txt && rm a.txt", "deny"],
   // A redirection after the target is no file path: the switch still lands on main.
   [onFeature, "git checkout main 2>&1 && rm a.txt", "ask"],
   [onFeature, "git checkout main >/dev/null 2>&1 && rm a.txt", "ask"],
@@ -1119,7 +1134,7 @@ assert.equal(decide(`git push origin feature && rm ${path.join(scratch, "x")}`, 
 // Temp folders win: with the default temp roots, the system temp folder holding these fixtures is
 // temp, so even the checkout on main deletes freely there. Every temporaryLocations entry follows
 // the same rule; ~/.roborepo/scratch is not treated differently from /tmp.
-assert.equal(decide("rm a.txt", { cwd: onMain }), "defer", "a checkout under a temp folder is temp");
+assert.equal(decide("rm a.txt", { cwd: onMain, env: { ROBOREPO_TEMP_ROOTS: "" } }), "defer", "a checkout under a temp folder is temp");
 // Extra protected names count, and Codex, which cannot ask, denies.
 gitOk(onFeature, "switch", "-q", "-c", "release");
 assert.equal(decide("rm a.txt", { cwd: onFeature, env: { ...temps, ROBOREPO_PROTECTED_BRANCHES: "release" } }), "ask", "extra protected names guard deletes");
@@ -1223,10 +1238,10 @@ const branchMoveCases = [
   [onMain, "git switch -", "deny"],
   [onMain, "git checkout @{-1}", "deny"],
   [onMain, 'git switch "$BRANCH"', "deny"],
-  [onMain, "git checkout -- a.txt", "defer"],
+  [onMain, "git checkout -- a.txt", "deny"],
   [onMain, "git checkout a.txt", "defer"],
   [onMain, "git checkout side a.txt", "defer"],
-  [onMain, "git checkout HEAD -- a.txt", "defer"],
+  [onMain, "git checkout HEAD -- a.txt", "deny"],
   [onMain, "git switch main", "defer"],
   [onMain, "git checkout main", "defer"],
   [onMain, "git checkout HEAD", "defer"],
@@ -1241,7 +1256,7 @@ const branchMoveCases = [
   [onMain, "git checkout -b x --", "deny"],
   [onMain, "git checkout -b x main --", "deny"],
   [onMain, "git switch -qd side", "deny"],
-  [onMain, "git checkout -q -- a.txt", "defer"],
+  [onMain, "git checkout -q -- a.txt", "deny"],
   [onMain, "git checkout -q main", "defer"],
   [onMain, "git checkout @", "defer"],
   // `-d` detaches for checkout as well as switch, and an option's value is not a path.
@@ -1261,7 +1276,7 @@ const branchMoveCases = [
   [onMain, "git checkout -q side >/dev/null 2>&1", "deny"],
   [onMain, "git checkout side>/dev/null", "deny"],
   [onMain, "git checkout HEAD~0 2>&1", "deny"],
-  [onMain, "git checkout -- a.txt 2>&1", "defer"],
+  [onMain, "git checkout -- a.txt 2>&1", "deny"],
   [onMain, "git checkout side a.txt 2>&1", "defer"],
   [onMain, "git switch -- side", "deny"],
   [onMain, "git switch -- main", "defer"],
@@ -1292,7 +1307,7 @@ const branchMoveCases = [
   [linkedOnMain, "git switch --detach", "deny"],
   [linkedOnMain, "git checkout -", "deny"],
   [linkedOnMain, "git checkout feature --", "deny"],
-  [linkedOnMain, "git checkout -- a.txt", "defer"],
+  [linkedOnMain, "git checkout -- a.txt", "deny"],
   [linkedOnMain, "git switch main", "defer"],
   [linkedOnMain, "git worktree add -b x ../wt", "defer"],
   [linkedOnMain, "git branch x", "defer"],
@@ -1313,7 +1328,9 @@ const hookReason = (command, cwd, hookPath = hook) => {
 for (const [cwd, command, expected] of branchMoveCases) {
   assert.equal(decide(command, { cwd, env: temps }), expected, `${path.basename(cwd)}: ${command}`);
   assert.equal(decide(command, { cwd, env: temps, toolName: "exec_command", hookPath: codexHook, key: "cmd" }), expected, `Codex, ${path.basename(cwd)}: ${command}`);
-  if (expected === "deny") assert.match(hookReason(command, cwd), /roborepo delivery worktree <branch>/, `the deny names roborepo delivery worktree: ${command}`);
+  // A file checkout is refused with the `git restore` that does it; a branch move with a worktree.
+  const fix = /^git checkout\b.*(?: -- \S|--ours|--theirs)/.test(command) ? /Run `git restore / : /roborepo delivery worktree <branch>/;
+  if (expected === "deny") assert.match(hookReason(command, cwd), fix, `the deny names the fix: ${command}`);
 }
 assert.match(hookReason("git switch -c x", onFeature), /primary checkout/, "the creation deny names the primary checkout");
 assert.match(hookReason("git switch side", onMain), /protected branch "main"/, "the move deny names the branch");
@@ -1389,6 +1406,84 @@ const mergeReason = spawnSync(process.execPath, [hook], {
   encoding: "utf8", env: { ...gitEnv, ...temps },
 }).stdout;
 assert.match(JSON.parse(mergeReason).hookSpecificOutput.permissionDecisionReason, /never merge into main.*sync-base/, "the deny names the way forward");
+
+// The reason the source hook gives, decided in this process.
+function reasonFor(command, { cwd = work, env = {} } = {}) {
+  return withEnvironment(hookEnvironment(env), () => decideHookInput(hookInput(command, { cwd })))?.reason ?? "";
+}
+
+// Refusals and asks name the command that does the job without a prompt.
+assert.match(reasonFor("git merge feature", { cwd: onMain, env: temps }), /`roborepo delivery update-main`/, "merge-into-main names update-main");
+assert.doesNotMatch(reasonFor("git merge feature", { cwd: onMain, env: temps }), /git pull --ff-only/, "merge-into-main no longer sends agents to an asking command");
+assert.match(reasonFor('git push origin "$BRANCH"'), /`roborepo delivery retry-ci <run-id>`/, "a shell-expanded push names retry-ci");
+assert.match(reasonFor("python3 - <<'EOF'\nimport os\nos.system('git push origin main')\nEOF"), /`python3` through a heredoc.*run it by path \(`python3 <file>`\)/, "a heredoc script is sent to a file");
+for (const [command, restore] of [
+  ["git checkout -- a.txt", "git restore -- a.txt"],
+  ["git checkout -q -- a.txt b.txt", "git restore -- a.txt b.txt"],
+  ["git checkout HEAD~1 -- a.txt", "git restore --source=HEAD~1 --staged --worktree -- a.txt"],
+  ["git checkout --theirs -- a.txt", "git restore --theirs -- a.txt"],
+  ["git checkout --ours a.txt", "git restore --ours -- a.txt"],
+]) {
+  assert.ok(reasonFor(command, { cwd: onFeature, env: temps }).includes(`Run \`${restore}\` instead`), `${command} names ${restore}`);
+}
+// Forms the redirect does not cover keep today's handling: no `--`, a patch, or a path the hook cannot read.
+for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git checkout -- "$FILE"']) {
+  assert.equal(decide(command, { cwd: linkedOnFeature, env: temps }), "defer", command);
+}
+
+// A push that lands in a throwaway repository under a temp root is no protected push, whatever the
+// branch is called, and $TMPDIR in the target is read as the temp folder.
+{
+  const fixture = path.join(throwawayRoot, "fx");
+  const fixtureRemote = path.join(fixture, "remote.git");
+  const fixtureWork = path.join(fixture, "work");
+  fs.mkdirSync(fixture, { recursive: true });
+  gitOk(fixture, "init", "-q", "--bare", "-b", "main", fixtureRemote);
+  gitOk(fixture, "init", "-q", "-b", "main", fixtureWork);
+  gitOk(fixtureWork, "commit", "-q", "--allow-empty", "-m", "init");
+  gitOk(fixtureWork, "remote", "add", "origin", fixtureRemote);
+  const inTempEnv = { TMPDIR: throwawayRoot };
+  for (const [cwd, command, expected] of [
+    [fixtureWork, "git push origin main", "allow"],
+    [fixtureWork, "git push $TMPDIR/fx/remote.git HEAD:main", "allow"],
+    [fixtureWork, `git push file://${fixtureRemote} HEAD:main`, "allow"],
+    [work, "git -C $TMPDIR/fx/work push origin main", "allow"],
+    [fixtureWork, "git push origin --delete feature", "allow"],
+    // Force stays refused, and a push from a temp repository to a remote outside the temp roots is judged as ever.
+    [fixtureWork, "git push --force origin main", "deny"],
+    [fixtureWork, `git push ${remote} HEAD:main`, "deny"],
+    [work, "git push origin main", "deny"],
+  ]) {
+    assert.equal(decide(command, { cwd, env: inTempEnv }), expected, `fixture: ${command}`);
+  }
+  // A rewrite rule could send a written path anywhere, so it is no longer trusted as a temp address.
+  gitOk(fixtureWork, "config", `url.${remote}.pushInsteadOf`, fixtureRemote);
+  assert.equal(decide(`git push ${fixtureRemote} HEAD:main`, { cwd: fixtureWork, env: inTempEnv }), "deny", "pushInsteadOf takes the temp trust away");
+  // A remote whose URL the rewrite reaches is judged by where git sends it.
+  assert.equal(decide("git push origin main", { cwd: fixtureWork, env: inTempEnv }), "deny", "a remote rewritten out of the temp roots is protected");
+}
+
+// A delete target held in a variable the same command set is judged by its value.
+for (const [command, expected] of [
+  ['S=$(mktemp -d); rm -rf "$S"', "defer"],
+  ['f=$(mktemp) && echo x > "$f" && rm "$f"', "defer"],
+  ['f=$(mktemp -t probe) && rm -f "$f"', "defer"],
+  [`D=${scratch}/x; rm -rf "$D"`, "defer"],
+  ['D=$TMPDIR/x && rm -rf "${D}"', "defer"],
+  [`D=${path.join(onMain, "a.txt")}; rm -f "$D"`, "ask"],
+  // mktemp with a bare template makes the file in the current folder.
+  ['f=$(mktemp a.XXXX); rm "$f"', "ask"],
+  // A name set again, looped over, or read elsewhere may hold anything.
+  [`S=${scratch}/x; for S in *; do rm -rf "$S"; done`, "ask"],
+  [`S=${scratch}/x; S=.; rm -rf "$S"`, "ask"],
+  // Only a substitution that runs mktemp alone counts, and only an assignment outside a subshell.
+  ['S=$(mktemp -d; echo src); rm -rf "$S"', "ask"],
+  [`(S=${scratch}/x); rm -rf "$S"`, "ask"],
+  // Only a whole-word use is resolved: a suffix would reach somewhere else if the assignment failed.
+  [`S=${scratch}/x; rm -rf "$S"/sub`, "ask"],
+]) {
+  assert.equal(decide(command, { cwd: onMain, env: temps }), expected, `variable delete: ${command}`);
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("protected-branch-push-check passed");

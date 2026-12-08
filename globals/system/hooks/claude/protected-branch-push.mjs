@@ -698,6 +698,7 @@ function isForceOption(arg) {
 // Returns { decision, reason } for a `git push` word list (words after `push`): VERIFIED for a push
 // that lands only on non-protected branches, or null to stay out.
 function classifyPush(cwd, args) {
+  args = args.map(expandTmpdir)
   const end = args.indexOf('--')
   const options = end === -1 ? args : args.slice(0, end)
   const forceOption = options.find(isForceOption)
@@ -710,7 +711,7 @@ function classifyPush(cwd, args) {
     const arg = args[i]
     if (/^[0-9]?>&[0-9]$/.test(arg)) continue // 2>&1 only merges output streams
     // A brace word expands to several: `{--receive-pack=./p.sh,feat}` is an option and a refspec.
-    if (/[$`{}]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell`)
+    if (/[$`{}]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell. To restart CI, run \`roborepo delivery retry-ci <run-id>\` instead of pushing again`)
     if (arg === '--') {
       words.push(...args.slice(i + 1))
       break
@@ -738,6 +739,8 @@ function classifyPush(cwd, args) {
   if (forcedRefspec) return denyForce(`refspec \`${forcedRefspec}\``)
   const branch = currentBranch(cwd)
   remote ??= defaultRemote(cwd, branch)
+  // A throwaway repository under a temp root holds no branch anyone else reads, whatever it is named.
+  if (landsInTemp(cwd, remote)) return localTransport(cwd, remote) ?? VERIFIED
   const { names: protectedNames, defaultKnown } = protectedBranches(cwd, remote)
   const mapped = Boolean(git(cwd, ['config', '--get-all', `remote.${remote}.push`]))
 
@@ -765,6 +768,21 @@ function classifyPush(cwd, args) {
   // Deleting a remote branch is never approved silently, even one that is not protected.
   if (deleted.length) return ask(`this push deletes ${deleted.join(', ')} from ${remote}`)
   return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
+}
+
+// Whether every address `remote` pushes to is a local repository under a temp root: a remote's
+// push URLs (with insteadOf rules applied by git), or the path or `file://` URL written in its
+// place. A written path is trusted only while no insteadOf rule could send it elsewhere.
+function landsInTemp(cwd, remote) {
+  const configured = git(cwd, ['remote', 'get-url', '--push', '--all', remote])
+  if (!configured && git(cwd, ['config', '--get-regexp', '^url\\..*\\.(push)?insteadof$'])) return false
+  const addresses = configured ? configured.split('\n') : [remote]
+  return addresses.every((address) => {
+    const local = address.startsWith('file://') ? address.slice('file://'.length) : address
+    // Any other scheme (`https://`, `ssh://`, `ext::`) or an scp-style `host:path` leaves the machine.
+    if (!local || /^[A-Za-z][\w+.-]*:/.test(local) || /^[^/]*:/.test(local)) return false
+    return inTemp(physicalPath(path.resolve(cwd, local)))
+  })
 }
 
 // An ask when this repository's own config names a program the push would run, else null. A
@@ -1053,6 +1071,27 @@ const MOVE_VALUE_OPTIONS = new Set(['--conflict'])
 // A target the hook cannot read: the previous branch (`-`, `@{-1}`) or a word the shell fills in.
 const UNREADABLE_TARGET = /^-$|[$`]|@\{/
 
+// The `git restore` command that does what a file-restoring `git checkout` does, or null for any
+// other checkout. Covered: `-- <paths>` (from the index), `<ref> -- <paths>` (index and files from
+// the ref), and `--ours` or `--theirs` with paths. A path or ref the hook cannot read, `--patch`, and
+// any other option leave the checkout to the usual rules.
+function restoreForCheckout(args) {
+  args = withoutRedirects(args)
+  const separator = args.indexOf('--')
+  const before = separator === -1 ? args : args.slice(0, separator)
+  const side = before.find((arg) => arg === '--ours' || arg === '--theirs')
+  const operands = before.filter((arg) => !arg.startsWith('-'))
+  const options = before.filter((arg) => arg.startsWith('-') && arg !== side && arg !== '-q' && arg !== '--quiet')
+  const paths = separator === -1 ? (side ? operands : []) : args.slice(separator + 1)
+  const source = separator === -1 ? null : operands[0] ?? null
+  if (paths.length === 0 || options.length > 0 || (separator !== -1 && operands.length > 1)) return null
+  if ([...paths, source ?? ''].some((word) => /[$`]/.test(word))) return null
+  // `~` and `^` spell revisions (`HEAD~1`); only a leading `~` would expand.
+  const quote = (word) => (/^[\w@%+=:,./-][\w@%+=:,./~^-]*$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
+  const from = source ? ` --source=${quote(source)} --staged --worktree` : side ? ` ${side}` : ''
+  return `git restore${from} -- ${paths.map(quote).join(' ')}`
+}
+
 // Where `git switch` or `git checkout` moves the checkout at `dir`, or null when it moves nothing:
 //   { kind: 'create', name }  a new branch (`-c`, `-b`, their force forms, `--orphan`), or a
 //                             missing local branch that `--track origin/topic` or a name only a
@@ -1181,13 +1220,25 @@ function containedCheckout(dir, depth) {
   return null
 }
 
+// `word` with a leading `$TMPDIR` or `${TMPDIR}` replaced by the temp folder the hook runs with,
+// which is the one the command's shell has.
+function expandTmpdir(word) {
+  const tmpdir = /^\$\{?TMPDIR\}?(\/|$)/.exec(word)
+  return tmpdir ? `${process.env.TMPDIR || os.tmpdir()}/${word.slice(tmpdir[0].length)}` : word
+}
+
+// A word that is one variable and nothing else: `$NAME` or `${NAME}`.
+const WHOLE_VARIABLE = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/
+
 // Where a delete operand points. The shell rewrites `$VAR`, globs, and `~` before rm sees them, so
 // the literal part before the first expansion decides: `$TMPDIR/x` is temp, `/repo/src/*` is
 // /repo/src, and a word that starts with an expansion (`"$f"`, `*.log`) is judged by the folder the
-// command runs in.
-function operandPath(cwd, word) {
-  const tmpdir = /^\$\{?TMPDIR\}?(\/|$)/.exec(word)
-  if (tmpdir) word = `${process.env.TMPDIR || os.tmpdir()}/${word.slice(tmpdir[0].length)}`
+// command runs in. A whole-word variable whose value the same command set (`variables`, from
+// `classifyDeletes`) is judged by that value.
+function operandPath(cwd, word, variables = null) {
+  const variable = WHOLE_VARIABLE.exec(word)
+  const value = variable && variables?.get(variable[1] ?? variable[2])
+  word = expandTmpdir(value || word)
   const home = /^~(\/|$)/.test(word) ? os.homedir() + word.slice(1) : word
   const absolute = (written) => (written.startsWith('/') ? written : `${cwd}/${written}`)
   const literal = home.split(/[$`*?[{]/)[0]
@@ -1201,9 +1252,9 @@ function operandPath(cwd, word) {
 // the temp folders asks.
 let unsandboxed = false
 
-function classifyDelete(cwd, command, targets) {
+function classifyDelete(cwd, command, targets, variables = null) {
   for (const word of targets.length ? targets : ['.']) {
-    const target = operandPath(cwd, word)
+    const target = operandPath(cwd, word, variables)
     if (inTemp(target)) continue
     const checkout = protectedCheckout(target)
     if (checkout) return askDelete(command, checkout)
@@ -1300,7 +1351,7 @@ function gitIntegrates(dir, subcommand, args, branch, configured = false) {
 function denyIntegrate(command, { top, branch }) {
   return {
     decision: 'deny',
-    reason: `roborepo: \`${command}\` would bring other commits into protected branch "${branch}", checked out at ${top}. Agents never merge into ${branch}: merge it into a feature branch instead (\`roborepo plans sync-base\` from that branch's worktree), and update ${branch} itself only with \`git pull --ff-only\`.`,
+    reason: `roborepo: \`${command}\` would bring other commits into protected branch "${branch}", checked out at ${top}. Agents never merge into ${branch}: merge it into a feature branch instead (\`roborepo plans sync-base\` from that branch's worktree), and bring ${branch} itself up to date with \`roborepo delivery update-main\`, which only fast-forwards.`,
   }
 }
 
@@ -1446,9 +1497,45 @@ function programIndex(words) {
   }
 }
 
+// Names a command sets in exactly one place and uses only as `$NAME` or `${NAME}`. A name written
+// anywhere else (`for f in`, `read f`, `export f`, `printf -v f`, a second `f=`) may take another
+// value the hook cannot follow, so its delete keeps being judged by the folder the command runs in.
+// Only a whole-word use is ever resolved: if the assignment did not run, the word is empty and rm
+// deletes nothing.
+function assignedOnce(text) {
+  const plain = withoutComments(text)
+  const written = new Map()
+  const assigned = new Set()
+  for (const [, name, next] of plain.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)(?=([\s=+;&|)]|$))/g)) {
+    written.set(name, (written.get(name) ?? 0) + 1)
+    if (next === '=') assigned.add(name)
+  }
+  return new Set([...assigned].filter((name) => written.get(name) === 1))
+}
+
+// The path `mktemp <args>` makes when run in `cwd`, or null when an expansion hides it. With no
+// template it lands in the temp folder; `-t` and a bare `--tmpdir` put the template there too, and
+// `-p <dir>` or `--tmpdir=<dir>` in that folder; any other template is a path from `cwd`.
+function mktempPath(cwd, args) {
+  let dir = null
+  let template = null
+  for (let k = 0; k < args.length; k += 1) {
+    const arg = args[k]
+    if (arg === '-p') dir = args[(k += 1)] ?? null
+    else if (arg.startsWith('--tmpdir=')) dir = arg.slice('--tmpdir='.length)
+    else if (arg === '-t' || arg === '--tmpdir') dir = '$TMPDIR'
+    else if (!arg.startsWith('-')) template = arg
+  }
+  const base = template ?? 'tmp.XXXXXXXXXX'
+  const written = dir === null && template !== null ? base : `${dir ?? '$TMPDIR'}/${path.basename(base)}`
+  const expanded = expandTmpdir(written)
+  return /[$`]/.test(expanded) ? null : path.resolve(cwd, expanded)
+}
+
 // Walks every simple command looking for deletes, following `cd`, `cd -`, `pushd`, and `popd`,
 // shell keywords and wrappers (`if … then rm`, `env rm`, `sudo rm`), subshells and command
-// substitutions (each with its own working folder), and `sh -c`.
+// substitutions (each with its own working folder), and `sh -c`. A variable the command sets plainly
+// and uses as a whole word (`S=$(mktemp -d); rm -rf "$S"`) is judged by its value.
 function classifyDeletes(text, startCwd) {
   let cwd = startCwd
   // Other folders the shell may be in. A cd or pushd to a folder that does not exist yet may succeed
@@ -1482,6 +1569,12 @@ function classifyDeletes(text, startCwd) {
   const dirStack = []
   const scopes = []
   let result = null
+  // Values of variables this command sets plainly, for a later `rm "$NAME"` (see assignedOnce).
+  const variables = new Map()
+  const once = assignedOnce(text)
+  // A `NAME=$(…)` assignment waiting for its substitution, then the commands the substitution runs.
+  let pendingName = null
+  let substitution = null
   // A move the walk cannot follow still makes the current folder the shell's previous one, so a
   // later `cd -` returns there; the walk itself stays put.
   // `previousOthers` are the other folders the shell may have been in before its last move.
@@ -1493,10 +1586,19 @@ function classifyDeletes(text, startCwd) {
   }
   for (const words of splitCommands(exposeNestedCommands(withoutComments(text)))) {
     if (words[0] === SCOPE_OPEN) {
+      if (pendingName) substitution = { name: pendingName, depth: scopes.length + 1, commands: [] }
+      pendingName = null
       scopes.push({ cwd, others, previous, previousOthers, stack: dirStack.slice() })
       continue
     }
     if (words[0] === SCOPE_CLOSE) {
+      // `NAME=$(mktemp …)` holds the path mktemp printed, only when mktemp is all the substitution ran.
+      if (substitution?.depth === scopes.length) {
+        const [only] = substitution.commands
+        const made = substitution.commands.length === 1 && path.basename(only[0] ?? '') === 'mktemp' && mktempPath(cwd, only.slice(1))
+        if (made) variables.set(substitution.name, made)
+        substitution = null
+      }
       const scope = scopes.pop()
       if (scope) {
         ;({ cwd, others, previous, previousOthers } = scope)
@@ -1504,7 +1606,19 @@ function classifyDeletes(text, startCwd) {
       }
       continue
     }
+    if (substitution) substitution.commands.push(words)
+    pendingName = null
     const i = programIndex(words)
+    if (words.length > 0 && i === words.length && scopes.length === 0) {
+      // A command of assignments alone, outside any subshell, so the value outlives it.
+      for (const word of words) {
+        const [, name, value] = /^([A-Za-z_]\w*)=(.*)$/.exec(word) ?? []
+        if (!name || !once.has(name)) continue
+        if (value === SUBSTITUTION_PLACEHOLDER && words.length === 1) pendingName = name
+        else if (value && !/[$`*?[{\s]/.test(value.replace(/^\$\{?TMPDIR\}?(?=\/|$)/, ''))) variables.set(name, value)
+      }
+      continue
+    }
     const program = words[i] && path.basename(words[i])
     const args = words.slice(i + 1)
     const dirArgs = ['cd', 'pushd'].includes(program) ? withoutRedirects(args) : args
@@ -1547,23 +1661,23 @@ function classifyDeletes(text, startCwd) {
         keepOthers([...top, ...beneath])
       }
     } else {
-      for (const base of [cwd, ...others]) result = stricter(result, judgeCommand(base, program, args))
+      for (const base of [cwd, ...others]) result = stricter(result, judgeCommand(base, program, args, variables))
     }
   }
   return result
 }
 
 // The delete, merge, or branch-move decision for one simple command run in `cwd`.
-function judgeCommand(cwd, program, args) {
+function judgeCommand(cwd, program, args, variables = null) {
   let result = null
   if (SHELLS.has(program)) {
     const flag = args.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w))
     if (flag !== -1 && args[flag + 1]) result = stricter(result, classifyDeletes(args[flag + 1], cwd))
   } else if (DELETE_PROGRAMS.has(program)) {
-    result = stricter(result, classifyDelete(cwd, program, deleteTargets(args)))
+    result = stricter(result, classifyDelete(cwd, program, deleteTargets(args), variables))
   } else if (program === 'find') {
     const targets = findDeleteTargets(args)
-    if (targets) result = stricter(result, classifyDelete(cwd, 'find -delete', targets))
+    if (targets) result = stricter(result, classifyDelete(cwd, 'find -delete', targets, variables))
   } else if (program === 'xargs') {
     // Most paths arrive on stdin, so the directory xargs runs in stands in for them; any written
     // after the program are checked too.
@@ -1577,12 +1691,19 @@ function judgeCommand(cwd, program, args) {
     let j = 0
     while (j < args.length && args[j].startsWith('-')) {
       if (args[j] === '-C') {
-        gitCwd = path.resolve(gitCwd, args[j + 1] ?? '')
+        gitCwd = path.resolve(gitCwd, expandTmpdir(args[j + 1] ?? ''))
         j += 2
       } else {
         if (args[j] === '-c' || args[j].startsWith('--config-env')) configured = true
         j += ['-c', '--git-dir', '--work-tree', '--namespace', '--config-env'].includes(args[j]) ? 2 : 1
       }
+    }
+    const restore = args[j] === 'checkout' && restoreForCheckout(args.slice(j + 1))
+    if (restore) {
+      result = stricter(result, {
+        decision: 'deny',
+        reason: `roborepo: \`git ${args.slice(j).join(' ')}\` restores files, but the approval rule for \`git checkout\` cannot tell that from a branch move and would ask. Run \`${restore}\` instead: it does the same and needs no approval.`,
+      })
     }
     if (['switch', 'checkout'].includes(args[j])) {
       const move = branchMove(gitCwd, args[j], args.slice(j + 1))
@@ -1676,7 +1797,7 @@ function classifyCommand(text, startCwd) {
     // `--namespace`), so any of them takes the verified allow away.
     while (j < words.length && words[j].startsWith('-')) {
       if (words[j] === '-C') {
-        gitCwd = path.resolve(gitCwd, words[j + 1] ?? '')
+        gitCwd = path.resolve(gitCwd, expandTmpdir(words[j + 1] ?? ''))
         j += 2
       } else {
         configured = true
@@ -2255,6 +2376,25 @@ function stricter(a, b) {
 
 const KEYWORDS = new RegExp(`\\b(push|${HOST_CLI_ENTRIES.map((entry) => entry.cli).join('|')}|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout|roborepo)\\b`)
 
+// The interpreter a command feeds a heredoc to as its script (`python3 - <<'EOF'`, `node <<EOF`,
+// `bash <<EOF`), or null. Reads the command with the heredoc bodies taken out.
+function heredocInterpreter(skeleton) {
+  for (const words of simpleCommands(skeleton)) {
+    const p = programIndex(words)
+    const name = path.basename(words[p] ?? '')
+    const runsScript = SHELLS.has(name) || INTERPRETERS.has(name) || /^python[\d.]*$/.test(name)
+    if (runsScript && words.slice(p + 1).some((word) => /^\d*<<(?!<)/.test(word))) return name
+  }
+  return null
+}
+
+function refuseHeredocScript(interpreter, why) {
+  return {
+    decision: 'deny',
+    reason: `roborepo: this command feeds a script to \`${interpreter}\` through a heredoc, and ${why}. Write the script to a file in your scratch folder and run it by path (\`${interpreter} <file>\`); for a file edit, use the Edit tool.`,
+  }
+}
+
 // Decides one hook input: { decision, reason }, or null to leave the call to the harness's own
 // rules. Everything a decision reads from the environment or caches is reset here, so a caller can
 // decide many inputs in one process.
@@ -2297,15 +2437,24 @@ export function decideHookInput(input) {
   // apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
   // the rest of the command could push, delete, or merge, ask.
   const skeleton = withoutHeredocBodies(command, true)
+  // When the body that blocks the reading is a script an interpreter runs (`python3 - <<'EOF'`), the
+  // hook refuses with the fix instead of asking: a script in a file, run by its path, is one the hook
+  // passes.
+  const interpreter = heredocInterpreter(skeleton)
   if (text !== skeleton && !quotesClose(withoutComments(text)) && quotesClose(withoutComments(skeleton))
     && KEYWORDS.test(skeleton)) {
-    result = stricter(result, ask('cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads'))
+    result = stricter(result, interpreter
+      ? refuseHeredocScript(interpreter, 'its body unbalances the quotes the hook reads')
+      : ask('cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads'))
   }
   // A push the walk could not read (wrapped, nested, aliased, or spelled by the shell) asks: no
   // permission rule would.
   const scanned = scanPushes(text)
   if (scanned.pushes > pushesRead) {
-    result = stricter(result, ask('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
+    const onlyInBodies = scanPushes(skeleton).pushes <= pushesRead
+    result = stricter(result, interpreter && onlyInBodies
+      ? refuseHeredocScript(interpreter, 'its body mentions a push the hook cannot check')
+      : ask('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
   }
   // The hook reads git's configuration and environment as they are before the command runs.
   if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
