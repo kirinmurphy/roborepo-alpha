@@ -45,6 +45,10 @@ often a Git repo the user pushes, that definition must never hold a secret.
 - Auditing or confirming third-party content. "Audit Every Third-Party Package" (`4qzo8h0s`) owns
   that inside `scripts/cli/package-service.mjs`; this plan handles local files only and does not
   edit that service.
+- A GitHub URL form for rules and hooks, like `add skill <github-url>`. These kinds have no common
+  published format to fetch; a third-party package that carries them already arrives through
+  `roborepo package source add` and the install service. An MCP server published elsewhere (an npm
+  package or a hosted URL) needs no fetch either: `add mcp` records the command or URL that runs it.
 - Project-scoped adds (`roborepo mcp add --scope=local|project`). Packages are machine-wide.
 - Supplying environment variable values. The user sets them in their shell or harness, outside
   RoboRepo.
