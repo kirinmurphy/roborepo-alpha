@@ -1,6 +1,6 @@
 ---
 id: qqiklnvo
-next_action: Ready to build; run /plan-execute on this plan, preferably after "Safeguards Run on Every Harness" (pull request 140) merges, since it moves the push guard code this plan edits.
+next_action: Everything is built and checked except one choice that is yours — whether to trust this repository so agent pushes here run its pre-push check again (Open questions, Q1). Answer it, then rerun /plan-execute, which records the answer, runs the trust command if you chose it, and moves the plan to review.
 blocked_by: []
 depends_on: ["qvcupvu0"]
 related: ["qvcupvu0", "cngtkkqx"]
@@ -218,27 +218,27 @@ is made there.
 
 ## Implementation plan
 
-- [ ] Add `roborepo git trust`, `untrust` and `trusted`, writing each installed harness's trust
+- [x] Add `roborepo git trust`, `untrust` and `trusted`, writing each installed harness's trust
       file, with `trust` printing that agents can then run the repository's hooks outside the
       sandbox; declare them beside the other `git` commands in
       `manifests/platform/cli/command-definitions/git/`
-- [ ] Permission rules: `trust` and `untrust` in the `mutate-harness-config` behavior (`ask`) and in
+- [x] Permission rules: `trust` and `untrust` in the `mutate-harness-config` behavior (`ask`) and in
       `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` (`scripts/harnesses/claude/sandbox-settings.mjs`),
       `trusted` in `inspect-install`; re-render with
       `node scripts/build/render-agent-permissions.mjs`
-- [ ] `chain.sh`: the trust lookup, the recorded-worktree check, the temporary-folder exclusion,
+- [x] `chain.sh`: the trust lookup, the recorded-worktree check, the temporary-folder exclusion,
       and the skip line, for the ten hooks named in the design; RoboRepo's own checks and the
       other four chained hooks unchanged
-- [ ] Push guard: `defaultRemote()` in Git's order, and the local-address step in
+- [x] Push guard: `defaultRemote()` in Git's order, and the local-address step in
       `localTransport()`. Before Safeguards Run on Every Harness merges, change both copies
       (`scripts/test/forge-provider-parity-check.mjs` keeps them identical); after it, change
       `globals/system/safeguards/push-guard.mjs` once
-- [ ] Register `scripts/test/agent-git-hook-trust-check.mjs` in `scripts/test/check-groups.json`
+- [x] Register `scripts/test/agent-git-hook-trust-check.mjs` in `scripts/test/check-groups.json`
       and list it in `docs/internal/testing.md`
-- [ ] Uninstall removes both trust files; cover it in `scripts/test/managed-uninstall-check.mjs`
-- [ ] Docs listed under Documentation impact
+- [x] Uninstall removes both trust files; cover it in `scripts/test/managed-uninstall-check.mjs`
+- [x] Docs listed under Documentation impact
 - [ ] Trust this repository in the developer's primary checkout, or record that the developer
-      chose not to (see Risks)
+      chose not to (see Risks). Blocked on Open questions Q1
 
 ## Validation
 
@@ -306,7 +306,17 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
 
 ## Open questions
 
-None.
+- **Q1 — Trust this repository for agents?** Blocks the last Implementation plan task.
+  With the new chain, an agent push in this repository skips `scripts/git-hooks/pre-push` (doctor,
+  docs references, `git diff --check`) until the repository is trusted; CI still runs the full gate.
+  - **Trust it** (recommended): run `roborepo git trust` in the primary checkout
+    (`~/projects/activedev/roborepo`) after the next `roborepo update`. Agent pushes run the fast
+    pre-push check again. No new exposure: a development install already runs this checkout's code
+    for allowed `roborepo` commands (decision Q2 in `qvcupvu0`).
+  - **Leave it untrusted**: agent pushes here rely on CI alone, and a broken push is caught minutes
+    later instead of before it leaves the machine.
+  - Blocked rather than decided because trusting writes the developer's harness homes and widens
+    what agents run outside the sandbox, which only the developer may choose.
 
 ## Documentation impact
 
@@ -324,6 +334,21 @@ None.
   the new permission rows.
 - `docs/internal/testing.md`: lists `agent-git-hook-trust-check.mjs`, and says an agent push in
   this repository runs the pre-push check only once the repository is trusted.
+
+## Not tested
+
+- [ ] A live Claude session uses the new hooks: after `roborepo update`, an agent `git push` of a
+      feature branch in an untrusted repository prints `roborepo: skipped this repository's pre-push
+      hook` and pushes; after you run `roborepo git trust` there (Claude asks first, and the command
+      runs outside the sandbox), the same push runs the repository's `pre-push`. Needs a person:
+      `roborepo update` rewrites the developer's live harness config and installs the new agent Git
+      hooks, which only the developer may apply; the behavior itself is covered against an installed
+      copy of the hooks by `scripts/test/agent-git-hook-trust-check.mjs`.
+- [ ] Codex prompts for `roborepo git trust` and runs the approved command where it can write
+      `~/.codex/roborepo-trusted-git-hooks`: after `roborepo update`, ask Codex to run
+      `roborepo git trust`, approve it, then confirm `roborepo git trusted` lists the repository.
+      Needs a person: it needs a live Codex session and the developer's approval, and whether an
+      approved Codex command runs outside its sandbox is not measured (see Risks).
 
 ## Decision Log
 
@@ -371,3 +396,23 @@ None.
   `git -c core.hooksPath=.git/hooks fetch` all ran inside (Claude Code 2.1.309, Git 2.54). So the
   hooks such a command reaches run sandboxed, and the guard gains no ask for those prefixes. The
   remaining exposure is recorded under Risks.
+- 2026-12-08 — **The push guard check gives `origin` a hosted address (agent).** Its fixture's
+  `origin` was a bare repository in a folder, which the guard now asks about. The fixture records
+  `https://example.invalid/remote.git` and the test's own transfers rewrite it to the folder through
+  a global `insteadOf` the guard's environment does not load; each local-address case first asserts
+  the hosted control allows. Alternative: an environment switch that turns the local check off,
+  which an agent could set on its own push.
+- 2026-12-08 — **The trust check builds its fixtures under `<repo>/.tmp` and runs outside Claude's
+  sandbox locally (agent).** The chain never trusts a checkout in the system temp folder, and the
+  sandbox refuses Git metadata inside the checkout, so no sandboxed location works; CI runs it
+  unsandboxed and `docs/internal/testing.md` says so. Alternative: a test-only variable that narrows
+  the chain's temporary folders, which an agent could set to bypass the check.
+- 2026-12-08 — **`roborepo harness withdraw` removes the trust file too (agent).** It removes the
+  same harness's agent Git hooks, beside which the file sits; leaving it would strand RoboRepo state
+  in a home RoboRepo no longer manages. The plan named only uninstall.
+- 2026-12-08 — **The skip line prints only when the repository has that hook (agent).** A repository
+  with no `pre-push` prints nothing, as before; a line for a hook that does not exist would teach
+  developers to ignore it.
+- 2026-12-08 — **`roborepo git untrust` of the last entry deletes the trust file (agent).** An empty
+  file and a missing one both trust nothing; deleting it leaves no RoboRepo file behind when nothing
+  is trusted.
