@@ -80,6 +80,8 @@ function baseInstallShipsTheGitHooksItsConfigPointsAt() {
   fs.writeFileSync(edited, "// edited by the person\n");
   fs.rmSync(missing);
   fs.rmSync(dangling);
+  // The target's folder exists, so a write-through would succeed and the assertion below would see it.
+  fs.mkdirSync(path.dirname(foreignTarget), { recursive: true });
   fs.symlinkSync(foreignTarget, dangling);
   run(env, "--input-type=module", "-e", `import { renderPermissionsToHome } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}; renderPermissionsToHome({ home: process.env.HOME });`);
   assert.equal(fs.readFileSync(edited, "utf8"), "// edited by the person\n", "a render keeps an edited core file");
