@@ -203,25 +203,35 @@ function skillCommandNamesByHarness(pkg, skillId) {
   return byHarness;
 }
 
-// Where a skill shows in each installed harness: `linked` when the harness's skill entry is a link
-// (enable links it to the cache), `native` when a real folder of the same name is there, which
-// enable leaves alone and which the harness loads instead, `missing` when nothing is there. A
-// harness whose home folder does not exist is left out, as enable leaves it out.
+// Where a skill shows in each installed harness, judged as enable's linkSkillView judges it:
+// `linked` when the harness's entry links to this skill's cache; `native` when it is the user's own
+// skill, which enable leaves alone and the harness loads instead (a real folder, or a link to an
+// existing folder outside the cache); `missing` otherwise (nothing there, or a stale link enable
+// would replace). A harness whose home folder does not exist is left out, as enable leaves it out.
 export function skillHarnessViews(skillId) {
+  const cachePath = path.join(stateSkillsDir, skillId);
   const views = [];
   for (const provider of listHarnessProviders()) {
     if (!hasHarnessPath(provider.manifest, "skills")) continue;
     const dir = resolveHarnessPath(provider.manifest, "skills");
     if (!fs.existsSync(path.dirname(dir))) continue;
     const target = path.join(dir, skillId);
-    let stat = null;
-    try {
-      stat = fs.lstatSync(target);
-    } catch {}
-    const state = !stat ? "missing" : stat.isSymbolicLink() ? "linked" : "native";
-    views.push({ harness: provider.id, label: harnessDisplayName(provider.id), path: target, state });
+    views.push({ harness: provider.id, label: harnessDisplayName(provider.id), path: target, state: skillEntryState(target, cachePath) });
   }
   return views;
+}
+
+function skillEntryState(target, cachePath) {
+  let stat;
+  try {
+    stat = fs.lstatSync(target);
+  } catch {
+    return "missing";
+  }
+  if (!stat.isSymbolicLink()) return "native";
+  const link = fs.readlinkSync(target);
+  if (link === cachePath) return "linked";
+  return !link.startsWith(stateSkillsDir + path.sep) && fs.existsSync(target) ? "native" : "missing";
 }
 
 function probeSkill(component, desired, pkg) {

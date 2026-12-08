@@ -186,6 +186,28 @@ try {
     const text = cli("package", "status", "house-style", "--json");
     assert.equal(JSON.parse(text.stdout).status, "partial", "package status agrees with the receipt");
     cli("package", "remove", "house-style");
+
+    // A harness entry that links to the user's own folder elsewhere is theirs too: enable leaves it,
+    // so the receipt must not count it as applied.
+    const ownCopy = makeSkillFolder("linked-own");
+    fs.symlinkSync(ownCopy, claudeSkill("linked-own"));
+    const linked = addJson(makeSkillFolder("linked-own-src"), "--id", "linked-own");
+    assert.equal(linked.status, 0, linked.output);
+    assert.equal(linked.receipt.package.status, "partial");
+    assert.ok(!linked.receipt.applied.includes("Claude Code skills"), "Claude keeps loading the user's linked skill");
+    assert.match(linked.receipt.package.reason, /Claude Code has its own skill named linked-own/);
+    assert.equal(fs.readlinkSync(claudeSkill("linked-own")), ownCopy, "the user's link is untouched");
+    cli("package", "remove", "linked-own");
+  }
+
+  // Flags: a value flag with no value, and an unknown flag, are refused before anything is written.
+  {
+    const folder = makeSkillFolder("flag-check");
+    for (const args of [["--id", "--off"], ["--of"], ["--id"]]) {
+      const result = addJson(folder, ...args);
+      assert.equal(result.status, 2, `${args.join(" ")} is refused\n${result.output}`);
+    }
+    assert.ok(!fs.existsSync(path.join(roots.workspaceDir, "true")) && !fs.existsSync(path.join(roots.workspaceDir, "flag-check")), "a refused flag writes nothing");
   }
 
   // A repo URL goes through source add and the install service, whose confirmation is the one

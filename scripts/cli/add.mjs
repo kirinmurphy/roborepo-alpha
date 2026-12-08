@@ -21,16 +21,18 @@ import { effectiveEnabledIds } from "./package-state.mjs";
 import { makePrompter, selectMenu } from "./prompts.mjs";
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+const VALUED_FLAGS = new Set(["id", "package"]);
+const SWITCH_FLAGS = new Set(["command", "off", "yes", "json"]);
 const USAGE = "usage: roborepo add skill <folder> [--id <id>] [--command] [--off] [--json]\n       roborepo add skill <github-url> [--package <id>] [--off] [--yes] [--json]";
 
 export async function addCommand(args = []) {
-  const { flags, positional } = parseArgs(args);
-  const json = flags.has("json");
+  const json = args.includes("--json");
   // With --json, stdout carries only the receipt: progress the install and enable print goes to
   // stderr.
   const log = console.log;
   if (json) console.log = console.error;
   try {
+    const { flags, positional } = parseArgs(args);
     let [kind, target] = positional;
     if (kind && kind !== "skill") throw new PackageServiceError(`roborepo add takes a kind first; only "skill" is supported\n${USAGE}`, { code: "usage" });
     if (!target) target = await askForTarget(flags);
@@ -52,17 +54,22 @@ export async function addCommand(args = []) {
 function parseArgs(args) {
   const flags = new Map();
   const positional = [];
-  const valued = new Set(["id", "package"]);
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (!arg.startsWith("--")) {
       positional.push(arg);
       continue;
     }
-    const [key, value] = arg.slice(2).split(/=(.*)/s);
-    if (value !== undefined) flags.set(key, value);
-    else if (valued.has(key) && args[i + 1] && !args[i + 1].startsWith("--")) flags.set(key, args[++i]);
-    else flags.set(key, true);
+    let [key, value] = arg.slice(2).split(/=(.*)/s);
+    // A misspelled flag would otherwise be ignored, and a dropped `--off` turns the package on.
+    if (!VALUED_FLAGS.has(key) && !SWITCH_FLAGS.has(key)) throw new PackageServiceError(`unknown option --${key}\n${USAGE}`, { code: "usage" });
+    if (VALUED_FLAGS.has(key)) {
+      if (value === undefined && args[i + 1] && !args[i + 1].startsWith("--")) value = args[++i];
+      if (!value) throw new PackageServiceError(`--${key} needs a value\n${USAGE}`, { code: "usage" });
+      flags.set(key, value);
+    } else {
+      flags.set(key, true);
+    }
   }
   return { flags, positional };
 }
