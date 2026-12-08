@@ -709,10 +709,10 @@ Live acceptance, after `roborepo update`:
       profile's TOML table — fixed in review (f0ff67d0)
 - [x] The Codex rule told a reftable repo to run `roborepo update`, which grants it nothing — fixed
       in review (f0ff67d0)
-- [ ] Remote HEADs are locked only for remotes seen at render time (a later remote, or one an
+- [x] Remote HEADs are locked only for remotes seen at render time (a later remote, or one an
       `includeIf` enables in some worktrees, stays writable until the next update), and a stale
       recorded default branch leaves the renamed default unprotected in the profile and the push
-      guards — escalated to the owner as follow-up work
+      guards — deferred to follow-up work, owner decision 2026-12-08
 
 ### Verification
 - Validation pass 1 at 864eaaa7 (fresh-context subagent): not clean; 3 fix findings fixed in
@@ -834,6 +834,21 @@ Live acceptance, after `roborepo update`:
 - Approval: the owner answered "Approve 65d39f5f" in this /plan-review session on 2026-12-08;
   recorded with `roborepo plans approve`.
 
+- Close (2026-12-08): PR #141 merged as b183dd3e; CI green at
+  b183dd3e8f3375e42eb8e6c26b56b8c488c76000 (run 47991145553).
+- Live check, Codex 0.174.0 after `roborepo update` from main: a fresh interactive session in the
+  primary checkout ran `roborepo delivery worktree probe-close-k3tg-cx` and committed a file there
+  with no prompt; the commit warned about `packed-refs.lock` (excluded from the grants by design)
+  and succeeded.
+- Live check, Claude: a fresh desktop session ran `roborepo delivery worktree` and entered the new
+  worktree with no prompt; the transcript records the entry's `permissionDecision` source as
+  `hook`.
+- Live check, Claude, plan store worktree: headless `claude -p` in default mode was refused entry
+  to `~/.worktrees/roborepo/repo_plans` (Claude Code asked "Enter the worktree at …?"), while the
+  same run into a project worktree entered without asking. In a desktop session the owner opened,
+  the hook stayed silent and the desktop app answered its own request "once" without showing a
+  card; that is the app's approval, outside RoboRepo.
+
 ### Result
 - Status: complete
 - Reviewed implementation commit: 65d39f5f5d929b97077ee66b4a8ca5338abad2ea
@@ -843,3 +858,27 @@ Live acceptance, after `roborepo update`:
 - Decision: approved
 - Reviewed implementation commit: 65d39f5f5d929b97077ee66b4a8ca5338abad2ea
 - Confirmed by: human
+
+## Completion summary
+
+`roborepo delivery worktree` creates a worktree in the repo's worktree folder without approval, and
+each harness now lets a session into that folder without a prompt: Claude through a
+`PermissionRequest` hook that trusts only this repo's worktrees there, Codex through exact `.git`
+grants in its managed-workspace profile. The plan store worktree still asks. The open finding about
+remote HEADs added after render time and a renamed default branch is deferred to follow-up work by
+owner decision. The case study about wrapping each agent action in one guarded command is in the
+owner's notes repo at `diff-notes/content/posts/roborepo/one-guarded-command-per-agent-action.md`.
+
+## Verification
+
+- Completion gate: CI green on main at b183dd3e8f3375e42eb8e6c26b56b8c488c76000 (check on
+  ubuntu-latest and macos-latest, windows-installer).
+- Approved commit: 65d39f5f5d929b97077ee66b4a8ca5338abad2ea; approval fresh at close.
+- Absorbing commit: b183dd3e8f3375e42eb8e6c26b56b8c488c76000
+- Docs of record checked against main: harness-provider-interface.md (`trustWorktreeFolder`),
+  hooks-internals.md (`PermissionRequest` hook), repositories.md, roborepo-cli.md, and
+  config-control-panel.md (`roborepo delivery worktree`), and the roborepo-development skill's
+  "Letting agents run an action without approval" section.
+- Live checks: Codex create-and-commit without a prompt; Claude create-and-enter without a prompt
+  (hook source); plan store entry refused in headless Claude Code. Desktop-app entry into the plan
+  store was approved by the app itself, not verified as a visible prompt.
