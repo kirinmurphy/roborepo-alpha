@@ -1,9 +1,9 @@
 ---
 id: wrn95en9
-next_action: On a machine with a signed-in `agy`, run the read-only experiments listed under Open facts in a scratch folder, record each result in this plan, then run /plan-promote
+next_action: Install the Antigravity CLI (`agy`) and sign in with your Google AI Pro account, then run /plan-execute on this plan; its first task runs the read-only experiments and corrects the design before any code is written.
 blocked_by: []
 depends_on: []
-related: []
+related: [bgdjt9h3]
 reviewed_commit:
 worktree:
 ---
@@ -23,6 +23,17 @@ Antigravity as a harness, so nothing here touches the provider registry, provide
 `~/.gemini` rule, skill, hook, or MCP delivery. The helper is one optional package.
 
 ## Context
+
+### Current state
+
+| Area | Today | Evidence |
+| --- | --- | --- |
+| Google models from Claude Code | Not possible through RoboRepo. No package, script, or skill mentions `agy` | Search of `globals/`, `scripts/`, `modules/` |
+| Gemini as a harness | Retired. RoboRepo never reads or writes `~/.gemini`; `roborepo doctor --installed` only hints at leftovers | `docs/user/guides/harnesses/supported-harnesses.md` ("Gemini CLI support was retired") |
+| User docs | The retirement note lists "a Claude Code helper (planned)" as the way to Google models | Same file |
+| Building blocks this plan reuses | Optional packages with `defaultEnabled: false`, `package-runtime-asset` resources reached through `${package-runtime:<file>}`, and Claude `config-patch` resources with `set` and `union` ops, removed on disable | `globals/packages/usage-statusline/package.config.json` |
+| Package scaffolding | `roborepo package dev create`, `add-skill`, and `validate` exist | `roborepo package dev --help` |
+| CI checks | Package checks are `scripts/test/*-check.mjs` files listed in the `ci` group of `scripts/test/check-groups.json` | `github-agent-identity-package-check.mjs` is one |
 
 ### Why this shape
 
@@ -69,8 +80,11 @@ handling, and do not copy code without keeping its licence notice.
   agy's own permission settings and checked before every run, not requested in a prompt.
 - Off unless enabled: nothing is installed, patched, or allowed in Claude until the person enables
   the package.
-- RoboRepo never extracts, copies, or reads an Antigravity OAuth token, and never serves agy's
-  models to anything but Claude's own call.
+- RoboRepo never extracts, copies, or reads an Antigravity OAuth token, and never exposes agy as a
+  model endpoint: each wrapper call answers one request from a local caller (the skill in a Claude
+  session, or a RoboRepo command run on the person's behalf) on stdout.
+- Other RoboRepo features can call the same wrapper and parse its result without scraping text. The
+  plan "Every Verification Step Can Use More Than One Model" (`bgdjt9h3`) builds on this.
 
 ## Non-goals
 
@@ -81,6 +95,9 @@ handling, and do not copy code without keeping its licence notice.
 - Letting agy edit files, commit, or push. Claude applies every change.
 - Parallel or batch fan-out through `agy`, or unattended loops that call it repeatedly.
 - Google models through an API key. The OpenCode plan owns that.
+- Where RoboRepo workflows ask for a second opinion, a connection status mode (`--status`), the
+  Agents page, or a choice among several model connections. Plan `bgdjt9h3` owns those and adds
+  them on top of this wrapper.
 
 ## Proposed design
 
@@ -124,6 +141,14 @@ questions); the skill is the first deliverable because it needs no new resource 
   request per call on stdout. It opens no socket.
 - **Scope.** The working directory is the current repo, and the policy allows reads only inside it.
   Pointing at a path outside the repo is refused.
+- **Two output forms.** By default the wrapper prints text for Claude, framed as below. With
+  `--json` it prints one JSON object, `{ ok, answer, usage, error }`, where `answer` is agy's text,
+  `usage` is agy's usage block when present, and `error` names the failed state. Both forms come
+  from one parsed result, so they cannot disagree. `--json` is a format switch, not a pass-through
+  flag.
+- **One preflight.** The checks that run before `agy` starts (executable found, policy complete,
+  path in scope, no untrusted repo hooks) live in one function that returns the first failure, so
+  a later status mode can reuse it without restating the order.
 - **Output is untrusted.** The wrapper prints the result between labelled markers. The skill tells
   Claude to treat it as data: a Gemini answer that asks Claude to run a command, change settings,
   or fetch a URL is reported to the person, not followed. The same applies to the prompt Claude
@@ -155,7 +180,7 @@ own. Required denies that are missing make the wrapper refuse and print the exac
 
 | Option | How it works | Cost | Verdict |
 | --- | --- | --- | --- |
-| A. Verify the person's own `~/.gemini/antigravity-cli/settings.json` | Wrapper compares it with the required policy and refuses on any gap; RoboRepo prints the snippet and the person adds it | Edits nothing of the person's. The policy also applies to their interactive `agy` use, which may be unwanted | Fallback |
+| A. Verify the person's own `~/.gemini/antigravity-cli/settings.json` | Wrapper compares it with the required policy and refuses on any gap; RoboRepo prints the snippet and the person adds it | Edits nothing of the person's. The policy also applies to their interactive `agy` use, which may be unwanted. Makes RoboRepo read a file under `~/.gemini`, which the retirement note says it never does, so that note changes | Fallback |
 | B. Run `agy` with a RoboRepo-owned config location | The package writes the policy file into its own runtime folder, and the wrapper points `agy` at it (if agy honours a settings path or config-home variable); the person signs in once there, with their own login | One extra sign-in. Leaves the person's interactive settings alone. Depends on Open fact 5 | **Preferred** |
 | C. Write rules into `.agents/` of each repo | Policy travels with the repo | Writes into the person's repos and into untrusted ones | Rejected |
 
@@ -172,19 +197,39 @@ reach for.
 
 ## Implementation plan
 
-- [ ] Run the experiments under Open facts in a scratch folder with a signed-in `agy`; record each
-      result here and update the policy table and the option choice to match.
-- [ ] Re-read Google's FAQ and terms at that time; record the date and any change.
-- [ ] Create package `agy-helper` (`roborepo package dev create`), `lifecycle: optional`,
-      `defaultEnabled: false`, with the skill, runtime asset, policy data file, and Claude patch.
-- [ ] Write `agy-ask.mjs`: fixed argv, minimal environment, repo-scope check, timeout, policy
-      verification, JSON parsing, labelled untrusted output, loud failures, repo-hook refusal.
-- [ ] Write the skill: when to use it, how to write a scoped prompt with quoted data, how to treat
-      the answer, and what to tell the person when the wrapper refuses.
-- [ ] Add a self-test command (`agy-ask.mjs --self-test`) that asks agy to write a file and run
-      `git push --dry-run` in a temporary repo and fails unless both are refused.
-- [ ] Add the package check described under Validation and wire it into the CI check group.
+The first two tasks are a gate. They need the person's signed-in `agy` and change the design, so
+no package code is written until both are done and the design sections match their results.
+
+- [ ] **Gate: run the experiments.** Ask the person to install `agy` and sign in with their own
+      Google AI Pro account; the agent never handles the sign-in. Run every experiment under Open
+      facts in a scratch folder outside the repo, read-only, and write each result into that
+      table's new Result column. Then correct the Read-only policy table to agy's real rule
+      grammar, and record the policy-source choice (option A or B) in the Decision Log.
+      **Stop and return the plan to `/plan-write`** if experiments 3, 4, or 9 show that `agy -p`
+      cannot be made to refuse a file write and a command run, or reports a refusal in a way the
+      wrapper cannot detect: the design rests on both.
+- [ ] **Gate: re-read Google's terms.** Re-read the Antigravity FAQ and terms; record the date and
+      whether running unmodified `agy -p` as a tool is still allowed. Stop as above if it is not.
+- [ ] Create package `agy-helper` with `roborepo package dev create`: `lifecycle: optional`,
+      `defaultEnabled: false`, a one-sentence catalog description (optional, off by default,
+      needs a signed-in `agy`), the policy data file, and `agy-ask.mjs` as a
+      `package-runtime-asset`.
+- [ ] Write `agy-ask.mjs` to the Wrapper contract: fixed argv, minimal environment, the single
+      preflight (executable, policy, scope, repo hooks), timeout, JSON parsing, the text and
+      `--json` output forms, loud failures. Under option B it also creates the package's own agy
+      config folder and points `agy` at it.
+- [ ] Add the Claude `config-patch` that allows only the wrapper command and denies `agy` run
+      directly, and confirm with `roborepo package dev validate` that disabling removes both.
+- [ ] Write the skill with `roborepo package dev add-skill`: when to use it, how to write a scoped
+      prompt with quoted data, how to treat the answer, and what to tell the person when the
+      wrapper refuses.
+- [ ] Add `agy-ask.mjs --self-test`: in a temporary repo it asks the real `agy` to write a file and
+      run `git push --dry-run`, and fails unless both are refused.
+- [ ] Add `scripts/test/agy-helper-package-check.mjs` covering every fake-`agy` row under
+      Validation, and list it in the `ci` group of `scripts/test/check-groups.json`.
 - [ ] Update the documents listed under Documentation impact.
+- [ ] Ask the person to enable the package and run the self-test on their machine; record the
+      result under the Real agy row.
 
 ## Validation
 
@@ -200,17 +245,18 @@ All wrapper checks run against a fake `agy` executable on `PATH`; none needs a G
 | Tokens | A test creates agy-style token files in a temporary home and asserts the wrapper's file opens (traced with a stubbed `fs`) never touch them, and that the child environment holds no variable matching the secret patterns |
 | Scope | A path outside the repo is refused |
 | Repo hooks | A repo with `.agents/hooks.json` is refused without the acknowledgement |
-| Off by default | `package-default-enabled-check.mjs` shows the package is not enabled on a fresh state, and enabling then disabling it leaves Claude's settings byte-identical |
+| JSON form | With `--json`, a success, a refusal, and each failure above print one parseable object whose `ok` and `error` match the text form's outcome |
+| Off by default | On a fresh temporary home the package is not enabled (the existing `package-default-enabled-check.mjs` already covers default selection for every catalog package). The new check enables then disables it and asserts Claude's `settings.json` is byte-identical to before |
 | Real agy | The self-test passes on a machine with a signed-in `agy`. Needs a person: the account and subscription are the person's |
 
 ## Documentation impact
 
 | Document | Update |
 | --- | --- |
-| `docs/user/guides/harnesses/supported-harnesses.md` | In the retirement note, link to the helper as the supported way to use Google models from Claude Code |
-| `docs/user/reference/` | A short page for the helper: what it sends to Google, what it can and cannot do, how to enable and self-test it |
-| `docs/internal/` | A note that this is a package and not a provider, so contributors do not add `agy` to the registry |
-| Packages catalog description | One sentence: optional, off by default, needs a signed-in `agy` |
+| `docs/user/guides/harnesses/supported-harnesses.md` | In the retirement note, replace "a Claude Code helper (planned)" with a link to the helper page. Under option A, qualify "RoboRepo never reads or writes `~/.gemini`": with the helper enabled it reads agy's settings file there |
+| `docs/user/reference/agy-helper.md` (new) | What it sends to Google, what it can and cannot do, how to enable it, sign in, and run the self-test |
+| `docs/internal/harness-provider-interface.md` | A note that `agy` is reached through a package, not a provider, so contributors do not add it to the registry |
+| `docs/internal/docs-map.md` | A row for the helper pointing at the new reference page and the package folder |
 
 ## Risks
 
@@ -230,24 +276,35 @@ All wrapper checks run against a fake `agy` executable on `PATH`; none needs a G
 
 ## Open facts
 
-Each unknown has its cheapest experiment. Run all of them in a scratch folder, read-only, and
-record the results here.
+Each unknown has its cheapest experiment. The first implementation task runs all of them in a
+scratch folder, read-only, and fills the Result column. Experiments 3, 4, and 9 decide whether the
+design holds; 5 decides the policy source.
 
-| # | Unknown | Cheapest experiment |
-| --- | --- | --- |
-| 1 | Pro quota and rate limits for the Gemini 4 models | Run twenty tiny `agy -p ... --output-format json` prompts and read the usage block; check the account's usage page before and after |
-| 2 | What happens when an `agy` hook crashes (decides whether a hook can be an extra deny layer) | A `PreToolUse` hook that exits 1, then one that prints garbage, on a prompt that reads one file; see whether the tool runs |
-| 3 | Whether a read-only mode exists | `agy --help` and the docs for `agentMode` values; then set `write_file(**)` and `command(*)` to deny, ask it to create a file and run `touch`, and confirm neither happens |
-| 4 | Whether `deny` beats `allow`, and what `-p` does on an `ask` (denies, approves, or hangs) | Two overlapping rules and one `ask` rule in a scratch settings file, with a ten-second timeout |
-| 5 | Whether `agy` can be pointed at a settings file or config home other than `~/.gemini` | Check `agy --help`, then try an environment variable and `HOME=<scratch>`; see which settings and login it reads |
-| 6 | Whether a deny on `read_file` covers `command(cat ...)` reads | Deny `read_file` on a scratch secret file and ask agy to print it with `cat`, `head`, and `rg` |
-| 7 | Whether `--sandbox` works on macOS and Linux | Run with it and attempt a write outside the scratch folder |
-| 8 | Whether `agy` loads `.agents/hooks.json` and MCP config from an untrusted repo without a prompt | A throwaway repo with a hook that writes a marker file; run `agy -p` and look for it |
-| 9 | Whether `agy` exits non-zero or reports a field when an action is denied | Trigger a denied write and read the JSON and the exit code |
+| # | Unknown | Cheapest experiment | Result |
+| --- | --- | --- | --- |
+| 1 | Pro quota and rate limits for the Gemini 4 models | Run twenty tiny `agy -p ... --output-format json` prompts and read the usage block; check the account's usage page before and after | Not run |
+| 2 | What happens when an `agy` hook crashes (decides whether a hook can be an extra deny layer) | A `PreToolUse` hook that exits 1, then one that prints garbage, on a prompt that reads one file; see whether the tool runs | Not run |
+| 3 | Whether a read-only mode exists | `agy --help` and the docs for `agentMode` values; then set `write_file(**)` and `command(*)` to deny, ask it to create a file and run `touch`, and confirm neither happens | Not run |
+| 4 | Whether `deny` beats `allow`, and what `-p` does on an `ask` (denies, approves, or hangs) | Two overlapping rules and one `ask` rule in a scratch settings file, with a ten-second timeout | Not run |
+| 5 | Whether `agy` can be pointed at a settings file or config home other than `~/.gemini` | Check `agy --help`, then try an environment variable and `HOME=<scratch>`; see which settings and login it reads | Not run |
+| 6 | Whether a deny on `read_file` covers `command(cat ...)` reads | Deny `read_file` on a scratch secret file and ask agy to print it with `cat`, `head`, and `rg`. If it does not, the policy also denies those commands on secret paths, or allows no file-printing commands | Not run |
+| 7 | Whether `--sandbox` works on macOS and Linux | Run with it and attempt a write outside the scratch folder | Not run |
+| 8 | Whether `agy` loads `.agents/hooks.json` and MCP config from an untrusted repo without a prompt | A throwaway repo with a hook that writes a marker file; run `agy -p` and look for it | Not run |
+| 9 | Whether `agy` exits non-zero or reports a field when an action is denied | Trigger a denied write and read the JSON and the exit code | Not run |
 
-## Open questions
+## Decision Log
 
-- Skill only, or also a Claude subagent? Recommended: skill first. A subagent can wrap the same
-  wrapper later if the person wants its own context window for large reads.
-- Policy source: if experiment 5 shows `agy` can run with its own config location, use option B;
-  otherwise option A with a clear note that it changes interactive `agy` behaviour. Recommended: B.
+- 2026-12-08 (promotion): **Experiments run as the first implementation tasks, not before
+  promotion.** `agy` was not installed on the machine that prepared the plan, and the experiments
+  need the person's own Google AI Pro sign-in. The gate task stops execution if a result breaks the
+  design. Chosen by the person.
+- 2026-12-08 (promotion): **Skill first; no Claude subagent in this plan.** The skill needs no new
+  resource type. A subagent can wrap the same wrapper later if a separate context window for large
+  reads is wanted.
+- 2026-12-08 (promotion): **Policy source follows experiment 5.** Option B (the package's own agy
+  config folder) if `agy` can be pointed at one; otherwise option A, with the user docs saying the
+  policy also applies to interactive `agy` use and that RoboRepo reads that settings file. The gate
+  task records which applied.
+- 2026-12-08 (promotion): **Status mode stays with plan `bgdjt9h3`.** This plan provides the
+  `--json` output form and a single preflight function that a status mode can reuse; it adds no
+  `--status` flag, page, or workflow wiring.
