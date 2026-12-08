@@ -1,6 +1,6 @@
 ---
 id: cngtkkqx
-next_action: Submitted for review with pull request https://github.com/kirinmurphy/roborepo-alpha/pull/140 ready at b72c2171. Next: /plan-review, which walks the two open Not tested entries (live Claude and Codex sessions).
+next_action: In /plan-review. Review fixes pushed to PR https://github.com/kirinmurphy/roborepo-alpha/pull/140 at f44c4a2b; Result pending until CI there is green and the two live-session Not tested checks (Claude Code, Codex) are walked through with the owner, then approval of the exact commit.
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
@@ -168,9 +168,11 @@ its position in `~/.codex/hooks.json`.
   `manifest.tsv`, not by packages, so neither plan blocks this one.
 - Making the decision logic pure. It keeps running `git` and reading files; harness neutrality is
   the goal, not purity.
-- Changing what any safeguard allows or denies on Claude or Codex, with two exceptions: the
-  fail-closed crash handling recorded in the Decision Log, and the floor tightening a row when a person's own settings remove a
-  safeguard (for example Claude with `sandbox-shell` set to `deny` gets `delete-files` at `ask`).
+- Changing what any safeguard allows or denies on Claude or Codex, with three exceptions: the
+  fail-closed crash handling recorded in the Decision Log, the floor tightening a row when a person's own settings remove a
+  safeguard (for example Claude with `sandbox-shell` set to `deny` gets `delete-files` at `ask`),
+  and the write-scope check judging a path holding `..` both as the OS walks it and as text,
+  keeping the stricter answer (recorded in the Decision Log).
 
 ## Proposed design
 
@@ -435,6 +437,12 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       already ask or deny — fixed (7d926f1d)
 - [x] The bridge rejected instead of denying when starting its core threw synchronously — fixed
       (2d5cdc26)
+- [x] Review: the write-scope path walk split on backslash on POSIX, allowing a name inside a
+      sibling checkout as inside the current one — fixed in review (63d3ddc1)
+- [x] Review: the write-scope check judged only the OS reading of a `..` path while Claude Code's
+      Write drops `x/..` as text, allowing a write into a sibling checkout — fixed in review (381256bb)
+- [x] Review: comment and doc missed `..` inside a link's text; the bridge's relative-escape
+      assertion did not pin the answer — fixed in review (f44c4a2b)
 
 ### Verification
 - Validation pass 1 at 476840d8 (fresh-context subagent): 1 blocking finding, fixed in 749fceba
@@ -449,6 +457,20 @@ A synthetic provider with none of these safeguards proves the floor in tests.
 - CI at 7d926f1d: passed
 - CI at b72c2171 (head, after merging main 1033aef3 and the pull request feedback fixes): passed
 - Base merge of main 98b5b45f at 96a21fec, porting #127 into the core: not covered by a validation pass; `/plan-review`'s Validator covers it
+- Review: synced main d8ad5fa0 (clean merge, 3340f843); the plan's 13 checks passed there
+- Review Validator pass 1 at 3340f843 (fresh-context subagent): clean; confirmed every #127 rule
+  survives the port into the core and both sides of the 3340f843 merge are intact
+- Review Validator passes 2–6 over the review's own fixes (3340f843..f44c4a2b): pass 2 clean;
+  pass 3 and 4 each found a write-scope path reading that loosened a decision, fixed in 63d3ddc1
+  and 381256bb; pass 5 found a doc gap and a weak assertion, fixed in f44c4a2b; pass 6 clean
+- Write-scope tightening: 3,000 randomized path probes compared old and new decisions — none
+  looser, none changed on paths without `..` or link text holding `..`, no write allowed that
+  lands outside the checkout
+
+### Result
+- Status: pending
+- Reviewed implementation commit: f44c4a2beaf3a6008029907bab6e94356ecb2335
+- Base commit: d8ad5fa0017e5f7e12084f51f3863f9810178a49
 
 ## Not tested
 
@@ -551,6 +573,16 @@ A synthetic provider with none of these safeguards proves the floor in tests.
   still names no harness; `appRoot` left the context. `globals/system/safeguards` joined
   POLICY_ENTRIES. Main's own push-guard and write-scope checks pass against the core, and the
   characterization set still matches all 58 recorded decisions.
+- 2026-12-07 (review): The owner chose to fix two pull request review findings in this plan
+  rather than separately. The write-scope check resolved a file path lexically before following
+  links, so `<repo>/link/../x` with `link` pointing outside was allowed as inside the repo while
+  the write landed outside; main's old hook had the same gap, and a fix on main would have touched
+  the file this plan deletes. The core now judges a path holding `..` both as the OS walks it and
+  as text (Claude Code's Write drops `x/..` first) and keeps the stricter answer, which tightens
+  only paths where a link precedes `..`. Validator passes caught two loosening mistakes in the
+  first versions (backslash split on POSIX, and judging only the OS reading); both are fixed. The in-process bridge's timeout now stops the core's whole
+  process group on POSIX, so a `git` the core waits on does not outlive it, instead of leaving that
+  to the OpenCode plan.
 
 ## Documentation impact
 
