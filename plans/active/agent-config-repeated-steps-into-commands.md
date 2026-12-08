@@ -319,6 +319,12 @@ Checks at 1a613633:
       sets `TMPDIR` (which also reached `git -C $TMPDIR/…`) — fixed (18a081b)
 - [x] A linked worktree of a real repo placed under a temp folder was trusted as a throwaway push
       target, so `git push . HEAD:main` there wrote the real repo's `main` unprompted — fixed (6224a32)
+- [x] Matching rewrite keywords only where a command starts missed redirect, quoted-value, and
+      option prefixes (`2>/dev/null source f`), so delete variables resolved after an unseen rewrite — fixed (746ccec)
+- [x] `TMPDIR[0]=.`, `printf -vTMPDIR`, and a sourced file could set TMPDIR while `$TMPDIR` was
+      still read as the temp folder — fixed (746ccec)
+- [x] Quoted or escaped builtins (`'source'`, `so\urce`, `$S ./f`) still let delete variables resolve — fixed (746ccec)
+- [x] Docs said resolution stops when a command sets `IFS`; the code stops when it names it — docs reworded (746ccec)
 
 ## Decision Log
 
