@@ -1,0 +1,13 @@
+{
+  "path": ["git", "trust"],
+  "kind": "command",
+  "title": "Trust repo hooks",
+  "description": "Let agent Git commands run this repo's own hooks, which can run outside the sandbox",
+  "order": 50,
+  "usage": "roborepo git trust [path]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/git-hook-trust.mjs",
+    "export": "gitTrustCommand"
+  }
+}

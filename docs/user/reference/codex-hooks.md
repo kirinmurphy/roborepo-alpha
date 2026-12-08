@@ -132,8 +132,9 @@ Codex through command rules and hooks:
 | `ask` | Native `prompt` command rule; the permission hook defers to Codex's approval flow |
 
 A single generic feature-branch push is the exception to confirmation: the approval hook delegates to
-the protected-branch guard. Protected branches, force pushes, and unverified push targets remain
-blocked. A matching personal ask rule keeps the confirmation, including
+the protected-branch guard. Protected branches, force pushes, unverified push targets, and a push to
+a repo in a folder on this machine (whose own hooks would run) remain blocked. The repo hooks an
+agent Git command fires run only in a repo trusted with `roborepo git trust`, as for Claude. A matching personal ask rule keeps the confirmation, including
 a rule for the exact `git push` prefix. Chained pushes defer to native approval so later commands retain
 their own restrictions. If the guard is missing or inconclusive for a matched generic push,
 the permission hook denies it.

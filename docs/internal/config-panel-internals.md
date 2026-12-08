@@ -344,6 +344,11 @@ every provider renders them; `delete-files` and `switch-branches` depend on the 
 | `apply-roborepo-update` | New, default `allow`; `allowGuardedByHook` | `roborepo update`, split from `mutate-harness-config` so agents can update after a merge. `protected-branch-push.mjs` asks (Codex: refuses) while the permission policy in the application folder differs from what the last update applied (`hook-snapshot.mjs` `POLICY_ENTRIES`) |
 | `switch-branches` | Default stays `ask` | `git checkout *` and `git switch *` are now in `excludedCommands`, because the desktop app runs sandboxed commands without consulting ask rules. `protected-branch-push.mjs` denies, not asks, a move of a checkout on a protected branch and creating and checking out a branch in the primary checkout; its deny outranks this ask |
 
+`roborepo git trust` and `git untrust` sit in `mutate-harness-config` (ask) and in
+`ROBOREPO_UNSANDBOXED_SUBCOMMANDS`: they write the trust file in each harness home, which the
+sandbox refuses so that an agent cannot trust a repository by itself. The read-only
+`roborepo git trusted` is listed by name in `inspect-install` (allow).
+
 `plan-store-commands` (which includes `plans validate` and `plans repair`) and `plan-lifecycle`
 (`roborepo plans sync-base` and `stop-servers`) together pre-approve every plans subcommand a plan
 workflow runs. They are two of the four guarded allow behaviors whose commands run outside the shell

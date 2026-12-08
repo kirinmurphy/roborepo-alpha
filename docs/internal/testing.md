@@ -73,8 +73,9 @@ A clone that has not run the installer skips the check until this runs:
 git config core.hooksPath scripts/git-hooks
 ```
 
-Agent pushes reach the hook through RoboRepo's agent `pre-push`, which chains to it (see
-`docs/internal/hooks-internals.md`).
+Agent pushes reach the hook through RoboRepo's agent `pre-push`, which chains to it only once this
+repository is trusted (`roborepo git trust` in the primary checkout; see
+`docs/internal/hooks-internals.md`). Until then an agent push skips the check, and CI is the gate.
 
 Portal UI specs retry once on CI (`retries` in `scripts/test/portal-ui/playwright.config.mjs`). The
 `list` reporter marks a test that passed on retry as flaky; that marker is the only signal of a new
@@ -205,10 +206,11 @@ should still remove what it creates.
 
 ## Sandbox Notes
 
-Codex sandboxes can block checks that are valid on the host machine:
+Codex and Claude sandboxes can block checks that are valid on the host machine:
 
 | Symptom | Action |
 | --- | --- |
+| `scripts/test/agent-git-hook-trust-check.mjs` cannot write `.git/config` under the checkout's `.tmp/` | Rerun it outside the sandbox. Its fixtures cannot use the system temp folder, because the agent Git hooks never trust a checkout there, and Claude's sandbox refuses Git metadata inside the checkout. CI runs it unsandboxed. |
 | `npm pack` reports it could not write `~/.npm/_logs` | Rerun `npm run test:package-install` once outside the sandbox. |
 | localhost bind or fetch returns `EPERM` | Rerun the `roborepo web` or `curl` smoke outside the sandbox. |
 | `roborepo harness refresh` cannot write `~/.roborepo/harnesses/state.json` | Rerun it outside the sandbox when validating real machine state. |

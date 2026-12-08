@@ -51,7 +51,12 @@ for (const name of ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_
 gitEnv.ROBOREPO_STATE_ROOT = seedHookSnapshot(path.join(tmp, "default-state"));
 // An agent shell carries the core.hooksPath override itself; the "human" git here must not.
 for (const key of Object.keys(gitEnv)) if (/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(key)) delete gitEnv[key];
-fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
+// origin's address is hosted, as the guard sees it: a push into a folder on this machine asks,
+// because the receiving repository's hooks would run. This test's own transfers rewrite that
+// address to a local bare repository through the global config, which the guard does not read.
+const hostedOrigin = "https://example.invalid/remote.git";
+const hookGlobalConfig = path.join(tmp, "hook.gitconfig");
+fs.writeFileSync(hookGlobalConfig, "");
 const agentEnv = { ...gitEnv, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: gitHooks };
 
 function git(cwd, args, env = gitEnv) {
@@ -68,7 +73,8 @@ const work = path.join(tmp, "work");
 gitOk(tmp, "init", "-q", "--bare", "-b", "trunk", remote);
 gitOk(tmp, "init", "-q", "-b", "main", work);
 gitOk(work, "commit", "-q", "--allow-empty", "-m", "init");
-gitOk(work, "remote", "add", "origin", remote);
+fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, `[url "${remote}"]\n\tinsteadOf = ${hostedOrigin}\n`);
+gitOk(work, "remote", "add", "origin", hostedOrigin);
 gitOk(work, "push", "-q", "origin", "main", "main:trunk");
 gitOk(work, "remote", "set-head", "origin", "trunk");
 gitOk(work, "branch", "-q", "--set-upstream-to=origin/main");
@@ -103,7 +109,7 @@ function hookInput(command, { cwd = work, toolName = "Bash", key = "command", ev
 }
 
 function hookEnvironment(env) {
-  return { ...gitEnv, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ...env };
+  return { ...gitEnv, GIT_CONFIG_GLOBAL: hookGlobalConfig, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ...env };
 }
 
 function decideInProcess(command, options) {
@@ -785,6 +791,49 @@ for (const [key, value] of [
 }
 assert.equal(decide("git push origin feat"), "allow", "with the keys unset the push is verified again");
 
+// A push into a repository on this machine runs that repository's receiving hooks outside the
+// sandbox, so it asks however the address reaches a folder. A hosted address stays verified.
+{
+  const localDecisions = (setup, command, why) => {
+    gitOk(work, "remote", "add", "mirror", "https://example.invalid/mirror.git");
+    gitOk(work, "update-ref", "refs/remotes/mirror/trunk", "HEAD");
+    gitOk(work, "symbolic-ref", "refs/remotes/mirror/HEAD", "refs/remotes/mirror/trunk");
+    // Control: with only the hosted address the same push is verified, so the ask below comes
+    // from the local address alone.
+    assert.equal(decide(command), "allow", `hosted control for: ${why}`);
+    setup();
+    assert.equal(decide(command), "ask", why);
+    assert.equal(decide(command, { toolName: "exec_command", hookPath: codexHook, key: "cmd" }), "deny", `Codex denies: ${why}`);
+    gitOk(work, "remote", "remove", "mirror");
+  };
+  localDecisions(() => gitOk(work, "remote", "set-url", "mirror", remote), "git push mirror feat", "a bare repository in a folder");
+  localDecisions(() => gitOk(work, "remote", "set-url", "mirror", `file://${remote}`), "git push mirror feat", "a file:// URL");
+  localDecisions(() => gitOk(work, "config", `url.${remote}.insteadOf`, "https://example.invalid/mirror.git"), "git push mirror feat", "an insteadOf rewrite to a folder");
+  gitOk(work, "config", "--unset", `url.${remote}.insteadOf`);
+  localDecisions(() => {
+    gitOk(work, "config", "--add", "remote.mirror.pushurl", "https://example.invalid/mirror.git");
+    gitOk(work, "config", "--add", "remote.mirror.pushurl", remote);
+  }, "git push mirror feat", "a second pushurl that is a folder");
+  assert.equal(decide("git push origin feat"), "allow", "a hosted remote is still verified");
+  // Its default branch is unknown too, so the reason, not the decision, shows the local check ran.
+  const named = withEnvironment(hookEnvironment({}), () => decideHookInput(hookInput(`git push ${remote} feat`, {})));
+  assert.equal(named?.decision, "ask", "a folder named directly on the command line");
+  assert.match(named.reason, /on this machine, whose own hooks would run outside the sandbox/, "the ask names the local repository");
+
+  // A bare push goes to remote.pushDefault before branch.<b>.remote, as Git sends it. The checkout
+  // is on tracks-main, whose branch.<b>.remote is the hosted origin.
+  gitOk(work, "remote", "add", "mirror", remote);
+  gitOk(work, "config", "remote.pushDefault", "mirror");
+  assert.equal(decide("git push"), "ask", "local remote.pushDefault wins over a hosted branch.<b>.remote");
+  // The protected-branch check reads that remote's default branch, here tracks-main.
+  gitOk(work, "remote", "set-url", "mirror", "https://example.invalid/mirror.git");
+  gitOk(work, "update-ref", "refs/remotes/mirror/tracks-main", "HEAD");
+  gitOk(work, "symbolic-ref", "refs/remotes/mirror/HEAD", "refs/remotes/mirror/tracks-main");
+  assert.equal(decide("git push"), "deny", "the pushDefault remote's default branch is protected");
+  gitOk(work, "config", "--unset", "remote.pushDefault");
+  gitOk(work, "remote", "remove", "mirror");
+}
+
 // pre-push backstop: git hands it the real destination refs.
 gitOk(work, "switch", "-q", "-c", "feature");
 gitOk(work, "commit", "-q", "--allow-empty", "-m", "work");
@@ -878,7 +927,9 @@ assert.equal(r.status, 0, `a human merge is not affected: ${r.stderr}`);
 gitOk(work, "switch", "-q", "feature");
 gitOk(work, "branch", "-q", "-D", "master", "side");
 
-// The repo's own hooks still run under the override, from .git/hooks or its own core.hooksPath.
+// The repo's own sandboxed-only hooks still run under the override, from .git/hooks or its own
+// core.hooksPath. Hooks an unsandboxed command fires (pre-push here) run only in a trusted
+// repository; agent-git-hook-trust-check.mjs covers that.
 const log = path.join(tmp, "hook.log");
 const repoHook = (dir, name) => {
   fs.mkdirSync(dir, { recursive: true });
@@ -888,8 +939,10 @@ repoHook(path.join(work, ".git", "hooks"), "pre-push");
 repoHook(path.join(work, ".git", "hooks"), "pre-commit");
 gitOk(work, "commit", "-q", "--allow-empty", "-m", "chained");
 assert.equal(git(work, ["commit", "-q", "--allow-empty", "-m", "chained"], agentEnv).status, 0);
-assert.equal(git(work, ["push", "-q", "origin", "feature"], agentEnv).status, 0);
-assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").slice(-2), ["pre-commit 0", "pre-push 1"], "repo hooks chained, with pre-push stdin intact");
+r = git(work, ["push", "-q", "origin", "feature"], agentEnv);
+assert.equal(r.status, 0, r.stderr);
+assert.match(r.stderr, /skipped this repository's pre-push hook/, "an untrusted repository's pre-push is skipped and says so");
+assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").slice(-2), ["pre-commit 0", "pre-commit 0"], "pre-commit chained; pre-push skipped");
 
 const customHooks = path.join(work, ".custom-hooks");
 repoHook(customHooks, "pre-commit");

@@ -661,9 +661,12 @@ function currentBranch(cwd) {
   return git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
 }
 
+// The remote a bare `git push` uses, in Git's own order: branch.<b>.pushRemote, remote.pushDefault,
+// branch.<b>.remote, then origin.
 function defaultRemote(cwd, branch) {
-  return (branch && (git(cwd, ['config', `branch.${branch}.pushRemote`]) || git(cwd, ['config', `branch.${branch}.remote`])))
+  return (branch && git(cwd, ['config', `branch.${branch}.pushRemote`]))
     || git(cwd, ['config', 'remote.pushDefault'])
+    || (branch && git(cwd, ['config', `branch.${branch}.remote`]))
     || 'origin'
 }
 
@@ -767,7 +770,8 @@ function classifyPush(cwd, args) {
   return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
 }
 
-// An ask when this repository's own config names a program the push would run, else null. A
+// An ask when this repository's own config names a program the push would run, or when the push
+// lands in a repository on this machine, else null. A
 // verified push says the destination refs are safe; it says nothing about a program an agent wrote
 // into `.git/config`, which Git runs outside the sandbox when the push does. Keys from the
 // developer's global config and from RoboRepo's own agent settings do not count: only the local and
@@ -780,7 +784,28 @@ function localTransport(cwd, remote) {
   // A helper address (`ext::sh -c …`) is a command line of its own.
   const helper = git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
   if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
+  // A push into a repository on this machine runs that repository's own receiving hooks, outside
+  // the sandbox. `ls-remote --get-url` applies insteadOf and legacy remote files; the push URLs
+  // apply pushInsteadOf.
+  const addresses = [
+    ...git(cwd, ['ls-remote', '--get-url', remote]).split('\n'),
+    ...git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n'),
+  ].filter(Boolean)
+  const localAddress = addresses.find((address) => isLocalAddress(cwd, remote, address))
+  if (localAddress) return ask(`\`${remote}\` is the repository at \`${localAddress}\` on this machine, whose own hooks would run outside the sandbox`)
   return null
+}
+
+// A copy of isLocalGitRemote and its plain-word rule (modules/repositories/git-exec.mjs): this hook
+// imports only Node's own modules. A path, a `file:` URL, or a Windows drive path is local; anything
+// with a colon before its first slash (`scheme://`, `helper::`, scp-style `host:path`) is not.
+function isLocalAddress(cwd, remote, address) {
+  const local = /^file:/i.test(address) || /^[A-Za-z]:[\\/]/.test(address) || !/^[^/]*:/.test(address)
+  if (!local) return false
+  // `ls-remote --get-url` echoes back a name it does not know; that is a folder only when one of
+  // the two names Git tries exists.
+  const plainWord = address === remote && !/[\\/]|^\./.test(address)
+  return !plainWord || [address, `${address}.git`].some((name) => fs.existsSync(path.resolve(cwd, name)))
 }
 
 // REST paths and GraphQL mutations that merge. Agents never merge (merge-pull-requests), and the

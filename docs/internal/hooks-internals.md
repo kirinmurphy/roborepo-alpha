@@ -196,7 +196,14 @@ the push would run: `remote.<name>.receivepack` or `uploadpack`, `core.sshComman
 `core.alternateRefsCommand`, `core.askPass`, a credential helper, a `protocol.*.allow` entry, or a helper push
 address such as `ext::`. Claude then asks and Codex denies; the same keys in your global config
 change nothing. A repository that sets one of them locally on purpose (a per-repo deploy key through
-`core.sshCommand`) prompts on every agent push. Only explicit allow/deny results are accepted; missing, failed, timed-out,
+`core.sshCommand`) prompts on every agent push. It also withholds the allow when the push lands in a
+repository on this machine, whose own receiving hooks would run outside the sandbox: any address of
+the remote (`git ls-remote --get-url`, which applies `insteadOf`, and every push URL from
+`git remote get-url --push --all`) that is a path, a `file:` URL, or a Windows drive path. A plain
+word Git only echoed back counts only when a folder `<word>` or `<word>.git` exists, the rule
+`localRemoteRefusal` in `modules/repositories/git-exec.mjs` uses for RoboRepo's own transfers. A bare
+`git push` picks its remote in Git's order: `branch.<b>.pushRemote`, `remote.pushDefault`,
+`branch.<b>.remote`, then `origin`. Only explicit allow/deny results are accepted; missing, failed, timed-out,
 or inconclusive results deny that matched push. Chained non-push commands cannot inherit approval.
 Other matching ask rules preserve confirmation, and any matching deny wins over allow or ask.
 
@@ -354,6 +361,35 @@ chain resolves the repository's own hooks directory from `core.hooksPath` in eve
 `command`, falling back to `<git-common-dir>/hooks`, and `exec`s that directory's hook of the same
 name, so the repository hook's exit status decides the operation.
 
+Claude runs agent `git push`, `pull`, `fetch`, `checkout` and `switch` outside its sandbox
+(`excludedCommands`), and the repository's hooks, with every file they call, live where the agent
+edits. So for the ten hooks those commands fire (`pre-push`, `pre-merge-commit`,
+`prepare-commit-msg`, `commit-msg`, `post-merge`, `pre-rebase`, `post-checkout`, `post-commit`,
+`post-rewrite`, `pre-auto-gc`), the chain runs the repository's hook only when all of these hold:
+
+| Check | Why |
+| --- | --- |
+| The real path of the Git common directory is a line of `roborepo-trusted-git-hooks` beside the agent hooks folder (`~/.claude/roborepo-trusted-git-hooks`) | `roborepo git trust` writes it, outside the sandbox and behind a prompt; agents cannot write a harness home. One entry covers every worktree |
+| The checkout's top level is a `worktree` entry of `git worktree list --porcelain` (real paths compared), and holds no newline | A `.git` file or link can name any Git directory; Git builds that list only from the common directory and each worktree's own record |
+| The top level is outside the folders every session's sandbox may write: `/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `<home>/.roborepo/scratch`, `<home>/Library/Application Support/Claude/side-session-notes` | An agent in another session could create or recreate a recorded worktree there. `agent-git-hook-trust-check.mjs` keeps the list covering the manifest's `temporaryLocations` |
+
+`<home>` is the folder two levels above the hooks folder, with `..` applied before links are
+resolved, so a linked `~/.claude` still yields the real home folder. A missing or unreadable trust
+file trusts nothing. Otherwise the chain skips the hook and prints to standard error:
+
+```text
+roborepo: skipped this repository's pre-push hook (agent Git commands run it outside the sandbox).
+Run `roborepo git trust` to let agents run this repository's hooks.
+```
+
+A hook cannot tell whether the command that fired it is sandboxed, so an agent `git commit` in an
+untrusted repository skips `prepare-commit-msg`, `commit-msg` and `post-commit` too. `pre-commit`,
+`applypatch-msg`, `pre-applypatch` and `post-applypatch` fire only for sandboxed commands and chain
+as before. RoboRepo's own checks in the agent hooks run whatever the trust state. A prefixed command
+(`HOME=… git pull`, `GIT_CONFIG_COUNT=0 git fetch`, `git -c core.hooksPath=… fetch`) can move or
+bypass the chain, and is safe only because Claude's `excludedCommands` does not match it, so it runs
+in the sandbox (measured for `git fetch` on Claude Code 2.1.309).
+
 The checks: `pre-commit` and `pre-merge-commit` refuse a hand-made commit in the plans store
 (`plans-store.sh`); `pre-merge-commit`, `pre-commit` (while `MERGE_HEAD` exists), and `pre-rebase`
 refuse a merge commit on, finishing a merge on, or a rebase of, a protected branch (`protected-branch.sh`: main, master, each remote's recorded default branch, and
@@ -371,5 +407,6 @@ The agent `pre-push` refuses pushes to protected branches and force pushes, then
 lines on stdin to the chain. In this repository the chained target is `scripts/git-hooks/pre-push`,
 which the installer turns on with `git config core.hooksPath scripts/git-hooks` (local scope, shared
 by every linked worktree). It runs `scripts/test/pre-push-check.sh`: doctor, the docs reference check, and
-`git diff --check` over each pushed ref's new commits. A push from the user's own terminal runs the
-same hook directly, without the agent checks. `docs/internal/testing.md` describes the check.
+`git diff --check` over each pushed ref's new commits. An agent push reaches it only once this
+repository is trusted. A push from the user's own terminal runs the same hook directly, without the
+agent checks. `docs/internal/testing.md` describes the check.

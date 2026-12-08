@@ -431,6 +431,20 @@ The portal shows the same status: a one-time notice on the
 [Plans page](plans-portal.md#branch-protection-notice) and a **Branch protection** panel on each
 [Home repo card](repositories.md#branch-protection).
 
+## Repo hooks for agents
+
+Agent `git push`, `pull`, `fetch`, `checkout` and `switch` can run outside the sandbox, so the repo
+hooks they fire run for agents only in a repo you trust. Your own terminal always runs them.
+
+| Command | Behavior |
+| --- | --- |
+| `roborepo git trust [path]` | Trusts the repo at `path` (default: the current one), every worktree included, for every installed harness. Prints that agents can then run its hooks, and every file they call, outside the sandbox. Prompts, and runs outside the sandbox: agents cannot trust a repo on their own |
+| `roborepo git untrust [path]` | Stops trusting it. Prompts |
+| `roborepo git trusted [--json]` | Lists trusted repos by their Git folder. Agents may run it |
+
+The list is a file beside each harness's agent Git hooks (`~/.claude/roborepo-trusted-git-hooks`);
+uninstall removes it. [Claude hooks](claude-hooks.md) describes what an untrusted repo skips.
+
 ## GitHub agent identity
 
 The optional `github-agent-identity` package lets Claude and Codex act on GitHub as a separate bot

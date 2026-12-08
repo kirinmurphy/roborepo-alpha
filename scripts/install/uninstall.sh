@@ -57,6 +57,7 @@ fi
 while IFS=$'\t' read -r _id home_path _present _display_name _root_config_path _confidence; do
   [[ -z "${home_path}" ]] && continue
   remove_skill_links "${home_path}/skills"
+  remove_trusted_git_hooks "${home_path}"
 done < <(harness_detected_rows)
 
 remove_file_if_repo_symlink "${HOME}/.local/bin/roborepo" "${repo_root}/bin/roborepo"

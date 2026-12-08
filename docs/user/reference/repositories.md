@@ -476,7 +476,8 @@ hook shows **Automatic worktree cleanup is off** in its footer. **Turn on automa
 confirms the worktree folder (proposed as the deepest folder holding the repository's worktrees,
 outside `.claude/worktrees/`) and installs the hook; **Dismiss** hides the offer for that
 repository. If another tool's `post-merge` hook is already installed, the dialog shows the line to
-add to it.
+add to it. The hook runs for an agent's `git pull` only in a repo trusted with `roborepo git trust`;
+a pull from your own terminal always runs it.
 
 A hook installed before the plan-suite package is enabled keeps working: a worktree whose active or review
 plan names it waits for `/plan-close`. A plan that does not name its worktree cannot protect
