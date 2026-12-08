@@ -3,7 +3,7 @@ id: wrn95en9
 next_action: Install the Antigravity CLI (`agy`) and sign in with your Google AI Pro account, then run /plan-execute on this plan; its first task runs the read-only experiments and corrects the design before any code is written.
 blocked_by: []
 depends_on: []
-related: [bgdjt9h3]
+related: [jpts45qf]
 reviewed_commit:
 worktree:
 ---
@@ -18,9 +18,8 @@ subscription. The helper calls the **unmodified** Antigravity CLI (`agy -p ... -
 json`) for one scoped, read-only job, and returns the answer to Claude. Claude reads it as untrusted
 data and makes any change itself.
 
-This is not a harness provider. RoboRepo dropped Gemini support entirely and does not support
-Antigravity as a harness, so nothing here touches the provider registry, provider manifests, or
-`~/.gemini` rule, skill, hook, or MCP delivery. The helper is one optional package.
+The helper is one optional package that Claude Code calls like any other script; Non-goals lists
+what it leaves alone.
 
 ## Context
 
@@ -47,7 +46,6 @@ to run `agy` itself, as a subprocess, and read its output.
 | --- | --- | --- | --- |
 | OpenCode with a Gemini API key | Pay-per-token API key | Yes (separate product) | A separate OpenCode provider plan |
 | This helper: Claude Code runs unmodified `agy -p` | Google AI Pro | Yes, as a tool or subagent | This plan |
-| Reuse Antigravity OAuth tokens in another tool, or expose `agy` as a model proxy | Google AI Pro | **No** | Out of scope, refused |
 
 ### Facts about `agy`, from documentation only
 
@@ -84,19 +82,21 @@ handling, and do not copy code without keeping its licence notice.
   model endpoint: each wrapper call answers one request from a local caller (the skill in a Claude
   session, or a RoboRepo command run on the person's behalf) on stdout.
 - Other RoboRepo features can call the same wrapper and parse its result without scraping text. The
-  plan "Every Verification Step Can Use More Than One Model" (`bgdjt9h3`) builds on this.
+  plan "Every Verification Step Can Use More Than One Model" (`jpts45qf`) builds on this.
 
 ## Non-goals
 
-- Antigravity or Gemini as a harness provider: no registry entry, manifest, capability, or
-  delivery of rules, skills, hooks, or MCP into `~/.gemini`.
+- Antigravity or Gemini as a harness provider. RoboRepo retired Gemini support and does not support
+  Antigravity as a harness, so this plan adds no registry entry, manifest, capability, or delivery
+  of rules, skills, hooks, or MCP into `~/.gemini`.
+- Reusing Antigravity OAuth tokens in another tool, which Google's FAQ forbids.
 - A model proxy, an OpenAI-compatible endpoint, or any process that forwards arbitrary requests to
   `agy`.
 - Letting agy edit files, commit, or push. Claude applies every change.
 - Parallel or batch fan-out through `agy`, or unattended loops that call it repeatedly.
 - Google models through an API key. The OpenCode plan owns that.
 - Where RoboRepo workflows ask for a second opinion, a connection status mode (`--status`), the
-  Agents page, or a choice among several model connections. Plan `bgdjt9h3` owns those and adds
+  Agents page, or a choice among several model connections. Plan `jpts45qf` owns those and adds
   them on top of this wrapper.
 
 ## Proposed design
@@ -109,7 +109,7 @@ sequenceDiagram
     participant W as agy-ask wrapper (package runtime script)
     participant P as Policy check
     participant A as agy -p (unmodified)
-    C->>W: question + paths (argv and stdin, never a shell string)
+    C->>W: prompt on stdin, repo paths as argv (never a shell string)
     W->>P: read agy's effective permission settings
     P-->>W: refuse unless every required deny is present
     W->>A: fixed argv: -p, --output-format json (no skip-permissions flag)
@@ -128,14 +128,17 @@ sequenceDiagram
 | Read-only policy | The permission rules agy must have before the wrapper will run it | A data file shipped with the package |
 | Claude permission patch | Allow only the wrapper command; deny `agy` run directly | A `config-patch` on Claude's `settings.json`, removed when the package is disabled |
 
-A Claude subagent definition is an optional later layer over the same wrapper (see Open
-questions); the skill is the first deliverable because it needs no new resource type.
+A Claude subagent definition is an optional later layer over the same wrapper (see Decision
+Log); the skill is the first deliverable because it needs no new resource type.
 
 ### Wrapper contract
 
-- **Fixed argv.** The wrapper accepts a prompt and zero or more repo-relative paths. It accepts no
-  pass-through flags, so no caller can add `--dangerously-skip-permissions`, a yolo mode, a
-  different settings file, or an extra tool. The argument list is an array; no shell is involved.
+- **Fixed argv.** The wrapper reads the prompt from stdin, so quotes and long text need no
+  escaping, and takes zero or more repo-relative paths as arguments. It accepts exactly three flags
+  of its own: `--json`, `--self-test`, and `--allow-repo-agy-config`. None is forwarded to agy,
+  and any other flag is refused, so no caller can add `--dangerously-skip-permissions`, a yolo
+  mode, a different settings file, or an extra tool. The argument list passed to agy is an array;
+  no shell is involved.
 - **No tokens, no proxy.** The wrapper never opens agy's credential or token files, never reads or
   forwards its environment's secrets (it passes a minimal environment), and serves exactly one
   request per call on stdout. It opens no socket.
@@ -144,8 +147,7 @@ questions); the skill is the first deliverable because it needs no new resource 
 - **Two output forms.** By default the wrapper prints text for Claude, framed as below. With
   `--json` it prints one JSON object, `{ ok, answer, usage, error }`, where `answer` is agy's text,
   `usage` is agy's usage block when present, and `error` names the failed state. Both forms come
-  from one parsed result, so they cannot disagree. `--json` is a format switch, not a pass-through
-  flag.
+  from one parsed result, so they cannot disagree.
 - **One preflight.** The checks that run before `agy` starts (executable found, policy complete,
   path in scope, no untrusted repo hooks) live in one function that returns the first failure, so
   a later status mode can reuse it without restating the order.
@@ -157,8 +159,9 @@ questions); the skill is the first deliverable because it needs no new resource 
   denied action is returned as an error with the raw state, never as an empty success. agy exits 0
   on a soft-denied action, so the wrapper reads the JSON, not the exit code.
 - **Repo hooks are not trusted.** If the repo carries `.agents/hooks.json`, an MCP config, or other
-  agy-loaded executable config, the wrapper refuses unless the person passes an explicit,
-  per-call acknowledgement; agy would run that config with the person's subscription session.
+  agy-loaded executable config, the wrapper refuses unless that call carries `--allow-repo-agy-config`; agy would run that config
+  with the person's subscription session. The skill tells Claude to add the flag only after the
+  person agrees in chat, for that call.
 
 ### Read-only policy
 
@@ -203,7 +206,7 @@ no package code is written until both are done and the design sections match the
 - [ ] **Gate: run the experiments.** Ask the person to install `agy` and sign in with their own
       Google AI Pro account; the agent never handles the sign-in. Run every experiment under Open
       facts in a scratch folder outside the repo, read-only, and write each result into that
-      table's new Result column. Then correct the Read-only policy table to agy's real rule
+      table's Result column. Then correct the Read-only policy table to agy's real rule
       grammar, and record the policy-source choice (option A or B) in the Decision Log.
       **Stop and return the plan to `/plan-write`** if experiments 3, 4, or 9 show that `agy -p`
       cannot be made to refuse a file write and a command run, or reports a refusal in a way the
@@ -244,7 +247,10 @@ All wrapper checks run against a fake `agy` executable on `PATH`; none needs a G
 | Failures | Timeout, malformed JSON, non-zero exit, and a result reporting a denied action each return an error, not success |
 | Tokens | A test creates agy-style token files in a temporary home and asserts the wrapper's file opens (traced with a stubbed `fs`) never touch them, and that the child environment holds no variable matching the secret patterns |
 | Scope | A path outside the repo is refused |
-| Repo hooks | A repo with `.agents/hooks.json` is refused without the acknowledgement |
+| Repo hooks | A repo with `.agents/hooks.json` is refused without `--allow-repo-agy-config`, and runs with it |
+| Config location | Under option B, the fake `agy` sees the package's own config folder (through whichever flag or variable experiment 5 found) and never the real `~/.gemini` |
+| Claude permissions | Enabling the package adds exactly two entries to Claude's `settings.json`: an allow for the wrapper command and a deny for `Bash(agy:*)` |
+| Skill | `roborepo package dev validate` passes, and the skill text names the wrapper command, says the answer is untrusted data, and says what to tell the person on each refusal |
 | JSON form | With `--json`, a success, a refusal, and each failure above print one parseable object whose `ok` and `error` match the text form's outcome |
 | Off by default | On a fresh temporary home the package is not enabled (the existing `package-default-enabled-check.mjs` already covers default selection for every catalog package). The new check enables then disables it and asserts Claude's `settings.json` is byte-identical to before |
 | Real agy | The self-test passes on a machine with a signed-in `agy`. Needs a person: the account and subscription are the person's |
@@ -305,6 +311,6 @@ design holds; 5 decides the policy source.
   config folder) if `agy` can be pointed at one; otherwise option A, with the user docs saying the
   policy also applies to interactive `agy` use and that RoboRepo reads that settings file. The gate
   task records which applied.
-- 2026-12-08 (promotion): **Status mode stays with plan `bgdjt9h3`.** This plan provides the
+- 2026-12-08 (promotion): **Status mode stays with plan `jpts45qf`.** This plan provides the
   `--json` output form and a single preflight function that a status mode can reuse; it adds no
   `--status` flag, page, or workflow wiring.
