@@ -44,8 +44,9 @@ switch (`generated/codex/rules/roborepo.rules`); whether an approved Codex comma
 outside its sandbox is not verified here. The chain change applies to both harnesses either way.
 
 The **push guard** is RoboRepo's PreToolUse hook for shell commands that push, delete, merge or
-switch branches: `globals/system/hooks/claude/protected-branch-push.mjs`, with a byte-identical
-Codex copy at `globals/harnesses/codex/hooks/protected-branch-push.mjs`. It approves a push to a
+switch branches. Its decision code lives in `globals/system/safeguards/push-guard.mjs`; the Claude
+and Codex entries (`globals/system/hooks/claude/protected-branch-push.mjs` and
+`globals/harnesses/codex/hooks/protected-branch-push.mjs`) call it. It approves a push to a
 non-protected branch with no prompt.
 
 Related plans:
@@ -53,7 +54,7 @@ Related plans:
 | Plan | State | What it means here |
 | --- | --- | --- |
 | Stop agents from approving their own way out of the sandbox (`qvcupvu0`) | Completed and merged | It raised this gap during its validation and left it out of scope. Its decisions Q2 and Q3, cited below, are in the code on `main` |
-| Safeguards Run on Every Harness (`cngtkkqx`) | In review, not merged | It moves the push guard's decision code, `defaultRemote()` and `localTransport()` included, out of the two copies into one file, `globals/system/safeguards/push-guard.mjs`, which also imports only Node's own modules. This plan changes those two functions wherever they live when work starts; starting after that plan merges avoids a conflict across the whole file |
+| Safeguards Run on Every Harness (`cngtkkqx`) | Merged | It moved the push guard's decision code, `defaultRemote()` and `localTransport()` included, out of the two copies into one file, `globals/system/safeguards/push-guard.mjs`, which also imports only Node's own modules. This plan's guard changes live in that file |
 
 ## Goals
 
@@ -192,7 +193,8 @@ for sandboxed commands and chain as today.
 
 The push guard resolves the remote a push uses in `defaultRemote()`, but in the wrong order: it
 reads `branch.<b>.remote` before `remote.pushDefault`, where Git reads `branch.<b>.pushRemote`, then
-`remote.pushDefault`, then `branch.<b>.remote`, then `origin` (reproduced: with a hosted
+`remote.pushDefault`, then `branch.<b>.remote`, then the only remote when there is exactly one, then
+`origin` (reproduced: with a hosted
 `branch.<b>.remote` and a local `remote.pushDefault`, a bare `git push` went to the local one). This
 plan puts `defaultRemote()` in Git's order, which also fixes which remote's default branch the
 protected-branch check reads. The guard's `localTransport()` step then also asks (Codex: denies,
@@ -212,9 +214,8 @@ The word rule matters because `ls-remote --get-url` echoes back a remote name it
 such as `origin` in a repository with no remotes; Git fails that push anyway. The guard imports
 only Node's own modules, so the classifier and the word rule are copied, not imported.
 
-Today both functions sit in each of the two guard copies. Once Safeguards Run on Every Harness
-(`cngtkkqx`) merges they sit once, in `globals/system/safeguards/push-guard.mjs`, and the change
-is made there.
+Both functions sit once, in `globals/system/safeguards/push-guard.mjs`, where Safeguards Run on
+Every Harness (`cngtkkqx`) moved them, and the change is made there.
 
 ## Implementation plan
 
@@ -230,9 +231,8 @@ is made there.
       and the skip line, for the ten hooks named in the design; RoboRepo's own checks and the
       other four chained hooks unchanged
 - [x] Push guard: `defaultRemote()` in Git's order, and the local-address step in
-      `localTransport()`. Before Safeguards Run on Every Harness merges, change both copies
-      (`scripts/test/forge-provider-parity-check.mjs` keeps them identical); after it, change
-      `globals/system/safeguards/push-guard.mjs` once
+      `localTransport()`, in `globals/system/safeguards/push-guard.mjs` (made in both copies
+      first, then carried into that file when the review merged `main`)
 - [x] Register `scripts/test/agent-git-hook-trust-check.mjs` in `scripts/test/check-groups.json`
       and list it in `docs/internal/testing.md`
 - [x] Uninstall removes both trust files; cover it in `scripts/test/managed-uninstall-check.mjs`
@@ -421,6 +421,13 @@ None.
       fragment a forged folder could sit at; now read NUL-separated (`--porcelain -z`) — fixed (0bd7a9ea)
 - [x] `roborepo harness withdraw` removing the trust file had no assertion; added to
       `scripts/test/test-cli.sh` — fixed (0bd7a9ea)
+- [x] Merging `main` conflicted in both guard copies, which `main` turned into entries for
+      `globals/system/safeguards/push-guard.mjs`; the guard changes moved into that file, and
+      `main`'s three new safeguard checks gave `origin` a hosted address — resolved (3fc11f83)
+- [x] `docs/internal/hooks-internals.md` left the sole-remote step out of the push guard's remote
+      order — fixed in review (4ef32509)
+- [x] The plan's Context, Related plans and design still placed the guard in two copies, before
+      Safeguards Run on Every Harness merged — fixed in review (plan record)
 
 ### Verification
 - Validation: clean on pass 3 at 0bd7a9ea (fresh-context subagent); its one user-facing note, the
@@ -428,3 +435,10 @@ None.
 - `scripts/test/agent-git-hook-trust-check.mjs` passes at 0bd7a9ea outside Claude's sandbox, and
   failed against `main`'s chain and against each of its guards removed in turn
 - `scripts/test/test-cli.sh --quiet`: 426 passed, 0 failed at 0bd7a9ea
+- Review sync of `main` (73126dc3) at 3fc11f83, conflicts resolved by hand: protected-branch-push,
+  codex-command-permission, safeguard-characterization, safeguard-entries, safeguard-floor,
+  safeguard-bridge, forge-provider-parity, hook-policy-snapshot, core-hook-wiring,
+  agent-permission-defaults, managed-uninstall and codex-pretooluse-output checks pass;
+  `agent-git-hook-trust-check.mjs` passes outside Claude's sandbox
+- Review Validator pass at 3fc11f83 (fresh-context subagent): one actionable doc finding, fixed in
+  4ef32509, which changes prose only
