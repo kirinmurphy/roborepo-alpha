@@ -335,6 +335,9 @@ Checks at 1a613633:
 - [x] Counting each assigned name rescanned the whole command, so many distinct names took seconds — fixed (dea3c19)
 - [x] A temp repo whose `reftable/` linked into a real repo was trusted as a throwaway — fixed (dea3c19)
 - [x] Docs claimed writes "however spelled" were caught — docs reworded (dea3c19)
+- [x] A builtin with a redirect glued on (`eval>/dev/null`), zsh glob qualifiers after `)` or a
+      quote, the shell-set `_`, and bash `jobs -x` still let a delete variable be rewritten unseen — fixed (6039c1e)
+- [x] The syntax scans took quadratic time on long `{`/`(`/`${` input — fixed (6039c1e)
 
 ## Decision Log
 
