@@ -219,6 +219,11 @@ try {
   fs.symlinkSync(path.join(repoB, "deep"), path.join(repoA, "link-to-sibling-folder"));
   assert.equal(decide(repoA, `${repoA}${path.sep}link-to-sibling-folder${path.sep}..${path.sep}x.txt`), "ask", "`..` after a link into another checkout is judged where the write lands");
   assert.equal(decide(repoA, `${repoA}${path.sep}src${path.sep}..${path.sep}x.txt`), "allow", "`..` that stays in the checkout is still inside it");
+  if (process.platform !== "win32") {
+    // A backslash is a file-name character here, so this names one file inside the other checkout.
+    const backslashName = path.join(repoB, `x\\..\\..\\${path.basename(repoA)}\\f.txt`);
+    assert.equal(decide(repoA, backslashName), "ask", "a backslash in a name inside another checkout is not a separator");
+  }
   for (const target of [".github/workflows/ci.yml", ".claude/skills/x/SKILL.md", "src/settings.json", ".gitignore"]) {
     assert.equal(decide(repoA, path.join(repoA, target)), "allow", `${target} inside the checkout is an ordinary file`);
   }

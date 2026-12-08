@@ -263,7 +263,8 @@ function realpath(p, links = 0) {
 function physicalPath(p, links = 0) {
   const absolute = path.isAbsolute(p) ? p : `${process.cwd()}${path.sep}${p}`
   const { root } = path.parse(absolute)
-  const parts = absolute.slice(root.length).split(/[\\/]+/)
+  // Only Windows treats a backslash as a separator; elsewhere it is part of a file name.
+  const parts = absolute.slice(root.length).split(process.platform === 'win32' ? /[\\/]+/ : /\/+/)
   let current = root
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]
