@@ -73,9 +73,9 @@ Checked 2026-12-08 against its PyPI page:
 | --- | --- | --- |
 | `scripts/cli/package-audit.mjs` | Does not exist yet; the audit plan adds it | Calls the Cisco engine when it runs the audit |
 | `scripts/cli/package-audit-cisco.mjs` | Does not exist | New: detect, run, parse, and the install offer's state |
-| `scripts/cli/package-source-command.mjs` | `package source add` and `package install` commands; has `interactive(flags)` and `confirm()` built on `confirmYesNo` from `scripts/cli/prompts.mjs` | Asks the one-time question |
+| `scripts/cli/package-source-command.mjs` | `package source add` and `package install` commands; has `interactive(flags)`, and `confirm()`, which calls `confirmYesNo` from `scripts/cli/prompts.mjs` with a default of no | Asks the one-time question through `confirmYesNo` with a default of yes, since `confirm()` would ask `[y/N]` |
 | `portal/config/panels.js` (`createAddSourceDialog`), `portal/config/templates.js`, `portal/config/app.js` | The add-source and install dialogs | Show the offer as a checkbox |
-| `scripts/cli/portal-routes-packages.mjs` | Serves add-source (git sources through `runPackageServiceInChild`) and install routes | Passes the checkbox answer through |
+| `scripts/cli/portal-routes-packages.mjs` | Serves add-source (git sources through `runPackageServiceInChild`) and install routes (in the server process today; the audit plan moves them into the child runner) | Passes the checkbox answer through |
 | `scripts/cli/package-provenance-doctor.mjs` | `doctor --installed` package findings as `fail` or `hint` | Adds the scanner hint |
 
 ## Goals
@@ -125,36 +125,46 @@ accepted on confirm, and a `critical` one is refused without `--allow-critical`.
 
 ### Offering the install once
 
+The normal case: the user adds a GitHub source or installs a third-party package for the first
+time, has no scanner, and is in a terminal.
+
 ```mermaid
-flowchart TD
-    A[First package source add of a GitHub source,<br>or first install of a third-party package] --> B{skill-scanner on PATH?}
-    B -- yes --> Z[No question; the audit runs it]
-    B -- no --> C{Offer already answered?}
-    C -- yes --> Y[No question; engine status says skipped]
-    C -- no --> D{Interactive run?}
-    D -- no: --json, --yes, no terminal --> Y
-    D -- yes --> E["Ask: Install Cisco skill-scanner for extra checks? [Y/n]"]
-    E -- no --> F[Record declined] --> Y
-    E -- yes --> G{uv on PATH?}
-    G -- yes --> H[uv tool install cisco-ai-skill-scanner==2.3.3]
-    G -- no --> I{pipx on PATH?}
-    I -- yes --> J[pipx install cisco-ai-skill-scanner==2.3.3]
-    I -- no --> K[Print the command to run later] --> L
-    H --> L[Record answered]
-    J --> L
-    L --> M{skill-scanner on PATH now?}
-    M -- yes --> Z
-    M -- no --> N[Print why: install failed, or its folder is not on PATH] --> Y
+sequenceDiagram
+    participant U as User
+    participant C as package command
+    participant T as uv
+    participant A as package audit
+    U->>C: runs package source add, or package install, for a third-party package
+    C->>C: finds no skill-scanner on PATH and no recorded answer
+    C->>U: asks "Install Cisco skill-scanner for extra checks? [Y/n]"
+    U->>C: answers yes (or presses Enter)
+    C->>T: runs uv tool install cisco-ai-skill-scanner==2.3.3
+    T-->>C: reports the install finished
+    C->>C: records the answer as accepted and finds skill-scanner on PATH
+    C->>A: audits the package, now with the scanner
 ```
 
-What the diagram leaves out:
+Every other case:
+
+| Situation | What happens | Answer recorded |
+| --- | --- | --- |
+| `skill-scanner` already on `PATH` | No question; the audit runs it | Nothing |
+| Offer already answered | No question; engine status says the scanner was skipped | Unchanged |
+| Not interactive: `--json`, `--yes`, or no terminal | No question; engine status says skipped | Nothing |
+| User answers no | No install | `declined` |
+| Yes, no `uv` but `pipx` on `PATH` | Runs `pipx install cisco-ai-skill-scanner==2.3.3` | `accepted` |
+| Yes, neither `uv` nor `pipx` | Prints the pinned `uv tool install` command to run later | `accepted` |
+| Yes, the install fails, or succeeds but `skill-scanner` is still not on `PATH` | Prints why, and the fix (see below); the audit runs without the scanner | `accepted` |
+
+Details:
 
 - **When it asks.** The question comes before the preview's audit, so a yes covers the package the
   user is installing right now. `package source add`, `package install`, and
   `package install <source> --all` ask; `package update` does not, because the package was already
   installed.
 - **One answer ends the offer.** Yes or no, the answer is recorded and the question never returns.
-  A yes whose install fails prints the error and the command and is recorded too, so a broken
+  `accepted` means the user said yes, not that the scanner is installed. A yes whose install fails
+  prints the error and the command and is recorded too, so a broken
   Python setup does not turn into a question on every install. From then on, the engine status
   line and the doctor hint carry the suggestion.
 - **The record.** A small JSON file under the RoboRepo state root (`STATE_ROOT`),
@@ -179,8 +189,9 @@ ticked by default:
 - It appears in the add-source dialog for a GitHub location and in the install dialog for a
   third-party package, only while the offer is unanswered and the scanner is absent.
 - The dialog's request carries the checkbox value. The route records the answer (unticked is
-  declined) and, when ticked, runs the install before the add or install itself, in the package
-  service's child runner, as git work already does.
+  declined) and, when ticked, runs the scanner install before the add or install itself. Both run
+  in the package service's child runner: git add-source runs there today, and the audit plan moves
+  the install routes there.
 - Installing when neither `uv` nor `pipx` exists shows the command in the dialog's result.
 
 ### Doctor hint
@@ -271,6 +282,9 @@ None.
 - **2026-12-08: Cisco findings follow the same rules as RoboRepo's.** Its static and dataflow
   engines are deterministic and offline, like RoboRepo's rules, so their findings count the same way,
   including a critical refusal. Only the LLM review is capped at `high`, because it judges intent.
+- **2026-12-08: The portal asks too, as a checkbox ticked by default.** Decided by the user with
+  the one-time offer. A CLI-only offer, with the portal showing just the command, was smaller but
+  would leave portal-only users without the offer.
 - **2026-12-08: Any answer ends the offer.** A failed install is recorded too, so the question
   never repeats; the engine status and doctor hint keep the suggestion visible.
 
