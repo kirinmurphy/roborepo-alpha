@@ -322,6 +322,29 @@ The package works through these settings in agent shells only:
 It also adds a short rule to the agents' instructions: when `git` or `gh` fails authentication, the
 bot's token has likely expired, so the agent stops and asks you to rerun `roborepo git github setup`.
 
+## When a Safeguard Is Missing
+
+Some permission defaults are safe only because a safeguard backs them: `git push` needs no rule
+because the protected-branch hook checks where each push lands, and `rm` is allowed because the
+shell sandbox bounds it. A harness that lacks the safeguard gets a stricter setting instead, without
+you changing anything:
+
+| Harness lacks | Rendered for that harness |
+| --- | --- |
+| The protected-branch hook, or RoboRepo's environment for its agent shells | Pushing code asks; the GitHub bot does not loosen pushing, posting, or `gh api` |
+| The protected-branch hook | Merging pull requests and rewriting history ask, even if you allowed them |
+| An OS sandbox, including Claude's own with Shell sandbox set to deny | Deleting files asks |
+
+A rule never gets looser this way, and a rule you set stricter stays as you set it. Where a harness
+cannot ask, it denies instead. Each tightened row says which harness and why in `roborepo config
+status`, onboarding, and the Permissions panel in `/agents`. Claude and Codex lose nothing to this on
+RoboRepo's defaults; the one change you may see is Delete files asking after you turn Claude's shell
+sandbox off.
+
+If the protected-branch hook or the repository-scope hook cannot load the shared safeguards files
+it runs (`~/.claude/safeguards/`), or fails, it asks instead of staying silent: a hook that crashes
+lets the call through. Run `roborepo update` to restore the files.
+
 ## When Installed Hooks Run
 
 Claude Code has no per-hook approval like Codex's. Instead, an interactive session holds every hook

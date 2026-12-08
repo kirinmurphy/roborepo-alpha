@@ -5,7 +5,7 @@ import { repoRoot } from "./paths.mjs";
 import { writeRootConfig } from "./root-config-writes.mjs";
 import { commandOverridesPath, recordAppRoot } from "./state-paths.mjs";
 import { enabledAgentIdentityProviderIds } from "./agent-identity-package.mjs";
-import { listHarnessProviders } from "../harnesses/registry.mjs";
+import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
 import {
   resolveBehaviors,
   resolveArbitraryCommands,
@@ -79,18 +79,39 @@ function rendersPerRepository(adapter) {
   return typeof adapter.trustWorktreeFolder !== "function" || typeof adapter.writablePaths === "function" || typeof adapter.readOnlyPaths === "function";
 }
 
+// The rendered settings register the provider hooks whatever bundles are selected, so their files go
+// with every render. The entries load the safeguards core from <claude home>/safeguards and fail
+// closed without it, so a render installs any core file that is missing. It never replaces one that
+// exists: the base bundle's managed row owns updating it, under the person's conflict policy.
 function ensureClaudePermissionHookAssets(baseDir) {
-  const sourceDir = path.join(repoRoot, "globals", "harnesses", "claude", "hooks");
-  const destDir = path.join(baseDir, ".claude", "hooks", "provider");
+  copyFiles(path.join(repoRoot, "globals", "harnesses", "claude", "hooks"), path.join(baseDir, ".claude", "hooks", "provider"));
+  copyFiles(path.join(repoRoot, "globals", "system", "safeguards"), path.join(baseDir, ".claude", "safeguards"), { missingOnly: true });
+}
+
+// Copies each file in sourceDir into destDir, leaving anything at a destination that is not a file,
+// and with `missingOnly`, any file already there. Destinations are checked without following links,
+// so a dangling link counts as present and is never written through.
+function copyFiles(sourceDir, destDir, { missingOnly = false } = {}) {
   if (!fs.existsSync(sourceDir)) return;
-  if (fs.existsSync(destDir) && !fs.lstatSync(destDir).isDirectory()) return;
+  const destDirStat = lstatOrNull(destDir);
+  if (destDirStat && !destDirStat.isDirectory()) return;
   fs.mkdirSync(destDir, { recursive: true });
   for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const source = path.join(sourceDir, entry.name);
     const dest = path.join(destDir, entry.name);
-    if (fs.existsSync(dest) && !fs.lstatSync(dest).isFile()) continue;
+    const destStat = lstatOrNull(dest);
+    if (destStat && (missingOnly || !destStat.isFile())) continue;
     fs.copyFileSync(source, dest);
+  }
+}
+
+function lstatOrNull(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
   }
 }
 
@@ -105,11 +126,11 @@ export const CODEX_RULES_HOME_SUB = "rules/roborepo.rules";
 // checkout (an old install did that) is left alone, so this never writes into the repo; the install
 // step replaces that link. A link anywhere else (a dotfiles folder) is written through, like a real
 // folder. Returns whether the file changed.
-export function writeCodexRulesFile(codexHome, { manifest = loadPermissionManifest(), agentIdentityProviders = enabledAgentIdentityProviderIds() } = {}) {
+export function writeCodexRulesFile(codexHome, { manifest = loadPermissionManifest(), agentIdentityProviders = enabledAgentIdentityProviderIds(), provider = getHarnessProvider("codex") } = {}) {
   const file = path.join(codexHome, CODEX_RULES_HOME_SUB);
   const dir = path.dirname(file);
   if (linksIntoCheckout(dir)) return false;
-  const content = renderCodexRules(manifest, {}, { agentIdentityProviders });
+  const content = renderCodexRules(manifest, {}, { agentIdentityProviders, provider });
   const isFile = fs.existsSync(file) && fs.lstatSync(file).isFile();
   if (isFile && fs.readFileSync(file, "utf8") === content) return false;
   fs.mkdirSync(dir, { recursive: true });
@@ -132,7 +153,7 @@ function previewCodexRulesFile(provider, codexHome, { manifest, agentIdentityPro
     file,
     current: isFile ? fs.readFileSync(file, "utf8") : null,
     cwdDependent: false,
-    render: () => renderCodexRules(manifest, {}, { agentIdentityProviders }),
+    render: () => renderCodexRules(manifest, {}, { agentIdentityProviders, provider }),
   };
 }
 
@@ -189,7 +210,7 @@ export function renderPermissionsTo(
     writeRootConfig(provider.id, target.file, rendered);
     if (provider.id === "claude") ensureClaudePermissionHookAssets(baseDir);
     touched.push(target.file);
-    if (provider.id === "codex" && writeCodexRulesFile(target.homeDir, { manifest, agentIdentityProviders })) {
+    if (provider.id === "codex" && writeCodexRulesFile(target.homeDir, { manifest, agentIdentityProviders, provider })) {
       touched.push(path.join(target.homeDir, CODEX_RULES_HOME_SUB));
     }
   }

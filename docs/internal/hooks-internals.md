@@ -4,6 +4,76 @@ Implementation detail for the hooks roborepo installs: script locations, output 
 and harness-protocol findings. User-facing summaries are in
 [Claude Hooks](../user/reference/claude-hooks.md) and [Codex Hooks](../user/reference/codex-hooks.md).
 
+## Safeguards Core
+
+The push guard and the write-scope check decide once, in a harness-neutral core, and each harness
+runs that core through a thin entry that speaks its own hook protocol.
+
+```mermaid
+flowchart LR
+  CE["Claude entries<br/>hooks/protected-branch-push.mjs<br/>hooks/provider/repo-write-scope.mjs"] --> P
+  XE["Codex entry<br/>hooks/protected-branch-push.mjs<br/>+ codex-shell-identity.mjs"] --> P
+  P["claude-pretooluse.mjs<br/>hook input → request<br/>decision → answer"] --> C1[push-guard.mjs]
+  P --> C2[write-scope.mjs]
+  B["bridge.mjs<br/>(in-process hosts)"] --> K[bridge-child.mjs] --> C1
+  K --> C2
+```
+
+| File | Role |
+| --- | --- |
+| `globals/system/safeguards/push-guard.mjs` | `decideShellRequest(request, context)`: pushes, deletes, merges, branch moves, forge CLI writes, nested agent launches |
+| `globals/system/safeguards/write-scope.mjs` | `decideFileRequest(request, context)`: the `repo-write-boundary` behavior for file reads and writes. Every path is judged twice, as the OS walks it (each link followed before a later `..`, in the path or in a link's own text) and as text (`x/..` dropped first, as Claude Code's Write does), and the stricter answer wins, so neither reading carries a write past the boundary |
+| `globals/system/safeguards/claude-pretooluse.mjs` | The PreToolUse protocol Claude speaks and Codex copied: hook input to request, decision to answer |
+| `globals/system/safeguards/answer.mjs` | Turns a decision into an answer; an `ask` becomes `deny` where the harness cannot ask |
+| `globals/system/safeguards/bridge.mjs`, `bridge-child.mjs` | The in-process bridge (see [Harness Provider Interface](harness-provider-interface.md#safeguards-protocols-bridge-and-floor)) |
+| `globals/system/hooks/claude/protected-branch-push.mjs` | Claude's push entry |
+| `globals/harnesses/claude/hooks/repo-write-scope.mjs` | Claude's write-scope entry |
+| `globals/harnesses/codex/hooks/protected-branch-push.mjs`, `codex-shell-identity.mjs` | Codex's push entry, and its reader for whether Codex's shells act as a Git host's bot |
+
+The core is one source, installed as `safeguards/` beside `hooks/` in each harness home
+(`manifests/platform/manifest.tsv`, `manifests/platform/presets.json`): by the `base` bundle for
+Claude, because Claude's base settings register the write-scope entry whatever bundles are
+selected, and by the `hooks` bundle for Codex, whose entries come with that bundle. Every Claude
+permissions render also installs any core file missing from `~/.claude/safeguards/`, beside the
+write-scope entry it copies to `hooks/provider/` (`ensureClaudePermissionHookAssets` in
+`scripts/cli/permissions-render.mjs`); it never replaces an existing one, which the base bundle
+updates under your conflict policy. It imports only
+Node built-ins, because it runs as installed files with no repository modules beside it.
+
+**Requests, context, decisions.** A request is `{ kind: 'shell' | 'file-read' | 'file-write',
+command, filePath, cwd, sandboxBypassRequested }`. The entry supplies the context only its side
+knows: `gitHooksDir` (the pre-push backstop), `backstopWired` (whether the harness's shells route
+git through it), `shellsActAsBot(entry, botDir)`, `harnessHomes` (no temporary location may hold
+or sit inside one), and for the write-scope check `temporaryLocationsFor` and `guardedProjectFiles`
+(files in a checkout, such as Claude's project settings and `.mcp.json`, whose writes it never
+approves). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason }`; `defer` is no
+answer, which leaves the call to the harness's own rules. The core never knows which harness called
+it: Codex's `config.toml` reading, paths resolved from the entry's own folder, the `ask` to `deny`
+rewording, the harness homes and project files, and the tool-name lists all live in the entries. A
+verified push needs both halves of the backstop: when `gitHooksDir/pre-push` is missing or not
+executable the core defers, so the harness's static rules decide; when it is installed but
+`backstopWired` is false the core asks. The core reads the
+permission manifest only from the hook snapshot in `~/.roborepo/hook-snapshot/`
+(`scripts/cli/hook-snapshot.mjs`), never from the application folder, which agents may be editing.
+
+**Entries keep their paths.** Each entry is installed at the same path, with the same hook command,
+label, and order as before the core existed, so Codex's hook review, keyed by command text, label,
+and position, still holds. An entry finds the core beside its harness home's `hooks/` folder, or, run
+from a RoboRepo checkout, in `globals/system/safeguards`.
+
+**Fail closed.** A command hook that exits non-zero with no output lets the call through on both
+harnesses: Claude treats it as a non-blocking error and continues through its normal permission
+flow ([Claude hooks](https://code.claude.com/docs/en/hooks)), and Codex marks the hook failed and
+continues (`codex-rs/hooks/src/events/pre_tool_use.rs`, the non-zero exit arm). So each entry
+answers itself when the core is missing, cannot load, or throws: `ask` on Claude, `deny` on Codex,
+for every request it is registered for, with a reason naming the folder or the error. Input the
+entry cannot parse still defers, as before.
+
+`scripts/test/safeguard-characterization-check.mjs` pins 58 hook inputs and the decision each
+harness gave before the split (`scripts/test/fixtures/safeguard-characterization.json`); rerun it
+with `--record` only when a decision is meant to change. `scripts/test/safeguard-entries-check.mjs`
+covers the fail-closed entries and the backstop rule.
+
 ## Claude Hooks
 
 System hooks are configured in `globals/system/hooks/claude/`, wired through the generated
@@ -19,7 +89,8 @@ protocols Codex does not have.
 > Hooks are authored per-harness, not generated from a shared source. The format
 > and output protocols differ enough (Claude emits JSON-control output; Codex emits
 > plain text) that the handful of shared behaviors are duplicated by hand rather than
-> rendered.
+> rendered. The safeguards are the exception: the push guard and the write-scope check
+> decide once in the [safeguards core](#safeguards-core), and only their entries are per-harness.
 
 ---
 
@@ -134,7 +205,8 @@ in intent with Claude (the same goal, achieved with Codex's own mechanism), and
 > Hooks are authored per-harness, not generated from a shared source. The format
 > and output protocols differ enough (Codex emits plain text with a `statusMessage`;
 > Claude emits JSON-control output) that the handful of shared behaviors are
-> duplicated by hand rather than rendered.
+> duplicated by hand rather than rendered. The safeguards are the exception: see the
+> [safeguards core](#safeguards-core).
 
 ---
 
@@ -184,11 +256,11 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 
 | Event | Response |
 | --- | --- |
-| `PreToolUse` | Emits allow/deny for classified commands; emits nothing for ordinary ask entries |
+| `PreToolUse` | Emits deny for classified forbidden commands; emits nothing for allow and ask entries |
 | `PermissionRequest` | Approves only a verified generic push, denies classified forbidden requests, otherwise defers |
 
 A generic `git push` delegates to the sibling `protected-branch-push.mjs` process using the
-original payload, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent
+original payload and `--report-allow`, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent
 identity (`agentIdentityBucket`). An allow that skipped the guard would cover a push to a protected
 branch or one that names its own transport program (`--receive-pack`, `--exec`). The guard also
 withholds its allow when the repository's own Git config (local or worktree scope) names a program
@@ -211,7 +283,12 @@ Hook matching uses whitespace-tokenized prefixes; native rules additionally pars
 chains. Neither is a general shell interpreter. A routine allow from `PreToolUse` does not cause
 this hook to approve filesystem or network escalation at `PermissionRequest`.
 
-Codex does not support `PreToolUse.permissionDecision = "ask"`: it reports an error and continues.
+Codex does not support `PreToolUse.permissionDecision = "ask"`, nor `"allow"` without an
+`updatedInput` rewrite (Codex 0.174.0): it reports the hook as failed and ignores the answer. So
+Codex's hooks answer a PreToolUse call only with a deny or a rewrite: `permission-check.mjs` leaves
+allowed commands to the native `allow` rules, and Codex's copy of `protected-branch-push.mjs`
+prints nothing for a verified push unless run with `--report-allow`.
+`scripts/test/codex-pretooluse-output-check.mjs` fails on any other answer.
 The integration therefore uses native `prompt` rules and the documented approval-event response
 shape. The new event handler needs native hook trust after installation. See
 [Codex hooks](https://learn.chatgpt.com/docs/hooks) for the protocol and

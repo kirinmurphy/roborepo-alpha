@@ -20,10 +20,16 @@ const codexHooks = path.join(repoRoot, "globals/harnesses/codex/hooks");
 const hook = path.join(claudeHooks, "protected-branch-push.mjs");
 const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
 
-// Both harnesses install their own copy of the PreToolUse hook; a fix landed in one must land in the
-// other. The git hooks have one source, installed into each harness home.
-assert.equal(fs.readFileSync(path.join(codexHooks, "protected-branch-push.mjs"), "utf8"), fs.readFileSync(hook, "utf8"),
-  "protected-branch-push.mjs differs between Claude and Codex");
+// The push decision has one source, the safeguards core; each harness's entry only speaks its hook
+// protocol. A decision function in an entry would be a second copy for a fix to miss.
+const safeguards = path.join(repoRoot, "globals/system/safeguards");
+const decisionDefinitions = spawnSync("git", ["grep", "--untracked", "-l", "-e", "function classifyPush(", "-e", "function decideShellRequest(", "--", "globals"], { cwd: repoRoot, encoding: "utf8" });
+assert.deepEqual(decisionDefinitions.stdout.trim().split("\n").filter(Boolean), ["globals/system/safeguards/push-guard.mjs"],
+  "the push decision is defined only in the safeguards core");
+for (const entry of [hook, path.join(codexHooks, "protected-branch-push.mjs")]) {
+  assert.match(fs.readFileSync(entry, "utf8"), /'push-guard\.mjs'/, `${path.relative(repoRoot, entry)} loads the core`);
+}
+// The git hooks have one source, installed into each harness home.
 // The .sh files are helpers the hooks source, not hooks git runs.
 for (const name of fs.readdirSync(gitHooks).filter((name) => !name.endsWith(".sh"))) {
   assert.ok(fs.statSync(path.join(gitHooks, name)).mode & 0o111, `git hook ${name} is executable`);
@@ -657,13 +663,15 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("echo hi #c\n".repeat(20000) + "git push origin main");
   assert.ok(Date.now() - started < 5000, "long chains of assignments or lines took over 5 seconds");
 }
-// Codex runs a command whose hook result is "ask" without prompting, so its copy turns every ask
-// into a deny. It knows it is Codex's from its directory, in this repo and where it is installed.
+// Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask
+// into a deny, in this repo and where it is installed beside its own core folder.
 const codexHook = path.join(codexHooks, "protected-branch-push.mjs");
 const installedHome = path.join(tmp, "home");
-for (const dir of [".codex", ".claude"]) {
+for (const [dir, entry, extras] of [[".codex", codexHook, ["codex-shell-identity.mjs"]], [".claude", hook, []]]) {
   fs.mkdirSync(path.join(installedHome, dir, "hooks"), { recursive: true });
-  fs.copyFileSync(hook, path.join(installedHome, dir, "hooks", "protected-branch-push.mjs"));
+  fs.copyFileSync(entry, path.join(installedHome, dir, "hooks", "protected-branch-push.mjs"));
+  for (const name of extras) fs.copyFileSync(path.join(path.dirname(entry), name), path.join(installedHome, dir, "hooks", name));
+  fs.cpSync(safeguards, path.join(installedHome, dir, "safeguards"), { recursive: true });
 }
 const askCases = [
   ...cases.filter(([, expected]) => expected === "ask").map(([command]) => command),
@@ -678,8 +686,12 @@ const installedCodex = path.join(installedHome, ".codex", "hooks", "protected-br
 const installedClaude = path.join(installedHome, ".claude", "hooks", "protected-branch-push.mjs");
 assert.equal(decide("git push --no-verify origin feat", { toolName: "exec_command", hookPath: installedCodex }), "deny", "installed Codex copy denies an ask");
 assert.equal(decide("git push --no-verify origin feat", { hookPath: installedClaude }), "ask", "installed Claude copy still asks");
-// Codex keeps its other decisions: exec_command sends the command as `cmd`.
-for (const [command, expected] of [["git push origin feat", "allow"], ["git push origin main", "deny"], ["gh pr view 12", "defer"]]) {
+// Codex keeps its other decisions: exec_command sends the command as `cmd`. A verified push gets
+// no answer there, since Codex rejects a PreToolUse allow without a rewrite; permission-check.mjs
+// asks for it with --report-allow.
+assert.equal(decide("git push origin feat", { hookPath: installedClaude }), "allow", "installed Claude copy allows a verified push");
+assert.equal(decide("git push origin feat", { toolName: "exec_command", hookPath: installedCodex }), "defer", "installed Codex copy stays silent on a verified push");
+for (const [command, expected] of [["git push origin feat", "defer"], ["git push origin main", "deny"], ["gh pr view 12", "defer"]]) {
   assert.equal(decide(command, { toolName: "exec_command", hookPath: codexHook, key: "cmd" }), expected, `Codex cmd: ${command}`);
 }
 // Native approval requests use the branch guard to approve only verified generic pushes. Chaining another command or losing the backstop must never inherit an allow.
@@ -688,7 +700,7 @@ for (const event of ["PreToolUse", "PermissionRequest"]) {
   for (const [toolName, key] of [["Bash", "command"], ["exec_command", "cmd"]]) {
     const options = { event, toolName, key, hookPath: permissionHook, env: { ROBOREPO_STATE_ROOT: seedHookSnapshot(path.join(tmp, "permission-state")) } };
     for (const [command, expected] of [
-      ["git push origin feat", "allow"],
+      ["git push origin feat", event === "PermissionRequest" ? "allow" : "defer"],
       ["git push origin main", "deny"],
       ["git push origin feat --no-verify", "deny"],
       ["git push --all origin", "deny"],

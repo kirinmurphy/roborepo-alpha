@@ -39,6 +39,7 @@ function printPermissionRow(item) {
   const harnessNote = item.codexOnly ? "  [Codex only]" : item.claudeOnly ? "  [Claude only]" : "";
   console.log(`  ${item.bucket.padEnd(6)} ${item.label}${override}${harnessNote}`);
   if (item.description) console.log(`         ${item.description}`);
+  for (const floor of item.harnessFloors ?? []) console.log(`         ${floor.note}`);
 }
 
 // Permissions splits into what the user changed and what shipped as-is — the same split the portal
@@ -68,6 +69,14 @@ function printPermissions(section) {
   const uncategorized = defaults.filter((item) => !counted.has(item));
   if (uncategorized.length > 0) console.log(`    ${String(uncategorized.length).padStart(3)}  Other`);
   console.log("    see them all: roborepo web");
+
+  // A default a harness renders stricter, because it lacks a safeguard, prints in full: the count
+  // alone would hide why that harness prompts.
+  const floored = defaults.filter((item) => item.harnessFloors?.length);
+  if (floored.length > 0) {
+    console.log("\n  Stricter on some harnesses");
+    for (const item of floored) printPermissionRow(item);
+  }
 }
 
 // Renders the behaviorView (from buildBehaviorView) as the `roborepo config status` terminal report.

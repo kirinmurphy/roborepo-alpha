@@ -30,8 +30,16 @@ const HOOKS = {
   prune: path.join(repoRoot, "globals/system/hooks/claude/prune-side-session-notes.mjs"),
   worktreeEntry: path.join(repoRoot, "globals/harnesses/claude/hooks/worktree-entry-trust.mjs"),
 };
-// Every hook RoboRepo installs, so a hook added later is held to the same rule without being named.
-const HOOK_FOLDERS = ["globals/system/hooks", "globals/harnesses/claude/hooks", "globals/harnesses/codex/hooks"];
+// The push guard and write-scope entries decide nothing themselves: the safeguards core they load
+// reads the policy, so the core is what must name the snapshot folder.
+const SAFEGUARDS = {
+  pushGuard: path.join(repoRoot, "globals/system/safeguards/push-guard.mjs"),
+  writeScope: path.join(repoRoot, "globals/system/safeguards/write-scope.mjs"),
+};
+const SAFEGUARD_ENTRIES = new Set([HOOKS.writeScope, HOOKS.claudePush, HOOKS.codexPush]);
+// Every hook RoboRepo installs, and the safeguards core they load, so a file added later is held
+// to the same rule without being named.
+const HOOK_FOLDERS = ["globals/system/hooks", "globals/harnesses/claude/hooks", "globals/harnesses/codex/hooks", "globals/system/safeguards"];
 const allHookFiles = HOOK_FOLDERS.flatMap((folder) => fs.readdirSync(path.join(repoRoot, folder), { recursive: true })
   .filter((name) => name.endsWith(".mjs") || name.endsWith(".js"))
   .map((name) => path.join(repoRoot, folder, name)));
@@ -40,7 +48,7 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-hook
 try {
   // --- The hooks name the same folder the CLI writes, and nothing else ---------------------------
   // Hooks import only Node built-ins, so each carries the snapshot's folder name itself.
-  for (const [name, file] of Object.entries(HOOKS)) {
+  for (const [name, file] of [...Object.entries(HOOKS).filter(([, file]) => !SAFEGUARD_ENTRIES.has(file)), ...Object.entries(SAFEGUARDS)]) {
     const source = fs.readFileSync(file, "utf8");
     assert.ok(source.includes(`'${HOOK_SNAPSHOT_DIRNAME}'`), `${name} reads the ${HOOK_SNAPSHOT_DIRNAME} folder`);
     for (const other of ["process.env.REPO_ROOT", "app-root.json", "install-state.json"]) {
@@ -76,8 +84,10 @@ try {
       ...source.matchAll(/new URL\(\s*["'](\.{1,2}\/[^"']+)["']\s*,\s*import\.meta\.url/g),
     ]) pending.push(path.relative(repoRoot, path.resolve(path.dirname(file), match[1])));
   }
-  // Codex's push guard is the same file as Claude's, so the delete case below covers both.
-  assert.equal(fs.readFileSync(HOOKS.codexPush, "utf8"), fs.readFileSync(HOOKS.claudePush, "utf8"), "the two push guard copies are identical");
+  // Claude's and Codex's push guards both load the one core, so the delete case below covers both.
+  for (const entry of [HOOKS.claudePush, HOOKS.codexPush]) {
+    assert.ok(fs.readFileSync(entry, "utf8").includes("'push-guard.mjs'"), `${path.relative(repoRoot, entry)} loads the push guard core`);
+  }
   assert.ok(HOOK_SNAPSHOT_ENTRIES.includes("manifests/inventory/agent-permissions.json"));
   assert.ok(HOOK_SNAPSHOT_ENTRIES.includes("modules/retention"), "the module the prune hook imports is in the snapshot");
 
@@ -136,7 +146,8 @@ try {
   // Only a refresh carries the edit over. (Here the function itself; in the CLI, the steps that
   // call recordAppRoot.)
   writeHookSnapshot(checkout, state);
-  assert.deepEqual(decisions(), { write: "allow", claudeDelete: "defer", codexMerge: "allow" }, "after a refresh the hooks decide by the edited manifest");
+  // Codex's permission hook answers an allow with nothing: Codex rejects a PreToolUse allow without a rewrite.
+  assert.deepEqual(decisions(), { write: "allow", claudeDelete: "defer", codexMerge: "defer" },"after a refresh the hooks decide by the edited manifest");
   assert.deepEqual(fs.readdirSync(state).filter((name) => name.startsWith(HOOK_SNAPSHOT_DIRNAME)), [HOOK_SNAPSHOT_DIRNAME], "a refresh leaves no building or retired folder behind");
 
   // --- The snapshot holds copies, never links ---------------------------------------------------
@@ -213,7 +224,7 @@ try {
   // Agents may run update without a prompt. The push guard asks first (Codex: refuses) while the
   // policy in the application folder differs from the one the last update applied.
   {
-    const pushGuard = fs.readFileSync(HOOKS.claudePush, "utf8");
+    const pushGuard = fs.readFileSync(SAFEGUARDS.pushGuard, "utf8");
     const hookList = (name) => JSON.parse(pushGuard.match(new RegExp(`const ${name} = (\\[[\\s\\S]*?\\])\\n`))[1].replaceAll("'", '"').replace(/,(\s*\])/g, "$1"));
     assert.deepEqual(hookList("POLICY_ENTRIES"), [...POLICY_ENTRIES], "the push guard's policy file list matches hook-snapshot.mjs");
     assert.deepEqual(hookList("POLICY_GUARDED_COMMANDS"), POLICY_GUARDED_COMMANDS.map((command) => [...command]), "and so does its guarded command list");
@@ -391,7 +402,9 @@ try {
       });
       return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "defer";
     };
-    assert.equal(check("git status"), "allow", "after init the Codex permission hook allows an allowed command");
+    // Allowed means no answer on Codex (a bare PreToolUse allow is rejected there); without the
+    // manifest the hook would deny it.
+    assert.equal(check("git status"), "defer", "after init the Codex permission hook lets an allowed command through");
     assert.equal(check("git push --force origin feature"), "deny", "and denies a denied one");
 
     // The permission render behind `roborepo update`, a package enable or disable, and a permission
@@ -404,7 +417,7 @@ try {
       `const { renderPermissionsToHome } = await import(${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}); renderPermissionsToHome({ overrides: { behaviors: {}, commands: {} }, cwd: ${JSON.stringify(project)} });`,
     ], { cwd: repoRoot, env: freshEnv, encoding: "utf8" });
     assert.equal(render.status, 0, `permission render failed:\n${render.stdout}${render.stderr}`);
-    assert.equal(check("git status"), "allow", "the permission render wrote the snapshot back");
+    assert.equal(check("git status"), "defer", "the permission render wrote the snapshot back");
   }
 
   console.log("hook-policy-snapshot-check passed");

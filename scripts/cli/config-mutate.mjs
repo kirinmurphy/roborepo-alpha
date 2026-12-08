@@ -16,6 +16,7 @@ import {
 import { enabledAgentIdentityProviderIds } from "./agent-identity-package.mjs";
 import { commandOverridesPath, stateSkillsDir } from "./state-paths.mjs";
 import { listHarnessProviders } from "../harnesses/registry.mjs";
+import { isProviderEnabled, readHarnessState } from "../harnesses/state.mjs";
 import { resolveHarnessPath } from "../harnesses/paths.mjs";
 import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 
@@ -411,15 +412,25 @@ function commandCategory(manifest, tokens) {
 // (portal + onboard + `config status`) and any future consumer should read from — it's the merge
 // point, not the manifest alone. Buckets follow the GitHub agent identity the same way the render does
 // (`agentIdentityProviders`, default: the providers whose package is enabled), so the default shown is the one rendered.
-export function effectivePermissions({ agentIdentityProviders = enabledAgentIdentityProviderIds() } = {}) {
+//
+// `bucket` is the person's setting. A harness that lacks a safeguard can render a row stricter than
+// that (the safeguard floor), so each row also carries `harnessFloors`: one entry per enabled
+// harness the floor changed or noted the row for, { harness, bucket, note }. `providers` defaults to
+// the enabled harnesses that render permissions.
+export function effectivePermissions({ agentIdentityProviders = enabledAgentIdentityProviderIds(), providers = enabledPermissionProviders() } = {}) {
   const manifest = loadPermissionManifest();
   const overrides = readCommandOverrides();
   const defaults = resolveBehaviors(manifest, {}, { agentIdentityProviders });
+  const perHarness = providers.map((provider) => resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders, provider }));
   const behaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders }).map((b, i) => ({
     ...b,
     overridden: overrides.behaviors[b.id] != null,
     defaultBucket: defaults[i].bucket,
     category: manifest.behaviors.find((mb) => mb.id === b.id)?.category ?? null,
+    harnessFloors: perHarness
+      .map((rows, p) => ({ row: rows[i], harness: providers[p].manifest.displayName }))
+      .filter(({ row }) => row.safeguardNote)
+      .map(({ row, harness }) => ({ harness, bucket: row.bucket, note: row.safeguardNote })),
   }));
   const defaultAllowKeys = new Set((manifest.commands?.allow ?? []).map(overrideKeyForCommand));
   const arbitrary = resolveArbitraryCommands(manifest, overrides.commands).map((c) => {
@@ -437,4 +448,15 @@ export function effectivePermissions({ agentIdentityProviders = enabledAgentIden
     };
   });
   return { behaviors, arbitrary };
+}
+// The enabled harnesses that render permissions. An unreadable harness state lists none, so the
+// view falls back to the person's own settings rather than guessing which harnesses apply.
+function enabledPermissionProviders() {
+  let state;
+  try {
+    state = readHarnessState();
+  } catch {
+    return [];
+  }
+  return listHarnessProviders().filter((provider) => provider.manifest.capabilities.includes("permissions") && isProviderEnabled(state, provider.id));
 }

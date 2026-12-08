@@ -11,6 +11,7 @@
 
 import os from "node:os";
 import { codexCredentialPermissions } from "./codex/credential-permissions.mjs";
+import { applySafeguardFloor, safeguardFacts } from "./safeguard-floor.mjs";
 // The forge registry loads only provider data and modules/ code, so it adds no cycle back here.
 import { providersWithCapability } from "../../modules/forge/registry.mjs";
 
@@ -26,12 +27,23 @@ const end = PERMISSION_BLOCK_END;
 // `agentIdentityProviders` lists the forge providers (by id) whose agent identity package is on, so
 // agent shells act on that provider as its bot. A behavior's `agentIdentityBucket` replaces its
 // default bucket first when its `host` is one of them; personal overrides still win over both.
-export function resolveBehaviors(manifest, overrides = {}, { agentIdentityProviders = [] } = {}) {
-  return (manifest.behaviors ?? []).map((b) => ({
+//
+// `provider` is the harness the rows render for. When given, the safeguard floor then tightens the
+// rows that harness's missing safeguards leave unsafe (safeguard-floor.mjs). Every render and every
+// surface that shows a harness's buckets passes it; a caller listing rules for every bucket
+// (claudeManagedRules) does not.
+export function resolveBehaviors(manifest, overrides = {}, { agentIdentityProviders = [], provider = null } = {}) {
+  const rows = (manifest.behaviors ?? []).map((b) => ({
     ...b,
     ...(b.pathsFrom === "temporaryLocations" ? { paths: temporaryLocationGlobs(manifest, "claude") } : {}),
     bucket: overrides[b.id] ?? (identityBucketApplies(b, agentIdentityProviders) ? b.agentIdentityBucket : undefined) ?? b.bucket,
   }));
+  if (!provider) return rows;
+  const defaults = new Map((manifest.behaviors ?? []).map((b) => [b.id, b.bucket]));
+  return applySafeguardFloor(rows, safeguardFacts(provider, rows), {
+    harness: provider.manifest?.displayName ?? provider.id,
+    unlifted: (row) => overrides[row.id] ?? defaults.get(row.id),
+  });
 }
 
 // A behavior tagged with a host lifts its bucket only under that provider's identity. One with no
@@ -265,8 +277,8 @@ function renderCodexRule(pattern, decision) {
 
 // Command buckets map to native rules. Omitting an ask rule would let in-workspace commands
 // fall through without an explicit approval requirement.
-export function renderCodexRules(manifest, overrides = {}, { agentIdentityProviders = [] } = {}) {
-  const behaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders });
+export function renderCodexRules(manifest, overrides = {}, { agentIdentityProviders = [], provider = null } = {}) {
+  const behaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders, provider });
   const arbitraryCommands = resolveArbitraryCommands(manifest, overrides.commands);
   const lines = [];
   for (const b of behaviors) {
@@ -300,9 +312,9 @@ function scopedToolToClaude(tool, scopePath) {
 // Under an agent identity, a behavior whose ask a hook decides (`askDecidedByHook`, the
 // protected-branch hook for `git push`) keeps its non-identity bucket here: that hook already
 // approves the pushes it verifies, so Claude gains no allow rule and the hook still decides the rest.
-export function claudePermissions(manifest, overrides = {}, { home: _home = os.homedir(), agentIdentityProviders = [] } = {}) {
-  const identityBehaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders });
-  const defaultBehaviors = resolveBehaviors(manifest, overrides.behaviors);
+export function claudePermissions(manifest, overrides = {}, { home: _home = os.homedir(), agentIdentityProviders = [], provider = null } = {}) {
+  const identityBehaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders, provider });
+  const defaultBehaviors = resolveBehaviors(manifest, overrides.behaviors, { provider });
   const behaviors = identityBehaviors.map((b, i) => (b.askDecidedByHook ? defaultBehaviors[i] : b));
   const arbitraryCommands = resolveArbitraryCommands(manifest, overrides.commands);
   const allow = [...(manifest.tools?.read ?? [])];
