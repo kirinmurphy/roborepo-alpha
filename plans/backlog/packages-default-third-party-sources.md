@@ -18,7 +18,8 @@ its URL, and run `roborepo package source add` before any of its skills appear.
 
 This plan adds a tracked list of default third-party sources that RoboRepo downloads for every
 user. Each default source is fetched at a reviewed commit into the local package cache, so its
-skills show on the Agents page under **Available to Install**. Nothing is installed or turned on
+skills show in the portal's package list (the Agents page) under **Available to Install**, the
+section for packages a source offers that are not installed yet. Nothing is installed or turned on
 until the user chooses to, and that choice needs no network because the files are already on disk.
 The first entry is Cloudflare's security audit skill.
 
@@ -35,6 +36,8 @@ The first entry is Cloudflare's security audit skill.
 | Enable | Turning an installed package on, which links its skills into each harness |
 | Default source | New in this plan: a git source RoboRepo adds for every user from the tracked manifest |
 | Pin | New in this plan: a full commit SHA a git source's refresh stays on, instead of following the repo's default branch |
+| Trusted catalog | `manifests/inventory/trusted-package-sources.json`: a shipped list of vetted repos, each pinned to a reviewed commit. A source added from it gets trust `trusted` (the Trusted tier) and stays on that commit |
+| Package mode | RoboRepo installed from npm rather than run from a development checkout |
 
 ### Current behavior
 
@@ -50,24 +53,21 @@ flowchart LR
   unreachable repo leaves no state.
 - A git source follows its repo's default branch (`selector: "default-branch"`). Refresh and
   `package update` move to the newest commit.
-- The one exception is the trusted catalog, `manifests/inventory/trusted-package-sources.json`: a
-  shipped list of vetted repos, each pinned to a reviewed commit. It ships empty. The ready plan
-  "Audit Every Third-Party Package Before It Installs or Updates" (4qzo8h0s) removes it, together
-  with the Trusted tier, and makes every third-party install and update ask for confirmation after
-  an audit.
+- The one exception is a source added from the trusted catalog, which stays on its reviewed
+  commit. The catalog ships with no entries.
 - `packageView` lists every package an enabled git source offers that is not installed under
   **Available to Install** (`portal/config/app.js`).
 - In a development checkout, `roborepo update` runs `scripts/install/main.sh`. In package mode it is
   an alias for `roborepo config apply`, and its message says it does not download packages.
 - No code adds a source on the user's behalf.
 
-### The user's machine today
+### Why the first pin is `c1c8a8c`
 
-The owner added the Cloudflare repo by hand on 2026-12-01. `package-sources.json` holds it as
-source `cloudflare-security-audit-skill` (`https://github.com/cloudflare/security-audit-skill.git`,
-trust `unverified`). Its one package, `security-audit`, is installed and enabled at commit
-`c1c8a8c1471069fb0e188eeaff69b8e8db6564a8`. That commit is the one this plan pins, because it is
-the revision already in daily use.
+The owner already uses Cloudflare's skill: it was added by hand with `package source add`, and its
+package `security-audit` is installed and enabled at commit
+`c1c8a8c1471069fb0e188eeaff69b8e8db6564a8`. The manifest pins that commit because it is the
+revision already in daily use, and an existing hand-added source like this one is the adoption case
+the design must handle.
 
 ## Goals
 
@@ -147,17 +147,17 @@ file and acts on each entry:
 
 ```mermaid
 flowchart TD
-  S["manifest entry"] --> D{"repo URL in declinedDefaults?"}
-  D -->|yes| Skip["skip"]
-  D -->|no| E{"git source with this URL exists?"}
-  E -->|yes| Adopt["mark default, set pin, refresh listing if pin changed"]
-  E -->|no| I{"source id taken by another URL?"}
-  I -->|yes| Warn["skip, report the clash"]
-  I -->|no| Add["add source at commit, marked default and pinned"]
-  Adopt --> V{"listing contains every manifest package?"}
-  Add --> V
-  V -->|no| Fail["report entry failed; write nothing for it"]
-  V -->|yes| Done["packages listed under Available to Install"]
+  S["manifest entry"] -->|"checked against"| D{"repo URL in declinedDefaults?"}
+  D -->|"yes: skips"| Skip["skip"]
+  D -->|"no: looks up"| E{"git source with this URL exists?"}
+  E -->|"yes: adopts"| Adopt["mark default, set pin, refresh listing if pin changed"]
+  E -->|"no: checks id"| I{"source id taken by another URL?"}
+  I -->|"yes: warns"| Warn["skip, report the clash"]
+  I -->|"no: adds"| Add["add source at commit, marked default and pinned"]
+  Adopt -->|"verifies"| V{"listing contains every manifest package?"}
+  Add -->|"verifies"| V
+  V -->|"no: fails entry"| Fail["report entry failed; write nothing for it"]
+  V -->|"yes: lists"| Done["packages listed under Available to Install"]
 ```
 
 Rules every run follows:
@@ -224,7 +224,9 @@ The maintainer's procedure, documented in `manifests/inventory/README.md`:
 
 ### Interaction with the audit plan (4qzo8h0s)
 
-That plan audits and confirms at install time. This plan never installs, so the two compose: a
+The ready plan "Audit Every Third-Party Package Before It Installs or Updates" (4qzo8h0s) removes
+the trusted catalog and the Trusted tier, and makes every third-party install and update ask for
+confirmation after an audit. This plan never installs, so the two compose: a
 default package is downloaded into the cache here, and its first install from the Agents page or
 `roborepo package install` runs that plan's audit and confirmation. The download step does not
 read or write `trust`, and it does not use the trusted catalog that plan deletes.
@@ -276,9 +278,9 @@ the install and update flows. CI runs the full gate.
 
 | Risk | Mitigation |
 | --- | --- |
-| A default repo deletes or force-pushes away the pinned commit | Fetch fails for that entry only; existing caches and installs keep working; the maintainer moves the pin |
-| `roborepo update` gets slower on first run | Only entries with a new pin fetch; later runs make no network calls |
-| Default sources look endorsed | They keep trust `unverified` and the same warnings; the badge says "Default", not "Trusted" |
+| A default repo deletes or force-pushes away the pinned commit | Users who already have it are unaffected; new users get the per-entry warning until the maintainer moves the pin |
+| `roborepo update` gets slower when a pin changes | Each fetch is one shallow commit, bounded by the existing 120-second remote timeout |
+| Default sources look endorsed | The badge says "Default", never "Trusted" |
 
 ## Open questions
 
