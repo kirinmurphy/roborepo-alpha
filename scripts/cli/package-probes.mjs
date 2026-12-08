@@ -5,7 +5,8 @@ import { harnessHome, repoRoot, rootConfigActive } from "./paths.mjs";
 import { hookFilePath } from "./hook-composition.mjs";
 import { compareHookReadiness, fragmentHooks } from "../harnesses/hook-readiness.mjs";
 import { hookRecordsFromFile } from "../harnesses/root-config-hooks.mjs";
-import { getHarnessProvider } from "../harnesses/registry.mjs";
+import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
+import { hasHarnessPath, resolveHarnessPath } from "../harnesses/paths.mjs";
 import { stateSkillsDir, telemetryDir } from "./state-paths.mjs";
 import { packageRuntimeAssetDestination } from "./package-runtime-assets.mjs";
 import { probeConfigPatches } from "./package-config-patches.mjs";
@@ -202,10 +203,33 @@ function skillCommandNamesByHarness(pkg, skillId) {
   return byHarness;
 }
 
+// Where a skill shows in each installed harness: `linked` when the harness's skill entry is a link
+// (enable links it to the cache), `native` when a real folder of the same name is there, which
+// enable leaves alone and which the harness loads instead, `missing` when nothing is there. A
+// harness whose home folder does not exist is left out, as enable leaves it out.
+export function skillHarnessViews(skillId) {
+  const views = [];
+  for (const provider of listHarnessProviders()) {
+    if (!hasHarnessPath(provider.manifest, "skills")) continue;
+    const dir = resolveHarnessPath(provider.manifest, "skills");
+    if (!fs.existsSync(path.dirname(dir))) continue;
+    const target = path.join(dir, skillId);
+    let stat = null;
+    try {
+      stat = fs.lstatSync(target);
+    } catch {}
+    const state = !stat ? "missing" : stat.isSymbolicLink() ? "linked" : "native";
+    views.push({ harness: provider.id, label: harnessDisplayName(provider.id), path: target, state });
+  }
+  return views;
+}
+
 function probeSkill(component, desired, pkg) {
   const cachePath = path.join(stateSkillsDir, component.id);
   const observed = fs.existsSync(cachePath);
   const managed = fs.existsSync(path.join(cachePath, ".builtin-managed"));
+  // A harness that keeps its own skill of this name never sees this one.
+  const shadowed = observed && desired ? skillHarnessViews(component.id).filter((view) => view.state === "native") : [];
 
   // Command-wrapper presence is a separate signal from cache presence: it must not change whether
   // this component reads as "external" (cache-only adopt-live detection depends on that), only
@@ -225,13 +249,15 @@ function probeSkill(component, desired, pkg) {
   return componentResult(component, {
     desired,
     observed,
-    blocked: commandsMissing,
+    blocked: commandsMissing || shadowed.length > 0,
     owner: managed ? "roborepo" : observed ? "external" : null,
     detail: !observed
       ? "skill cache missing"
-      : commandsMissing
-        ? `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}; command wrapper(s) missing`
-        : `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}`,
+      : shadowed.length
+        ? shadowed.map((view) => `${view.label} has its own skill named ${component.id} at ${view.path}`).join("; ")
+        : commandsMissing
+          ? `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}; command wrapper(s) missing`
+          : `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}`,
   });
 }
 

@@ -710,8 +710,19 @@ function statusBadges(item) {
   return [
     ...(item.catalogStatus === "pending" ? ["pending"] : []),
     ...(item.status === "external" ? [externalBadge(externalComponentLabels(item.componentStatus))] : []),
-    ...(item.status && !["enabled", "disabled", "external"].includes(item.status) ? [item.status] : []),
+    ...(item.status === "partial" ? [partialBadge(item.componentStatus)] : []),
+    ...(item.status && !["enabled", "disabled", "external", "partial"].includes(item.status) ? [item.status] : []),
   ];
+}
+
+// A package that is on but did not fully apply. "Blocked" when something refuses a resource (a
+// harness's own skill of the same name, a missing command wrapper); "Partly installed" when
+// resources are only missing. Either way the hover text gives each probe's reason.
+function partialBadge(components = []) {
+  const problems = components.filter((component) => component.desired && ["missing", "blocked"].includes(component.state));
+  const blocked = problems.some((component) => component.state === "blocked");
+  const reasons = problems.map((component) => component.detail || `${component.type} ${component.id ?? ""} ${component.state}`.trim());
+  return { text: blocked ? "Blocked" : "Partly installed", status: "partial", title: reasons.join("\n") || null };
 }
 
 function commandSkillInspect(tool) {

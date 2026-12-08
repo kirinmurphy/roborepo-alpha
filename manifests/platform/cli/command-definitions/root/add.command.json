@@ -1,0 +1,16 @@
+{
+  "path": ["add"],
+  "kind": "command",
+  "title": "Add",
+  "description": "Add a skill you already have, from a folder or a GitHub repo",
+  "order": 15,
+  "usage": "roborepo add skill <folder> [--id <id>] [--command] [--off] [--json] | roborepo add skill <github-url> [--package <id>] [--off] [--yes] [--json]",
+  "interactiveStdio": true,
+  "onComplete": "returnToSubmenu",
+  "noticeOnComplete": false,
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/add.mjs",
+    "export": "addCommand"
+  }
+}

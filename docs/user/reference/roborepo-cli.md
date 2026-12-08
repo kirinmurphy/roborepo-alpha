@@ -92,6 +92,36 @@ The workspace is RoboRepo's folder for what you make: your own skills, overrides
 Run `roborepo uninstall` rather than `npm uninstall`: removing the npm package alone leaves your
 RoboRepo configuration in place. See [Uninstall](../guides/install-workflows.md#uninstall).
 
+## Add a Skill You Already Have
+
+| Command | What it does |
+| --- | --- |
+| `roborepo add skill <folder> [--id <id>] [--command] [--off] [--json]` | Copies a folder that holds a `SKILL.md` into your workspace as a new Local package, turns it on, and prints a receipt. The package and its skill take the folder's name as a slug unless `--id` names them; the description comes from `SKILL.md`. Your folder is left as it is, and its `.git` folder is not copied. `--command` declares a slash command named after the skill. `--off` adds the package without turning it on. Refuses a name already used by any package or workspace folder, and a folder without `SKILL.md`; a package that does not validate is deleted again, so a refused add writes nothing. |
+| `roborepo add skill <github-url> [--package <id>] [--off] [--yes] [--json]` | Adds the repo as a package source (or reuses it when it already is one), then installs and turns on the skill it offers, through the same preview and confirmation as `roborepo package install`. A repo that offers several skills asks which one, or takes `--package <id>`. |
+| `roborepo add` | Asks for the skill folder or GitHub URL. |
+
+The receipt names the package, the files written or the repo and commit installed, each harness the
+skill now shows in, and the commands to inspect, turn off, and remove it:
+
+```txt
+Added skill: my-reviewer
+
+Package:     my-reviewer (Local, on)
+Wrote:       ~/skills/my-reviewer/package.config.json
+             ~/skills/my-reviewer/skills/my-reviewer/
+Copied from: ~/Downloads/my-reviewer (your copy is unchanged)
+Applied:     Claude Code skills, Codex skills
+
+Inspect:     roborepo package inspect my-reviewer
+Turn off:    roborepo package disable my-reviewer
+Remove:      roborepo package remove my-reviewer   (leaves the folder in your workspace)
+```
+
+When the skill does not reach every harness, a `Not applied:` line gives the reason, such as a
+harness that already has its own skill of the same name, which RoboRepo leaves untouched. Like
+`package enable`, a partly applied add still exits 0. `--json` returns the same facts as an
+object.
+
 ## Packages
 
 | Command | What it does |

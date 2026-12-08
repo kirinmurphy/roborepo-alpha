@@ -147,25 +147,38 @@ function createPackage(rest) {
   const toWorkspace = packageMode || opts.workspace;
   const packagesDir = toWorkspace ? workspacePackagesDir : BUILT_IN_PACKAGES_DIR;
   if (toWorkspace) initializeWorkspace();
-  const packageDir = path.join(packagesDir, opts.id);
-  const configPath = path.join(packageDir, "package.config.json");
-  if (fs.existsSync(configPath)) throw new Error(`package already exists: ${opts.id}`);
   const config = packageTemplate(opts);
+  const files = config.resources.flatMap((resource) => {
+    if (resource.type === "skill") return [{ path: `${resource.source}/SKILL.md`, content: skillBody(resource.id, config.description) }];
+    if (resource.type === "slash-command") return [{ path: resource.source, content: commandBody(resource.name, config.description) }];
+    return [];
+  });
+  const { configPath } = scaffoldPackage(packagesDir, config, files);
+  console.log(`created package: ${configPath}`);
+  console.log(`next: roborepo package validate ${opts.id}`);
+}
+
+// Writes a new package folder: each source file, then package.config.json. A file is either
+// `{ path, content }` or `{ path, copyFrom }`, which copies a folder (dereferencing links, leaving
+// out `.git`, so a copied repo never nests inside the workspace's own Git history). Refuses a
+// package that already has a config. Returns the folder, its config path, and every path written
+// relative to the folder, config last. Validation is the caller's: it knows what to undo.
+export function scaffoldPackage(packagesDir, config, files) {
+  const packageDir = path.join(packagesDir, config.id);
+  const configPath = path.join(packageDir, "package.config.json");
+  if (fs.existsSync(configPath)) throw new Error(`package already exists: ${config.id}`);
   fs.mkdirSync(packageDir, { recursive: true });
-  for (const resource of config.resources) {
-    if (resource.type === "skill") {
-      const skillDir = path.join(packageDir, resource.source);
-      fs.mkdirSync(skillDir, { recursive: true });
-      fs.writeFileSync(path.join(skillDir, "SKILL.md"), skillBody(resource.id, config.description));
-    } else if (resource.type === "slash-command") {
-      const commandPath = path.join(packageDir, resource.source);
-      fs.mkdirSync(path.dirname(commandPath), { recursive: true });
-      fs.writeFileSync(commandPath, commandBody(resource.name, config.description));
+  for (const file of files) {
+    const target = path.join(packageDir, file.path);
+    if ("copyFrom" in file) {
+      fs.cpSync(file.copyFrom, target, { recursive: true, dereference: true, filter: (src) => path.basename(src) !== ".git" });
+    } else {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, file.content);
     }
   }
   fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-  console.log(`created package: ${configPath}`);
-  console.log(`next: roborepo package validate ${opts.id}`);
+  return { packageDir, configPath, written: [...files.map((file) => file.path), "package.config.json"] };
 }
 
 // Adds one skill to an existing package: its SKILL.md, the `skill` resource (placed after the

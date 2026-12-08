@@ -153,6 +153,10 @@ What a Local or Remote card shows:
 | Installed but can't be found | Under Needs Attention: "Can't be found", the reason, and **Remove** |
 | Another source's package with the same id is in use | Under Needs Attention: "Hidden by `<source>/<id>`" |
 | Two sources offer the same id and none is installed | Under Needs Attention, one card per source: "Shares its id with …", and **Install** to choose that one |
+| On, but some of its pieces did not land | **Partly installed**; hover the badge for what is missing |
+| On, but something refuses one of its pieces, such as a harness's own skill of the same name | **Blocked**; hover the badge for the reason. RoboRepo leaves the harness's own skill alone |
+
+Cards on every tab carry the same two badges, from the live check `roborepo package status` runs.
 
 A package whose source was removed while it stayed installed is listed under **Without a Source**.
 
@@ -192,6 +196,10 @@ workspace card, each ticked off once done:
 3. **Write one with your agent.** Talk through what the skill should do, then run `/skill-write`.
    It saves the skill into the workspace and turns it on, so you can try it right away; its switch
    on the Local tab turns it off.
+
+A skill folder you already have reaches the Local tab with `roborepo add skill <folder>`, which
+copies it into the workspace, turns it on, and prints what it wrote (see
+[Add a Skill You Already Have](roborepo-cli.md#add-a-skill-you-already-have)).
 
 Once the workspace holds a skill, the steps give way to the workspace's card. On Remote, once in
 use, **Add Skills from GitHub** sits at the top, and each source is a card. A GitHub repo's header shows its owner/repo name with

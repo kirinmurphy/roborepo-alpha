@@ -235,6 +235,28 @@ The Config page's package items (`scripts/cli/config.mjs`) carry the same `tab`,
 packages followed by the same advice. The CLI prints the add warning and the portal shows both, so
 they share one wording.
 
+### `roborepo add skill`
+
+`scripts/cli/add.mjs` is a third front end, and it adds no package format or confirmation of its
+own:
+
+- **A folder** becomes an ordinary workspace package with one `skill` resource (plus a
+  `slash-command` entrypoint with `--command`), in the `added-skills` category. `scaffoldPackage` in
+  `packages.mjs`, which `package dev create` also uses, copies the folder in (dereferencing links,
+  leaving out `.git`) and writes `package.config.json`. A package that then fails
+  `validatePackageCatalog` is deleted. `enablePackage` turns it on unless `--off`. From then on it
+  is a Local package like any other: `package remove` turns it off and leaves the folder.
+- **A repo URL** reuses the git source with that URL, or calls `addSource`, then installs through
+  `installWithConfirmation` in `package-source-command.mjs`: the same preview, unverified-source
+  prompt, and `confirmationRequired` refusal (exit 4) as `package install`. A repo that offers
+  several packages needs `--package <id>` off a terminal.
+
+The receipt reads the package's live state (`packageStatusSummary`, `buildPackageLiveState`) and
+`skillHarnessViews` in `package-probes.mjs`, which says per installed harness whether the skill's
+entry is RoboRepo's link, a native skill folder of the same name, or missing. A native folder
+makes the skill component `blocked`, so the package reads `partial` in `package status` and the
+portal shows **Blocked** on its card.
+
 ## The portal
 
 The Agents page is the service's second client, beside the CLI. `scripts/cli/portal-routes-packages.mjs`
@@ -302,7 +324,8 @@ supported install still has bare-ID state.
 | `package-install-store.mjs` | The store, content hashes, promotion, guarded removal |
 | `package-state.mjs` | Selection and applied records, with their `sources` maps |
 | `package-service.mjs` | The domain operations the CLI and portal call |
-| `package-source-command.mjs` | `package install`, `update`, `remove`, and `package source *` |
+| `package-source-command.mjs` | `package install`, `update`, `remove`, and `package source *`; `installWithConfirmation`, shared with `add` |
+| `add.mjs` | `roborepo add skill`: a folder or repo URL to a package that is on, and its receipt |
 | `portal-routes-packages.mjs` | The `/api/packages` routes: the portal's client of the service |
 | `package-service-runner.mjs` | Runs a service call that runs Git in a child process, for the portal |
 | `package-provenance-doctor.mjs` | Doctor findings |
