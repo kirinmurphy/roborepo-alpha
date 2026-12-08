@@ -123,6 +123,9 @@ export function behaviorRow(item, { onApplyBucket }) {
   toggleSlot(wrap, "codex-only", item.codexOnly);
   toggleSlot(wrap, "claude-only", item.claudeOnly);
   toggleSlot(wrap, "description", item.description, item.description);
+  // A harness that lacks a safeguard renders this row stricter than its setting, and says why.
+  const floors = item.harnessFloors ?? [];
+  toggleSlot(wrap, "harness-floors", floors.length > 0, floors.map((floor) => floor.note).join(" "));
   // A default row states no default — it IS the default; saying so twice is noise.
   toggleSlot(wrap, "default-bucket", item.overridden && item.defaultBucket,
     "default: " + item.defaultBucket);

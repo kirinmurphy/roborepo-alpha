@@ -59,6 +59,7 @@ try {
   fs.writeFileSync(presetsState, JSON.stringify({ selected: ["hooks"] }));
   fs.cpSync(path.join(repoRoot, "globals", "system", "hooks", "claude"), path.join(claude, "hooks"), { recursive: true });
   fs.cpSync(path.join(repoRoot, "globals", "system", "git-hooks"), path.join(claude, "git-hooks"), { recursive: true });
+  fs.cpSync(path.join(repoRoot, "globals", "system", "safeguards"), path.join(claude, "safeguards"), { recursive: true });
   fs.writeFileSync(path.join(claude, "MANAGED_BY_ROBOREPO.md"), "managed\n");
   fs.writeFileSync(settingsPath, "{}\n");
   const rendered = spawnSync(process.execPath, ["--input-type=module", "-e", `

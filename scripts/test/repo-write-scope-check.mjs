@@ -213,6 +213,25 @@ try {
   assert.equal(decide(repoA, path.join(repoA, "link-to-settings")), "defer", "a dangling link to Claude's settings defers");
   assert.equal(decide(repoA, path.join(repoA, "link-to-sibling")), "ask", "a dangling link into another checkout asks");
   assert.equal(decide(repoA, path.join(repoA, "link-inside")), "allow", "a dangling link that stays in the checkout is an ordinary file");
+  // The OS follows a link before a later `..`, so `<repo>/link/../x` with `link` pointing into
+  // another checkout writes beside the link's target. Built as strings: path.join would drop the pair.
+  fs.mkdirSync(path.join(repoB, "deep"), { recursive: true });
+  fs.symlinkSync(path.join(repoB, "deep"), path.join(repoA, "link-to-sibling-folder"));
+  assert.equal(decide(repoA, `${repoA}${path.sep}link-to-sibling-folder${path.sep}..${path.sep}x.txt`), "ask", "`..` after a link into another checkout is judged where the write lands");
+  assert.equal(decide(repoA, `${repoA}${path.sep}src${path.sep}..${path.sep}x.txt`), "allow", "`..` that stays in the checkout is still inside it");
+  // The other reading: Claude's Write drops `deep/..` as text, so a link deeper into the checkout
+  // must not let `..` climb past it into a sibling checkout.
+  fs.mkdirSync(path.join(repoA, "a", "b", "c"), { recursive: true });
+  fs.symlinkSync(path.join(repoA, "a", "b", "c"), path.join(repoA, "deep"));
+  assert.equal(decide(repoA, `${repoA}${path.sep}deep${path.sep}..${path.sep}..${path.sep}${path.basename(repoB)}${path.sep}x.txt`), "ask", "`..` read as text past a link into another checkout asks");
+  // A `..` inside a link's own text is applied after the link before it, as the OS does.
+  fs.symlinkSync(`link-to-sibling-folder${path.sep}..`, path.join(repoA, "link-text-escape"));
+  assert.equal(decide(repoA, path.join(repoA, "link-text-escape", "f.txt")), "ask", "a link whose text climbs out through another link is judged where it lands");
+  if (process.platform !== "win32") {
+    // A backslash is a file-name character here, so this names one file inside the other checkout.
+    const backslashName = path.join(repoB, `x\\..\\..\\${path.basename(repoA)}\\f.txt`);
+    assert.equal(decide(repoA, backslashName), "ask", "a backslash in a name inside another checkout is not a separator");
+  }
   for (const target of [".github/workflows/ci.yml", ".claude/skills/x/SKILL.md", "src/settings.json", ".gitignore"]) {
     assert.equal(decide(repoA, path.join(repoA, target)), "allow", `${target} inside the checkout is an ordinary file`);
   }
@@ -311,6 +330,9 @@ try {
     if (!result.stdout.trim()) return "defer";
     return JSON.parse(result.stdout).hookSpecificOutput.permissionDecision;
   };
+  // Without the safeguards folder beside it, the entry cannot decide, and asks rather than going quiet.
+  assert.equal(decideInstalled(), "ask", "a copied hook without its safeguards folder fails closed");
+  fs.cpSync(path.join(repoRoot, "globals/system/safeguards"), path.join(tmp, "installed-home", ".claude", "safeguards"), { recursive: true });
   fs.writeFileSync(path.join(packageState, "app-root.json"), JSON.stringify({ appRoot: repoRoot }));
   fs.writeFileSync(path.join(packageState, "install-state.json"), JSON.stringify({ repo: repoRoot }));
   assert.equal(decideInstalled(), "defer", "with no snapshot the hook has no manifest and defers, whatever else names the checkout");

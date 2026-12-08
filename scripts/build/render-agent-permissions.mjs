@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPermissionManifest } from "../cli/permissions-render.mjs";
 import { renderCodexRules } from "../harnesses/permissions-render.mjs";
-import { listHarnessProviders } from "../harnesses/registry.mjs";
+import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
 
 // Build entrypoint: renders the manifest's default behaviors into the committed generated system
 // candidate (generated/<provider-id>/). Per-provider rendering goes through each provider's own
@@ -83,7 +83,7 @@ try {
   ok = checkOrWrite(codexHooksPath, `${JSON.stringify(codexHooks, null, 2)}\n`, "Codex core hooks") && ok;
 
   const codexRulesPath = path.join(repoRoot, "generated", "codex", "rules", "roborepo.rules");
-  ok = checkOrWrite(codexRulesPath, renderCodexRules(manifest), "generated/codex/rules/roborepo.rules") && ok;
+  ok = checkOrWrite(codexRulesPath, renderCodexRules(manifest, {}, { provider: getHarnessProvider("codex") }), "generated/codex/rules/roborepo.rules") && ok;
 } catch (error) {
   console.error(error?.message || String(error));
   process.exit(1);
