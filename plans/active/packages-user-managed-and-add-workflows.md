@@ -284,6 +284,18 @@ Acceptance:
       hovering it names the harness's own skill. Needs a person: judging how the badge looks is a
       human judgment; its text and hover are asserted in the package-sources browser spec.
 
+## Review
+
+### Findings
+- [x] `skillHarnessViews` counted any symlink as applied, though enable leaves a link to the user's own folder in place — fixed (37ac1250), with a linked-skill case in `add-command-check.mjs`
+- [x] `cli-command-catalog-check.mjs` did not assert `add` in Primary commands — fixed (37ac1250)
+- [x] `roborepo add` accepted a value flag with no value (`--id --off` made a package named `true`) and ignored unknown flags — fixed (37ac1250)
+- [ ] `--command` on a workspace package always reads Blocked — escalated, see Open Question 1
+
+### Verification
+- Validation pass 1 at 00efc513 (fresh-context subagent): 2 actionable fix findings and 1 note, all fixed in 37ac1250; Open Question 1 confirmed as escalated
+- Base failure: `package-catalog-check.mjs` fails "tighten should be last in Code Conventions" on `main` in the primary checkout too
+
 ## Documentation impact
 
 - `docs/user/reference/roborepo-cli.md`: the `add skill` command and its receipt.
