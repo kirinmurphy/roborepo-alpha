@@ -61,7 +61,7 @@ often a Git repo the user pushes, that definition must never hold a secret.
 | MCP preset | A named server definition in `manifests/inventory/mcp-presets.json`, which ships with the app and is empty today |
 | Built-in MCP servers file | `manifests/inventory/mcp-servers.json`, the app's own server list; `roborepo mcp add` writes it outside package mode (a development checkout) |
 | Workspace MCP servers file | `<workspace>/mcp/servers.json`, written by `roborepo mcp add` in package mode; not a package. Its log line says "mcp-servers.json recorded", which names the other file |
-| Part 04b | The completed plan "Manage Package Sources in the Portal" (`62hoz5a9`), which built the System / Local / Remote tabs |
+| Part 04b | The completed plan "Manage Package Sources and Installs in the Portal" (`62hoz5a9`), which built the System / Local / Remote tabs |
 | Package hook shape | A hooks file whose top-level keys are hook events: `{ "SessionStart": [ { "matcher": "", "hooks": [ … ] } ] }`. What a `hooks` resource expects |
 | Claude settings hook shape | The same events nested one level down, as in `~/.claude/settings.json`: `{ "hooks": { "SessionStart": [ … ] } }` |
 
@@ -158,15 +158,17 @@ The `mcp` resource accepts either `preset` (unchanged) or an inline `server`, ne
   pass `--env NAME`.
 - Arguments after `--` are recorded as given; nothing can tell a token from an ordinary argument
   reliably. The receipt is the guard: it prints the recorded `commandOrUrl` and `args` in full and
-  says they will be committed with the workspace, and the docs say to pass secrets through `--env`.
+  says they will be committed with the workspace, and the docs say to set secret values in the shell
+  and name them with `--env NAME`, never put them after `--`.
 - A leading home-folder path in `commandOrUrl` or an `args` entry is written as `~`. Enable expands
   `~` to the current home before registering, because harnesses start stdio servers without a shell.
 
 Code changes, each keyed off the resource rather than the preset name:
 
-- `scripts/cli/package-catalog.mjs`: validate the `server` form by reusing `validateMcpServer` from
-  `scripts/cli/workspace-resources.mjs`, which already checks `name`, `commandOrUrl`, `args`, and
-  `harnesses`, extended with the `env` rule.
+- `scripts/cli/workspace-resources.mjs`: export `validateMcpServer`, which today is module-private
+  and already checks `name`, `commandOrUrl`, `args`, and `harnesses`, and extend it with the `env`
+  rule.
+- `scripts/cli/package-catalog.mjs`: validate the `server` form with that function.
 - `scripts/cli/packages.mjs`: one resolver returns a server spec from either form; install and
   remove use it.
 - `scripts/cli/package-probes.mjs`: `probeMcp` reads the name from the resolved spec.
@@ -245,6 +247,7 @@ flowchart LR
 | Same check | The receipt prints the recorded `args` and says they are committed with the workspace |
 | `scripts/test/package-catalog-check.mjs` | An inline `server` validates; `preset` and `server` together, an `env` entry containing `=`, and an object `env` entry are refused |
 | `scripts/test/package-lifecycle-check.mjs` and `scripts/test/mcp-package-lifecycle-characterization-check.mjs` | Built-in preset packages behave as before |
+| `scripts/test/workspace-resources-check.mjs` | The workspace MCP servers file validates exactly as before once `validateMcpServer` gains the `env` rule |
 | `scripts/test/mcp-add-characterization-check.mjs` | `roborepo mcp add` behaves as Open question 1 decides |
 
 Acceptance:
