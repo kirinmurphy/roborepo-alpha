@@ -330,6 +330,11 @@ Checks at 1a613633:
 - [x] The TMPDIR write check took quadratic time on a long line — fixed (287f14b)
 - [x] A temp repo whose `refs/heads` linked into a real repo was still trusted, and no test covered
       the refs symlink check — fixed (287f14b)
+- [x] A variable-writing builtin given a name built at run time (`read $'D'`, `read ${N%X}`), zsh
+      `print -v` and `${D::=…}` still wrote a delete variable or TMPDIR unseen — fixed (dea3c19)
+- [x] Counting each assigned name rescanned the whole command, so many distinct names took seconds — fixed (dea3c19)
+- [x] A temp repo whose `reftable/` linked into a real repo was trusted as a throwaway — fixed (dea3c19)
+- [x] Docs claimed writes "however spelled" were caught — docs reworded (dea3c19)
 
 ## Decision Log
 
