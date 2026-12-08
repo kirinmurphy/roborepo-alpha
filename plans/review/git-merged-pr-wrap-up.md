@@ -1,6 +1,6 @@
 ---
 id: qkbk9i19
-next_action: Human approval of the reviewed commit 620ff532fe4fef35795a05be8472e465fbd95fe5 via /plan-review; after approval and merge, run /plan-close.
+next_action: Merged in kirinmurphy/roborepo-alpha#135; run /plan-close to close this plan.
 blocked_by: []
 depends_on: []
 related: ["b2sgiejd", "kqgr1d65"]
@@ -504,6 +504,8 @@ Acceptance:
   here and remove it. The owner does it after merge: move
   `<workspace>/packages/merged-pr-wrapup` out of the workspace, run `roborepo update`, then
   `roborepo skill inspect merged-pr-wrapup` names the built-in source.
+- 2026-12-07 (user decision): The remote branch is deleted only while it is at the commit wrap-up checked. The host does the check and the delete as one step (GitHub `updateRefs` with `beforeOid`); a branch that moved is kept and its row is `refused`, and in branch mode cleanup still runs because landing is proven (plan mode: see the next entry). Instead of: deleting by name after the post-merge commands and server stop, which could delete a push made in between.
+- 2026-12-07 (user decision, review): In plan mode, a remote branch that was not deleted (`failed` or `refused`) keeps the worktree and local branch, and cleanup reports `refused`. A plan records only its worktree, so once both were removed a rerun could not tell which remote branch to delete when the names differ, and reported safe to archive with it still there. Branch mode is unchanged: its rerun names the branch. Instead of: running cleanup anyway (the earlier choice), or accepting the gap.
 
 ## Documentation impact
 
@@ -514,5 +516,42 @@ Acceptance:
 | `docs/user/guides/setup-and-daily-use.md` | Add `/quick-change-close` as the step after a quick change's pull request merges |
 | `docs/internal/cli-internals.md` | Under "Git host calls", add the three new `pull-requests` methods and `modules/delivery/wrap-up.mjs` |
 | `docs/internal/skills-and-commands.md` | Add `/quick-change-close` -> `quick-change-close`, and `merged-pr-wrapup` as a dependency of `plan-suite` |
-- 2026-12-07 (user decision, review): In plan mode, a remote branch that was not deleted (`failed` or `refused`) keeps the worktree and local branch, and cleanup reports `refused`. A plan records only its worktree, so once both were removed a rerun could not tell which remote branch to delete when the names differ, and reported safe to archive with it still there. Branch mode is unchanged: its rerun names the branch. Instead of: running cleanup anyway (the earlier choice), or accepting the gap.
-- 2026-12-07 (user decision): The remote branch is deleted only while it is at the commit wrap-up checked. The host does the check and the delete as one step (GitHub `updateRefs` with `beforeOid`); a branch that moved is kept and its row is `refused`, and in branch mode cleanup still runs because landing is proven (plan mode: see the next entry). Instead of: deleting by name after the post-merge commands and server stop, which could delete a push made in between.
+
+## Completion summary
+
+One command, `roborepo delivery wrap-up`, now does every step that follows a merged pull request:
+it updates local `main`, proves the merge landed, checks CI, runs the repo's own post-merge
+commands (RoboRepo's runs `roborepo update`), stops the worktree's dev servers, deletes the remote
+branch, and removes the worktree and local branch, moving untracked leftovers to a scratch folder.
+`/quick-change-close` runs it by branch for quick changes, and `/plan-close` runs it by plan after
+its own gates. Landed in main through kirinmurphy/roborepo-alpha#135.
+
+## Verification
+
+- Landed: main 98b5b45f6fe2f9509b17c2ef884b34033348d064 (squash of kirinmurphy/roborepo-alpha#135);
+  its tree is identical to the approved commit 620ff532fe4fef35795a05be8472e465fbd95fe5.
+- Absorbing commit: 98b5b45f6fe2f9509b17c2ef884b34033348d064
+- Approved commit: 620ff532fe4fef35795a05be8472e465fbd95fe5 (human); approval fresh, branch tip
+  equals the approved commit, no authored commits after it.
+- Gate: the CI push run on main at 98b5b45f passed ubuntu-latest and windows-installer; its
+  macos-latest leg was cancelled after 28 minutes by the workflow's `cancel-in-progress` when
+  kirinmurphy/roborepo-alpha#142 merged. The CI push run on main at
+  6d54fa60d71f4d94d9b93a6a82ef1bc3419215ec, which contains 98b5b45f, passed all three legs
+  (check ubuntu-latest, check macos-latest, windows-installer). PR CI at 620ff532 had passed the
+  same three legs.
+- Focused checks on main at 98b5b45f, 2026-12-07: delivery-update-main, delivery-post-merge-commands,
+  forge-provider-contract, plan-suite-skills, cli-command-catalog exit 0; delivery-wrap-up exit 0
+  (42 checks) when run outside the agent sandbox. Inside the sandbox it cannot run: its fixture's
+  `git worktree add` is denied. One earlier run at a load average near 46 failed on a Git call with
+  no error text inside cleanup's legacy-recovery count, which runs Git with the default short local
+  timeout; it did not recur.
+- Docs of record checked against main: `roborepo-cli.md` (`delivery wrap-up` row and post-merge
+  file), `plan-suite.md` (`/plan-close` wraps up through `wrap-up --plan`), `setup-and-daily-use.md`
+  (`/quick-change-close`), `cli-internals.md` (the three `pull-requests` methods and
+  `modules/delivery/wrap-up.mjs`), `skills-and-commands.md` (`/quick-change-close` and the
+  `merged-pr-wrapup` dependency).
+- Implementation review at close: no findings; the landed tree is the reviewed tree.
+- Plan document: the two 2026-12-07 decisions that sat under Documentation impact moved into the
+  Decision Log, in the order their cross-reference expects.
+- Not verified: `/plan-close` cleanup through `wrap-up --plan` on this plan itself. The installed
+  CLI predated the merge, so this close used the installed `/plan-close` cleanup steps.
