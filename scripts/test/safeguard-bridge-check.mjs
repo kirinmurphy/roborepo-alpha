@@ -24,7 +24,9 @@ const gitEnv = {
 fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
 // The child inherits this process's environment, as a host's child would.
 Object.assign(process.env, gitEnv, { ROBOREPO_STATE_ROOT: path.join(tmp, "state"), ROBOREPO_TEMP_ROOTS: path.join(tmp, "scratch") });
-for (const name of ["GIT_CONFIG_COUNT", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN"]) delete process.env[name];
+// Repository-selecting Git variables from the caller (a hook, an alternate index) would point the
+// fixture's git at another repository or index.
+for (const name of ["GIT_CONFIG_COUNT", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"]) delete process.env[name];
 
 function gitOk(cwd, ...args) {
   const r = spawnSync("git", args, { cwd, encoding: "utf8", env: process.env });

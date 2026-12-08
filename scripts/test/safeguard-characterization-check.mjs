@@ -97,6 +97,9 @@ const fileEnv = { ...baseEnv, HOME: fileHome, ROBOREPO_STATE_ROOT: plainState };
 
 const places = { work, onMain, linked, scratch, outside, home, nowhere, fileHome };
 const fill = (text) => text.replace(/\{(\w+)\}/g, (_, name) => places[name]);
+// Shell commands get each path single-quoted, so a temp folder with a space stays one operand.
+const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+const fillShell = (text) => text.replace(/\{(\w+)\}/g, (_, name) => shellQuote(places[name]));
 
 // Shell cases run through both push-guard entries. `cwd` names a fixture folder; `env` picks the
 // identity environment; `claudeOnly` marks input only Claude sends.
@@ -179,12 +182,12 @@ function run(entry, stdin, env) {
 }
 
 function claudeShellInput(c) {
-  const toolInput = { command: fill(c.command) };
+  const toolInput = { command: fillShell(c.command) };
   if (c.sandboxBypass) toolInput.dangerouslyDisableSandbox = true;
   return JSON.stringify({ cwd: places[c.cwd ?? "work"], hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: toolInput });
 }
 function codexShellInput(c) {
-  return JSON.stringify({ cwd: places[c.cwd ?? "work"], hook_event_name: "PreToolUse", tool_name: "exec_command", tool_input: { cmd: fill(c.command) } });
+  return JSON.stringify({ cwd: places[c.cwd ?? "work"], hook_event_name: "PreToolUse", tool_name: "exec_command", tool_input: { cmd: fillShell(c.command) } });
 }
 
 const observed = {};
