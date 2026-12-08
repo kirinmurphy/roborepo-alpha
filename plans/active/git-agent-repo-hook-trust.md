@@ -428,3 +428,8 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
       `scripts/test/test-cli.sh` — fixed (0bd7a9ea)
 
 ### Verification
+- Validation: clean on pass 3 at 0bd7a9ea (fresh-context subagent); its one user-facing note, the
+  Git 2.36 floor, is documented in fcb9dd6d
+- `scripts/test/agent-git-hook-trust-check.mjs` passes at 0bd7a9ea outside Claude's sandbox, and
+  failed against `main`'s chain and against each of its guards removed in turn
+- `scripts/test/test-cli.sh --quiet`: 426 passed, 0 failed at 0bd7a9ea
