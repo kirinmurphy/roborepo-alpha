@@ -442,3 +442,6 @@ None.
   `agent-git-hook-trust-check.mjs` passes outside Claude's sandbox
 - Review Validator pass at 3fc11f83 (fresh-context subagent): one actionable doc finding, fixed in
   4ef32509, which changes prose only
+- CI green at 4ef325093063a3b92e184d6ddb12f37e3bb1ed56 (run 48146974362: ubuntu, macOS, Windows
+  installer); the macOS job's first attempt was cancelled after 15 minutes without a runner and
+  passed on one rerun
