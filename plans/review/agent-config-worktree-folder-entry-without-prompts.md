@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: "Owner approves PR #141 at 86ddd9ff in /plan-review, merges it, runs `roborepo update` from main, reruns the Codex live check (interactive `codex` in the primary checkout runs `roborepo delivery worktree <probe>` and writes a file there, no prompt), then /plan-close."
+next_action: "Owner approves PR #141 at 65d39f5f (the fix commits since 86ddd9ff) in /plan-review, merges it, runs `roborepo update` from main, reruns the Codex live check (interactive `codex` in the primary checkout runs `roborepo delivery worktree <probe>` and writes a file there, no prompt), then /plan-close."
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
@@ -701,6 +701,18 @@ Live acceptance, after `roborepo update`:
       — fixed in review (d87958a4)
 - [x] `harness-provider-interface.md` and the development skill still named the retired Gemini
       provider after main's retirement merged in — fixed in review (836d9a8c)
+- [x] A remote defined only in an included or global config, or by its push URL alone, kept a
+      writable HEAD — fixed in review (f0ff67d0, 738eca6c)
+- [x] An inherited `GIT_CONFIG` or `GIT_COMMON_DIR` made the remote listing answer "none" and skip
+      its fallback — fixed in review (9135ec20)
+- [x] Listing the plans branch in `ROBOREPO_PROTECTED_BRANCHES` repeated a key in the Codex
+      profile's TOML table — fixed in review (f0ff67d0)
+- [x] The Codex rule told a reftable repo to run `roborepo update`, which grants it nothing — fixed
+      in review (f0ff67d0)
+- [ ] Remote HEADs are locked only for remotes seen at render time (a later remote, or one an
+      `includeIf` enables in some worktrees, stays writable until the next update), and a stale
+      recorded default branch leaves the renamed default unprotected in the profile and the push
+      guards — escalated to the owner as follow-up work
 
 ### Verification
 - Validation pass 1 at 864eaaa7 (fresh-context subagent): not clean; 3 fix findings fixed in
@@ -804,11 +816,26 @@ Live acceptance, after `roborepo update`:
   macos-latest, windows-installer).
 - `roborepo delivery request-review` at a3abc985: "CodeRabbit: no answer within 60 s"; the review
   was rate-limited and has not arrived.
+- Approval: the owner answered "Approve 86ddd9ff" in this /plan-review session on 2026-12-07;
+  recorded with `roborepo plans approve`. CodeRabbit's review then arrived and led to the three
+  fix commits below, so that approval covers 86ddd9ff only.
+- CodeRabbit fixes f0ff67d0 and 738eca6c: Validator pass at f0ff67d0 (fresh-context subagent):
+  1 fix finding (inherited Git environment) and 2 notes (push-URL-only remotes, provider doc),
+  fixed in 738eca6c and 9135ec20. The included-config, plans-branch, and `GIT_CONFIG` assertions
+  in codex-plans-store-grants each failed against the code before its fix. CI green at
+  9135ec20a3f7688b9bae18395f13a97dc80abbe8.
+- Base sync 6 (65d39f5f): main's d8ad5fa0 merged cleanly. The overlap paths (codex/index.mjs and
+  harness-provider-interface.md) gained only main's separate paired-skill-gate additions.
+  codex-plans-store-grants, delivery-worktree, permissions-render-live-characterization,
+  agent-permission-defaults, harness-manifest, hook-composition, and rules-render-characterization
+  passed; the pre-push doctor passed.
+- CI green at 65d39f5f5d929b97077ee66b4a8ca5338abad2ea on PR #141 (check on ubuntu-latest and
+  macos-latest, windows-installer).
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: 86ddd9ffd0d8f9917208be4fd09444555dfa1c99
-- Base commit: 6d54fa60d71f4d94d9b93a6a82ef1bc3419215ec
+- Reviewed implementation commit: 65d39f5f5d929b97077ee66b4a8ca5338abad2ea
+- Base commit: d8ad5fa0017e5f7e12084f51f3863f9810178a49
 
 ### Approval
 - Decision: approved
