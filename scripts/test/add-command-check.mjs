@@ -213,7 +213,7 @@ try {
   // Flags: a value flag with no value, and an unknown flag, are refused before anything is written.
   {
     const folder = makeSkillFolder("flag-check");
-    for (const args of [["--id", "--off"], ["--of"], ["--id"], ["--package", "x"], ["--yes"]]) {
+    for (const args of [["--id", "--off"], ["--of"], ["--command"], ["--id"], ["--package", "x"], ["--yes"]]) {
       const result = addJson(folder, ...args);
       assert.equal(result.status, 2, `${args.join(" ")} is refused\n${result.output}`);
     }

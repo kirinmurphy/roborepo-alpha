@@ -241,8 +241,7 @@ they share one wording.
 own:
 
 - **A folder** becomes an ordinary workspace package with one `skill` resource, in the
-  `added-skills` category. `scaffoldPackage` in
-  `packages.mjs`, which `package dev create` also uses, copies the folder in (dereferencing links,
+  `added-skills` category. `scaffoldPackage` in `packages.mjs`, which `package dev create` also uses, copies the folder in (dereferencing links,
   leaving out `.git`) and writes `package.config.json`. A package that then fails
   `validatePackageCatalog` is deleted. `enablePackage` turns it on unless `--off`. From then on it
   is a Local package like any other: `package remove` turns it off and leaves the folder.
