@@ -22,7 +22,7 @@ flowchart LR
 | File | Role |
 | --- | --- |
 | `globals/system/safeguards/push-guard.mjs` | `decideShellRequest(request, context)`: pushes, deletes, merges, branch moves, forge CLI writes, nested agent launches |
-| `globals/system/safeguards/write-scope.mjs` | `decideFileRequest(request, context)`: the `repo-write-boundary` behavior for file reads and writes. A path is resolved the way the OS walks it, following each link before a later `..`, so `<repo>/link/../x` is judged where it lands |
+| `globals/system/safeguards/write-scope.mjs` | `decideFileRequest(request, context)`: the `repo-write-boundary` behavior for file reads and writes. A path holding `..` is judged twice, as the OS walks it (each link followed before a later `..`) and as text (`x/..` dropped first, as Claude Code's Write does), and the stricter answer wins, so neither reading carries a write past the boundary |
 | `globals/system/safeguards/claude-pretooluse.mjs` | The PreToolUse protocol Claude speaks and Codex copied: hook input to request, decision to answer |
 | `globals/system/safeguards/answer.mjs` | Turns a decision into an answer; an `ask` becomes `deny` where the harness cannot ask |
 | `globals/system/safeguards/bridge.mjs`, `bridge-child.mjs` | The in-process bridge (see [Harness Provider Interface](harness-provider-interface.md#safeguards-protocols-bridge-and-floor)) |
