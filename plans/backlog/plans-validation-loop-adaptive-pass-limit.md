@@ -1,6 +1,6 @@
 ---
 id: ej2anntt
-next_action: Answer whether /plan-review's own validation loop takes the same pass limit, then run /plan-promote on this plan.
+next_action: Two open questions need the user: the soft limit (6 or 8) and whether /plan-review takes the same limit; then run /plan-promote on this plan.
 blocked_by: []
 depends_on: []
 related: []
@@ -35,16 +35,18 @@ The eight-pass cap was set on purpose. One plan ran 18 passes and logged 79 find
 "Validator loop"). A fixed cap bounded that cost, but it treats every finding alike: a pass that
 finds a security bypass and a pass that finds a wording nit both count the same toward the cap.
 
-Pass counts recorded in the plan store's `### Verification` lines show what the cap does in practice:
+Pass counts recorded in the plan store's `### Verification` lines (active, review, and completed
+plans; execute and review loops counted together) show what the cap does in practice:
 
-| Outcome | Runs |
+| Outcome | Loops |
 | --- | --- |
-| Clean by pass 5 | 9 runs, most on pass 1–2 |
-| Clean on pass 6 or 7 | 3 runs |
-| Reached pass 8 | 5 runs: merged-PR wrap-up, repository inspector, agent identity, native sandbox, telemetry tokens |
+| Clean on pass 1–5 | 24 |
+| Clean on pass 6 or 7 | 10 |
+| Clean on pass 9 or 13 (before the cap existed) | 2 |
+| Plans with a loop that reached pass 8 or the cap | 17 plans |
 
 Late passes still find real defects. The agent-identity plan's review loop found a `blocking` hook
-bypass on its eighth pass. The opposite case also happens: plan `1byrqfpb` (PR #145) reached the cap
+bypass on its eighth pass, after its execute loop had ended clean. The opposite case also happens: plan `1byrqfpb` (PR #145) reached the cap
 because one feature kept producing new guard bypasses, pass after pass, until the feature was
 dropped. More passes would not have fixed that; a question to the user would have.
 
@@ -70,10 +72,11 @@ dropped. More passes would not have fixed that; a question to the user would hav
 | `globals/packages/plan-suite/skills/plan-execute/SKILL.md` | The description and the Validation Loop section end the loop on a clean pass "or the eight-pass cap"; Completion Conditions accept a loop that ended "at its cap with the last pass's findings fixed" |
 | `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` | Step 6, "Cap at eight passes": the eighth pass's findings are fixed, the loop ends, and `### Verification` records that those fixes were not revalidated. The "Running the Validator" list says the loop "can run eight passes" |
 | `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` | Mark ready: the pull request is readied only when the Validator ended clean, "not the eight-pass cap"; a capped run leaves it a draft for `/plan-review` |
-| `globals/packages/plan-suite/skills/plan-review/SKILL.md` | Review's own fix loop stops on no **fix** findings "or after eight passes", with the same not-revalidated record |
+| `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` | The report lists "a Validation Loop that reached the cap" |
+| `globals/packages/plan-suite/skills/plan-review/SKILL.md` | Review's own fix loop (step 5) stops on no **fix** findings "or after eight passes", with the same not-revalidated record; three more passages say "its cap" or "the cap" |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Both the execute and review walkthroughs say "for at most eight passes" |
 | `docs/internal/plan-suite-deferred-topics.md` | "The cap is now eight passes", and suggests trying about four |
-| `scripts/test/plan-suite-skills-check.mjs` | Asserts "eight-pass cap", "Cap at eight passes", and "the eighth pass's findings are … fixed like any other pass's" in execute and review |
+| `scripts/test/plan-suite-skills-check.mjs` | Asserts "eight-pass cap", "Cap at eight passes", "the eighth pass's findings are … fixed like any other pass's", and "not at its cap" in execute and review |
 | `generated/packages/plan-suite/{claude,codex}/commands/plan-execute.md` | Rendered copies of the skill description, produced by `roborepo skill render-commands` |
 
 ## Proposed design
@@ -82,7 +85,7 @@ After each pass's fixes are committed, the loop decides whether to run another p
 
 ```mermaid
 flowchart TD
-  P[Pass N reports and its fixes are committed] --> C{Clean pass?}
+  P[Pass N reports and its fixes are committed] -->|then check| C{Clean pass?}
   C -->|yes| E[End: clean]
   C -->|no| R{Same requirement blocking on passes N-2, N-1 and N?}
   R -->|yes| Q[End: escalate it as an Open Question]
@@ -104,15 +107,18 @@ flowchart TD
 
 What stays the same at every stop:
 
-- The last pass's findings are always recorded and fixed. A limit caps passes, never fixes.
+- The last pass's findings are always recorded and fixed. A limit caps passes, never fixes. The one
+  exception is the repeated-failure stop: its third finding for the stuck requirement is recorded as
+  `escalate` and not fixed again; the pass's other findings are fixed as usual.
 - When the loop ends anywhere but a clean pass, `### Verification` records which limit ended it and
   that the last pass's fixes were not revalidated, and the final report names them.
 - Only a clean pass readies the pull request. Every other ending leaves it a draft, and
   `/plan-review` runs its own Validator over the unrevalidated fixes.
 
-"One requirement" is the Validator's judgment: the findings name the same acceptance criterion or the
-same behavior. The Validator already reports each finding against the plan's acceptance criteria,
-so the implementer compares the last three reports rather than tracking new state.
+The implementer decides whether three findings concern one requirement, by comparing the last three
+pass reports: they name the same acceptance criterion or describe the same behavior. A finding names
+either a `file:line` or a requirement, so this is a judgment over the reports, with no new state to
+track.
 
 ## Implementation plan
 
@@ -122,7 +128,8 @@ so the implementer compares the last three reports rather than tracking new stat
 - [ ] Update `plan-execute/SKILL.md`: the description's loop sentence, the Validation Loop section's
       "Never run the submit transition" bullet, and the Completion Conditions bullet.
 - [ ] Update `references/handoff.md` Mark ready so "not the eight-pass cap" reads as any limit or an
-      escalation.
+      escalation, and `references/final-report.md` so "reached the cap" names which limit or the
+      escalation ended the loop.
 - [ ] Apply the open question's answer to `plan-review/SKILL.md` step 5.
 - [ ] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [ ] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
@@ -138,7 +145,7 @@ so the implementer compares the last three reports rather than tracking new stat
 | `node scripts/test/plan-suite-skills-check.mjs` | The new limit wording is in the execute skill, its loop reference, and (if chosen) review; the old cap wording is gone |
 | `roborepo skill render-commands --check` | The rendered `plan-execute` commands match the skill |
 | `npm run check:prose` | The changed skill and doc text passes the content, link, and size checks |
-| `grep -rn -i "eight-pass\|eighth pass\|eight passes" globals docs generated scripts` | No source still states the old cap |
+| `grep -rn -i -E "eight|\bcap\b" globals/packages/plan-suite docs/user/guides/plan generated/packages/plan-suite scripts/test/plan-suite-skills-check.mjs` | No source still states the old cap; each remaining "cap" names the new limits |
 
 Acceptance criteria:
 
@@ -154,9 +161,16 @@ Acceptance criteria:
 | --- | --- |
 | Runs that reached pass 7 or 8 on `actionable` findings now stop at 6 | Those fixes are still made and recorded as unrevalidated; `/plan-review` validates them |
 | A run with steady `blocking` findings costs up to 12 passes | The repeated-failure rule stops a single stuck requirement after three passes; only distinct new defects keep the loop going |
-| "Same requirement" is a judgment call | The rule asks the Validator's own criterion references; a miss costs passes, bounded by the ceiling |
+| "Same requirement" is the implementer's judgment | A missed repeat costs passes, bounded by the ceiling; a false repeat reaches the user as a question, who can send it back |
 
 ## Open questions
+
+- [ ] Soft limit: 6 or 8? The design was approved at 6 on a pass count that undercounted. Corrected
+      counts show 10 loops ended clean on pass 6 or 7, and 17 plans already reach pass 8. At 6, a loop
+      whose sixth pass finds only `actionable` issues stops two passes sooner than today, so limits
+      would be reached more often, the opposite of the complaint. Recommendation: 8. No loop then
+      stops sooner than today, and only `blocking` findings earn passes 9–12. Alternative: 6, which
+      cuts bookkeeping further at the cost of more unrevalidated fixes handed to `/plan-review`.
 
 - [ ] Does `/plan-review`'s fix loop (step 5 of `plan-review/SKILL.md`) take the same limit?
       Recommendation: yes. Both loops use the same Validator, severities, and not-revalidated record,
