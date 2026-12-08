@@ -1,10 +1,10 @@
 ---
 id: na5ghilt
-next_action: Run /plan-promote on this plan to confirm the design against the audit plan's current state, then build the default-sources manifest and the `roborepo package source defaults` step.
+next_action: Ready to build. Run /plan-execute on this plan; start with the manifest file and its reader, then the `pin` field in refresh and update, then the `roborepo package source defaults` step and its hooks into `init` and `update`.
 blocked_by: []
 depends_on: []
-related: ["4qzo8h0s", "f5exs0bd", "jdsobwn"]
-reviewed_commit: 9f90f0ca097a30f5d75d9071c923e6b6f5262a3e
+related: ["4qzo8h0s", "jdsobwn"]
+reviewed_commit: 73126dc3f672b504645ed01d72843fe76b359616
 worktree:
 ---
 
@@ -58,7 +58,16 @@ flowchart LR
 - `packageView` lists every package an enabled git source offers that is not installed under
   **Available to Install** (`portal/config/app.js`).
 - In a development checkout, `roborepo update` runs `scripts/install/main.sh`. In package mode it is
-  an alias for `roborepo config apply`, and its message says it does not download packages.
+  an alias for `roborepo config apply`, and its message says it does not download packages. The
+  alias is taken in `runUpdateReport` (`scripts/cli/command-runner.mjs`).
+- First install in package mode is `roborepo init` (`initCommand` in `scripts/cli/initialize.mjs`);
+  in a development checkout it is `scripts/install/main.sh`, which runs `package reconcile`.
+- `refreshGitSource` already accepts a `revision` to fetch instead of the default branch's head;
+  today the trusted-catalog add and `package update` with an expected revision pass one.
+- A git record's `url` is stored normalized by `normalizeGitUrl`, as
+  `https://github.com/<owner>/<repo>.git`.
+- `roborepo uninstall` removes `package-sources.json` and the packages store, and keeps the
+  workspace.
 - No code adds a source on the user's behalf.
 
 ### Why the first pin is `c1c8a8c`
@@ -76,7 +85,8 @@ the design must handle.
   Available to Install and turned off.
 - Turning a default package on works offline and goes through the same install path, and the same
   confirmation, as any other third-party package.
-- A failed or offline download never fails `roborepo update` or setup, and the next run retries it.
+- A failed or offline download never fails `roborepo update` or `roborepo init`, and the next run
+  retries it.
 - A user who removes a default source does not get it back on the next update.
 - The maintainer adds an entry by editing one JSON file, and a check rejects a malformed entry.
 
@@ -88,8 +98,10 @@ the design must handle.
 - A per-user manifest. A user adds their own sources with `roborepo package source add`, which
   already exists.
 - Auditing package contents. That is plan 4qzo8h0s; this plan leaves its install gate unchanged.
-- Serving the manifest from a registry. That belongs to "Download Official Packages on Demand"
-  (f5exs0bd).
+- Hosting anything. The manifest ships inside the application, and each default repo is fetched
+  straight from GitHub; there is no registry or download server.
+- Changing System packages. The packages bundled under `globals/packages` stay bundled and
+  unchanged; default sources appear only in the Remote section.
 
 ## Proposed design
 
@@ -149,7 +161,7 @@ file and acts on each entry:
 flowchart TD
   S["manifest entry"] -->|"checked against"| D{"repo URL in declinedDefaults?"}
   D -->|"yes: skips"| Skip["skip"]
-  D -->|"no: looks up"| E{"git source with this URL exists?"}
+  D -->|"no: looks up"| E{"git source with this normalized URL exists?"}
   E -->|"yes: adopts"| Adopt["mark default, set pin, refresh listing if pin changed"]
   E -->|"no: checks id"| I{"source id taken by another URL?"}
   I -->|"yes: warns"| Warn["skip, report the clash"]
@@ -170,23 +182,29 @@ Rules every run follows:
   package prints one warning naming the entry and the retry command, and the command exits 0.
   `addSource` already writes nothing for a fetch that fails, so the next run retries from scratch.
 - **Adoption keeps the user's choices.** An existing source with the same URL keeps its id,
-  `enabled` flag, installed packages, and their enabled state. Only `default` and `pin` change.
+  `enabled` flag, `trust`, installed packages, and their enabled state. Only `default` and `pin`
+  change.
   This is the owner's case: the hand-added Cloudflare source becomes the default source without
   touching the installed, enabled `security-audit` package.
 - **A disabled default stays disabled.** The step never changes a source's `enabled` flag.
+- **URLs compare normalized.** Every manifest `repo`, `declinedDefaults` entry, and source `url` is
+  compared after `normalizeGitUrl`, so `https://github.com/o/r` matches a stored
+  `https://github.com/o/r.git`.
 
 ### When it runs
 
 | Trigger | Runs the step | Why |
 | --- | --- | --- |
-| First install (`scripts/install/main.sh`, package-mode `roborepo setup`) | Yes, after `package reconcile` | New users get the defaults without asking |
+| First install, development checkout (`scripts/install/main.sh`) | Yes, after `package reconcile` | New users get the defaults without asking |
+| First install, package mode (`roborepo init`) | Yes, after first-run configuration succeeds and the record is finalized | Same; an interrupted `init` resumes before the step runs |
 | `roborepo update`, both modes | Yes, after the existing update work | Manifest changes reach users who upgrade |
+| `--dry-run` of `init` or `update` | No; prints that it would run the step | A dry run never touches the network or state |
 | `roborepo config apply` | No | It is called from other flows that must stay offline and fast |
 | `roborepo package source defaults` | Yes | Retry after a failure, or try a new manifest entry |
 | Opening the portal | No | Page loads never touch the network |
 
-In package mode, `update` keeps aliasing `config apply` and then runs the step. Its
-`packageModeMessage` in `manifests/platform/cli/command-definitions/root/update.command.json`
+In package mode, `update` keeps aliasing `config apply` (in `runUpdateReport`) and then runs the
+step. Its `packageModeMessage` in `manifests/platform/cli/command-definitions/root/update.command.json`
 changes, because it will now download default sources.
 
 ### Updates, removals, and the user's own choices
@@ -199,6 +217,7 @@ changes, because it will now download default sources.
 | The user runs `package source add` with a declined URL | The URL leaves `declinedDefaults`, and the source is added as usual |
 | The user disables a default source | It stays disabled; the step still keeps its pin current |
 | `package source refresh` on a pinned source | Fetches the pin, never the default branch |
+| `roborepo uninstall`, then a fresh install | Uninstall already deletes `package-sources.json`, so `declinedDefaults` goes with it; the new install adds the defaults again |
 
 ### Adding an entry
 
@@ -214,13 +233,15 @@ The maintainer's procedure, documented in `manifests/inventory/README.md`:
 
 | Piece | Location |
 | --- | --- |
-| Reading and validating the manifest | `scripts/cli/package-source-git.mjs`, beside `readTrustedCatalog` |
-| `pin`, `default`, `declinedDefaults` validation | `scripts/cli/package-sources.mjs` |
+| Reading and validating the manifest | `scripts/cli/package-source-git.mjs`, in its own section (the trusted-catalog section beside it is deleted by plan 4qzo8h0s) |
+| `pin`, `default`, `declinedDefaults` validation | `validateSourceRecord`, `readSourceConfig`, and `writeSourceConfig` in `scripts/cli/package-sources.mjs` |
 | The download step (`syncDefaultSources`) | `scripts/cli/package-service.mjs`, reusing `addSource`, `runRefresh`, and `withSourceConfig` |
-| Pin honored by refresh and update | `runRefresh` callers in `scripts/cli/package-service.mjs`; the adapter's `selector` reports `"pinned"` |
+| Pin honored by refresh and update | `refreshGitSource` (`scripts/cli/package-source-git.mjs`) uses `record.pin` as its target when no `revision` is passed, the same way it uses the trusted-catalog commit today; `updatePackage` refuses an `expectedRevision` other than the source's `record.pin` (the installed revision it compares `expectedFrom` with, and its `pinMoved` result, keep their current meaning); the adapter's `resolve` reports `selector: "pinned"` |
 | CLI command | `manifests/platform/cli/command-definitions/package/source-defaults.command.json` → `packageSourceCommand` |
-| Wiring into install and update | `scripts/install/main.sh` and the update adapter for package mode |
+| Wiring into install and update | `scripts/install/main.sh` (first install and dev-checkout update), `initCommand` in `scripts/cli/initialize.mjs`, and `runUpdateReport` in `scripts/cli/command-runner.mjs` for package-mode update |
 | "Default" on the Agents page | `sourceBadge` in `scripts/cli/package-service.mjs` (for example `cloudflare/security-audit-skill · Default`) |
+| `default` in `package source list` and `info` | `sourceSummary` in `scripts/cli/package-service.mjs` |
+| Registering the new checks | `scripts/test/check-groups.json`, beside `package-source-git-check.mjs` |
 
 ### Interaction with the audit plan (4qzo8h0s)
 
@@ -231,27 +252,38 @@ default package is downloaded into the cache here, and its first install from th
 `roborepo package install` runs that plan's audit and confirmation. The download step does not
 read or write `trust`, and it does not use the trusted catalog that plan deletes.
 
+Checked against that plan on 2026-12-08: it is in `ready/` and not landed. Its audit runs on
+install and update only, never on `source add` or refresh, so the download step triggers no audit
+and no prompt. The two plans edit the same lines in four places: the trusted branch of
+`refreshGitSource`, the trust lookup in `addSource`, the trusted-commit refusal in `updatePackage`,
+and the `selector` in the git adapter's `resolve`. Either can land first; whichever lands second
+keeps the `pin` behavior and drops the trusted-catalog behavior in those places. Unlike the
+Trusted tier, a pin never skips a confirmation.
+
 ## Implementation plan
 
 - [ ] Add `manifests/inventory/default-package-sources.json` with the Cloudflare entry, and a
       reader that validates every field in the Proposed design table.
 - [ ] Add `default`, `pin`, and `declinedDefaults` to source validation, and keep `writeSourceConfig`
       preserving `declinedDefaults`.
-- [ ] Make refresh, `package update`, and the git adapter's `resolve` honor `pin`.
+- [ ] Make `refreshGitSource`, `updatePackage`, and the git adapter's `resolve` honor `pin`, and
+      pass the manifest commit to `addSource` so a new default source is fetched at its pin.
 - [ ] Implement `syncDefaultSources` with the per-entry rules, the offline fast path, and a result
       listing added, adopted, moved, undefaulted, skipped, and failed entries.
 - [ ] Record a removed default's URL in `declinedDefaults`, and clear it on `package source add`.
 - [ ] Add `roborepo package source defaults [--json]` and its catalog definition.
-- [ ] Run the step from first install and from `roborepo update` in both modes, and update the
-      package-mode update message.
+- [ ] Run the step from `scripts/install/main.sh`, from `roborepo init` after finalizing, and from
+      package-mode `roborepo update` after its `config apply` alias; skip it under `--dry-run`; and
+      update the package-mode update message.
 - [ ] Show "Default" in the source badge on the Agents page and in `package source list`.
-- [ ] Add the manifest check and the behavior checks under Validation.
+- [ ] Add the manifest check and the behavior checks under Validation, and register both in
+      `scripts/test/check-groups.json`.
 - [ ] Update the docs under Documentation impact.
 
 ## Validation
 
-Behavior checks, using `file://` fixture repos the way `scripts/test/package-source-git-check.mjs`
-does, each asserting on the source file, the lock, and the enabled list:
+Behavior checks in a new `scripts/test/package-source-defaults-check.mjs`, using `file://` fixture
+repos the way `scripts/test/package-source-git-check.mjs` does, each asserting on the source file, the lock, and the enabled list:
 
 | Scenario | Expected |
 | --- | --- |
@@ -265,11 +297,14 @@ does, each asserting on the source file, the lock, and the enabled list:
 | `package source refresh` on a pinned source whose branch moved | Listing stays at the pin |
 | Manifest names a package the repo lacks at the commit | Entry reported failed; nothing written for it |
 | Source id in the manifest taken by another repo | Entry skipped with the clash named |
+| Hand-added source stored as `https://github.com/o/r.git`, manifest `repo` without `.git` | Adopted, not added twice |
+| `roborepo update --dry-run` | No fetch; source file unchanged; output says the step would run |
 
 Manifest check `scripts/test/default-package-sources-check.mjs`: the shipped file parses, every
 entry passes the field rules, and ids and normalized URLs are unique. It reads no network.
 
-Gate: the new checks, `node scripts/test/package-source-git-check.mjs`,
+Gate: `node scripts/test/package-source-defaults-check.mjs`,
+`node scripts/test/default-package-sources-check.mjs`, `node scripts/test/package-source-git-check.mjs`,
 `node scripts/test/package-source-registry-check.mjs`, `node scripts/test/cli-command-catalog-check.mjs`,
 `scripts/test/test-cli.sh --quiet`, and `bash scripts/doctor.sh --quiet`, because the change touches
 the install and update flows. CI runs the full gate.
@@ -284,8 +319,8 @@ the install and update flows. CI runs the full gate.
 
 ## Open questions
 
-None block the build. `/plan-promote` should recheck the audit plan (4qzo8h0s): if it has landed,
-confirm its install gate still fires on the first install of a default package from the cache.
+None. If the audit plan (4qzo8h0s) has landed by the time this is built, confirm its install gate
+fires on the first install of a default package from the cache.
 
 ## Documentation impact
 
@@ -305,3 +340,6 @@ confirm its install gate still fires on the first install of a default package f
   removed by plan 4qzo8h0s, and "downloaded by default" is a different promise from "vouched for".
 - **2026-12-08: The commit pin is the integrity check.** No extra content hash in the manifest.
 - **2026-12-08: The download runs in `update` and first install, not in `config apply`.**
+- **2026-12-08: System packages stay bundled, and nothing is hosted.** Decided by the user. Default
+  sources are fetched from GitHub at their pins; the packages under `globals/packages` and their npm
+  bundling do not change.
