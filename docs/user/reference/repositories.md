@@ -311,6 +311,10 @@ repo's worktree and the plan store worktree still ask, even inside that folder. 
 whole folder as a workspace root, so it does not make those two exceptions. Entering any other
 folder still asks in both.
 
+Codex's sandbox lets agents create worktrees and commit in them only in the repo you last ran
+`roborepo update` from. In another repo, the agent asks you to run `roborepo update` there first.
+In every repo, Codex's sandbox can't move `main`, `master`, or the remote's default branch.
+
 ### Worktree states and cleanup
 
 Home and Runtime list linked worktrees of a known repository even when no application is running.

@@ -280,12 +280,11 @@ pattern; `roborepo delivery worktree` and `roborepo delivery update-main` are wo
      `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs` with the
      reason, unless a prefix (such as `delivery`) already covers it. Never exclude a command that
      launches other programs.
-   - **Codex:** in a live check with Codex 0.166.0 (approval `never`, `workspace-write`), an
-     allowed `roborepo delivery fetch` wrote `.git` outside Codex's sandbox while a plain
-     `git fetch` failed inside it, so an allowed command ran unsandboxed without a prompt. If a
-     command still fails there, the Codex rule fragment tells agents to request it outside the
-     sandbox; grant exact paths through the adapter's `writablePaths`
-     (`scripts/harnesses/codex/plans-store-grants.mjs`) only when that is not enough.
+   - **Codex:** under RoboRepo's `managed-workspace` permission profile, an allowed command runs
+     inside the profile, and so does a rerun with `require_escalated` (Codex 0.174.0). Grant the
+     exact paths it writes through the adapter's `writablePaths`, and keep anything in a wider
+     grant that must not change read-only through `readOnlyPaths`, as
+     `scripts/harnesses/codex/delivery-grants.mjs` does for protected branches.
 5. Run `roborepo update`, then run the command from a fresh session in default mode and confirm it
    shows no prompt.
 

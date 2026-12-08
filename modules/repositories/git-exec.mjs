@@ -432,7 +432,7 @@ function localRemoteRefusal(cwd, args) {
 // object store. Git exports GIT_DIR to hooks it runs in a linked worktree, so a process started from
 // such a hook would otherwise aim every command at that worktree's index whatever `cwd` says. `cwd`
 // alone chooses the repository here.
-const REPOSITORY_ENV = [
+export const REPOSITORY_ENV = [
   "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
   "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
   "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
