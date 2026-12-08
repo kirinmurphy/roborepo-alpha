@@ -17,6 +17,7 @@ export const HARNESS_CAPABILITIES = Object.freeze([
   "session-launch",
   "session-resume",
   "session-title",
+  "paired-skill-gate",
 ]);
 
 const CAPABILITY_SET = new Set(HARNESS_CAPABILITIES);
@@ -56,6 +57,14 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // { prompt, title } (title null when the session has no custom title); hookOutput({ title })
   // returns the text a hook prints to set that title.
   "session-title": { group: "sessionTitle", methods: ["readHookInput", "hookOutput"] },
+  // The harness's side of the plan-suite paired-skill gate, so shared code decides whether to hold
+  // a plan-store write without reading one harness's hook or transcript format.
+  // readHookInput(text) returns { command, ... } from a pre-tool hook's input (command "" for a
+  // tool that runs no shell command); loadedSkills(hookInput) returns the names of the skills the
+  // session has loaded so far, read from its transcript; denyOutput({ reason }) returns the text a
+  // hook prints to refuse the tool call. Both read methods throw on input they cannot read, so the
+  // caller can fail open.
+  "paired-skill-gate": { group: "pairedSkillGate", methods: ["readHookInput", "loadedSkills", "denyOutput"] },
 });
 
 // Adapter groups no capability requires. A provider may omit one; one it supplies must be complete.

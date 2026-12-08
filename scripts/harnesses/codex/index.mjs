@@ -21,6 +21,7 @@ import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs"
 import { tomlConfigEdit } from "../config-edit/toml.mjs";
 import { codexProjectInventory } from "./project-inventory.mjs";
 import { locateTranscriptIn, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
+import { codexPairedSkillGate } from "./paired-skill-gate.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -186,6 +187,7 @@ export const codexProvider = defineHarnessProvider({
       }),
     },
     projectInventory: codexProjectInventory,
+    pairedSkillGate: codexPairedSkillGate({ locate }),
     permissions: {
       writablePaths: codexPlansStoreWritablePaths,
       render: (current, manifest, overrides, target, options = {}) => {

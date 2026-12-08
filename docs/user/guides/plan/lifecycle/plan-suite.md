@@ -158,8 +158,9 @@ and each command in the list has a **Details** button that shows that command's
 skill. The Agents page shows them under **Development Workflows** as the **Development Planning
 Lifecycle** card, with its own toggle.
 Click the Development Planning Lifecycle card's name to list its seven skills, its rules
-fragment, and its hooks file (the Claude session-title hook; see Session Titles), each of which
-opens its source.
+fragment, and its hooks, each of which opens its source. The summary counts two hooks files: the
+Claude file holds the session-title hook (see Session Titles) and the plan skill gate (see Paired
+Skills), and the Codex file holds the plan skill gate. The Hooks entry opens the Claude file.
 
 From the CLI:
 
@@ -580,6 +581,14 @@ points: before its first step, or at a named step when that step's stated condit
 Each command's `SKILL.md` opens its workflow with a `Load first` line naming the first column, and
 `scripts/test/plan-suite-skills-check.mjs` keeps that line in step with the Paired Skills table. No
 command asks you to enable a package while it runs.
+
+The first column is also enforced, except `/plan-write`'s, whose loads depend on its mode. In
+Claude and Codex, the plan skill gate refuses a command that
+writes the plan store (`roborepo plans save`, `approve`, `promote`, `start`, `submit`, `reopen`,
+`close`, `archive`) while a command loaded in the session has not had its first-column skills
+loaded. The refusal names the command and each missing skill, and asks the agent to load them and
+recheck its work before rerunning. The named-step column is not enforced, because nothing outside the
+agent knows which step it is on. See [Claude Hooks](../../../reference/claude-hooks.md#what-runs).
 
 ## Open The Plans Page
 

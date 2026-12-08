@@ -182,9 +182,11 @@ See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md),
 [Telemetry Walkthrough](../guides/telemetry.md), and [Runtime](runtime.md) for the pages.
 
 The `roborepo plans` commands the plan suite runs are listed in the
-[Plans page reference](plans-portal.md#cli). One of them, `roborepo plans session-title --harness
-<id>`, is a hook rather than a command you type: with plan-suite on, Claude runs it on each prompt
-to title the session after its plan stage.
+[Plans page reference](plans-portal.md#cli). Two of them are hooks rather than commands you type.
+With plan-suite on, Claude runs `roborepo plans session-title --harness <id>` on each prompt to
+title the session after its plan stage, and Claude and Codex run `roborepo plans skill-gate
+--harness <id>` before a shell command that names `roborepo plans`, to hold a plan-store write
+until the running plan command's always-required skills are loaded.
 
 ## Telemetry
 
@@ -251,6 +253,8 @@ a committed baseline Playwright attaches to a failure is copied into the evidenc
 
 **Playwright is installed only when needed.** RoboRepo does not ship it, and enabling the package
 downloads nothing. A run uses the project's own `playwright` or `@playwright/test` when it has one.
+In a linked Git worktree with no `node_modules` of its own, the project's install is the one in the
+primary checkout.
 Otherwise the result is `blocked`, and its limitation holds an `npm install --prefix
 ~/.roborepo/browser/tools …` command. It installs the Playwright package into RoboRepo's tool
 directory, never into the project, and Chromium and ffmpeg into Playwright's shared per-user browser

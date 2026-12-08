@@ -262,14 +262,30 @@ try {
       return fs.existsSync(hooksPath) ? fs.readFileSync(hooksPath, "utf8") : "";
     };
 
+    // The paired-skill gate's prefilter: a shell PreToolUse hook and its script, in both harnesses.
+    const claudeGateHook = 'node "$HOME/.claude/hooks/plan-skill-gate.mjs" claude';
+    const codexGateHook = 'node "$HOME/.codex/hooks/plan-skill-gate.mjs" codex';
+    const shellHooks = (hooks) => (hooks?.PreToolUse || [])
+      .filter((e) => /\bBash\b/.test(e.matcher || ""))
+      .flatMap((e) => (e.hooks || []).map((h) => h.command));
+    const claudeShellHooks = () => shellHooks(JSON.parse(fs.readFileSync(path.join(planHome, ".claude", "settings.json"), "utf8")).hooks);
+    const codexShellHooks = () => shellHooks(JSON.parse(codexHooksText() || "{}").hooks);
+    const gateScripts = [path.join(planHome, ".claude", "hooks", "plan-skill-gate.mjs"), path.join(planHome, ".codex", "hooks", "plan-skill-gate.mjs")];
+
     const enable = run(["package", "enable", "plan-suite"], planEnv);
     assert.equal(enable.status, 0, `plan-suite enable failed: ${enable.stderr}`);
     assert.ok(promptHooks().includes(titleHook), "enabling plan-suite adds the Claude title hook");
     assert.doesNotMatch(codexHooksText(), /plans session-title/, "Codex gets no title hook");
+    assert.ok(claudeShellHooks().includes(claudeGateHook), "enabling plan-suite adds the Claude skill-gate hook on Bash PreToolUse");
+    assert.ok(codexShellHooks().includes(codexGateHook), "enabling plan-suite adds the Codex skill-gate hook on shell PreToolUse");
+    for (const script of gateScripts) assert.ok(fs.existsSync(script), `the prefilter script is installed at ${script}`);
 
     const disable = run(["package", "disable", "plan-suite"], planEnv);
     assert.equal(disable.status, 0, `plan-suite disable failed: ${disable.stderr}`);
     assert.ok(!promptHooks().includes(titleHook), "disabling plan-suite removes the title hook");
+    assert.ok(!claudeShellHooks().includes(claudeGateHook), "disabling plan-suite removes the Claude skill-gate hook");
+    assert.ok(!codexShellHooks().includes(codexGateHook), "disabling plan-suite removes the Codex skill-gate hook");
+    for (const script of gateScripts) assert.ok(!fs.existsSync(script), `the prefilter script is removed from ${script}`);
   }
 
   console.log("ok: cross-harness hook composition round-trips for both Claude and Codex");
