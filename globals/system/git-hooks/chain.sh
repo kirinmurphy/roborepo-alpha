@@ -53,13 +53,16 @@ roborepo_real_dir() {
   roborepo_one_line roborepo_physical_pwd "$1"
 }
 
-# Succeeds when $1 (a real path) is inside one of the folders any agent session's sandbox may
-# write: manifests/inventory/agent-permissions.json `temporaryLocations`. $2 is the real home
-# folder. A check keeps this list covering that manifest.
+# Succeeds when $1 is inside one of the folders any agent session's sandbox may write:
+# manifests/inventory/agent-permissions.json `temporaryLocations`, each also by its real path, since
+# one may be a link (~/.roborepo/scratch to another disk). $2 is the real home folder. A check keeps
+# this list covering that manifest.
 roborepo_in_temporary_folder() {
   for root in /tmp /private/tmp /var/folders /private/var/folders \
     "$2/.roborepo/scratch" "$2/Library/Application Support/Claude/side-session-notes"; do
     case $1/ in "$root"/*) return 0 ;; esac
+    real_root=$(roborepo_real_dir "$root") || continue
+    case $1/ in "$real_root"/*) return 0 ;; esac
   done
   return 1
 }
@@ -93,7 +96,13 @@ roborepo_repo_trusted() {
     case $line in
       *"$ROBOREPO_SOH"*) ;;
       'worktree '*)
-        candidate=$(roborepo_real_dir "${line#worktree }") || continue
+        # A recorded path in a temporary folder, or under one through a linked parent, can be
+        # replaced by any session with a link to a forged checkout elsewhere; it never counts.
+        raw=${line#worktree }
+        roborepo_in_temporary_folder "$raw" "$home" && continue
+        parent=$(roborepo_real_dir "$(dirname -- "$raw")") || continue
+        roborepo_in_temporary_folder "$parent" "$home" && continue
+        candidate=$(roborepo_real_dir "$raw") || continue
         [ "$candidate" = "$top" ] && recorded=0
         ;;
     esac

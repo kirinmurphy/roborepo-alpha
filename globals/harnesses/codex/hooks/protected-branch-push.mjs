@@ -662,12 +662,18 @@ function currentBranch(cwd) {
 }
 
 // The remote a bare `git push` uses, in Git's own order: branch.<b>.pushRemote, remote.pushDefault,
-// branch.<b>.remote, then origin.
+// branch.<b>.remote, the only remote when there is exactly one, then origin.
 function defaultRemote(cwd, branch) {
   return (branch && git(cwd, ['config', `branch.${branch}.pushRemote`]))
     || git(cwd, ['config', 'remote.pushDefault'])
     || (branch && git(cwd, ['config', `branch.${branch}.remote`]))
+    || soleRemote(cwd)
     || 'origin'
+}
+
+function soleRemote(cwd) {
+  const remotes = git(cwd, ['remote']).split('\n').filter(Boolean)
+  return remotes.length === 1 ? remotes[0] : ''
 }
 
 // The branch a refspec writes to on the remote, or null when it writes no branch (a tag, a
@@ -785,7 +791,9 @@ function localTransport(cwd, remote) {
   if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
   // A push into a repository on this machine runs that repository's own receiving hooks, outside
   // the sandbox. `ls-remote --get-url` applies insteadOf and legacy remote files; the push URLs
-  // apply pushInsteadOf.
+  // apply pushInsteadOf. Git prints each address on its own line, so an address that holds a line
+  // break would be read as two; such an address is never judged.
+  if (addressHoldsLineBreak(cwd)) return ask('a remote address or URL rewrite in this repository\'s Git config holds a line break, so this hook cannot tell where the push lands')
   const addresses = [
     ...git(cwd, ['ls-remote', '--get-url', remote]).split('\n'),
     ...git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n'),
@@ -793,6 +801,13 @@ function localTransport(cwd, remote) {
   const localAddress = addresses.find((address) => isLocalAddress(cwd, remote, address))
   if (localAddress) return ask(`\`${remote}\` is the repository at \`${localAddress}\` on this machine, whose own hooks would run outside the sandbox`)
   return null
+}
+
+// Whether any remote URL, push URL, or insteadOf rewrite value holds a line break. With -z, each
+// entry is `<key>\n<value>\0`, so a second newline is one inside the value.
+function addressHoldsLineBreak(cwd) {
+  const listed = git(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'])
+  return listed.split('\0').some((entry) => entry.indexOf('\n') !== entry.lastIndexOf('\n'))
 }
 
 // A copy of isLocalGitRemote and its plain-word rule (modules/repositories/git-exec.mjs): this hook
@@ -1051,13 +1066,19 @@ function inTemp(target) {
 }
 
 // The checkout holding `dir` when it has a protected branch checked out, else null.
+// The remotes whose default branch a checkout's branch must not be: where it pushes, where it
+// tracks, and origin. A push remote set to a fork must not hide the upstream's default branch.
+function checkoutRemotes(dir, branch) {
+  return [...new Set([defaultRemote(dir, branch), git(dir, ['config', `branch.${branch}.remote`]), 'origin'].filter(Boolean))]
+}
+
 function checkoutAt(dir) {
   if (checkoutCache.has(dir) && !branchChanges.size) return checkoutCache.get(dir)
   let found = null
   const top = git(dir, ['rev-parse', '--show-toplevel'])
   const branches = top ? [currentBranch(dir), ...(branchChanges.get(top) ?? [])].filter(Boolean) : []
   for (const branch of branches) {
-    if (branch === UNKNOWN_BRANCH || protectedBranches(dir, defaultRemote(dir, branch)).names.has(branch)) {
+    if (branch === UNKNOWN_BRANCH || checkoutRemotes(dir, branch).some((remote) => protectedBranches(dir, remote).names.has(branch))) {
       found = { top, branch }
       break
     }

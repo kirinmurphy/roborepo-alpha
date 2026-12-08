@@ -152,8 +152,12 @@ assert.ok(!fs.existsSync(trustFile));
   const linked = path.join(base, "linked");
   gitOk(repo, ["worktree", "add", "-q", linked, "-b", "linked"]);
   assert.deepEqual(agentPush(linked).hooks, ["pre-push 1"], "a linked worktree (absolute paths) of a trusted repository runs its hooks");
+  // worktree.useRelativePaths arrived in Git 2.48; older Git ignores it and records absolute paths.
+  const [major, minor] = (/(\d+)\.(\d+)/.exec(gitOk(base, ["version"]).stdout) ?? []).slice(1).map(Number);
   const relative = path.join(base, "linked-relative");
-  const r = git(repo, ["-c", "worktree.useRelativePaths=true", "worktree", "add", "-q", relative, "-b", "linked-relative"]);
+  const r = major > 2 || (major === 2 && minor >= 48)
+    ? git(repo, ["-c", "worktree.useRelativePaths=true", "worktree", "add", "-q", relative, "-b", "linked-relative"])
+    : { status: 1, stderr: `Git ${major}.${minor} predates worktree.useRelativePaths (2.48)` };
   if (r.status === 0) {
     assert.match(fs.readFileSync(path.join(relative, ".git"), "utf8"), /gitdir: \.\./, "the worktree records a relative path");
     assert.deepEqual(agentPush(relative).hooks, ["pre-push 1"], "a linked worktree (relative paths) of a trusted repository runs its hooks");
@@ -224,6 +228,25 @@ const notRun = (dir, why) => {
   }
 }
 
+// A trusted repository's worktree recorded in a temporary folder, later replaced there by a link to
+// a forged checkout outside the temporary folders, is still not recorded.
+{
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-trust-swap-"));
+  try {
+    const recordedInTemp = path.join(temp, "wt");
+    gitOk(repo, ["worktree", "add", "-q", recordedInTemp, "-b", "swapped"]);
+    const forged = path.join(base, "forged-swap");
+    fs.mkdirSync(forged);
+    fs.writeFileSync(path.join(forged, ".git"), `gitdir: ${path.join(repo, ".git")}\n`);
+    fs.rmSync(recordedInTemp, { recursive: true, force: true });
+    fs.symlinkSync(forged, recordedInTemp);
+    notRun(forged, "a forged checkout a recorded temporary worktree path now links to");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+    git(repo, ["worktree", "prune"]);
+  }
+}
+
 // The chain's fixed list covers every temporaryLocations folder in the manifest. A `*` in a manifest
 // path stands for one folder name.
 const inTemporaryFolder = (target, homeDir) => spawnSync("sh", ["-c", '. "$1/chain.sh"; roborepo_in_temporary_folder "$2" "$3"', "sh", agentHooks, target, homeDir]).status === 0;
@@ -234,6 +257,15 @@ for (const location of manifest.temporaryLocations) {
   }
 }
 assert.ok(!inTemporaryFolder(path.join(home, "projects", "repo"), home), "a project folder is not temporary");
+{
+  // ~/.roborepo/scratch may be a link to another disk: a path under its target is temporary too.
+  const linkedHome = path.join(base, "scratch-link-home");
+  const elsewhere = path.join(base, "other-disk", "scratch");
+  fs.mkdirSync(elsewhere, { recursive: true });
+  fs.mkdirSync(path.join(linkedHome, ".roborepo"), { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(linkedHome, ".roborepo", "scratch"));
+  assert.ok(inTemporaryFolder(path.join(fs.realpathSync(elsewhere), "wt"), linkedHome), "a linked scratch folder's real path is temporary");
+}
 
 // A linked harness home (~/.claude -> a dotfiles folder) still finds the trust file, and the
 // temporary folders under the real home folder, not under the link's target.

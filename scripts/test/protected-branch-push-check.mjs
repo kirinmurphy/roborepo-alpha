@@ -832,6 +832,26 @@ assert.equal(decide("git push origin feat"), "allow", "with the keys unset the p
   assert.equal(decide("git push"), "deny", "the pushDefault remote's default branch is protected");
   gitOk(work, "config", "--unset", "remote.pushDefault");
   gitOk(work, "remote", "remove", "mirror");
+
+  // An address holding a line break prints as two lines, neither of which may exist, while Git
+  // pushes to the folder the whole address names. Such an address is never judged.
+  gitOk(work, "remote", "add", "r", "https://example.invalid/split.git");
+  gitOk(work, "update-ref", "refs/remotes/r/trunk", "HEAD");
+  gitOk(work, "symbolic-ref", "refs/remotes/r/HEAD", "refs/remotes/r/trunk");
+  assert.equal(decide("git push r feat"), "allow", "hosted control for the split address");
+  gitOk(work, "config", "remote.r.url", "r\nr");
+  assert.equal(decide("git push r feat"), "ask", "a remote address holding a line break asks");
+  gitOk(work, "remote", "remove", "r");
+
+  // With one remote and nothing naming it, Git pushes to that remote, not origin, whatever stale
+  // refs/remotes/origin/HEAD remains.
+  const solo = path.join(tmp, "solo");
+  gitOk(tmp, "init", "-q", "-b", "feat", solo);
+  gitOk(solo, "commit", "-q", "--allow-empty", "-m", "solo");
+  gitOk(solo, "remote", "add", "mirror", remote);
+  gitOk(solo, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+  gitOk(solo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  assert.equal(decide("git push", { cwd: solo }), "ask", "the sole remote, a local folder, is where the push lands");
 }
 
 // pre-push backstop: git hands it the real destination refs.
@@ -1371,6 +1391,20 @@ for (const [cwd, command, expected] of branchMoveCases) {
 assert.match(hookReason("git switch -c x", onFeature), /primary checkout/, "the creation deny names the primary checkout");
 assert.match(hookReason("git switch side", onMain), /protected branch "main"/, "the move deny names the branch");
 assert.equal(decide("git switch -c x", { cwd: linkedOnFeature, env: { ...temps, ROBOREPO_PROTECTED_BRANCHES: "linked-feature" } }), "deny", "extra protected names guard branch moves");
+// A push remote set to a fork does not hide the default branch of the remote the branch tracks.
+{
+  const priorHead = git(linkedOnFeature, ["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]).stdout.trim();
+  gitOk(linkedOnFeature, "config", "remote.pushDefault", "fork");
+  gitOk(linkedOnFeature, "config", "branch.linked-feature.remote", "origin");
+  gitOk(linkedOnFeature, "update-ref", "refs/remotes/origin/linked-feature", "HEAD");
+  gitOk(linkedOnFeature, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/linked-feature");
+  assert.equal(decide("git switch -c x", { cwd: linkedOnFeature, env: temps }), "deny", "the tracked remote's default branch stays protected under a fork pushDefault");
+  gitOk(linkedOnFeature, "config", "--unset", "remote.pushDefault");
+  gitOk(linkedOnFeature, "config", "--unset", "branch.linked-feature.remote");
+  if (priorHead) gitOk(linkedOnFeature, "symbolic-ref", "refs/remotes/origin/HEAD", priorHead);
+  else gitOk(linkedOnFeature, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+  gitOk(linkedOnFeature, "update-ref", "-d", "refs/remotes/origin/linked-feature");
+}
 // Only the primary checkout shares its git dir with the common dir.
 assert.equal(path.resolve(onMain, gitOk(onMain, "rev-parse", "--git-dir")), path.resolve(onMain, gitOk(onMain, "rev-parse", "--git-common-dir")), "primary: git dir is the common dir");
 assert.notEqual(path.resolve(linkedOnMain, gitOk(linkedOnMain, "rev-parse", "--git-dir")), path.resolve(linkedOnMain, gitOk(linkedOnMain, "rev-parse", "--git-common-dir")), "linked: git dir is not the common dir");

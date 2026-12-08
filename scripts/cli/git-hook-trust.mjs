@@ -25,7 +25,8 @@ export function trustFiles({ homes = harnessHome } = {}) {
 // linked worktree, so one entry covers them all.
 export async function repositoryCommonDir(at) {
   const result = await runGitProcess(path.resolve(at), ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const dir = result.ok ? result.stdout.trim() : "";
+  // Only the newline Git ends its output with is removed: a folder name may end in a space.
+  const dir = result.ok ? result.stdout.replace(/\r?\n$/, "") : "";
   if (!dir) throw new Error(`${at} is not inside a Git repository`);
   const real = fs.realpathSync(dir);
   // chain.sh compares whole lines; a path with a line break could never match and could forge one.
@@ -47,7 +48,11 @@ function writeTrusted(file, entries) {
     fs.rmSync(file, { force: true });
     return;
   }
-  fs.writeFileSync(file, `${entries.join("\n")}\n`);
+  // Written beside the file and renamed over it, so a hook reading it mid-write never sees a
+  // partial list, and a failed write leaves the old list in place.
+  const next = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(next, `${entries.join("\n")}\n`);
+  fs.renameSync(next, file);
 }
 
 export async function setRepositoryTrust({ at = process.cwd(), trusted, files = trustFiles() } = {}) {
