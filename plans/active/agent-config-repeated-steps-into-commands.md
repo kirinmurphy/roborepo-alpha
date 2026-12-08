@@ -311,6 +311,12 @@ Checks at 1a613633:
 - [x] Docs claimed temp-fixture pushes of any branch go through, but the git `pre-push` hook still
       refuses `main`, `master`, and the default branch there — docs narrowed (4793682)
 - [x] `roborepo dev start|stop|status` lost the old `roborepo dev` ask and fell to the default — fixed (4793682)
+- [x] A remote the hook could not read (`git clone … $TMPDIR/c && git -C $TMPDIR/c push origin main`)
+      was taken as a written temp path and trusted, so pushes and deletes to the real remote went
+      unprompted — fixed (18a081b)
+- [x] Variable deletes still resolved after a line ending in `&&`/`||`/`|`, with a quoted name
+      written elsewhere, under `trap` or a `declare -n` nameref, or with `$TMPDIR` in a command that
+      sets `TMPDIR` (which also reached `git -C $TMPDIR/…`) — fixed (18a081b)
 
 ## Decision Log
 
@@ -332,7 +338,9 @@ Checks at 1a613633:
   count them, which would add 64 "prompts" the research pass did not count.
 - 2026-12-08: A temp-root push is trusted by where it lands, not where it runs. Every push URL (git
   applies `insteadOf` rules for a named remote) must be a local path under a temp root, and a
-  written path is not trusted while an `insteadOf` or `pushInsteadOf` prefix matches it. Rules for
+  written path is not trusted while an `insteadOf` or `pushInsteadOf` prefix matches it. A bare
+  remote name the hook cannot read is never treated as a path, and `$TMPDIR` is not expanded in a
+  command that sets `TMPDIR`. Rules for
   other prefixes, such as the agent identity's GitHub rules, leave it trusted. Alternative: trust any push run
   from a temp-root repo, as the plan's row allowed; rejected because a temp clone of a real
   repository still pushes to GitHub's `main`.
