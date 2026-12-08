@@ -1,0 +1,17 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "Bash|exec_command|shell|local_shell|bash",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node \"$HOME/.codex/hooks/plan-skill-gate.mjs\" codex",
+          "statusMessage": "RoboRepo: plan skill gate"
+        }
+      ]
+    }
+  ],
+  "_descriptions": {
+    "RoboRepo: plan skill gate": "Holds a plan-store write until the session has loaded every skill its plan command requires on each run."
+  }
+}
