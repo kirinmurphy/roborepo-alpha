@@ -300,6 +300,18 @@ Checks at 1a613633:
       (expected: a prompt). Needs a person: `roborepo update` applies a changed permission policy to
       the real harness setup, which the policy guard reserves to the user.
 
+## Review
+
+### Findings
+- [x] Variable delete targets resolved from assignments that may not run (`false && PWD=…`, `if`,
+      `case`, loops, function bodies, `eval`, `source`, `.`), so a delete in a protected checkout
+      went unprompted — fixed (4793682)
+- [x] A written temp path was distrusted whenever any `insteadOf` rule existed, and RoboRepo's own
+      GitHub identity config always sets two, so path-form fixture pushes were denied on a real install  — fixed (4793682)
+- [x] Docs claimed temp-fixture pushes of any branch go through, but the git `pre-push` hook still
+      refuses `main`, `master`, and the default branch there — docs narrowed (4793682)
+- [x] `roborepo dev start|stop|status` lost the old `roborepo dev` ask and fell to the default — fixed (4793682)
+
 ## Decision Log
 
 - 2026-12-07: One combined plan, not three. Owner's choice after reviewing the research summary.
@@ -320,14 +332,24 @@ Checks at 1a613633:
   count them, which would add 64 "prompts" the research pass did not count.
 - 2026-12-08: A temp-root push is trusted by where it lands, not where it runs. Every push URL (git
   applies `insteadOf` rules for a named remote) must be a local path under a temp root, and a
-  written path is not trusted while any `insteadOf` rule exists. Alternative: trust any push run
+  written path is not trusted while an `insteadOf` or `pushInsteadOf` prefix matches it. Rules for
+  other prefixes, such as the agent identity's GitHub rules, leave it trusted. Alternative: trust any push run
   from a temp-root repo, as the plan's row allowed; rejected because a temp clone of a real
   repository still pushes to GitHub's `main`.
 - 2026-12-08: Variable delete targets resolve only for a whole-word `$NAME`/`${NAME}` whose name is
-  written once in the command, set outside any subshell, and, for `$(…)`, only when the substitution
-  runs `mktemp` alone. A failed assignment then leaves an empty word, which deletes nothing; a
-  suffix (`"$S"/sub`) would reach `/sub`. Alternative: also resolve suffixed words; rejected for that
-  reason.
+  written once in the command, set by a top-level assignment that always runs (after the start,
+  `;`, or a newline; not piped or backgrounded), and, for `$(…)`, only when the substitution runs
+  `mktemp` alone. A command with `if`, `case`, a loop, a function, `{ … }`, `eval`, `source`, or `.`
+  resolves no variable, since an assignment skipped there leaves an inherited value such as `$PWD`.
+  A suffix (`"$S"/sub`) would reach `/sub` if the name were empty, so only whole words resolve.
+  Alternative: parse shell control flow; rejected as more code than the prompts it would save.
+- 2026-12-08: The push guard no longer stops temp-fixture pushes, but the git `pre-push` hook still
+  refuses protected names there, so a fixture push of `main` fails instead of prompting. Relaxing
+  `pre-push` for temp remotes would weaken the backstop for every push, so the docs say so instead
+  and the decision is offered to the owner as a follow-up.
+- 2026-12-08: The counter parses transcript JSONL itself instead of going through
+  `transcript-parse.mjs`, which only computes token statistics and has no hook or permission
+  fields. It shares the Claude transcript root and `transcript-locate.mjs` as planned.
 - 2026-12-08: The `git checkout <ref> -- <paths>` redirect names `git restore --source=<ref>
   --staged --worktree`, which updates the index as the checkout does; the plan's row named only
   `--source`, which leaves the index unchanged. `git checkout <ref> <path>` without `--` is left
