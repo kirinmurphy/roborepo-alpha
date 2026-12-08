@@ -1,9 +1,9 @@
 ---
 id: f5exs0bd
-next_action: Wait for Part 04 (jdsobwn) to land its source model and install store, then choose the official registry hosting and promote this plan with /plan-promote.
+next_action: Part 04 (jdsobwn) has landed its source model and install store; choose the official registry hosting (see Open Decisions), then run /plan-promote on this plan.
 blocked_by: []
 depends_on: ["jdsobwn"]
-related: ["user-managed-packages-and-add-workflows", "74h2tlim"]
+related: ["user-managed-packages-and-add-workflows", "74h2tlim", "4qzo8h0s"]
 reviewed_commit: 46f37fbc51d551f49999d757a328694c176555b8
 worktree:
 ---
@@ -24,13 +24,12 @@ Party tabs) and does not restate it.
 
 ## Context
 
-What [[jdsobwn]] leaves in place when it lands:
+What [[jdsobwn]] left in place when it landed:
 
 - Packages are discovered through source adapters: a temporary `bundled` adapter over
   `globals/packages`, a `path` adapter over the workspace, and a `git` adapter for public GitHub repos.
 - Selection and installation records carry source-qualified references and a provenance lock.
 - A managed install store under `stateRoot` holds materialized remote packages.
-- The trusted catalog ships as a data file inside the application.
 
 What is true today and stays true until this plan:
 
@@ -247,7 +246,6 @@ Once official remote installation is stable:
 - [ ] Create the official package-library repository or storage and publish an index.
 - [ ] Package the optional global packages as immutable versioned artifacts.
 - [ ] Add the official source to default state, labeled official.
-- [ ] Serve the trusted catalog from the registry so it updates without a platform release.
 - [ ] Test installing representative packages from the official source, a fresh install with no
       prior catalog, and an update from one official version to the next.
 - [ ] Verify metadata and harness compatibility match the bundled versions; document the
@@ -322,12 +320,17 @@ npm test
 
 - **2026-11-22: Split out of [[jdsobwn]].** Decided by the user, so the local source model could
   ship first while the registry hosting choice stays open.
+- **2026-12-08: No trusted catalog to serve.** The plan [[4qzo8h0s]] (Audit Every Third-Party
+  Package Before It Installs or Updates) removes the trusted catalog of vetted third-party repos and
+  audits every third-party install instead, so this plan no longer serves that catalog from the
+  registry. Registry integrity and signing for RoboRepo's own packages are unchanged.
 
 ## Coordination
 
 | Plan | Relationship | What it means here |
 | --- | --- | --- |
-| [[jdsobwn]] Get Packages From GitHub, Catalogs, and Local Folders | Unlanded dependency | Supplies sources, provenance, and the install store |
+| [[jdsobwn]] Get Packages From GitHub, Catalogs, and Local Folders | Landed dependency (#84) | Supplies sources, provenance, and the install store |
+| [[4qzo8h0s]] Audit Every Third-Party Package Before It Installs or Updates | Ready; supersedes the trusted catalog | Removes the trusted catalog this plan once planned to serve; no code overlap with the registry source |
 | [[74h2tlim]] Preserve User Data Across Installations and Macs | Backlog | Agree owned caches versus authored path sources and the cleanup scopes before either plan migrates storage |
 
 ## Open Decisions
