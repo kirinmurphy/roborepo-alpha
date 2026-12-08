@@ -39,7 +39,7 @@ export async function bridgeDecision(event, { toRequest, context, harness, accep
   try {
     request = toRequest(event)
   } catch (error) {
-    return refuse(`could not read this ${harness} event (${error?.message ?? error})`)
+    return refuse(`could not read this ${harness} event (${describeError(error)})`)
   }
   if (!request) return null
   const decision = await runCore({ request, context }, { coreDir, timeLimitMs })
@@ -51,6 +51,17 @@ function refuse(why) {
   return { decision: 'deny', reason: `roborepo: ${why}, so this call cannot be checked and is blocked. Run \`roborepo update\` if it persists.` }
 }
 
+// Text for a thrown value. A host can throw anything, and some values (a Symbol, an object whose
+// getters throw) cannot be put in a template string; formatting one must not turn a deny into a
+// rejected promise.
+function describeError(error) {
+  try {
+    return String(error?.message ?? error)
+  } catch {
+    return 'an unreadable error'
+  }
+}
+
 // The core's decision from a child process, or { error } when it did not give one.
 function runCore(input, { coreDir, timeLimitMs }) {
   // Serialized before the spawn, so a request the host built with something JSON cannot carry (a
@@ -59,7 +70,7 @@ function runCore(input, { coreDir, timeLimitMs }) {
   try {
     payload = JSON.stringify(input)
   } catch (error) {
-    return Promise.resolve({ error: `the request could not be handed to the safeguards core (${error?.message ?? error})` })
+    return Promise.resolve({ error: `the request could not be handed to the safeguards core (${describeError(error)})` })
   }
   return new Promise((resolve) => {
     let settled = false
@@ -75,7 +86,7 @@ function runCore(input, { coreDir, timeLimitMs }) {
     try {
       child = spawn(process.execPath, [path.join(coreDir, 'bridge-child.mjs')], { stdio: ['pipe', 'pipe', 'ignore'] })
     } catch (error) {
-      finish({ error: `the safeguards core could not start (${error?.message ?? error})` })
+      finish({ error: `the safeguards core could not start (${describeError(error)})` })
       return
     }
     timer = setTimeout(() => {
@@ -85,7 +96,7 @@ function runCore(input, { coreDir, timeLimitMs }) {
     let stdout = ''
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk) => { stdout += chunk })
-    child.on('error', (error) => finish({ error: `the safeguards core could not start (${error?.message ?? error})` }))
+    child.on('error', (error) => finish({ error: `the safeguards core could not start (${describeError(error)})` }))
     child.on('close', (code) => {
       if (code !== 0) return finish({ error: `the safeguards core exited with ${code ?? 'a signal'}` })
       try {

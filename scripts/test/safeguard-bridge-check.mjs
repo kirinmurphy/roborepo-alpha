@@ -90,6 +90,8 @@ try {
   const malformed = await bridgeDecision({ nonsense: true }, options());
   assert.equal(malformed.decision, "deny", "an event the bridge cannot read is denied");
   assert.match(malformed.reason, /^roborepo: could not read this Stub Host event/, "the reason names RoboRepo");
+  const symbolThrown = await bridgeDecision(bash("x"), options({ toRequest: () => { throw Symbol("odd"); } }));
+  assert.equal(symbolThrown.decision, "deny", "a thrown value a template string cannot format still denies");
   const crashed = await bridgeDecision(bash("git push origin feat"), options({ coreDir: brokenCore("crash", "export function decideShellRequest() { process.exit(3) }\nexport function environmentShellsActAsBot() { return false }\n") }));
   assert.equal(crashed.decision, "deny", "a core that crashes is denied");
   assert.match(crashed.reason, /exited with 3/, "the reason says the core exited");
