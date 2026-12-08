@@ -1,6 +1,6 @@
 ---
 id: user-managed-packages-and-add-workflows
-next_action: Run /plan-execute to build `roborepo add skill`, which copies an existing skill folder (or installs one from a GitHub URL) into the workspace as a Local package, turns it on, and prints a receipt.
+next_action: Answer Open Question 1 (keep, drop, or fix `roborepo add skill --command`, which today leaves a workspace package Blocked), then rerun /plan-execute to apply the answer and submit the plan for review.
 blocked_by: []
 depends_on: ["bysyzl1e"]
 related: ["jdsobwn", "62hoz5a9", "o9zwxuav", "4qzo8h0s", "74h2tlim", "package-cli-test-guide"]
@@ -163,16 +163,17 @@ Remove:      roborepo package remove my-reviewer   (leaves the folder in your wo
 
 ## Implementation checklist
 
-- [ ] Extract the workspace-scaffolding step from `createPackage` so it takes a resource list and
+- [x] Extract the workspace-scaffolding step from `createPackage` so it takes a resource list and
       source files; `package dev create` keeps its output.
-- [ ] Add `scripts/cli/add.mjs` and `add.command.json` with `add skill <folder>`, including
+- [x] Add `scripts/cli/add.mjs` and `add.command.json` with `add skill <folder>`, including
       `--command`, `--id`, `--off`, and refusal of an existing id or a folder without `SKILL.md`.
-- [ ] Add the receipt, in text and `--json`, including the partial or blocked reason.
-- [ ] Route `add skill <github-url>` through `package source add` and the install service.
-- [ ] Add bare `roborepo add`, which asks for the folder or URL.
-- [ ] List `add` among the primary commands in top-level help.
-- [ ] Show `Partly installed` and `Blocked` badges on Local and Remote package rows.
-- [ ] Update the docs in Documentation impact.
+- [x] Add the receipt, in text and `--json`, including the partial or blocked reason.
+- [x] Route `add skill <github-url>` through `package source add` and the install service.
+- [x] Add bare `roborepo add`, which asks for the folder or URL.
+- [x] List `add` among the primary commands in top-level help.
+- [x] Show `Partly installed` and `Blocked` badges on Local and Remote package rows.
+- [x] Update the docs in Documentation impact.
+- [ ] Settle what `--command` does for a workspace package. Blocked by Open Question 1.
 
 ## Validation
 
@@ -218,6 +219,70 @@ Acceptance:
   Revisit only if users ask for one switch over several of their own packages.
 - **2026-12-08: Local adds turn on by default.** Decided during promotion, matching `/skill-write`;
   `--off` stages without enabling.
+- **2026-12-08: `add` is a root command, not a namespace.** Decided during execution. A namespace
+  would make bare `roborepo add` open a one-item menu before asking for the folder; a root command
+  asks at once, lists in Primary commands, and still takes the kind (`skill`) as its first word, so
+  other kinds can join without a rename.
+- **2026-12-08: A URL add turns the package on too.** Decided during execution. Alternatives: install
+  only, as `package install` does. Turning it on matches local adds and the receipt's `Applied` line;
+  the trust decision is already the install's confirmation, and `--off` works for both.
+- **2026-12-08: `--package <id>` and source reuse for URLs.** Decided during execution. A repo with
+  several skills asks on a terminal and otherwise needs `--package`; a repo already added as a source
+  is reused instead of refused, so a second skill from it is one command.
+- **2026-12-08: The skill probe detects a native skill of the same name.** Decided during execution.
+  The plan expected the reason to come from the live-state probes, but they only checked the skill
+  cache, so a native skill read as `enabled`. Alternatives: compute it only in the receipt. Putting it
+  in `probeSkill` (component `blocked`, package `partial`) keeps the receipt, `package status`, the
+  enable outcome, and the portal in agreement. `skillHarnessViews` in `package-probes.mjs` is the one
+  place that reads each harness's skill entry.
+- **2026-12-08: Reword the existing status badge rather than add one.** Decided during execution. The
+  Context claim that the portal never shows `partial` was stale: `statusBadges` in `config.mjs`
+  already put a raw `partial` badge on every tab. It now reads **Blocked** when a component is
+  blocked and **Partly installed** otherwise, with each probe's reason on hover. It stays on every
+  tab, System included, because hiding it there would remove a signal that already shipped.
+- **2026-12-08: A partly applied add exits 0.** Decided during execution, matching `package enable`,
+  which exits 0 on `partial` and 1 only on `blocked`; the receipt and `--json` carry the status.
+- **2026-12-08: Copy details.** Decided during execution. The skill takes the package id; the
+  description comes from SKILL.md frontmatter (`readSkillFrontmatter`, now exported from
+  `package-source-git.mjs`); the category is `added-skills`, as for skills installed from GitHub;
+  `.git` is left out and links are dereferenced, so a copied repo never nests in the workspace's Git
+  history. `installWithConfirmation` was extracted from `package install` instead of copying its
+  confirmation loop; `package-service.mjs` is untouched, as the audit plan boundary requires.
+
+## Open Questions
+
+1. **What should `--command` do for a workspace package?** Evidence: `roborepo add skill <folder>
+   --command` writes the slash-command entrypoint the plan asked for, but only built-in packages get
+   generated command wrappers (`installPackageCommands` reads them from the repo's generated folder),
+   so the package reads `partial` with "command wrapper(s) missing" and the portal shows **Blocked**.
+   `package dev add-skill --command` already has the same gap and prints a note about it.
+   - A. Install command wrappers for workspace packages. Pros: `--command` works as named. Cons: new
+     rendering and install path for user content, well beyond this plan.
+   - B. Drop `--command` from `add`. Pros: no flag that always yields a Blocked package; a smaller
+     surface. Cons: a user who wants manual invocation edits `package.config.json` by hand.
+   - C. Keep it as is. Pros: no change. Cons: the flag reliably produces a broken-looking package.
+   Recommendation: B, and leave A to its own plan if wanted. Blocked rather than decided because
+   either change alters the plan's stated scope. Blocks: the last checklist task.
+
+## Not tested
+
+- [x] Bare `roborepo add` asks for the folder on a real terminal and adds what is typed. — Verified by
+      agent 2026-12-08 at 00efc513: `script` pseudo-terminal in an isolated home, typing a skill folder
+      at "Skill folder or GitHub URL:" → "Added skill: tty-skill", package on, Claude Code and Codex
+      applied.
+- [x] A URL add on a terminal shows a picker for a repo with several skills, then the install's own
+      contents preview and `[y/N]` unverified-source question. — Verified by agent 2026-12-08 at
+      00efc513: `script` pseudo-terminal against a two-skill `file://` repo, Enter then "y" → "Which
+      one?", "contains:", "Install repo/alpha-one from an unverified source? [y/N]", then the receipt.
+- [x] A real GitHub repo installs through `add`. — Verified by agent 2026-12-08 at 00efc513:
+      `roborepo add skill https://github.com/anthropics/skills` in an isolated home → exit 2 listing its
+      19 skills; with `--package pdf --yes` → "pdf (Remote, on)", installed at c82f95bc9d46, applied to
+      Claude Code and Codex.
+- [ ] The Partly installed and Blocked badges read well on the Agents page's Local tab. Steps: run
+      `roborepo add skill <a folder>` for a skill whose name matches a folder already in
+      `~/.claude/skills`, open the Agents page, choose Local. Expected: the card shows **Blocked**, and
+      hovering it names the harness's own skill. Needs a person: judging how the badge looks is a
+      human judgment; its text and hover are asserted in the package-sources browser spec.
 
 ## Documentation impact
 
