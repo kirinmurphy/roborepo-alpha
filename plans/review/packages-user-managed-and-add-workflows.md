@@ -1,6 +1,6 @@
 ---
 id: user-managed-packages-and-add-workflows
-next_action: Run /plan-review to review the finished `roborepo add skill` work on its pull request, and judge how the Partly installed and Blocked badges look on the Agents page's Local tab (the one open Not tested entry).
+next_action: Finish /plan-review — the person judges the Blocked badge on the Local tab (the one open Not tested entry), then approves commit 3e401120.
 blocked_by: []
 depends_on: ["bysyzl1e"]
 related: ["jdsobwn", "62hoz5a9", "o9zwxuav", "4qzo8h0s", "74h2tlim", "package-cli-test-guide"]
@@ -289,6 +289,13 @@ None open.
 - [x] The receipt probed a package without what it `requires`, so an installed dependency read as missing — fixed (f5563ee9), with a requiring-package repo case
 - [x] `--command` on a workspace package always reads Blocked — dropped from `add` per the user's answer B
 - [x] No test asserted that `add` now refuses `--command` — fixed (c008ab51)
+- [x] Review: `--yes=false` read as `--yes` and skipped the install confirmation — fixed in review (1da2da5b)
+- [x] Review: a refused add initialized the workspace before refusing — fixed in review (1da2da5b)
+- [x] Review: an enable failure after the copy left a kept package with no recovery message — fixed in review (1da2da5b, 3e401120)
+- [x] Review: a URL add offered rules-only packages — fixed in review (1da2da5b)
+- [x] Review: the receipt's `on` echoed `--off` instead of the package's state — fixed in review (1da2da5b)
+- [x] Review: a harness link to a missing skill cache counted as applied — fixed in review (1da2da5b, 3e401120)
+- [x] Review: the enable-failure and missing-cache fixes had no test, and the receipt comment still said "when --off" — fixed in review (3e401120)
 
 ### Verification
 - Validation pass 1 at 00efc513 (fresh-context subagent): 2 actionable fix findings and 1 note, all fixed in 37ac1250; Open Question 1 confirmed as escalated
@@ -304,6 +311,15 @@ None open.
 - CI at b799800d failed `agent-run-coverage-check` on ubuntu and macos: the new `add` namespace had no permission bucket. Fixed in f771afe0 (`add` joins the ask bucket, generated permissions re-rendered); not revalidated by the Validator, left to /plan-review
 - CI at f771afe0: check (ubuntu-latest), check (macos-latest), windows-installer → success
 - Base failure: `package-catalog-check.mjs` fails "tighten should be last in Code Conventions" on `main` in the primary checkout too
+- Review: base sync at 73126dc3 → up to date, nothing merged
+- Review: Validator pass at f771afe0 (fresh-context subagent) → clean; agent-run-coverage, permission-defaults, and codex-command-permission checks passed
+- Review: Validator pass at 1da2da5b → 2 actionable fix findings (missing tests) and 1 note, fixed in 3e401120; Validator pass at 3e401120 → clean, 2 notes left (no stack trace for an internal enable error; the missing-cache test leaves its link)
+- Review: at 3e401120, `add-command-check.mjs` and `package-lifecycle-check.mjs` → passed; at 1da2da5b, `package-relationships-check.mjs`, `package-source-git-check.mjs`, and `npm run test:portal-ui -- package-sources` (12 passed) → passed
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 3e4011202e998aae36e6f8385d99d413dc8c4384
+- Base commit: 73126dc3f672b504645ed01d72843fe76b359616
 
 ## Documentation impact
 
