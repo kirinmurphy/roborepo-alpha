@@ -540,7 +540,7 @@ function probeOutcomes(catalog, ids, blocked) {
       id,
       outcome,
       message: outcome === "partial"
-        ? `${state?.desired ? "missing" : "still present"}: ${missing.map((c) => `${c.type} ${c.id ?? ""}`.trim()).join(", ")}`
+        ? `${state?.desired ? "missing" : "still present"}: ${missing.map((c) => (c.state === "blocked" && c.detail ? `${c.type} ${c.id ?? ""} (${c.detail})` : `${c.type} ${c.id ?? ""}`.trim())).join(", ")}`
         : null,
       components,
     };

@@ -255,6 +255,19 @@ try {
     const folderFlags = addJson(single.url, "--id", "renamed");
     assert.equal(folderFlags.status, 2, "--id is a folder-only flag");
 
+    // A package that requires another from its repo: the receipt probes it with that requirement,
+    // so an installed dependency is not reported as missing.
+    const withDep = makeRepo("needs-dep", {
+      "packages/dep-base/package.config.json": JSON.stringify({ schemaVersion: 1, id: "dep-base", label: "Dep Base", description: "Required.", presentation: { category: "integrations" }, resources: [{ type: "rules", harness: "claude", source: "rules.md" }] }),
+      "packages/dep-base/rules.md": "## Dep base rules\n",
+      "packages/dep-top/package.config.json": JSON.stringify({ schemaVersion: 1, id: "dep-top", label: "Dep Top", description: "Requires dep-base.", requires: ["dep-base"], presentation: { category: "integrations" }, resources: [{ type: "rules", harness: "claude", source: "rules.md" }] }),
+      "packages/dep-top/rules.md": "## Dep top rules\n",
+    });
+    const top = addJson(withDep.url, "--package", "dep-top", "--yes");
+    assert.equal(top.status, 0, top.output);
+    assert.equal(top.receipt.package.status, "enabled", top.output);
+    assert.equal(top.receipt.package.reason, null, "an installed requirement is not reported as missing");
+
     const ssh = addJson("git@github.com:owner/repo.git");
     assert.equal(ssh.status, 2, ssh.output);
     assert.match(ssh.stderr, /unsupported repo URL/, "an SSH address gets the URL message, not a folder one");

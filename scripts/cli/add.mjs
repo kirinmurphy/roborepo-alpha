@@ -14,7 +14,7 @@ import { PackageMutationError, enablePackage, scaffoldPackage } from "./packages
 import { PackageServiceError, addSource, listAvailablePackages, listSources } from "./package-service.mjs";
 import { installWithConfirmation } from "./package-source-command.mjs";
 import { ADDED_SKILLS_CATEGORY, normalizeGitUrl, readSkillFrontmatter } from "./package-source-git.mjs";
-import { packageStatusSummary } from "./package-status.mjs";
+import { packageStatusSummary, withRequiredPackages } from "./package-status.mjs";
 import { buildPackageLiveState, skillHarnessViews } from "./package-probes.mjs";
 import { harnessIdsWithCapability } from "./rules-render.mjs";
 import { effectiveEnabledIds } from "./package-state.mjs";
@@ -253,7 +253,8 @@ function receiptFor(id, { tab, on, enabled = null, wrote = [], copiedFrom = null
   const catalog = loadPackageCatalog({ includeUnavailable: true });
   const pkg = catalog.find((entry) => entry.id === id);
   const summary = packageStatusSummary(id, { catalog });
-  const live = buildPackageLiveState([pkg], { effectiveIds: effectiveEnabledIds(catalog) }).get(id);
+  // Probed with what it requires, as `package status` is, or each dependency would read missing.
+  const live = buildPackageLiveState(withRequiredPackages(pkg, catalog), { effectiveIds: effectiveEnabledIds(catalog) }).get(id);
   const skillIds = (pkg?.resources || []).filter((resource) => resource.type === "skill").map((resource) => resource.id);
   const views = on ? skillIds.flatMap((skillId) => skillHarnessViews(skillId).map((view) => ({ ...view, skill: skillId }))) : [];
   const problems = (live?.components || []).filter((component) => component.desired && ["missing", "blocked"].includes(component.state));
