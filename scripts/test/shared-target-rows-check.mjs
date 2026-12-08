@@ -74,11 +74,18 @@ function baseInstallShipsTheGitHooksItsConfigPointsAt() {
   // A render installs a missing core file but never replaces one the person edited.
   const edited = path.join(home, ".claude", "safeguards", "answer.mjs");
   const missing = path.join(home, ".claude", "safeguards", "bridge.mjs");
+  // A dangling link counts as present: writing through it would create its foreign target.
+  const dangling = path.join(home, ".claude", "safeguards", "push-guard.mjs");
+  const foreignTarget = path.join(home, "elsewhere", "push-guard.mjs");
   fs.writeFileSync(edited, "// edited by the person\n");
   fs.rmSync(missing);
+  fs.rmSync(dangling);
+  fs.symlinkSync(foreignTarget, dangling);
   run(env, "--input-type=module", "-e", `import { renderPermissionsToHome } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}; renderPermissionsToHome({ home: process.env.HOME });`);
   assert.equal(fs.readFileSync(edited, "utf8"), "// edited by the person\n", "a render keeps an edited core file");
   assert.ok(fs.existsSync(missing), "a render installs a missing core file");
+  assert.ok(fs.lstatSync(dangling).isSymbolicLink(), "a render keeps a dangling link in the core folder");
+  assert.ok(!fs.existsSync(foreignTarget), "a render never writes through a dangling link");
 }
 
 // The hook entries load the safeguards core from beside hooks/, and fail closed without it. Claude's

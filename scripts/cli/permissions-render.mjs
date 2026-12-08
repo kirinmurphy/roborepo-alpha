@@ -87,17 +87,29 @@ function ensureClaudePermissionHookAssets(baseDir) {
 }
 
 // Copies each file in sourceDir into destDir, leaving anything at a destination that is not a file,
-// and with `missingOnly`, any file already there.
+// and with `missingOnly`, any file already there. Destinations are checked without following links,
+// so a dangling link counts as present and is never written through.
 function copyFiles(sourceDir, destDir, { missingOnly = false } = {}) {
   if (!fs.existsSync(sourceDir)) return;
-  if (fs.existsSync(destDir) && !fs.lstatSync(destDir).isDirectory()) return;
+  const destDirStat = lstatOrNull(destDir);
+  if (destDirStat && !destDirStat.isDirectory()) return;
   fs.mkdirSync(destDir, { recursive: true });
   for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const source = path.join(sourceDir, entry.name);
     const dest = path.join(destDir, entry.name);
-    if (fs.existsSync(dest) && (missingOnly || !fs.lstatSync(dest).isFile())) continue;
+    const destStat = lstatOrNull(dest);
+    if (destStat && (missingOnly || !destStat.isFile())) continue;
     fs.copyFileSync(source, dest);
+  }
+}
+
+function lstatOrNull(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
   }
 }
 
