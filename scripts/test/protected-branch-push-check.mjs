@@ -666,6 +666,9 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("echo hi #c\n".repeat(20000) + "git push origin main");
   decide("echo" + " TMPDIR".repeat(20000) + "; rm -rf $TMPDIR/x");
   decide(Array.from({ length: 20000 }, (_, i) => `a${i}=1`).join("\n") + "\nrm -rf $a1");
+  decide("echo " + "-a{ ".repeat(20000) + "; rm -rf $TMPDIR/x");
+  decide("a=b{ ".repeat(20000) + "; rm -rf $TMPDIR/x");
+  decide("${a".repeat(20000) + "; rm -rf $TMPDIR/x");
   assert.ok(Date.now() - started < 5000, "long chains of assignments or lines took over 5 seconds");
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its copy turns every ask
@@ -1604,7 +1607,21 @@ for (const [command, expected] of [
     ": ${X:D++}",
     "exec {D}>/dev/null",
     "r$'ead' D <<< .",
+    // A redirect glued to a builtin, a zsh glob qualifier, and `jobs -x`, which runs a command.
+    "read<<<. D",
+    'eval>/dev/null "D=."',
+    "printf>/dev/null -v D .",
+    "source>/dev/null ./set.sh",
+    ".>/dev/null ./set.sh",
+    ": (a.txt|src)(e:D=.:)",
+    ": 'a.txt'(e:D=.:)",
+    `X='*'"(e:D=.:)"; : \${~X}`,
+    "S=read; jobs -x $S D <<< .",
   ].map((step) => [`D=$TMPDIR/x; ${step}; rm -rf "$D"`, "ask"]),
+  // `_` is rewritten by every command.
+  ['_=$TMPDIR/x; echo .; rm -rf "$_"', "ask"],
+  ['tmp=$(mktemp -d); [ -d "$tmp" ] && rm -rf "$tmp"', "defer"],
+  ['tmp=$(mktemp -d); ls "$tmp"/*.json; rm -rf "$tmp"', "defer"],
   // The shell rewrites some names itself: `cd` sets PWD.
   ['PWD=$TMPDIR/x; cd src; rm -rf "$PWD"', "ask"],
   // Ordinary fixture commands keep the resolution.
@@ -1623,6 +1640,8 @@ for (const [command, expected] of [
     "export $'TMPDIR'=.",
     "print -vTMPDIR .",
     ": ${TMPDIR::=.}",
+    "eval>/dev/null 'TMPDIR=.'",
+    "read<<<. TMPDIR",
   ].map((step) => [`${step}; rm -rf $TMPDIR/x`, "ask"]),
   // TMPDIR set through an array element, a glued option, or unseen code is unknown too.
   ["TMPDIR[0]=.; rm -rf $TMPDIR/x", "ask"],

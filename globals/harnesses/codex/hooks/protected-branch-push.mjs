@@ -1560,38 +1560,58 @@ function assignmentCounts(text) {
   return counts
 }
 
-// Variables the shell writes itself (`cd` sets PWD), and zsh arrays tied to another name
-// (`path+=…` writes PATH), compared in lower case.
-const SHELL_MANAGED = new Set(['pwd', 'oldpwd', 'dirstack', 'reply', 'optarg', 'optind', 'random', 'srandom', 'seconds', 'lineno', 'bashpid', 'epochseconds', 'epochrealtime', 'bash_rematch', 'match', 'mbegin', 'mend', 'psvar', 'argv', 'status', 'pipestatus', 'ifs', 'tmpdir', 'path', 'cdpath', 'fpath', 'manpath', 'module_path', 'mailpath', 'fignore', 'watch', 'zsh_eval_context', 'histchars'])
+// Variables the shell writes itself (`cd` sets PWD, every command sets `_`), and zsh arrays tied to
+// another name (`path+=…` writes PATH), compared in lower case.
+const SHELL_MANAGED = new Set(['_', 'pwd', 'oldpwd', 'dirstack', 'reply', 'optarg', 'optind', 'random', 'srandom', 'seconds', 'lineno', 'bashpid', 'bash_command', 'histcmd', 'epochseconds', 'epochrealtime', 'bash_rematch', 'match', 'mbegin', 'mend', 'psvar', 'argv', 'status', 'pipestatus', 'errno', 'ttyidle', 'columns', 'lines', 'ifs', 'tmpdir', 'path', 'cdpath', 'fpath', 'manpath', 'module_path', 'mailpath', 'fignore', 'watch', 'zsh_eval_context', 'histchars'])
 
-// Constructs whose effect on variables the hook does not model, so a command with one resolves no
-// variable and trusts no `$TMPDIR`. Quoted text counts too, which only makes the hook ask more:
-// - brace expansion (`{source,} f`);
-// - arithmetic, which can assign: `$((D=0))`, `$[D=0]`, `((…))`, `[[ 1 -eq D=0 ]]`, a substring
-//   offset (`${X:D++}`), and subscripts (`a[D=0]=1`, `${a[D=0]}`);
-// - a `${…}` that assigns (`${D:=x}`, zsh `${D::=x}`) or takes zsh flags (`${(e)X}` evaluates);
-// - a redirect that stores a file descriptor in a name (`exec {D}>f`);
-// - a function definition (`f() …`) or zsh glob qualifier (`*(e:…:)` runs code).
-// Run on joinLines' text.
-const UNMODELED = /\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}|\$\(\(|\$\[|\(\(|\[\[|\w\[|\$\{[^}]*=|\$\{[^}:]*:(?![-+=?])|\$\{\(|\{\w+\}[<>]|[\w*?\]]\(/
+// Whether `text` uses only shell syntax the variable resolution models: words of plain characters
+// (`*` and `?` globs included), quoted text with no expansion inside, `$NAME`, `${NAME}`, a simple
+// `$(…)` (a subshell, which cannot write this shell's variables, with no quote, `$`, backslash, or
+// parenthesis inside, so it cannot straddle a quote), `[ … ]` tests, separators, and redirects.
+// Anything else, such as `{`, `(`, `[`
+// glued to a word, `~`, `!`, another `$` form, a backtick, or a backslash, can write a variable or
+// run code in ways the hook does not follow (brace and arithmetic expansion, subscripts, `${D:=x}`,
+// zsh glob qualifiers and flags, `{fd}>`, functions), so such a command resolves no variable. This
+// is an allowlist: new shell syntax asks rather than slipping through.
+function onlyModeledSyntax(text) {
+  const shaped = joinLines(text)
+    .replace(/\$\([^()'"`$\\]*\)/g, 'Q')
+    .replace(/\$\{[A-Za-z_]\w*\}|\$[A-Za-z_]\w*/g, 'Q')
+  let rest = ''
+  for (let i = 0; i < shaped.length; i += 1) {
+    const ch = shaped[i]
+    if (ch !== "'" && ch !== '"') {
+      rest += ch
+      continue
+    }
+    const end = shaped.indexOf(ch, i + 1)
+    if (end < 0 || (ch === '"' && /[$`\\]/.test(shaped.slice(i + 1, end)))) return false
+    rest += 'Q'
+    i = end
+  }
+  // A `[` or `]` standing alone is the test command; glued to a word it is a subscript or glob.
+  return /^[\w\s./:=@%+,;&|<>*?-]*$/.test(rest.replace(/(^|\s)\[(?=\s)|(\s)\](?=\s|[;&|]|$)/g, '$1$2'))
+}
 
 // Every bash and zsh builtin and reserved word except those that can neither write a variable, run
 // code the hook cannot read, nor skip a later command. Each counts anywhere in the command, as an
 // argument too (`git commit -m "read me"` asks), since a command's start is hard to find
-// (`2>/dev/null source f`, `X="a b" eval …`). `.` counts only before a file: `git add .` sources
-// nothing. A shell function from the user's own profile is not covered.
+// (`2>/dev/null source f`, `X="a b" eval …`), and with a redirect glued on (`eval>/dev/null …`).
+// `.` counts only before a file: `git add .` sources nothing. A shell function from the user's own
+// profile is not covered.
 const SHELL_BUILTINS = 'alias autoload bg bind bindkey break builtin bye caller case cd chdir command compadd comparguments compcall compctl compdescribe compfiles compgen complete compopt compgroups compquote compset comptags comptry compvalues continue coproc declare dirs disable disown do done echo echotc echoti elif else emulate enable end esac eval exec exit export false fc fg fi float for foreach function functions getln getopts hash help history if in integer jobs kill let limit local log logout mapfile nocorrect noglob popd print printf private pushd pushln pwd r read readarray readonly rehash repeat return sched select set setopt shift shopt source suspend test then time times trap true ttyctl type typeset ulimit umask unalias unfunction unhash unlimit unset unsetopt until vared wait whence where which while zcompile zformat zle zmodload zparseopts zregexparse zstyle { }'
-const SAFE_BUILTINS = new Set('bye cd chdir command builtin dirs disown echo exec exit false help in jobs kill log logout noglob nocorrect popd pushd pwd return test time times true type ulimit umask whence where which'.split(' '))
+// bash `jobs -x` runs a command, so `jobs` is not here.
+const SAFE_BUILTINS = new Set('bye cd chdir command builtin dirs disown echo exec exit false help in kill log logout noglob nocorrect popd pushd pwd return test time times true type ulimit umask whence where which'.split(' '))
 const UNSAFE_BUILTIN = new RegExp(
   `(?:^|[\\s;&|(\`$])(?:${SHELL_BUILTINS.split(' ')
     .filter((word) => !SAFE_BUILTINS.has(word))
     .map((word) => word.replace(/[{}]/g, '\\$&'))
-    .join('|')}|\\.(?=[ \\t]+[^\\s;&|)]))(?=[\\s;&|)\`]|$)`,
+    .join('|')}|\\.(?=[ \\t<>]+[^\\s;&|)]))(?=[\\s;&|)\`<>]|$)`,
 )
 
-// A command named by an expansion or a glob (`$S ./f`, `r$'ead' D`, `"$(echo source)" f`) may be
-// any builtin, after any assignments, redirects, wrappers, or options. Run on commandShape's text.
-const DYNAMIC_COMMAND = /(?:^|[;&|(\n{])[ \t]*(?:(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=[^\s;&|]*|\d*[<>]&?[^\s;&|]*|-[^\s;&|]*|!|time|command|builtin|exec|nohup|env|noglob|nocorrect)[ \t]+)*[^\s;&|$?*[=]*(?:[$?*]|\[(?=\S))/
+// A command named by an expansion or a glob (`$S ./f`, `rea? D`) may be any builtin, after any
+// assignments, redirects, wrappers, or options. Run on commandShape's text.
+const DYNAMIC_COMMAND = /(?:^|[;&|(\n{])[ \t]*(?:(?:[A-Za-z_]\w*\+?=[^\s;&|]*|\d*[<>]&?[^\s;&|]*|-[^\s;&|]*|!|time|command|builtin|exec|nohup|env|noglob|nocorrect)[ \t]+)*[^\s;&|$?*[=]*(?:[$?*]|\[(?=\S))/
 
 // `text` without line continuations, which the shell removes before it splits words (`sour\⏎ce`).
 function joinLines(text) {
@@ -1599,8 +1619,10 @@ function joinLines(text) {
 }
 
 // Whether `text` may write a variable, or skip an assignment, in a way the hook does not model.
+// Syntax outside the allowlist short-circuits the rest, which keeps the scans linear.
 function mayRewriteUnseen(text) {
-  return UNMODELED.test(joinLines(text)) || UNSAFE_BUILTIN.test(shellWords(text)) || DYNAMIC_COMMAND.test(commandShape(text))
+  const plain = withoutComments(text)
+  return !onlyModeledSyntax(plain) || UNSAFE_BUILTIN.test(shellWords(plain)) || DYNAMIC_COMMAND.test(commandShape(plain))
 }
 
 // The words as the shell reads them, with line continuations, quotes, and backslashes dropped:
