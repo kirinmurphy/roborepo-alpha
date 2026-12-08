@@ -224,6 +224,9 @@ try {
   fs.mkdirSync(path.join(repoA, "a", "b", "c"), { recursive: true });
   fs.symlinkSync(path.join(repoA, "a", "b", "c"), path.join(repoA, "deep"));
   assert.equal(decide(repoA, `${repoA}${path.sep}deep${path.sep}..${path.sep}..${path.sep}${path.basename(repoB)}${path.sep}x.txt`), "ask", "`..` read as text past a link into another checkout asks");
+  // A `..` inside a link's own text is applied after the link before it, as the OS does.
+  fs.symlinkSync(`link-to-sibling-folder${path.sep}..`, path.join(repoA, "link-text-escape"));
+  assert.equal(decide(repoA, path.join(repoA, "link-text-escape", "f.txt")), "ask", "a link whose text climbs out through another link is judged where it lands");
   if (process.platform !== "win32") {
     // A backslash is a file-name character here, so this names one file inside the other checkout.
     const backslashName = path.join(repoB, `x\\..\\..\\${path.basename(repoA)}\\f.txt`);

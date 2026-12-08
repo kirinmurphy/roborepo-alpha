@@ -59,10 +59,11 @@ export function decideFileRequest(request, context) {
   const isRead = request.kind === 'file-read'
   // cwd is the session's working directory, which may be a subdirectory of the checkout.
   const root = repositoryRoot(request.cwd || process.cwd(), home)
-  // A path holding `..` has two readings that can land in different places when a link precedes
-  // the `..`: the OS follows the link first, while a harness tool may drop `x/..` as text before it
-  // writes (Claude Code's Write does). Which one a harness uses is its own business, so both are
-  // judged and the stricter answer wins: neither reading can carry a write past the boundary.
+  // A path has two readings that can land in different places when a link precedes a `..`, in the
+  // path or in a link's own text: the OS follows the link first, while a harness tool may drop
+  // `x/..` as text before it writes (Claude Code's Write does), and Node's realpath tidies a link's
+  // text the same way. Which one a harness uses is its own business, so both are judged and the
+  // stricter answer wins: neither reading can carry a write past the boundary.
   const targets = [...new Set([realpath(path.resolve(request.filePath)), realpath(physicalPath(request.filePath))])]
   const situation = { context, platform, home, isRead, root }
   return targets

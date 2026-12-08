@@ -129,7 +129,7 @@ try {
   fs.mkdirSync(path.join(tmp, "elsewhere", "deep"), { recursive: true });
   fs.symlinkSync(path.join(tmp, "elsewhere", "deep"), path.join(work, "out"));
   const escaped = await bridgeDecision({ tool: "write", args: {} }, options({ toRequest: () => ({ kind: "file-write", filePath: "out/../x.txt", cwd: work }) }));
-  assert.notEqual(escaped?.decision, "allow", "a relative `..` after a link out of the checkout is not judged inside it");
+  assert.equal(escaped, null, "a relative `..` after a link out of the checkout is judged outside it, which this fixture leaves to the host");
   // An empty path is no path: it is left to the host, never judged as the request's folder.
   const empty = await bridgeDecision({ tool: "write", args: {} }, options({ toRequest: () => ({ kind: "file-write", filePath: "", cwd: work }) }));
   assert.equal(empty, null, "an empty file path is left to the host");
