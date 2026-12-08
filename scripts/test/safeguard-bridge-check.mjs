@@ -104,6 +104,15 @@ try {
   const started = Date.now();
   const hung = await bridgeDecision(bash("git push origin feat"), options({ timeLimitMs: 300, coreDir: brokenCore("hang", "export function decideShellRequest() { for (;;) {} }\nexport function environmentShellsActAsBot() { return false }\n") }));
   assert.equal(hung.decision, "deny", "a core that hangs past the limit is denied");
+  if (process.platform !== "win32") {
+    // A core waiting on a subprocess (as it waits on git) takes that subprocess down with it.
+    const pidFile = path.join(tmp, "waited-on.pid");
+    const waiting = await bridgeDecision(bash("git push origin feat"), options({ timeLimitMs: 1000, coreDir: brokenCore("waits", `import { execFileSync } from 'node:child_process'\nexport function decideShellRequest() { execFileSync('/bin/sh', ['-c', 'echo $$ > ${pidFile}; exec sleep 30']) }\nexport function environmentShellsActAsBot() { return false }\n`) }));
+    assert.equal(waiting.decision, "deny", "a core waiting on a subprocess past the limit is denied");
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    await new Promise((done) => setTimeout(done, 200));
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "the subprocess the core waited on is stopped with it");
+  }
   assert.match(hung.reason, /ran past its 300 ms limit/, "the reason names the limit");
   assert.ok(Date.now() - started < 5000, "the hung core was stopped at its limit");
   const missing = await bridgeDecision(bash("git push origin feat"), options({ coreDir: path.join(tmp, "no-such-core") }));

@@ -84,13 +84,13 @@ function runCore(input, { coreDir, timeLimitMs }) {
     }
     let child
     try {
-      child = spawn(process.execPath, [path.join(coreDir, 'bridge-child.mjs')], { stdio: ['pipe', 'pipe', 'ignore'] })
+      child = spawn(process.execPath, [path.join(coreDir, 'bridge-child.mjs')], { stdio: ['pipe', 'pipe', 'ignore'], detached: ownProcessGroup })
     } catch (error) {
       finish({ error: `the safeguards core could not start (${describeError(error)})` })
       return
     }
     timer = setTimeout(() => {
-      child.kill('SIGKILL')
+      stopCore(child)
       finish({ error: `the safeguards core ran past its ${timeLimitMs} ms limit` })
     }, timeLimitMs)
     let stdout = ''
@@ -110,4 +110,22 @@ function runCore(input, { coreDir, timeLimitMs }) {
     child.stdin.on('error', () => {})
     child.stdin.end(payload)
   })
+}
+
+// On POSIX the child leads its own process group, so a timeout can stop the `git` it is waiting on
+// as well: killing only the child leaves that git running, and the child's own git timeout dies with
+// it. Windows has no process groups to signal (and a detached child there opens a console), so it
+// stops the child alone.
+const ownProcessGroup = process.platform !== 'win32'
+
+function stopCore(child) {
+  if (ownProcessGroup) {
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+      return
+    } catch {
+      // The group is already gone; fall through to the child itself.
+    }
+  }
+  child.kill('SIGKILL')
 }
