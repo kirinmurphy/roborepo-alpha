@@ -24,6 +24,7 @@ roborepo_repo_hooks_dir() {
 
 ROBOREPO_NL='
 '
+ROBOREPO_SOH=$(printf '\001')
 
 roborepo_has_newline() {
   case $1 in *"$ROBOREPO_NL"*) return 0 ;; esac
@@ -83,10 +84,14 @@ roborepo_repo_trusted() {
   top=$(roborepo_one_line git rev-parse --show-toplevel 2>/dev/null </dev/null) || return 1
   top=$(roborepo_real_dir "$top") || return 1
   roborepo_in_temporary_folder "$top" "$home" && return 1
-  listed=$(git worktree list --porcelain 2>/dev/null </dev/null) || return 1
+  # Git prints a recorded path that holds a newline unquoted, which would split it into a fragment
+  # a forged folder could sit at. With -z each field ends in NUL; tr turns those into line ends and
+  # any newline inside a field into SOH, and a field holding SOH is never a candidate.
+  listed=$(git worktree list --porcelain -z 2>/dev/null </dev/null | tr '\n\000' '\001\n')
   recorded=1
   while IFS= read -r line; do
     case $line in
+      *"$ROBOREPO_SOH"*) ;;
       'worktree '*)
         candidate=$(roborepo_real_dir "${line#worktree }") || continue
         [ "$candidate" = "$top" ] && recorded=0

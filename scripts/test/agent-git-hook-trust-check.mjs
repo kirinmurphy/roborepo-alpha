@@ -203,6 +203,12 @@ const notRun = (dir, why) => {
   fs.mkdirSync(trailing);
   fs.writeFileSync(path.join(trailing, ".git"), `gitdir: ${path.join(repo, ".git")}\n`);
   notRun(trailing, "a folder named after a recorded worktree plus a trailing newline");
+  // `git worktree list` prints the newline-named worktree above unquoted; a forged folder at its
+  // first line must not read as recorded.
+  const fragment = path.join(base, "new");
+  fs.mkdirSync(fragment);
+  fs.writeFileSync(path.join(fragment, ".git"), `gitdir: ${path.join(repo, ".git")}\n`);
+  notRun(fragment, "a folder at the first line of a recorded worktree path that holds a newline");
 }
 
 // A worktree in a folder every session may write is never trusted.

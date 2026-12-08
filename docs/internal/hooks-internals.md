@@ -370,7 +370,7 @@ edits. So for the ten hooks those commands fire (`pre-push`, `pre-merge-commit`,
 | Check | Why |
 | --- | --- |
 | The real path of the Git common directory is a line of `roborepo-trusted-git-hooks` beside the agent hooks folder (`~/.claude/roborepo-trusted-git-hooks`) | `roborepo git trust` writes it, outside the sandbox and behind a prompt; agents cannot write a harness home. One entry covers every worktree |
-| The checkout's top level is a `worktree` entry of `git worktree list --porcelain` (real paths compared), and holds no newline | A `.git` file or link can name any Git directory; Git builds that list only from the common directory and each worktree's own record |
+| The checkout's top level is a `worktree` entry of `git worktree list --porcelain -z` (real paths compared), and neither side holds a newline | A `.git` file or link can name any Git directory; Git builds that list only from the common directory and each worktree's own record |
 | The top level is outside the folders every session's sandbox may write: `/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `<home>/.roborepo/scratch`, `<home>/Library/Application Support/Claude/side-session-notes` | An agent in another session could create or recreate a recorded worktree there. `agent-git-hook-trust-check.mjs` keeps the list covering the manifest's `temporaryLocations` |
 
 `<home>` is the folder two levels above the hooks folder, with `..` applied before links are

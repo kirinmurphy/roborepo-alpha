@@ -771,10 +771,10 @@ function classifyPush(cwd, args) {
 }
 
 // An ask when this repository's own config names a program the push would run, or when the push
-// lands in a repository on this machine, else null. A verified push says the destination refs are safe; it says nothing about a program an agent wrote
-// into `.git/config`, which Git runs outside the sandbox when the push does. Keys from the
-// developer's global config and from RoboRepo's own agent settings do not count: only the local and
-// worktree scopes, included files with them.
+// lands in a repository on this machine, else null. A verified push says the destination refs are
+// safe; it says nothing about a program an agent wrote into `.git/config`, which Git runs outside
+// the sandbox when the push does. Keys from the developer's global config and from RoboRepo's own
+// agent settings do not count: only the local and worktree scopes, included files with them.
 const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand|askpass)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
 function localTransport(cwd, remote) {
   const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
