@@ -187,7 +187,8 @@ supplying a hook protocol, never by forking the decision logic:
   RoboRepo-owned module that maps its events to requests and calls `bridgeDecision` from
   `globals/system/safeguards/bridge.mjs`. The bridge runs the core in a child process with a time
   limit, and denies, naming RoboRepo, on an event it cannot read, a child that exits non-zero, runs
-  past the limit, or prints no decision. The bridge is RoboRepo code installed from RoboRepo files;
+  past the limit, or prints no decision. On macOS and Linux a child past the limit is stopped with
+  its whole process group, so a `git` it was waiting on stops too. The bridge is RoboRepo code installed from RoboRepo files;
   its location comes from the provider adapter in this static registry, never from workspace or
   package config. `scripts/test/safeguard-bridge-check.mjs` runs it against a stub host.
 
