@@ -1,6 +1,6 @@
 ---
 id: kw3zm7a0
-next_action: "Review is complete at fd239c14 and waits for the owner's approval; approve it in /plan-review, merge pull request #139, then run /plan-close."
+next_action: "Review is complete at 78db855a and waits for the owner's approval; approve it in /plan-review, merge pull request #139, then run /plan-close."
 blocked_by: []
 depends_on: ["7bedr7ra"]
 related: ["0jped168"]
@@ -352,11 +352,19 @@ None.
 - CI at fd239c147296a45432ed83d41396d550e529c2e3 (pull request 139, run 47934319490):
   `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed. The earlier
   macOS base failure (no runner) did not recur.
+- `main` moved during review. `roborepo plans sync-base --base main` merged it
+  (6d54fa60d71f4d94d9b93a6a82ef1bc3419215ec) cleanly as 78db855ae4c491f4d220edf6d76b2386fb9cc192.
+  On the merged result `plans-skill-gate-check.mjs`, `harness-manifest-check.mjs`,
+  `hook-composition-check.mjs`, and `plan-suite-skills-check.mjs` passed, and
+  `package-catalog-check.mjs` passed in a clean `HOME`. A Validator pass over the five paths both
+  sides changed found nothing.
+- CI at 78db855ae4c491f4d220edf6d76b2386fb9cc192 (pull request 139): `check (ubuntu-latest)`,
+  `check (macos-latest)`, and `windows-installer` passed.
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: fd239c147296a45432ed83d41396d550e529c2e3
-- Base commit: 80f85424a14e07704d6f265816c0054ef606a2ae
+- Reviewed implementation commit: 78db855ae4c491f4d220edf6d76b2386fb9cc192
+- Base commit: 6d54fa60d71f4d94d9b93a6a82ef1bc3419215ec
 
 ## Documentation impact
 
