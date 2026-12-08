@@ -50,7 +50,9 @@ approves). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason
 answer, which leaves the call to the harness's own rules. The core never knows which harness called
 it: Codex's `config.toml` reading, paths resolved from the entry's own folder, the `ask` to `deny`
 rewording, the harness homes and project files, and the tool-name lists all live in the entries. A
-verified push is allowed only when `backstopWired` is true; otherwise it asks. The core reads the
+verified push needs both halves of the backstop: when `gitHooksDir/pre-push` is missing or not
+executable the core defers, so the harness's static rules decide; when it is installed but
+`backstopWired` is false the core asks. The core reads the
 permission manifest only from the hook snapshot in `~/.roborepo/hook-snapshot/`
 (`scripts/cli/hook-snapshot.mjs`), never from the application folder, which agents may be editing.
 
