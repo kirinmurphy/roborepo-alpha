@@ -772,10 +772,15 @@ function classifyPush(cwd, args) {
 
 // Whether every address `remote` pushes to is a local repository under a temp root: a remote's
 // push URLs (with insteadOf rules applied by git), or the path or `file://` URL written in its
-// place. A written path is trusted only while no insteadOf rule could send it elsewhere.
+// place. A written path is trusted only while no insteadOf rule's prefix matches it, since that rule
+// could send it elsewhere; rules for other prefixes (`git@github.com:`) leave it alone.
 function landsInTemp(cwd, remote) {
   const configured = git(cwd, ['remote', 'get-url', '--push', '--all', remote])
-  if (!configured && git(cwd, ['config', '--get-regexp', '^url\\..*\\.(push)?insteadof$'])) return false
+  if (!configured) {
+    const rules = git(cwd, ['config', '--get-regexp', '^url\\..*\\.(push)?insteadof$'])
+    const prefixes = rules ? rules.split('\n').map((line) => line.slice(line.indexOf(' ') + 1)) : []
+    if (prefixes.some((prefix) => remote.startsWith(prefix))) return false
+  }
   const addresses = configured ? configured.split('\n') : [remote]
   return addresses.every((address) => {
     const local = address.startsWith('file://') ? address.slice('file://'.length) : address
@@ -1497,20 +1502,85 @@ function programIndex(words) {
   }
 }
 
-// Names a command sets in exactly one place and uses only as `$NAME` or `${NAME}`. A name written
-// anywhere else (`for f in`, `read f`, `export f`, `printf -v f`, a second `f=`) may take another
-// value the hook cannot follow, so its delete keeps being judged by the folder the command runs in.
-// Only a whole-word use is ever resolved: if the assignment did not run, the word is empty and rm
-// deletes nothing.
+// Names a command sets in exactly one place, in an assignment that surely runs, and uses only as
+// `$NAME` or `${NAME}`. A name written anywhere else (`for f in`, `read f`, `export f`,
+// `printf -v f`, `f[0]=`, a second `f=`) may take another value the hook cannot follow, so its
+// delete keeps being judged by the folder the command runs in. So is every name when the command
+// could skip the assignment (`false && D=…`, an `if`, `case`, loop, or function body) or rewrite it
+// unseen (`eval`, `source`, `.`): an assignment that did not run leaves an inherited value such as
+// `$PWD` in place.
 function assignedOnce(text) {
   const plain = withoutComments(text)
+  if (MAY_SKIP_OR_REWRITE.test(plain) || /\w\s*\(\s*\)/.test(plain)) return new Set()
   const written = new Map()
-  const assigned = new Set()
-  for (const [, name, next] of plain.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)(?=([\s=+;&|)]|$))/g)) {
+  for (const [, name] of plain.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)(?=[\s=+;&|)[]|$)/g)) {
     written.set(name, (written.get(name) ?? 0) + 1)
-    if (next === '=') assigned.add(name)
   }
-  return new Set([...assigned].filter((name) => written.get(name) === 1))
+  return new Set([...unconditionalAssignments(plain)].filter((name) => written.get(name) === 1))
+}
+const MAY_SKIP_OR_REWRITE = /(?:^|[\s;&|(`])(?:if|then|elif|else|fi|case|esac|for|select|while|until|do|done|function|eval|source|\.|\{|\})(?=[\s;&|)`]|$)/
+
+// Names set by a top-level command of assignments alone that runs whatever came before it: it
+// follows the start, `;`, or a newline (not `&&`, `||`, or `|`), and is not piped or put in the
+// background, which would run it in a subshell. Quoted text and nested `( … )`, `$( … )`, and
+// backtick text are skipped; the walk in classifyDeletes reads those itself.
+function unconditionalAssignments(text) {
+  const names = new Set()
+  let words = []
+  let word = ''
+  let before = ';'
+  let quote = null
+  let depth = 0
+  const endWord = () => {
+    if (word) words.push(word)
+    word = ''
+  }
+  const end = (after) => {
+    endWord()
+    const safeBefore = before === ';' || before === '\n'
+    const safeAfter = after !== '|' && after !== '&'
+    if (safeBefore && safeAfter && words.length && words.every((w) => /^[A-Za-z_]\w*=/.test(w))) {
+      for (const w of words) names.add(w.slice(0, w.indexOf('=')))
+    }
+    words = []
+    before = after
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (quote) {
+      if (ch === '\\' && quote === '"') {
+        word += ch + (text[i + 1] ?? '')
+        i += 1
+        continue
+      }
+      if (ch === quote) quote = null
+      word += ch
+    } else if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch
+      word += ch
+    } else if (ch === '\\') {
+      word += ch + (text[i + 1] ?? '')
+      i += 1
+    } else if (ch === '(' || ch === ')') {
+      depth += ch === '(' ? 1 : -1
+      word += ch
+    } else if (depth > 0) {
+      word += ch
+    } else if (ch === ' ' || ch === '\t') {
+      endWord()
+    } else if ((ch === '&' || ch === '|') && text[i + 1] === ch) {
+      end(ch + ch)
+      i += 1
+    } else if (ch === '&' && (/[<>]$/.test(word) || text[i + 1] === '>')) {
+      word += ch
+    } else if (ch === ';' || ch === '\n' || ch === '|' || ch === '&') {
+      end(ch)
+    } else {
+      word += ch
+    }
+  }
+  end(';')
+  return names
 }
 
 // The path `mktemp <args>` makes when run in `cwd`, or null when an expansion hides it. With no

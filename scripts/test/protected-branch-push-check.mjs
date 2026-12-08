@@ -1456,7 +1456,10 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   ]) {
     assert.equal(decide(command, { cwd, env: inTempEnv }), expected, `fixture: ${command}`);
   }
-  // A rewrite rule could send a written path anywhere, so it is no longer trusted as a temp address.
+  // Rewrite rules for other prefixes, such as the agent identity's GitHub rules, leave a written path trusted.
+  gitOk(fixtureWork, "config", "url.https://github.com/.insteadOf", "git@github.com:");
+  assert.equal(decide(`git push ${fixtureRemote} HEAD:main`, { cwd: fixtureWork, env: inTempEnv }), "allow", "an unrelated insteadOf keeps the temp trust");
+  // A rewrite rule whose prefix matches could send a written path anywhere, so it is no longer trusted.
   gitOk(fixtureWork, "config", `url.${remote}.pushInsteadOf`, fixtureRemote);
   assert.equal(decide(`git push ${fixtureRemote} HEAD:main`, { cwd: fixtureWork, env: inTempEnv }), "deny", "pushInsteadOf takes the temp trust away");
   // A remote whose URL the rewrite reaches is judged by where git sends it.
@@ -1481,6 +1484,24 @@ for (const [command, expected] of [
   [`(S=${scratch}/x); rm -rf "$S"`, "ask"],
   // Only a whole-word use is resolved: a suffix would reach somewhere else if the assignment failed.
   [`S=${scratch}/x; rm -rf "$S"/sub`, "ask"],
+  // An assignment that may be skipped leaves an inherited value (`$PWD`) in place, and `eval` or
+  // `source` may rewrite one unseen, so none of these is resolved.
+  ['false && PWD=$TMPDIR/x; rm -rf "$PWD"', "ask"],
+  ['[ -d /nope ] || OLDPWD=$TMPDIR/x; rm -rf "$OLDPWD"', "ask"],
+  ['true | D=$TMPDIR/x; rm -rf "$D"', "ask"],
+  ['D=$TMPDIR/x & rm -rf "$D"', "ask"],
+  ['if false; then D=$TMPDIR/x; fi; rm -rf "$D"', "ask"],
+  ['case x in y) D=$TMPDIR/x;; esac; rm -rf "$D"', "ask"],
+  ['while false; do D=$TMPDIR/x; done; rm -rf "$D"', "ask"],
+  ['f() { D=$TMPDIR/x; }; rm -rf "$D"', "ask"],
+  ['{ D=$TMPDIR/x; }; rm -rf "$D"', "ask"],
+  ["D=$TMPDIR/x; eval 'D=.'; rm -rf \"$D\"", "ask"],
+  ['D=$TMPDIR/x; source ./set.sh; rm -rf "$D"', "ask"],
+  ['D=$TMPDIR/x; . ./set.sh; rm -rf "$D"', "ask"],
+  ['D=$TMPDIR/x; D[0]=.; rm -rf "$D"', "ask"],
+  // An assignment after `;` or a newline runs whatever came before it.
+  ['false && echo hi; D=$TMPDIR/x; rm -rf "$D"', "defer"],
+  ['cd src\nS=$(mktemp -d) && rm -rf "$S"', "defer"],
 ]) {
   assert.equal(decide(command, { cwd: onMain, env: temps }), expected, `variable delete: ${command}`);
 }

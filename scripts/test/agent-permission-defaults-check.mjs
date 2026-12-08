@@ -55,7 +55,7 @@ const REVIEWED_READ_ONLY = new Set([
   "git worktrees archives",
   "skill audit --check", "skill triggers --check", "skill render-commands --check", "skill inspect",
   "config status", "config rules --check", "config rules check-home", "config root inspect",
-  "workspace status", "workspace validate", "package dev validate", "dev fixture status",
+  "workspace status", "workspace validate", "package dev validate", "dev status", "dev fixture status",
 ]);
 const isPrefix = (short, long) => short.length <= long.length && short.every((token, i) => long[i] === token);
 const excluded = ROBOREPO_UNSANDBOXED_SUBCOMMANDS.map((entry) => entry.split(" "));
@@ -109,13 +109,15 @@ assert.ok(codex.includes('pattern=["roborepo", "update"], decision="allow"'), "C
 // be a prefix of them. The writing verbs beside them still ask.
 const askPrefixes = claude.ask.map((rule) => /^Bash\((.*):\*\)$/.exec(rule)?.[1]).filter(Boolean);
 for (const command of ["roborepo skill audit --check", "roborepo skill triggers --check", "roborepo config status",
-  "roborepo config rules --check", "roborepo workspace status", "roborepo package dev validate", "roborepo dev fixture status"]) {
+  "roborepo config rules --check", "roborepo workspace status", "roborepo package dev validate", "roborepo dev status",
+  "roborepo dev fixture status"]) {
   assert.ok(claude.allow.includes(`Bash(${command}:*)`), `Claude allows ${command}`);
   const covering = askPrefixes.filter((prefix) => command === prefix || command.startsWith(`${prefix} `));
   assert.deepEqual(covering, [], `no ask rule covers ${command}`);
   assert.ok(codex.includes(`pattern=${JSON.stringify(command.split(" ")).replaceAll(",", ", ")}, decision="allow"`), `Codex allows ${command}`);
 }
-for (const command of ["roborepo config apply", "roborepo skill sync-global", "roborepo workspace use", "roborepo package dev create", "roborepo dev fixture start"]) {
+for (const command of ["roborepo config apply", "roborepo skill sync-global", "roborepo workspace use", "roborepo package dev create", "roborepo dev fixture start",
+  "roborepo dev start", "roborepo dev stop"]) {
   assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
 }
 // A writing form that shares a check's prefix is in no rule, so it prompts by default.

@@ -735,7 +735,7 @@
     {
       "id": "check-harness-config",
       "label": "Check harness configuration",
-      "description": "Read-only checks of RoboRepo's skills, rules, workspace, and package sources (skill audit/triggers/render-commands --check, skill inspect, config status, config rules --check, config rules check-home, config root inspect, workspace status/validate, package dev validate, dev fixture status). Changes nothing. Each check form is listed with --check directly after its command, so the same command without it, which writes, still prompts.",
+      "description": "Read-only checks of RoboRepo's skills, rules, workspace, and package sources (skill audit/triggers/render-commands --check, skill inspect, config status, config rules --check, config rules check-home, config root inspect, workspace status/validate, package dev validate, dev status, dev fixture status). Changes nothing. Each check form is listed with --check directly after its command, so the same command without it, which writes, still prompts.",
       "kind": "commands",
       "commands": [
         [
@@ -805,6 +805,11 @@
           "dev",
           "fixture",
           "status"
+        ],
+        [
+          "roborepo",
+          "dev",
+          "status"
         ]
       ],
       "bucket": "allow",
@@ -813,7 +818,7 @@
     {
       "id": "mutate-harness-config",
       "label": "Change harness configuration",
-      "description": "roborepo commands that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage, package dev create/add-skill, the skill, config, and workspace commands that write, dev fixture start/stop). Prompts. Their read-only checks are in Check harness configuration. A writing form that shares its prefix with an allowed check (skill audit, skill triggers, skill render-commands, and config rules without --check) is listed nowhere, so it prompts by default: an ask rule on it would outrank the check's allow. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
+      "description": "roborepo commands that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage, package dev create/add-skill, the skill, config, and workspace commands that write, dev start/stop, dev fixture start/stop). Prompts. Their read-only checks are in Check harness configuration. A writing form that shares its prefix with an allowed check (skill audit, skill triggers, skill render-commands, and config rules without --check) is listed nowhere, so it prompts by default: an ask rule on it would outrank the check's allow. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
       "kind": "commands",
       "commands": [
         [
@@ -967,6 +972,16 @@
           "roborepo",
           "dev",
           "fixture",
+          "stop"
+        ],
+        [
+          "roborepo",
+          "dev",
+          "start"
+        ],
+        [
+          "roborepo",
+          "dev",
           "stop"
         ],
         [
