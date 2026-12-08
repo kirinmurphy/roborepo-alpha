@@ -275,7 +275,7 @@ the remote (`git ls-remote --get-url`, which applies `insteadOf`, and every push
 word Git only echoed back counts only when a folder `<word>` or `<word>.git` exists, the rule
 `localRemoteRefusal` in `modules/repositories/git-exec.mjs` uses for RoboRepo's own transfers. A bare
 `git push` picks its remote in Git's order: `branch.<b>.pushRemote`, `remote.pushDefault`,
-`branch.<b>.remote`, then `origin`. Only explicit allow/deny results are accepted; missing, failed, timed-out,
+`branch.<b>.remote`, the only remote when there is exactly one, then `origin`. Only explicit allow/deny results are accepted; missing, failed, timed-out,
 or inconclusive results deny that matched push. Chained non-push commands cannot inherit approval.
 Other matching ask rules preserve confirmation, and any matching deny wins over allow or ask.
 
