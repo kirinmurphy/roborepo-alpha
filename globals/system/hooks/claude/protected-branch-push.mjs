@@ -790,7 +790,13 @@ function landsInTemp(cwd, remote) {
     const local = address.startsWith('file://') ? address.slice('file://'.length) : address
     // Any other scheme (`https://`, `ssh://`, `ext::`) or an scp-style `host:path` leaves the machine.
     if (!local || /^[A-Za-z][\w+.-]*:/.test(local) || /^[^/]*:/.test(local)) return false
-    return inTemp(physicalPath(path.resolve(cwd, local)))
+    const target = physicalPath(path.resolve(cwd, local))
+    if (!inTemp(target)) return false
+    // A linked worktree under a temp root shares the refs of its main repository, which may be a
+    // real one, so the refs' own home must be under a temp root too. A path that is not a repository
+    // yet (one the same command creates) cannot be checked, so it is not trusted.
+    const commonDir = git(target, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    return Boolean(commonDir) && inTemp(physicalPath(commonDir))
   })
 }
 
@@ -1233,8 +1239,9 @@ function containedCheckout(dir, depth) {
 // which is the one the command's shell has, unless the command itself may set TMPDIR
 // (`TMPDIR=…`, `export TMPDIR`, `read TMPDIR`): then the word keeps its `$` and is not trusted.
 let tmpdirRewritten = false
-// TMPDIR written anywhere other than right after `$` or `${`.
-const TMPDIR_WRITTEN = /(?<![$\w{])TMPDIR\b/
+// An unquoted `TMPDIR=` word, or TMPDIR named after a builtin that can write a variable. Reading it
+// (`echo "TMPDIR=$TMPDIR"`, `printenv TMPDIR`) does not count.
+const TMPDIR_WRITTEN = /(?:^|[\s;&|(`])TMPDIR\+?=|\b(?:export|declare|typeset|readonly|local|read|unset|printf|for|select|getopts|mapfile|readarray|eval)\b[^;&|\n]*(?<![$\w{])TMPDIR\b/
 function expandTmpdir(word) {
   if (tmpdirRewritten) return word
   const tmpdir = /^\$\{?TMPDIR\}?(\/|$)/.exec(word)
@@ -1520,7 +1527,8 @@ function programIndex(words) {
 // `$PWD` in place.
 function assignedOnce(text) {
   const plain = withoutComments(text)
-  if (MAY_SKIP_OR_REWRITE.test(plain) || /\w\s*\(\s*\)/.test(plain)) return new Set()
+  // A changed IFS splits an unquoted `$D` into other words, each deleted where the command runs.
+  if (MAY_SKIP_OR_REWRITE.test(plain) || /\w\s*\(\s*\)/.test(plain) || /(?<![$\w{])IFS\b/.test(plain)) return new Set()
   const written = new Map()
   // Quotes do not hide a name from the shell (`printf -v "D"`, `export "D=…"`), so they are dropped.
   const unquoted = plain.replace(/['"]/g, ' ')
@@ -1530,8 +1538,9 @@ function assignedOnce(text) {
   return new Set([...unconditionalAssignments(plain)].filter((name) => written.get(name) === 1))
 }
 // Also `trap` (runs code between commands) and `declare`/`typeset`/`local` (`-n` makes one name
-// write another).
-const MAY_SKIP_OR_REWRITE = /(?:^|[\s;&|(`])(?:if|then|elif|else|fi|case|esac|for|select|while|until|do|done|function|eval|source|trap|declare|typeset|local|\.|\{|\})(?=[\s;&|)`]|$)/
+// write another). Each counts only where a command starts, after any assignments and wrappers
+// (`builtin eval`, `X=1 source f`), so a `.` argument (`git add .`) does not.
+const MAY_SKIP_OR_REWRITE = /(?:^|[;&|(`\n{]|\$\()[ \t]*(?:(?:[A-Za-z_]\w*\+?=[^\s;&|]*|!|time|command|builtin|exec|nohup|env)[ \t]+)*(?:if|then|elif|else|fi|case|esac|for|select|while|until|do|done|function|eval|source|trap|declare|typeset|local|\.|\{|\})(?=[\s;&|)`]|$)/
 
 // Names set by a top-level command of assignments alone that runs whatever came before it: it
 // follows the start, `;`, or a newline (not `&&`, `||`, or `|`), and is not piped or put in the
@@ -1791,7 +1800,7 @@ function judgeCommand(cwd, program, args, variables = null) {
     if (restore) {
       result = stricter(result, {
         decision: 'deny',
-        reason: `roborepo: \`git ${args.slice(j).join(' ')}\` restores files, but the approval rule for \`git checkout\` cannot tell that from a branch move and would ask. Run \`${restore}\` instead: it does the same and needs no approval.`,
+        reason: `roborepo: \`git ${args.slice(j).join(' ')}\` restores files, but the approval rule for \`git checkout\` cannot tell that from a branch move and would ask. Run \`${restore}\` instead: it does the same, and no rule mistakes it for a branch move.`,
       })
     }
     if (['switch', 'checkout'].includes(args[j])) {
@@ -2480,7 +2489,7 @@ function heredocInterpreter(skeleton) {
 function refuseHeredocScript(interpreter, why) {
   return {
     decision: 'deny',
-    reason: `roborepo: this command feeds a script to \`${interpreter}\` through a heredoc, and ${why}. Write the script to a file in your scratch folder and run it by path (\`${interpreter} <file>\`); for a file edit, use the Edit tool.`,
+    reason: `roborepo: this command feeds a script to \`${interpreter}\` through a heredoc, and ${why}. Write the script to a file in your scratch folder with your file-writing tool, not a shell heredoc, and run it by path (\`${interpreter} <file>\`); for a file edit, use the Edit tool.`,
   }
 }
 

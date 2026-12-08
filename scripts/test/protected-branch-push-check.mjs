@@ -1462,6 +1462,17 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   ]) {
     assert.equal(decide(command, { cwd, env: inTempEnv }), expected, `fixture: ${command}`);
   }
+  // A linked worktree under a temp root shares a real repository's refs, so it is no throwaway, and
+  // a path that is no repository yet (one the command creates) cannot be checked.
+  const linkedInTemp = path.join(fixture, "wt");
+  gitOk(work, "worktree", "add", "-q", "-b", "wt-probe", linkedInTemp);
+  for (const [cwd, command] of [
+    [linkedInTemp, "git push . HEAD:main"],
+    [fixtureWork, `git push ${linkedInTemp} HEAD:main`],
+    [fixtureWork, "git push $TMPDIR/fx/new.git HEAD:main"],
+  ]) {
+    assert.notEqual(decide(command, { cwd, env: inTempEnv }), "allow", `not a throwaway: ${command}`);
+  }
   // Rewrite rules for other prefixes, such as the agent identity's GitHub rules, leave a written path trusted.
   gitOk(fixtureWork, "config", "url.https://github.com/.insteadOf", "git@github.com:");
   assert.equal(decide(`git push ${fixtureRemote} HEAD:main`, { cwd: fixtureWork, env: inTempEnv }), "allow", "an unrelated insteadOf keeps the temp trust");
@@ -1518,6 +1529,18 @@ for (const [command, expected] of [
   // A command that sets TMPDIR itself makes `$TMPDIR` unknown.
   ['TMPDIR=.; D=$TMPDIR/x; rm -rf "$D"', "ask"],
   ['export TMPDIR=.; D=$TMPDIR/x; rm -rf "$D"', "ask"],
+  ['read -r TMPDIR <<< .; D=$TMPDIR/x; rm -rf "$D"', "ask"],
+  // Reading TMPDIR does not set it.
+  ['echo "TMPDIR=$TMPDIR"; D=$TMPDIR/x; rm -rf "$D"', "defer"],
+  ['printenv TMPDIR; D=$TMPDIR/x; rm -rf "$D"', "defer"],
+  // A changed IFS splits an unquoted variable into other words.
+  ["IFS=/; D=$TMPDIR/x; rm -rf $D", "ask"],
+  // Keywords count only where a command starts: a `.` or `do` argument is no `source` or loop,
+  // but a wrapped `builtin eval` still is.
+  ['D=$TMPDIR/x; git add .; rm -rf "$D"', "defer"],
+  ['D=$TMPDIR/x; echo do local; rm -rf "$D"', "defer"],
+  ["D=$TMPDIR/x; builtin eval 'D=.'; rm -rf \"$D\"", "ask"],
+  ['D=$TMPDIR/x; X=1 source ./set.sh; rm -rf "$D"', "ask"],
   // An assignment after `;` or a newline runs whatever came before it.
   ['false && echo hi; D=$TMPDIR/x; rm -rf "$D"', "defer"],
   ['cd src\nS=$(mktemp -d) && rm -rf "$S"', "defer"],
