@@ -300,6 +300,9 @@ None open.
 - Validation pass 6 at 93eec9b7 (fresh-context subagent): 1 actionable fix finding, fixed in c008ab51
 - Validation: clean on pass 7 at c008ab51 (fresh-context subagent); 2 notes left (stderr match on the `--command` case, already covered by exit 2 and writes-nothing; a long doc line)
 - At c008ab51: `add-command-check.mjs`, `docs-reference-check.mjs` → passed; at 93eec9b7: `cli-command-catalog-check.mjs`, `npm run check:prose`, pre-push doctor → passed
+- Base merged at b799800d (main 73126dc3); after it: `add-command-check`, `cli-command-catalog-check`, `package-lifecycle-check`, doctor, and `npm run test:portal-ui -- package-sources` (12 passed) → passed
+- CI at b799800d failed `agent-run-coverage-check` on ubuntu and macos: the new `add` namespace had no permission bucket. Fixed in f771afe0 (`add` joins the ask bucket, generated permissions re-rendered); not revalidated by the Validator, left to /plan-review
+- CI at f771afe0: check (ubuntu-latest), check (macos-latest), windows-installer → success
 - Base failure: `package-catalog-check.mjs` fails "tighten should be last in Code Conventions" on `main` in the primary checkout too
 
 ## Documentation impact
