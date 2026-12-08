@@ -1,6 +1,6 @@
 ---
 id: kw3zm7a0
-next_action: "Run /plan-review: walk the two live-run Not tested checks (Claude and Codex), read CodeRabbit's review of PR #139 (rate-limited during execute), and decide on marking the draft ready while the macOS CI leg gets no runner on main too."
+next_action: "Review is complete at fd239c14 and waits for the owner's approval; approve it in /plan-review, merge pull request #139, then run /plan-close."
 blocked_by: []
 depends_on: ["7bedr7ra"]
 related: ["0jped168"]
@@ -349,9 +349,12 @@ None.
 - Review Validator pass 7 at fd239c14, also covering c413131c and e64105fa: clean. Notes left as
   they are: a user message that begins exactly with the `<skill><name>plan-…</name>` header counts
   as a load; the by-name fixture has no non-array content or non-string text record.
+- CI at fd239c147296a45432ed83d41396d550e529c2e3 (pull request 139, run 47934319490):
+  `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed. The earlier
+  macOS base failure (no runner) did not recur.
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: fd239c147296a45432ed83d41396d550e529c2e3
 - Base commit: 80f85424a14e07704d6f265816c0054ef606a2ae
 
