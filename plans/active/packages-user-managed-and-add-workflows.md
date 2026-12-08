@@ -294,12 +294,14 @@ Acceptance:
 - [x] A copy that failed partway left a half-written package folder and a raw stack trace — fixed (1d3b505e), with a dangling-link case
 - [x] An apply that stopped on an error still exited 0, unlike `package enable` — fixed (1d3b505e): receipt names the error, exit 1
 - [x] The `add.mjs` header said the package is always turned on, though `--off` leaves it off — fixed (d76f8aa3)
+- [x] The receipt probed a package without what it `requires`, so an installed dependency read as missing — fixed (f5563ee9), with a requiring-package repo case
 - [ ] `--command` on a workspace package always reads Blocked — escalated, see Open Question 1
 
 ### Verification
 - Validation pass 1 at 00efc513 (fresh-context subagent): 2 actionable fix findings and 1 note, all fixed in 37ac1250; Open Question 1 confirmed as escalated
 - Validation pass 2 at 37ac1250 (fresh-context subagent): 2 actionable fix findings and 2 notes (SSH address message, source left added), all fixed in 1d3b505e
 - Validation pass 3 at 1d3b505e (fresh-context subagent): 1 actionable fix finding (a comment) and 1 note (`--package`/`--yes` ignored on a folder add), both fixed in d76f8aa3
+- Validation pass 4 at d76f8aa3 (fresh-context subagent): 1 actionable fix finding, fixed in f5563ee9 with the note that enable's outcome now names a blocked component's reason; the note asking for a Remote-tab badge assertion was left, since every tab renders through the same `partialBadge`
 - Base failure: `package-catalog-check.mjs` fails "tighten should be last in Code Conventions" on `main` in the primary checkout too
 
 ## Documentation impact
