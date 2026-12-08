@@ -56,7 +56,8 @@ import { fileURLToPath } from 'node:url'
 // becomes a deny. The copy knows it is Codex's from where it lives: <codex home>/hooks/, both
 // installed (~/.codex/hooks) and in this repo (globals/harnesses/codex/hooks). The hooks.json
 // command carries no flag for it because Codex trusts a hook by its exact definition, and a changed
-// command would switch the guard off until the user reviewed it again.
+// command would switch the guard off until the user reviewed it again. For the same reason Codex's
+// copy prints nothing for a verified push: Codex rejects a PreToolUse allow that carries no rewrite.
 
 const SHELL_TOOLS = new Set(['Bash', 'exec_command', 'shell', 'local_shell', 'bash'])
 const SHELLS = new Set(['sh', 'bash', 'zsh'])
@@ -2318,7 +2319,11 @@ export function decideHookInput(input) {
 // Run as a hook: the harness starts this file with the input on stdin.
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const result = decideHookInput(readHookInput())
-  if (result) {
+  // Codex (0.174.0) accepts a PreToolUse allow only with an updatedInput rewrite: a bare allow is
+  // reported as a failed hook and ignored, so Codex's copy stays silent on one. permission-check.mjs
+  // runs this file with --report-allow to learn whether a push is verified.
+  const silentAllow = forCodex && result?.decision === 'allow' && !process.argv.includes('--report-allow')
+  if (result && !silentAllow) {
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

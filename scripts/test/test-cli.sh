@@ -244,7 +244,7 @@ codex_permission_decision() {
   printf '{"tool_name":"exec_command","tool_input":{"cmd":"%s"}}\n' "$1" | HOME="${codex_hook_home}" node "${codex_hook_home}/.codex/hooks/permission-check.mjs"
 }
 assert "codex hooks: permission-check decides exec_command's cmd" \
-  bash -c "$(declare -f codex_permission_decision); codex_hook_home='${codex_hook_home}'; codex_permission_decision 'git push --force origin main' | grep -q '\"permissionDecision\":\"deny\"' && codex_permission_decision 'git status' | grep -q '\"permissionDecision\":\"allow\"'"
+  bash -c "$(declare -f codex_permission_decision); codex_hook_home='${codex_hook_home}'; codex_permission_decision 'git push --force origin main' | grep -q '\"permissionDecision\":\"deny\"' && test -z \"\$(codex_permission_decision 'git status')\""
 # An allow covers the leading command only, so it never approves what is chained after it.
 assert "codex hooks: permission-check does not allow a chained command" \
   bash -c "$(declare -f codex_permission_decision); codex_hook_home='${codex_hook_home}'; test -z \"\$(codex_permission_decision 'git status && rm -rf build')\" && test -z \"\$(codex_permission_decision 'rm -rf build && git status')\""
