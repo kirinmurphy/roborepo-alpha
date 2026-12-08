@@ -1535,12 +1535,37 @@ for (const [command, expected] of [
   ['printenv TMPDIR; D=$TMPDIR/x; rm -rf "$D"', "defer"],
   // A changed IFS splits an unquoted variable into other words.
   ["IFS=/; D=$TMPDIR/x; rm -rf $D", "ask"],
-  // Keywords count only where a command starts: a `.` or `do` argument is no `source` or loop,
-  // but a wrapped `builtin eval` still is.
+  // A bare `.` argument sources nothing; every prefix, quoting, or expansion of a builtin that runs
+  // unseen code still counts.
   ['D=$TMPDIR/x; git add .; rm -rf "$D"', "defer"],
-  ['D=$TMPDIR/x; echo do local; rm -rf "$D"', "defer"],
-  ["D=$TMPDIR/x; builtin eval 'D=.'; rm -rf \"$D\"", "ask"],
-  ['D=$TMPDIR/x; X=1 source ./set.sh; rm -rf "$D"', "ask"],
+  ...[
+    "builtin eval 'D=.'",
+    "X=1 source ./set.sh",
+    "2>/dev/null source ./set.sh",
+    ">/dev/null . ./set.sh",
+    "2>&1 eval 'D=.'",
+    "2>/dev/null declare -n R=D",
+    'X="a b" source ./set.sh',
+    "X=$(echo a b) source ./set.sh",
+    "X=a\\ b source ./set.sh",
+    "command -- source ./set.sh",
+    "time -p source ./set.sh",
+    "\\source ./set.sh",
+    "'source' ./set.sh",
+    "sour''ce ./set.sh",
+    "so\\urce ./set.sh",
+    "\\. ./set.sh",
+    "$'source' ./set.sh",
+    "S=source; $S ./set.sh",
+    '"$(echo source)" ./set.sh',
+  ].map((step) => [`D=$TMPDIR/x; ${step}; rm -rf "$D"`, "ask"]),
+  // TMPDIR set through an array element, a glued option, or unseen code is unknown too.
+  ["TMPDIR[0]=.; rm -rf $TMPDIR/x", "ask"],
+  ["TMPDIR[0]+=/..; rm -rf $TMPDIR/x", "ask"],
+  ["printf -vTMPDIR .; rm -rf $TMPDIR/x", "ask"],
+  ["source ./set.sh; rm -rf $TMPDIR/x", "ask"],
+  [". ./set.sh; rm -rf $TMPDIR/x", "ask"],
+  ['eval "T""MPDIR=."; rm -rf $TMPDIR/x', "ask"],
   // An assignment after `;` or a newline runs whatever came before it.
   ['false && echo hi; D=$TMPDIR/x; rm -rf "$D"', "defer"],
   ['cd src\nS=$(mktemp -d) && rm -rf "$S"', "defer"],

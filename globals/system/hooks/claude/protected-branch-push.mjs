@@ -795,8 +795,9 @@ function landsInTemp(cwd, remote) {
     // A linked worktree under a temp root shares the refs of its main repository, which may be a
     // real one, so the refs' own home must be under a temp root too. A path that is not a repository
     // yet (one the same command creates) cannot be checked, so it is not trusted.
+    // `refs` and `packed-refs` are checked too, since either may be a symlink into a real repository.
     const commonDir = git(target, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-    return Boolean(commonDir) && inTemp(physicalPath(commonDir))
+    return Boolean(commonDir) && ['', 'refs', 'packed-refs'].every((part) => inTemp(physicalPath(path.join(commonDir, part))))
   })
 }
 
@@ -1237,11 +1238,28 @@ function containedCheckout(dir, depth) {
 
 // `word` with a leading `$TMPDIR` or `${TMPDIR}` replaced by the temp folder the hook runs with,
 // which is the one the command's shell has, unless the command itself may set TMPDIR
-// (`TMPDIR=…`, `export TMPDIR`, `read TMPDIR`): then the word keeps its `$` and is not trusted.
+// (`TMPDIR=…`, `export TMPDIR`, `read TMPDIR`) or run code the hook cannot read (`source`, `eval`):
+// then the word keeps its `$` and is not trusted.
 let tmpdirRewritten = false
-// An unquoted `TMPDIR=` word, or TMPDIR named after a builtin that can write a variable. Reading it
-// (`echo "TMPDIR=$TMPDIR"`, `printenv TMPDIR`) does not count.
-const TMPDIR_WRITTEN = /(?:^|[\s;&|(`])TMPDIR\+?=|\b(?:export|declare|typeset|readonly|local|read|unset|printf|for|select|getopts|mapfile|readarray|eval)\b[^;&|\n]*(?<![$\w{])TMPDIR\b/
+const TMPDIR_ASSIGNED = /(?:^|[\s;&|(`{])TMPDIR(?:\[[^\]]*\])?\+?=/
+const VARIABLE_WRITERS = /\b(?:export|declare|typeset|readonly|local|read|unset|printf|for|select|getopts|mapfile|readarray|let)\b|\(\(/
+
+// Whether `text` may set TMPDIR: an unquoted `TMPDIR=` or `TMPDIR[i]=` word, or TMPDIR named in a
+// command that runs a builtin able to write a variable. Reading it (`echo "TMPDIR=$TMPDIR"`,
+// `printenv TMPDIR`) does not count. Each name is checked against its own command only, so a long
+// line stays linear.
+function tmpdirWritten(text) {
+  if (TMPDIR_ASSIGNED.test(text)) return true
+  for (const match of text.matchAll(/TMPDIR\b/g)) {
+    const before = text.slice(0, match.index)
+    const glued = /\w/.test(before.at(-1) ?? '')
+    if (before.endsWith('$') || before.endsWith('${') || (glued && !before.endsWith('-v'))) continue
+    const start = Math.max(...[';', '&', '|', '\n'].map((separator) => before.lastIndexOf(separator)))
+    if (VARIABLE_WRITERS.test(before.slice(start + 1))) return true
+  }
+  return false
+}
+
 function expandTmpdir(word) {
   if (tmpdirRewritten) return word
   const tmpdir = /^\$\{?TMPDIR\}?(\/|$)/.exec(word)
@@ -1528,7 +1546,7 @@ function programIndex(words) {
 function assignedOnce(text) {
   const plain = withoutComments(text)
   // A changed IFS splits an unquoted `$D` into other words, each deleted where the command runs.
-  if (MAY_SKIP_OR_REWRITE.test(plain) || /\w\s*\(\s*\)/.test(plain) || /(?<![$\w{])IFS\b/.test(plain)) return new Set()
+  if (MAY_SKIP.test(shellWords(plain)) || mayRewriteUnseen(plain) || /\w\s*\(\s*\)/.test(plain) || /(?<![$\w{])IFS\b/.test(plain)) return new Set()
   const written = new Map()
   // Quotes do not hide a name from the shell (`printf -v "D"`, `export "D=…"`), so they are dropped.
   const unquoted = plain.replace(/['"]/g, ' ')
@@ -1537,10 +1555,37 @@ function assignedOnce(text) {
   }
   return new Set([...unconditionalAssignments(plain)].filter((name) => written.get(name) === 1))
 }
-// Also `trap` (runs code between commands) and `declare`/`typeset`/`local` (`-n` makes one name
-// write another). Each counts only where a command starts, after any assignments and wrappers
-// (`builtin eval`, `X=1 source f`), so a `.` argument (`git add .`) does not.
-const MAY_SKIP_OR_REWRITE = /(?:^|[;&|(`\n{]|\$\()[ \t]*(?:(?:[A-Za-z_]\w*\+?=[^\s;&|]*|!|time|command|builtin|exec|nohup|env)[ \t]+)*(?:if|then|elif|else|fi|case|esac|for|select|while|until|do|done|function|eval|source|trap|declare|typeset|local|\.|\{|\})(?=[\s;&|)`]|$)/
+// Keywords that may skip an assignment, and `declare`/`typeset`/`local` (`-n` makes one name write
+// another). They count anywhere in the command: matching only where a command starts misses
+// prefixes such as `2>/dev/null source f` or `X="a b" eval …`.
+const MAY_SKIP = /(?:^|[\s;&|(`$])(?:if|then|elif|else|fi|case|esac|for|select|while|until|do|done|function|declare|typeset|local|\{|\})(?=[\s;&|)`]|$)/
+// Builtins that run code the hook cannot read: `eval`, `source`, `trap` (between commands), and `.`
+// followed by a file. A bare `.` argument (`git add .`) is no source.
+const RUNS_UNSEEN_CODE = /(?:^|[\s;&|(`$])(?:eval|source|trap|\.(?=[ \t]+[^\s;&|)]))(?=[\s;&|)`]|$)/
+// A command named by an expansion (`$S ./f`, `"$(echo source)" f`) may be any of the above, after
+// any assignments, redirects, wrappers, or options. Run on commandShape's text.
+const DYNAMIC_COMMAND = /(?:^|[;&|(\n{])[ \t]*(?:(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=[^\s;&|]*|\d*[<>]&?[^\s;&|]*|-[^\s;&|]*|!|time|command|builtin|exec|nohup|env)[ \t]+)*\$/
+
+// Whether `text` may rewrite a variable in a way the hook cannot read.
+function mayRewriteUnseen(text) {
+  return RUNS_UNSEEN_CODE.test(shellWords(text)) || DYNAMIC_COMMAND.test(commandShape(text))
+}
+
+// The words as the shell reads them, with quotes and backslashes dropped: `'source'`, `so\urce`,
+// and `$'source'` all run `source`.
+function shellWords(text) {
+  return text.replace(/\\(.)/gs, '$1').replace(/['"]/g, '')
+}
+
+// `text` with each quoted string, escape, and substitution folded into one word without spaces, so
+// a command's words can be counted: `Q`, or `$Q` where the shell expands it into a word.
+function commandShape(text) {
+  let shape = text.replace(/\\.|'[^']*'|"(?:[^"\\]|\\.)*"/gs, (part) => (part.startsWith('"$') ? '$Q' : 'Q'))
+  shape = shape.replace(/`[^`]*`/g, '$Q')
+  // Innermost first. Deeper nesting than this keeps its `$(`, which still reads as an expansion.
+  for (let depth = 0; depth < 20 && shape.includes('$('); depth += 1) shape = shape.replace(/\$\([^()]*\)/g, '$Q')
+  return shape
+}
 
 // Names set by a top-level command of assignments alone that runs whatever came before it: it
 // follows the start, `;`, or a newline (not `&&`, `||`, or `|`), and is not piped or put in the
@@ -2510,7 +2555,7 @@ export function decideHookInput(input) {
   const toolInput = input.tool_input || input.toolInput || {}
   const rawCommand = toolInput.command ?? toolInput.cmd
   const command = Array.isArray(rawCommand) ? rawCommand.map((w) => `'${String(w).replaceAll("'", "'\\''")}'`).join(' ') : rawCommand
-  tmpdirRewritten = typeof command === 'string' && TMPDIR_WRITTEN.test(command)
+  tmpdirRewritten = typeof command === 'string' && (tmpdirWritten(command) || mayRewriteUnseen(command))
   // Quotes, backslashes, backslash-newlines, and brace punctuation split a word without changing what
   // runs (`pu''sh`, `pu\sh`, `{push,}`), so the quick check reads the text without them. Any `$` or
   // backtick can build a word the quick check cannot see (`$'pu\x73h'`, `pu$(true)sh`), so it sends
