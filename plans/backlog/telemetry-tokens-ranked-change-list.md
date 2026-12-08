@@ -3,7 +3,7 @@ id: j5rvawzh
 next_action: Wait for the counting-corrections plan (b0i6t311) to merge, then run /plan-promote on this plan to check it against the repository and move it to ready
 blocked_by: []
 depends_on: ["b0i6t311"]
-related: ["5c9yallm", "nl40n9vr", "f0j4j8y2", "k8mngttv"]
+related: ["5c9yallm", "nl40n9vr", "f0j4j8y2", "k8mngttv", "57sy12d1"]
 reviewed_commit:
 worktree:
 ---
@@ -346,11 +346,11 @@ on this page once its rule exists.
 
 | Candidate action | Signal | What it still needs |
 | --- | --- | --- |
-| Give the agent a standing answer | Sessions with many short follow-up prompts | A rule for which prompts count as follow-ups; prompts are captured today |
-| Pre-approve commands you always allow | The same permission prompt answered repeatedly | Capture of permission prompts, which no capture records today |
+| Give the agent a standing answer | Sessions with many short follow-up prompts | A signal that names what to change. The same follow-up text almost never repeats in the owner's captures, as [[57sy12d1]] records |
+| Pre-approve commands you always allow | The same command needing approval repeatedly | Capture of permission requests, which no capture records today. Both harnesses offer a hook event for the request and none for the user's answer, as [[57sy12d1]] records |
 | Shorten discovery | Share of a session's tokens spent before its first edit | A rule over the phase each capture already records |
 | Turn off an MCP server you rarely use | A server loaded in sessions that never call it | Which servers a session loaded; captures record only the servers it called |
-| Use the setup that does this work for less | One harness or model costing more per tool call on similar work | A way to call two sessions similar; the comparison table under All data shows the raw figures meanwhile |
+| Use the setup that does this work for less | One harness or model costing more per tool call on similar work | A rule built on the owner's decision that two sessions are similar when they are in the same repo; the comparison table under All data shows the raw figures meanwhile |
 
 ### Starting point
 
@@ -533,3 +533,7 @@ Phase 3: page
   zero-after rule. Both mechanisms exist; a single new one would duplicate them.
   `oversized_tool_output` is judged by spike frequency because the existing result-size metric is
   a trimmed mean, which discards the rare oversized results the action targets.
+- 2026-12-07: Three rows of the Later actions table were updated from the work recorded in
+  [[57sy12d1]]: what a check of the owner's captures found about repeated follow-up prompts, what
+  each harness's hooks report about permission prompts, and the owner's decision that sessions in
+  the same repo count as similar. Nothing this plan builds changed.
