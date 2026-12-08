@@ -266,11 +266,11 @@ at 1a613633 (919 transcripts, subagents included):
 
 | Measure | Count |
 | --- | --- |
-| Bash prompts | 228 in 72 sessions (allowed 223, aborted 4, rejected 1 across all tools' 341) |
+| Bash prompts | 228 in 72 sessions; all tools 341 (allowed once 336, aborted 4, rejected 1) |
 | By cause | ask rule 87, push guard 86, delete guard 43, other 12 |
 | By pattern | other 91, heredoc-interpreter 30, roborepo-read-only 28, git-fixture 26, git-checkout-files 17, variable-delete 16, leftover-delete 7, expanded-push 5, update-main 4, raw-branch 3, run-checks-loop 1 |
 | Other tools | EnterWorktree 47, Read 31, Edit 23, Write 12 |
-| Hook refusals (no prompt) | 117, led by the watch/verbose flag hook (31), unreadable `gh api` (31), merge into main (23) |
+| Hook refusals (no prompt) | 102, led by the watch/verbose flag hook (31), unreadable `gh api` (31), merge into main (23) |
 
 Gap from the research pass's 210: the research ran at 14:57 on 2026-12-07, and the window's later
 hours added prompts. Recounting with every entry after 14:57 dropped gives 207 Bash prompts in 64
