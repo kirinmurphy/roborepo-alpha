@@ -184,11 +184,11 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 
 | Event | Response |
 | --- | --- |
-| `PreToolUse` | Emits allow/deny for classified commands; emits nothing for ordinary ask entries |
+| `PreToolUse` | Emits deny for classified forbidden commands; emits nothing for allow and ask entries |
 | `PermissionRequest` | Approves only a verified generic push, denies classified forbidden requests, otherwise defers |
 
 A generic `git push` delegates to the sibling `protected-branch-push.mjs` process using the
-original payload, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent
+original payload and `--report-allow`, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent
 identity (`agentIdentityBucket`). An allow that skipped the guard would cover a push to a protected
 branch or one that names its own transport program (`--receive-pack`, `--exec`). The guard also
 withholds its allow when the repository's own Git config (local or worktree scope) names a program
@@ -204,7 +204,12 @@ Hook matching uses whitespace-tokenized prefixes; native rules additionally pars
 chains. Neither is a general shell interpreter. A routine allow from `PreToolUse` does not cause
 this hook to approve filesystem or network escalation at `PermissionRequest`.
 
-Codex does not support `PreToolUse.permissionDecision = "ask"`: it reports an error and continues.
+Codex does not support `PreToolUse.permissionDecision = "ask"`, nor `"allow"` without an
+`updatedInput` rewrite (Codex 0.174.0): it reports the hook as failed and ignores the answer. So
+Codex's hooks answer a PreToolUse call only with a deny or a rewrite: `permission-check.mjs` leaves
+allowed commands to the native `allow` rules, and Codex's copy of `protected-branch-push.mjs`
+prints nothing for a verified push unless run with `--report-allow`.
+`scripts/test/codex-pretooluse-output-check.mjs` fails on any other answer.
 The integration therefore uses native `prompt` rules and the documented approval-event response
 shape. The new event handler needs native hook trust after installation. See
 [Codex hooks](https://learn.chatgpt.com/docs/hooks) for the protocol and
