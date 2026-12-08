@@ -1,6 +1,6 @@
 ---
 id: kwvf60xu
-next_action: Decide whether `roborepo mcp add` keeps writing the workspace MCP servers file or starts writing a Local package (Open question 1), then run /plan-promote on this plan once Part 05 has shipped `roborepo add skill`.
+next_action: Once Part 05 has shipped `roborepo add skill`, run /plan-promote on this plan; promotion first checks how Claude and Codex pass environment variables to MCP servers and whether Codex hooks install scripts (Open questions 3 and 4).
 blocked_by: []
 depends_on: ["user-managed-packages-and-add-workflows"]
 related: ["4qzo8h0s", "7k3m9qd", "jdsobwn", "package-cli-test-guide"]
@@ -33,8 +33,8 @@ often a Git repo the user pushes, that definition must never hold a secret.
   name only, and a literal value is refused.
 - Paths under the user's home folder are written as `~`, so a pushed workspace works on another
   machine and does not reveal a username.
-- One documented way to add an MCP server, with the fate of `roborepo mcp add` decided (Open
-  questions).
+- One documented way to add an MCP server: `roborepo mcp add` at its default user scope writes the
+  same Local package as `roborepo add mcp`.
 
 ## Non-goals
 
@@ -48,7 +48,8 @@ often a Git repo the user pushes, that definition must never hold a secret.
 - Project-scoped adds (`roborepo mcp add --scope=local|project`). Packages are machine-wide.
 - Supplying environment variable values. The user sets them in their shell or harness, outside
   RoboRepo.
-- Migrating existing entries in the workspace MCP servers file into packages (see Open questions).
+- Migrating existing entries in the workspace MCP servers file into packages. They keep applying as
+  they do today; a migration is separate work.
 
 ## Context
 
@@ -192,20 +193,24 @@ flowchart LR
   F --> G["Part 05 receipt"]
 ```
 
+### `roborepo mcp add` routes to the package
+
+In package mode, `roborepo mcp add` at its default `--scope=user` calls the same handler as
+`roborepo add mcp`: it writes a Local package, turns it on, and prints the receipt. Its existing
+flags map across (`--harness`, `--name`, `--dry-run`, and the `--` arguments), and the `--env` and
+`~` rules apply to it too.
+
+| Case | Behavior |
+| --- | --- |
+| Package mode, `--scope=user` (the default) | Writes a Local package, as `roborepo add mcp` |
+| `--scope=local` or `--scope=project` | Unchanged, since packages are machine-wide: registers with the harnesses and records the server in the workspace MCP servers file, as today |
+| `--builtin` (package enable's internal path) | Unchanged |
+| Development checkout (not package mode) | Unchanged: writes the built-in MCP servers file |
+| Existing entries in the workspace MCP servers file | Keep applying through `roborepo mcp apply`; only the two scopes above still add to the file |
+
 ## Open questions
 
-1. **What happens to `roborepo mcp add`?** It and `roborepo add mcp` would both add an MCP server,
-   writing different places.
-
-   | Option | Gains | Loses |
-   | --- | --- | --- |
-   | A. Both stay as they are | No change to an existing command | Two ways to add a server; workspace-file servers stay invisible on the Local tab and keep the `--` secret path |
-   | B. `mcp add` writes a Local package through the same code (recommended) | One record type; every user-added server can be inspected, turned off, and removed; the secret rules cover both | `--scope=local|project` has no package equivalent and must be refused or kept on the old path; existing workspace-file entries need a migration or keep applying as legacy |
-   | C. `add mcp` is an alias for today's `mcp add` | Least code | Misses the goal: no package, receipt, or Local tab entry |
-
-   Recommendation: B, with `mcp add --scope=user` (the default) routed to `add mcp`, other scopes
-   kept on the old path, and existing workspace-file entries left applying until a separate
-   migration. The user decides before promotion.
+1. *(Settled 2026-12-08; see the Decision Log and "`roborepo mcp add` routes to the package".)*
 
 2. **Hook validation in the catalog.** A hooks file in Claude settings shape passes validation and
    enables as `partial` with a misleading "already present" line. This plan has `add hook` write the
@@ -225,7 +230,6 @@ flowchart LR
 ## Implementation checklist
 
 - [ ] Answer Open questions 3 and 4 and record the results in this plan.
-- [ ] Settle Open question 1.
 - [ ] Add the inline `server` form to the `mcp` resource: validation, install, remove, probe, and
       install preview.
 - [ ] Add `add rules`, `add hook`, and `add mcp` handlers to `scripts/cli/add.mjs` and to
@@ -233,7 +237,8 @@ flowchart LR
       using Part 05's scaffolding and receipt.
 - [ ] Refuse literal env values; write home paths as `~` and expand them on enable.
 - [ ] Normalize a Claude-settings-shaped hooks file; copy and rewrite `--script` paths.
-- [ ] Apply the decision on `roborepo mcp add`.
+- [ ] Route `roborepo mcp add` at user scope in package mode to the `add mcp` handler; leave the
+      other scopes, `--builtin`, and the development checkout unchanged.
 - [ ] Update the docs in Documentation impact.
 
 ## Validation
@@ -248,7 +253,7 @@ flowchart LR
 | `scripts/test/package-catalog-check.mjs` | An inline `server` validates; `preset` and `server` together, an `env` entry containing `=`, and an object `env` entry are refused |
 | `scripts/test/package-lifecycle-check.mjs` and `scripts/test/mcp-package-lifecycle-characterization-check.mjs` | Built-in preset packages behave as before |
 | `scripts/test/workspace-resources-check.mjs` | The workspace MCP servers file validates exactly as before once `validateMcpServer` gains the `env` rule |
-| `scripts/test/mcp-add-characterization-check.mjs` | `roborepo mcp add` behaves as Open question 1 decides |
+| `scripts/test/mcp-add-characterization-check.mjs` | In package mode, `roborepo mcp add <url>` writes a Local package and nothing to the workspace MCP servers file; `--scope=project` and `--builtin` behave as before; an existing workspace-file entry still applies |
 
 Acceptance:
 
@@ -263,13 +268,18 @@ Acceptance:
 - **2026-12-08: Inline MCP server in the resource.** Chosen over having a workspace package name a
   server in the workspace MCP servers file, so one package folder holds everything it turns on and
   the install preview can show it.
+- **2026-12-08: `roborepo mcp add` writes a Local package.** Decided by the user (option B, over
+  keeping both commands as they are or making `add mcp` an alias for today's command). One record
+  type means every user-added server can be inspected, turned off, and removed, and the secret rules
+  cover both commands. Project and local scopes stay on the old path because packages are
+  machine-wide; existing workspace-file entries keep applying until a separate migration.
 - **2026-12-08: `add hook` normalizes; the catalog is unchanged.** Strictly simpler than tightening
   shared validation, which would also affect third-party packages (Open question 2).
 
 ## Documentation impact
 
 - `docs/user/reference/roborepo-cli.md`: `add rules`, `add hook`, and `add mcp`; the env-name rule;
-  the changed or unchanged `mcp add` row.
+  the `mcp add` row, which now writes a Local package at user scope.
 - `docs/user/reference/config-control-panel.md`: that these adds appear on the Local tab.
 - `docs/internal/package-sources.md`: the inline `server` form of the `mcp` resource and its
   no-secrets rules.
