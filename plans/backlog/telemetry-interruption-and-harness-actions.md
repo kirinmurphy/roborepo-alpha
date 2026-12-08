@@ -1,107 +1,134 @@
 ---
 id: 57sy12d1
-next_action: Parked. Decide whether to record permission requests in telemetry, the one interruption signal found to be capturable; if yes, run /plan-write on this plan to design that capture alone, and design an action only after seeing the counts
+next_action: Run /plan-promote on this plan once "Count Tokens Once and Record Context Size on Every Capture" (b0i6t311) has merged; the first build step is confirming in a live session of each harness that the permission hook runs
 blocked_by: []
-depends_on: ["j5rvawzh"]
-related: ["b0i6t311", "nl40n9vr", "k8mngttv"]
+depends_on: ["b0i6t311"]
+related: ["j5rvawzh", "nl40n9vr", "k8mngttv"]
 reviewed_commit:
 worktree:
 ---
 
-# Find an Action That Makes the Agent Need You Less
+# Record Permission Requests in Telemetry
 
 ## Summary
 
-Plan [[j5rvawzh]] turns the Tokens page into a list of changes that cut token use. The owner
-also wants the list to show changes that make an agent need them less often.
+The owner wants the Tokens page to show changes that make an agent need them less often, beside
+the changes that cut token use. One such change is pre-approving a command the harness keeps
+asking about. Nothing records those requests today, so nobody knows how often they happen or
+for which commands.
 
-This plan is parked. It set out to build one such action, "put an instruction you keep typing
-into your rules", and a check against the owner's captures showed that action would be nearly
-empty. The plan now records that finding, what was learned about counting permission requests
-instead, and the decisions the owner made along the way. It builds nothing until it is revised.
+This plan records each permission request as a telemetry capture, in Claude Code and Codex, with
+enough readable text to name the command later. It builds no action and changes no page. Once captures
+exist, the counts decide whether an action is worth designing.
 
 ## Context
 
-The owner's rule for the page is that actions come first and data supports them: a row exists
-only when there is something the reader can do and a figure that says it is worth doing.
+The owner's rule for the Tokens page is that actions come first and data supports them: a row
+exists only when there is something the reader can do and a figure that says it is worth doing.
+Plan [[j5rvawzh]] builds that page. Its "Later actions" table lists "Pre-approve commands you
+always allow" and says what it needs first: a capture of permission requests.
+
+This plan first set out to build a different action, "put an instruction you keep typing into
+your rules". A check of the owner's captures showed that action would be nearly empty, and the
+owner chose to record permission requests instead. Current state says why, in brief.
 
 ### Terms
 
 | Term | Meaning |
 | --- | --- |
 | Capture | One record a harness hook writes to the telemetry spool |
-| Action | One change the reader can make, shown as a row on the Tokens page with a size. Each has a kind, such as `long_sessions` |
-| To do | The group on [[j5rvawzh]]'s list holding the actions worth making now |
-| Change marker | A record that the user changed something at a moment, written when they mark an action as tried |
-| Verdict | The result of comparing sessions before a change marker with sessions after it |
-| Rules | The standing instructions a harness loads into every session |
-| Follow-up prompt | A prompt the user submitted after a session's first prompt |
-| Interruption | A moment the agent stopped and needed the user: a follow-up prompt, or a permission prompt |
+| Spool | The local files captures are appended to, one per harness |
+| Hook event | A named moment at which a harness runs the commands configured for it, such as `PostToolUse` |
+| Hook fragment | A package's file listing the hook commands it adds to a harness |
 | Permission request | A tool call the harness will not run without approval. A hook, an automated reviewer or the user can answer it |
 | Permission prompt | A permission request shown to the user |
-| Hook event | A named moment at which a harness runs the commands configured for it, such as `UserPromptSubmit` |
-| Provider contract | `scripts/harnesses/contract.mjs`, through which platform code reaches a harness without naming it |
+| Follow-up prompt | A prompt the user submitted after a session's first prompt |
+| Rules | The standing instructions a harness loads into every session |
+| Command words | The readable start of a shell command that this plan records, such as `git push` |
+| Later actions | The table in [[j5rvawzh]] of actions that page does not build yet, each with what it needs first |
 
 ## Goals
 
-- Record why the repeated-instruction action is not built.
-- Record what is known about counting permission prompts, so the next revision starts from
-  facts.
-- Keep the owner's decisions about interruption actions where a later plan will find them.
+- Every permission request in Claude Code or Codex writes one capture. The third provider,
+  Gemini, has no telemetry hook fragment and is not covered.
+- A request's capture names its command well enough to write an allow rule from it, without
+  storing the command.
+- Counts of tool calls and of test runs do not change: a request is neither.
+- The decision each harness makes about the request is left exactly as it is.
 
 ## Non-goals
 
-- Building any action, capture or page change. A revision of this plan does that.
-- The token actions and the list itself, which belong to [[j5rvawzh]].
+- An action row, a metric or any page change. Those wait for the counts.
+- Recording who answered a request, or how. No hook event reports it.
+- Recording whether the user saw a prompt. Claude Code documents a signal for it and no
+  equivalent was found for Codex, so it would not compare across harnesses.
+- The repeated-instruction action, which Current state explains was dropped.
 
 ## Current state
 
 Code was read on branch `telemetry-tokens-action-first-page` at `6979a0a9`.
 
-### What captures record about prompts
+### How a capture is written
 
-`promptMetadata` in `scripts/cli/telemetry-capture.mjs` records, for each prompt submitted, its
-length in characters, a hash of its exact text, and a preview of its first 200 characters. Both
-harnesses' telemetry hooks include `UserPromptSubmit`
-(`globals/packages/telemetry/hooks-claude.json`, `hooks-codex.json`).
+Each harness's hook fragment (`globals/packages/telemetry/hooks-claude.json`,
+`hooks-codex.json`) lists five events: `SessionStart`, `PreToolUse`, `PostToolUse`,
+`UserPromptSubmit` and `Stop`. Each runs `roborepo telemetry capture --harness <id> --event
+<name>`, which reads the hook's payload and appends one record. `telemetryCaptureCommand` in
+`scripts/cli/telemetry-capture.mjs` builds that record the same way for every event, and
+contains no write to standard output.
 
-### Finding: follow-up prompts rarely repeat
-
-Measured on the owner's spool on 2026-12-07 with a throwaway script that was not kept. Its
-method:
-
-- Take every capture that carries a prompt hash, and group by session.
-- Order each session's prompts by timestamp and drop the first. The rest are follow-up prompts.
-- Count, for each text, the sessions it appears in and the times it was submitted.
-- Exact match compares hashes. Loose match compares previews after lowercasing and replacing
-  everything but letters, digits and spaces, for prompts of 200 characters or fewer, and leaves
-  out one slash command by name.
-
-| Measure | Result |
+| Part of the record | What it holds today |
 | --- | --- |
-| Sessions with a captured prompt | 221 |
-| Follow-up prompts | 784 |
-| Median length of a follow-up prompt | 405 characters; 14% are under 40 |
-| Follow-up prompts per session | Median 1; a tenth of sessions have 11 or more; the most is 42 |
-| Exact texts in three or more sessions | 3: a slash command, "yes" and "pls contin" |
-| Of those, at least 12 characters and not a slash command | 0 |
-| Loose matches in three or more sessions, at least 12 characters | 1, submitted 4 times |
-| Loose matches in two or more sessions, at least 12 characters | 6, each submitted 2 to 4 times |
+| `event` | The name passed with `--event` |
+| `tool` | Tool name; for an input with a `command` field its hash, length and line count; for a file tool the path's hash and its extension |
+| `operation` | For the shell tools named in `SHELL_TOOL_NAMES`, a category such as `test` or `git`, from `classifyCommand` in `scripts/cli/telemetry-classify.mjs` |
+| Session activity | `updateSessionActivity` keeps per-session state, such as which capture started the last test run, and reads `operation` to do it |
+| `call_id` | The harness's id for the tool call. Without one, `derivedCallId` builds an id from a per-session counter that only `PreToolUse` advances |
 
-The owner's follow-up prompts are long and specific to the work. At three sessions an action
-built on repeated text has one entry. At two sessions it has six, among them requests to commit
-and to run a plan command in a new session, which a rule could replace. Six texts submitted
-14 times in all across 221 sessions is too little to build an action on.
+No record holds a command's text. A comment in the capture code states the rule: raw command
+text never leaves the function.
 
-The measure cannot see an instruction worded differently each time. Finding those needs the
-full prompt text, which is not stored, and a comparison by meaning.
+Readers treat captures in two ways:
 
-Follow-up prompts do concentrate in a few sessions. That says where the user was needed. It
-does not say what to change, so it is not an action.
+| Reader behavior | Where | Effect of a new event |
+| --- | --- | --- |
+| Counts tool calls from `PostToolUse` captures only | `calls.total_tools` and its siblings in `scripts/cli/telemetry-metrics.mjs`; `telemetry-oracle-findings.mjs` | None |
+| Counts every capture that has an `operation`, whatever its event | The test metrics in `scripts/cli/telemetry-metrics.mjs`, such as `test.full_suite_calls_per_session`; `scripts/cli/telemetry-analysis/rows.mjs` | A request carrying an `operation` would be counted as a test run |
 
-### Finding: permission requests can be counted; prompts and answers only in part
+Three readers tally every capture, whatever its event. A tool call already appears in them
+once per capture it produced, so a request adds one more:
 
-Read on 2026-12-07 from each harness's hook documentation, and for one harness its source.
+| Reader | Tally |
+| --- | --- |
+| The `tools/events` list of `roborepo telemetry report`, in `scripts/cli/telemetry.mjs` | Captures per tool name |
+| `cohortStats` in `scripts/cli/telemetry-analysis/spikes.mjs` | `mcp_rate`, the share of captures whose tool is an MCP tool |
+| `scripts/cli/telemetry-analysis/capture-index.mjs` | Tokens per tool name and per event name |
+
+The rest of `scripts/cli/telemetry-analysis/` was not read line by line.
+
+Shell commands reach hooks under more than one tool name and input field.
+`SHELL_TOOL_NAMES` holds `Bash` and `run_shell_command`. The existing Codex permission hook
+matches `Bash`, `exec_command`, `shell`, `local_shell` and `bash`, and reads the command from
+`command` or `cmd`. Codex's `apply_patch` carries patch text in `command` and is not a shell
+tool, as a comment in the classifier says.
+
+### How the hooks reach a harness
+
+| Route | Code |
+| --- | --- |
+| Enabling the `telemetry` package | `globals/packages/telemetry/package.config.json` lists both fragments as `hooks` resources |
+| The telemetry-only install | `wireCaptureHooks` in each provider (`scripts/harnesses/claude/index.mjs`, `scripts/harnesses/codex/index.mjs`) merges the same fragment |
+
+Codex runs a hook only after the user reviews and trusts it, as
+`docs/user/reference/codex-hooks.md` describes. `scripts/test/hook-review-cli-check.mjs` checks
+that flow for the five telemetry hooks.
+
+Whether `roborepo update` adds a new hook to an install that already has telemetry on was not
+checked.
+
+### What each harness reports about a permission request
+
+Read on 2026-12-07 from each harness's hook documentation, and for Codex its source.
 Nothing was run against a live harness.
 
 | Question | Claude Code | Codex |
@@ -109,99 +136,281 @@ Nothing was run against a live harness.
 | Hook event for a permission request | `PermissionRequest` | `PermissionRequest` |
 | When it fires | When the harness is about to ask the user, or would deny a call that cannot prompt | In the approval path, before a hook, an automated reviewer or the user answers |
 | What it carries | Tool name and tool input | Tool name and tool input |
-| Sign that the user saw a prompt | A `Notification` event of type `permission_prompt`, once the prompt has waited about six seconds | None found |
-| The user's answer | Not reported by a hook event. `PermissionDenied` covers automatic denials only | Not reported by a hook event; the OpenTelemetry log has a decision event |
+| An id for the tool call | None documented | Not checked |
+| Sign that the user saw a prompt | A `Notification` event of type `permission_prompt` | None found |
+| The user's answer | Not reported by a hook event | Not reported by a hook event |
 
 Sources: `https://code.claude.com/docs/en/hooks`; `https://learn.chatgpt.com/docs/hooks` and
 `codex-rs/protocol/src/protocol.rs` in the `openai/codex` repository.
 
-Three things follow:
+Two things follow. A request is not always a prompt, because a hook or a reviewer may answer it
+before the user sees anything. And the answer is not recorded, though it may be inferable: a
+`PostToolUse` capture exists only for a call that ran.
 
-- **Requests can be counted in both harnesses.** A request is not always a prompt: a hook or a
-  reviewer may answer it before the user sees anything.
-- **The answer may be inferable.** Telemetry already captures `PostToolUse`, which runs only
-  after a tool call ran. A request followed by that capture for the same tool call was
-  approved by someone. This pairing was not tried, and one harness's request event carries no
-  call id to pair on.
-- **Who answered is not known.** Neither the request nor the later capture says whether the
-  user, a hook or a reviewer approved.
+Both project inventories already list the event name
+(`scripts/harnesses/claude/project-inventory.mjs`, `scripts/harnesses/codex/project-inventory.mjs`).
 
-### What this repo already does with the event
+### The hook already on this event
 
-The telemetry hooks do not listen for `PermissionRequest`. Another hook does:
 `globals/harnesses/codex/hooks-codex.json` registers
-`globals/harnesses/codex/hooks/permission-check.mjs` on it for shell tools. That hook approves
-verified pushes and denies forbidden requests itself, as
-`docs/internal/hooks-internals.md` describes, and
-`scripts/test/codex-command-permission-check.mjs` checks it.
+`globals/harnesses/codex/hooks/permission-check.mjs` on `PermissionRequest` for shell tools. It
+approves verified pushes and denies forbidden requests itself, as
+`docs/internal/hooks-internals.md` describes. `scripts/test/codex-command-permission-check.mjs`
+checks it with a hand-built payload and does not run the harness.
 
-That check feeds the hook a hand-built payload and does not run the harness, so the repo does
-not show the event firing in a live session. It does show that this project already answers
-some requests in a hook, before the user would see them. A telemetry hook on the same event
-would run beside that one.
+A telemetry hook on the same event would run beside that one, and would see requests that hook
+answers.
+
+### Why the repeated-instruction action was dropped
+
+A check of the owner's spool on 2026-12-07 grouped prompts by session, dropped each session's
+first, and counted how often the same text recurred. Across 221 sessions and 784 follow-up
+prompts, six texts of 12 characters or more appeared in two or more sessions, submitted 14 times
+in all. That is too little to build an action on.
 
 ## Proposed design
 
-Nothing is proposed for building yet. This section holds the direction a revision would take
-and the design decisions already made, so they are not worked out twice.
+A permission request becomes a sixth capture event. It goes through the code every other event
+uses, and adds one field.
 
-### Direction: record permission requests, then look
+```mermaid
+sequenceDiagram
+    participant H as Harness
+    participant T as Telemetry hook
+    participant S as Spool
+    H->>T: PreToolUse (tool, input)
+    T->>S: capture
+    H->>T: PermissionRequest (tool, input)
+    T->>S: capture with command words
+    Note over H: a hook, a reviewer or the user answers
+    H->>T: PostToolUse, only if the call ran
+    T->>S: capture
+```
 
-| Step | Sketch |
+The order of the first two events is what the documentation implies. Confirming it is the
+first build step.
+
+Claude Code and Codex use the same event name, as they do for the five existing events, so
+platform code compares one string and names no harness.
+
+### Hook registration
+
+Each fragment gains one entry for `PermissionRequest` with an empty matcher, so it covers every
+tool:
+
+```text
+roborepo telemetry capture --harness <id> --event PermissionRequest
+```
+
+The Codex entry carries the status message `RoboRepo: telemetry permission request` and a line
+under `_descriptions`, as its five siblings do.
+
+The hook is meant to print nothing and exit 0, so that the decision stays with whatever answers
+the request today. `telemetryCaptureCommand` has no write to standard output, and the
+`capture` case in `scripts/cli/telemetry.mjs` only returns its result; the code that runs
+before that case was not read. The second live check covers both that and how each harness
+treats a silent hook on this event.
+
+### What the capture holds
+
+The record keeps its current shape. Three parts behave differently on this event:
+
+| Part | On a permission request |
 | --- | --- |
-| Capture | The telemetry hooks listen for each harness's permission event, through the provider contract, and record the tool and a hash of its input |
-| Look | Count requests per command on real sessions, and try the pairing with the later capture |
-| Action, if the counts justify one | "Pre-approve commands you always allow": the commands requested most often, sized by how many times; the reader adds a command to the harness's list of allowed commands |
+| `tool.command_words` | New. The command words of a shell command, as one string; null on every other event and for tools that are not shell tools |
+| `operation` | Null. Readers count any capture with an `operation` as a run of that command, and session activity would take the request for the start of a test run |
+| `call_id` | The harness's id when the payload has one. Without one it is null, unless the live check shows `PreToolUse` also arrives without an id; then the derived id matches the call's own and is kept |
 
-Such a row could show the command and the count. Unless the pairing works, it could not claim
-the user approved each time, and the count would include requests a hook or reviewer answered.
+Because `operation` is null, `updateSessionActivity` treats a request as it treats a `Stop`:
+no test or edit state changes. The tool name, the command hash and the file extension are filled as they are
+today.
 
-Adding a hook event changes installed hooks and a capture schema. That reach is why this is a
-revision of the plan and not a small change.
+### Command words
 
-### Decided: interruption actions are not ranked against token actions
+The owner chose to keep the first two words of a command in the clear. That is the first
+readable command text telemetry stores, so the rule is narrow. Only the first part of a command
+is read: the text before the first `&&`, `||`, `;` or line break, after any `cd` parts are
+dropped. Leading variable assignments such as `NODE_ENV=test` are skipped. An assignment whose
+value contains a quote ends the reading, and `(other)` is recorded: a quoted value can hold
+spaces or a `;`, and what follows it cannot be told from a program name. If nothing is left to
+read, `(other)` is recorded.
 
-An action sized in interruptions is shown in its own "Fewer interruptions" sub-list under the
-token actions in To do, ranked by count among its own kind. No conversion to tokens is
-attempted.
+| First word of that part | Recorded |
+| --- | --- |
+| Only letters, digits, dots, underscores and hyphens | The word itself: `git`, `npm`, `echo` |
+| Contains a `/` | `(path)` and the extension, if any: `./bin/deploy-prod.sh` becomes `(path).sh` |
+| Anything else, such as a quoted word or `$(...)` | `(other)` |
 
-### Decided: one row per kind of action
+The second word is added only when both hold: the first word is on a fixed list of programs
+that take subcommands, and the second word is lowercase letters, digits and hyphens starting
+with a letter. The list starts as `git`, `gh`, `npm`, `docker`, `kubectl`, `cargo`, `go`, `brew` and
+`roborepo`. A program whose second word can be a file or a project's own script name is never
+on it: `node`, `python` and `bash`, and also `yarn`, `pnpm` and `bun`, which run a script named
+directly after them. That keeps `git push` and drops an option such as `--git-dir=/path`.
 
-A kind of action that covers several subjects, such as several commands, is one row with the
-subjects listed in its detail. It has one change marker and one verdict. [[j5rvawzh]]'s list
-keeps one row per kind.
+| Command | `command_words` |
+| --- | --- |
+| `git push origin feature/x` | `git push` |
+| `cd app && npm run build -- --prod` | `npm run` |
+| `echo super-secret-token-xyz` | `echo` |
+| `./bin/deploy-prod.sh staging` | `(path).sh` |
+| `git --git-dir=/Users/x/client push` | `git` |
+| `echo "a; SECRET b" && git push` | `echo` |
+| `MSG="deploy clientname now" ./x` | `(other)` |
+
+Reading only the first part is deliberate. `commandSegments` in the classifier splits on `;`
+and `&&` inside quotes too, so a later part can begin with an argument. The cost is that a
+compound command is named by its first part alone.
+
+The function is named `commandWords` and lives with its program list in
+`scripts/cli/telemetry-classify.mjs`. That module is pure and the capture path already imports
+it.
+
+The words are recorded when the tool is a shell tool, with the command read from `command` or
+`cmd`. The shell tool names for this purpose are a new constant, `SHELL_REQUEST_TOOL_NAMES`,
+beside `SHELL_RESULT_TOOL_NAMES` in the classifier. It starts as `SHELL_TOOL_NAMES` plus the
+names the existing permission hook matches, and is trimmed to the names the live check sees.
+It is a list of tool names, as its two neighbors are, and `apply_patch` is never in it.
+
+### Schema
+
+The capture schema stays at version 3. The field is additive, and a record without it reads as
+before. `validateCaptureV3` in `scripts/cli/telemetry-schemas/capture-schema-v3.mjs` gains one
+check: `tool.command_words`, when present, is null or a string.
+
+### Where the code goes
+
+| File | Change |
+| --- | --- |
+| `globals/packages/telemetry/hooks-claude.json`, `hooks-codex.json` | One `PermissionRequest` entry each |
+| `scripts/cli/telemetry-classify.mjs` | `commandWords`, its list of programs, and `SHELL_REQUEST_TOOL_NAMES` |
+| `scripts/cli/telemetry-capture.mjs` | `toolMetadata` takes the event and fills `command_words`; `operation` is null on a request; `resolveCallId` follows the rule above |
+| `portal/shared/hook-readiness-copy.js` | The pattern that formats hook names in notices gains the sixth name |
+| `scripts/cli/telemetry-schemas/capture-schema-v3.mjs` | The one check above |
+
+No reader of captures changes, and nothing goes through the provider contract. The three
+per-capture tallies named under Current state gain the request's capture, as they gain every
+capture; that is accepted.
+
+### Reading the captures later
+
+This plan builds no reader. The counts are taken once, by hand, after a week or more of
+captures:
+
+- requests per session, and the share of sessions with any;
+- requests per `command_words` value, and per tool name for tools with no command;
+- for each request, whether a `PostToolUse` capture for the same call follows it in the
+  session: by `call_id` where the request has one, otherwise by tool name and command hash or
+  path hash. One that does was approved by something. A command sent in `cmd` has no hash
+  today, so those pair by tool name and order alone.
+
+Those counts decide the "Pre-approve commands you always allow" row in [[j5rvawzh]]'s Later
+actions table. Two decisions already made apply to it:
+
+- **Interruption actions are not ranked against token actions.** An action sized in
+  interruptions is shown in its own "Fewer interruptions" sub-list, under the token actions in
+  that page's list of actions worth making now, ranked by count among its own kind.
+- **One row per kind of action.** A kind that covers several subjects, such as several
+  commands, is one row with the subjects listed in its detail. It is marked as tried once and
+  judged once.
 
 ## Implementation checklist
 
-- [ ] Revise this plan with the design for recording permission requests, or archive it
+- [ ] In a live session of each harness, register the hook by hand and confirm the four facts
+      under Validation; stop and report if one fails
+- [ ] Add `commandWords`, its program list and `SHELL_REQUEST_TOOL_NAMES` to
+      `scripts/cli/telemetry-classify.mjs`, with the tool names trimmed to those the live check saw
+- [ ] In `scripts/cli/telemetry-capture.mjs`, fill `tool.command_words`, null the request's
+      `operation`, and apply the `call_id` rule
+- [ ] Read the rest of `scripts/cli/telemetry-analysis/` and confirm nothing there counts a
+      request as a tool call or a test run once its `operation` is null
+- [ ] Add the sixth name to `portal/shared/hook-readiness-copy.js`
+- [ ] Add the `command_words` check to `validateCaptureV3`
+- [ ] Add the `PermissionRequest` entry to both hook fragments
+- [ ] Confirm how an install that already has telemetry on receives the new hook, and that
+      Codex's pending-review notice names it
+- [ ] Extend the checks listed under Validation
+- [ ] Update the documents listed under Documentation impact
 
 ## Validation
 
-This record builds nothing, so it has no checks of its own. A revision names them. It first
-confirms, in a real session of each harness, what the documentation says:
+Confirmed first, in a real session of each harness, because the design rests on documentation:
 
-- a `PermissionRequest` hook runs for a request the user is then shown;
-- the event's tool input is enough to tell one command from another;
-- whether a request can be paired with the later capture of the same tool call.
+- the hook runs for a request the user is then shown, and for one another hook answers;
+- a hook that prints nothing leaves the request's outcome unchanged, including beside
+  `permission-check.mjs`;
+- the order of `PreToolUse`, `PermissionRequest` and `PostToolUse` captures for one call, and
+  whether each carries the harness's id for it;
+- the tool name and input field each harness sends for a shell command.
+
+Automated:
+
+- `scripts/test/telemetry-classify-check.mjs`: `commandWords` returns the seven results in the
+  table above, `node` for `node build`, `(other)` for a first word in quotes, and `(path)` for a path with no extension.
+- `scripts/test/telemetry-capture-v3-check.mjs`:
+  - a `PermissionRequest` payload with a shell command writes one record with that event and
+    the expected `command_words`;
+  - the spool file does not contain `super-secret-token-xyz` after a request for
+    `echo super-secret-token-xyz`;
+  - the spool file does not contain `SECRET` after a request for `echo "a; SECRET b"`;
+  - a request for `npm test` has a null `operation`, and the `PostToolUse` record that follows
+    reports the same `edit_since_last_test` as it does with no request between;
+  - a request with a harness id keeps it; one without follows whichever `call_id` rule the
+    live check settled;
+  - a `PreToolUse` record for the same command has a null `command_words`;
+  - a request for a file tool, and one for `apply_patch`, has a null `command_words`;
+  - a request whose command arrives in `cmd` has its words.
+- `scripts/test/telemetry-schemas-check.mjs`: a record without the field validates; one whose
+  `command_words` is a list is refused.
+- `scripts/test/telemetry-metrics-check.mjs`: `calls.total_tools` and
+  `test.full_suite_calls_per_session` are the same for a session with and without a
+  `PermissionRequest` capture between a test call's two captures.
+- `scripts/test/hook-review-cli-check.mjs`: six telemetry hooks are installed, named and
+  reviewed where it now expects five.
+- `node scripts/test/run-checks.mjs --filter telemetry` and
+  `node scripts/test/run-checks.mjs --filter hook` pass.
+- `bash scripts/doctor.sh --quiet` passes.
+- No check imports `portal/shared/hook-readiness-copy.js`. Its change is confirmed by eye: the
+  pending-review notice shows the sixth hook name in code style.
+- The change adds an installed hook and a capture field, so CI's full gate decides; it is not
+  rerun locally.
 
 ## Documentation impact
 
-None. Nothing a reader sees changes.
+| Document | Update |
+| --- | --- |
+| `docs/user/reference/telemetry.md` | The Capture section lists the sixth event and what a permission request keeps. Its "never a raw command" lines and the Privacy table's "Shell commands" row are reworded to match |
+| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | The telemetry row lists the sixth event |
+| `docs/internal/hooks-internals.md` | Both "Telemetry capture" headings and the list of events the repo config uses; a line that the telemetry hook on `PermissionRequest` answers nothing |
+
+Two code comments change with the code: "the 5 capture hooks" in `scripts/cli/telemetry.mjs`,
+and the note in `telemetry-capture.mjs` that command text never leaves the function.
 
 ## Risks
 
-- **The findings describe one person's captures.** Another user may repeat instructions often.
-  Mitigation: the method is written out above, so the measure can be made again on other
-  captures.
-- **Hook documentation can be ahead of or behind a harness.** Mitigation: the confirmations
-  under Validation come before any design.
+- **The hook delays every prompt.** The capture runs before the harness shows the request.
+  Mitigation: it is the same command that already runs before every tool call; the live check
+  notes whether the wait is noticeable.
+- **A silent hook might still change the outcome.** Mitigation: the second live confirmation,
+  made before any code is written.
+- **Command words can reveal more than intended.** A program name made of plain characters is
+  kept as typed, so an unusual program name is readable. Mitigation: only the first part of a
+  command is read, the second word must be a listed program's subcommand, a path keeps only
+  its extension, and two checks look for a known argument in the spool file.
+- **A new capture between a call's two captures moves token deltas.** Tokens used since the
+  previous capture land on the request's record, not on the `PostToolUse` one. Session totals
+  are unchanged; a reader that attributes a delta to the capture's tool sees the same tool.
+  Mitigation: this plan follows [[b0i6t311]], which settles how deltas are counted, and the
+  checklist has the remaining readers read before the hook is added.
+- **Codex users must trust one more hook.** Until they do, that harness records no requests.
+  Mitigation: the existing pending-review notice; the checklist confirms it names the new hook.
+- **Counts include requests the user never saw.** Mitigation: the later reading reports
+  requests, not prompts, and says so.
 
 ## Open questions
 
-- **Is recording permission requests worth a capture change?** It adds a hook event in two
-  harnesses, and nobody has measured how often the owner is prompted, because nothing records
-  it. Options: record the requests first and look at the counts before designing an action
-  (recommended); design the capture and the action together; or archive this plan.
+None. The first live check may reopen the design; the checklist says to stop and report if it
+does.
 
 ## Decision Log
 
@@ -211,13 +420,17 @@ None. Nothing a reader sees changes.
   actions; building the repeated-instruction action first; leaving permission-prompt capture
   unchecked; and, for the harness-difference candidate in [[j5rvawzh]]'s Later actions table,
   treating two sessions as comparable when they are in the same repo.
-- 2026-12-07: One row covers all subjects of a kind, by the owner's decision. A row per
-  instruction needed a new marker field, a new row identity and a change to how verdicts are
-  computed.
+- 2026-12-07: One row covers all subjects of a kind, by the owner's decision.
 - 2026-12-07: The repeated-instruction action is dropped. The recommendation to build it first
   rested on the data being captured, not on the pattern being present, and the measure above
   shows it is nearly absent.
-- 2026-12-07: Parked by the owner's decision, with the permission-prompt check recorded. The
-  title changed from "Add Actions for How Often the Agent Needs You and Where Harnesses
-  Differ": this plan builds no action yet and no longer touches harness differences, which stay
-  in [[j5rvawzh]]'s Later actions table.
+- 2026-12-07: Parked by the owner's decision, with the permission-prompt check recorded.
+- 2026-12-08: The owner decided to record permission requests, and to look at the counts before
+  any action is designed. The plan was retitled from "Find an Action That Makes the Agent Need
+  You Less" and now builds the capture alone.
+- 2026-12-08: The owner chose to keep a command's first two words in the clear on a permission
+  request, over keeping nothing readable. This design narrows that to the first part of a
+  command and to listed programs for the second word, so an argument such as a token is not
+  kept.
+- 2026-12-08: Depends on [[b0i6t311]] and no longer on [[j5rvawzh]]. Both this plan and that
+  one change the capture code, and this one touches no page.
