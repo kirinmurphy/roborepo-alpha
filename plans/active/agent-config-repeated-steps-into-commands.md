@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Run /plan-execute to build the permission-prompt counter and record its baseline, then the guard and allow-rule fixes and the scripting-guidance rule, in one pull request.
+next_action: All three phases are built on branch agent-repeated-steps-into-commands (draft pull request kirinmurphy/roborepo-alpha#145); /plan-execute is running its validation loop, then submits the plan for /plan-review.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -203,34 +203,35 @@ repetition alone. Allow-listing or CI wiring is a separate decision from buildin
 
 ### Phase 0
 
-- [ ] Add `scripts/dev/count-permission-prompts.mjs` with `--since`, `--until`, `--json`, and the
+- [x] Add `scripts/dev/count-permission-prompts.mjs` with `--since`, `--until`, `--json`, and the
       pattern groups above
-- [ ] Add `scripts/test/count-permission-prompts-check.mjs` over a synthetic transcript fixture
+- [x] Add `scripts/test/count-permission-prompts-check.mjs` over a synthetic transcript fixture
       (prompted, allowed, rejected, hook-refused, sandboxed, auto-mode classifier)
-- [ ] Run it over 2026-11-29 to 2026-12-07 and record the baseline under `## Verification`; explain
+- [x] Run it over 2026-11-29 to 2026-12-07 and record the baseline under `## Verification`; explain
       any gap from the research pass's 210
 
 ### Phase 1
 
-- [ ] Push guard: refuse heredoc-fed interpreters with the scratch-file redirect (both hook copies)
-- [ ] Push guard: a push from, or to, a local repo under a temp root is not a protected push
-- [ ] Delete guard: resolve simple variable and `$(mktemp)` targets
-- [ ] Push guard: refuse `git checkout` file forms with the matching `git restore` command
-- [ ] Guard messages name `delivery update-main` and `delivery retry-ci`
-- [ ] Split `mutate-harness-config` into writing verbs (ask) and a read-only allow behavior;
+- [x] Push guard: refuse heredoc-fed interpreters with the scratch-file redirect (both hook copies)
+- [x] Push guard: a push from, or to, a local repo under a temp root is not a protected push
+- [x] Delete guard: resolve simple variable and `$(mktemp)` targets
+- [x] Push guard: refuse `git checkout` file forms with the matching `git restore` command
+- [x] Guard messages name `delivery update-main` and `delivery retry-ci`
+- [x] Split `mutate-harness-config` into writing verbs (ask) and a read-only allow behavior;
       re-render with `node scripts/build/render-agent-permissions.mjs`
-- [ ] `run-prose-checks.mjs` runs `skill triggers --check` and `skill render-commands --check`
-- [ ] `run-checks.mjs --filter` accepts a comma list
-- [ ] Count leftover-delete prompts since 2026-12-07; change `cleanupWorktrees` only if any remain
-- [ ] Update `docs/user/reference/claude-hooks.md` and `codex-hooks.md` for the guard changes
+- [x] `run-prose-checks.mjs` runs `skill triggers --check` and `skill render-commands --check`
+- [x] `run-checks.mjs --filter` accepts a comma list
+- [x] Count leftover-delete prompts since 2026-12-07; change `cleanupWorktrees` only if any remain
+      — none since the wrap-up merge, so `cleanupWorktrees` is unchanged (see Verification)
+- [x] Update `docs/user/reference/claude-hooks.md` and `codex-hooks.md` for the guard changes
 
 ### Phase 2
 
-- [ ] Add `globals/system/rules/shared/11-script-repeated-work.md`
-- [ ] Add "Scripts and Repeatable Commands" and its checklist bullet to code-style `SKILL.md`;
+- [x] Add `globals/system/rules/shared/11-script-repeated-work.md`
+- [x] Add "Scripts and Repeatable Commands" and its checklist bullet to code-style `SKILL.md`;
       extend the description
-- [ ] Repair the "determinism opportunities" reference in `07-decide-dont-ask.md`
-- [ ] Re-render rules (`generated/claude/CLAUDE.md`, `generated/codex/AGENTS.md`)
+- [x] Repair the "determinism opportunities" reference in `07-decide-dont-ask.md`
+- [x] Re-render rules (`generated/claude/CLAUDE.md`, `generated/codex/AGENTS.md`)
 
 ## Validation
 
@@ -258,6 +259,47 @@ effect, not a gate on approval.
 | An allow prefix covers a writing form | Check forms are allowed only with `--check` directly after the verb; the writing forms stay in the ask behavior, and the permission check asserts both |
 | Transcript format changes break the counter | The fixture check fails first; telemetry capture (57sy12d1) can replace it |
 
+## Verification
+
+Baseline, `node scripts/dev/count-permission-prompts.mjs --since 2026-11-29 --until 2026-12-07`
+at 1a613633 (919 transcripts, subagents included):
+
+| Measure | Count |
+| --- | --- |
+| Bash prompts | 228 in 72 sessions (allowed 223, aborted 4, rejected 1 across all tools' 341) |
+| By cause | ask rule 87, push guard 86, delete guard 43, other 12 |
+| By pattern | other 91, heredoc-interpreter 30, roborepo-read-only 28, git-fixture 26, git-checkout-files 17, variable-delete 16, leftover-delete 7, expanded-push 5, update-main 4, raw-branch 3, run-checks-loop 1 |
+| Other tools | EnterWorktree 47, Read 31, Edit 23, Write 12 |
+| Hook refusals (no prompt) | 117, led by the watch/verbose flag hook (31), unreadable `gh api` (31), merge into main (23) |
+
+Gap from the research pass's 210: the research ran at 14:57 on 2026-12-07, and the window's later
+hours added prompts. Recounting with every entry after 14:57 dropped gives 207 Bash prompts in 64
+sessions, with ask rules 81 and the two guards 114, exactly the research's split; the remaining 3
+are results the research counted as rejected that carry no matching tool call here.
+
+Leftover-delete prompts since the wrap-up command merged (2026-12-07 15:35):
+`count-permission-prompts.mjs --since 2026-12-07 --until 2026-12-08` shows no `leftover-delete`
+pattern, so `cleanupWorktrees` is unchanged.
+
+Checks at 1a613633:
+
+- `node scripts/test/protected-branch-push-check.mjs` → passed
+- `node scripts/test/run-checks.mjs --filter agent-permission,codex-command-permission,agent-run-coverage,hook-policy-snapshot` → passed
+- `node scripts/test/run-checks.mjs --filter forge-provider-parity,install-drift,shared-target-rows,agent-workflow-rules,count-permission-prompts,orphan-test` → passed
+- `node scripts/test/run-checks.mjs --list --filter rules-render,agent-permission` → lists `agent-permission-defaults-check.mjs` and `rules-render-characterization-check.mjs`
+- `npm run check:prose` → 5/5 passed
+- Environment: this worktree's portal on a throwaway home (`HOME` and `ROBOREPO_STATE_ROOT` under
+  the plan's scratch folder), `roborepo web --no-open --port 4519`; Agents → Permissions shows
+  "Check harness configuration" under Observability, set to Allow (observed, not asserted)
+
+## Not tested
+
+- [ ] Claude stops prompting for the read-only checks once the new rules are installed. Steps: after
+      merge, run `roborepo update`; in a fresh Claude session run `roborepo skill audit --check` and
+      `roborepo config status` (expected: no approval prompt), then `roborepo config apply --help`
+      (expected: a prompt). Needs a person: `roborepo update` applies a changed permission policy to
+      the real harness setup, which the policy guard reserves to the user.
+
 ## Decision Log
 
 - 2026-12-07: One combined plan, not three. Owner's choice after reviewing the research summary.
@@ -272,6 +314,36 @@ effect, not a gate on approval.
   cannot read what the script runs, and the Temporary Files rule already asks for a scratch file.
 - 2026-12-08: The `sed`/`perl` pattern fix was dropped: the guard already passes pattern text at
   b183dd3e.
+- 2026-12-08: The counter reads hook asks from `hook_success` attachments keyed by tool-use id, and
+  counts subagent transcripts too. It skips answers to question tools (`AskUserQuestion`,
+  `ExitPlanMode`), which record `user_temporary` like a prompt but ask no permission. Alternative:
+  count them, which would add 64 "prompts" the research pass did not count.
+- 2026-12-08: A temp-root push is trusted by where it lands, not where it runs. Every push URL (git
+  applies `insteadOf` rules for a named remote) must be a local path under a temp root, and a
+  written path is not trusted while any `insteadOf` rule exists. Alternative: trust any push run
+  from a temp-root repo, as the plan's row allowed; rejected because a temp clone of a real
+  repository still pushes to GitHub's `main`.
+- 2026-12-08: Variable delete targets resolve only for a whole-word `$NAME`/`${NAME}` whose name is
+  written once in the command, set outside any subshell, and, for `$(…)`, only when the substitution
+  runs `mktemp` alone. A failed assignment then leaves an empty word, which deletes nothing; a
+  suffix (`"$S"/sub`) would reach `/sub`. Alternative: also resolve suffixed words; rejected for that
+  reason.
+- 2026-12-08: The `git checkout <ref> -- <paths>` redirect names `git restore --source=<ref>
+  --staged --worktree`, which updates the index as the checkout does; the plan's row named only
+  `--source`, which leaves the index unchanged. `git checkout <ref> <path>` without `--` is left
+  alone, since the hook cannot tell a path from a branch there without reading the repository.
+- 2026-12-08: Writing forms that share a check's prefix (`skill audit`, `skill triggers`, `skill
+  render-commands`, `config rules`) are in neither behavior and prompt by default, because an ask
+  rule on them would outrank the `--check` allow. `agent-permission-defaults-check.mjs` lists the new
+  checks as reviewed read-only, and its policy-applying list names `config apply`, `config
+  permissions`, `package dev create`, and `package dev add-skill` instead of the whole `config` and
+  `package dev` namespaces; the read-only verbs were read and never reach `recordAppRoot`.
+- 2026-12-08: Test suites whose repositories sit under the system temp folder
+  (`protected-branch-push-check.mjs`, `codex-command-permission-check.mjs`) narrow
+  `ROBOREPO_TEMP_ROOTS`, so their main-branch fixtures are judged like real repositories.
+- 2026-12-08: `07-decide-dont-ask.md` also drops "capture candidates", a flag no rule defines since
+  the convention-capture package was deleted, and `10-temporary-files.md` now says the guard refuses
+  a heredoc script rather than asking.
 
 ## Documentation impact
 
