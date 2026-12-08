@@ -1,6 +1,6 @@
 ---
 id: kw3zm7a0
-next_action: "Review is complete at 78db855a and waits for the owner's approval; approve it in /plan-review, merge pull request #139, then run /plan-close."
+next_action: "Approved at 78db855a and pull request #139 is marked ready; merge it, then run /plan-close."
 blocked_by: []
 depends_on: ["7bedr7ra"]
 related: ["0jped168"]
@@ -360,6 +360,8 @@ None.
   sides changed found nothing.
 - CI at 78db855ae4c491f4d220edf6d76b2386fb9cc192 (pull request 139): `check (ubuntu-latest)`,
   `check (macos-latest)`, and `windows-installer` passed.
+- Approval 2026-12-07: asked "Do you approve the plan … at commit
+  78db855ae4c491f4d220edf6d76b2386fb9cc192?" in the review session, the user answered "Approve".
 
 ### Result
 - Status: complete
