@@ -1,7 +1,7 @@
 // `roborepo add skill <folder|github-url>`: the short path for a skill the user already has. A folder
 // becomes an ordinary workspace package (the Local tab, `package inspect|disable|remove`, and the
 // workspace's Git backup then work on it unchanged); a GitHub URL goes through the source add and
-// install every other remote package takes. Either way the package is turned on and a receipt says
+// install every other remote package takes. Either way the package is turned on (unless `--off`) and a receipt says
 // what was written and how to inspect, turn off, or remove it. This module owns no package format:
 // it builds one `skill` resource and hands writing, validation, install, and enable to the package
 // modules.
@@ -98,6 +98,9 @@ function isRemoteLocation(target) {
 // A folder on this computer
 
 async function addLocalSkill(target, flags) {
+  if (flags.has("package") || flags.has("yes")) {
+    throw new PackageServiceError("--package and --yes apply to a GitHub URL; a folder add names its package with --id and asks nothing", { code: "usage" });
+  }
   const folder = path.resolve(target);
   if (!fs.existsSync(path.join(folder, "SKILL.md")) || !fs.statSync(folder).isDirectory()) {
     throw new PackageServiceError(`${target} is not a skill folder: it has no SKILL.md`, { code: "usage" });
