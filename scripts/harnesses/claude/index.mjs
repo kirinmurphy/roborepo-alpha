@@ -22,6 +22,7 @@ import { mergeClaudeSettings, normalizeRootConfigContent } from "../../cli/root-
 import { claudeManagedRules, renderClaudeSettings, resolveBehaviors } from "../permissions-render.mjs";
 import { claudeSandboxSettings } from "./sandbox-settings.mjs";
 import { claudeSessionTitle } from "./session-title.mjs";
+import { claudePairedSkillGate } from "./paired-skill-gate.mjs";
 import { mcpRemove, mcpAddServer, mcpRemoveServer, mcpList } from "./mcp.mjs";
 import { hooksWriteRemove } from "./hooks-withdraw.mjs";
 import { transcriptStats } from "../transcript-parse.mjs";
@@ -124,6 +125,7 @@ export const claudeProvider = defineHarnessProvider({
     agentShell: { envValue: (text, name) => jsonConfigEdit.get(text, ["env", name]).value },
     projectInventory: claudeProjectInventory,
     sessionTitle: claudeSessionTitle,
+    pairedSkillGate: claudePairedSkillGate,
     mcp: {
       ...stubGroups.mcp,
       remove: mcpRemove,

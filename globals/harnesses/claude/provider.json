@@ -54,7 +54,8 @@
     "telemetry-capture",
     "telemetry-transcripts",
     "session-launch",
-    "session-title"
+    "session-title",
+    "paired-skill-gate"
   ],
   "extensions": {
     "app": {

@@ -5,15 +5,15 @@
 // It runs on every prompt, so it is silent and cheap: it reads the plan store only when the prompt
 // opens with a plan command and has no title line, and then only each plan's id and heading. It
 // never fails a prompt: every refusal and every error exits 0 with no output.
-import fs from "node:fs";
 import { listPlanTitles } from "../../modules/plan-suite/index.mjs";
 import { hasStagePrefix, leadingPlanCommand, namedPlans, sessionTitle, titleFromPrompt } from "../../modules/plan-suite/session-title.mjs";
 import { getHarnessProvider, hasHarnessProvider } from "../harnesses/registry.mjs";
+import { harnessArg, readHookStdin } from "./hook-command-input.mjs";
 
 // The command that creates plans, so the one whose prompt can name a plan that does not exist yet.
 const PLAN_WRITE = "plan-write";
 
-export function plansSessionTitleCommand(args, { input = readStdin(), cwd = process.cwd(), write = (text) => process.stdout.write(text) } = {}) {
+export function plansSessionTitleCommand(args, { input = readHookStdin(), cwd = process.cwd(), write = (text) => process.stdout.write(text) } = {}) {
   try {
     const output = sessionTitleHookOutput({ harness: harnessArg(args), input, cwd });
     if (output) write(`${output}\n`);
@@ -53,20 +53,4 @@ function titleForCommand({ command, rest }, cwd) {
   // prompt's words. Any other command naming nothing found was given an unknown id or path, which
   // must not become the title.
   return command === PLAN_WRITE ? sessionTitle(command, rest) : null;
-}
-
-function harnessArg(args) {
-  const index = args.indexOf("--harness");
-  if (index !== -1) return args[index + 1] || null;
-  const inline = args.find((arg) => arg.startsWith("--harness="));
-  return inline ? inline.slice("--harness=".length) : null;
-}
-
-function readStdin() {
-  if (process.stdin.isTTY) return "";
-  try {
-    return fs.readFileSync(0, "utf8");
-  } catch {
-    return "";
-  }
 }
