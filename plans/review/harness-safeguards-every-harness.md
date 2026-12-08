@@ -532,6 +532,39 @@ A synthetic provider with none of these safeguards proves the floor in tests.
       startup, and "Blocked by hook — roborepo: pushing to protected branch \"main\" is blocked for
       agents (`HEAD:main` writes to origin/main)".
 
+## Completion
+
+Closed 2026-12-08 after pull request https://github.com/kirinmurphy/roborepo-alpha/pull/140
+merged into `main`. The push guard and write-scope check now run from one harness-neutral core in
+`globals/system/safeguards/`, reached through a thin `claude-pretooluse` entry per provider that
+fails closed when the core is missing or throws. An in-process bridge helper is ready for harnesses
+whose hooks are code modules (OpenCode first). The safeguard floor tightens rendered permission rows
+for any harness that lacks a safeguard, and each tightened row carries a per-harness note. Claude and
+Codex make the same decisions as before for every recorded input, with the three deliberate
+exceptions in Non-goals.
+
+## Verification
+
+- Approved commit: fd6040ae5bb2ccb7edc87900977a29b380939856 (approval fresh; no authored commits after it)
+- Absorbing commit: 73126dc3f672b504645ed01d72843fe76b359616
+- Landed tree: `git diff fd6040ae 73126dc3` is empty, so main holds exactly the reviewed tree
+- CI on main at 73126dc3: passed (check ubuntu-latest, check macos-latest, windows-installer), run https://github.com/kirinmurphy/roborepo-alpha/actions/runs/48126930462
+- Focused checks on main at 73126dc3, each `node scripts/test/<name>.mjs` → passed:
+  protected-branch-push-check, repo-write-scope-check, safeguard-characterization-check,
+  safeguard-entries-check, safeguard-floor-check, safeguard-bridge-check, install-drift-check,
+  forge-provider-parity-check, permission-harness-notes-check
+- Gemini grep from Validation: `grep -n -i gemini docs/user/reference/claude-hooks.md
+  manifests/inventory/agent-permissions.json` → no matches
+- Docs of record checked against the landed code: `docs/internal/harness-provider-interface.md`
+  (safeguards adapter, protocols, bridge, floor), `docs/internal/hooks-internals.md` (fail-closed
+  section), `docs/user/reference/claude-hooks.md` (floor table and notes),
+  `docs/user/reference/codex-hooks.md` (protected-branch push row: denies when the core is missing
+  or fails)
+- `## Not tested`: every entry settled during review; the two live-session checks were run by the
+  owner on 2026-12-08
+- Not verified at close: `package-catalog-check` still fails locally on macOS, a recorded base
+  failure that reads the real home's local skills; it is unrelated to this plan
+
 ## Decision Log
 
 - 2026-12-06: Transcript locate/parse stays out of this plan. The capability and adapter wrappers
