@@ -664,6 +664,7 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("a=1\n".repeat(20000) + "echo $a");
   decide("\n".repeat(40000) + "echo $a");
   decide("echo hi #c\n".repeat(20000) + "git push origin main");
+  decide("echo" + " TMPDIR".repeat(20000) + "; rm -rf $TMPDIR/x");
   assert.ok(Date.now() - started < 5000, "long chains of assignments or lines took over 5 seconds");
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its copy turns every ask
@@ -1473,6 +1474,16 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   ]) {
     assert.notEqual(decide(command, { cwd, env: inTempEnv }), "allow", `not a throwaway: ${command}`);
   }
+  // A temp repository whose refs reach a real repository through a symlink is no throwaway either.
+  for (const part of ["refs", "refs/heads", "packed-refs"]) {
+    const bare = path.join(fixture, `linked-${part.replace("/", "-")}.git`);
+    gitOk(fixture, "init", "-q", "--bare", "-b", "main", bare);
+    const real = path.join(work, ".git", part);
+    if (!fs.existsSync(real)) fs.writeFileSync(real, "");
+    fs.rmSync(path.join(bare, part), { recursive: true, force: true });
+    fs.symlinkSync(real, path.join(bare, part));
+    assert.notEqual(decide(`git push ${bare} HEAD:feat`, { cwd: fixtureWork, env: inTempEnv }), "allow", `symlinked ${part}`);
+  }
   // Rewrite rules for other prefixes, such as the agent identity's GitHub rules, leave a written path trusted.
   gitOk(fixtureWork, "config", "url.https://github.com/.insteadOf", "git@github.com:");
   assert.equal(decide(`git push ${fixtureRemote} HEAD:main`, { cwd: fixtureWork, env: inTempEnv }), "allow", "an unrelated insteadOf keeps the temp trust");
@@ -1558,7 +1569,32 @@ for (const [command, expected] of [
     "$'source' ./set.sh",
     "S=source; $S ./set.sh",
     '"$(echo source)" ./set.sh',
+    "{source,} ./set.sh",
+    "sour\\\nce ./set.sh",
+    ". \\\n./set.sh",
+    // A write the name's spelling hides, or one inside arithmetic or a subscript.
+    "printf -v \\D %s .",
+    "export \\D=.",
+    "printf -v {D,} .",
+    "read {D,} <<< .",
+    "printf -vD %s .",
+    "wait -p D",
+    ": $((0,D=0))",
+    ": $((1+D++))",
+    ": $[D=0]",
+    ": ${a[D=0]}",
   ].map((step) => [`D=$TMPDIR/x; ${step}; rm -rf "$D"`, "ask"]),
+  ...[
+    "{source,} ./set.sh",
+    "export T''MPDIR=.",
+    "read T\\MPDIR <<< .",
+    "printf -v T''MPDIR .",
+    "export T{MP,}DIR=.",
+    "wait -p TMPDIR",
+    "coproc TMPDIR { :; }",
+    ": $[TMPDIR=0]",
+    ": ${a[TMPDIR=0]}",
+  ].map((step) => [`${step}; rm -rf $TMPDIR/x`, "ask"]),
   // TMPDIR set through an array element, a glued option, or unseen code is unknown too.
   ["TMPDIR[0]=.; rm -rf $TMPDIR/x", "ask"],
   ["TMPDIR[0]+=/..; rm -rf $TMPDIR/x", "ask"],

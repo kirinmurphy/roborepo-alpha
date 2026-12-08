@@ -795,10 +795,30 @@ function landsInTemp(cwd, remote) {
     // A linked worktree under a temp root shares the refs of its main repository, which may be a
     // real one, so the refs' own home must be under a temp root too. A path that is not a repository
     // yet (one the same command creates) cannot be checked, so it is not trusted.
-    // `refs` and `packed-refs` are checked too, since either may be a symlink into a real repository.
     const commonDir = git(target, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-    return Boolean(commonDir) && ['', 'refs', 'packed-refs'].every((part) => inTemp(physicalPath(path.join(commonDir, part))))
+    return Boolean(commonDir) && refsInTemp(commonDir)
   })
+}
+
+// Whether a repository's refs all live under a temp root: its Git folder, `packed-refs`, and every
+// folder or link under `refs/`, since any of them may be a symlink into a real repository. A refs
+// tree too large to walk quickly is not trusted.
+function refsInTemp(commonDir) {
+  if (![commonDir, path.join(commonDir, 'packed-refs')].every((part) => inTemp(physicalPath(part)))) return false
+  const pending = [path.join(commonDir, 'refs')]
+  for (let walked = 0; pending.length; walked += 1) {
+    if (walked > 500) return false
+    const dir = pending.pop()
+    if (!inTemp(physicalPath(dir))) return false
+    let entries = []
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) if (entry.isDirectory() || entry.isSymbolicLink()) pending.push(path.join(dir, entry.name))
+  }
+  return true
 }
 
 // An ask when this repository's own config names a program the push would run, else null. A
@@ -1241,23 +1261,19 @@ function containedCheckout(dir, depth) {
 // (`TMPDIR=…`, `export TMPDIR`, `read TMPDIR`) or run code the hook cannot read (`source`, `eval`):
 // then the word keeps its `$` and is not trusted.
 let tmpdirRewritten = false
-const TMPDIR_ASSIGNED = /(?:^|[\s;&|(`{])TMPDIR(?:\[[^\]]*\])?\+?=/
-const VARIABLE_WRITERS = /\b(?:export|declare|typeset|readonly|local|read|unset|printf|for|select|getopts|mapfile|readarray|let)\b|\(\(/
+const TMPDIR_ASSIGNED = /(?:^|[\s;&|(`{])TMPDIR\+?=/
+const VARIABLE_WRITERS = /\b(?:export|declare|typeset|readonly|local|read|unset|printf|for|select|getopts|mapfile|readarray|wait|coproc)\b/
 
-// Whether `text` may set TMPDIR: an unquoted `TMPDIR=` or `TMPDIR[i]=` word, or TMPDIR named in a
-// command that runs a builtin able to write a variable. Reading it (`echo "TMPDIR=$TMPDIR"`,
-// `printenv TMPDIR`) does not count. Each name is checked against its own command only, so a long
-// line stays linear.
+// Whether `text` may set TMPDIR: an unquoted `TMPDIR=` word, or TMPDIR named, however quoted or
+// escaped, in a command that runs a builtin able to write a variable. Reading it
+// (`echo "TMPDIR=$TMPDIR"`, `printenv TMPDIR`) does not count. Arithmetic and subscripts, which can
+// also write it, are refused by UNMODELED.
 function tmpdirWritten(text) {
-  if (TMPDIR_ASSIGNED.test(text)) return true
-  for (const match of text.matchAll(/TMPDIR\b/g)) {
-    const before = text.slice(0, match.index)
-    const glued = /\w/.test(before.at(-1) ?? '')
-    if (before.endsWith('$') || before.endsWith('${') || (glued && !before.endsWith('-v'))) continue
-    const start = Math.max(...[';', '&', '|', '\n'].map((separator) => before.lastIndexOf(separator)))
-    if (VARIABLE_WRITERS.test(before.slice(start + 1))) return true
-  }
-  return false
+  const joined = joinLines(text)
+  if (TMPDIR_ASSIGNED.test(joined)) return true
+  return asShellReads(joined)
+    .split(/[;&|\n]/)
+    .some((segment) => VARIABLE_WRITERS.test(segment) && timesNamed(segment, 'TMPDIR') > 0)
 }
 
 function expandTmpdir(word) {
@@ -1545,15 +1561,46 @@ function programIndex(words) {
 // `$PWD` in place.
 function assignedOnce(text) {
   const plain = withoutComments(text)
+  // Quotes, escapes, and line continuations do not hide a name from the shell
+  // (`printf -v "D"`, `export \D=…`), so names are counted in the words as the shell reads them.
+  const words = asShellReads(joinLines(plain))
   // A changed IFS splits an unquoted `$D` into other words, each deleted where the command runs.
-  if (MAY_SKIP.test(shellWords(plain)) || mayRewriteUnseen(plain) || /\w\s*\(\s*\)/.test(plain) || /(?<![$\w{])IFS\b/.test(plain)) return new Set()
-  const written = new Map()
-  // Quotes do not hide a name from the shell (`printf -v "D"`, `export "D=…"`), so they are dropped.
-  const unquoted = plain.replace(/['"]/g, ' ')
-  for (const [, name] of unquoted.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)(?=[\s=+;&|)[]|$)/g)) {
-    written.set(name, (written.get(name) ?? 0) + 1)
-  }
-  return new Set([...unconditionalAssignments(plain)].filter((name) => written.get(name) === 1))
+  if (MAY_SKIP.test(words) || mayRewriteUnseen(plain) || /\w\s*\(\s*\)/.test(plain) || namedAsWord('IFS').test(words)) return new Set()
+  return new Set([...unconditionalAssignments(plain)].filter((name) => timesNamed(words, name) === 1))
+}
+
+// Constructs whose effect on variables the hook does not model, so a command with one resolves no
+// variable and trusts no `$TMPDIR`: brace expansion (`{source,} f`), arithmetic, which can assign
+// (`$((D=0))`, `$[D=0]`, `((…))`, `let`, `[[ 1 -eq D=0 ]]`), and subscripts, which are arithmetic
+// too (`a[D=0]=1`, `${a[D=0]}`). Run on joinLines' text.
+const UNMODELED = /\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}|\$\(\(|\$\[|\(\(|\blet\b|\[\[|\w\[/
+
+// `name` as a word of its own, not as `$name`, an option (`-f`), or part of a longer name. Run on
+// asShellReads' text, where `${name}` reads as `$name}`.
+function namedAsWord(name, flags = '') {
+  return new RegExp(`(?:^|[^\\w$-])${name}(?!\\w)`, flags)
+}
+
+// How many times `words` (asShellReads' text) names `name`: as a word of its own, or glued to a short
+// option in a command that runs a variable-writing builtin (`printf -vD`, `wait -pD`), where
+// `rm -rf` still names no `f`.
+function timesNamed(words, name) {
+  const glued = new RegExp(`(?:^|\\s)-[A-Za-z]+${name}(?!\\w)`, 'g')
+  const inWriters = words
+    .split(/[;&|\n]/)
+    .filter((segment) => VARIABLE_WRITERS.test(segment))
+    .reduce((count, segment) => count + (segment.match(glued)?.length ?? 0), 0)
+  return (words.match(namedAsWord(name, 'g'))?.length ?? 0) + inWriters
+}
+
+// `text` without line continuations, which the shell removes before it splits words (`sour\⏎ce`).
+function joinLines(text) {
+  return text.replace(/\\\n/g, '')
+}
+
+// The words as the shell reads them: quotes and backslashes dropped, and `${` read as `$`.
+function asShellReads(text) {
+  return shellWords(text).replace(/\$\{/g, '$')
 }
 // Keywords that may skip an assignment, and `declare`/`typeset`/`local` (`-n` makes one name write
 // another). They count anywhere in the command: matching only where a command starts misses
@@ -1566,15 +1613,15 @@ const RUNS_UNSEEN_CODE = /(?:^|[\s;&|(`$])(?:eval|source|trap|\.(?=[ \t]+[^\s;&|
 // any assignments, redirects, wrappers, or options. Run on commandShape's text.
 const DYNAMIC_COMMAND = /(?:^|[;&|(\n{])[ \t]*(?:(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=[^\s;&|]*|\d*[<>]&?[^\s;&|]*|-[^\s;&|]*|!|time|command|builtin|exec|nohup|env)[ \t]+)*\$/
 
-// Whether `text` may rewrite a variable in a way the hook cannot read.
+// Whether `text` may rewrite a variable in a way the hook cannot read or does not model.
 function mayRewriteUnseen(text) {
-  return RUNS_UNSEEN_CODE.test(shellWords(text)) || DYNAMIC_COMMAND.test(commandShape(text))
+  return UNMODELED.test(joinLines(text)) || RUNS_UNSEEN_CODE.test(shellWords(text)) || DYNAMIC_COMMAND.test(commandShape(text))
 }
 
-// The words as the shell reads them, with quotes and backslashes dropped: `'source'`, `so\urce`,
-// and `$'source'` all run `source`.
+// The words as the shell reads them, with line continuations, quotes, and backslashes dropped:
+// `'source'`, `so\urce`, `sour\⏎ce`, and `$'source'` all run `source`.
 function shellWords(text) {
-  return text.replace(/\\(.)/gs, '$1').replace(/['"]/g, '')
+  return joinLines(text).replace(/\\(.)/gs, '$1').replace(/['"]/g, '')
 }
 
 // `text` with each quoted string, escape, and substitution folded into one word without spaces, so
