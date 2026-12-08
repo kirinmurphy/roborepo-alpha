@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: All three phases are built on branch agent-repeated-steps-into-commands (draft pull request kirinmurphy/roborepo-alpha#145); /plan-execute is running its validation loop, then submits the plan for /plan-review.
+next_action: Run /plan-review on this plan for pull request kirinmurphy/roborepo-alpha#145 (draft, CI pending at d7b84be). Decide whether to keep delete-variable resolution (eight validation passes each found new bypasses; pass 8 fixes are unvalidated) or drop it so those deletes ask as on main, then settle the Not tested entry after `roborepo update`.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -338,6 +338,14 @@ Checks at 1a613633:
 - [x] A builtin with a redirect glued on (`eval>/dev/null`), zsh glob qualifiers after `)` or a
       quote, the shell-set `_`, and bash `jobs -x` still let a delete variable be rewritten unseen — fixed (6039c1e)
 - [x] The syntax scans took quadratic time on long `{`/`(`/`${` input — fixed (6039c1e)
+- [x] zsh `test -v 'HOME[D=1]'` and `test -t "D=1"` assign through arithmetic, and a redirect with a
+      spaced target (`> out rea? D`) hid a command named by a glob — fixed (de6f8ed), not revalidated: the eight-pass cap was reached
+
+### Verification
+- Validation: eight fresh-context passes, none clean; the cap was reached at 6039c1e and pass 8's
+  fixes (de6f8ed) were not revalidated
+- `node scripts/test/protected-branch-push-check.mjs` → pass at de6f8ed
+- `node scripts/test/run-checks.mjs --filter codex-command-permission,hook-policy-snapshot,install-drift,agent-permission-defaults` → 4/4 pass at de6f8ed
 
 ## Decision Log
 
