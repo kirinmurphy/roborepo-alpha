@@ -416,3 +416,11 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
 - 2026-12-08 — **`roborepo git untrust` of the last entry deletes the trust file (agent).** An empty
   file and a missing one both trust nothing; deleting it leaves no RoboRepo file behind when nothing
   is trusted.
+
+## Review
+
+### Findings
+- [x] The chain's newline refusal missed a trailing newline: command substitution strips it, so a
+      folder named `<recorded worktree>` plus a newline read as that worktree — fixed (bbf42cea)
+
+### Verification
