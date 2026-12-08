@@ -75,8 +75,8 @@ function installHome(name, core) {
   };
 }
 
-function decide(entry, input) {
-  const result = spawnSync(process.execPath, [entry], { input: JSON.stringify(input), encoding: "utf8", env });
+function decide(entry, input, args = []) {
+  const result = spawnSync(process.execPath, [entry, ...args], { input: JSON.stringify(input), encoding: "utf8", env });
   assert.equal(result.status, 0, `${entry} exited ${result.status}: ${result.stderr}`);
   if (!result.stdout.trim()) return { decision: "defer", reason: "" };
   const output = JSON.parse(result.stdout).hookSpecificOutput;
@@ -92,7 +92,9 @@ try {
   // Installed with its core, each entry decides as from the checkout.
   const intact = installHome("intact");
   assert.equal(decide(intact.claudePush, claudePush).decision, "allow", "an installed Claude entry allows a verified push");
-  assert.equal(decide(intact.codexPush, codexPush).decision, "allow", "an installed Codex entry allows a verified push");
+  // Codex rejects a bare PreToolUse allow, so its entry stays silent unless permission-check.mjs asks.
+  assert.equal(decide(intact.codexPush, codexPush).decision, "defer", "an installed Codex entry stays silent on a verified push");
+  assert.equal(decide(intact.codexPush, codexPush, ["--report-allow"]).decision, "allow", "an installed Codex entry reports a verified push when asked");
   assert.equal(decide(intact.claudeWriteScope, insideWrite).decision, "allow", "an installed write-scope entry allows a write in the checkout");
 
   // Without the core folder, every request the entry is registered for fails closed.

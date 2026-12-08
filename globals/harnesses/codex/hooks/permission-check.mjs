@@ -118,7 +118,7 @@ function matchesPrefix(commandTokens, ruleTokens) {
 
 function verifiedPushDecision(input) {
   const hook = path.join(path.dirname(fileURLToPath(import.meta.url)), 'protected-branch-push.mjs')
-  const result = spawnSync(process.execPath, [hook], {
+  const result = spawnSync(process.execPath, [hook, '--report-allow'], {
     input: JSON.stringify(input), encoding: 'utf8', timeout: 10000,
   })
   if (result.status !== 0) return null
@@ -145,6 +145,10 @@ if (!SHELL_TOOLS.has(toolName) || !command) process.exit(0)
 const approvalRequest = input.hook_event_name === 'PermissionRequest'
 
 function respond(decision, reason) {
+  // Codex (0.174.0) rejects a PreToolUse allow without an updatedInput rewrite: it reports the hook
+  // as failed and ignores the answer. Allowed commands reach Codex through its rendered rules, so a
+  // PreToolUse allow says nothing. PermissionRequest accepts behavior: allow.
+  if (!approvalRequest && decision === 'allow') return
   const output = approvalRequest
     ? { hookEventName: 'PermissionRequest', decision: { behavior: decision, ...(decision === 'deny' ? { message: reason } : {}) } }
     : { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason }

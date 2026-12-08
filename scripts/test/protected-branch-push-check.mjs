@@ -680,8 +680,12 @@ const installedCodex = path.join(installedHome, ".codex", "hooks", "protected-br
 const installedClaude = path.join(installedHome, ".claude", "hooks", "protected-branch-push.mjs");
 assert.equal(decide("git push --no-verify origin feat", { toolName: "exec_command", hookPath: installedCodex }), "deny", "installed Codex copy denies an ask");
 assert.equal(decide("git push --no-verify origin feat", { hookPath: installedClaude }), "ask", "installed Claude copy still asks");
-// Codex keeps its other decisions: exec_command sends the command as `cmd`.
-for (const [command, expected] of [["git push origin feat", "allow"], ["git push origin main", "deny"], ["gh pr view 12", "defer"]]) {
+// Codex keeps its other decisions: exec_command sends the command as `cmd`. A verified push gets
+// no answer there, since Codex rejects a PreToolUse allow without a rewrite; permission-check.mjs
+// asks for it with --report-allow.
+assert.equal(decide("git push origin feat", { hookPath: installedClaude }), "allow", "installed Claude copy allows a verified push");
+assert.equal(decide("git push origin feat", { toolName: "exec_command", hookPath: installedCodex }), "defer", "installed Codex copy stays silent on a verified push");
+for (const [command, expected] of [["git push origin feat", "defer"], ["git push origin main", "deny"], ["gh pr view 12", "defer"]]) {
   assert.equal(decide(command, { toolName: "exec_command", hookPath: codexHook, key: "cmd" }), expected, `Codex cmd: ${command}`);
 }
 // Native approval requests use the branch guard to approve only verified generic pushes. Chaining another command or losing the backstop must never inherit an allow.
@@ -690,7 +694,7 @@ for (const event of ["PreToolUse", "PermissionRequest"]) {
   for (const [toolName, key] of [["Bash", "command"], ["exec_command", "cmd"]]) {
     const options = { event, toolName, key, hookPath: permissionHook, env: { ROBOREPO_STATE_ROOT: seedHookSnapshot(path.join(tmp, "permission-state")) } };
     for (const [command, expected] of [
-      ["git push origin feat", "allow"],
+      ["git push origin feat", event === "PermissionRequest" ? "allow" : "defer"],
       ["git push origin main", "deny"],
       ["git push origin feat --no-verify", "deny"],
       ["git push --all origin", "deny"],

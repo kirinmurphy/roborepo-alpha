@@ -146,7 +146,8 @@ try {
   // Only a refresh carries the edit over. (Here the function itself; in the CLI, the steps that
   // call recordAppRoot.)
   writeHookSnapshot(checkout, state);
-  assert.deepEqual(decisions(), { write: "allow", claudeDelete: "defer", codexMerge: "allow" }, "after a refresh the hooks decide by the edited manifest");
+  // Codex's permission hook answers an allow with nothing: Codex rejects a PreToolUse allow without a rewrite.
+  assert.deepEqual(decisions(), { write: "allow", claudeDelete: "defer", codexMerge: "defer" },"after a refresh the hooks decide by the edited manifest");
   assert.deepEqual(fs.readdirSync(state).filter((name) => name.startsWith(HOOK_SNAPSHOT_DIRNAME)), [HOOK_SNAPSHOT_DIRNAME], "a refresh leaves no building or retired folder behind");
 
   // --- The snapshot holds copies, never links ---------------------------------------------------
@@ -401,7 +402,9 @@ try {
       });
       return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "defer";
     };
-    assert.equal(check("git status"), "allow", "after init the Codex permission hook allows an allowed command");
+    // Allowed means no answer on Codex (a bare PreToolUse allow is rejected there); without the
+    // manifest the hook would deny it.
+    assert.equal(check("git status"), "defer", "after init the Codex permission hook lets an allowed command through");
     assert.equal(check("git push --force origin feature"), "deny", "and denies a denied one");
 
     // The permission render behind `roborepo update`, a package enable or disable, and a permission
@@ -414,7 +417,7 @@ try {
       `const { renderPermissionsToHome } = await import(${JSON.stringify(path.join(repoRoot, "scripts/cli/permissions-render.mjs"))}); renderPermissionsToHome({ overrides: { behaviors: {}, commands: {} }, cwd: ${JSON.stringify(project)} });`,
     ], { cwd: repoRoot, env: freshEnv, encoding: "utf8" });
     assert.equal(render.status, 0, `permission render failed:\n${render.stdout}${render.stderr}`);
-    assert.equal(check("git status"), "allow", "the permission render wrote the snapshot back");
+    assert.equal(check("git status"), "defer", "the permission render wrote the snapshot back");
   }
 
   console.log("hook-policy-snapshot-check passed");

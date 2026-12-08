@@ -174,8 +174,11 @@ const rawFileCases = [
 ];
 places.tmpdir = fs.realpathSync(os.tmpdir());
 
+// --report-allow: Codex's entry prints nothing for a verified push (Codex rejects a bare PreToolUse
+// allow) unless asked, as permission-check.mjs asks. The set records the guard's decision, so it asks
+// too; Claude's entries ignore the flag. protected-branch-push-check covers the silent form.
 function run(entry, stdin, env) {
-  const result = spawnSync(process.execPath, [entry], { input: stdin, encoding: "utf8", env, timeout: 20000 });
+  const result = spawnSync(process.execPath, [entry, "--report-allow"], { input: stdin, encoding: "utf8", env, timeout: 20000 });
   assert.equal(result.status, 0, `${path.basename(entry)} exited ${result.status}: ${result.stderr}`);
   if (!result.stdout.trim()) return "defer";
   return JSON.parse(result.stdout).hookSpecificOutput.permissionDecision;

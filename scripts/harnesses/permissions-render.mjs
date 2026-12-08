@@ -124,9 +124,12 @@ function codexNetworkAccess(behaviors) {
   return findBehavior(behaviors, "go-online")?.bucket === "allow";
 }
 
-function renderCodexProfile(behaviors, workspaceRoots = [], writablePaths = [], credentials = { paths: [] }, readOnly = false, agentIdentityProviders = []) {
+function renderCodexProfile(behaviors, workspaceRoots = [], writablePaths = [], credentials = { paths: [] }, readOnly = false, agentIdentityProviders = [], readOnlyPaths = []) {
   const roots = [...new Set(workspaceRoots.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim()))];
   const writable = readOnly ? [] : [...new Set(writablePaths)];
+  // A "read" entry narrows a wider "write" grant: Codex applies the more specific path. Without a
+  // write grant it would change nothing.
+  const narrowed = writable.length ? [...new Set(readOnlyPaths)] : [];
   const profile = readOnly ? "managed-read-only" : "managed-workspace";
   const lines = [
     `default_permissions = ${quoteToml(profile)}`,
@@ -143,6 +146,7 @@ function renderCodexProfile(behaviors, workspaceRoots = [], writablePaths = [], 
   if (writable.length || credentials.paths.length) {
     lines.push("", `[permissions.${profile}.filesystem]`);
     for (const item of writable) lines.push(`${quoteToml(item)} = "write"`);
+    for (const item of narrowed) lines.push(`${quoteToml(item)} = "read"`);
     for (const credential of credentials.paths) lines.push(`${quoteToml(credential)} = "deny"`);
   }
 
@@ -152,14 +156,14 @@ function renderCodexProfile(behaviors, workspaceRoots = [], writablePaths = [], 
   return lines;
 }
 
-function renderCodexPermissionBlock(behaviors, arbitraryCommands, { workspaceRoots = [], writablePaths = [], agentIdentityProviders = [] } = {}) {
+function renderCodexPermissionBlock(behaviors, arbitraryCommands, { workspaceRoots = [], writablePaths = [], readOnlyPaths = [], agentIdentityProviders = [] } = {}) {
   const sandboxMode = codexSandboxMode(behaviors);
   const lines = [begin, "# Source: manifests/inventory/agent-permissions.json", `approval_policy = ${quoteToml(codexApprovalPolicy(behaviors, arbitraryCommands))}`];
 
   const credentials = codexCredentialPermissions(behaviors);
   lines.push(...credentials.notes.map((note) => `# roborepo credential: ${note}`));
   if (sandboxMode === "workspace-write" || credentials.paths.length) {
-    lines.push(...renderCodexProfile(behaviors, workspaceRoots, writablePaths, credentials, sandboxMode === "read-only", agentIdentityProviders));
+    lines.push(...renderCodexProfile(behaviors, workspaceRoots, writablePaths, credentials, sandboxMode === "read-only", agentIdentityProviders, readOnlyPaths));
   } else {
     lines.push(`default_permissions = ${quoteToml(":read-only")}`);
   }

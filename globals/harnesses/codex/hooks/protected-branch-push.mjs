@@ -88,7 +88,11 @@ function readHookInput() {
 // Run as a hook: Codex starts this file with the input on stdin.
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const answer = decideHookInput(readHookInput())
-  if (answer) {
+  // Codex (0.174.0) accepts a PreToolUse allow only with an updatedInput rewrite: a bare allow is
+  // reported as a failed hook and ignored, so a verified push prints nothing here. permission-check.mjs
+  // runs this file with --report-allow to learn whether a push is verified.
+  const silentAllow = answer?.decision === 'allow' && !process.argv.includes('--report-allow')
+  if (answer && !silentAllow) {
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: answer.decision, permissionDecisionReason: answer.reason },
     }))

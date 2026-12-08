@@ -59,13 +59,15 @@ function permissionsTargetFor(manifest, baseDir) {
 // A provider may widen its own sandbox for the current repository. Every provider's render receives
 // the repository's trusted worktree folders as `workspaceRoots`, unless its adapter overrides
 // `trustWorktreeFolder({ cwd })` with its own list (empty when it trusts the folder some other way,
-// or not at all). `writablePaths({ cwd })` is optional, for individual paths outside those folders.
+// or not at all). `writablePaths({ cwd })` is optional, for individual paths outside those folders,
+// and `readOnlyPaths({ cwd })` for paths inside a writable grant that must stay read-only.
 function permissionOptionsForProvider(provider, { cwd = process.cwd(), workspaceRoots } = {}) {
   const adapter = provider.adapters.permissions;
   const roots = Array.isArray(workspaceRoots) ? [...workspaceRoots] : [];
   roots.push(...trustedWorktreeRoots(adapter, cwd));
   const writablePaths = typeof adapter.writablePaths === "function" ? adapter.writablePaths({ cwd }) : [];
-  return { workspaceRoots: [...new Set(roots)], writablePaths };
+  const readOnlyPaths = typeof adapter.readOnlyPaths === "function" ? adapter.readOnlyPaths({ cwd }) : [];
+  return { workspaceRoots: [...new Set(roots)], writablePaths, readOnlyPaths };
 }
 
 function trustedWorktreeRoots(adapter, cwd) {
@@ -74,7 +76,7 @@ function trustedWorktreeRoots(adapter, cwd) {
 
 // Whether a provider's render depends on the folder `roborepo update` runs from.
 function rendersPerRepository(adapter) {
-  return typeof adapter.trustWorktreeFolder !== "function" || typeof adapter.writablePaths === "function";
+  return typeof adapter.trustWorktreeFolder !== "function" || typeof adapter.writablePaths === "function" || typeof adapter.readOnlyPaths === "function";
 }
 
 // The rendered settings register the provider hooks whatever bundles are selected, so their files go
