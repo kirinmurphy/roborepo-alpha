@@ -5,6 +5,7 @@ blocked_by: []
 depends_on: ["bysyzl1e"]
 related: ["jdsobwn", "62hoz5a9", "o9zwxuav", "4qzo8h0s", "74h2tlim", "package-cli-test-guide"]
 reviewed_commit: b183dd3e8f3375e42eb8e6c26b56b8c488c76000
+worktree: packages-add-skill-command
 ---
 
 # Package Management: Part 05 - Add a Skill You Already Have With One Command
