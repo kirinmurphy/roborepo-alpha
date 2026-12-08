@@ -366,6 +366,11 @@ None.
 - Reviewed implementation commit: 78db855ae4c491f4d220edf6d76b2386fb9cc192
 - Base commit: 6d54fa60d71f4d94d9b93a6a82ef1bc3419215ec
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: 78db855ae4c491f4d220edf6d76b2386fb9cc192
+- Confirmed by: human
+
 ## Documentation impact
 
 - `docs/user/reference/claude-hooks.md` and `docs/user/reference/codex-hooks.md`: the new
