@@ -42,6 +42,8 @@ export async function addCommand(args = []) {
     if (!receipt) return;
     if (json) process.stdout.write(`${JSON.stringify(receipt, null, 2)}\n`);
     else log(formatReceipt(receipt));
+    // As with `package enable`: a partly applied package exits 0, an apply that stopped on an error 1.
+    if (!receipt.package.applyOk) process.exitCode = 1;
   } catch (err) {
     if (!(err instanceof PackageServiceError) && !(err instanceof PackageMutationError)) throw err;
     console.error(err.message);
@@ -89,7 +91,7 @@ async function askForTarget(flags) {
 }
 
 function isRemoteLocation(target) {
-  return /^(https?:\/\/|github\.com\/|file:\/\/)/.test(String(target).trim());
+  return /^(https?:\/\/|github\.com\/|file:\/\/|ssh:\/\/|git@)/.test(String(target).trim());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -134,7 +136,14 @@ async function addLocalSkill(target, flags) {
     resources: [resource],
   };
 
-  const { written } = scaffoldPackage(workspacePackagesDir, config, [{ path: resource.source, copyFrom: folder }]);
+  // refuseTakenId made sure packageDir did not exist, so on any failure it is all ours to delete.
+  let written;
+  try {
+    ({ written } = scaffoldPackage(workspacePackagesDir, config, [{ path: resource.source, copyFrom: folder }]));
+  } catch (err) {
+    fs.rmSync(packageDir, { recursive: true, force: true });
+    throw new PackageServiceError(`could not copy ${target}, so nothing was added: ${err.message}`, { code: "invalid" });
+  }
   try {
     validatePackageCatalog(loadPackageCatalog({ includeUnavailable: true }));
   } catch (err) {
@@ -143,10 +152,11 @@ async function addLocalSkill(target, flags) {
   }
 
   const on = !flags.has("off");
-  if (on) await enablePackage([id]);
+  const enabled = on ? await enablePackage([id]) : null;
   return receiptFor(id, {
     tab: "Local",
     on,
+    enabled,
     wrote: written.map((rel) => (rel === "package.config.json" ? path.join(packageDir, rel) : `${path.join(packageDir, rel)}/`)).reverse(),
     copiedFrom: folder,
     removeNote: "leaves the folder in your workspace",
@@ -198,11 +208,12 @@ async function addRemoteSkill(target, flags) {
   const installed = await installWithConfirmation(reference, flags);
   if (!installed) return null;
   const on = !flags.has("off");
-  if (on) await enablePackage([packageId]);
+  const enabled = on ? await enablePackage([packageId]) : null;
   const item = installed.result.installed.find((entry) => entry.qualifiedName === reference) || installed.result.installed.at(-1);
   return receiptFor(packageId, {
     tab: "Remote",
     on,
+    enabled,
     installedFrom: { source: sourceId, repo: normalized.display, revision: item?.revision || null },
     removeNote: "turns it off and deletes the installed copy",
   });
@@ -222,7 +233,7 @@ async function choosePackage(sourceId, offered, flags) {
   if (offered.length === 1) return offered[0];
   if (offered.length === 0) throw new PackageServiceError(`${sourceId} offers no skills`, { code: "unavailable" });
   if (!(process.stdin.isTTY && process.stdout.isTTY) || flags.has("json")) {
-    throw new PackageServiceError(`${sourceId} offers several skills; choose one with --package <id>: ${offered.join(", ")}`, { code: "usage" });
+    throw new PackageServiceError(`${sourceId} offers several skills; choose one with --package <id>: ${offered.join(", ")} (the repo stays added as source ${sourceId}, so a rerun does not fetch it again)`, { code: "usage" });
   }
   const choice = await selectMenu(`${sourceId} offers several skills. Which one?`, offered.map((id) => ({ label: id, value: id })));
   if (!choice) throw new PackageServiceError("nothing added", { code: "usage" });
@@ -235,7 +246,7 @@ async function choosePackage(sourceId, offered, flags) {
 // The facts the receipt prints, also returned as --json. `applied` lists each installed harness
 // that now shows the skill; `blocked` gives each harness that does not, and why, from the live-state
 // probes. `status` is the package's probed status (`enabled`, `partial`, or `disabled` when --off).
-function receiptFor(id, { tab, on, wrote = [], copiedFrom = null, installedFrom = null, removeNote }) {
+function receiptFor(id, { tab, on, enabled = null, wrote = [], copiedFrom = null, installedFrom = null, removeNote }) {
   const catalog = loadPackageCatalog({ includeUnavailable: true });
   const pkg = catalog.find((entry) => entry.id === id);
   const summary = packageStatusSummary(id, { catalog });
@@ -243,10 +254,12 @@ function receiptFor(id, { tab, on, wrote = [], copiedFrom = null, installedFrom 
   const skillIds = (pkg?.resources || []).filter((resource) => resource.type === "skill").map((resource) => resource.id);
   const views = on ? skillIds.flatMap((skillId) => skillHarnessViews(skillId).map((view) => ({ ...view, skill: skillId }))) : [];
   const problems = (live?.components || []).filter((component) => component.desired && ["missing", "blocked"].includes(component.state));
+  const applyErrors = (enabled?.outcomes || []).filter((outcome) => outcome.outcome === "blocked").map((outcome) => `${outcome.id}: ${outcome.message}`);
+  const reasons = [...applyErrors, ...problems.map((component) => component.detail || `${component.type} ${component.id} ${component.state}`)];
   return {
     kind: "skill",
     skills: skillIds,
-    package: { id, tab, on, status: summary.status, reason: problems.map((component) => component.detail || `${component.type} ${component.id} ${component.state}`).join("; ") || null },
+    package: { id, tab, on, status: summary.status, applyOk: enabled ? enabled.ok : true, reason: reasons.join("; ") || null },
     wrote,
     copiedFrom,
     installedFrom,
@@ -274,7 +287,7 @@ function formatReceipt(receipt) {
   if (!receipt.package.on) lines.push(`${label("Applied")}nothing yet; turn it on with roborepo package enable ${receipt.package.id}`);
   else {
     lines.push(`${label("Applied")}${receipt.applied.join(", ") || "no harness"}`);
-    if (receipt.package.status === "partial") lines.push(`${label("Not applied")}${receipt.package.reason || "see roborepo package status"}`);
+    if (receipt.package.status === "partial" || !receipt.package.applyOk) lines.push(`${label("Not applied")}${receipt.package.reason || "see roborepo package status"}`);
   }
   lines.push("");
   lines.push(`${label("Inspect")}${receipt.commands.inspect}`);

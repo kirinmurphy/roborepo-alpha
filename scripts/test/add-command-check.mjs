@@ -200,6 +200,16 @@ try {
     cli("package", "remove", "linked-own");
   }
 
+  // A copy that fails partway (a link to nothing) leaves no package folder behind.
+  {
+    const folder = makeSkillFolder("broken-link");
+    fs.symlinkSync(path.join(roots.tmp, "nowhere"), path.join(folder, "dangling"));
+    const result = addJson(folder);
+    assert.equal(result.status, 7, result.output);
+    assert.match(result.stderr, /could not copy .*nothing was added/);
+    assert.ok(!fs.existsSync(path.join(roots.workspaceDir, "broken-link")), "the half-copied package folder is removed");
+  }
+
   // Flags: a value flag with no value, and an unknown flag, are refused before anything is written.
   {
     const folder = makeSkillFolder("flag-check");
@@ -244,6 +254,26 @@ try {
 
     const folderFlags = addJson(single.url, "--id", "renamed");
     assert.equal(folderFlags.status, 2, "--id is a folder-only flag");
+
+    const ssh = addJson("git@github.com:owner/repo.git");
+    assert.equal(ssh.status, 2, ssh.output);
+    assert.match(ssh.stderr, /unsupported repo URL/, "an SSH address gets the URL message, not a folder one");
+  }
+
+  // An apply that stops on an error (Codex's skills folder is a file) still prints the receipt,
+  // with the error, and exits 1 as `package enable` does.
+  {
+    const codexSkills = path.join(roots.home, ".codex", "skills");
+    fs.rmSync(codexSkills, { recursive: true, force: true });
+    fs.writeFileSync(codexSkills, "not a folder");
+    try {
+      const result = addJson(makeSkillFolder("apply-fails"));
+      assert.equal(result.status, 1, result.output);
+      assert.equal(result.receipt.package.applyOk, false);
+      assert.match(result.receipt.package.reason, /^apply-fails: /);
+    } finally {
+      fs.rmSync(codexSkills, { force: true });
+    }
   }
 
   // Bare `roborepo add` with nothing to ask is a usage error, and another kind is refused.

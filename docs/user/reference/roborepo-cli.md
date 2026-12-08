@@ -119,8 +119,8 @@ Remove:      roborepo package remove my-reviewer   (leaves the folder in your wo
 
 When the skill does not reach every harness, a `Not applied:` line gives the reason, such as a
 harness that already has its own skill of the same name, which RoboRepo leaves untouched. Like
-`package enable`, a partly applied add still exits 0. `--json` returns the same facts as an
-object.
+`package enable`, a partly applied add still exits 0, and one whose apply stopped on an error
+prints the receipt with the error and exits 1. `--json` returns the same facts as an object.
 
 ## Packages
 
