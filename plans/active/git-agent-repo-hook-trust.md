@@ -1,6 +1,6 @@
 ---
 id: qqiklnvo
-next_action: Everything is built and checked except one choice that is yours — whether to trust this repository so agent pushes here run its pre-push check again (Open questions, Q1). Answer it, then rerun /plan-execute, which records the answer, runs the trust command if you chose it, and moves the plan to review.
+next_action: Ready for your review; run /plan-review on this plan.
 blocked_by: []
 depends_on: ["qvcupvu0"]
 related: ["qvcupvu0", "cngtkkqx"]
@@ -237,8 +237,8 @@ is made there.
       and list it in `docs/internal/testing.md`
 - [x] Uninstall removes both trust files; cover it in `scripts/test/managed-uninstall-check.mjs`
 - [x] Docs listed under Documentation impact
-- [ ] Trust this repository in the developer's primary checkout, or record that the developer
-      chose not to (see Risks). Blocked on Open questions Q1
+- [x] Trust this repository in the developer's primary checkout, or record that the developer
+      chose not to (see Risks). Trusted on 2026-12-08 (Decision Log)
 
 ## Validation
 
@@ -306,17 +306,7 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
 
 ## Open questions
 
-- **Q1 — Trust this repository for agents?** Blocks the last Implementation plan task.
-  With the new chain, an agent push in this repository skips `scripts/git-hooks/pre-push` (doctor,
-  docs references, `git diff --check`) until the repository is trusted; CI still runs the full gate.
-  - **Trust it** (recommended): run `roborepo git trust` in the primary checkout
-    (`~/projects/activedev/roborepo`) after the next `roborepo update`. Agent pushes run the fast
-    pre-push check again. No new exposure: a development install already runs this checkout's code
-    for allowed `roborepo` commands (decision Q2 in `qvcupvu0`).
-  - **Leave it untrusted**: agent pushes here rely on CI alone, and a broken push is caught minutes
-    later instead of before it leaves the machine.
-  - Blocked rather than decided because trusting writes the developer's harness homes and widens
-    what agents run outside the sandbox, which only the developer may choose.
+None.
 
 ## Documentation impact
 
@@ -416,6 +406,11 @@ Then `npm test` and `bash scripts/doctor.sh --quiet` pass; CI runs the full gate
 - 2026-12-08 — **`roborepo git untrust` of the last entry deletes the trust file (agent).** An empty
   file and a missing one both trust nothing; deleting it leaves no RoboRepo file behind when nothing
   is trusted.
+- 2026-12-08 — **User decision: trust this repository for agents.** Chosen over leaving it
+  untrusted, so agent pushes here run the fast pre-push check again; it adds no exposure, since a
+  development install already runs this checkout's code. `roborepo git trust` was run for the
+  primary checkout and wrote both harness homes' trust files; it takes effect for agents once
+  `roborepo update` installs the new agent Git hooks.
 
 ## Review
 
