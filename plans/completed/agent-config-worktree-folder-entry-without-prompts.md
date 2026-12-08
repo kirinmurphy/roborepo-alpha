@@ -1,6 +1,6 @@
 ---
 id: k3tgtn8s
-next_action: "Owner approves PR #141 at 65d39f5f (the fix commits since 86ddd9ff) in /plan-review, merges it, runs `roborepo update` from main, reruns the Codex live check (interactive `codex` in the primary checkout runs `roborepo delivery worktree <probe>` and writes a file there, no prompt), then /plan-close."
+next_action:
 blocked_by: []
 depends_on: []
 related: ["46qth5z8", "b2sgiejd", "4zyo2woj", "r39y8kgu"]
