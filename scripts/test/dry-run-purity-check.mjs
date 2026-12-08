@@ -30,6 +30,7 @@ const SKIP = new Map([
   ["harness withdraw", "requires a harness id argument"],
   ["skill link-project", "requires a target project path"],
   ["mcp add", "requires a server name and command"],
+  ["delivery wrap-up", "requires a merged pull request and a Git host; delivery-wrap-up-check asserts its --dry-run changes nothing"],
   // Interactive: prompts for confirmation before it would reach the dry-run preview.
   ["maintenance uninstall", "covered by managed-uninstall-check against real fixtures"],
 ]);

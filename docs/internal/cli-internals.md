@@ -63,7 +63,7 @@ that still holds its own timers cannot keep it running. The pieces it calls:
 | --- | --- |
 | `browser/result.mjs` | The contract: status values, `statusFromChecks`, and validators. `passed` requires at least one executed check and no failed one; every artifact path must exist. The CLI validates every provider result before printing it. |
 | `browser/providers.mjs` | Static map of providers. `playwright` is the default; `stub` answers from a JSON fixture and is selectable only with `ROBOREPO_BROWSER_STUB=1`, for tests. |
-| `browser/playwright-resolve.mjs` | Finds Playwright: the scenario's project first, then the project the command ran from (so a scenario kept in a scratch folder still finds it), then `<stateRoot>/browser/tools/`. Builds the install command (version pinned to this repo's `@playwright/test` devDependency) and checks Playwright's browser cache, without launching, for the headless shell and ffmpeg at the exact revisions the resolved `playwright-core`'s `browsers.json` pins (a headless launch and a recording use those; the full browser need not be installed). |
+| `browser/playwright-resolve.mjs` | Finds Playwright: the scenario's project first, then the project the command ran from (so a scenario kept in a scratch folder still finds it), then the same places in the primary checkout when either sits in a linked Git worktree (read from the worktree's `.git` file and `commondir`, since a fresh worktree has no `node_modules`), then `<stateRoot>/browser/tools/`. Builds the install command (version pinned to this repo's `@playwright/test` devDependency) and checks Playwright's browser cache, without launching, for the headless shell and ffmpeg at the exact revisions the resolved `playwright-core`'s `browsers.json` pins (a headless launch and a recording use those; the full browser need not be installed). |
 | `browser/playwright-spec.mjs` | Runs a project test file with the project's runner and config (`--reporter=json`, `--update-snapshots=none`, `--trace=on` when asked), maps tests to checks, moves the runner's own output into the evidence store, and copies any attachment outside it (a committed snapshot baseline). Stops the runner with SIGINT, which Playwright treats as a graceful shutdown that also stops the config's `webServer`. |
 | `browser/playwright-script.mjs` | Runs a script scenario in one browser context, with recording and tracing configured before the script starts and their scratch files (`tracesDir`, video) kept in one owned temp directory. |
 | `browser/evidence.mjs` | Flat per-run file names in the `browser-evidence` retention store; prunes by the store's policy before a run writes. |
@@ -174,7 +174,17 @@ whether its reviewer is installed and has been asked since the head commit, retu
 that request was rate-limited, refused, or unanswered for 60 seconds, so the command asks again;
 `classifyReply` reads its answer,
 and `requestText` is the fixed comment posted. Adding a reviewer adds one module to the `PROVIDERS`
-list; adding a Git host gives it the two forge methods. The `roborepo protect` command, doctor, and the portal's
+list; adding a Git host gives it the two forge methods.
+
+Three more `pull-requests` methods serve `roborepo delivery wrap-up` after a merge:
+`findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
+commit), `commitCheckRuns` (the CI runs for one commit), and `deleteBranch` (returns `deleted`, or
+`already-gone` when the host has no such branch). `modules/delivery/wrap-up.mjs` orders the
+wrap-up's steps over code other modules own: `update-main.mjs`, `inspectBranchLanding` and
+`planLanding` for landing, `post-merge-commands.mjs` for the repo's `.roborepo/post-merge.json`,
+`stopCheckoutServers` and `stopPlanServers`, and `cleanupWorktrees` with the scratch store for
+leftovers. Its `deps` option replaces the forge, server, and state hooks in
+`scripts/test/delivery-wrap-up-check.mjs`. The `roborepo protect` command, doctor, and the portal's
 `/api/repositories/:id/protection` routes all call `readProtection` and `applyProtection` in
 `protection.mjs`, so the three report the same state. The shared commands
 `scripts/cli/forge-identity.mjs` (status, doctor) and `scripts/cli/forge-setup.mjs` (guided setup)

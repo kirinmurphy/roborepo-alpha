@@ -16,8 +16,9 @@ import { startHermeticPortal } from "./lib/portal-cleanup.mjs";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cli = path.join(repoRoot, "scripts/cli/main.mjs");
 
-// The Plans onboarding banner enables plan-suite, the one member of the Development Workflows
-// section, through this endpoint; the endpoint itself takes any package ids. The batches below use
+// The Plans onboarding banner enables plan-suite through this endpoint; the endpoint itself takes
+// any package ids. The Development Workflows section also holds quick-change-close, which plan work
+// does not need, so the banner leaves it to its own switch. The batches below use
 // the Writing Assistants packages: cheap skill-only packages, fast to enable/disable, with no
 // MCP/service side effects on a bare fixture HOME.
 const BANNER_IDS = ["plan-suite"];
@@ -82,8 +83,8 @@ async function snapshotSection() {
   const lifecycle = (snap.behaviorView || []).find((s) => s.categoryId === "skills-dev-lifecycle");
   assert.ok(lifecycle, "skills-dev-lifecycle section should be in behaviorView");
   assert.equal(lifecycle.bulkToggle, false, "Development Workflows ships no Select All switch");
-  assert.deepEqual(lifecycle.items.map((item) => item.id), BANNER_IDS,
-    "the Development Workflows section holds exactly the onboarding banner's packages");
+  assert.deepEqual(lifecycle.items.map((item) => item.id), [...BANNER_IDS, "quick-change-close"],
+    "the Development Workflows section holds the onboarding banner's packages and quick-change-close");
   const section = (snap.behaviorView || []).find((s) => s.categoryId === "skills-writing");
   assert.deepEqual(section.items.map((item) => item.id).sort(), [...SECTION_IDS].sort(),
     "the Writing Assistants section holds the batch's packages");

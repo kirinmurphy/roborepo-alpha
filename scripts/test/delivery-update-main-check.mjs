@@ -59,19 +59,42 @@ try {
   console.log("✓ update-main read a primary checkout path that holds a newline.");
 
   // The remote renamed its default branch (to a name with `+`) while keeping main: the stale local
-  // origin/HEAD still says main, but the remote's answer wins, so main is not touched.
+  // origin/HEAD still says main, but the remote's answer wins, so release+stable is the branch
+  // updated, and main, which the primary checkout has checked out, is not touched.
   fixture = setup("renamed-default");
-  advanceRemote(fixture);
+  const renamed = advanceRemote(fixture);
   git(fixture.seed, "push", "origin", "main:release+stable");
   git(fixture.remote, "symbolic-ref", "HEAD", "refs/heads/release+stable");
   assert.equal(git(fixture.primary, "symbolic-ref", "refs/remotes/origin/HEAD"), "refs/remotes/origin/main");
   result = updateMain(fixture.worktree, ["--json"]);
-  assert.equal(result.status, 1, result.stdout || result.stderr);
+  assert.equal(result.status, 0, result.stdout || result.stderr);
   report = JSON.parse(result.stdout);
-  assert.match(report.reason, /has main checked out, not release\+stable/);
-  assert.equal(report.command, `git -C ${shellQuote(fixture.primary)} fetch origin release+stable:release+stable`);
+  assert.equal(report.branch, "release+stable");
+  assert.equal(git(fixture.primary, "rev-parse", "refs/heads/release+stable"), renamed);
   assertUnchanged(fixture, "main");
   console.log("✓ update-main asked the remote for its default branch and accepted a name with +.");
+
+  // --base names a branch other than the remote's default.
+  fixture = setup("base");
+  git(fixture.seed, "switch", "-c", "release");
+  fs.appendFileSync(path.join(fixture.seed, "file.txt"), "release\n");
+  git(fixture.seed, "add", "file.txt");
+  git(fixture.seed, ...author, "commit", "-m", "Release");
+  git(fixture.seed, "push", "origin", "release");
+  const release = git(fixture.seed, "rev-parse", "HEAD");
+  result = updateMain(fixture.worktree, ["--base", "release", "--json"]);
+  assert.equal(result.status, 0, result.stdout || result.stderr);
+  assert.deepEqual(pick(JSON.parse(result.stdout)), { ok: true, status: "updated", before: null, after: release, branch: "release", upstream: "origin/release" });
+  assertUnchanged(fixture, "main");
+  for (const args of [["--base"], ["--base", "-x"], ["--base", "a", "--base", "b"]]) {
+    result = updateMain(fixture.worktree, args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Usage: roborepo delivery update-main/);
+  }
+  result = updateMain(fixture.worktree, ["--base", "bad..name"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Not a valid branch name/);
+  console.log("✓ update-main updated the branch --base named and refused a bad --base.");
 
   // An ignored local file the incoming commit now tracks is kept, and the update is refused.
   fixture = setup("ignored");
@@ -90,36 +113,84 @@ try {
   assertUnchanged(fixture, "main");
   console.log("✓ update-main refused to overwrite an ignored local file and changed nothing.");
 
-  // Another branch checked out in the primary checkout.
+  // Another branch checked out in the primary checkout: main moves through `fetch main:main`, and
+  // the checked-out branch and its files stay as they were.
   fixture = setup("branch");
+  const fetched = advanceRemote(fixture);
+  git(fixture.primary, "switch", "-c", "topic");
+  result = updateMain(fixture.worktree, ["--json"]);
+  assert.equal(result.status, 0, result.stdout || result.stderr);
+  assert.deepEqual(pick(JSON.parse(result.stdout)), { ok: true, status: "updated", before: fixture.initial, after: fetched, branch: "main", upstream: "origin/main" });
+  assert.equal(git(fixture.primary, "symbolic-ref", "--short", "HEAD"), "topic");
+  assert.equal(git(fixture.primary, "rev-parse", "topic"), fixture.initial);
+  assert.equal(fs.readFileSync(path.join(fixture.primary, "file.txt"), "utf8"), "initial\n");
+  console.log("✓ update-main updated main through fetch main:main while the primary checkout had another branch out.");
+
+  // Another worktree has main checked out: the fast-forward runs in that worktree.
+  fixture = setup("main-elsewhere");
+  const elsewhere = advanceRemote(fixture);
+  git(fixture.primary, "switch", "-c", "topic");
+  git(fixture.worktree, "switch", "main");
+  result = updateMain(fixture.worktree, ["--json"]);
+  assert.equal(result.status, 0, result.stdout || result.stderr);
+  report = JSON.parse(result.stdout);
+  assert.deepEqual(pick(report), { ok: true, status: "updated", before: fixture.initial, after: elsewhere, branch: "main", upstream: "origin/main" });
+  assert.equal(report.updatedIn, fs.realpathSync(fixture.worktree));
+  assert.equal(fs.readFileSync(path.join(fixture.worktree, "file.txt"), "utf8"), "initial\nmerged\n");
+  assert.equal(git(fixture.primary, "symbolic-ref", "--short", "HEAD"), "topic");
+  assert.equal(git(fixture.primary, "rev-parse", "topic"), fixture.initial);
+  console.log("✓ update-main fast-forwarded main in the worktree that had it checked out.");
+
+  // A local edit in that worktree is in the way: Git refuses there, and nothing changes.
+  fixture = setup("main-elsewhere-blocked");
   advanceRemote(fixture);
   git(fixture.primary, "switch", "-c", "topic");
+  git(fixture.worktree, "switch", "main");
+  fs.appendFileSync(path.join(fixture.worktree, "file.txt"), "local edit\n");
   result = updateMain(fixture.worktree, ["--json"]);
   assert.equal(result.status, 1);
   report = JSON.parse(result.stdout);
   assert.equal(report.status, "refused");
-  assert.match(report.reason, /has topic checked out, not main/);
-  assert.equal(report.command, `git -C ${shellQuote(fixture.primary)} fetch origin main:main`);
+  assert.match(report.reason, /Git refused the fast-forward in /);
+  assert.equal(report.command, `git -C ${shellQuote(fs.realpathSync(fixture.worktree))} status --ignored --short`);
   assertUnchanged(fixture, "topic");
-  result = updateMain(fixture.worktree);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /^Refused: .*Nothing changed\.\nRun yourself: git -C /);
-  console.log("✓ update-main refused a primary checkout on another branch and changed nothing.");
+  console.log("✓ update-main reported Git's refusal from the worktree that had main checked out.");
 
-  // Uncommitted and untracked edits.
-  for (const edit of ["modified", "untracked"]) {
-    fixture = setup(`dirty-${edit}`);
-    advanceRemote(fixture);
-    if (edit === "modified") fs.appendFileSync(path.join(fixture.primary, "file.txt"), "local edit\n");
-    else fs.writeFileSync(path.join(fixture.primary, "notes.txt"), "scratch\n");
+  // The worktree that has main checked out sits at a path holding a newline: it is still found whole.
+  if (process.platform !== "win32") {
+    fixture = setup("main-newline-path");
+    const newlineTip = advanceRemote(fixture);
+    git(fixture.primary, "switch", "-c", "topic");
+    const odd = path.join(path.dirname(fixture.worktree), "odd\nname");
+    git(fixture.primary, "worktree", "add", odd, "main");
     result = updateMain(fixture.worktree, ["--json"]);
-    assert.equal(result.status, 1);
+    assert.equal(result.status, 0, result.stdout || result.stderr);
     report = JSON.parse(result.stdout);
-    assert.match(report.reason, /1 uncommitted or untracked path/);
-    assert.equal(report.command, `git -C ${shellQuote(fixture.primary)} pull --ff-only origin main`);
-    assertUnchanged(fixture, "main");
+    assert.deepEqual(pick(report), { ok: true, status: "updated", before: fixture.initial, after: newlineTip, branch: "main", upstream: "origin/main" });
+    assert.equal(report.updatedIn, fs.realpathSync(odd));
+    assert.equal(fs.readFileSync(path.join(odd, "file.txt"), "utf8"), "initial\nmerged\n");
+    console.log("✓ update-main found and fast-forwarded main in a worktree whose path holds a newline.");
   }
-  console.log("✓ update-main refused a primary checkout with modified or untracked files and changed nothing.");
+
+  // An untracked file the fast-forward does not touch is kept and main is updated; a modified file
+  // the incoming commit changes makes Git refuse.
+  fixture = setup("dirty-untracked");
+  const past = advanceRemote(fixture);
+  fs.writeFileSync(path.join(fixture.primary, "notes.txt"), "scratch\n");
+  result = updateMain(fixture.worktree, ["--json"]);
+  assert.equal(result.status, 0, result.stdout || result.stderr);
+  assert.equal(git(fixture.primary, "rev-parse", "main"), past);
+  assert.equal(fs.readFileSync(path.join(fixture.primary, "notes.txt"), "utf8"), "scratch\n");
+  fixture = setup("dirty-modified");
+  advanceRemote(fixture);
+  fs.appendFileSync(path.join(fixture.primary, "file.txt"), "local edit\n");
+  result = updateMain(fixture.worktree, ["--json"]);
+  assert.equal(result.status, 1);
+  report = JSON.parse(result.stdout);
+  assert.match(report.reason, /Git refused the fast-forward/);
+  assert.match(fs.readFileSync(path.join(fixture.primary, "file.txt"), "utf8"), /local edit/);
+  assertUnchanged(fixture, "main");
+  console.log("✓ update-main kept an untracked file it did not touch, and Git refused over a modified one.");
 
   // Local main diverged from origin/main.
   fixture = setup("diverged");

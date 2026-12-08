@@ -40,7 +40,7 @@ export const TLS_FAILURE = "gh could not verify GitHub's certificate. That is no
 
 // `gh api` exits non-zero on an HTTP error, with GitHub's JSON error body on stdout and
 // "gh: <message> (HTTP <status>)" on stderr.
-function describeGhFailure(error) {
+export function describeGhFailure(error) {
   if (error?.code === "ENOENT") return new GitHubError("unavailable", "the GitHub CLI (gh) is not installed");
   const stderr = String(error?.stderr || "");
   const http = stderr.match(/\(HTTP (\d{3})\)/);

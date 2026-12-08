@@ -111,8 +111,11 @@ assert(sections.get("Monitoring").items.map((item) => item.id).filter((id) => id
   "Monitoring should contain Usage Statusline");
 assert(snapshot.behaviorView.filter((section) => section.categoryId).at(-1)?.category === "Monitoring",
   "Monitoring should be the final package section");
-assert(sections.get("Development Workflows").items.map((item) => item.id).join(",") === "plan-suite",
-  "the Development Workflows section holds the plan-suite package");
+assert(sections.get("Development Workflows").items.map((item) => item.id).join(",") === "plan-suite,quick-change-close",
+  "the Development Workflows section holds the plan-suite and quick-change-close packages");
+// merged-pr-wrapup is a dependency of both; it has no row of its own.
+assert(!snapshot.behaviorView.some((section) => (section.items || []).some((item) => item.id === "merged-pr-wrapup")),
+  "merged-pr-wrapup has no Config row of its own");
 assert(!sections.get("Development Workflows").bulkToggle, "Development Workflows has no Select All switch");
 
 // A package with several skills is labeled by its package label, carries no skill-count badge, and
