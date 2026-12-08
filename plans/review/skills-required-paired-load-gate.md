@@ -380,3 +380,40 @@ None.
 - `docs/user/reference/roborepo-cli.md`: list `plans skill-gate` beside `plans session-title`.
 - `docs/internal/harness-provider-interface.md`: the `paired-skill-gate` capability.
 - `docs/user/guides/harnesses/supported-harnesses.md`: which harnesses have the gate.
+
+## Completion summary
+
+In a Claude or Codex session, a command that writes the plan store (`roborepo plans save`,
+`approve`, `promote`, `start`, `submit`, `reopen`, `close`, `archive`) is now refused while a plan
+command loaded in the session has not had every skill its Paired Skills table marks `requires` and
+`Always` loaded too. The refusal names the plan command and each missing skill. A session that ran
+no plan command is never held, and any error in the gate lets the command through. Shell commands
+that do not name `roborepo plans` pay one Node start. Landed in main through
+kirinmurphy/roborepo-alpha#139.
+
+## Verification
+
+- Landed: main d8ad5fa0017e5f7e12084f51f3863f9810178a49 (squash of kirinmurphy/roborepo-alpha#139);
+  its tree is identical to the approved commit 78db855ae4c491f4d220edf6d76b2386fb9cc192
+  (`git diff` between the two is empty).
+- Absorbing commit: d8ad5fa0017e5f7e12084f51f3863f9810178a49
+- Approved commit: 78db855ae4c491f4d220edf6d76b2386fb9cc192 (human); approval fresh, branch tip
+  equals the approved commit, no authored commits after it.
+- Gate: the CI push run on main at d8ad5fa0 (run 47979984790) passed `check (ubuntu-latest)`,
+  `check (macos-latest)`, and `windows-installer`.
+- Focused checks on main at d8ad5fa0, 2026-12-07: `node scripts/test/plans-skill-gate-check.mjs`,
+  `node scripts/test/harness-manifest-check.mjs`, and `node scripts/test/hook-composition-check.mjs`
+  exit 0.
+- Docs of record checked against main: `claude-hooks.md` and `codex-hooks.md` (the plan skill gate
+  rows), `roborepo-cli.md` and `plans-portal.md` (`plans skill-gate`),
+  `harness-provider-interface.md` (the `paired-skill-gate` capability and its three methods),
+  `supported-harnesses.md` (Claude and Codex both have the gate), `plan-suite.md` (two hooks files;
+  the always-loaded column is enforced, the named-step column is not).
+- Implementation review at close: no findings; the landed tree is the reviewed tree. Risk
+  checkpoint touched: deployment config (the hook registrations in `hooks-claude.json`,
+  `hooks-codex.json`, and `package.config.json`), checked against the docs and
+  `hook-composition-check.mjs`.
+- `## Not tested`: every entry was already checked off with evidence in review; none was run or
+  changed at close.
+- Not verified at close: the live Claude and Codex runs were not repeated on main; they stand on
+  the review evidence at e64105fa and fd239c14, and the landed tree matches the approved one.
