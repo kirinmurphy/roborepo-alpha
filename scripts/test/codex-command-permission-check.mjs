@@ -17,7 +17,8 @@ const env = { ...process.env, HOME: home, ROBOREPO_STATE_ROOT: seedHookSnapshot(
 
 for (const [toolName, key] of [["Bash", "command"], ["exec_command", "cmd"]]) {
   for (const [command, expected] of [
-    ["git status", "allow"],
+    // Codex rejects a PreToolUse allow without a rewrite, so an allowed command gets no answer.
+    ["git status", undefined],
     ["git push --force origin feature/demo", "deny"],
     // An ask-bucket command (pull-code) defers to Codex's native approval, alone or chained.
     ["git pull origin main", undefined],
@@ -84,7 +85,8 @@ for (const reviewer of ["user", "auto_review"]) {
   fs.mkdirSync(path.dirname(asset), { recursive: true });
   fs.writeFileSync(asset, "");
   assert.notEqual(decide("gh api repos/o/r", identityEnv), "deny", "with the identity, gh api is not denied");
-  assert.equal(decide("gh pr comment 1 --body hi", identityEnv), "allow", "with the identity, posting is allowed");
+  // Allowed, which on PreToolUse means no answer: Codex rejects an allow without a rewrite.
+  assert.equal(decide("gh pr comment 1 --body hi", identityEnv), undefined, "with the identity, posting is not denied");
   assert.equal(decide("gh pr merge 1", identityEnv), "deny", "merging stays denied");
   // A personal override still wins over the identity bucket.
   fs.writeFileSync(path.join(identityState, "command-overrides.json"), JSON.stringify({ behaviors: { "read-and-reply-on-github": "deny" }, commands: {} }));
@@ -135,7 +137,7 @@ for (const reviewer of ["user", "auto_review"]) {
       "git push --exec=./probe.sh origin feature",
       "git push origin main",
     ]) assert.equal(decide(command), "deny", `${label}: ${command}`);
-    assert.equal(decide("git push origin feature"), "allow", `${label}: a plain feature push is allowed`);
+    assert.equal(decide("git push origin feature"), undefined, `${label}: a plain feature push gets no PreToolUse answer`);
   }
 }
 fs.rmSync(home, { recursive: true, force: true });
