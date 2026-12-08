@@ -1,6 +1,6 @@
 ---
 id: cngtkkqx
-next_action: Review complete at fd6040ae; awaiting the owner's approval of that exact commit in /plan-review, then the owner merges PR https://github.com/kirinmurphy/roborepo-alpha/pull/140 and runs /plan-close.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting", "7k3m9qd", "f0jwe76j", "8tmvbh4c", "permva27", "wjlt1zvf"]
