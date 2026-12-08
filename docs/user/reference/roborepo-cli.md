@@ -443,7 +443,8 @@ hooks they fire run for agents only in a repo you trust. Your own terminal alway
 | `roborepo git trusted [--json]` | Lists trusted repos by their Git folder. Agents may run it |
 
 The list is a file beside each harness's agent Git hooks (`~/.claude/roborepo-trusted-git-hooks`);
-uninstall removes it. [Claude hooks](claude-hooks.md) describes what an untrusted repo skips.
+uninstall removes it. Trust needs Git 2.36 or later: older Git cannot list worktrees in the form the
+check reads, so every repo stays untrusted. [Claude hooks](claude-hooks.md) describes what an untrusted repo skips.
 
 ## GitHub agent identity
 
