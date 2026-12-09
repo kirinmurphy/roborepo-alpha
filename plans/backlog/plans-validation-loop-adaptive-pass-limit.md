@@ -16,7 +16,7 @@ worktree:
 reviews the diff, the agent fixes what it finds, and the loop repeats. Today both loops stop after a
 fixed eight passes, whatever the last pass found. This plan replaces that fixed cap with an adaptive
 limit in both: a loop continues past eight passes only while the previous pass still found a
-`blocking` defect, never past twelve, and stops early to ask the user when one requirement keeps
+`blocking` `fix` finding, never past twelve, and stops early to ask the user when one requirement keeps
 failing.
 
 ## Terms
@@ -67,7 +67,7 @@ never revalidated and leaves their pull requests as drafts.
 
 ## Goals
 
-- A loop that is still finding `blocking` defects gets more passes than it does today. Only the
+- A loop that is still finding `blocking` `fix` findings gets more passes than it does today. Only the
   repeated-failure stop below ends a loop sooner than today's cap would.
 - A loop whose late passes find only `actionable` issues stops at the soft limit instead of earning
   more passes, which keeps the bookkeeping cost the cap was set to bound.
@@ -146,8 +146,8 @@ track.
 ## Implementation plan
 
 - [ ] Rewrite step 6 of `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` as the limit rule above, keeping its
-      not-revalidated record; change "the loop can run eight passes" in the Validator
-      inputs to name the ceiling.
+      not-revalidated record; change "the loop can run eight passes" in the "Running the
+      Validator" list to name the ceiling.
 - [ ] Update `globals/packages/plan-suite/skills/plan-execute/SKILL.md`: the description's loop sentence, the Validation Loop section's
       "Never run the submit transition" bullet, and the Completion Conditions bullet.
 - [ ] Update `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` so its three cap passages read as any limit or an escalation,
@@ -181,8 +181,9 @@ grep -rn -i -E "eight|\bcap\b" globals/packages/plan-suite docs/user/guides/plan
 ```
 
 No source should still state the old cap, and each remaining "cap" about the Validation Loop names
-the new limits. Two hits are unrelated: the completion-report checker's cap in
-`plan-review/SKILL.md` and the "two-rewrite cap" in `plan-write/references/completion-report.md`.
+the new limits. Three hits are unrelated: the completion-report checker's cap in
+`plan-review/SKILL.md`, and the "two-rewrite cap" and "unless the cap was reached" lines in
+`plan-write/references/completion-report.md`.
 
 Acceptance criteria:
 
