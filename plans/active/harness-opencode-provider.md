@@ -255,7 +255,7 @@ sequenceDiagram
 | `tool.execute.before` | Records the call id and tool name, for `external_directory` requests; runs the sidecar's `PreToolUse` hooks (telemetry) |
 | `shell.create.before` | Adds the agent-shell environment; runs the sidecar's `ShellRewrite` hooks, a RoboRepo-only event that holds the minimizer, with `PreToolUse`-shaped input for `Bash`, and copies the returned `updatedInput.command` into the event's `command`. The minimizer sits under its own event so it runs once, here, and never from `tool.execute.before`. This runs before the permission check, so the guard judges the command that will run |
 | `permission.evaluate` for `shell` | Calls the core's push decision (which also covers deletes in a checkout on a protected branch) and applies the `git push`, GitHub-row (`gh`), and `rm` conditions in the guarded-request table below |
-| `permission.evaluate` for `read`, `edit` | Calls the core's write-scope decision with `kind: "file-read"` for `read` and `"file-write"` for `edit` |
+| `permission.evaluate` for `read`, `edit` | Calls the core's write-scope decision with `kind: "file-read"` for `read` and `"file-write"` for `edit`, and applies only its refusals; also refuses files a denied row names, by their real path |
 | `permission.evaluate` for `external_directory` | Looks up the tool behind `source.id`: `read`, `glob`, and `grep` give `kind: "file-read"`; any other tool, or none found, gives `"file-write"`, the stricter answer. Each resource's directory (the glob without its trailing `/*`) is one core request; a resource of `*` (a shell command OpenCode could not analyze) is denied unless `repo-write-boundary` is `allow`. The request is allowed only when every resource is |
 | `tool.execute.after` | Runs sidecar `PostToolUse` hooks (telemetry) |
 | `session.prompt` | Adds repo instructions on a session's first prompt; runs sidecar `UserPromptSubmit` hooks; a returned `sessionTitle` becomes `ctx.session.update({sessionID, title})` |
@@ -274,7 +274,7 @@ before the plugin runs.
 | --- | --- |
 | `deny` | `deny`, on any request (a branch move or a merge on a protected checkout, say) |
 | `ask` | `deny`, on any request, as `harnessAnswer` does with `acceptsAsk: false` (for example `git reset --hard` or `git clean -f` in a protected checkout, which no permission row covers). The person can still run the command themselves |
-| `allow` or `defer` | On a guarded request, `allow` when its condition below holds, else `deny`. On any other request, `allow` for a core `allow`, and nothing for `defer`: OpenCode's static result stands |
+| `allow` or `defer` | On a guarded request, `allow` when its condition below holds, else `deny`. On any other shell request, `allow` for a core `allow`, and nothing for `defer`: OpenCode's static result stands. On `read` and `edit` the plugin only refuses: a core `allow` means "inside the repo", so an ask OpenCode or the person set stands |
 
 | Guarded request | Condition for `allow` |
 | --- | --- |
@@ -534,9 +534,38 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Repo instructions reach a session with project config off. — Verified by agent 2026-12-09 at b6d46774: `opencode run` with tools forbidden → answered the codeword only the repo's `AGENTS.md` holds
 - [x] A slash command sets the stage title. — Verified by agent 2026-12-09 at b6d46774: `opencode api post /api/session/<id>/command` with `plan-write` → title "/plan-write: improve the login page"
 - [x] The minimizer and token capture run in OpenCode. — Verified by agent 2026-12-09 at b6d46774: `opencode run` of a 300-line `npm run lint` → 115 lines reached the model; the capture spool holds one SessionStart, the tool events, and Stop with 18298 tokens
-- [x] Uninstall clears OpenCode. — Verified by agent 2026-12-09 at b6d46774: `scripts/install/uninstall.sh` in the throwaway home → both service switches unset, no `roborepo/` folder left
+- [x] Uninstall clears OpenCode, also after a package was enabled and an update ran. — Verified by agent 2026-12-09 at 27aaa327: install, `package enable plan-suite`, `roborepo update`, `uninstall.sh` in a throwaway home with OpenCode 2.4.6 → exit 0, only OpenCode's own files left
+- [x] An agent cannot read a repo's top-level `.env` with the read tool. — Verified by agent 2026-12-09 at 27aaa327: `opencode run` → "Blocked by configuration policy", and `git push origin feat` right after a refused chained push ran
+
+## Review
+
+### Findings
+
+- [x] Secret-file policies missed files at the repo's top level (`.env`, `server.pem`) — fixed (dd128f4f)
+- [x] A core allow lifted a person's or OpenCode's own ask on reads and edits — fixed (dd128f4f)
+- [x] A refused command made the next minute's matching commands refused too — fixed (dd128f4f)
+- [x] `roborepo update` crashed on an edited `opencode.json` (`diffConfigKeys`) — fixed (dd128f4f)
+- [x] Uninstall restored RoboRepo's own `opencode.json` as the person's original — fixed (dd128f4f)
+- [x] `roborepo git trust` ignored OpenCode's nested git-hooks folder — fixed (dd128f4f)
+- [x] Writes to `.git/` and `.opencode/` passed under another case or through a link — fixed (dd128f4f)
+- [x] A saved "always allow" skipped the checks on gh writes and deletes — fixed (dd128f4f)
+- [x] Every `gh` ask was treated as a GitHub write — fixed (dd128f4f)
+- [x] A repo's `AGENTS.md` could link to a file outside the repo — fixed (dd128f4f)
+- [x] The Tokens page asked for a session's title without naming the session — fixed (dd128f4f)
+- [x] The portal's rules view and package status knew only Claude and Codex — fixed (dd128f4f)
+- [x] Doctor did not report a plugin without Node or without the permission hook — fixed (dd128f4f)
+- [ ] A person's own `permissions` and `policies` entries are replaced at install — escalated, see Open Questions
+
+### Verification
+
+- Validation: pass 1 at b6d46774 reported 7 blocking and 8 actionable findings (fresh-context subagent)
 
 ## Decision Log
+
+- 2026-12-09 (agent): On `read` and `edit` the plugin only refuses. Alternative: the design's "allow for a core allow".
+  Reason: it removed OpenCode's own prompt for `.env` files and a person's ask on edits. The design table now says so.
+- 2026-12-09 (agent): A baseline merge keeps the lists RoboRepo already rendered. Reason: `bundle apply` without the
+  render that ends an update would drop the person's permission settings.
 
 - 2026-12-09 (agent): The plugin runs the core in the first `node` on OpenCode's `PATH` and denies when there is
   none. Alternatives: the host's own executable, or a Node path written into config at install. Reason: a live run
@@ -589,7 +618,19 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Open Questions
 
-None. Check 6's live half waits on the owner's sign-in but does not change the design.
+- **What should happen to permission rules a person already wrote in `opencode.json`?** RoboRepo replaces the
+  `permissions` and `policies` lists when it first manages the file, so a person's own deny disappears until uninstall
+  gives their file back. Blocks: submitting this plan.
+  - Keep them (recommended): RoboRepo records which entries it wrote and leaves the rest, placed after its own rules.
+    Pro: no setting is lost. Con: a person's own allow can also loosen one of RoboRepo's asks, as their choice.
+  - Replace them, with a warning that names each dropped rule, and say so in the guide. Pro: one owner, as with Claude's
+    `permissions`. Con: a dropped deny loosens their setup.
+  - Not decided by the agent because it changes what happens to a person's security settings.
+- **Should agents be allowed to delete the repo folder itself or its `.git` folder in OpenCode?** `rm -rf .git` is inside the
+  repo, so the design allows it on a feature branch; in a primary checkout that loses every unpushed branch.
+  Recommended: refuse both. Blocks nothing.
+
+Check 6's live half waits on the owner's sign-in but does not change the design.
 
 ## Documentation Impact
 
