@@ -1,6 +1,6 @@
 ---
 id: qqiklnvo
-next_action: Review complete and merged; approve commit 4ef32509 in /plan-review, then run /plan-close on this plan.
+next_action:
 blocked_by: []
 depends_on: ["qvcupvu0"]
 related: ["qvcupvu0", "cngtkkqx"]
