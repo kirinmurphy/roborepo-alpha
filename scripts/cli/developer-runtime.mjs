@@ -1,4 +1,4 @@
-import fs from "node:fs";
+import path from "node:path";
 import { appRoot, STATE_ROOT as stateRoot } from "./paths.mjs";
 import { collectGitContext } from "../../modules/developer-runtime/git.mjs";
 import {
@@ -459,10 +459,13 @@ function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporar
     seen.add(rootKey);
     // Read here, not taken from the scan: Git details collected after a checkout vanished report "not
     // a worktree", and a deleted worktree recorded as the main checkout would look like a deleted
-    // repository. Every discovered root had a .git, so one whose Git directory no longer resolves is
-    // being deleted: its kind is unknown, and it is not worth recording.
+    // repository. Every discovered root had a .git, so one that no longer resolves is being deleted and
+    // is not worth recording. Neither is one whose Git directory is `<common>/worktrees/<name>`, where
+    // Git keeps only linked worktrees, but which does not read as a worktree: Git's record of it is
+    // partly deleted. The path decides that, so it holds at every stage of the deletion.
     const checkout = project.projectRoot ? resolveGitDir(project.projectRoot) : null;
-    if (project.projectRoot && !(checkout && fs.existsSync(checkout.gitDir))) continue;
+    if (project.projectRoot && !checkout) continue;
+    if (checkout && !checkout.isWorktree && path.basename(path.dirname(checkout.gitDir)) === "worktrees") continue;
     try {
       recordRepositoryDiscovery({
         repositoryId,

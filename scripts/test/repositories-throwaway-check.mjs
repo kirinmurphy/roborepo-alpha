@@ -152,10 +152,12 @@ const home = disk({ "/Users/me": ["projects"], "/Volumes": ["Macintosh HD"], "/U
     "a linked worktree is never recorded as the main checkout");
   fs.rmSync(first, { recursive: true });
   // More worktrees, each caught mid-scan at a different point of being deleted, then gone.
+  const adminDir = (dir) => path.join(projects, "main", ".git", "worktrees", path.basename(dir));
   const deletions = {
     "folder gone": (dir) => fs.rmSync(dir, { recursive: true }),
     ".git gone, folder left": (dir) => fs.rmSync(path.join(dir, ".git")),
-    "Git's own record gone": (dir) => fs.rmSync(path.join(projects, "main", ".git", "worktrees", path.basename(dir)), { recursive: true }),
+    "Git's record gone": (dir) => fs.rmSync(adminDir(dir), { recursive: true }),
+    "Git's record partly gone": (dir) => fs.rmSync(path.join(adminDir(dir), "commondir")),
   };
   for (const [stage, remove] of Object.entries(deletions)) {
     const dir = linkedWorktree("second");
