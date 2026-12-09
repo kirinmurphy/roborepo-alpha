@@ -84,7 +84,7 @@ function place(word, { cwd, home }) {
 
 // The path with every link in its parent folders followed. The last part is left as it is, because
 // deleting a link removes the link, unless a trailing slash or dot makes it the folder behind it.
-function physicalPath(absolute) {
+export function physicalPath(absolute) {
   const parts = absolute.split('/').filter(Boolean)
   const followLast = /(?:\/|\/\.|\/\.\.)$/.test(absolute)
   let current = '/'

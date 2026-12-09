@@ -78,6 +78,8 @@ done < <(manifest_rows "${harness_id}")
 if [[ "${harness_id}" == "claude" ]]; then
   strip_package_hooks
   remove_mcp_servers
+elif node "${repo_root}/scripts/cli/harness-host-service.mjs" supports "${harness_id}" 2>/dev/null; then
+  : # Its hooks go with remove_host_service_settings below, its permissions and MCP servers with the root config.
 else
   echo "unsupported: hooks.write has no ${harness_id} adapter yet — hooks/permissions were not withdrawn" >&2
   echo "unsupported: mcp.remove has no ${harness_id} adapter yet — MCP entries were not withdrawn" >&2

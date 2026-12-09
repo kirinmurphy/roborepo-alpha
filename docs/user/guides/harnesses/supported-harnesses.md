@@ -160,6 +160,9 @@ What is different about OpenCode:
 - **Keep `opencode.json` plain JSON.** OpenCode accepts comments, but RoboRepo cannot rewrite them;
   it leaves a file with comments or trailing commas unchanged and says so. An `opencode.jsonc`
   beside it gets a warning, since OpenCode reads both.
+- **Credential files are refused to file tools, not to every command.** OpenCode has no shell sandbox,
+  so the denied files (`.env`, SSH keys, and the rest) are blocked for its read tool, while a shell
+  command such as `cat .env`, or its search tool, can still reach them.
 - **Session titles** follow the plan stage on the first plan command in a session. Once OpenCode has
   titled a session itself, RoboRepo leaves that title alone.
 - **The Claude Agent route is not yet verified live.** OpenCode's source gives Claude Code only

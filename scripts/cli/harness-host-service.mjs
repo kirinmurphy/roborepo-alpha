@@ -3,6 +3,7 @@
 // cannot import the registry themselves.
 //
 //   node harness-host-service.mjs install|remove [--dry-run] [<harness id>]
+//   node harness-host-service.mjs supports <harness id>   exit 0 when that provider has the group
 //   node harness-host-service.mjs check   prints "<ok|warn|fail><TAB><message>" per finding, for
 //                                          each provider whose harness home exists
 
@@ -36,8 +37,10 @@ if (isMainModule(import.meta.url)) {
     const dryRun = args.includes("--dry-run");
     const id = args.slice(1).find((arg) => !arg.startsWith("--")) ?? null;
     runHostService(action, { dryRun, id });
+  } else if (action === "supports") {
+    process.exit(hostServiceProviders(args[1]).length ? 0 : 1);
   } else {
-    console.error("usage: harness-host-service.mjs install|remove [--dry-run] [<harness id>] | check");
+    console.error("usage: harness-host-service.mjs install|remove [--dry-run] [<harness id>] | supports <harness id> | check");
     process.exit(2);
   }
 }

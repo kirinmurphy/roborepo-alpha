@@ -86,9 +86,10 @@ const minimizer = `node "${path.join(repoRoot, "globals/harnesses/codex/hooks/mi
 let putCalls = [];
 let titleUpdates = [];
 let sessionTitle;
-function plugin({ env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs, cwd = work } = {}) {
+const rendered = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
+function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs, cwd = work } = {}) {
   return createRoborepoPlugin({
-    options: { env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"] },
+    options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
     coreDir,
     gitHooksDir,
@@ -101,11 +102,14 @@ function plugin({ env = backstop, boundary = "ask", coreDir = safeguards, timeLi
   }).hooks;
 }
 
-// The host's order for one shell call: shell.create.before, then the permission check.
+// The host's order for one shell call: the tool hook, shell.create.before, then the permission check.
+let calls = 0;
 async function shell(hooks, command, { effect = "ask", resources, cwd = work } = {}) {
+  const id = `call-${(calls += 1)}`;
+  await hooks["tool.execute.before"]({ tool: "shell", id, sessionID: "s1", input: { command } });
   const create = { command, cwd, env: {} };
   await hooks["shell.create.before"](create);
-  const event = { sessionID: "s1", action: "shell", resources: resources ?? command.split(/\s*&&\s*/), source: { type: "tool", id: "x" }, effect };
+  const event = { sessionID: "s1", action: "shell", resources: resources ?? command.split(/\s*&&\s*/), source: { type: "tool", id }, effect };
   await hooks["permission.evaluate"](event);
   return { event, create };
 }
@@ -180,8 +184,26 @@ try {
     assert.equal(elsewhere.effect, "deny", "a delete run in another checkout is not in the session's repo");
     // Two sessions starting the same command at once: both folders have to pass.
     const twice = plugin();
-    await twice["shell.create.before"]({ command: "rm twin.txt", cwd: sibling, env: {} });
-    assert.equal((await shell(twice, "rm twin.txt")).event.effect, "deny", "an ambiguous folder takes the stricter answer");
+    await twice["tool.execute.before"]({ tool: "shell", id: "twin", sessionID: "s1", input: {} });
+    for (const cwd of [work, sibling]) await twice["shell.create.before"]({ command: "rm twin.txt", cwd, env: {} });
+    const twin = { sessionID: "s1", action: "shell", resources: ["rm twin.txt"], source: { type: "tool", id: "twin" }, effect: "ask" };
+    await twice["permission.evaluate"](twin);
+    assert.equal(twin.effect, "deny", "an ambiguous folder takes the stricter answer");
+    // An earlier command never counts against a later one.
+    const later = plugin();
+    assert.equal((await shell(later, "git add . && git push origin feat")).event.effect, "deny");
+    assert.equal((await shell(later, "git push origin feat")).event.effect, "allow", "the same push run alone next is allowed");
+    assert.equal((await shell(later, "git status && git push origin main", { effect: "allow" })).event.effect, "deny");
+    assert.equal((await shell(later, "git status", { effect: "allow" })).event.effect, "allow", "a command that was part of a refused one runs alone");
+    assert.equal((await shell(later, "rm a.txt", { cwd: sibling })).event.effect, "deny");
+    assert.equal((await shell(later, "rm a.txt")).event.effect, "allow", "a delete refused in a sibling checkout is judged afresh in the repo");
+    // A saved "always allow" does not lift the conditions; a person's own allow on the row does.
+    assert.equal((await shell(plugin(), comment, { effect: "allow" })).event.effect, "deny", "an allowed gh write still needs the bot identity");
+    assert.equal((await shell(plugin(), "rm -rf /etc/x", { effect: "allow" })).event.effect, "deny", "an allowed delete still has to stay in the repo");
+    assert.equal((await shell(plugin({ options: { guardedCommands: { ...rendered.guardedCommands, github: [] } } }), comment, { effect: "allow" })).event.effect, "allow", "a row the person allows is not guarded");
+    for (const command of ["gh repo fork", "gh auth logout"]) {
+      assert.equal((await shell(plugin({ env: identity }), command)).event.effect, "ask", `${command} is not a post-to-github command, so its ask stands`);
+    }
     assert.equal((await shell(plugin(), "rm README.md", { cwd: protectedCheckout })).event.effect, "deny", "rm in a checkout on main is denied (the core asks)");
   }
 
@@ -207,6 +229,22 @@ try {
     const planted = { sessionID: "s1", action: "edit", resources: [path.join(work, ".opencode", "plugins", "x.js")], effect: "allow" };
     await hooks["permission.evaluate"](planted);
     assert.equal(planted.effect, "deny", "planting OpenCode project config is denied");
+    fs.symlinkSync(path.join(work, ".git"), path.join(work, "g"));
+    fs.mkdirSync(path.join(work, ".opencode"), { recursive: true });
+    fs.symlinkSync(path.join(work, ".opencode"), path.join(work, "oc"));
+    fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".ssh", "key"), "PRIVATE");
+    // No file is named .env: an agent's sandbox may refuse to create or delete one.
+    fs.symlinkSync(path.join(home, ".ssh", "key"), path.join(work, "settings.txt"));
+    const file = async (action, resource, effect) => {
+      const event = { sessionID: "s1", action, resources: [resource], effect };
+      await hooks["permission.evaluate"](event);
+      return event.effect;
+    };
+    for (const target of [".GIT/config", ".git/hooks/pre-push", "g/config", "oc/x.js", "opencode.json", "OpenCode.JSONC"]) assert.equal(await file("edit", target, "allow"), "deny", `edit ${target} is denied`);
+    for (const target of [".env", "settings.txt", "sub/id_rsa", "server.pem", path.join(work, ".env")]) assert.equal(await file("read", target, "allow"), "deny", `read ${target} is denied`);
+    assert.equal(await file("edit", "src.js", "ask"), "ask", "a person's ask on edits stands inside the repo");
+    assert.equal(await file("read", ".env.example", "ask"), "ask", "and so does OpenCode's own ask");
     const ordinary = { sessionID: "s1", action: "edit", resources: [path.join(work, "src.js")], effect: "allow" };
     await hooks["permission.evaluate"](ordinary);
     assert.equal(ordinary.effect, "allow", "an ordinary edit in the repo is allowed");
@@ -246,6 +284,11 @@ try {
     fs.writeFileSync(path.join(work, "sub", "CLAUDE.md"), "sub rules");
     fs.writeFileSync(path.join(work, "CLAUDE.md"), "ignored: AGENTS.md wins in its folder");
     assert.deepEqual(repoInstructionFiles(path.join(work, "sub")).map((f) => f.relative), ["AGENTS.md", path.join("sub", "CLAUDE.md")], "AGENTS.md, else CLAUDE.md, repo root first");
+
+    const linked = path.join(tmp, "linked-instructions");
+    git(tmp, "init", "-q", linked);
+    fs.symlinkSync(path.join(home, ".ssh", "key"), path.join(linked, "AGENTS.md"));
+    assert.deepEqual(repoInstructionFiles(linked), [], "an instruction file that links out of the repo is not read");
 
     const title = `node "${path.join(repoRoot, "scripts/cli/main.mjs")}" plans session-title --harness opencode`;
     writeSidecar({
@@ -287,7 +330,9 @@ try {
     try {
       await pluginEntry.setup(ctx);
       assert.deepEqual(registered.map(([name]) => name).sort(), ["permission.evaluate", "session.experimental.idle", "session.prompt", "shell.create.before", "tool.execute.after", "tool.execute.before"], "every hook registers under OpenCode's domain and name");
-      assert.equal(JSON.parse(fs.readFileSync(statusFile, "utf8")).instructionsApi, true, "setup records that the instructions API exists");
+      const status = JSON.parse(fs.readFileSync(statusFile, "utf8"));
+      assert.equal(status.instructionsApi, true, "setup records that the instructions API exists");
+      assert.ok(status.hooks.includes("permission.evaluate") && status.node, "and the hooks and Node the safeguards need");
     } finally {
       fs.rmSync(statusFile, { force: true });
     }

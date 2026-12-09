@@ -22,6 +22,7 @@
     "roborepo": { "path": "~/.config/opencode/roborepo", "kind": "directory" },
     "hooks": { "path": "~/.config/opencode/roborepo/hooks.json", "kind": "file" },
     "plugin": { "path": "~/.config/opencode/roborepo/plugin", "kind": "directory" },
+    "gitHooks": { "path": "~/.config/opencode/roborepo/git-hooks", "kind": "directory" },
     "safeguards": { "path": "~/.config/opencode/roborepo/safeguards", "kind": "directory" },
     "pluginStatus": { "path": "~/.config/opencode/roborepo/status.json", "kind": "file" }
   },

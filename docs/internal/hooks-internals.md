@@ -415,15 +415,15 @@ OpenCode 2 runs hooks only as in-process plugins, so RoboRepo ships one:
 `roborepo-plugin.mjs`, which holds the logic), installed to `~/.config/opencode/roborepo/plugin/`
 with the safeguards core beside it in `roborepo/safeguards/`, the agent git hooks in
 `roborepo/git-hooks/`, and the hooks sidecar `roborepo/hooks.json`. `opencode.json` lists it as
-`{ "package": "./roborepo/plugin", "options": { env, repoWriteBoundary, temporaryLocations } }`;
-the permission render fills the last two and packages' config patches the first.
+`{ "package": "./roborepo/plugin", "options": { ... } }`. Packages' config patches fill `options.env`;
+the permission render fills the rest (`opencodePluginOptions`).
 
 | OpenCode event | What the plugin does |
 | --- | --- |
 | `tool.execute.before` | Records the call id and tool, for `external_directory`; runs sidecar `PreToolUse` hooks |
 | `shell.create.before` | Adds `options.env` to the shell; runs sidecar `ShellRewrite` hooks (the minimizer) with `Bash` input and applies `updatedInput.command`, or stops the command on a `deny`; records the command and folder for the permission check that follows |
 | `permission.evaluate` `shell` | The core's push decision on the whole command, then the guarded-request conditions below |
-| `permission.evaluate` `read`, `edit` | The core's write-scope decision per path; a write the core leaves alone to `opencode.json(c)`, `.opencode/`, or `.git/` is denied |
+| `permission.evaluate` `read`, `edit` | Only refuses: a file a denied row names (by its real path, so a link does not pass), a core `deny` or `ask`, and a write the core leaves alone inside the repo (`opencode.json(c)`, `.opencode/`, `.git/`). A core `allow` means "inside the repo", not permission, so an ask OpenCode or the person set stands |
 | `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
 | `tool.execute.after` | Sidecar `PostToolUse` hooks |
 | `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |
@@ -437,12 +437,12 @@ variables, so a core `ask` is a `deny` and the bot check reads the agent shell's
 | Core answers | Plugin answers |
 | --- | --- |
 | `deny`, or `ask` | `deny`, on any request |
-| `allow` or `defer` | On a guarded request (a static `ask` for `git push`, `gh`, `rm`, `git rm`, or outside-repo access), `allow` only when its condition holds, else `deny`. On any other request, `allow` for a core `allow` and nothing for `defer` |
+| `allow` or `defer` | On a guarded request (a command of the `push-code`, `post-to-github`, or `delete-files` row while the person has it at `ask`, or outside-repo access), `allow` only when its condition holds, else `deny`, even where a saved "always allow" made OpenCode's own answer `allow`. On any other shell request, `allow` for a core `allow` and nothing for `defer` |
 
 | Guarded request | Condition for `allow` |
 | --- | --- |
 | `git push` | The core allowed it (a verified push with `core.hooksPath` pointing at `roborepo/git-hooks` in the shell variables) |
-| `gh` | The shell variables carry the identity package's full set: `GIT_CONFIG_KEY_1=include.path` and its value, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN` |
+| `gh` writes (`post-to-github`) | The shell variables carry the identity package's full set: `GIT_CONFIG_KEY_1=include.path` and its value, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN` |
 | `rm`, `git rm` | Every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused |
 | Any of these beside another command | Never, except `cd` beside a push or `gh`; a delete after a `cd` is refused, because its paths move |
 
@@ -452,7 +452,7 @@ start, times out (10 s), or prints nothing readable is skipped: those hooks guar
 
 **Repo instructions.** With project config off OpenCode loads no repo `AGENTS.md` or `CLAUDE.md`.
 On a session's first prompt the plugin reads, in each folder from the repo root down to the
-session's folder, `AGENTS.md` or else `CLAUDE.md`, and adds each with
+session's folder, `AGENTS.md` or else `CLAUDE.md` (never a link out of the repo), and adds each with
 `session.instructions.entry.put({ sessionID, key, value })`, nearest folder last. The key is `roborepo-` and the path, lower-cased with other characters as `-`, since OpenCode accepts only `^[a-z0-9][a-z0-9._-]*$`.
 That API is experimental: setup records in `roborepo/status.json` whether it exists, and doctor
 warns when it does not.
@@ -502,7 +502,7 @@ edits. So for the ten hooks those commands fire (`pre-push`, `pre-merge-commit`,
 
 | Check | Why |
 | --- | --- |
-| The real path of the Git common directory is a line of `roborepo-trusted-git-hooks` beside the agent hooks folder (`~/.claude/roborepo-trusted-git-hooks`) | `roborepo git trust` writes it, outside the sandbox and behind a prompt; agents cannot write a harness home. One entry covers every worktree |
+| The real path of the Git common directory is a line of `roborepo-trusted-git-hooks` beside the agent hooks folder (`~/.claude/roborepo-trusted-git-hooks`, `~/.config/opencode/roborepo/roborepo-trusted-git-hooks`) | `roborepo git trust` writes it, outside the sandbox and behind a prompt; agents cannot write a harness home. One entry covers every worktree |
 | The checkout's top level is a `worktree` entry of `git worktree list --porcelain -z` (real paths compared), and neither side holds a newline | A `.git` file or link can name any Git directory; Git builds that list only from the common directory and each worktree's own record |
 | The top level is outside the folders every session's sandbox may write: `/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `<home>/.roborepo/scratch`, `<home>/Library/Application Support/Claude/side-session-notes` | An agent in another session could create or recreate a recorded worktree there. `agent-git-hook-trust-check.mjs` keeps the list covering the manifest's `temporaryLocations` |
 

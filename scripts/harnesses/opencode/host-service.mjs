@@ -24,6 +24,8 @@ export const SERVICE_SWITCHES = Object.freeze({
 });
 
 const TIMEOUT_MS = 15000;
+// The plugin hooks the safeguards need; the rest carry titles, telemetry, and repo instructions.
+const SAFEGUARD_HOOKS = ["permission.evaluate", "shell.create.before", "tool.execute.before"];
 
 function run(executable, args) {
   return execFileSync(executable, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: TIMEOUT_MS, windowsHide: true });
@@ -80,10 +82,11 @@ export function removeServiceSwitches(executable, { dryRun = false } = {}) {
   });
 }
 
-// Deletes what install rows cannot: the hooks sidecar, which packages merge into, and the status file
-// the plugin writes. Both sit in roborepo/, a folder only RoboRepo uses; it goes too once empty.
-export function removePluginState({ hooks, status, roborepo }, { dryRun = false } = {}) {
-  const lines = [hooks, status].filter((file) => fs.existsSync(file)).map((file) => {
+// Deletes what install rows cannot: the hooks sidecar, which packages merge into, the status file the
+// plugin writes, and the `roborepo git trust` list. All sit in roborepo/, a folder only RoboRepo
+// uses; it goes too once empty.
+export function removePluginState({ hooks, status, trustedGitHooks, roborepo }, { dryRun = false } = {}) {
+  const lines = [hooks, status, trustedGitHooks].filter((file) => fs.existsSync(file)).map((file) => {
     if (!dryRun) fs.rmSync(file);
     return `${dryRun ? "would remove" : "remove"}: ${file}`;
   });
@@ -133,6 +136,9 @@ export function checkOpencodeSafeguards(executable, { paths, readConfig, hasPlug
   const alternate = alternateConfigWarning(paths.alternateConfig);
   if (alternate) add("warn", alternate.replace(/^warn: /, "OpenCode: "));
   const status = readStatus(paths.status);
+  if (status && !status.node) add("fail", "OpenCode: the RoboRepo plugin found no node on the PATH OpenCode runs with, so every checked call is refused. Put Node on it (opencode service set env PATH ...), then restart OpenCode");
+  const missingHooks = SAFEGUARD_HOOKS.filter((name) => status && !(status.hooks ?? []).includes(name));
+  if (missingHooks.length) add("fail", `OpenCode: this release does not offer the ${missingHooks.join(", ")} hook, so RoboRepo's safeguards do not run; only the rendered permissions hold`);
   if (status?.instructionsApi === false) add("warn", "OpenCode: this release has no session instructions API, so repos' AGENTS.md and CLAUDE.md are not added to sessions");
   return findings;
 }

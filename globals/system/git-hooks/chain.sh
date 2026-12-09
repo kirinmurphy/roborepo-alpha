@@ -67,15 +67,26 @@ roborepo_in_temporary_folder() {
   return 1
 }
 
+# The same, for each folder roborepo_repo_trusted found that may be the home folder.
+roborepo_in_any_temporary_folder() {
+  roborepo_in_temporary_folder "$1" "$home" \
+    || roborepo_in_temporary_folder "$1" "$home_above" \
+    || roborepo_in_temporary_folder "$1" "$home_top"
+}
+
 # Succeeds when the current checkout belongs to a repository listed in the trust file beside this
 # hooks folder, is a worktree Git records for it, and is outside the temporary folders.
 roborepo_repo_trusted() {
-  # The harness home is this hooks folder's parent, and the home folder the one above it. `..` is
-  # applied before links are resolved, so a linked ~/.claude still yields the real home folder.
   hooks_dir=$(dirname "$0")
   trust_file="$hooks_dir/../roborepo-trusted-git-hooks"
   [ -r "$trust_file" ] || return 1
+  # The home folder is two folders up (~/.claude/git-hooks) or four
+  # (~/.config/opencode/roborepo/git-hooks). Which one is not worth guessing: a checkout in a
+  # temporary folder of any of them is refused. `..` is applied before links are resolved, so a
+  # linked ~/.claude still yields the real home folder.
   home=$(roborepo_real_dir "$hooks_dir/../..") || return 1
+  home_above=$(roborepo_real_dir "$hooks_dir/../../..") || return 1
+  home_top=$(roborepo_real_dir "$hooks_dir/../../../..") || return 1
 
   common=$(roborepo_one_line git rev-parse --git-common-dir 2>/dev/null </dev/null) || return 1
   common=$(roborepo_real_dir "$common") || return 1
@@ -86,7 +97,7 @@ roborepo_repo_trusted() {
   # own record.
   top=$(roborepo_one_line git rev-parse --show-toplevel 2>/dev/null </dev/null) || return 1
   top=$(roborepo_real_dir "$top") || return 1
-  roborepo_in_temporary_folder "$top" "$home" && return 1
+  roborepo_in_any_temporary_folder "$top" && return 1
   # Git prints a recorded path that holds a newline unquoted, which would split it into a fragment
   # a forged folder could sit at. With -z each field ends in NUL; tr turns those into line ends and
   # any newline inside a field into SOH, and a field holding SOH is never a candidate.
@@ -99,9 +110,9 @@ roborepo_repo_trusted() {
         # A recorded path in a temporary folder, or under one through a linked parent, can be
         # replaced by any session with a link to a forged checkout elsewhere; it never counts.
         raw=${line#worktree }
-        roborepo_in_temporary_folder "$raw" "$home" && continue
+        roborepo_in_any_temporary_folder "$raw" && continue
         parent=$(roborepo_real_dir "$(dirname -- "$raw")") || continue
-        roborepo_in_temporary_folder "$parent" "$home" && continue
+        roborepo_in_any_temporary_folder "$parent" && continue
         candidate=$(roborepo_real_dir "$raw") || continue
         [ "$candidate" = "$top" ] && recorded=0
         ;;

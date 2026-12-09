@@ -70,8 +70,11 @@ export function mergeOpencodeConfig(repoText, localText, { warn = (message) => c
     return localText;
   }
   const merged = { ...repo, ...local.value };
+  // Once RoboRepo has rendered this file, its lists carry the person's settings, which the baseline
+  // does not: keep them, and let the permission render that follows an update refresh them.
+  const rendered = roborepoPluginIndex(local.value) !== -1;
   for (const key of ["permissions", "policies"]) {
-    if (repo[key] !== undefined) merged[key] = repo[key];
+    if (repo[key] !== undefined && !(rendered && Array.isArray(local.value[key]))) merged[key] = repo[key];
   }
   if (isPlainObject(repo.mcp) || isPlainObject(local.value.mcp)) {
     const servers = { ...(repo.mcp?.servers ?? {}), ...(local.value.mcp?.servers ?? {}) };

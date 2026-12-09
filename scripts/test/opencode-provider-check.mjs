@@ -19,7 +19,7 @@ process.env.ROBOREPO_STATE_ROOT = path.join(tmp, ".roborepo");
 
 const { getHarnessProvider } = await import("../harnesses/registry.mjs");
 const { detectHarnessProvider, meetsMinimumVersion } = await import("../harnesses/discovery.mjs");
-const { opencodePermissionLists, pathResource } = await import("../harnesses/opencode/permissions.mjs");
+const { opencodePermissionLists, pathResources } = await import("../harnesses/opencode/permissions.mjs");
 const { mergeOpencodeConfig, opencodeConfigEdit, ROBOREPO_PLUGIN_PACKAGE } = await import("../harnesses/opencode/config.mjs");
 const { parseOpencodeSession, locateOpencodeSession, loadSqlite } = await import("../harnesses/opencode/transcripts.mjs");
 const { applyConfigPatches, removeConfigPatches } = await import("../cli/package-config-patches.mjs");
@@ -46,7 +46,7 @@ for (const agentIdentityProviders of [[], ["github"]]) {
       for (const pattern of row.commands ?? []) assert.ok(policies.has(`shell:${pattern.join(" ")} *`), `${label}: ${row.id} ${pattern.join(" ")} is a policy`);
     } else {
       const action = row.tools.includes("Read") ? "read" : "edit";
-      for (const scopePath of row.paths) assert.ok(policies.has(`${action}:${pathResource(scopePath)}`), `${label}: ${row.id} ${scopePath} is a policy`);
+      for (const scopePath of row.paths) for (const resource of pathResources(scopePath)) assert.ok(policies.has(`${action}:${resource}`), `${label}: ${row.id} ${scopePath} is a policy`);
     }
   }
   // The guarded rows and the boundary are asks the plugin answers; none renders allow through the lift.
@@ -76,9 +76,23 @@ for (const agentIdentityProviders of [[], ["github"]]) {
   const index = (resource) => lists.permissions.findIndex((rule) => rule.action === "shell" && rule.resource === resource);
   assert.ok(index("git *") < index("git status *"), "git * precedes git status *");
 }
-assert.equal(pathResource("~/.ssh/**"), "*/.ssh/*");
-assert.equal(pathResource("//**/.env"), "*/.env");
-assert.equal(pathResource("//**/repo_plans/**"), "*/repo_plans/*");
+// Matched the way OpenCode 2.4.6 does (`*` spans folders, a trailing " *" is optional), over the names
+// it gives files: relative inside the session's folder, absolute outside it.
+{
+  const matches = (pattern, value) => {
+    let source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+    if (source.endsWith(" .*")) source = `${source.slice(0, -3)}( .*)?`;
+    return new RegExp(`^${source}$`, "si").test(value);
+  };
+  const { policies } = opencodePermissionLists(manifest, {}, { provider: opencode });
+  const denied = (resource) => policies.some((policy) => matches(policy.resource, resource));
+  for (const secret of [".env", ".env.local", ".env.ci.local", "api/.env", "/x/y/.env", "server.pem", "certs/server.pem", "/etc/x.pem", "id_rsa", "keys/id_ed25519", ".ssh/config", "/Users/a/.ssh/id", "/home/a/.aws/credentials"]) {
+    assert.ok(denied(`read:${secret}`), `reading ${secret} is denied`);
+  }
+  for (const plan of ["repo_plans/plans/a.md", "/w/repo_plans/plans/a.md"]) assert.ok(denied(`edit:${plan}`), `editing ${plan} is denied`);
+  for (const fine of ["read:src/env.js", "read:.env.example", "read:docs/pem.md", "edit:src/app.js", "shell:git push origin feat"]) assert.ok(!denied(fine), `${fine} is not denied`);
+  assert.ok(denied("shell:git push --force") && denied("shell:git push --force origin x"), "a force push is denied with and without arguments");
+}
 
 // --- the rendered config validates against OpenCode's schema ----------------------------------
 
@@ -116,7 +130,8 @@ assert.ok(validateJsonSchema(schema, { permissions: [{ action: "shell", resource
   const local = JSON.stringify({ model: "mine", plugins: ["other-plugin", { package: ROBOREPO_PLUGIN_PACKAGE, options: { env: { GIT_CONFIG_KEY_1: "include.path", GIT_CONFIG_VALUE_1: "/x" } } }], permissions: [{ action: "shell", resource: "*", effect: "allow" }] });
   const merged = JSON.parse(mergeOpencodeConfig(generated, local));
   assert.equal(merged.model, "mine", "the person's own keys win");
-  assert.deepEqual(merged.permissions, JSON.parse(generated).permissions, "RoboRepo owns permissions");
+  assert.deepEqual(merged.permissions, JSON.parse(local).permissions, "lists RoboRepo already rendered, with the person's settings, survive a baseline merge");
+  assert.deepEqual(JSON.parse(mergeOpencodeConfig(generated, '{"model":"mine"}')).permissions, JSON.parse(generated).permissions, "a file RoboRepo has not rendered yet gets the baseline's");
   assert.equal(merged.plugins[0], "other-plugin", "other plugin entries stay where they were");
   const env = merged.plugins[1].options.env;
   assert.equal(env.GIT_CONFIG_KEY_0, "core.hooksPath", "the baseline's backstop variables join the entry");
@@ -256,7 +271,13 @@ if (args[0] === "plugin" && args[1] === "list") process.stdout.write(process.env
   fs.writeFileSync(paths.rootConfig, "{}");
   assert.match(failures().join("\n"), /does not list the RoboRepo plugin/, "a missing plugin entry fails");
   fs.writeFileSync(paths.rootConfig, generated);
-  fs.writeFileSync(paths.status, JSON.stringify({ instructionsApi: false }));
+  const healthy = { node: "/usr/bin/node", hooks: ["permission.evaluate", "shell.create.before", "tool.execute.before"] };
+  fs.writeFileSync(paths.status, JSON.stringify({ ...healthy, node: null }));
+  assert.match(failures().join("\n"), /found no node/, "a plugin without Node fails");
+  fs.writeFileSync(paths.status, JSON.stringify({ ...healthy, hooks: ["session.prompt"] }));
+  assert.match(failures().join("\n"), /does not offer the permission\.evaluate/, "a release without the permission hook fails");
+  fs.writeFileSync(paths.status, JSON.stringify({ ...healthy, instructionsApi: false }));
+  assert.deepEqual(failures(), []);
   assert.ok(opencode.adapters.hostService.check({ executable, paths, retryDelayMs: 0 }).some((f) => f.level === "warn" && /no session instructions API/.test(f.message)), "a missing instructions API is a warning");
   fs.writeFileSync(paths.alternateConfig, "{}");
   assert.ok(opencode.adapters.hostService.check({ executable, paths, retryDelayMs: 0 }).some((f) => f.level === "warn" && /opencode\.jsonc also exists/.test(f.message)), "an opencode.jsonc beside opencode.json is a warning");

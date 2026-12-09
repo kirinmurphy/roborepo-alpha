@@ -5,8 +5,8 @@ import { harnessHome, repoRoot, rootConfigActive } from "./paths.mjs";
 import { hookFilePath } from "./hook-composition.mjs";
 import { compareHookReadiness, fragmentHooks } from "../harnesses/hook-readiness.mjs";
 import { hookRecordsFromFile } from "../harnesses/root-config-hooks.mjs";
-import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
-import { hasHarnessPath, resolveHarnessPath } from "../harnesses/paths.mjs";
+import { getHarnessProvider } from "../harnesses/registry.mjs";
+import { LIVE_RULE_FILES } from "./config-live-rules.mjs";
 import { slashCommandLiveDir } from "./skill-command-config.mjs";
 import { stateSkillsDir, telemetryDir } from "./state-paths.mjs";
 import { packageRuntimeAssetDestination } from "./package-runtime-assets.mjs";
@@ -17,10 +17,6 @@ import { requiredClosure } from "./package-graph.mjs";
 
 const CLAUDE_SETTINGS = path.join(os.homedir(), ".claude", "settings.json");
 const CODEX_CONFIG = path.join(os.homedir(), ".codex", "config.toml");
-const LIVE_RULE_FILES = Object.fromEntries(listHarnessProviders()
-  .filter((provider) => hasHarnessPath(provider.manifest, "rules"))
-  .map((provider) => [provider.id, resolveHarnessPath(provider.manifest, "rules")]));
-
 function harnessInstalled(harness) {
   return typeof harnessHome[harness] === "string" && fs.existsSync(harnessHome[harness]);
 }
@@ -196,7 +192,7 @@ function probePackageRuntimeAsset(component, desired, pkg) {
 // componentResource() strips entrypoints down to { type, id } for the generic component list, so
 // the probe must read them from the package's raw (pre-normalization) resources instead.
 function skillCommandNamesByHarness(pkg, skillId) {
-  const byHarness = { claude: [], codex: [] };
+  const byHarness = Object.fromEntries(knownHarnessIds().map((id) => [id, []]));
   const resource = (pkg?.resources || []).find((r) => r.type === "skill" && r.id === skillId);
   for (const entrypoint of resource?.entrypoints || []) {
     if (entrypoint.type !== "slash-command") continue;

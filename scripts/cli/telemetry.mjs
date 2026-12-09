@@ -1547,7 +1547,7 @@ function cachedTranscriptTitle(sessionId, harness) {
   if (!hasHarnessProvider(harness)) return null;
   const adapters = getHarnessProvider(harness).adapters;
   const p = adapters.transcripts.locate(sessionId);
-  const t = p ? adapters.transcripts.parse(p, { includeHeavyTurns: true }).title : null;
+  const t = p ? adapters.transcripts.parse(p, { sessionId, includeHeavyTurns: true }).title : null;
   if (t) _titleCache.set(sessionId, t);
   return t;
 }
@@ -1650,7 +1650,7 @@ function sessionReportRows({ id, harness }) {
 // read warnings) plus the report-global testing summary, so deriveSessionFindings() can emit the
 // deterministic "what happened" prose alongside the transcript facts. When a caller has no report
 // in scope, findings are simply omitted — the transcript path still works unchanged.
-function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRows = null }) {
+export function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRows = null }) {
   const adapters = getHarnessProvider(harness).adapters;
   const transcriptPath = adapters.transcripts.locate(id);
   const findings = reportRows
@@ -1666,7 +1666,7 @@ function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRo
       spool_context: spoolContext,
     };
   }
-  const { heavyTurns, title } = adapters.transcripts.parse(transcriptPath, { includeHeavyTurns: true });
+  const { heavyTurns, title } = adapters.transcripts.parse(transcriptPath, { sessionId: id, includeHeavyTurns: true });
   return {
     found: true,
     session_id: id,

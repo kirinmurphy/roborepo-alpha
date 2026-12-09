@@ -17,10 +17,10 @@
 
 import { resolveBehaviors, resolveArbitraryCommands, temporaryLocationPaths } from "../permissions-render.mjs";
 
-// Rows whose `ask` the RoboRepo plugin answers itself (allow or deny), so no static ask survives an
-// unattended `opencode run --auto`. Listed here for the per-harness note, not to change the render:
-// they render as plain asks, which hold if the plugin fails to load.
-export const PLUGIN_ANSWERED_ROWS = Object.freeze(["push-code", "post-to-github", "delete-files", "repo-write-boundary"]);
+// The command rows whose `ask` the RoboRepo plugin answers itself (allow or deny), so no static ask
+// survives an unattended `opencode run --auto`, by the plugin's name for each. They render as plain
+// asks, which hold if the plugin fails to load.
+const PLUGIN_ANSWERED_ROWS = Object.freeze({ push: "push-code", github: "post-to-github", delete: "delete-files" });
 
 const TOOL_ACTIONS = { Read: "read", Write: "edit", Edit: "edit" };
 
@@ -63,14 +63,14 @@ export function opencodePermissionLists(manifest, overrides = {}, { agentIdentit
   }
   for (const [scope, action] of [[readScope, "read"], [writeScope, "edit"]]) {
     if (scope === "allow" || !gateOpen(action)) continue;
-    for (const folder of temporary) rule(action, pathResource(`${folder}/**`), scope);
+    for (const folder of temporary) for (const resource of pathResources(`${folder}/**`)) rule(action, resource, scope);
   }
 
   // 4. Path-scoped rows with their own paths (read-secrets, edit-plans-store).
   for (const row of rows.filter((r) => r.kind === "tools-scoped" && r.pathsFrom !== "temporaryLocations")) {
     if (row.bucket === "allow") continue;
     for (const action of actionsFor(row.tools)) {
-      for (const scopePath of row.paths ?? []) rule(action, pathResource(scopePath), row.bucket);
+      for (const scopePath of row.paths ?? []) for (const resource of pathResources(scopePath)) rule(action, resource, row.bucket);
     }
   }
   for (const row of rows.filter((r) => r.kind === "tools" && r.bucket !== "allow")) {
@@ -104,19 +104,36 @@ export function renderOpencodePermissions(current, lists, { readConfig, warn = (
   return `${JSON.stringify({ ...value, permissions: lists.permissions, policies: lists.policies }, null, 2)}\n`;
 }
 
+// The settings the plugin reads beside the lists, from the same resolved rows.
+export function opencodePluginOptions(manifest, overrides = {}, { agentIdentityProviders = [], provider = null } = {}) {
+  const rows = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders, provider });
+  const rowOf = (id) => rows.find((row) => row.id === id);
+  const denied = rows.filter((row) => row.kind === "tools-scoped" && row.bucket === "deny" && row.pathsFrom !== "temporaryLocations");
+  return {
+    repoWriteBoundary: rowOf("repo-write-boundary")?.bucket ?? "ask",
+    temporaryLocations: temporaryLocationPaths(manifest, "opencode"),
+    guardedCommands: Object.fromEntries(Object.entries(PLUGIN_ANSWERED_ROWS).map(([name, id]) => [name, rowOf(id)?.bucket === "ask" ? rowOf(id).commands : []])),
+    deniedFiles: Object.fromEntries(["read", "edit"].map((action) => [action, [...new Set(denied
+      .filter((row) => actionsFor(row.tools).includes(action))
+      .flatMap((row) => row.paths ?? [])
+      .flatMap(pathResources))]])),
+  };
+}
+
 function actionsFor(tools = []) {
   return [...new Set(tools.map((tool) => TOOL_ACTIONS[tool]).filter(Boolean))];
 }
 
-// A manifest path pattern as an OpenCode resource: `~/` and Claude's `//` absolute anchor become a
-// leading `*/` or `/`, and `**` becomes `*`, which already spans folders.
-export function pathResource(scopePath) {
-  let resource = scopePath;
-  if (resource === "~" || resource.startsWith("~/")) resource = `*/${resource.slice(2)}`;
-  else if (resource.startsWith("//")) resource = `/${resource.slice(2)}`;
-  resource = resource.replace(/\*\*/g, "*").replace(/\*(\/\*)+/g, "*");
-  if (resource.startsWith("/*/")) resource = resource.slice(1);
-  return resource;
+// A manifest path pattern as OpenCode resources. `**` becomes `*`, which already spans folders. A
+// pattern that can match anywhere (`~/x`, or Claude's `//**/x` anchor) renders twice, as `x` and
+// `*/x`: OpenCode names a file inside the session's folder relative to it, so a repo's top-level .env
+// is just `.env`.
+export function pathResources(scopePath) {
+  const collapse = (text) => text.replace(/\*\*/g, "*").replace(/\*(\/\*)+/g, "*");
+  const anywhere = /^(?:~\/|\/\/\*\*\/)(.+)$/.exec(scopePath);
+  if (!anywhere) return [collapse(scopePath.replace(/^\/\//, "/"))];
+  const rest = collapse(anywhere[1]);
+  return rest.startsWith("*") ? [rest] : [rest, `*/${rest}`];
 }
 
 function unique(rules) {

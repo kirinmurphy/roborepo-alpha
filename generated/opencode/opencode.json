@@ -15,7 +15,103 @@
           "/private/tmp",
           "/private/var/folders/*/*/T",
           "~/.roborepo/scratch"
-        ]
+        ],
+        "guardedCommands": {
+          "push": [
+            [
+              "git",
+              "push"
+            ]
+          ],
+          "github": [
+            [
+              "gh",
+              "pr",
+              "comment"
+            ],
+            [
+              "gh",
+              "pr",
+              "edit"
+            ],
+            [
+              "gh",
+              "pr",
+              "ready"
+            ],
+            [
+              "gh",
+              "pr",
+              "review"
+            ],
+            [
+              "gh",
+              "pr",
+              "close"
+            ],
+            [
+              "gh",
+              "pr",
+              "reopen"
+            ],
+            [
+              "gh",
+              "issue",
+              "create"
+            ],
+            [
+              "gh",
+              "issue",
+              "comment"
+            ]
+          ],
+          "delete": [
+            [
+              "rm"
+            ],
+            [
+              "git",
+              "rm"
+            ]
+          ]
+        },
+        "deniedFiles": {
+          "read": [
+            ".ssh/*",
+            "*/.ssh/*",
+            ".aws/*",
+            "*/.aws/*",
+            ".gnupg/*",
+            "*/.gnupg/*",
+            ".config/gcloud/*",
+            "*/.config/gcloud/*",
+            "Library/Keychains/*",
+            "*/Library/Keychains/*",
+            ".env",
+            "*/.env",
+            ".env.local",
+            "*/.env.local",
+            ".env.*.local",
+            "*/.env.*.local",
+            ".env.development",
+            "*/.env.development",
+            ".env.production",
+            "*/.env.production",
+            ".env.staging",
+            "*/.env.staging",
+            ".env.test",
+            "*/.env.test",
+            "*.pem",
+            "id_rsa",
+            "*/id_rsa",
+            "id_ed25519",
+            "*/id_ed25519"
+          ],
+          "edit": [
+            "repo_plans/*",
+            "*/repo_plans/*"
+          ]
+        }
       }
     }
   ],
@@ -689,7 +785,17 @@
   "policies": [
     {
       "action": "tool.use",
+      "resource": "read:.ssh/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
       "resource": "read:*/.ssh/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:.aws/*",
       "effect": "deny"
     },
     {
@@ -699,7 +805,17 @@
     },
     {
       "action": "tool.use",
+      "resource": "read:.gnupg/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
       "resource": "read:*/.gnupg/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:.config/gcloud/*",
       "effect": "deny"
     },
     {
@@ -709,7 +825,17 @@
     },
     {
       "action": "tool.use",
+      "resource": "read:Library/Keychains/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
       "resource": "read:*/Library/Keychains/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:.env",
       "effect": "deny"
     },
     {
@@ -719,7 +845,17 @@
     },
     {
       "action": "tool.use",
+      "resource": "read:.env.local",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
       "resource": "read:*/.env.local",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:.env.*.local",
       "effect": "deny"
     },
     {
@@ -729,7 +865,17 @@
     },
     {
       "action": "tool.use",
+      "resource": "read:.env.development",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
       "resource": "read:*/.env.development",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:.env.production",
       "effect": "deny"
     },
     {
@@ -739,7 +885,17 @@
     },
     {
       "action": "tool.use",
+      "resource": "read:.env.staging",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
       "resource": "read:*/.env.staging",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:.env.test",
       "effect": "deny"
     },
     {
@@ -749,7 +905,12 @@
     },
     {
       "action": "tool.use",
-      "resource": "read:/*.pem",
+      "resource": "read:*.pem",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:id_rsa",
       "effect": "deny"
     },
     {
@@ -759,7 +920,17 @@
     },
     {
       "action": "tool.use",
+      "resource": "read:id_ed25519",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
       "resource": "read:*/id_ed25519",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:repo_plans/*",
       "effect": "deny"
     },
     {

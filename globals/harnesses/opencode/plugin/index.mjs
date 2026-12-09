@@ -29,7 +29,6 @@ export default {
     // OpenCode is a compiled Bun binary, so this process's executable is opencode, not Node.
     const nodePath = findNode()
     if (!nodePath) log('roborepo: no node on PATH; guarded calls are blocked')
-    writeStatus({ instructionsApi: typeof put === 'function', node: nodePath })
     const plugin = createRoborepoPlugin({
       options: ctx?.options ?? {},
       bridgeDecision,
@@ -43,6 +42,7 @@ export default {
       updateSession: typeof ctx?.session?.update === 'function' ? (input) => ctx.session.update(input) : null,
       putInstruction: typeof put === 'function' ? (input) => put(input) : null,
     })
+    const hooks = []
     for (const [name, handler] of Object.entries(plugin.hooks)) {
       const [domain, ...rest] = name.split('.')
       const register = ctx?.[domain]?.hook
@@ -51,7 +51,9 @@ export default {
         continue
       }
       register.call(ctx[domain], rest.join('.'), handler)
+      hooks.push(name)
     }
+    writeStatus({ instructionsApi: typeof put === 'function', node: nodePath, hooks })
   },
 }
 

@@ -17,7 +17,6 @@ import { resolveHarnessPath } from "../paths.mjs";
 import { stubAdapterGroups } from "../stub-adapter.mjs";
 import { isHooksMap, mergeHooksMap, unmergeHooksMap } from "../hooks-merge.mjs";
 import { hookRecordsFromFile } from "../root-config-hooks.mjs";
-import { resolveBehaviors, temporaryLocationPaths } from "../permissions-render.mjs";
 import {
   addOpencodeMcpServer,
   listOpencodeMcpServers,
@@ -30,7 +29,7 @@ import {
   ROBOREPO_PLUGIN_PACKAGE,
   AGENT_SHELL_ENV_KEY,
 } from "./config.mjs";
-import { opencodePermissionLists, renderOpencodePermissions } from "./permissions.mjs";
+import { opencodePermissionLists, opencodePluginOptions, renderOpencodePermissions } from "./permissions.mjs";
 import { checkOpencodeSafeguards, installServiceSwitches, removePluginState, removeServiceSwitches } from "./host-service.mjs";
 import { locateOpencodeSession, opencodeDatabasePath, parseOpencodeSession } from "./transcripts.mjs";
 import { opencodeSessionTitle } from "./session-title.mjs";
@@ -82,8 +81,7 @@ function wireCaptureHooks(hooksPath) {
 
 // --- permissions ------------------------------------------------------------------------------
 
-// Writes the permissions and policies lists, and gives the plugin entry the two settings it reads
-// beside them: the repo-write-boundary bucket and the temporary locations OpenCode may use.
+// Writes the permissions and policies lists, and the settings the plugin reads beside them.
 function renderPermissions(current, manifest, overrides = {}, _target, options = {}) {
   const lists = opencodePermissionLists(manifest, overrides, { agentIdentityProviders: options.agentIdentityProviders, provider: opencodeProvider });
   const rendered = renderOpencodePermissions(current, lists, { readConfig: readOpencodeConfig, refusalMessage });
@@ -95,12 +93,10 @@ function renderPermissions(current, manifest, overrides = {}, _target, options =
     config.plugins.push({ package: ROBOREPO_PLUGIN_PACKAGE });
     index = config.plugins.length - 1;
   }
-  const rows = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders: options.agentIdentityProviders, provider: opencodeProvider });
   const entry = config.plugins[index];
   entry.options = {
     ...(entry.options ?? {}),
-    repoWriteBoundary: rows.find((row) => row.id === "repo-write-boundary")?.bucket ?? "ask",
-    temporaryLocations: temporaryLocationPaths(manifest, "opencode"),
+    ...opencodePluginOptions(manifest, overrides, { agentIdentityProviders: options.agentIdentityProviders, provider: opencodeProvider }),
   };
   return `${JSON.stringify(config, null, 2)}\n`;
 }
@@ -211,6 +207,7 @@ export const opencodeProvider = defineHarnessProvider({
         ...removePluginState({
           hooks: resolveHarnessPath(opencodeManifest, "hooks"),
           status: resolveHarnessPath(opencodeManifest, "pluginStatus"),
+          trustedGitHooks: path.join(resolveHarnessPath(opencodeManifest, "roborepo"), "roborepo-trusted-git-hooks"),
           roborepo: resolveHarnessPath(opencodeManifest, "roborepo"),
         }, options),
       ],

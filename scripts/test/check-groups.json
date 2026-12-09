@@ -50,6 +50,7 @@
     "safeguard-bridge-check.mjs",
     "opencode-provider-check.mjs",
     "opencode-plugin-check.mjs",
+    "opencode-lifecycle-check.mjs",
     "pre-push-gate-check.mjs",
     "minimize-bash-output-check.mjs",
     "codex-command-permission-check.mjs",
