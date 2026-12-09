@@ -1,6 +1,6 @@
 ---
 id: qqiklnvo
-next_action: Merge pull request 143, pull main and run `roborepo update`, then run /plan-review on this plan to walk through the two live checks and record approval.
+next_action: Review complete and merged; approve commit 4ef32509 in /plan-review, then run /plan-close on this plan.
 blocked_by: []
 depends_on: ["qvcupvu0"]
 related: ["qvcupvu0", "cngtkkqx"]
@@ -340,11 +340,16 @@ None.
       `roborepo git trust` → both harness trust files list the repo; the next push → `repo pre-push
       ran`, marker written, no skip line. Auto mode showed no prompt for either the push or the trust
       command; the installed push guard, run on the same push, returns `ask` naming the local repo
-- [ ] Codex prompts for `roborepo git trust` and runs the approved command where it can write
+- [x] Codex prompts for `roborepo git trust` and runs the approved command where it can write
       `~/.codex/roborepo-trusted-git-hooks`: after `roborepo update`, ask Codex to run
       `roborepo git trust`, approve it, then confirm `roborepo git trusted` lists the repository.
       Needs a person: it needs a live Codex session and the developer's approval, and whether an
-      approved Codex command runs outside its sandbox is not measured (see Risks).
+      approved Codex command runs outside its sandbox is not measured (see Risks). — Run by the
+      user 2026-12-09 at d3e0ce4c (merged 4ef32509): in a Codex session (v0.174.0) in the untrusted
+      throwaway repo, the user asked Codex to run `roborepo git trust` and `roborepo git trusted`;
+      Codex asked first and the user approved ("You approved codex to run roborepo git trust this
+      time"); `roborepo git trusted` listed the repo, and the agent read the repo's `.git` path in
+      both `~/.codex/roborepo-trusted-git-hooks` and `~/.claude/roborepo-trusted-git-hooks`
 
 ## Decision Log
 
@@ -459,6 +464,6 @@ None.
   passed on one rerun
 
 ### Result
-- Status: pending — both `## Not tested` live checks wait for the merge (Decision Log 2026-12-09)
+- Status: complete — landed in main as d3e0ce4c; both live checks run after the merge
 - Reviewed implementation commit: 4ef325093063a3b92e184d6ddb12f37e3bb1ed56
 - Base commit: 73126dc3f672b504645ed01d72843fe76b359616
