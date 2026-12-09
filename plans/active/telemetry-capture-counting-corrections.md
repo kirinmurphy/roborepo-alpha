@@ -344,3 +344,7 @@ changed since the read.
 - [x] A counter that opened with a tool call lost its first model call's usage in the report — fixed (656b8f1f)
 - [x] A transcript that moved to another folder mid-session was counted again from its start — fixed (0cdce946)
 - [x] Under a filter, a subagent's startup size could stand in for the session's — fixed (ac1b99a8)
+
+### Verification
+- Validation: clean on pass 6 at ac1b99a8 (fresh-context subagent). Only a known-limits line in the internals document was added after it
+- Measured on one real Claude Code transcript with 92 usage entries for 23 responses: 19,059,699 tokens before, 4,806,941 after, equal to a separate count of each response
