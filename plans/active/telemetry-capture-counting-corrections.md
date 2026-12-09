@@ -319,6 +319,9 @@ changed since the read.
 - 2026-12-09: Reading different parts of one file 8 times in a row still counts as a loop, as this plan
   specifies, because a capture holds no line range. It is listed as a known limit. Alternative: record
   the range, which adds a capture field this plan does not have.
+- 2026-12-09: A labelled counter starts from the total before its earliest capture. Alternative: bound it
+  by the kept capture of its first operation, which loses the first model call when a counter opens with
+  a tool call. Unlabelled captures keep the older bound, because their stored deltas mix counters.
 
 ## Review
 
@@ -330,3 +333,4 @@ changed since the read.
 - [x] The command-line report still described a loop by the old rule — fixed (2875de83)
 - [x] The token split counted usage from captures a filter or time window left out — fixed (076b5c42)
 - [x] No check covered a comparison whose filter cuts a session in the middle — fixed (076b5c42)
+- [x] A counter that opened with a tool call lost its first model call's usage in the report — fixed (656b8f1f)
