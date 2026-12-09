@@ -1201,10 +1201,13 @@ for (const [cwd, command, expected] of deleteCases) {
 assert.equal(decide("git push origin feature", { env: temps }), "allow", "the push alone is verified");
 assert.equal(decide(`git push origin feature && rm ${path.join(onMain, "a.txt")}`, { env: temps }), "ask", "a chained main delete asks");
 assert.equal(decide(`git push origin feature && rm ${path.join(scratch, "x")}`, { env: temps }), "defer", "a chained temp delete drops the allow");
-// Temp folders win: with the default temp roots, the system temp folder holding these fixtures is
-// temp, so even the checkout on main deletes freely there. Every temporaryLocations entry follows
-// the same rule; ~/.roborepo/scratch is not treated differently from /tmp.
-assert.equal(decide("rm a.txt", { cwd: onMain }), "defer", "a checkout under a temp folder is temp");
+// Temp folders win: with the folder holding these fixtures listed for Claude, even the checkout on
+// main deletes freely there. Every temporaryLocations entry follows the same rule;
+// ~/.roborepo/scratch is not treated differently from /tmp.
+const fixturesListed = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "listed-state-")), {
+  manifest: { temporaryLocations: [{ id: "fixture", harnesses: ["claude"], paths: [fs.realpathSync(tmp)] }] },
+});
+assert.equal(decide("rm a.txt", { cwd: onMain, env: { ROBOREPO_STATE_ROOT: fixturesListed } }), "defer", "a checkout under a temp folder is temp");
 // Extra protected names count, and Codex, which cannot ask, denies.
 gitOk(onFeature, "switch", "-q", "-c", "release");
 assert.equal(decide("rm a.txt", { cwd: onFeature, env: { ...temps, ROBOREPO_PROTECTED_BRANCHES: "release" } }), "ask", "extra protected names guard deletes");
@@ -1236,11 +1239,11 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
 {
   const fakeHome = path.join(path.parse(tmp).root, "roborepo-delete-guard-no-such-dir", "fake home");
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifests/inventory/agent-permissions.json"), "utf8"));
-  const folders = manifest.temporaryLocations.flatMap((location) => location.paths)
+  const folders = manifest.temporaryLocations.filter((location) => location.harnesses.includes("claude")).flatMap((location) => location.paths)
     .map((folder) => (folder.startsWith("~/") ? path.join(fakeHome, folder.slice(2)) : folder))
     .map((folder) => folder.replaceAll("*", "roborepo-probe"));
-  const fromManifest = (command) => {
-    const env = { ...gitEnv, HOME: fakeHome, TMPDIR: scratch };
+  const fromManifest = (command, TMPDIR = "/roborepo-no-such-tmpdir") => {
+    const env = { ...gitEnv, HOME: fakeHome, TMPDIR };
     delete env.ROBOREPO_TEMP_ROOTS;
     const out = spawnSync(process.execPath, [hook], {
       input: JSON.stringify({ cwd: onFeature, tool_name: "Bash", tool_input: { command, dangerouslyDisableSandbox: true } }),
@@ -1257,13 +1260,18 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
     "a delete beside the notes folder still asks",
   );
   assert.equal(fromManifest("rm -rf /private/var/folders/zz/roborepo-probe/C/cache"), "ask", "a per-user cache folder is not temp");
+  // The macOS per-user temp folder is listed for Codex only, so it asks on Claude even as TMPDIR.
+  const macTemp = "/private/var/folders/zz/roborepo-probe/T";
+  assert.equal(fromManifest(`rm -rf ${macTemp}/x`), "ask", "the macOS per-user temp folder is not temp for Claude");
+  assert.equal(fromManifest(`rm -rf ${macTemp}/x`, macTemp), "ask", "nor when it is TMPDIR");
+  assert.equal(fromManifest("rm -rf /roborepo-no-such-tmpdir/x"), "defer", "an unlisted TMPDIR is temp");
 
   // An entry that names the home folder, a folder holding it, or `/` is not a temporary folder:
   // it is ignored, so a delete under the home folder keeps asking. Other entries still count.
   // So is an entry that would cover a harness home or ~/.ssh, or that sits inside one of them.
   for (const entry of ["~/", "~", "/", "~/..", path.dirname(fakeHome), "/*/*", "~/*", "~/.ssh", "~/.claude", "~/.codex/hooks", "~/.roborepo/*", "~/.roborepo/hook-snapshot"]) {
     const state = seedHookSnapshot(fs.mkdtempSync(path.join(tmp, "temp-manifest-")), {
-      manifest: { temporaryLocations: [{ id: "fixture", paths: [entry, "~/fixture-scratch"] }] },
+      manifest: { temporaryLocations: [{ id: "fixture", harnesses: ["claude"], paths: [entry, "~/fixture-scratch"] }] },
     });
     const decideWith = (command) => {
       const env = { ...gitEnv, HOME: fakeHome, TMPDIR: scratch, ROBOREPO_STATE_ROOT: state };
