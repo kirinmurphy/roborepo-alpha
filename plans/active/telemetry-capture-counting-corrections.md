@@ -1,6 +1,6 @@
 ---
 id: b0i6t311
-next_action: Run /plan-execute on this plan to start building; the first step brings the counting fixes from the experiment branch onto main as a three-way merge
+next_action: Finish checking the built counting fixes in draft pull request 151, then submit the plan for review
 blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
@@ -192,17 +192,17 @@ changed since the read.
 
 ## Implementation checklist
 
-- [ ] Merge the experiment's in-scope changes onto a branch from `main`, three ways per file, leaving
+- [x] Merge the experiment's in-scope changes onto a branch from `main`, three ways per file, leaving
   out the parts listed above; `main`'s file modes and hardened Git reads are still in place
-- [ ] Trim `scripts/test/telemetry-token-report-check.mjs` and
+- [x] Trim `scripts/test/telemetry-token-report-check.mjs` and
   `scripts/test/telemetry-detector-rules-check.mjs` to the cases that need neither the action list
   nor a `portal/tokens/` module
-- [ ] Confirm nothing brought over imports a module that was left out, and no brought-over constant
+- [x] Confirm nothing brought over imports a module that was left out, and no brought-over constant
   is unused
-- [ ] Add a browser case: a report whose spike cause is `unknown` shows that cause and its hint on
+- [x] Add a browser case: a report whose spike cause is `unknown` shows that cause and its hint on
   the `main` Tokens page
-- [ ] Confirm the demo data and the demo seed carry `counter`, context size and model calls
-- [ ] Update the documents listed under Documentation impact
+- [x] Confirm the demo data and the demo seed carry `counter`, context size and model calls
+- [x] Update the documents listed under Documentation impact
 
 ## Validation
 
@@ -298,3 +298,13 @@ changed since the read.
   because the deletion cannot otherwise be undone.
 - 2026-12-09: The live Codex check runs before merge, from the plan's worktree, because approval needs
   it settled.
+- 2026-12-09: The per-capture split (re-read, new, output), model calls per delta and the spike row's
+  result size came over with the counting work. Alternative: leave them for the page plan. They are
+  additions computed with the counter assignment, and the brought-over check that needs neither the
+  action list nor a page module covers them.
+- 2026-12-09: The new browser case presses "Show suggested fixes" before looking for the hint, because
+  the `main` page hides every row's hint until then. Alternative: show the hint always, which is page
+  work.
+- 2026-12-09: The internals document states that a Claude Code session running across the upgrade can
+  count twice, because its corrected total is lower than its last stored one and opens a second
+  counter. No code handles it: those sessions are among the ones the deletion at close removes.
