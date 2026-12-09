@@ -474,10 +474,19 @@ function currentBranch(cwd) {
   return git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
 }
 
+// The remote a bare `git push` uses, in Git's own order: branch.<b>.pushRemote, remote.pushDefault,
+// branch.<b>.remote, the only remote when there is exactly one, then origin.
 function defaultRemote(cwd, branch) {
-  return (branch && (git(cwd, ['config', `branch.${branch}.pushRemote`]) || git(cwd, ['config', `branch.${branch}.remote`])))
+  return (branch && git(cwd, ['config', `branch.${branch}.pushRemote`]))
     || git(cwd, ['config', 'remote.pushDefault'])
+    || (branch && git(cwd, ['config', `branch.${branch}.remote`]))
+    || soleRemote(cwd)
     || 'origin'
+}
+
+function soleRemote(cwd) {
+  const remotes = git(cwd, ['remote']).split('\n').filter(Boolean)
+  return remotes.length === 1 ? remotes[0] : ''
 }
 
 // The branch a refspec writes to on the remote, or null when it writes no branch (a tag, a
@@ -580,11 +589,11 @@ function classifyPush(cwd, args) {
   return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
 }
 
-// An ask when this repository's own config names a program the push would run, else null. A
-// verified push says the destination refs are safe; it says nothing about a program an agent wrote
-// into `.git/config`, which Git runs outside the sandbox when the push does. Keys from the
-// developer's global config and from RoboRepo's own agent settings do not count: only the local and
-// worktree scopes, included files with them.
+// An ask when this repository's own config names a program the push would run, or when the push
+// lands in a repository on this machine, else null. A verified push says the destination refs are
+// safe; it says nothing about a program an agent wrote into `.git/config`, which Git runs outside
+// the sandbox when the push does. Keys from the developer's global config and from RoboRepo's own
+// agent settings do not count: only the local and worktree scopes, included files with them.
 const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand|askpass)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
 function localTransport(cwd, remote) {
   const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
@@ -593,7 +602,37 @@ function localTransport(cwd, remote) {
   // A helper address (`ext::sh -c …`) is a command line of its own.
   const helper = git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
   if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
+  // A push into a repository on this machine runs that repository's own receiving hooks, outside
+  // the sandbox. `ls-remote --get-url` applies insteadOf and legacy remote files; the push URLs
+  // apply pushInsteadOf. Git prints each address on its own line, so an address that holds a line
+  // break would be read as two; such an address is never judged.
+  if (addressHoldsLineBreak(cwd)) return ask('a remote address or URL rewrite in this repository\'s Git config holds a line break, so this hook cannot tell where the push lands')
+  const addresses = [
+    ...git(cwd, ['ls-remote', '--get-url', remote]).split('\n'),
+    ...git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n'),
+  ].filter(Boolean)
+  const localAddress = addresses.find((address) => isLocalAddress(cwd, remote, address))
+  if (localAddress) return ask(`\`${remote}\` is the repository at \`${localAddress}\` on this machine, whose own hooks would run outside the sandbox`)
   return null
+}
+
+// Whether any remote URL, push URL, or insteadOf rewrite value holds a line break. With -z, each
+// entry is `<key>\n<value>\0`, so a second newline is one inside the value.
+function addressHoldsLineBreak(cwd) {
+  const listed = git(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'])
+  return listed.split('\0').some((entry) => entry.indexOf('\n') !== entry.lastIndexOf('\n'))
+}
+
+// A copy of isLocalGitRemote and its plain-word rule (modules/repositories/git-exec.mjs): this hook
+// imports only Node's own modules. A path, a `file:` URL, or a Windows drive path is local; anything
+// with a colon before its first slash (`scheme://`, `helper::`, scp-style `host:path`) is not.
+function isLocalAddress(cwd, remote, address) {
+  const local = /^file:/i.test(address) || /^[A-Za-z]:[\\/]/.test(address) || !/^[^/]*:/.test(address)
+  if (!local) return false
+  // `ls-remote --get-url` echoes back a name it does not know; that is a folder only when one of
+  // the two names Git tries exists.
+  const plainWord = address === remote && !/[\\/]|^\./.test(address)
+  return !plainWord || [address, `${address}.git`].some((name) => fs.existsSync(path.resolve(cwd, name)))
 }
 
 // REST paths and GraphQL mutations that merge. Agents never merge (merge-pull-requests), and the
@@ -840,6 +879,12 @@ function inTemp(target) {
   })
 }
 
+// The remotes whose default branch a checkout's branch must not be: where it pushes, where it
+// tracks, and origin. A push remote set to a fork must not hide the upstream's default branch.
+function checkoutRemotes(dir, branch) {
+  return [...new Set([defaultRemote(dir, branch), git(dir, ['config', `branch.${branch}.remote`]), 'origin'].filter(Boolean))]
+}
+
 // The checkout holding `dir` when it has a protected branch checked out, else null.
 function checkoutAt(dir) {
   if (checkoutCache.has(dir) && !branchChanges.size) return checkoutCache.get(dir)
@@ -847,7 +892,7 @@ function checkoutAt(dir) {
   const top = git(dir, ['rev-parse', '--show-toplevel'])
   const branches = top ? [currentBranch(dir), ...(branchChanges.get(top) ?? [])].filter(Boolean) : []
   for (const branch of branches) {
-    if (branch === UNKNOWN_BRANCH || protectedBranches(dir, defaultRemote(dir, branch)).names.has(branch)) {
+    if (branch === UNKNOWN_BRANCH || checkoutRemotes(dir, branch).some((remote) => protectedBranches(dir, remote).names.has(branch))) {
       found = { top, branch }
       break
     }

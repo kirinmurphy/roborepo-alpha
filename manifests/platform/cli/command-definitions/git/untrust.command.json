@@ -1,0 +1,13 @@
+{
+  "path": ["git", "untrust"],
+  "kind": "command",
+  "title": "Untrust repo hooks",
+  "description": "Stop agent Git commands from running this repo's own hooks",
+  "order": 51,
+  "usage": "roborepo git untrust [path]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/git-hook-trust.mjs",
+    "export": "gitUntrustCommand"
+  }
+}

@@ -66,6 +66,11 @@ gitOk(work, "switch", "-q", "-c", "feat");
 gitOk(tmp, "clone", "-q", "-b", "main", remote, onMain);
 gitOk(onMain, "remote", "set-head", "origin", "trunk");
 gitOk(work, "worktree", "add", "-q", "-b", "linked-feat", linked);
+// The guard asks about a push into a folder on this machine, whose receiving hooks would run, so
+// origin gets a hosted address once the fixtures' real transfers are done. The guard reads only the
+// remote-tracking refs, never the remote itself.
+gitOk(work, "remote", "set-url", "origin", "https://example.invalid/remote.git");
+gitOk(onMain, "remote", "set-url", "origin", "https://example.invalid/remote.git");
 
 // The GitHub agent identity, installed: the package's Git config file, the bot's gh folder, and a
 // Codex config that gives every shell the bot.

@@ -87,6 +87,7 @@ while IFS=$'\t' read -r id home_path _present _display_name _root_config_path _c
   [[ "${id}" == "${harness_id}" ]] || continue
   [[ -z "${home_path}" ]] && continue
   remove_skill_links "${home_path}/skills"
+  remove_trusted_git_hooks "${home_path}"
 done < <(harness_detected_rows)
 
 echo "withdraw complete: ${harness_id}"
