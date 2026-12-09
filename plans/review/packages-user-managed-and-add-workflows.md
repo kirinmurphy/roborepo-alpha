@@ -1,6 +1,6 @@
 ---
 id: user-managed-packages-and-add-workflows
-next_action: Finish /plan-review — the person judges the Blocked badge on the Local tab (the one open Not tested entry), then approves commit 3e401120.
+next_action: Finish /plan-review — the person judges the Blocked badge on the Local tab (the one open Not tested entry), then approves the tip commit.
 blocked_by: []
 depends_on: ["bysyzl1e"]
 related: ["jdsobwn", "62hoz5a9", "o9zwxuav", "4qzo8h0s", "74h2tlim", "package-cli-test-guide"]
@@ -181,7 +181,7 @@ Remove:      roborepo package remove my-reviewer   (leaves the folder in your wo
 | New `scripts/test/add-command-check.mjs`, in a mock home | `add skill <folder>` writes a valid workspace package with one `skill` resource, turns it on, leaves the original folder unchanged, and prints a receipt naming the package, files written, and the three commands |
 | Same check | `--id` names the package; `--off` leaves the package off |
 | Same check | An existing id or a folder without `SKILL.md` is refused and nothing is written; a failed catalog validation leaves no package folder |
-| Same check | A skill whose name matches a native harness skill reports `blocked` or `partial` with the reason, and the native skill is untouched |
+| Same check | A folder add, `package dev create`, or `package dev add-skill` whose name matches a harness's own skill is refused and writes nothing; a GitHub skill of that name is added and reports `partial` with the reason; the native skill is untouched |
 | Same check | `package remove <id>` after an add turns it off and leaves the workspace folder, as for any Local package |
 | Same check, with the git fixture from `package-source-git-check.mjs` | `add skill <url>` adds the source and installs through the service, and shows the service's confirmation rather than its own |
 | `scripts/test/cli-command-catalog-check.mjs` | `add` is registered and appears in top-level help |
@@ -248,6 +248,12 @@ Acceptance:
   `.git` is left out and links are dereferenced, so a copied repo never nests in the workspace's Git
   history. `installWithConfirmation` was extracted from `package install` instead of copying its
   confirmation loop; `package-service.mjs` is untouched, as the audit plan boundary requires.
+- **2026-12-09: Refuse a name a harness already uses for its own skill.** Decided by the user during
+  review. Enable leaves a harness's own skill in place, so a new skill by that name only ever read
+  Blocked. A folder add, `package dev create`, and `package dev add-skill` now refuse the name
+  before writing (`nativeSkillConflict` in `package-probes.mjs`), and `/skill-write` checks it with
+  `roborepo skill inspect` before drafting. A GitHub skill keeps its repo's name, so it is still added
+  and reported Blocked; the badge stays for that and for a native folder made after an add.
 - **2026-12-08: `add` has no `--command`.** Decided by the user (Open Question 1, answer B). Only
   built-in packages get command wrappers, so the flag always left a workspace package Blocked.
   Installing wrappers for workspace packages (answer A) is a separate install path, left to its
@@ -271,9 +277,9 @@ None open.
       `roborepo add skill https://github.com/anthropics/skills` in an isolated home → exit 2 listing its
       19 skills; with `--package pdf --yes` → "pdf (Remote, on)", installed at c82f95bc9d46, applied to
       Claude Code and Codex.
-- [ ] The Partly installed and Blocked badges read well on the Agents page's Local tab. Steps: run
-      `roborepo add skill <a folder>` for a skill whose name matches a folder already in
-      `~/.claude/skills`, open the Agents page, choose Local. Expected: the card shows **Blocked**, and
+- [ ] The Partly installed and Blocked badges read well on the Agents page's Local tab. Steps: add a
+      skill, then create a folder of the same name in `~/.claude/skills` (or add a GitHub skill whose
+      name matches one there), open the Agents page, choose Local. Expected: the card shows **Blocked**, and
       hovering it names the harness's own skill. Needs a person: judging how the badge looks is a
       human judgment; its text and hover are asserted in the package-sources browser spec.
 
@@ -296,6 +302,7 @@ None open.
 - [x] Review: the receipt's `on` echoed `--off` instead of the package's state — fixed in review (1da2da5b)
 - [x] Review: a harness link to a missing skill cache counted as applied — fixed in review (1da2da5b, 3e401120)
 - [x] Review: the enable-failure and missing-cache fixes had no test, and the receipt comment still said "when --off" — fixed in review (3e401120)
+- [x] Review (the user's request): a folder add could create a skill a harness's own skill shadows, which only ever read Blocked — refused up front in add, dev create, dev add-skill, and /skill-write (77f3a914)
 
 ### Verification
 - Validation pass 1 at 00efc513 (fresh-context subagent): 2 actionable fix findings and 1 note, all fixed in 37ac1250; Open Question 1 confirmed as escalated
@@ -316,9 +323,12 @@ None open.
 - Review: Validator pass at 1da2da5b → 2 actionable fix findings (missing tests) and 1 note, fixed in 3e401120; Validator pass at 3e401120 → clean, 2 notes left (no stack trace for an internal enable error; the missing-cache test leaves its link)
 - Review: at 3e401120, `add-command-check.mjs` and `package-lifecycle-check.mjs` → passed; at 1da2da5b, `package-relationships-check.mjs`, `package-source-git-check.mjs`, and `npm run test:portal-ui -- package-sources` (12 passed) → passed
 
+- Review: Validator pass at 77f3a914 → clean; 1 note left (the dev create no-write assertion runs after the workspace exists). `add-command-check.mjs`, `package-lifecycle-check.mjs`, `docs-reference-check.mjs`, `npm run check:prose` → passed
+- Review: CI at 77f3a914 failed check (ubuntu-latest): the package-sources Blocked spec still added a same-named skill, now refused. Fixed in b6ea3e0b (the spec makes the native folder after the add); `npm run test:portal-ui -- package-sources` → 12 passed. The repository-scope spec failed once and passed on retry; this branch does not touch it
+
 ### Result
 - Status: pending
-- Reviewed implementation commit: 3e4011202e998aae36e6f8385d99d413dc8c4384
+- Reviewed implementation commit: b6ea3e0b1a1bd53d89fdb4498cd8d7667d816fcb
 - Base commit: 73126dc3f672b504645ed01d72843fe76b359616
 
 ## Documentation impact
