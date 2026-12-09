@@ -171,8 +171,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Never run the submit transition until the loop has ended",
     "without asking the user",
     "a limit in `references/validation-loop.md` step 6",
-    "soft limit 8 (past it, only a `blocking` `fix` finding earns another pass), hard ceiling 12",
-    "a repeated-failure stop escalating a requirement",
+    "soft limit 8 (past it, only a `blocking` `fix` finding earns another pass) or hard ceiling 12",
+    "is held: it becomes an `escalate` finding, and the loop continues on everything else",
     "the last fixes were not revalidated",
   ]);
   assert.ok(!skill.includes("eight-pass cap"), "plan-execute: the fixed eight-pass cap was replaced by pass limits");
@@ -196,9 +196,12 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Pass N had a `blocking` `fix` finding | Fix and run pass N+1",
     "A limit, soft or hard, caps passes, never fixes",
     "which limit ended the loop and that the last pass's fixes were not revalidated",
-    "drew a `blocking` finding on passes N-2, N-1, and N",
-    "Record the stuck requirement's third finding as `escalate`",
+    "draws a `blocking` finding on three consecutive passes",
+    "Hold it and keep validating everything else",
+    "Record the third finding as `escalate`",
+    "**Held findings earn no passes.**",
     "keeps the plan in `active/` until the user answers",
+    "goes through this loop again, counting passes from 1",
     "only `/plan-review` writes `### Approval`",
   ]);
   for (const phrase of ["Cap at eight passes", "eight passes"]) {
@@ -290,7 +293,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "| No checks reported 2 minutes after the push | Not green |",
     "Run `roborepo delivery pr-ready` only when all of these hold",
     "the Validator ended clean",
-    "not a pass limit (the soft limit or the hard ceiling) or a repeated-failure stop",
+    "not a pass limit (the soft limit or the hard ceiling);",
     "CI is green at the head commit",
   ]);
   assert.ok(!handoffReference.includes("eight-pass cap"), "handoff.md: only a clean pass readies the pull request, under the new pass limits");
@@ -412,7 +415,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "A Blocked result keeps `### Result` pending",
     "With no open pull request for the branch, open the draft",
     "`roborepo delivery fetch <remote>`",
-    "not at a pass limit or a repeated-failure stop. Otherwise leave it a draft",
+    "not at a pass limit. Otherwise leave it a draft",
     "never the base branch or any other protected branch",
     "Never force-push",
   ]);
@@ -463,9 +466,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "run another Validator pass over the result",
     "without asking the human",
     "Stop at a clean pass",
-    "or at `/plan-execute`'s pass limits, checked in order",
-    "**Repeated-failure stop:**",
-    "present it as a decision in the review packet",
+    "apart from held ones) or at `/plan-execute`'s pass limits",
+    "**Held requirement:**",
+    "Neither earns another pass; the loop continues on the rest",
+    "Present it as a decision in the review packet",
     "**Hard ceiling:** stop after pass 12",
     "after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding",
     "the last pass's findings are fixed like any other pass's",

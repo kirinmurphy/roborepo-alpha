@@ -70,8 +70,8 @@ Include, when they apply:
 - failed, skipped, or not-run checks, with the exact command not run and why;
 - a Validation Loop that ended at a pass limit, naming which (the soft limit of 8 or the hard
   ceiling of 12), with the last pass's fixes, which were not revalidated;
-- a Validation Loop that ended at a repeated-failure stop, naming the requirement, the passes that
-  flagged it, and its Open Questions entry;
+- a requirement the Validation Loop held, naming the passes that flagged it; its question goes under
+  Needs you;
 - checks that fail on the base branch as well;
 - issues outside this plan, from the Validator or the run, each proposed as separate work when it
   is worth doing;

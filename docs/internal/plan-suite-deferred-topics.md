@@ -52,9 +52,9 @@ execute and spend more tokens per plan, so measure it on a real plan before tuni
 
 Evidence: one plan took 18 passes and logged 79 findings, and 37 of 91 branch commits matched
 validation or record bookkeeping. The loop now has an adaptive limit: a soft limit of 8 passes,
-past which another pass runs only while the previous pass had a `blocking` `fix` finding; a hard
-ceiling of 12; and a repeated-failure stop that escalates a requirement drawing a `blocking`
-finding on three consecutive passes to the user. A fixed cap could not tell a late `blocking`
+past which another pass runs only while the previous pass had a `blocking` `fix` finding, and a hard
+ceiling of 12. A requirement that draws a `blocking` finding on three consecutive passes is held as
+a question for the user while the loop continues on everything else. A fixed cap could not tell a late `blocking`
 bypass from a late wording nit.
 
 - Run a full pass first, then later passes only on what changed since.

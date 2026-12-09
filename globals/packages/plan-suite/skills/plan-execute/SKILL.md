@@ -235,8 +235,9 @@ the Validator, and the record it leaves in `## Review`; the rubric the Validator
   finding.
 - **Never run the submit transition until the loop has ended** at a clean pass or a limit in
   `references/validation-loop.md` step 6: soft limit 8 (past it, only a `blocking` `fix` finding earns
-  another pass), hard ceiling 12, or a repeated-failure stop escalating a requirement. A limit caps
-  passes, never fixes; record which ended the loop and that the last fixes were not revalidated.
+  another pass) or hard ceiling 12. A limit caps passes, never fixes; record which ended the loop and
+  that the last fixes were not revalidated. A requirement `blocking` on three consecutive passes is
+  held: it becomes an `escalate` finding, and the loop continues on everything else.
 - Push each pass's fixes once committed. A pass never waits for CI.
 
 ## Implementation Completion
@@ -435,8 +436,7 @@ A run is complete when:
 
 - every in-scope, unblocked objective has been implemented;
 - acceptance criteria have been evaluated;
-- the Validation Loop ended clean, at a pass limit with the last pass's findings fixed, or at a
-  repeated-failure stop with its escalation in Open Questions, and says which;
+- the Validation Loop ended clean, or at a named pass limit with the last pass's findings fixed;
 - targeted verification has passed or failures are explained;
 - required broader verification has been run when practical;
 - autonomous decisions are in the Decision Log;

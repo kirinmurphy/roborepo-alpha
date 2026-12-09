@@ -286,8 +286,9 @@ The run never asks before fixing a `fix` finding. The loop repeats until a pass 
 or `actionable` finding to fix. After eight passes (the soft limit), another pass runs only while the
 previous pass still found a `blocking` finding to fix, and never past twelve (the hard ceiling). A limit caps passes only: the last pass's findings are fixed like
 any other's, and the run records which limit ended the loop and that those fixes were not revalidated. When one
-requirement draws a `blocking` finding on three passes in a row, the loop stops and asks you about it instead: it becomes an
-open question, and the plan stays active until you answer. The findings and the passes are recorded in the plan's `## Review` section. Then it runs the completion preflight
+requirement draws a `blocking` finding on three passes in a row, the run stops trying to fix it and
+holds it as an open question, while the loop carries on with everything else. You are asked once the
+loop ends, the plan stays active until you answer, and the fix that follows is validated again. The findings and the passes are recorded in the plan's `## Review` section. Then it runs the completion preflight
 (`roborepo plans preflight`), which checks that:
 
 - no task outside `## Not tested` is unchecked;
@@ -363,8 +364,8 @@ A new review runs these steps:
 5. fixes every `fix` finding in the same chat, code included, each in its own commit pushed as it
    lands, takes the full gate from CI's result at the fixed commit, and checks again until a pass
    finds nothing to fix, under the same pass limits as `/plan-execute` (eight passes, extended to
-   twelve only while passes still find `blocking` defects; a requirement that keeps failing becomes a
-   decision for you in the review). A fixed finding reads
+   twelve only while passes still find `blocking` defects; a requirement that keeps failing is
+   held as a decision for you while the rest is still checked). A fixed finding reads
    `- [x] … — fixed in review (<short commit>)`;
 6. records the Result as complete once findings and required manual checks are resolved, or pending
    while they remain open, confirms the pull request on GitHub shows the reviewed commit, asks its

@@ -199,8 +199,7 @@ of it. The human's review is the independent check; this step makes sure they re
 
 - Read the plan's requirements, acceptance criteria, `## Documentation impact`, Decision Log, Open
   Questions, and the `## Review` record the Validation Loop left. A plan whose record shows neither
-  a clean pass nor a loop that ended at a pass limit or a repeated-failure stop was submitted
-  without validation; say so in the record.
+  a clean pass nor a loop that ended at a pass limit was submitted without validation; record that.
 - Read the repository's CI result for the reviewed commit, from its forge when available. Run the
   canonical completion gate locally, once, only when no CI result exists for that commit; a CI run
   still in progress is waited for, not reproduced locally. Run the
@@ -298,17 +297,17 @@ open with its reason when the tool still refuses. Never check off a person-only 
 judgment.
 
 After code fixes, run another Validator pass over the result, as in step 3. Stop at a clean pass (no
-`blocking` or `actionable` **fix** findings), or at `/plan-execute`'s pass limits, checked in order:
+`blocking` or `actionable` **fix** findings apart from held ones) or at `/plan-execute`'s pass limits:
 
-- **Repeated-failure stop:** one requirement drew a `blocking` finding on three consecutive passes
-  (your judgment: the last three reports name the same criterion or behavior). Record its third
-  finding as **escalate**, not fixed again, and present it as a decision in the review packet,
-  naming the passes and what each fix tried; fix the pass's other findings as usual.
+- **Held requirement:** one that drew a `blocking` finding on three consecutive passes (your judgment:
+  the reports name the same criterion or behavior). Record the third as **escalate**; stop fixing it
+  and any finding that depends on its answer. Neither earns another pass; the loop continues on the
+  rest. Present it as a decision in the review packet, naming the passes and what each fix tried.
 - **Hard ceiling:** stop after pass 12.
 - **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
   pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
 
-At any limit or stop, the last pass's findings are fixed like any other pass's, then the review
+At either limit, the last pass's findings are fixed like any other pass's, then the review
 continues without another pass. Record under `### Verification` which limit ended the loop and that
 those fixes were not revalidated, and name them in the review packet. Commit the updated plan in the
 worktree.
@@ -423,7 +422,7 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    fails only because the base moved, follow When only the base moved in step 2 instead.
 4. Mark the pull request ready with `roborepo delivery pr-ready` when it is still a draft and all of
    these hold: merge readiness passed, CI is green at the reviewed commit, and step 5's Validator
-   loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at a pass limit or a repeated-failure stop. Otherwise leave it a draft and
+   loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at a pass limit. Otherwise leave it a draft and
    name the condition that failed. Approval is recorded on the plans branch, so this step pushes
    nothing to the feature branch and starts no CI run.
 5. Tell the user to merge the plan's pull request themselves, then run `/plan-close`. A pull
@@ -439,7 +438,8 @@ procedure in `references/resume-review.md`; do not restart steps 1–5.
 
 Record each request or decision as a finding, with the decision in the Decision Log.
 
-- Within the requirements: fix it in this session as in step 5, then present again from step 6.
+- Within the requirements: fix it in this session as in step 5, counting Validator passes from 1,
+  then present again from step 6.
 - The human wants it done in a separate session: leave the plan in `review/` and tell them to run
   `/plan-execute` on it, then `/plan-review` again. Do not invoke either command yourself.
 

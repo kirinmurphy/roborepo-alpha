@@ -13,6 +13,13 @@ checks, and how it rates and classes a finding, is the `implementation-review` s
 `/plan-review` and `/plan-close` apply too. `plan-suite` requires that package, so
 the skill is always available here: load it before the first pass.
 
+## Contents
+
+- Running the Validator
+- Steps
+- Held requirements
+- The record
+
 ## Running the Validator
 
 Where the execution environment can launch a subagent, run each pass as a fresh subagent in the
@@ -38,13 +45,13 @@ disk, and record in the plan that the Validator ran in-session.
 
 1. **Validator pass.** The Validator applies the `implementation-review` rubric to the current work
    and reports.
-2. **Record.** Add each `blocking` or `actionable` finding classed `fix` or `escalate` as an
-   unchecked checkbox under `## Review` → `### Findings` in the plan, saved with
+2. **Record.** First hold any requirement that keeps failing (Held requirements, below). Then add
+   each `blocking` or `actionable` finding classed `fix` or `escalate` as an unchecked checkbox under `## Review` → `### Findings` in the plan, saved with
    `roborepo plans save`, and each `base` result under `### Verification`. A `note` is shown in the
    pass's report and not recorded. `Outside this scope` items stay out of the plan and go to the
    user in the final report.
-3. **Fix.** Fix every `fix` finding, rerun the checks it affects, commit, push, and check the finding
-   off with its commit: `- [x] Missing retry test — fixed (<short commit>)`. Never ask the user whether
+3. **Fix.** Fix every `fix` finding that is not held, rerun the checks it affects, commit, push, and
+   check the finding off with its commit: `- [x] Missing retry test — fixed (<short commit>)`. Never ask the user whether
    to fix a `fix` finding, however many passes have run. An `escalate` finding stays unchecked and
    gets an Open Questions entry under the Decision Policy.
    Then repeat the Implementation Workflow's environment step for the files the fixes changed:
@@ -52,32 +59,43 @@ disk, and record in the plan that the Validator ran in-session.
    one that is running code a fix changed, and report its URL or the failed start.
 4. **Repeat.** The next pass validates the revised work, not the previous report. A fix can
    introduce a new finding, which the next pass catches.
-5. **Stop** when a pass reports no `blocking` or `actionable` `fix` findings: a clean pass. Open
-   `escalate` findings do not restart the loop; they wait for the user's answers.
-6. **Pass limits.** After each pass that is not clean, decide whether another pass runs, in this
-   order:
+5. **Stop** at a clean pass: one that reports no `blocking` or `actionable` `fix` findings, apart from
+   held ones. Open `escalate` findings do not restart the loop; they wait for the user's answers.
+6. **Pass limits.** After each pass that is not clean, decide from its findings that are not held
+   whether another pass runs, in this order:
 
    | After pass N | Then |
    | --- | --- |
-   | One requirement drew a `blocking` finding on passes N-2, N-1, and N | Repeated-failure stop: end the loop |
-   | N is 12, the hard ceiling | End the loop |
+   | N is 12, the hard ceiling | Fix and end the loop |
    | N is below 8, the soft limit | Fix and run pass N+1 |
    | Pass N had a `blocking` `fix` finding | Fix and run pass N+1 |
-   | Otherwise | End the loop at the soft limit |
+   | Otherwise | Fix and end the loop at the soft limit |
 
    A limit, soft or hard, caps passes, never fixes: the last pass's findings are recorded and fixed
    like any other pass's, and the run continues to Implementation Completion. Record under
    `### Verification` which limit ended the loop and that the last pass's fixes were not
    revalidated, and name them in the final report; `/plan-review` runs its own Validator over them.
 
-   At a **repeated-failure stop**, more passes would not settle the requirement; a question to the
-   user would. Record the stuck requirement's third finding as `escalate`, not fixed again, with an
-   Open Questions entry naming the passes and what each fix tried. Fix the pass's other findings as
-   usual, and record under `### Verification` that those fixes were not revalidated. The open escalation keeps the plan in `active/` until the user answers. Whether three
-   findings concern one requirement is your judgment over the last three pass reports: they name
-   the same acceptance criterion or describe the same behavior.
-
 Show each pass's report in the run's output, a clean pass included.
+
+## Held requirements
+
+A requirement that draws a `blocking` finding on three consecutive passes needs a decision, not a
+fourth fix. Hold it and keep validating everything else:
+
+- **Escalate it.** Record the third finding as `escalate`, with an Open Questions entry naming the
+  passes and what each fix tried. Do not fix it again until the user answers.
+- **Hold what depends on it.** A finding that cannot be fixed without that answer is recorded as
+  `escalate` under the same question.
+- **Held findings earn no passes.** A later Validator may report one again, as `fix` or otherwise.
+  Treat it as the finding already held: do not record it twice or count it in steps 5 and 6.
+- **Ask once, at the end.** The question joins the run's final batch. The open escalation keeps the
+  plan in `active/` until the user answers.
+- **Validate the answer.** The fix that follows it goes through this loop again, counting passes
+  from 1.
+
+Whether three findings concern one requirement is your judgment over the last three pass reports:
+they name the same acceptance criterion or describe the same behavior.
 
 ## The record
 
