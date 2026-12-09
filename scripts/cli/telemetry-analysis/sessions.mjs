@@ -116,11 +116,10 @@ function median(values) {
 function trackCounter(states, event) {
   const slot = event.counter_slot ?? 0;
   const state = states.get(slot) ?? {
-    peak: null, first_ts: event.ts, tool_calls: 0, mcp_calls: 0, model_calls: null,
+    slot, session_counters: event.counter_count ?? 1, peak: null, tool_calls: 0, mcp_calls: 0, model_calls: null,
     labelled: true, startup: null, startup_ts: null,
   };
   if (!state.peak || (event.tokens?.total ?? 0) >= (state.peak.tokens?.total ?? 0)) state.peak = event;
-  state.first_ts = minStr(state.first_ts, event.ts);
   state.tool_calls = Math.max(state.tool_calls, event.session?.tool_calls ?? 0);
   state.mcp_calls = Math.max(state.mcp_calls, event.session?.mcp_calls ?? 0);
   if (Number.isFinite(event.session?.model_calls)) state.model_calls = Math.max(state.model_calls ?? 0, event.session.model_calls);
@@ -144,9 +143,10 @@ function counterTotals(states) {
   const toolCalls = sum((state) => state.tool_calls);
   // Tool-call counts written before counters were kept apart were rebuilt at every switch between
   // them, so a session with several counters is trusted only when every capture names its counter.
-  const countsTrusted = states.length === 1 || states.every((state) => state.labelled);
+  const countsTrusted = states.every((state) => state.labelled || state.session_counters === 1);
   // The session's own startup is its first counter's; a subagent starts later with its own context.
-  const first = states.reduce((earliest, state) => (!earliest || state.first_ts < earliest.first_ts ? state : earliest), null);
+  // When a filter leaves that counter out, the startup is unknown.
+  const first = states.find((state) => state.slot === 0);
   const modelCalls = states.every((state) => state.model_calls != null) ? sum((state) => state.model_calls) : null;
   return {
     total_tokens: total,

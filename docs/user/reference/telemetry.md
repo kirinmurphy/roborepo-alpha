@@ -229,7 +229,7 @@ The report object behind the command and `/api/data` carries these fields for wh
 | Session total | The sum of each counter's highest total |
 | Model response | Counted once, however many transcript entries repeat its usage. Entries of one response share a message id; a later entry replaces the usage an earlier one added |
 | Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |
-| Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise unknown |
+| Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise, or when a filter leaves that counter out, unknown |
 | Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |
 | Spike cause | Named from the measured size of the tool result. When no size was recorded: `big-prompt` if the prompt itself was 8,000 characters or more, otherwise `unknown` |
 

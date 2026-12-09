@@ -25,6 +25,7 @@ testWeekCompositionCountsOnlyTheWeek();
 testCompositionLeavesOutDroppedCaptures();
 testConcentrationMatchesHandComputation();
 testStartupContextIsTheFirstCountersFirstMeasurement();
+testFilteredSessionKeepsItsOwnStartupAndTrust();
 testStartupMedianExcludesUnmeasuredSessions();
 testMidSessionContextIsNotStartup();
 testEachCaptureSplitsItsDeltaAndCountsItsCalls();
@@ -107,6 +108,21 @@ function testStartupContextIsTheFirstCountersFirstMeasurement() {
     row("parent", 900, 26_000),
   ]);
   assert.equal(sessionOf(report, "with-subagent").startup_context, 21_000);
+}
+
+// A model filter can leave only a subagent's counter. The session's startup is then unknown, not the
+// subagent's, and tool-call counts that were not trusted before the filter are not trusted after it.
+function testFilteredSessionKeepsItsOwnStartupAndTrust() {
+  const row = (counter, total, context, model) => capture("mixed", { input: total }, { counter, session: { context_tokens: context, model_calls: 1, tool_calls: 2, model } });
+  const labelled = [row("parent", 30_000, 21_000, "big"), row("child", 9000, 7000, "small")];
+  const startupUnder = (model) => sessionOf(analyzeTelemetry(labelled, { cohortFilter: { models: [model] } }), "mixed").startup_context;
+  assert.equal(startupUnder("big"), 21_000);
+  assert.equal(startupUnder("small"), null);
+
+  const unlabelled = [row(null, 30_000, 21_000, "big"), row(null, 9000, 7000, "small")];
+  const perCallUnder = (events) => sessionOf(analyzeTelemetry(events, { cohortFilter: { models: ["small"] } }), "mixed").tokens_per_tool_call;
+  assert.equal(perCallUnder(labelled), 4500);
+  assert.equal(perCallUnder(unlabelled), null);
 }
 
 function testStartupMedianExcludesUnmeasuredSessions() {

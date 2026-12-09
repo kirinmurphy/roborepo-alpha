@@ -7,7 +7,7 @@ import { hasTokens, sessionKeyOf } from "./captures.mjs";
 
 // Returns the rows in their original order. Token-bearing rows are copies whose delta_tokens is
 // recomputed and whose `counter_slot` numbers the counter within the session, in order of first
-// appearance. Each copy also carries the same delta split by usage kind (`delta_usage`) and as
+// appearance; `counter_count` is how many the session has, also once a filter drops some. Each copy also carries the same delta split by usage kind (`delta_usage`) and as
 // re-read context, new context and output (`delta_parts`), and `delta_calls`, the model calls behind
 // it when the capture counts them. Input rows are never modified: the spool store hands the same
 // objects to every report.
@@ -54,6 +54,7 @@ export function withCounterDeltas(rows, captures) {
       if (Number.isFinite(calls)) counter.lastCalls = calls;
       result[index] = copyWithDelta(row, delta, slot, usage, deltaCalls);
     });
+    for (const index of indexes) Object.defineProperty(result[index], "counter_count", { value: counters.length, enumerable: false });
   }
   return result;
 }

@@ -110,6 +110,9 @@ Known limits:
   its next delta. Keeping the highest total instead would misread a transcript that was rewritten.
 - A capture holds a read file's path but no line range, so 8 reads in a row of different parts of one
   file count as a loop.
+- Loops are found per session, not per counter, and after a model or repo filter. Agents that each run
+  the same command in turn can add up to a loop, another agent's calls can break one up, and a filter
+  can hide the call that ended a run.
 - Tool-call counts written before counters were labelled were rebuilt at every switch between
   counters and cannot be repaired, so `tokens_per_tool_call` is null for a session with several
   counters and any unlabelled row.
@@ -123,7 +126,7 @@ and the cursor carries that usage so a response split across two captures still 
 
 `rollupSessions` (`telemetry-analysis/sessions.mjs`) reads each counter's peak row: a session's total
 and token split are sums over its counters, and its startup context is the first non-zero context
-size on the counter that appeared first. `tokenComposition` adds up each row's own growth instead,
+size on the counter that appeared first, or unknown when a filter leaves that counter out. `tokenComposition` adds up each row's own growth instead,
 because a peak also holds the usage of rows that a filter or time window left out.
 
 ### Scenario matrix
