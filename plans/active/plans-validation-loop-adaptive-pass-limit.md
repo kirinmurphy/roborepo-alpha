@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: []
 reviewed_commit: 73126dc3
-worktree:
+worktree: plans-validation-loop-adaptive-pass-limit
 ---
 
 # Validation Keeps Going While It Still Finds Blocking Defects
