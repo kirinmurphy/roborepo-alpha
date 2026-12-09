@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
 reviewed_commit: 73126dc3
-worktree:
+worktree: harness-opencode-provider
 ---
 
 # OpenCode Joins the Supported Harnesses with Its Safeguards Intact
