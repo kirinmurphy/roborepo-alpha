@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Run /plan-review on this plan for pull request kirinmurphy/roborepo-alpha#145 (draft, head e734964, merged with main's #143, local pushes into hook-free repos allowed, pass 11's findings fixed); the live prompt re-measure stays for after merge.
+next_action: Decide whether pushes into a repo on this machine always ask again, as on main, or keep the rule that skips the prompt and has open holes; then rerun /plan-review on this plan.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -381,10 +381,22 @@ Checks at 1a613633:
 - [x] Push URLs past the read buffer vanished, hiding a hooked one — a partial read asks; fixed in review (e5ae87f)
 - [x] A symbolic link among the receiver's refs or logs let a push write another repo's `main` — asks;
       fixed in review (e5ae87f)
+- [x] The suggested `git restore --ours|--theirs` deleted a conflicted file that side had removed —
+      `--overlay` added, and the check runs both commands; fixed in review (bfaccfc)
+- [x] A quoted regex ending in `$` made `$TMPDIR` untrusted and prompted — fixed in review (bfaccfc)
+- [ ] Keep or drop the rule that lets a push into a hook-free local repo skip the prompt? Its third
+      pass in a row with blocking findings — escalated to the human. Open under it: a symbolic ref, or
+      `feat:Main` on a case-insensitive disk, moves the local repo's `main`; a broken `core.worktree`
+      diverts the check to a decoy; a glob after `$TMPDIR/` picks another sender;
+      `extensions.refStorage`, hard-linked logs, and links in `objects/` write elsewhere; global
+      `hook.*` commands are not counted; a chained local push defers where main asks; and
+      `codex-hooks.md` says "only" where more is denied
 
 ### Verification
 - Review: merged main at cf056c39 cleanly (324ad56). CI at e734964 failed only on the main-module check, which main passes
 - Review fixes (e5ae87f): `protected-branch-push-check` passed, with a real push proving where Git goes in each decoy case; `run-checks --filter safeguard,codex-command-permission,codex-pretooluse-output,hook-policy-snapshot,install-drift,agent-permission-defaults,repo-write-scope,orphan-test,count-permission-prompts,forge-provider-parity` 13/13; `npm run check:prose` 5/5
+- Second review pass (e5ae87f) was not clean; its findings are above. At bfaccfc `protected-branch-push-check` passed
+- Local-push rule's effect: of 303 Bash prompts since 2026-11-29, 36 match the fixture pattern or name a local repo, and 2 of those are push-only commands, the only shape the rule can approve
 - Validation: eight fresh-context passes, none clean; the cap was reached at 6039c1e and pass 8's
   fixes (de6f8ed) were not revalidated. A ninth pass the owner asked for (at d7b84be) found the
   four findings above; the owner then dropped delete-variable resolution
@@ -401,7 +413,7 @@ Checks at 1a613633:
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: e5ae87f5015f86789129bcf4a900cc9f6cc9fa4d
+- Reviewed implementation commit: bfaccfce65c686a39c71b0f21cf096635723423f
 - Base commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
 
 ## Decision Log
