@@ -1,6 +1,6 @@
 ---
 id: ej2anntt
-next_action: Run /plan-promote on this plan to prepare the adaptive Validation Loop pass limit for implementation.
+next_action: Run /plan-execute on this plan to replace the eight-pass Validation Loop cap in /plan-execute and /plan-review with the soft limit of 8, ceiling of 12, and repeated-failure escalation.
 blocked_by: []
 depends_on: []
 related: []
@@ -13,8 +13,8 @@ worktree:
 ## Summary
 
 `/plan-execute` and `/plan-review` each check work in a Validation Loop: a fresh-context Validator
-reviews the diff, the agent fixes what it finds, and the loop repeats. Today both loops stop after a
-fixed eight passes, whatever the last pass found. This plan replaces that fixed cap with an adaptive
+reviews the diff, the agent fixes what it finds, and the loop repeats. Today both loops stop at a
+clean pass or after eight passes, whatever the eighth pass found. This plan replaces that fixed cap with an adaptive
 limit in both: a loop continues past eight passes only while the previous pass still found a
 `blocking` `fix` finding, never past twelve, and stops early to ask the user when one requirement keeps
 failing.
