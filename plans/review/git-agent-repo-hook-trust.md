@@ -327,13 +327,19 @@ None.
 
 ## Not tested
 
-- [ ] A live Claude session uses the new hooks: after `roborepo update`, an agent `git push` of a
+- [x] A live Claude session uses the new hooks: after `roborepo update`, an agent `git push` of a
       feature branch in an untrusted repository prints `roborepo: skipped this repository's pre-push
       hook` and pushes; after you run `roborepo git trust` there (Claude asks first, and the command
       runs outside the sandbox), the same push runs the repository's `pre-push`. Needs a person:
       `roborepo update` rewrites the developer's live harness config and installs the new agent Git
       hooks, which only the developer may apply; the behavior itself is covered against an installed
-      copy of the hooks by `scripts/test/agent-git-hook-trust-check.mjs`.
+      copy of the hooks by `scripts/test/agent-git-hook-trust-check.mjs`. — Run by the user
+      2026-12-09 at d3e0ce4c (merged 4ef32509): the user ran `roborepo update` from `main`; an agent
+      `git push origin feat` from an untrusted throwaway repo (pre-push writing a marker, bare remote
+      in a folder beside it) → skip line printed, push succeeded, no marker; agent ran
+      `roborepo git trust` → both harness trust files list the repo; the next push → `repo pre-push
+      ran`, marker written, no skip line. Auto mode showed no prompt for either the push or the trust
+      command; the installed push guard, run on the same push, returns `ask` naming the local repo
 - [ ] Codex prompts for `roborepo git trust` and runs the approved command where it can write
       `~/.codex/roborepo-trusted-git-hooks`: after `roborepo update`, ask Codex to run
       `roborepo git trust`, approve it, then confirm `roborepo git trusted` lists the repository.
