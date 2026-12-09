@@ -43,12 +43,12 @@ export function deriveSessionFindings({ sessionId, spikes = [], loops = [], read
     });
   }
 
-  // --- runaway tool loops in this session -----------------------------------------------------------
+  // --- repeated calls in this session ---------------------------------------------------------------
   for (const l of loops) {
     out.push({
       kind: "session_loop",
       severity: "high",
-      summary: `${l.tool} fired ${l.max_repeat}× in a row — a runaway loop that re-spent tokens for the same answer.`,
+      summary: `${l.tool} ran the same call ${l.max_repeat}× in a row, re-spending tokens for the same answer.`,
       detail: `${formatCount(l.wasted_tokens || 0)} tokens spent on repeat calls${l.context?.title ? ` · while working on "${clipText(l.context.title, 60)}"` : ""}`,
       hint: l.hint || null,
       section_key: "loops",

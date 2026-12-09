@@ -54,7 +54,10 @@ function comparisonSessions() {
       session_id: `demo-comparison-${index}`, event: "PostToolUse",
       ts: new Date(timestamp + call * 1000).toISOString(),
       repo: { label: repo, branch: "main" },
-      session: { model: unknown ? null : harness === "codex" ? "gpt-5-codex" : "claude-opus-4-8" },
+      counter: privacyHash(`demo-comparison-${index}`),
+      // The focused setup loads less at startup: the baseline carries the extra rules package.
+      session: { model: unknown ? null : harness === "codex" ? "gpt-5-codex" : "claude-opus-4-8",
+        tool_calls: call + 1, model_calls: call + 1, context_tokens: unknown ? null : (after ? 8_500 : 21_000) + call * 1_500 },
       tool: { name: call ? "Edit" : "Read", file_ext: call ? ".js" : ".md" },
       last_result: { tool: call ? "Edit" : "Read", chars: !call && affected ? 28000 : 600 },
       tokens: unknown ? null : { input: (after ? 15000 : 44000) + call * 1000, output: 4000, total: (after ? 19000 : 48000) + call * 1000 },

@@ -37,11 +37,17 @@ import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 {
   const base = Date.parse("2026-06-10T00:00:00.000Z");
   let n = 0;
-  const event = (session, tool, delta, extra = {}) => ({
-    schema: 3, harness: "claude", event: "PostToolUse", session_id: session, ts: new Date(base + (n++) * 60000).toISOString(),
-    repo: { label: "demo" }, tool: { name: tool, is_mcp: false }, delta_tokens: delta,
-    tokens: { input: delta, output: 0, cache_creation: 0, cache_read: 0, total: delta }, ...extra,
-  });
+  // Totals are cumulative per session, so each event adds its delta to the session's running total.
+  const totals = new Map();
+  const event = (session, tool, delta, extra = {}) => {
+    const total = (totals.get(session) ?? 0) + delta;
+    totals.set(session, total);
+    return {
+      schema: 3, harness: "claude", event: "PostToolUse", session_id: session, ts: new Date(base + (n++) * 60000).toISOString(),
+      repo: { label: "demo" }, tool: { name: tool, is_mcp: false, command_hash: `${session}-command` },
+      tokens: { input: total, output: 0, cache_creation: 0, cache_read: 0, total }, ...extra,
+    };
+  };
   const events = [];
   for (let i = 0; i < 400; i++) events.push(event(`quiet-${i}`, "Edit", 1000));
   const loopDeltas = Array.from({ length: 10 }, () => 300_000);

@@ -29,7 +29,7 @@ the total. Avoidable tokens outside these patterns are not counted, so treat the
 | Source | Flags |
 | --- | --- |
 | **Over-testing** | Full-suite reruns with no edit since the last run |
-| **Runaway loops** | The same tool fired repeatedly in a row |
+| **Runaway loops** | The same command, or the same file read, repeated 8 or more times in a row |
 | **Redundant reads** | Large or repeated document reads |
 | **Spike excess** | Tokens above the spike threshold in a single turn |
 
@@ -41,7 +41,12 @@ A card's color warns as waste takes a larger share of that period's tokens:
 | Orange | 10.7% or more | 6.7% or more |
 | Yellow | 5.3% or more | 3.3% or more |
 
-Select a source to jump to its evidence under **Investigate**.
+Select a source to jump to its evidence under **Investigate**. A spike listed there as **unknown** had
+no recorded tool result size, so its cause cannot be named.
+
+Loop and spike figures seen before these rules changed were computed differently: a loop was any one
+tool used 8 times in a row, and a session with subagents could show false spikes. Expect both counts
+to drop; that is the correction, not lost data.
 
 ## Session details
 

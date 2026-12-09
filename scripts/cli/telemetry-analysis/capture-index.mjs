@@ -39,6 +39,8 @@ export function indexCaptures(captures, groupOf) {
       ts: event.ts,
       total: event.tokens?.total ?? 0,
       delta: event.delta_tokens ?? 0,
+      parts: event.delta_parts ?? null,
+      calls: event.delta_calls ?? null,
       event: event.event ?? null,
       tool: event.tool?.name ?? null,
       mcp_tool: event.tool?.mcp_tool ?? null,
