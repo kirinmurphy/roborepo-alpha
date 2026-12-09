@@ -364,8 +364,27 @@ Checks at 1a613633:
 - [x] `receive.denyCurrentBranch=updateInstead` was allowed, which checks pushed files out — asks (e734964)
 - [x] `printf -v`, `eval`, and similar could set TMPDIR by a built name — they make `$TMPDIR` untrusted (e734964)
 - [x] A relative global `core.hooksPath` was read from the receiver's path — read from its Git folder (e734964)
+- [x] CI failed on Linux and macOS: the prompt counter hand-rolled its main-module check — fixed in review (1d839fb)
+- [x] The local-push check judged a quiet decoy while Git pushed into a hooked repo: percent-encoded
+      and host `file:` URLs, `..` through a link, a trailing space, a sender's `core.worktree` — only
+      plain absolute addresses are judged, the rest ask; fixed in review (e5ae87f)
+- [x] A `.git` inside the receiver's Git folder diverted the hook and config reads — the folder is
+      named outright; fixed in review (e5ae87f)
+- [x] The suggested `git restore --source` deleted tracked files the source lacks, which `git checkout`
+      keeps — `--overlay` added; fixed in review (e5ae87f)
+- [x] `$TMPDIR` in `git -C` was read from the hook's own environment, which a sandboxed shell does not
+      share, and even when single-quoted — uses the one temp folder that holds the path; fixed in review (e5ae87f)
+- [x] Ordinary commands that only mention `.`, `local`, or `read` made `$TMPDIR` untrusted and prompted
+      — only commands that run and can set it count; fixed in review (e5ae87f)
+- [x] The `git restore` suggestion dropped `git -C <dir>` and quoted `~` and globs — no suggestion in
+      those forms; fixed in review (e5ae87f)
+- [x] Push URLs past the read buffer vanished, hiding a hooked one — a partial read asks; fixed in review (e5ae87f)
+- [x] A symbolic link among the receiver's refs or logs let a push write another repo's `main` — asks;
+      fixed in review (e5ae87f)
 
 ### Verification
+- Review: merged main at cf056c39 cleanly (324ad56). CI at e734964 failed only on the main-module check, which main passes
+- Review fixes (e5ae87f): `protected-branch-push-check` passed, with a real push proving where Git goes in each decoy case; `run-checks --filter safeguard,codex-command-permission,codex-pretooluse-output,hook-policy-snapshot,install-drift,agent-permission-defaults,repo-write-scope,orphan-test,count-permission-prompts,forge-provider-parity` 13/13; `npm run check:prose` 5/5
 - Validation: eight fresh-context passes, none clean; the cap was reached at 6039c1e and pass 8's
   fixes (de6f8ed) were not revalidated. A ninth pass the owner asked for (at d7b84be) found the
   four findings above; the owner then dropped delete-variable resolution
@@ -379,6 +398,11 @@ Checks at 1a613633:
   At f2a5089: `protected-branch-push-check` passed; `run-checks --filter safeguard,codex-pretooluse-output,hook-policy-snapshot` 6/6; `npm run check:prose` 5/5
 - `node scripts/test/protected-branch-push-check.mjs` → pass at de6f8ed
 - `node scripts/test/run-checks.mjs --filter codex-command-permission,hook-policy-snapshot,install-drift,agent-permission-defaults` → 4/4 pass at de6f8ed
+
+### Result
+- Status: pending
+- Reviewed implementation commit: e5ae87f5015f86789129bcf4a900cc9f6cc9fa4d
+- Base commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
 
 ## Decision Log
 
@@ -455,6 +479,11 @@ Checks at 1a613633:
   the push is the accepted residual risk. Alternative: keep temp-root trust and skip #143's ask
   under temp roots; rejected because #143 deliberately treats temp folders as agent-writable.
   The temp-root test settings (`ROBOREPO_TEMP_ROOTS` narrowing for pushes) were removed with it.
+
+- 2026-12-09 (review): Only an absolute path or plain `file:///` URL of a local repo can go through
+  without asking. A relative address asks, as on main: its base depends on the sender's config.
+  Alternative: reproduce Git's address rules in the guard; rejected because each review pass found
+  another form it read differently.
 
 ## Documentation impact
 
