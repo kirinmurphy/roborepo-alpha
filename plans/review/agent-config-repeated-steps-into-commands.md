@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Run /plan-review on this plan for pull request kirinmurphy/roborepo-alpha#145 (draft, head f2a5089, ported onto main's shared safeguards core with delete-variable resolution dropped, pass 10's findings fixed); the live prompt re-measure stays for after merge.
+next_action: Run /plan-review on this plan for pull request kirinmurphy/roborepo-alpha#145 (draft, head ea5faf6, merged with main's #143, local pushes into hook-free repos allowed); the live prompt re-measure stays for after merge.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -172,7 +172,7 @@ definition of a prompt in Terms and the pattern groups. `--since` and `--until` 
 | Fix | Where | Behavior after |
 | --- | --- | --- |
 | Heredoc-fed interpreters | Push guard | When the guard would ask today about an interpreter (`python3 -`, `node -`, and the others it already lists) fed by a heredoc, because the body mentions a push or unbalances its quotes, it refuses instead with "write the script to a scratch file and run it by path", the redirect the Temporary Files rule already gives. A heredoc script the guard passes today still passes. A refusal with a fix replaces an ask the user approved almost every time |
-| Local fixture remotes | Push guard | A push is not a protected push when the repo it runs in, or the remote URL it pushes to, is a local path under a temp root. `$TMPDIR` in the target is expanded before judging, as `operandPath` already does for deletes |
+| Local fixture remotes | Push guard | A push into a repo on this machine that would run nothing of its own (no receiving hook, no program-naming key in its own config) is judged like a hosted one, so a fixture push to a feature branch goes through; protected names stay refused. `$TMPDIR` in `git -C` is expanded before judging, as `operandPath` already does for deletes. (Replaced the original temp-root trust after main's #143; see the Decision Log) |
 | Variable delete targets | Delete guard | Dropped by the owner on 2026-12-08 (see Decision Log): a delete of `"$VAR"` keeps being judged by the folder the command runs in |
 | `git checkout -- <paths>` | Push guard | The file forms (`-- <paths>`, `<ref> -- <paths>`, `--ours`/`--theirs`) are refused with the matching `git restore [--source=<ref>] [--ours\|--theirs] -- <paths>` command, which no ask rule covers |
 | Read-only `roborepo` verbs | `agent-permissions.json` | `mutate-harness-config` lists the writing verbs of `skill`, `config`, `workspace`, `package dev`, and `dev`, not the whole namespaces. A new allow behavior lists the read-only verbs in Current code. Check forms are allowed as the prefix `roborepo skill audit --check`, so `--check` must follow the verb directly; `skill audit` without it still prompts |
@@ -213,7 +213,7 @@ repetition alone. Allow-listing or CI wiring is a separate decision from buildin
 ### Phase 1
 
 - [x] Push guard: refuse heredoc-fed interpreters with the scratch-file redirect (both hook copies)
-- [x] Push guard: a push from, or to, a local repo under a temp root is not a protected push
+- [x] Push guard: a push into a local repo that runs nothing of its own is judged like a hosted one (first built as temp-root trust, replaced after main's #143)
 - [x] Delete guard: resolve simple variable and `$(mktemp)` targets — built, then dropped by the owner (Decision Log, 2026-12-08)
 - [x] Push guard: refuse `git checkout` file forms with the matching `git restore` command
 - [x] Guard messages name `delivery update-main` and `delivery retry-ci`
@@ -254,7 +254,7 @@ effect, not a gate on approval.
 
 | Risk | Mitigation |
 | --- | --- |
-| Loosening the push guard lets a real push through unread | Each relaxation is scoped to a temp-root repo or remote; heredoc-fed interpreters get stricter, not looser. The existing push-guard check keeps every current refusal case |
+| Loosening the push guard lets a real push through unread | The local-push relaxation applies only where the receiving repo would run no hook or program, and protected names stay refused; heredoc-fed interpreters get stricter, not looser. The existing push-guard check keeps every current refusal case |
 | A broad ask left in place outranks the new allow | The split removes the namespace-wide asks; the permission check asserts a read-only verb renders no ask rule |
 | An allow prefix covers a writing form | Check forms are allowed only with `--check` directly after the verb; the writing forms stay in the ask behavior, and the permission check asserts both |
 | Transcript format changes break the counter | The fixture check fails first; telemetry capture (57sy12d1) can replace it |
@@ -362,7 +362,9 @@ Checks at 1a613633:
 - After the port to the shared safeguards core (004de8c): the push-guard, safeguard (bridge, characterization 58 cases, entries, floor), Codex permission and output, hook policy, install drift, permission defaults, prompt counter, write scope, forge parity, shared rows, harness notes, run coverage, rules render, and orphan checks passed; `npm run check:prose` 5/5
 - Pass 10 (at 004de8c) checked the port: every intended change present, nothing of the variable
   resolution left, temp-fixture pushes still need a wired backstop; its findings are fixed above.
-  After them (f2a5089): `protected-branch-push-check` passed; `run-checks --filter safeguard,codex-pretooluse-output,hook-policy-snapshot` 6/6; `npm run check:prose` 5/5
+  After them (f2a5089), and after merging main's #143 with the hook-free local-push rule (ea5faf6):
+  `protected-branch-push-check`, `agent-git-hook-trust-check`, and `run-checks` over safeguard, Codex permission and output, hook policy, install drift, permission defaults, prompt counter, write scope, forge parity, shared rows, harness notes, run coverage, rules render, orphan, and managed-uninstall checks passed (18/18); `npm run check:prose` 5/5. Not revalidated by a fresh pass.
+  At f2a5089: `protected-branch-push-check` passed; `run-checks --filter safeguard,codex-pretooluse-output,hook-policy-snapshot` 6/6; `npm run check:prose` 5/5
 - `node scripts/test/protected-branch-push-check.mjs` → pass at de6f8ed
 - `node scripts/test/run-checks.mjs --filter codex-command-permission,hook-policy-snapshot,install-drift,agent-permission-defaults` → 4/4 pass at de6f8ed
 
@@ -384,7 +386,7 @@ Checks at 1a613633:
   counts subagent transcripts too. It skips answers to question tools (`AskUserQuestion`,
   `ExitPlanMode`), which record `user_temporary` like a prompt but ask no permission. Alternative:
   count them, which would add 64 "prompts" the research pass did not count.
-- 2026-12-08: A temp-root push is trusted by where it lands, not where it runs. Every push URL (git
+- 2026-12-08 (superseded below): A temp-root push is trusted by where it lands, not where it runs. Every push URL (git
   applies `insteadOf` rules for a named remote) must be a local path under a temp root, and a
   written path is not trusted while an `insteadOf` or `pushInsteadOf` prefix matches it. A bare
   remote name the hook cannot read is never treated as a path, and `$TMPDIR` is not expanded in a
@@ -407,7 +409,7 @@ Checks at 1a613633:
   fixes with no clean pass in sight.
 - 2026-12-08: The guard changes now live in the shared safeguards core
   (`globals/system/safeguards/push-guard.mjs`) that main introduced, not in the two hook copies.
-- 2026-12-08: The push guard no longer stops temp-fixture pushes, but the git `pre-push` hook still
+- 2026-12-08 (superseded below): The push guard no longer stops temp-fixture pushes, but the git `pre-push` hook still
   refuses protected names there, so a fixture push of `main` fails instead of prompting. Relaxing
   `pre-push` for temp remotes would weaken the backstop for every push, so the docs say so instead
   and the decision is offered to the owner as a follow-up.
@@ -424,17 +426,28 @@ Checks at 1a613633:
   checks as reviewed read-only, and its policy-applying list names `config apply`, `config
   permissions`, `package dev create`, and `package dev add-skill` instead of the whole `config` and
   `package dev` namespaces; the read-only verbs were read and never reach `recordAppRoot`.
-- 2026-12-08: Test suites whose repositories sit under the system temp folder
+- 2026-12-08 (superseded below): Test suites whose repositories sit under the system temp folder
   (`protected-branch-push-check.mjs`, `codex-command-permission-check.mjs`) narrow
   `ROBOREPO_TEMP_ROOTS`, so their main-branch fixtures are judged like real repositories.
 - 2026-12-08: `07-decide-dont-ask.md` also drops "capture candidates", a flag no rule defines since
   the convention-capture package was deleted, and `10-temporary-files.md` now says the guard refuses
   a heredoc script rather than asking.
+- 2026-12-09: Main's #143 asks before any push into a repo on this machine, since that repo's own
+  hooks run outside the sandbox, and its hook trust distrusts temp folders, so the temp-root push
+  trust contradicted it. The owner wants no prompt for procedural pushes, only protection of main.
+  The guard now keeps #143's ask only when the receiving repo would run something: a receiving hook
+  in its hooks folder (or the developer's `core.hooksPath`), or any key in its own config outside a
+  plain allowlist (`QUIET_RECEIVER_KEYS`). A hook-free local repo, fixture or not, is judged like a
+  hosted one; protected names stay refused. The verified allow covers only an all-push command, so
+  the same command cannot add a hook first; a background process writing one between the check and
+  the push is the accepted residual risk. Alternative: keep temp-root trust and skip #143's ask
+  under temp roots; rejected because #143 deliberately treats temp folders as agent-writable.
+  The temp-root test settings (`ROBOREPO_TEMP_ROOTS` narrowing for pushes) were removed with it.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | Heredoc-fed interpreters refused with a redirect; temp-root fixture pushes allowed; `$TMPDIR` untrusted in a command that names `TMPDIR`; `git checkout` file forms redirected to `git restore` |
+| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | Heredoc-fed interpreters refused with a redirect; pushes into hook-free local repos judged like hosted ones; `$TMPDIR` untrusted in a command that names `TMPDIR`; `git checkout` file forms redirected to `git restore` |
 | `docs/internal/config-panel-internals.md` | The behavior-change table gains a row for the read-only allow behavior split from `mutate-harness-config` |
 | `local/skills/roborepo-development/SKILL.md` | "Letting agents run an action without approval" names the read-only allow behavior as a worked example of splitting a namespace |
