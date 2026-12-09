@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["4qzo8h0s", "jdsobwn"]
 reviewed_commit: d3e0ce4c9c8a5f4b148fba4f5b895ee4b04afdd7
-worktree:
+worktree: packages-suggested-sources
 ---
 
 # Suggest Third-Party Skills Users Can Add in One Step
