@@ -256,6 +256,8 @@ None: every check in Validation ran and passed.
 
 ### Findings
 - [x] The held-requirement text says the plan stays in `active/` and skips the handoff, which is wrong when `/plan-execute` fixes a plan already in `review/` — fixed (a9830032)
+- [x] The user guide says a plan with a held requirement stays active, without the case of a plan already in review — fixed (c2b562bd)
+- [x] `validation-loop.md` says a held requirement needs "not a fourth fix", but only two fixes are tried — fixed (c2b562bd)
 
 ### Verification
 - Validation: clean on pass 1 at 9901802a (fresh-context subagent). It reported two `note` items, both applied afterwards in 6a15597c and not revalidated: the review skill's soft-limit bullet now says "after pass 8 or later" so pass 8 itself is not gated, and both skills record a repeated-failure stop's other fixes as not revalidated.
