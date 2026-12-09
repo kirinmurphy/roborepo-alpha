@@ -1530,10 +1530,45 @@ for (const [command, restore] of [
   ["git checkout -- a.txt", "git restore -- a.txt"],
   ["git checkout -q -- a.txt b.txt", "git restore -- a.txt b.txt"],
   ["git checkout HEAD~1 -- a.txt", "git restore --source=HEAD~1 --staged --worktree --overlay -- a.txt"],
-  ["git checkout --theirs -- a.txt", "git restore --theirs -- a.txt"],
-  ["git checkout --ours a.txt", "git restore --ours -- a.txt"],
+  ["git checkout --theirs -- a.txt", "git restore --theirs --overlay -- a.txt"],
+  ["git checkout --ours a.txt", "git restore --ours --overlay -- a.txt"],
 ]) {
   assert.ok(reasonFor(command, { cwd: onFeature, env: temps }).includes(`Run \`${restore}\` instead`), `${command} names ${restore}`);
+}
+// The suggested command leaves the same files as the checkout it replaces, where a plain `git restore`
+// would delete one: a tracked file the ref lacks, and a conflicted file one side deleted.
+{
+  const build = (name) => {
+    const dir = path.join(tmp, name);
+    gitOk(tmp, "init", "-q", "-b", "base", dir);
+    const commit = (message, files) => {
+      for (const [file, text] of Object.entries(files)) {
+        if (text === null) fs.rmSync(path.join(dir, file));
+        else {
+          fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+          fs.writeFileSync(path.join(dir, file), text);
+        }
+      }
+      gitOk(dir, "add", "--all");
+      gitOk(dir, "commit", "-q", "-m", message);
+    };
+    commit("base", { "dir/old": "1\n", "dir/f": "1\n" });
+    gitOk(dir, "switch", "-q", "-c", "theirs");
+    commit("change", { "dir/f": "2\n" });
+    gitOk(dir, "switch", "-q", "-c", "ours", "base");
+    commit("delete", { "dir/f": null, "dir/new": "1\n" });
+    return dir;
+  };
+  const state = (dir) => [git(dir, ["status", "--porcelain"]).stdout, fs.readdirSync(path.join(dir, "dir")).sort()];
+  for (const [index, [checkout, conflicted]] of [["git checkout base -- dir", false], ["git checkout --ours dir/f", true]].entries()) {
+    const [before, after] = [build(`restore-a${index}`), build(`restore-b${index}`)];
+    if (conflicted) for (const dir of [before, after]) git(dir, ["merge", "-q", "theirs"]);
+    const suggested = /Run `(git restore [^`]+)` instead/.exec(reasonFor(checkout, { cwd: after, env: temps }))?.[1];
+    assert.ok(suggested, `${checkout} names a restore`);
+    git(before, checkout.split(" ").slice(1));
+    git(after, suggested.split(" ").slice(1));
+    assert.deepEqual(state(after), state(before), `${suggested} does what ${checkout} does`);
+  }
 }
 // Forms the redirect does not cover keep today's handling: no `--`, a patch, a path the shell fills in, or
 // `git -C`, which the approval rule does not match and whose folder a suggestion must not lose.
@@ -1747,6 +1782,8 @@ for (const [command, expected] of [
   ["/usr/local/bin/node $TMPDIR/p.mjs; rm -rf $TMPDIR/p.mjs", "defer"],
   ['echo "read done"; rm -rf $TMPDIR/source', "defer"],
   ["export A=$B; rm -rf $TMPDIR/x", "defer"],
+  ["grep -n 'foo$' a.txt > $TMPDIR/out; rm -f $TMPDIR/out", "defer"],
+  ['X="$(export $\'T\\x4dPDIR=.\'; rm -rf $TMPDIR/x)"', "ask"],
   ["while read -r line; do echo $line; done < f; rm -rf $TMPDIR/x", "defer"],
 ]) {
   assert.equal(decide(command, { cwd: onMain, env: temps }), expected, `temp delete: ${command}`);

@@ -1005,8 +1005,8 @@ const UNREADABLE_TARGET = /^-$|[$`]|@\{/
 
 // The `git restore` command that does what a file-restoring `git checkout` does, or null for any
 // other checkout. Covered: `-- <paths>` (from the index), `<ref> -- <paths>` (index and files from
-// the ref), and `--ours` or `--theirs` with paths. `--overlay` keeps tracked files the ref does not
-// have, as checkout does. A path or ref the shell fills in (a variable, a glob, `~`), `--patch`, and any
+// the ref), and `--ours` or `--theirs` with paths. `--overlay` keeps files the ref or that side
+// of the conflict does not have, as checkout does. A path or ref the shell fills in (a variable, a glob, `~`), `--patch`, and any
 // other option leave the checkout to the usual rules.
 function restoreForCheckout(args) {
   args = withoutRedirects(args)
@@ -1021,7 +1021,7 @@ function restoreForCheckout(args) {
   if ([...paths, source ?? ''].some((word) => /[$`*?[{]|^~/.test(word))) return null
   // `~` and `^` spell revisions (`HEAD~1`).
   const quote = (word) => (/^[\w@%+=:,./-][\w@%+=:,./~^-]*$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
-  const from = source ? ` --source=${quote(source)} --staged --worktree --overlay` : side ? ` ${side}` : ''
+  const from = source ? ` --source=${quote(source)} --staged --worktree --overlay` : side ? ` ${side} --overlay` : ''
   return `git restore${from} -- ${paths.map(quote).join(' ')}`
 }
 
@@ -1163,7 +1163,7 @@ let tmpdirRewritten = false
 // running a command that can set it unnamed: `eval`, `source`, `.`, or a builtin given a variable name
 // the shell builds (`printf -v "$(…)"`, `export $X`).
 function mayWriteTmpdir(text) {
-  if (/\$'/.test(text)) return true
+  if (opensAnsiString(withoutComments(text))) return true
   const unquoted = text.replace(/\\\n/g, '').replace(/\\(.)/gs, '$1').replace(/['"]/g, '')
   if (/(?<![$\w{])TMPDIR\b|\$\{TMPDIR(?!\})/.test(unquoted)) return true
   // simpleCommands reaches inside subshells and substitutions; splitCommands keeps a quoted `$(…)` whole.
@@ -1175,6 +1175,12 @@ function mayWriteTmpdir(text) {
     const setsVariable = VARIABLE_SETTERS.has(words[p]) || (['printf', 'print'].includes(words[p]) && args.some((arg) => arg.startsWith('-v')))
     return setsVariable && args.some((arg) => /[$`{*?[]/.test(arg.split('=')[0]))
   })
+}
+// Whether `text` opens a `$'…'` string. A quoted string that only ends in `$` (`grep 'x$'`) does not; a
+// double-quoted one counts when a substitution in it could.
+function opensAnsiString(text) {
+  return (text.match(/\\.|\$'|'[^']*'|"(?:\\.|[^"\\])*"/gs) ?? [])
+    .some((part) => part === "$'" || (part[0] === '"' && part.includes("$'") && /\$\(|`/.test(part)))
 }
 const VARIABLE_SETTERS = new Set(['read', 'mapfile', 'readarray', 'declare', 'typeset', 'export', 'local', 'readonly', 'getopts', 'let'])
 
