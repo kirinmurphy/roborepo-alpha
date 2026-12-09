@@ -225,8 +225,9 @@ destination passed in explicitly:
   then reports its path.
 - `save` refuses, and writes nothing, for: a second save of the same plan id, an existing filename, a
   link at the target filename, a destination whose parent does not exist, a draft outside scratch, a
-  draft that is a link out of scratch, and a malformed plan id.
-- The real CLI refuses `save` when `ROBOREPO_STATE_ROOT` points somewhere else.
+  draft that is a link out of scratch, a draft in scratch that is not `.md` (including an `.md` link to
+  one), and a malformed plan id.
+- The real CLI refuses `save` when `ROBOREPO_STATE_ROOT` or `HOME` points somewhere else.
 - A failed ledger write leaves no article behind.
 - A destination that cannot be written exits non-zero and prints the terminal command.
 
@@ -251,7 +252,7 @@ Also:
 | Doc | Update |
 | --- | --- |
 | `docs/user/reference/roborepo-cli.md` | A Case Studies section: the three subcommands, the settings file, and what `save` refuses |
-| `docs/user/guides/plan/lifecycle/plan-suite.md` | The last step of `/plan-close`, how to set the folder, and `case_study: skip`. Its Paired Skills section: the relationship table, and the line that says the suite recommends nothing |
+| `docs/user/guides/plan/lifecycle/plan-suite.md` | The last step of `/plan-close`, how to set the folder, and `case_study: skip`. Its Paired Skills section: the relationship table, the line that says the suite recommends nothing, and the `/plan-close` row of the load table (`merged-pr-wrapup` at step 9, which is missing today, and `case-study` at the last step when the session lists it) |
 | `docs/user/reference/config-control-panel.md` | The `save-case-study` behavior, `case-study config` among the commands that ask, and the example that says `plan-suite` has nothing left to recommend |
 | `docs/internal/config-panel-internals.md` | The guarded allow behaviors and the unsandboxed subcommands it lists |
 | `docs/internal/cli-internals.md` | Module rows for `scripts/cli/case-study.mjs` and the shared file reader |
