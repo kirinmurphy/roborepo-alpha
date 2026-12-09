@@ -1,6 +1,6 @@
 ---
 id: na5ghilt
-next_action: Built and validated. Linux and Windows CI passed on kirinmurphy/roborepo-alpha#148; the macOS check never got a GitHub machine and was retried once. When it passes, run /plan-execute on this plan to submit it to review and mark the pull request ready.
+next_action: Built, validated, and green in CI on kirinmurphy/roborepo-alpha#148; run /plan-review on this plan to review and approve it.
 blocked_by: []
 depends_on: []
 related: ["4qzo8h0s", "jdsobwn"]
@@ -263,3 +263,5 @@ None.
   other cached ahead repos in the main list", a terminal-menu timing check) fails intermittently on
   `main` at cf056c39 too: 2 of 6 runs there, 3 of 4 on this branch, same assertion.
 - `bash scripts/doctor.sh --quiet` → passed (102 checks).
+- CI at a59ab214: Linux, macOS, and Windows passed (macOS on a retry; GitHub assigned no runner the
+  first time).
