@@ -1070,19 +1070,22 @@ function containedCheckout(dir, depth) {
   return null
 }
 
-// `word` with a leading `$TMPDIR` or `${TMPDIR}` replaced by the temp folder the hook runs with,
-// which is the one the command's shell has, unless the command may set TMPDIR itself: then the word
-// keeps its `$` and is not trusted.
+// Whether the command being decided may set TMPDIR, so `$TMPDIR` in it is not trusted.
 let tmpdirRewritten = false
 
 // Whether `command` names TMPDIR anywhere other than as `$TMPDIR` or `${TMPDIR}` (`TMPDIR=.`,
-// `export TMPDIR`, `read TMPDIR`), read with line continuations, backslashes, and quotes dropped so
-// `T''MPDIR=.` counts. A mention that only reads it (`echo TMPDIR`) counts too, which only asks more.
+// `export TMPDIR`, `read TMPDIR`, `${TMPDIR:=.}`), read with line continuations, backslashes, and quotes
+// dropped so `T''MPDIR=.` counts. A `$'…'` string can spell `TMPDIR=` too, so it counts as a mention. A
+// mention that only reads it (`echo TMPDIR`, `${TMPDIR:-x}`) counts too, which only asks more.
 function mayWriteTmpdir(command) {
+  if (/\$'/.test(command)) return true
   const words = command.replace(/\\\n/g, '').replace(/\\(.)/gs, '$1').replace(/['"]/g, '')
-  return /(?<![$\w{])TMPDIR\b/.test(words)
+  return /(?<![$\w{])TMPDIR\b|\$\{TMPDIR(?!\})/.test(words)
 }
 
+// `word` with a leading `$TMPDIR` or `${TMPDIR}` replaced by the temp folder the hook runs with,
+// which is the one the command's shell has, unless the command may set TMPDIR itself: then the word
+// keeps its `$` and is not trusted.
 function expandTmpdir(word) {
   if (tmpdirRewritten) return word
   const tmpdir = /^\$\{?TMPDIR\}?(\/|$)/.exec(word)
@@ -2166,16 +2169,38 @@ function stricter(a, b) {
 
 const KEYWORDS = new RegExp(`\\b(push|${HOST_CLI_ENTRIES.map((entry) => entry.cli).join('|')}|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout|roborepo)\\b`)
 
-// The interpreter a command feeds a heredoc to as its script (`python3 - <<'EOF'`, `node <<EOF`,
-// `bash <<EOF`), or null. Reads the command with the heredoc bodies taken out.
+// The interpreter that runs the command's only heredoc as its script (`python3 - <<'EOF'`, `node <<EOF`,
+// `bash <<EOF`), or null. Reads the command with the heredoc bodies taken out. With a second heredoc
+// the hook cannot tell which body is at fault, and an interpreter given a script path or inline code
+// (`python3 tool.py <<EOF`, `python3 -c … <<EOF`) reads the body as input, so both stay an ask.
 function heredocInterpreter(skeleton) {
+  if ((skeleton.match(/(?<!<)<<(?!<)/g) ?? []).length !== 1) return null
   for (const words of simpleCommands(skeleton)) {
     const p = programIndex(words)
     const name = path.basename(words[p] ?? '')
     const runsScript = SHELLS.has(name) || INTERPRETERS.has(name) || /^python[\d.]*$/.test(name)
-    if (runsScript && words.slice(p + 1).some((word) => /^\d*<<(?!<)/.test(word))) return name
+    const args = words.slice(p + 1)
+    if (runsScript && args.some((word) => /^\d*<<(?!<)/.test(word)) && readsScriptFromStdin(args)) return name
   }
   return null
+}
+
+// Whether an interpreter given `args` reads its script from stdin: no inline-code option (`-c`,
+// `-e`, `-m`, `--eval`, `-p`) and no operand but `-`. A shell's `-s` reads stdin whatever follows.
+// An option's value read as an operand only turns a refusal into an ask.
+function readsScriptFromStdin(args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i]
+    if (/^\d*[<>]/.test(word)) {
+      if (/^\d*[<>]+-?&?$/.test(word)) i += 1
+      continue
+    }
+    if (word === '-' || word === '-s') return true
+    if (word === '--') return args[i + 1] === undefined || args[i + 1] === '-'
+    if (/^--(eval|print)\b/.test(word) || /^-[A-Za-z]*[cemEp]/.test(word)) return false
+    if (!word.startsWith('-')) return false
+  }
+  return true
 }
 
 function refuseHeredocScript(interpreter, why) {
