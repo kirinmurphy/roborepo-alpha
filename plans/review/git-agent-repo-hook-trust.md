@@ -462,6 +462,8 @@ None.
 - CI green at 4ef325093063a3b92e184d6ddb12f37e3bb1ed56 (run 48146974362: ubuntu, macOS, Windows
   installer); the macOS job's first attempt was cancelled after 15 minutes without a runner and
   passed on one rerun
+- Approval: the user answered "Approve" on 2026-12-09 in the /plan-review session, to the question
+  naming this plan and commit 4ef32509, after both live checks passed
 
 ### Result
 - Status: complete
