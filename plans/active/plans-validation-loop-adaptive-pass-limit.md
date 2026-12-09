@@ -1,6 +1,6 @@
 ---
 id: ej2anntt
-next_action: Run the Validation Loop over the implementation commit, fix its findings, then submit the plan to review.
+next_action: Run /plan-review on this plan for the human review of the adaptive Validation Loop pass limits in PR #147.
 blocked_by: []
 depends_on: []
 related: []
@@ -235,3 +235,11 @@ Acceptance criteria:
 ## Not tested
 
 None: every check in Validation ran and passed.
+
+## Review
+
+### Findings
+
+### Verification
+- Validation: clean on pass 1 at 9901802a (fresh-context subagent). It reported two `note` items, both applied afterwards in 6a15597c and not revalidated: the review skill's soft-limit bullet now says "after pass 8 or later" so pass 8 itself is not gated, and both skills record a repeated-failure stop's other fixes as not revalidated.
+- Checks at 6a15597c: `node scripts/test/plan-suite-skills-check.mjs` → ok; `npm run check:prose` → 3/3 passed. At 9901802a: `node scripts/cli/main.mjs skill render-commands --check` → 0 files changed.
