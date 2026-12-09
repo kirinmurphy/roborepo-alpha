@@ -258,3 +258,8 @@ None.
 
 - Validation pass 1 at da06856a (fresh-context subagent): 1 actionable fix finding, fixed.
 - Validation: clean on pass 2 at a59ab214 (fresh-context subagent).
+- Local gate `scripts/test/test-cli.sh --quiet` at da06856a: 425 passed, 1 failed. The failure is a
+  base failure: `scripts/test/cli-surface-integration-check.mjs` ("single-repo refresh should leave
+  other cached ahead repos in the main list", a terminal-menu timing check) fails intermittently on
+  `main` at cf056c39 too, 2 of 5 runs, and 2 of 4 on this branch.
+- `bash scripts/doctor.sh --quiet` → passed (102 checks).
