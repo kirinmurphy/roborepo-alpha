@@ -617,29 +617,77 @@ function localTransport(cwd, remote) {
   return null
 }
 
-// The hooks Git runs in the repository that receives a push.
-const RECEIVING_HOOKS = ['pre-receive', 'update', 'proc-receive', 'reference-transaction', 'post-receive', 'post-update', 'push-to-checkout']
 // The keys a repository's own config may set while receiving a push runs nothing it names. Any
-// other local key (`core.hooksPath`, `core.fsmonitor`, a `filter.*` a checkout would run) asks.
-const QUIET_RECEIVER_KEYS = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\..+\.(url|pushurl|fetch|push|mirror|tagopt|prune)|branch\..+\.(remote|merge|rebase|pushremote)|user\.(name|email)|init\.defaultbranch|extensions\.(objectformat|refstorage|worktreeconfig)|receive\.(denycurrentbranch|denydeletecurrent|denynonfastforwards|denydeletes)|gc\.auto)$/
+// other local key (`core.hooksPath`, `core.fsmonitor`, `core.alternateRefsCommand`, a `filter.*`)
+// asks, and so does `receive.denyCurrentBranch=updateInstead`, which checks the pushed files out.
+const QUIET_RECEIVER_KEYS = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\..+\.(url|pushurl|fetch|push|mirror|tagopt|prune)|branch\..+\.(remote|merge|rebase|pushremote)|user\.(name|email)|init\.defaultbranch|extensions\.(objectformat|refstorage|worktreeconfig)|receive\.(denycurrentbranch|denydeletecurrent|denynonfastforwards|denydeletes))$/
 
-// Whether a push into the local repository at `address` runs nothing that repository holds: no
-// receiving hook in its hooks folder, and nothing in its own config beyond the plain keys above.
-// The verified allow covers only a command that is all pushes, so nothing in it adds a hook first.
-// A path that is not a repository yet cannot be checked, so it is not quiet.
+// Whether a push into the local repository at `address` runs nothing that repository holds: its
+// hooks folder holds nothing but `.sample` files, and its own config nothing beyond the plain keys
+// above. The verified allow covers only a command that is all pushes, so nothing in it adds a hook
+// first. Anything the hook cannot read for certain (a path that is not a repository yet, a git call
+// that fails or times out, an address Git would resolve elsewhere) is not quiet.
 function receivesQuietly(cwd, address) {
-  const target = path.resolve(cwd, address.replace(/^file:\/\//i, ''))
-  const commonDir = git(target, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-  if (!commonDir) return false
-  // RoboRepo's own override reaches a command only through the environment; the developer's global
-  // and system config are the developer's, so only the repository's own scopes are read.
-  const listed = git(target, ['config', '--show-scope', '--includes', '--list', '--name-only'])
-  const own = listed.split('\n').filter((line) => /^(?:local|worktree)\t/.test(line)).map((line) => line.split('\t')[1])
-  if (own.some((key) => !QUIET_RECEIVER_KEYS.test(key))) return false
-  const hooksPath = git(target, ['config', '--show-scope', '--type=path', '--get-all', 'core.hooksPath'])
-    .split('\n').filter((line) => line && !line.startsWith('command\t')).pop()?.split('\t')[1]
-  const hooksDir = hooksPath ? path.resolve(target, hooksPath) : path.join(commonDir, 'hooks')
-  return !RECEIVING_HOOKS.some((hook) => fs.existsSync(path.join(hooksDir, hook)))
+  const gitDir = receivingGitDir(cwd, address)
+  if (!gitDir) return false
+  const commonDir = strictGit(gitDir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  const listed = strictGit(gitDir, ['config', '-z', '--show-scope', '--includes', '--list'])
+  if (commonDir === null || listed === null) return false
+  // With -z each setting is `<scope>\0<key>\n<value>\0`. RoboRepo's own override reaches the pushing
+  // command only through the environment (the "command" scope), and Git does not pass it to
+  // receive-pack. The developer's global and system config are the developer's, so only the
+  // repository's own scopes are judged, but a hooks folder named anywhere is where its hooks run.
+  let hooksPath = null
+  const fields = listed.split('\0')
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [scope, setting] = [fields[i], fields[i + 1]]
+    const newline = setting.indexOf('\n')
+    const [key, value] = newline < 0 ? [setting, ''] : [setting.slice(0, newline), setting.slice(newline + 1)]
+    if (scope === 'command') continue
+    if (key === 'core.hookspath') hooksPath = value
+    if (scope !== 'local' && scope !== 'worktree') continue
+    if (!QUIET_RECEIVER_KEYS.test(key)) return false
+    if (key === 'receive.denycurrentbranch' && value.toLowerCase() === 'updateinstead') return false
+  }
+  // Receive-pack runs its hooks from the Git folder, so a relative hooksPath is read from there.
+  const hooksDir = hooksPath ? path.resolve(gitDir, hooksPath.replace(/^~(?=\/|$)/, os.homedir())) : path.join(commonDir, 'hooks')
+  let entries
+  try {
+    entries = fs.readdirSync(hooksDir)
+  } catch (error) {
+    return error.code === 'ENOENT'
+  }
+  return entries.every((name) => name.toLowerCase().endsWith('.sample'))
+}
+
+// The Git folder receive-pack opens for `address`, or null. A relative address is read from the
+// worktree's top folder, as Git reads it; `~` and a bare repository's relative address are not
+// followed. Git tries `<path>/.git`, `<path>`, `<path>.git/.git`, then `<path>.git`, and takes the
+// first that is a repository itself, without walking up to a parent.
+function receivingGitDir(cwd, address) {
+  const local = address.replace(/^file:\/\//i, '')
+  if (!local || local.startsWith('~')) return null
+  let base = cwd
+  if (!path.isAbsolute(local)) {
+    base = strictGit(cwd, ['rev-parse', '--show-toplevel'])
+    if (!base) return null
+  }
+  const target = path.resolve(base, local)
+  for (const candidate of [path.join(target, '.git'), target, `${target}.git/.git`, `${target}.git`]) {
+    if (!fs.existsSync(candidate)) continue
+    const gitDir = strictGit(cwd, [`--git-dir=${candidate}`, 'rev-parse', '--absolute-git-dir'])
+    if (gitDir) return gitDir
+  }
+  return null
+}
+
+// Git's output, or null when it fails, times out, or prints more than the buffer holds.
+function strictGit(cwd, args) {
+  try {
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, maxBuffer: 64 * 1024 * 1024 }).trim()
+  } catch {
+    return null
+  }
 }
 
 // Whether any remote URL, push URL, or insteadOf rewrite value holds a line break. With -z, each
@@ -1095,7 +1143,9 @@ let tmpdirRewritten = false
 // dropped so `T''MPDIR=.` counts. A `$'…'` string can spell `TMPDIR=` too, so it counts as a mention. A
 // mention that only reads it (`echo TMPDIR`, `${TMPDIR:-x}`) counts too, which only asks more.
 function mayWriteTmpdir(command) {
-  if (/\$'/.test(command)) return true
+  // These set a variable whose name the shell builds (`printf -v "$(…)"`, `read`, `eval`), so the
+  // name need not appear as written.
+  if (/\$'|\b(printf\s+-v|read|mapfile|readarray|eval|source|declare|typeset|export|local)\b|(^|[;&|(\s])\.\s/.test(command)) return true
   const words = command.replace(/\\\n/g, '').replace(/\\(.)/gs, '$1').replace(/['"]/g, '')
   return /(?<![$\w{])TMPDIR\b|\$\{TMPDIR(?!\})/.test(words)
 }

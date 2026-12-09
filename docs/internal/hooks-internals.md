@@ -274,11 +274,15 @@ the remote (`git ls-remote --get-url`, which applies `insteadOf`, and every push
 `git remote get-url --push --all`) that is a path, a `file:` URL, or a Windows drive path. A plain
 word Git only echoed back counts only when a folder `<word>` or `<word>.git` exists, the rule
 `localRemoteRefusal` in `modules/repositories/git-exec.mjs` uses for RoboRepo's own transfers. Such
-a repository counts only when it would run something: a receiving hook in its hooks folder (its
-common Git folder's `hooks/`, or the `core.hooksPath` the developer's config names), or any key in
-its own local or worktree config outside `QUIET_RECEIVER_KEYS` in the push guard (plain repository,
-remote, branch, and `receive.*` settings). A fixture repository with neither is judged like a hosted
-one. A path that is not a repository yet counts, since it cannot be read. A bare
+a repository counts only when it would run something: any file but a `.sample` in its hooks folder
+(its common Git folder's `hooks/`, or the `core.hooksPath` the developer's config names, read from
+the Git folder as receive-pack reads it), any key in its own local or worktree config outside
+`QUIET_RECEIVER_KEYS` in the push guard (plain repository, remote, branch, and `receive.*` settings),
+or `receive.denyCurrentBranch=updateInstead`. A fixture repository with none is judged like a hosted
+one. The repository judged is the one receive-pack opens: a relative address from the checkout's top
+folder, then `<path>/.git`, `<path>`, `<path>.git/.git`, `<path>.git`, without walking up. A path
+that is not a repository yet, a `~` address, and any Git read that fails, times out, or overflows
+count, since they cannot be read for certain. A bare
 `git push` picks its remote in Git's order: `branch.<b>.pushRemote`, `remote.pushDefault`,
 `branch.<b>.remote`, the only remote when there is exactly one, then `origin`. Only explicit allow/deny results are accepted; missing, failed, timed-out,
 or inconclusive results deny that matched push. Chained non-push commands cannot inherit approval.

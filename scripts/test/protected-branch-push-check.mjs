@@ -1569,6 +1569,37 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   assert.equal(decide("git push origin feat", { cwd: fixtureWork, toolName: "exec_command", hookPath: codexHook, key: "cmd" }), "deny", "Codex denies a push into a repository with a hook");
   fs.rmSync(hook);
   quiet("removing the hook makes it quiet again");
+  // Any hook counts, however it is spelled: auto maintenance after a receive runs `pre-auto-gc`.
+  for (const name of ["pre-auto-gc", "Pre-Receive"]) {
+    fs.writeFileSync(path.join(receiver, "hooks", name), "#!/bin/sh\n", { mode: 0o755 });
+    quiet(`a ${name} hook asks`, "ask");
+    fs.rmSync(path.join(receiver, "hooks", name));
+  }
+  // A config too large to read in time or in the buffer is not taken as quiet.
+  const padding = Array.from({ length: 40000 }, (_, i) => `[branch "b${i}"]\n\tremote = origin\n`).join("");
+  const configFile = path.join(receiver, "config");
+  const plainConfig = fs.readFileSync(configFile, "utf8");
+  fs.writeFileSync(configFile, plainConfig + padding + "[core]\n\talternateRefsCommand = ./run\n");
+  quiet("a padded config with a program key asks", "ask");
+  fs.writeFileSync(configFile, plainConfig);
+  quiet("the plain config is quiet again");
+
+  // The address is judged where Git sends it, not where a walk up from it lands.
+  const nested = path.join(fixtureWork, "sub");
+  fs.mkdirSync(nested, { recursive: true });
+  gitOk(fixtureWork, "init", "-q", "--bare", "-b", "main", path.join(fixtureWork, "sub.git"));
+  fs.writeFileSync(path.join(fixtureWork, "sub.git", "hooks", "pre-receive"), "#!/bin/sh\n", { mode: 0o755 });
+  for (const [url, why] of [[nested, "a plain folder beside a hooked <name>.git"], ["~/hooked.git", "a ~ address"], ["../remote.git", "a relative address read from the top folder"]]) {
+    gitOk(fixtureWork, "remote", "set-url", "origin", url);
+    const cwd = url.startsWith("..") ? nested : fixtureWork;
+    const expected = url.startsWith("..") ? "allow" : "ask";
+    assert.equal(decide("git push origin feat", { cwd }), expected, why);
+  }
+  // From the subfolder, `../remote.git` is the receiver beside the work tree, not one beside `sub`.
+  fs.writeFileSync(path.join(fixture, "remote.git", "hooks", "pre-receive"), "#!/bin/sh\n", { mode: 0o755 });
+  assert.equal(decide("git push origin feat", { cwd: nested }), "ask", "the relative receiver's hook counts from a subfolder");
+  fs.rmSync(path.join(fixture, "remote.git", "hooks", "pre-receive"));
+  gitOk(fixtureWork, "remote", "set-url", "origin", receiver);
 
   for (const [key, value] of [["core.hooksPath", "/elsewhere"], ["core.fsmonitor", "./watch"], ["filter.x.smudge", "./run"], ["include.path", "other.config"]]) {
     gitOk(receiver, "config", key, value);
@@ -1577,6 +1608,10 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   }
   gitOk(receiver, "config", "receive.denyNonFastForwards", "true");
   quiet("a plain receive setting keeps it quiet");
+  gitOk(receiver, "config", "receive.denyCurrentBranch", "updateInstead");
+  quiet("updateInstead checks the pushed files out, so it asks", "ask");
+  gitOk(receiver, "config", "receive.denyCurrentBranch", "refuse");
+  quiet("another denyCurrentBranch value keeps it quiet");
 
   // The developer's global hooks folder runs there too, so its receiving hooks count.
   const globalHooks = path.join(tmp, "global-hooks");
@@ -1617,6 +1652,8 @@ for (const [command, expected] of [
   [": ${TMPDIR:=.}; rm -rf $TMPDIR/x", "ask"],
   [": ${TMPDIR=.}; rm -rf $TMPDIR/x", "ask"],
   ["export $'TMPDIR=.'; rm -rf $TMPDIR/x", "ask"],
+  ['printf -v "$(printf T%sDIR MP)" %s .; rm -rf $TMPDIR/x', "ask"],
+  ['eval "$(echo T)MPDIR=."; rm -rf $TMPDIR/x', "ask"],
 ]) {
   assert.equal(decide(command, { cwd: onMain, env: temps }), expected, `temp delete: ${command}`);
 }
