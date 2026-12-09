@@ -1,6 +1,6 @@
 ---
 id: qqiklnvo
-next_action: Ready for your review; run /plan-review on this plan.
+next_action: Merge pull request 143, pull main and run `roborepo update`, then run /plan-review on this plan to walk through the two live checks and record approval.
 blocked_by: []
 depends_on: ["qvcupvu0"]
 related: ["qvcupvu0", "cngtkkqx"]
@@ -411,6 +411,12 @@ None.
   development install already runs this checkout's code. `roborepo git trust` was run for the
   primary checkout and wrote both harness homes' trust files; it takes effect for agents once
   `roborepo update` installs the new agent Git hooks.
+- 2026-12-09 — **User decision: run the two live checks after the merge.** A worktree's
+  `bin/roborepo update` refuses before writing anything, because `~/.local/bin/roborepo` links to
+  the primary checkout, so the branch's agent Git hooks cannot be installed before the merge
+  without relinking that command by hand. Chosen over relinking it and over stopping the review: the
+  developer merges the pull request, runs `roborepo update` from `main`, the two checks are walked
+  through, and approval is recorded after the merge.
 
 ## Review
 
@@ -445,3 +451,8 @@ None.
 - CI green at 4ef325093063a3b92e184d6ddb12f37e3bb1ed56 (run 48146974362: ubuntu, macOS, Windows
   installer); the macOS job's first attempt was cancelled after 15 minutes without a runner and
   passed on one rerun
+
+### Result
+- Status: pending — both `## Not tested` live checks wait for the merge (Decision Log 2026-12-09)
+- Reviewed implementation commit: 4ef325093063a3b92e184d6ddb12f37e3bb1ed56
+- Base commit: 73126dc3f672b504645ed01d72843fe76b359616
