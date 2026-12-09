@@ -138,7 +138,8 @@ New for a held requirement:
 - Held findings do not earn another pass, even when a later Validator reports them again. The pass's
   other findings are fixed and revalidated as usual.
 - The user is asked once, after the loop ends. In `/plan-execute`, the open `escalate` finding fails
-  the completion preflight, so the plan stays in `active/` and its pull request stays a draft. In
+  the completion preflight, so an active plan stays in `active/` and its pull request stays a draft.
+  A run that fixes findings on a plan in `review/` leaves it there and still runs its handoff. In
   `/plan-review`, it becomes a decision in the review packet.
 - The fix that follows the answer goes through the loop again, counting passes from 1.
 
@@ -201,8 +202,9 @@ Acceptance criteria:
 - The pull request is readied only after a clean pass.
 - A held requirement does not end the loop or earn another pass; every other finding is still fixed
   and revalidated within the limits.
-- A held requirement in `/plan-execute` leaves the plan in `active/` with an Open Questions entry; in
-  `/plan-review` it appears as a decision in the review packet.
+- A held requirement in `/plan-execute` gets an Open Questions entry and keeps an active plan in
+  `active/`; a plan already in `review/` stays there with the finding unchecked. In `/plan-review` it
+  appears as a decision in the review packet.
 - The fix that follows the user's answer is validated by a new loop.
 
 ## Risks
@@ -253,6 +255,7 @@ None: every check in Validation ran and passed.
 ## Review
 
 ### Findings
+- [x] The held-requirement text says the plan stays in `active/` and skips the handoff, which is wrong when `/plan-execute` fixes a plan already in `review/` — fixed (a9830032)
 
 ### Verification
 - Validation: clean on pass 1 at 9901802a (fresh-context subagent). It reported two `note` items, both applied afterwards in 6a15597c and not revalidated: the review skill's soft-limit bullet now says "after pass 8 or later" so pass 8 itself is not gated, and both skills record a repeated-failure stop's other fixes as not revalidated.
