@@ -169,7 +169,7 @@ track.
       the last pass's fixes as not revalidated; that only a clean pass readies the pull request; and
       that "eight-pass cap" and "Cap at eight passes" are gone.
 - [x] Regenerate the rendered commands with `roborepo skill render-commands`.
-- [ ] Replace the stop after three failing passes with the held-requirement rule in both skills,
+- [x] Replace the stop after three failing passes with the held-requirement rule in both skills,
       their references, both docs, and the test assertions.
 
 ## Validation
