@@ -525,6 +525,44 @@ test("cards show each state the package view reports", async ({ page }) => {
   }
 });
 
+// Skills added with `roborepo add skill` land on Local. One that applied cleanly has no status
+// badge; one whose skill copy went missing reads Partly installed; one a harness's own skill of
+// the same name shadows reads Blocked, and its badge's hover text gives that reason. `add` refuses a
+// name a harness already uses, so the harness's own skill is made after the add.
+test("Local cards say when an added skill is only partly installed or blocked", async ({ page }) => {
+  const home = cliEnv.HOME;
+  const workspacePackages = cliJson("package", "source", "info", "local").location;
+  const ids = ["ui-added-ok", "ui-added-partial", "ui-added-blocked"];
+  const nativeSkill = path.join(home, ".claude", "skills", "ui-added-blocked");
+  try {
+    for (const id of ids) {
+      const folder = path.join(tmp, "added", id);
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "SKILL.md"), `---\nname: ${id}\ndescription: ${id} fixture.\n---\n\n# ${id}\n`);
+      const added = cli("add", "skill", folder);
+      expect(added.status, added.stderr).toBe(0);
+    }
+    fs.rmSync(nativeSkill, { force: true });
+    fs.mkdirSync(nativeSkill, { recursive: true });
+    fs.writeFileSync(path.join(nativeSkill, "SKILL.md"), "---\nname: ui-added-blocked\ndescription: The user's own.\n---\n");
+    fs.rmSync(path.join(cliEnv.ROBOREPO_STATE_ROOT, "skills", "ui-added-partial"), { recursive: true, force: true });
+
+    await page.goto("/agents");
+    await page.getByRole("tab", { name: /Local/ }).click();
+    const statusBadge = (label) => card(page, label).locator(".badge").filter({ hasText: /^(Partly installed|Blocked)$/ });
+    await expect(card(page, "Ui Added Ok")).toBeVisible();
+    await expect(statusBadge("Ui Added Ok")).toHaveCount(0);
+    await expect(statusBadge("Ui Added Partial")).toHaveText("Partly installed");
+    await expect(statusBadge("Ui Added Partial")).toHaveAttribute("title", /skill cache missing/);
+    await expect(statusBadge("Ui Added Blocked")).toHaveText("Blocked");
+    await expect(statusBadge("Ui Added Blocked")).toHaveAttribute("title", /^Not loaded in any harness\. Claude Code uses its own skill named ui-added-blocked/);
+  } finally {
+    removeOwned({ packages: ids });
+    fs.rmSync(nativeSkill, { recursive: true, force: true });
+    for (const id of ids) fs.rmSync(path.join(workspacePackages, id), { recursive: true, force: true });
+  }
+});
+
 test("adding a repo with one package installs it and turns it on", async ({ page }) => {
   const repo = path.join(tmp, "ui-single");
   fs.mkdirSync(repo, { recursive: true });
