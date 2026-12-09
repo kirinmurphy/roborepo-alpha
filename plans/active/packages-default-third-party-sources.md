@@ -246,3 +246,14 @@ None.
 - **2026-12-08: A separate list instead of the trusted catalog.** The trusted catalog is being
   removed by plan 4qzo8h0s, and "suggested" is a different promise from "vouched for".
 - **2026-12-08: System packages stay bundled, and nothing is hosted.** Decided by the user.
+
+## Review
+
+### Findings
+
+- [x] The Suggested paragraph in `docs/user/reference/config-control-panel.md` absorbed the
+      Local tab's setup-steps lead-in — fixed (a59ab214)
+
+### Verification
+
+- Validation pass 1 at da06856a (fresh-context subagent): 1 actionable fix finding, fixed.
