@@ -90,8 +90,9 @@ function splitDelta(tokens, previous, delta) {
   const raw = { reread: grew("cache_read"), new: grew("input") + grew("cache_creation"), output: grew("output") };
   const sum = raw.reread + raw.new + raw.output;
   if (sum <= delta || sum === 0) return raw;
-  const scale = delta / sum;
-  return { reread: Math.round(raw.reread * scale), new: Math.round(raw.new * scale), output: Math.round(raw.output * scale) };
+  const scaled = { new: Math.floor(raw.new * delta / sum), output: Math.floor(raw.output * delta / sum) };
+  // Re-read context takes the rounding remainder, so the parts add up to exactly the delta.
+  return { reread: delta - scaled.new - scaled.output, ...scaled };
 }
 
 function copyWithDelta(row, delta, slot, parts, calls) {

@@ -19,6 +19,7 @@ import {
 import { isKnownMetric, listMetrics, computeMetric } from "./telemetry-metrics.mjs";
 import { normalizeCohortFilter, applyCohortFilter } from "./telemetry-cohort.mjs";
 import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
+import { normalizeObservations, canonicalFlowRows } from "./telemetry-observations.mjs";
 import { compareAcrossMarker, describeMarkerComparison } from "./telemetry-compare.mjs";
 import { readAppendedLines } from "./jsonl-tail.mjs";
 import { startPortalServer } from "./portal-server.mjs";
@@ -655,7 +656,7 @@ function printRegression(regression) {
 
 function printLoops(loops) {
   if (!loops || loops.length === 0) return;
-  console.log("\n⚠ loops detected (same tool fired repeatedly in one session):");
+  console.log("\n⚠ loops detected (same command or file read repeated in a row):");
   for (const l of loops.slice(0, 6)) {
     console.log(`  ${l.repo}/${shortId(l.session_id)}  ${l.tool} ×${l.max_repeat}  → ${l.hint}`);
   }
@@ -1832,10 +1833,10 @@ function loadTelemetryAnalysisRequest(body) {
   // No marker: compare two independently-filtered cohorts directly (metric value + sample size for
   // each), without the before/after marker-relative machinery (there is no shared timestamp to split
   // sessions around). Still surfaces sample size so the explorer can flag thin cohorts the same way.
-  // Deltas are recomputed per counter before the cohorts are cut, as in the report.
-  const tokenEvents = withCounterDeltas(allEvents.filter((e) => e.tokens));
-  const cohortA = applyCohortFilter(tokenEvents, normalizeCohortFilter(body.cohort_a), { markers });
-  const cohortB = applyCohortFilter(tokenEvents, normalizeCohortFilter(body.cohort_b), { markers });
+  // One row per operation, with deltas recomputed per counter before the cohorts are cut, as in the report.
+  const operations = withCounterDeltas(canonicalFlowRows(normalizeObservations(allEvents.filter((e) => e.tokens))));
+  const cohortA = applyCohortFilter(operations, normalizeCohortFilter(body.cohort_a), { markers });
+  const cohortB = applyCohortFilter(operations, normalizeCohortFilter(body.cohort_b), { markers });
   const sessionsOf = (captures) => new Set(captures.map((e) => e.session_id).filter(Boolean)).size;
   return {
     ok: true,

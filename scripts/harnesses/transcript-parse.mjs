@@ -18,6 +18,10 @@ import { readAppendedLines } from "../cli/jsonl-tail.mjs";
 
 const MCP_TOOL_PREFIX = "mcp__";
 
+// Claude Code writes this in place of a model on messages it generates itself, such as an error
+// notice; it is not a model the session ran on, and no model call stands behind the message.
+export const PLACEHOLDER_MODEL = "<synthetic>";
+
 function cursorPath(collectorDir, sessionId, transcriptPath) {
   const key = createHash("sha256").update(JSON.stringify([String(sessionId), transcriptPath])).digest("hex").slice(0, 24);
   return path.join(collectorDir, `transcript-${key}.json`);
@@ -107,24 +111,8 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
     if (entry.type === "assistant") {
       counters.assistantTurns += 1;
       if (message.model) counters.model = message.model;
-      // One model response is written as several entries that share its message id, so a model
-      // call is counted when the id changes.
-      const sameResponse = typeof message.id === "string" && message.id === counters.lastModelCallId;
-      if (!sameResponse) {
-        counters.modelCalls += 1;
-        counters.lastResponseUsage = null;
-      }
-      counters.lastModelCallId = typeof message.id === "string" ? message.id : null;
-      if (message.usage) {
-        counters.tokenSchemaSeen = true;
-        counters.contextTokens = contextSize(message.usage);
-        // Every entry of one response repeats that response's usage, so a later entry replaces
-        // what an earlier one added instead of adding again.
-        if (counters.lastResponseUsage) addUsage(counters.tokens, counters.lastResponseUsage, -1);
-        addUsage(counters.tokens, message.usage);
-        counters.lastResponseUsage = usageParts(message.usage);
-        counters.maxOutputTokens = Math.max(counters.maxOutputTokens, message.usage.output_tokens || 0);
-      }
+      if (message.usage) counters.tokenSchemaSeen = true;
+      if (message.model !== PLACEHOLDER_MODEL) countModelResponse(counters, message);
       for (const block of Array.isArray(message.content) ? message.content : []) {
         if (block.type !== "tool_use" || typeof block.name !== "string") continue;
         counters.toolCalls += 1;
@@ -266,8 +254,9 @@ function applyCodexEntry(counters, entry) {
     const total = numberOrNull(usage.total_tokens);
     if (total !== null) {
       counters.tokenSchemaSeen = true;
-      // Codex reports usage once per model call; its last-call input already includes cached input.
-      counters.modelCalls += 1;
+      // A model call always raises the cumulative total, so an event that repeats it is not a call.
+      if (total !== (counters.totalTokensOverride ?? 0)) counters.modelCalls += 1;
+      // The last call's input already includes cached input.
       const lastInput = numberOrNull(info.last_token_usage?.input_tokens);
       if (lastInput !== null) counters.contextTokens = lastInput;
       counters.totalTokensOverride = total;
@@ -371,6 +360,24 @@ export function mcpServerOf(toolName) {
   if (typeof toolName !== "string" || !toolName) return null;
   if (toolName.startsWith(MCP_TOOL_PREFIX)) return toolName.slice(MCP_TOOL_PREFIX.length).split("__")[0] || null;
   return null;
+}
+
+// One model response is written as several entries that share its message id, so a model call is
+// counted when the id changes. Every entry repeats the response's usage, so a later entry replaces
+// what an earlier one added instead of adding again.
+function countModelResponse(counters, message) {
+  const id = typeof message.id === "string" ? message.id : null;
+  if (id === null || id !== counters.lastModelCallId) {
+    counters.modelCalls += 1;
+    counters.lastResponseUsage = null;
+  }
+  counters.lastModelCallId = id;
+  if (!message.usage) return;
+  counters.contextTokens = contextSize(message.usage);
+  if (counters.lastResponseUsage) addUsage(counters.tokens, counters.lastResponseUsage, -1);
+  addUsage(counters.tokens, message.usage);
+  counters.lastResponseUsage = usageParts(message.usage);
+  counters.maxOutputTokens = Math.max(counters.maxOutputTokens, message.usage.output_tokens || 0);
 }
 
 function contextSize(usage) {

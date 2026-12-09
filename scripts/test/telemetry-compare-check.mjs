@@ -16,6 +16,7 @@ testCompareAcrossMarkerInsufficientEvidence();
 testCompareAcrossMarkerStrongSignal();
 testCompareAcrossMarkerDominantSessionFlag();
 testCompareRecomputesDeltasPerCounter();
+testCompareCountsGrowthSeenBeforeTheTool();
 testUnknownMetricThrows();
 testBuildFindingShape();
 testDescribeMarkerComparisonCorrelationLanguage();
@@ -113,6 +114,17 @@ function testCompareRecomputesDeltasPerCounter() {
   assert.equal(perCall.after.value, perCall.before.value);
   const total = compareAcrossMarker([...before, ...after], marker(), "tokens.total", { minimumSessionsPerCohort: 10 });
   assert.equal(total.after.value, 1200 + 260, "a session total adds each counter's highest total");
+}
+
+// A tool call is captured before and after it runs, and the tokens of the model call that asked for
+// it first show in the earlier capture. The call's one row must still carry them.
+function testCompareCountsGrowthSeenBeforeTheTool() {
+  const calls = (id, start) => [1, 2, 3].flatMap((call) => ["PreToolUse", "PostToolUse"].map((name, half) => ({
+    ...event({ sessionId: id, minutesFromMarker: start + call + half / 2, tokensTotal: call * 1000 }), event: name, call_id: `${id}-${call}`, counter: "one" })));
+  const captures = [...manySessions("before", 12, -1000, calls), ...manySessions("after", 12, 10, calls)];
+  const perCall = compareAcrossMarker(captures, marker(), "tokens.delta_per_call", { minimumSessionsPerCohort: 10 });
+  assert.equal(perCall.before.value, 1000);
+  assert.equal(perCall.after.value, 1000);
 }
 
 function testCompareAcrossMarkerDominantSessionFlag() {

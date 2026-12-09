@@ -28,6 +28,7 @@ testInterleavedCountersWithoutLabels();
 testLabelJoinsTheCounterItContinues();
 testLabelledCountersIgnoreTotals();
 testCutSessionOpensNoCounterWithItsWholeTotal();
+testFilterKeepsEachCapturesOwnDelta();
 testMixedModelSessionHasNoModel();
 console.log("telemetry detector rule checks passed");
 
@@ -156,6 +157,21 @@ function testCutSessionOpensNoCounterWithItsWholeTotal() {
     assert.deepEqual([...deltas].sort((a, b) => a - b), [5000, 5000, 20_000, 20_000], `no whole-total delta with ${order[0]} first`);
     assert.equal(report.spikes.filter((spike) => spike.session_id === "cut").length, 0);
     assertOracleAgreesOnSpikes([...quiet, ...events], report);
+  }
+}
+
+// A report filtered to one model or repo drops captures from the middle of a session. The next kept
+// capture keeps its own delta instead of absorbing what the dropped ones used.
+function testFilterKeepsEachCapturesOwnDelta() {
+  const REPO_A = "git:github.com/example/a", REPO_B = "git:github.com/example/b";
+  const step = (total, model, repository_id) => capture("switching", total, { counter: "one", session: { model }, repo: { label: "demo", repository_id } });
+  const events = [step(20_000, "model-a", REPO_A)];
+  for (let call = 1; call <= 100; call++) events.push(step(20_000 + call * 40_000, "model-b", REPO_B));
+  events.push(step(4_030_000, "model-a", REPO_A));
+  for (const cohortFilter of [{ models: ["model-a"] }, { repository_ids: [REPO_A] }]) {
+    const report = analyzeTelemetry(events, { cohortFilter });
+    assert.deepEqual(report.timeline.map((point) => point.delta), [20_000, 10_000]);
+    assert.equal(report.spikes.length, 0, "the filter creates no spike");
   }
 }
 

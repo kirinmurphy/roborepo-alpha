@@ -127,11 +127,16 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   if (!marker) throw new Error("compareAcrossMarker requires a marker");
   if (!isKnownMetric(metricId)) throw new Error(`unknown metric: ${metricId}`);
 
-  // Metrics read per-capture deltas, so they are recomputed within each capture's own counter
-  // before any cohort is cut; a stored delta can subtract across a session's counters.
-  const captures = withCounterDeltas(allCaptures);
-  const scoped = cohortFilter ? applyCohortFilter(captures, normalizeCohortFilter(cohortFilter), { markers }) : captures;
-  const { before, after, excluded } = splitCohortsByMarker(scoped, marker);
+  const scoped = cohortFilter ? applyCohortFilter(allCaptures, normalizeCohortFilter(cohortFilter), { markers }) : allCaptures;
+  // The split reads every capture, because a session's first and last one place it around the marker.
+  const split = splitCohortsByMarker(scoped, marker);
+  // Metrics read the same rows as the report: one per operation, its delta recomputed before any
+  // cohort is cut. A stored delta can subtract across a session's counters.
+  const operations = canonicalFlowRows(normalizeObservations(allCaptures));
+  const recomputed = withCounterDeltas(operations);
+  const recomputedOf = new Map(operations.map((row, index) => [row, recomputed[index]]));
+  const withDeltas = (rows) => rows.map((row) => recomputedOf.get(row)).filter(Boolean);
+  const before = withDeltas(split.before), after = withDeltas(split.after), excluded = split.excluded;
   const { before: eqBefore, after: eqAfter, window_mode, window_value } = equalizeCohorts(before, after, { mode: equalize });
 
   const beforeSessions = sessionIdsOf(eqBefore).size;

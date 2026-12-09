@@ -27,6 +27,7 @@ testStartupContextIsTheFirstCountersFirstMeasurement();
 testStartupMedianExcludesUnmeasuredSessions();
 testMidSessionContextIsNotStartup();
 testEachCaptureSplitsItsDeltaAndCountsItsCalls();
+testSplitOfABoundedDeltaAddsUp();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -125,4 +126,11 @@ function testEachCaptureSplitsItsDeltaAndCountsItsCalls() {
   ]);
   assert.deepEqual(rows.map((row) => row.calls), [2, 3], "the first capture counts from zero, the next from the one before");
   assert.equal(rows[1].parts.reread + rows[1].parts.new + rows[1].parts.output, rows[1].delta, "the parts add up to the delta");
+}
+
+// A counter first seen partway through is bounded by its stored delta, so its split is scaled down.
+function testSplitOfABoundedDeltaAddsUp() {
+  const [row] = analyzeTelemetry([capture("cut", { input: 100, cache_read: 100, output: 100 }, { counter: "a", delta_tokens: 2 })]).timeline;
+  assert.equal(row.delta, 2);
+  assert.equal(row.parts.reread + row.parts.new + row.parts.output, 2);
 }

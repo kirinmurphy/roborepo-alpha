@@ -26,6 +26,8 @@ try {
   testAnalyzerIndexedSummaries();
   testCollectorPrunesStaleSessionCursors();
   testResponseSplitAcrossCapturesCountsOnce();
+  testHarnessNoticeIsNotAModelCall();
+  testRepeatedCodexUsageIsNotAModelCall();
   console.log("telemetry correctness checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -63,6 +65,33 @@ function testResponseSplitAcrossCapturesCountsOnce() {
   const stats = transcriptStats(transcript, options);
   assert.equal(stats.tokens.total, 1115 + 1227);
   assert.equal(stats.model_calls, 2);
+}
+
+// Claude Code writes its own notices, such as an API error, as assistant entries with a placeholder
+// model and zero usage.
+function testHarnessNoticeIsNotAModelCall() {
+  const transcript = path.join(fs.mkdtempSync(path.join(tmp, "notice-")), "transcript.jsonl");
+  const notice = JSON.parse(responseEntry("notice", { input_tokens: 0, output_tokens: 0 }));
+  notice.message.model = "<synthetic>";
+  fs.writeFileSync(transcript, responseEntry("msg_a", USAGE_A) + JSON.stringify(notice) + "\n" + responseEntry("msg_a", USAGE_A));
+  const stats = transcriptStats(transcript);
+  assert.equal(stats.model_calls, 1);
+  assert.equal(stats.context_tokens, 1110, "the notice does not reset the context size");
+  assert.equal(stats.tokens.total, 1115, "a notice between two entries of one response does not count it twice");
+}
+
+function testRepeatedCodexUsageIsNotAModelCall() {
+  const dir = fs.mkdtempSync(path.join(tmp, "codex-repeat-"));
+  const transcript = path.join(dir, "transcript.jsonl");
+  const options = { sessionId: "codex-repeat", collectorDir: dir };
+  const usage = (total, input) => JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: {
+    total_token_usage: { total_tokens: total, input_tokens: total - 10, output_tokens: 10 }, last_token_usage: { input_tokens: input } } } }) + "\n";
+  fs.writeFileSync(transcript, usage(1000, 990) + usage(1000, 990));
+  assert.equal(transcriptStats(transcript, options).model_calls, 1);
+  fs.appendFileSync(transcript, usage(1000, 990) + usage(2500, 1490));
+  const stats = transcriptStats(transcript, options);
+  assert.equal(stats.model_calls, 2, "a repeat is recognized across captures too");
+  assert.equal(stats.context_tokens, 1490);
 }
 
 function testClaudeTranscriptFailureText() {

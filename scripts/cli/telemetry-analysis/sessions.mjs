@@ -1,4 +1,5 @@
 import { sessionKeyOf, minStr, maxStr } from "./captures.mjs";
+import { PLACEHOLDER_MODEL } from "../../harnesses/transcript-parse.mjs";
 import { LONG_SESSION_COUNT, STARTUP_MAX_MODEL_CALLS } from "./policy.mjs";
 // Session identity, activity summaries, and context shared by every finding.
 export function rollupSessions(captures) {
@@ -57,10 +58,6 @@ export function rollupSessions(captures) {
     }))
     .sort((a, b) => b.total_tokens - a.total_tokens);
 }
-
-// The harness writes this in place of a model on messages it generates itself, such as an error
-// notice; it is not a model the session ran on.
-const PLACEHOLDER_MODEL = "<synthetic>";
 
 // Where the tokens went: the split between fresh input, cache writes, cache reads and output, for
 // everything in the report and for the trailing week, plus how concentrated usage is in the

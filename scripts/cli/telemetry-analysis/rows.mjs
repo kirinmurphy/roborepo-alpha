@@ -11,15 +11,12 @@ import { deltaSpikeThreshold, spikeRow, rollupCauses, compareSpikeVsNormal, spik
 import { toolCost, groupCost, packageCost } from "./costs.mjs";
 import { regression } from "./regression.mjs";
 import { detectLoops } from "./loops.mjs";
-import { withCounterDeltas } from "./counters.mjs";
 import { dataQualityWarnings } from "./data-quality.mjs";
 import { readWarnings } from "./read-warnings.mjs";
 import { testingEfficiencySummary } from "./testing.mjs";
 // Assemble the report from focused production calculations; raw evidence stays with the caller.
-export function analyzeRows(storedRows, scopedEvents, events, normalizedFilter, { markers = [], markerId = null, compareMetric = "tokens.total" }) {
-  // Every delta read below is recomputed within the capture's own counter; stored deltas subtract
-  // across counters when one session reports through several transcripts.
-  const rows = withCounterDeltas(storedRows);
+// `rows` carry deltas already recomputed by withCounterDeltas, never the stored ones.
+export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { markers = [], markerId = null, compareMetric = "tokens.total" }) {
   const scopedIndex = indexScopedEvents(rows);
   const captures = scopedIndex.captures;
   const groupOf = resultGroupOf(rows);

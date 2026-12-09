@@ -48,6 +48,8 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-capture-signals-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
 | The demo must not confound the intervention with repo or model | `telemetry-conditions-demo.mjs` | `telemetry-conditions-presentation-check` |
 | A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts) |
+| A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `compareAcrossMarker` | `telemetry-detector-rules-check` (filtered mid-session) |
+| A model call is counted only for a real response: not for a notice Claude Code writes itself, nor a Codex usage event that repeats the last total | `countModelResponse`, `applyCodexEntry` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-correctness-check` |
 | A model response counts once, however many transcript entries repeat its usage | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-capture-v3-check`, `telemetry-correctness-check` (a response split across captures) |
 | A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
 | Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
@@ -63,7 +65,9 @@ its captures arrive under the parent's session id.
 Capture keeps its transcript cursor and its delta cursor per session and transcript, and stamps each
 record with `counter`, a hash of the transcript path. Records written before that carry no label, and
 their stored deltas subtract across counters, so the report and every comparison
-(`compareAcrossMarker`, the two-cohort comparison) recompute deltas before reading one. For each
+(`compareAcrossMarker`, the two-cohort comparison) recompute deltas before reading one. All three do
+it on one row per operation and before any model, repo or cohort filter: recomputing after a filter
+would hand the usage of the dropped rows to the next kept one. For each
 session, in timestamp order with spool position breaking ties, `withCounterDeltas` places every
 token-bearing row:
 
