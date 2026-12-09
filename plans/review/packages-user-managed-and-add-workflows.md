@@ -1,6 +1,6 @@
 ---
 id: user-managed-packages-and-add-workflows
-next_action: Finish /plan-review — the person judges the Blocked badge on the Local tab (the one open Not tested entry), then approves the tip commit.
+next_action: Approve commit a7796efa in /plan-review, then merge PR 146 and run /plan-close.
 blocked_by: []
 depends_on: ["bysyzl1e"]
 related: ["jdsobwn", "62hoz5a9", "o9zwxuav", "4qzo8h0s", "74h2tlim", "package-cli-test-guide"]
@@ -254,6 +254,9 @@ Acceptance:
   before writing (`nativeSkillConflict` in `package-probes.mjs`), and `/skill-write` checks it with
   `roborepo skill inspect` before drafting. A GitHub skill keeps its repo's name, so it is still added
   and reported Blocked; the badge stays for that and for a native folder made after an add.
+- **2026-12-09: A Blocked skill package stays on.** Decided by the user during review. A shadowed
+  skill usually still loads in another harness, so turning the package off, or refusing to turn it
+  on, would take it away there too. The Blocked hover says where it still loads instead.
 - **2026-12-08: `add` has no `--command`.** Decided by the user (Open Question 1, answer B). Only
   built-in packages get command wrappers, so the flag always left a workspace package Blocked.
   Installing wrappers for workspace packages (answer A) is a separate install path, left to its
@@ -277,11 +280,12 @@ None open.
       `roborepo add skill https://github.com/anthropics/skills` in an isolated home → exit 2 listing its
       19 skills; with `--package pdf --yes` → "pdf (Remote, on)", installed at c82f95bc9d46, applied to
       Claude Code and Codex.
-- [ ] The Partly installed and Blocked badges read well on the Agents page's Local tab. Steps: add a
+- [x] The Partly installed and Blocked badges read well on the Agents page's Local tab. Steps: add a
       skill, then create a folder of the same name in `~/.claude/skills` (or add a GitHub skill whose
       name matches one there), open the Agents page, choose Local. Expected: the card shows **Blocked**, and
-      hovering it names the harness's own skill. Needs a person: judging how the badge looks is a
+      hovering it says where the skill still loads, then names the harness's own skill. Needs a person: judging how the badge looks is a
       human judgment; its text and hover are asserted in the package-sources browser spec.
+      — Confirmed by the user 2026-12-09: "the badge looks fine"
 
 ## Review
 
@@ -303,6 +307,7 @@ None open.
 - [x] Review: a harness link to a missing skill cache counted as applied — fixed in review (1da2da5b, 3e401120)
 - [x] Review: the enable-failure and missing-cache fixes had no test, and the receipt comment still said "when --off" — fixed in review (3e401120)
 - [x] Review (the user's request): a folder add could create a skill a harness's own skill shadows, which only ever read Blocked — refused up front in add, dev create, dev add-skill, and /skill-write (77f3a914)
+- [x] Review (the user's request): the Blocked hover named only the harness that shadows the skill, so a package still on for Codex read as broken — the hover now leads with where it loads, "On for Codex." (0ebb3dfd)
 
 ### Verification
 - Validation pass 1 at 00efc513 (fresh-context subagent): 2 actionable fix findings and 1 note, all fixed in 37ac1250; Open Question 1 confirmed as escalated
@@ -326,10 +331,14 @@ None open.
 - Review: Validator pass at 77f3a914 → clean; 1 note left (the dev create no-write assertion runs after the workspace exists). `add-command-check.mjs`, `package-lifecycle-check.mjs`, `docs-reference-check.mjs`, `npm run check:prose` → passed
 - Review: CI at 77f3a914 failed check (ubuntu-latest): the package-sources Blocked spec still added a same-named skill, now refused. Fixed in b6ea3e0b (the spec makes the native folder after the add); `npm run test:portal-ui -- package-sources` → 12 passed. The repository-scope spec failed once and passed on retry; this branch does not touch it
 
+- Review: Validator pass at 0ebb3dfd → 2 actionable fix findings (the hover's opening and the "Not loaded in any harness" branch had no assertion) and 1 note (receipt wording), fixed in 8e62ebd1; pass at 8e62ebd1 → 1 actionable fix finding (the receipt's Not applied line dropped apply errors), fixed in 95305a56; pass at 95305a56 → clean, 2 notes left (a long comment line; the apply-error path of `notApplied` has no test)
+- Review: at 95305a56, `add-command-check.mjs`, `package-lifecycle-check.mjs`, and `npm run test:portal-ui -- package-sources` (12 passed) → passed; CI at 95305a56 → success (macos-latest was cancelled before any step ran and passed on rerun)
+- Review: base sync merged main d3e0ce4c cleanly as a7796efa. Overlap with main: two user docs, the generated Claude and Codex permission files, `agent-permissions.json`, `check-groups.json`; Validator overlap pass at a7796efa → clean (`add` and main's `git trust`/`untrust` both prompt in the inventory and both generated outputs). `agent-run-coverage`, `agent-permission-defaults`, `codex-command-permission`, `docs-reference`, `add-command`, `cli-command-catalog`, `package-lifecycle` checks and pre-push doctor → passed; CI at a7796efa74afb3a79ab6cec7fdbe4e11675855cf → check (ubuntu-latest), check (macos-latest), windows-installer → success
+
 ### Result
-- Status: pending
-- Reviewed implementation commit: b6ea3e0b1a1bd53d89fdb4498cd8d7667d816fcb
-- Base commit: 73126dc3f672b504645ed01d72843fe76b359616
+- Status: complete
+- Reviewed implementation commit: a7796efa74afb3a79ab6cec7fdbe4e11675855cf
+- Base commit: d3e0ce4c9c8a5f4b148fba4f5b895ee4b04afdd7
 
 ## Documentation impact
 
