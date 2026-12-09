@@ -308,3 +308,18 @@ changed since the read.
 - 2026-12-09: The internals document states that a Claude Code session running across the upgrade can
   count twice, because its corrected total is lower than its last stored one and opens a second
   counter. No code handles it: those sessions are among the ones the deletion at close removes.
+- 2026-12-09: Deltas are recomputed before the model, repo or cohort filter, on one row per operation,
+  in the report and both comparisons. Alternative, as on the experiment: recompute after the filter,
+  which gave the next kept capture the usage of the dropped ones. A two-cohort comparison now counts a
+  tool call once instead of once before and once after it runs, matching the report.
+- 2026-12-09: A Codex usage event counts as a model call only when the cumulative total changed. Whether
+  Codex repeats events was not checked on a real transcript; the rule is right either way.
+
+## Review
+
+### Findings
+- [x] A report filtered by model or repo gave dropped captures' usage to the next kept one, creating false spikes — fixed (2875de83)
+- [x] Marker and two-cohort comparisons lost or double-read growth seen before a tool ran — fixed (2875de83)
+- [x] A notice Claude Code writes itself counted as a model call and reset the context size to 0 — fixed (2875de83)
+- [x] A Codex usage event repeating the last total counted as a model call — fixed (2875de83)
+- [x] The command-line report still described a loop by the old rule — fixed (2875de83)
