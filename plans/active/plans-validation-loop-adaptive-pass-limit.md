@@ -1,6 +1,6 @@
 ---
 id: ej2anntt
-next_action: Run /plan-execute on this plan to replace the eight-pass Validation Loop cap in /plan-execute and /plan-review with the soft limit of 8, ceiling of 12, and repeated-failure escalation.
+next_action: Run the Validation Loop over the implementation commit, fix its findings, then submit the plan to review.
 blocked_by: []
 depends_on: []
 related: []
@@ -145,26 +145,26 @@ track.
 
 ## Implementation plan
 
-- [ ] Rewrite step 6 of `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` as the limit rule above, keeping its
+- [x] Rewrite step 6 of `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` as the limit rule above, keeping its
       not-revalidated record; change "the loop can run eight passes" in the "Running the
       Validator" list to name the ceiling.
-- [ ] Update `globals/packages/plan-suite/skills/plan-execute/SKILL.md`: the description's loop sentence, the Validation Loop section's
+- [x] Update `globals/packages/plan-suite/skills/plan-execute/SKILL.md`: the description's loop sentence, the Validation Loop section's
       "Never run the submit transition" bullet, and the Completion Conditions bullet.
-- [ ] Update `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` so its three cap passages read as any limit or an escalation,
+- [x] Update `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` so its three cap passages read as any limit or an escalation,
       and both cap passages in `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` so they name which limit or the
       escalation ended the loop.
-- [ ] Apply the same rule to `globals/packages/plan-suite/skills/plan-review/SKILL.md`: state step 5's stop condition as a clean pass,
+- [x] Apply the same rule to `globals/packages/plan-suite/skills/plan-review/SKILL.md`: state step 5's stop condition as a clean pass,
       add the limits, surface a repeated-failure stop as a decision in the review packet, and update the two other passages that say "its cap" about review's
       loop, plus step 3's passage about an execute loop "that reached its cap".
-- [ ] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
-- [ ] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
+- [x] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
+- [x] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
       adaptive rule and drop the "about four" suggestion it replaces.
-- [ ] Update the asserted phrases in `scripts/test/plan-suite-skills-check.mjs` for execute, review,
+- [x] Update the asserted phrases in `scripts/test/plan-suite-skills-check.mjs` for execute, review,
       and the plan-review push block ("not at its cap. Otherwise leave it a draft"). Assert that the
       skills state the soft limit, ceiling, and repeated-failure stop; that a limit still records
       the last pass's fixes as not revalidated; that only a clean pass readies the pull request; and
       that "eight-pass cap" and "Cap at eight passes" are gone.
-- [ ] Regenerate the rendered commands with `roborepo skill render-commands`.
+- [x] Regenerate the rendered commands with `roborepo skill render-commands`.
 
 ## Validation
 
@@ -213,6 +213,17 @@ Acceptance criteria:
   the user reported.
 - `/plan-review`'s fix loop takes the same limit, by the user's choice: both loops use the same
   Validator, severities, and not-revalidated record.
+- Rendered the commands with the worktree's own CLI (`node scripts/cli/main.mjs skill render-commands`),
+  not the installed `roborepo`: the installed binary renders from its own copy of the skills and
+  reported no change. Alternative: the plan's literal `roborepo skill render-commands`, which left the
+  generated commands stale.
+- The skill description names the soft limit and ceiling but not the repeated-failure stop, which
+  the SKILL.md Validation Loop section and `references/validation-loop.md` state. Alternative: all
+  three rules in the one-sentence description, which makes the trigger text long for every session
+  that lists the skill.
+- Tests assert absence of "eight-pass cap", "Cap at eight passes", "eight passes" (loop reference),
+  and "after eight passes" (review), plus presence of each rule, rather than one combined phrase, so
+  a failure names which rule went missing.
 
 ## Documentation impact
 
@@ -220,3 +231,7 @@ Acceptance criteria:
 | --- | --- |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Both "at most eight passes" passages describe the new limit |
 | `docs/internal/plan-suite-deferred-topics.md` | The Validator loop entry records the adaptive rule |
+
+## Not tested
+
+None: every check in Validation ran and passed.
