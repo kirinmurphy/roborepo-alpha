@@ -1,6 +1,6 @@
 ---
 id: f5exs0bd
-next_action: Part 04 (jdsobwn) has landed its source model and install store; choose the official registry hosting (see Open Decisions), then run /plan-promote on this plan.
+next_action:
 blocked_by: []
 depends_on: ["jdsobwn"]
 related: ["user-managed-packages-and-add-workflows", "74h2tlim", "4qzo8h0s"]
@@ -375,3 +375,7 @@ External behavior relevant to cleanup:
 
 - npm documents that uninstall lifecycle scripts present in npm v6 are not implemented from npm v7 onward, so RoboRepo cannot rely on `npm uninstall` to invoke application-controlled cleanup: <https://docs.npmjs.com/cli/using-npm/scripts/>
 - npm's uninstall command removes the package content npm installed on the package's behalf: <https://docs.npmjs.com/cli/uninstall/>
+
+## Archived
+
+2026-12-09: Abandoned by the owner on 2026-12-09. RoboRepo's own (System) packages stay bundled in the npm package: they depend heavily on the RoboRepo CLI, so moving them to a hosted registry or their own repo buys little. A package that later proves worth sharing on its own can live in its own GitHub repo and be added through the existing git package sources, with no registry. The downloaded starter set of third-party skills is covered by na5ghilt (Ship a Starter Set of Third-Party Skills, Downloaded and Ready to Turn On).
