@@ -24,7 +24,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMainModule } from "../cli/roots.mjs";
 import { CLAUDE_TRANSCRIPT_ROOT } from "../harnesses/claude/index.mjs";
 import { listTranscriptsIn } from "../harnesses/transcript-locate.mjs";
 
@@ -258,4 +258,4 @@ function main() {
   else printReport(report);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMainModule(import.meta.url)) main();

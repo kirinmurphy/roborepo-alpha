@@ -14,10 +14,11 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const script = path.join(repoRoot, "scripts", "dev", "count-permission-prompts.mjs");
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-count-prompts-"));
 
-// Noon UTC stays on the same calendar day in every time zone from UTC-11 to UTC+11.
-const DAY = "2026-12-02T12:00:00.000Z";
-const NEXT_DAY = "2026-12-03T12:00:00.000Z";
-const OUTSIDE = "2026-11-20T12:00:00.000Z";
+// The counter groups by local day, so each timestamp is local noon.
+const localNoon = (day) => new Date(`${day}T12:00:00`).toISOString();
+const DAY = localNoon("2026-12-02");
+const NEXT_DAY = localNoon("2026-12-03");
+const OUTSIDE = localNoon("2026-11-20");
 
 let uuid = 0;
 function call(id, tool, input, decision, { ts = DAY, session = "s1", hookStdout = null, hookCommand = null, result = "ok" } = {}) {
