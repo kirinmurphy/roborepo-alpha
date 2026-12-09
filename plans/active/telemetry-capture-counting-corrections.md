@@ -325,6 +325,11 @@ changed since the read.
 - 2026-12-09: Counters and cursors are keyed by session and transcript file name. Alternative, as on the
   experiment: the full path, which changes when Claude Code moves a session's transcript on entering a
   worktree and then counts the session again. File names differ per agent.
+- 2026-12-09: Loops stay per session, as this plan and the experiment define them, with the effect on
+  parallel agents and filtered views listed as a known limit. Alternative: per counter, a rule change that
+  belongs with a decision on what a loop means for a session with subagents.
+- 2026-12-09: The Validation line on a subagent counter that "appears first" is read as: the subagent
+  reports a context size before its parent does. The brought-over check tests that case.
 
 ## Review
 
@@ -338,3 +343,4 @@ changed since the read.
 - [x] No check covered a comparison whose filter cuts a session in the middle — fixed (076b5c42)
 - [x] A counter that opened with a tool call lost its first model call's usage in the report — fixed (656b8f1f)
 - [x] A transcript that moved to another folder mid-session was counted again from its start — fixed (0cdce946)
+- [x] Under a filter, a subagent's startup size could stand in for the session's — fixed (ac1b99a8)
