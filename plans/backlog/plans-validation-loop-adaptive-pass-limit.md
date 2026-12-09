@@ -1,6 +1,6 @@
 ---
 id: ej2anntt
-next_action: Two open questions need the user: the soft limit (6 or 8) and whether /plan-review takes the same limit; then run /plan-promote on this plan.
+next_action: Run /plan-promote on this plan to prepare the adaptive Validation Loop pass limit for implementation.
 blocked_by: []
 depends_on: []
 related: []
@@ -12,11 +12,12 @@ worktree:
 
 ## Summary
 
-`/plan-execute` checks its work in a Validation Loop: a fresh-context Validator reviews the diff, the
-agent fixes what it finds, and the loop repeats. Today the loop stops after a fixed eight passes,
-whatever the last pass found. This plan replaces that fixed cap with an adaptive limit: a run
-continues past six passes only while the previous pass still found a `blocking` defect, never past
-twelve, and stops early to ask the user when one requirement keeps failing.
+`/plan-execute` and `/plan-review` each check work in a Validation Loop: a fresh-context Validator
+reviews the diff, the agent fixes what it finds, and the loop repeats. Today both loops stop after a
+fixed eight passes, whatever the last pass found. This plan replaces that fixed cap with an adaptive
+limit in both: a loop continues past eight passes only while the previous pass still found a
+`blocking` defect, never past twelve, and stops early to ask the user when one requirement keeps
+failing.
 
 ## Terms
 
@@ -55,11 +56,12 @@ never revalidated and leaves their pull requests as drafts.
 
 ## Goals
 
-- A run that is still finding `blocking` defects gets more passes than it does today.
-- A run whose late passes find only `actionable` issues stops at the soft limit instead of earning
+- A loop that is still finding `blocking` defects gets more passes than it does today, and no loop
+  stops sooner than it does today.
+- A loop whose late passes find only `actionable` issues stops at the soft limit instead of earning
   more passes, which keeps the bookkeeping cost the cap was set to bound.
 - A requirement that keeps failing reaches the user as a question instead of using up passes.
-- The limit reads the same in the skill, its references, the user guide, and the rendered commands.
+- The limit reads the same in both skills, their references, the user guide, and the rendered commands.
 
 ## Non-goals
 
@@ -95,7 +97,7 @@ flowchart TD
   R -->|yes| Q[End: escalate it as an Open Question]
   R -->|no| H{N = 12?}
   H -->|yes| L[End: at the hard ceiling]
-  H -->|no| S{N < 6?}
+  H -->|no| S{N < 8?}
   S -->|yes| NEXT[Fix findings, run pass N+1]
   S -->|no| B{Pass N had a blocking fix finding?}
   B -->|yes| NEXT
@@ -104,7 +106,7 @@ flowchart TD
 
 | Rule | Value |
 | --- | --- |
-| Soft limit | 6 passes. Below it, any `blocking` or `actionable` `fix` finding earns another pass, as today |
+| Soft limit | 8 passes, today's cap. Below it, any `blocking` or `actionable` `fix` finding earns another pass, as today |
 | Past the soft limit | Another pass runs only when the previous pass had a `blocking` `fix` finding |
 | Hard ceiling | 12 passes |
 | Repeated failure | When one requirement yields a `blocking` finding on three consecutive passes, the loop stops and that requirement becomes an `escalate` Open Questions entry naming the passes and what each fix tried |
@@ -134,8 +136,8 @@ track.
 - [ ] Update `references/handoff.md` Mark ready so "not the eight-pass cap" reads as any limit or an
       escalation, and `references/final-report.md` so "reached the cap" names which limit or the
       escalation ended the loop.
-- [ ] Apply the answer to the `/plan-review` open question to `plan-review/SKILL.md`: step 5's loop and
-      the three other passages that say "its cap" or "the cap" about this loop.
+- [ ] Apply the same rule to `plan-review/SKILL.md`: step 5's loop and the three other passages that
+      say "its cap" or "the cap" about this loop.
 - [ ] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [ ] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
       adaptive rule and drop the "about four" suggestion it replaces.
@@ -147,7 +149,7 @@ track.
 
 | Check | Proves |
 | --- | --- |
-| `node scripts/test/plan-suite-skills-check.mjs` | The new limit wording is in the execute skill, its loop reference, and (if chosen) review; the old cap wording is gone |
+| `node scripts/test/plan-suite-skills-check.mjs` | The new limit wording is in the execute skill, its loop reference, and review; the old cap wording is gone |
 | `roborepo skill render-commands --check` | The rendered `plan-execute` commands match the skill |
 | `npm run check:prose` | The changed skill and doc text passes the content, link, and size checks |
 | `grep -rn -i -E "eight|\bcap\b" globals/packages/plan-suite docs/user/guides/plan generated/packages/plan-suite scripts/test/plan-suite-skills-check.mjs` | No source still states the old cap; each remaining "cap" about the Validation Loop names the new limits (the completion-report checker's own cap in `plan-review/SKILL.md` is unrelated) |
@@ -164,30 +166,19 @@ Acceptance criteria:
 
 | Risk | Mitigation |
 | --- | --- |
-| With a soft limit of 6, runs that reached pass 7 or 8 on `actionable` findings stop at 6 | Those fixes are still made and recorded as unrevalidated; `/plan-review` validates them |
 | A run with steady `blocking` findings costs up to 12 passes | The repeated-failure rule stops a single stuck requirement after three passes; only distinct new defects keep the loop going |
 | "Same requirement" is the implementer's judgment | A missed repeat costs passes, bounded by the ceiling; a false repeat reaches the user as a question, who can send it back |
-
-## Open questions
-
-- [ ] Soft limit: 6 or 8? The design was approved at 6 on a pass count that undercounted. Corrected
-      counts show 10 loops ended clean on pass 6 or 7, and 17 plans already reach pass 8. At 6, a loop
-      whose sixth pass finds only `actionable` issues stops two passes sooner than today, so limits
-      would be reached more often, the opposite of what the user reported. Recommendation: 8. No loop then
-      stops sooner than today, and only `blocking` findings earn passes 9–12. Alternative: 6, which
-      cuts bookkeeping further at the cost of more unrevalidated fixes handed to `/plan-review`.
-
-- [ ] Does `/plan-review`'s fix loop (step 5 of `plan-review/SKILL.md`) take the same limit?
-      Recommendation: yes. Both loops use the same Validator, severities, and not-revalidated record,
-      and the walkthrough describes them side by side; two different limits would be one more rule
-      to keep straight. Alternative: keep review at a fixed eight, since it runs on work that already
-      passed execute's loop.
 
 ## Decision Log
 
 - Adaptive limit chosen over a higher fixed cap: a fixed cap cannot tell a late `blocking` bypass
   from a late wording nit, and a higher one gives back the bookkeeping cost the cap was set to bound.
-  The user approved the soft limit of 6, ceiling of 12, and three-pass escalation.
+  The user approved the ceiling of 12 and the three-pass escalation.
+- Soft limit set to 8, not 6, by the user. Recorded pass counts show 10 loops ending clean on pass 6
+  or 7; a soft limit of 6 would stop those sooner and reach a limit more often, the opposite of what
+  the user reported.
+- `/plan-review`'s fix loop takes the same limit, by the user's choice: both loops use the same
+  Validator, severities, and not-revalidated record.
 
 ## Documentation impact
 
