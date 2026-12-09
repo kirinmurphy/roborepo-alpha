@@ -527,7 +527,8 @@ test("cards show each state the package view reports", async ({ page }) => {
 
 // Skills added with `roborepo add skill` land on Local. One that applied cleanly has no status
 // badge; one whose skill copy went missing reads Partly installed; one a harness's own skill of
-// the same name shadows reads Blocked, and its badge's hover text gives that reason.
+// the same name shadows reads Blocked, and its badge's hover text gives that reason. `add` refuses a
+// name a harness already uses, so the harness's own skill is made after the add.
 test("Local cards say when an added skill is only partly installed or blocked", async ({ page }) => {
   const home = cliEnv.HOME;
   const workspacePackages = cliJson("package", "source", "info", "local").location;
@@ -538,13 +539,12 @@ test("Local cards say when an added skill is only partly installed or blocked", 
       const folder = path.join(tmp, "added", id);
       fs.mkdirSync(folder, { recursive: true });
       fs.writeFileSync(path.join(folder, "SKILL.md"), `---\nname: ${id}\ndescription: ${id} fixture.\n---\n\n# ${id}\n`);
-      if (id === "ui-added-blocked") {
-        fs.mkdirSync(nativeSkill, { recursive: true });
-        fs.writeFileSync(path.join(nativeSkill, "SKILL.md"), `---\nname: ${id}\ndescription: The user's own.\n---\n`);
-      }
       const added = cli("add", "skill", folder);
       expect(added.status, added.stderr).toBe(0);
     }
+    fs.rmSync(nativeSkill, { force: true });
+    fs.mkdirSync(nativeSkill, { recursive: true });
+    fs.writeFileSync(path.join(nativeSkill, "SKILL.md"), "---\nname: ui-added-blocked\ndescription: The user's own.\n---\n");
     fs.rmSync(path.join(cliEnv.ROBOREPO_STATE_ROOT, "skills", "ui-added-partial"), { recursive: true, force: true });
 
     await page.goto("/agents");
