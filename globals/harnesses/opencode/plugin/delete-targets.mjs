@@ -1,5 +1,4 @@
-import fs from 'node:fs'
-import path from 'node:path'
+import { physicalPath } from './paths.mjs'
 
 // What an `rm` or `git rm` sub-command deletes, read from its text. The plugin approves a delete
 // only when every path is known to stay inside the repo or a temporary folder, so this reads the
@@ -80,25 +79,4 @@ function place(word, { cwd, home }) {
   // Joined as text, not normalized: a `..` after a link is applied to where the link leads.
   const absolute = value.startsWith('/') ? value : `${cwd}/${value}`
   return physicalPath(absolute)
-}
-
-// The path with every link in its parent folders followed. The last part is left as it is, because
-// deleting a link removes the link, unless a trailing slash or dot makes it the folder behind it.
-export function physicalPath(absolute) {
-  const parts = absolute.split('/').filter(Boolean)
-  const followLast = /(?:\/|\/\.|\/\.\.)$/.test(absolute)
-  let current = '/'
-  for (const [i, part] of parts.entries()) {
-    if (part === '.') continue
-    if (part === '..') { current = path.dirname(current); continue }
-    const next = path.join(current, part)
-    if (i === parts.length - 1 && !followLast) return next
-    try {
-      current = fs.realpathSync(next)
-    } catch (error) {
-      if (error.code !== 'ENOENT') return null
-      current = next
-    }
-  }
-  return current
 }

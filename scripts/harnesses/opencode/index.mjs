@@ -23,13 +23,12 @@ import {
   mergeOpencodeConfig,
   opencodeConfigEdit,
   readOpencodeConfig,
-  refusalMessage,
   removeOpencodeMcpServer,
+  renderOpencodeRules,
   roborepoPluginIndex,
-  ROBOREPO_PLUGIN_PACKAGE,
   AGENT_SHELL_ENV_KEY,
 } from "./config.mjs";
-import { opencodePermissionLists, opencodePluginOptions, renderOpencodePermissions } from "./permissions.mjs";
+import { opencodePermissionLists, opencodePluginOptions } from "./permissions.mjs";
 import { checkOpencodeSafeguards, installServiceSwitches, removePluginState, removeServiceSwitches } from "./host-service.mjs";
 import { locateOpencodeSession, opencodeDatabasePath, parseOpencodeSession } from "./transcripts.mjs";
 import { opencodeSessionTitle } from "./session-title.mjs";
@@ -81,24 +80,10 @@ function wireCaptureHooks(hooksPath) {
 
 // --- permissions ------------------------------------------------------------------------------
 
-// Writes the permissions and policies lists, and the settings the plugin reads beside them.
-function renderPermissions(current, manifest, overrides = {}, _target, options = {}) {
-  const lists = opencodePermissionLists(manifest, overrides, { agentIdentityProviders: options.agentIdentityProviders, provider: opencodeProvider });
-  const rendered = renderOpencodePermissions(current, lists, { readConfig: readOpencodeConfig, refusalMessage });
-  if (rendered === current && readOpencodeConfig(current).refusal) return current;
-  const config = JSON.parse(rendered);
-  if (!Array.isArray(config.plugins)) config.plugins = [];
-  let index = roborepoPluginIndex(config);
-  if (index === -1) {
-    config.plugins.push({ package: ROBOREPO_PLUGIN_PACKAGE });
-    index = config.plugins.length - 1;
-  }
-  const entry = config.plugins[index];
-  entry.options = {
-    ...(entry.options ?? {}),
-    ...opencodePluginOptions(manifest, overrides, { agentIdentityProviders: options.agentIdentityProviders, provider: opencodeProvider }),
-  };
-  return `${JSON.stringify(config, null, 2)}\n`;
+// Writes RoboRepo's rules beside the person's, and the settings the plugin reads beside them.
+function renderPermissions(current, manifest, overrides = {}, _target, { agentIdentityProviders } = {}) {
+  const context = { agentIdentityProviders, provider: opencodeProvider };
+  return renderOpencodeRules(current, opencodePermissionLists(manifest, overrides, context), opencodePluginOptions(manifest, overrides, context));
 }
 
 // --- MCP ----------------------------------------------------------------------------------------
@@ -207,6 +192,7 @@ export const opencodeProvider = defineHarnessProvider({
         ...removePluginState({
           hooks: resolveHarnessPath(opencodeManifest, "hooks"),
           status: resolveHarnessPath(opencodeManifest, "pluginStatus"),
+          shells: path.join(resolveHarnessPath(opencodeManifest, "roborepo"), "shells"),
           trustedGitHooks: path.join(resolveHarnessPath(opencodeManifest, "roborepo"), "roborepo-trusted-git-hooks"),
           roborepo: resolveHarnessPath(opencodeManifest, "roborepo"),
         }, options),

@@ -2,7 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { deleteTargets, physicalPath } from './delete-targets.mjs'
+import { deleteTargets } from './delete-targets.mjs'
+import { physicalPath, realPath, repositoryRoot } from './paths.mjs'
+import { createSecretFiles, namedSecret, searchContent, withoutSecretMatches } from './secret-files.mjs'
 
 // RoboRepo's OpenCode plugin. OpenCode runs hooks only as in-process plugins, so this one module
 // carries every RoboRepo hook there:
@@ -11,6 +13,8 @@ import { deleteTargets, physicalPath } from './delete-targets.mjs'
 //     the bridge (safeguards/bridge.mjs) in a child process. The plugin adds only the narrow checks
 //     below (identity variables present, delete paths inside the repo, which tool raised an
 //     outside-repo request).
+//   - Secret files: agent shells run where the system refuses to read them, and search results leave
+//     them out (secret-files.mjs).
 //   - Agent shells: the environment from this plugin's options (core.hooksPath for the git pre-push
 //     backstop, and the GitHub bot identity when that package is on).
 //   - Repo instructions: OpenCode runs with project config off, which also drops each repo's
@@ -45,13 +49,17 @@ const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG
 //                                      plugin answers itself, while the person has them at ask
 //                  deniedFiles         { read, edit }: OpenCode globs of files those tools may not
 //                                      touch, matched here against the real absolute path
+//                  secretFolders       home folders among the read ones (`~/.ssh`)
+//                  publicFiles         files the read globs match that hold no secret
 //   bridgeDecision the bridge's function, or null when the safeguards folder could not load
 //   nodePath       the Node executable the core runs in; null when none was found, which denies
 //                  every guarded call; omitted, the bridge's default (this process)
 //   coreDir        the safeguards folder
 //   gitHooksDir    the git-hooks folder the backstop runs from
 //   hooksFile      the hooks sidecar
-//   statusFile     where setup records what this OpenCode release offers, for doctor
+//   shellsDir      where the wrappers that start agent shells are written; without it, or where the
+//                  system cannot hide files, commands naming a secret file are refused instead
+//   platform       the operating system, for checks
 //   home           the home folder
 //   runHook        (command, inputText, { cwd }) => Promise<stdout text>; a failure rejects
 //   log            (message) => void
@@ -67,6 +75,18 @@ export function createRoborepoPlugin(deps) {
   const guardedCommands = { ...DEFAULT_GUARDED_COMMANDS, ...(options.guardedCommands ?? {}) }
   const deniedFiles = Object.fromEntries(['read', 'edit'].map((action) => [action, (options.deniedFiles?.[action] ?? []).map(globPattern)]))
   const log = deps.log ?? (() => {})
+  const isSecret = (file) => deniedFiles.read.some((pattern) => pattern.test(file))
+  const isSecretAt = (written, cwd) => filePaths(written, cwd).some(isSecret)
+  const secretFiles = createSecretFiles({
+    globs: options.deniedFiles?.read,
+    folders: options.secretFolders,
+    readable: options.publicFiles,
+    isSecret,
+    home,
+    shellsDir: deps.shellsDir,
+    ...(deps.platform ? { platform: deps.platform } : {}),
+    log,
+  })
   const runHook = deps.runHook ?? runCommandHook
   const context = {
     gitHooksDir: deps.gitHooksDir,
@@ -164,13 +184,22 @@ export function createRoborepoPlugin(deps) {
 
   async function toolAfter(event) {
     const cwd = (await sessionDirectory(event?.sessionID)) ?? undefined
+    if (event?.tool === 'grep' && event.status === 'completed' && deniedFiles.read.length) {
+      try {
+        event.result = withoutSecretMatches(event.result, (file) => isSecretAt(file, cwd ?? process.cwd()))
+      } catch (error) {
+        const text = `roborepo: this search result could not be checked for secret files (${error?.message ?? error}), so it is withheld. Search with the shell tool instead.`
+        event.result = { output: [], content: searchContent(event.result?.content, text) }
+      }
+    }
     await runSidecar('PostToolUse', toolHookInput(event, cwd), { matcher: event?.tool ?? '', cwd })
   }
 
   // --- shell.create.before --------------------------------------------------------------------
 
-  // Adds the agent-shell environment, then runs the ShellRewrite hooks (the output minimizer) on
-  // the command. This runs before the call's permission check, so the guard judges the command
+  // Adds the agent-shell environment, runs the ShellRewrite hooks (the output minimizer) on the
+  // command, and swaps the shell for one that cannot read secret files. The command's text stays as
+  // it is, so the permission check still sees it. This runs before the call's permission check, so the guard judges the command
   // that will run. A rewrite hook's deny (watch or verbose flags) stops the command.
   async function shellCreateBefore(event) {
     if (!event || typeof event !== 'object') return
@@ -184,6 +213,7 @@ export function createRoborepoPlugin(deps) {
         if (typeof next === 'string' && next) event.command = next
       }
     }
+    await secretFiles.wrapShell(event)
     const now = Date.now()
     pendingShells.push({ command: event.command, cwd: event.cwd, at: now, order: (sequence += 1) })
     while (pendingShells.length && (pendingShells.length > 50 || now - pendingShells[0].at > PENDING_SHELL_MS)) pendingShells.shift()
@@ -232,6 +262,7 @@ export function createRoborepoPlugin(deps) {
     if (event.action === 'shell') return evaluateShell(event)
     if (event.action === 'read' || event.action === 'edit') return evaluateFile(event)
     if (event.action === 'external_directory') return evaluateOutside(event)
+    if (event.action === 'grep') return evaluateSearch(event)
     return null
   }
 
@@ -246,6 +277,10 @@ export function createRoborepoPlugin(deps) {
   }
 
   async function evaluateShellCall(event, { command, cwd }) {
+    if (secretFiles.method === 'names') {
+      const named = namedSecret(command, { cwd, home, isSecretAt })
+      if (named) return deny(`roborepo: ${named} is a secret file, and this system cannot hide it from a shell, so a command that names it is refused. Run it yourself.`)
+    }
     const core = await decide({ kind: 'shell', command, cwd, sandboxBypassRequested: false })
     if (core && core.decision !== 'allow') return core
     // Judged whatever OpenCode's own answer is: a saved "always allow" or an agent's permissions can
@@ -268,8 +303,12 @@ export function createRoborepoPlugin(deps) {
       const read = guarded.deletes.map((text) => deleteTargets(text, { cwd, home }))
       const unreadable = read.find((result) => result.unreadable)
       if (unreadable) return deny(`roborepo: cannot tell what \`${unreadable.unreadable}\` deletes: the shell still has to expand it. Write each path out in full, or delete it yourself.`)
-      const roots = deletableFolders((await sessionDirectory(event.sessionID)) ?? cwd)
-      const outside = read.flatMap((result) => result.targets).find((target) => !roots.some((dir) => inLocation(dir, target)))
+      const sessionDir = (await sessionDirectory(event.sessionID)) ?? cwd
+      const targets = read.flatMap((result) => result.targets)
+      const vital = targets.find((target) => holdsRepository(target, repositoryRoot(sessionDir)))
+      if (vital) return deny(`roborepo: this delete reaches ${vital}, which is the repo's own folder or its Git data. Agents may not delete those. Delete it yourself.`)
+      const roots = deletableFolders(sessionDir)
+      const outside = targets.find((target) => !roots.some((dir) => inLocation(dir, target)))
       if (outside) return deny(`roborepo: this delete reaches ${outside}, outside the current repo and the temporary folders, and OpenCode cannot ask you to confirm it. Delete it yourself.`)
     }
     return { decision: 'allow', reason: core?.reason ?? 'roborepo: checked by the RoboRepo plugin.' }
@@ -288,18 +327,35 @@ export function createRoborepoPlugin(deps) {
       if (deniedFiles[event.action].some((pattern) => paths.some((file) => pattern.test(file)))) {
         return deny(`roborepo: ${resource} is a file agents may not ${event.action}. Do it yourself.`)
       }
+      // An edit shows the text around it, and a patch can move the file to a name agents may read. A
+      // new file holds no secret yet.
+      if (kind === 'file-write' && paths.some((file) => isSecret(file) && fs.existsSync(file))) {
+        return deny(`roborepo: ${resource} is a secret file, so agents may not change it. Do it yourself.`)
+      }
       const answer = await decide({ kind, filePath: resource, cwd })
       // The core leaves a write to a file that decides what the agent may do to the harness's own
       // prompts, which OpenCode does not have, so the plugin refuses it. Inside the repo that is the
       // only write the core leaves.
       const root = repositoryRoot(cwd)
-      const inRepo = root && paths.some((file) => [root, realDirectory(root)].some((dir) => inLocation(dir, file)))
+      const inRepo = root && paths.some((file) => [root, realPath(root)].some((dir) => inLocation(dir, file)))
+      if (kind === 'file-write' && paths.some((file) => holdsRepository(file, root))) {
+        return deny(`roborepo: ${resource} is the repo's own folder or its Git data, which agents may not change this way. Do it yourself.`)
+      }
       if (!answer && kind === 'file-write' && (inRepo || guardedProjectFile(resource))) {
         return deny(`roborepo: ${resource} is OpenCode or Git configuration that decides what agents may do, so agents may not write it. Edit it yourself.`)
       }
       if (answer?.decision === 'deny') return answer
     }
     return null
+  }
+
+  // A search of one secret file. Matches in others are dropped from the result (toolAfter).
+  async function evaluateSearch(event) {
+    const target = event.metadata?.path
+    const cwd = (await sessionDirectory(event.sessionID)) ?? process.cwd()
+    return typeof target === 'string' && target && (isSecretAt(target, cwd) || isSecretAt(`${target}/x`, cwd))
+      ? deny(`roborepo: ${target} is a secret file or folder, so agents may not search it. Do it yourself.`)
+      : null
   }
 
   async function evaluateOutside(event) {
@@ -327,7 +383,7 @@ export function createRoborepoPlugin(deps) {
   // temporary folders, each as its links resolve, since delete targets are resolved too.
   function deletableFolders(sessionDir) {
     const root = repositoryRoot(sessionDir)
-    return [...(root ? [root] : []), ...temporaryLocations, os.tmpdir()].flatMap((dir) => [dir, realDirectory(dir)])
+    return [...(root ? [root] : []), ...temporaryLocations, os.tmpdir()].flatMap((dir) => [dir, realPath(dir)])
   }
 
   // --- session.prompt / idle ------------------------------------------------------------------
@@ -379,6 +435,7 @@ export function createRoborepoPlugin(deps) {
 
   return {
     context,
+    secretFiles: secretFiles.method,
     hooks: {
       'tool.execute.before': toolBefore,
       'tool.execute.after': toolAfter,
@@ -402,7 +459,7 @@ export function repoInstructionFiles(cwd) {
   if (folders[0] !== root) return []
   return folders.flatMap((dir) => {
     // A link out of the repo is not the repo's own text: it could name any file this process reads.
-    const name = ['AGENTS.md', 'CLAUDE.md'].find((file) => isFile(path.join(dir, file)) && inLocation(realDirectory(root), realDirectory(path.join(dir, file))))
+    const name = ['AGENTS.md', 'CLAUDE.md'].find((file) => isFile(path.join(dir, file)) && inLocation(realPath(root), realPath(path.join(dir, file))))
     return name ? [{ path: path.join(dir, name), relative: path.relative(root, path.join(dir, name)) || name }] : []
   })
 }
@@ -457,7 +514,7 @@ function guardedKinds(resources, commands) {
 function filePaths(resource, cwd) {
   const written = resource.startsWith('/') ? resource : `${cwd}/${resource}`
   const folder = physicalPath(written)
-  return [...new Set([path.resolve(cwd, resource), ...(folder ? [folder, realDirectory(folder)] : [])])]
+  return [...new Set([path.resolve(cwd, resource), ...(folder ? [folder, realPath(folder)] : [])])]
 }
 
 // An OpenCode glob, where `*` spans folders, as its matcher reads it.
@@ -465,17 +522,22 @@ function globPattern(glob) {
   return new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'is')
 }
 
-function realDirectory(dir) {
-  try {
-    return fs.realpathSync(dir)
-  } catch {
-    return dir
-  }
-}
-
 function expandHome(p, home) {
   if (p === '~') return home
   return p.startsWith('~/') ? path.join(home, p.slice(2)) : p
+}
+
+// Whether deleting `target` would take the repo at `root` with it, or any of its Git data. Compared
+// in any letter case, as macOS and Windows find files.
+function holdsRepository(target, root) {
+  if (!root) return false
+  const lower = (file) => path.resolve(file).toLowerCase()
+  return [root, realPath(root)].some((dir) => {
+    const inside = path.relative(lower(target), lower(dir))
+    if (!inside.startsWith('..') && !path.isAbsolute(inside)) return true
+    const below = path.relative(lower(dir), lower(target)).split(path.sep)
+    return below[0] !== '..' && below.includes('.git')
+  })
 }
 
 // A location may hold `*` for one folder name, as the temporary locations do.
@@ -484,17 +546,6 @@ function inLocation(location, target) {
   const have = path.resolve(target).split(path.sep)
   if (have.length < want.length) return false
   return want.every((part, i) => part === '*' ? have[i] !== '' : part === have[i])
-}
-
-function repositoryRoot(start) {
-  if (typeof start !== 'string' || !start) return null
-  let dir = path.resolve(start)
-  for (;;) {
-    if (fs.existsSync(path.join(dir, '.git'))) return dir
-    const up = path.dirname(dir)
-    if (up === dir) return null
-    dir = up
-  }
 }
 
 function isFile(p) {

@@ -177,6 +177,23 @@ try {
     for (const command of ["rm -rf sub/*", "rm -f 'a b.txt' 2>/dev/null", "rm -- -odd", "rm link-out", "rm '$literal'", `rm ${path.join(work, "sub", "x")}`]) {
       assert.equal((await shell(plugin(), command, { resources: [command] })).event.effect, "allow", `${command} stays in the repo`);
     }
+    // The repo's own folder and its Git data, however they are named.
+    fs.symlinkSync(path.join(work, ".git"), path.join(work, "git-link"));
+    for (const command of ["rm -rf .", "rm -rf ./", `rm -rf ${work}`, `rm -rf ${tmp}/../${path.basename(tmp)}/work`, "rm -rf .git", "rm -rf .GIT", "rm -f .git/index.lock", "rm -rf .git/*", "rm -rf sub/../.git", "rm -rf git-link/", "rm -rf sub/vendored/.git"]) {
+      const event = (await shell(plugin(), command, { resources: [command] })).event;
+      assert.equal(event.effect, "deny", `${command} is denied`);
+      assert.match(event.message, /repo's own folder or its Git data/, command);
+    }
+    const roomy = path.join(tmp, "roomy");
+    fs.mkdirSync(roomy);
+    const nested = repoOn("roomy/nested", "feat");
+    const inTemporary = plugin({ options: { temporaryLocations: [tmp] }, cwd: nested });
+    assert.match((await shell(inTemporary, `rm -rf ${roomy}`, { resources: [`rm -rf ${roomy}`], cwd: nested })).event.message, /repo's own folder/, "a folder that holds the repo is denied, in a temporary location too");
+    assert.equal((await shell(inTemporary, `rm -rf ${tmp}/other/.git`, { resources: [`rm -rf ${tmp}/other/.git`], cwd: nested })).event.effect, "allow", "another clone in a temporary location may go");
+    for (const command of ["rm git-link", "rm .gitignore", "rm -rf *"]) assert.equal((await shell(plugin(), command, { resources: [command] })).event.effect, "allow", `${command} is allowed`);
+    const removeTool = { sessionID: "s1", action: "edit", resources: [work], effect: "allow" };
+    await plugin()["permission.evaluate"](removeTool);
+    assert.equal(removeTool.effect, "deny", "nor may a tool remove the repo's folder");
     for (const move of ["cd ..", "cd sub"]) {
       assert.equal((await shell(plugin(), `${move} && rm -rf x`)).event.effect, "deny", `a delete after ${move} is denied`);
     }

@@ -5,11 +5,14 @@
 // comments or trailing commas. A file holding either is refused: left unchanged, with a message,
 // rather than rewritten without them.
 //
-// RoboRepo owns three things in this file: the `permissions` and `policies` lists, which each
-// permission render replaces whole, and its own plugin entry in `plugins`
+// RoboRepo owns two things in this file: the rules it wrote in the `permissions` and `policies`
+// lists, which each permission render replaces and the person's own rules sit beside
+// (own-rules.mjs), and its own plugin entry in `plugins`
 // ({ package: "./roborepo/plugin", options: { env } }). The plugin entry's `options.env` is the
 // environment the plugin adds to agent shells; packages reach it through the virtual key path
 // ["agentShellEnv", NAME], so a config-patch needs no way to address an array entry.
+
+import { combineRules, personRules, recordRules, RULE_LISTS } from "./own-rules.mjs";
 
 export const ROBOREPO_PLUGIN_PACKAGE = "./roborepo/plugin";
 export const AGENT_SHELL_ENV_KEY = "agentShellEnv";
@@ -51,6 +54,33 @@ export function roborepoPluginEnv(config) {
   return isPlainObject(env) ? env : {};
 }
 
+function renderedRules(config) {
+  const index = roborepoPluginIndex(config);
+  const record = index === -1 ? null : config.plugins[index].options?.renderedRules;
+  return Array.isArray(record) ? record : [];
+}
+
+// Replaces the rules RoboRepo wrote before with `lists`, keeps the person's, and sets `options` on
+// RoboRepo's plugin entry. Text RoboRepo cannot rewrite faithfully is returned as it is, after `warn`.
+export function renderOpencodeRules(text, lists, options, { warn = (message) => console.error(message) } = {}) {
+  const { value, refusal } = readOpencodeConfig(text);
+  if (refusal) {
+    warn(refusalMessage(refusal));
+    return text;
+  }
+  const config = { ...value };
+  // An entry without a record is from before RoboRepo kept one: its rules that match are RoboRepo's.
+  const recorded = renderedRules(config);
+  const record = recorded.length || roborepoPluginIndex(config) === -1 ? recorded : recordRules(lists);
+  for (const list of RULE_LISTS) config[list] = combineRules(list, lists[list], personRules(config, list, record));
+  config.plugins = Array.isArray(config.plugins) ? [...config.plugins] : [];
+  let index = roborepoPluginIndex(config);
+  if (index === -1) index = config.plugins.push({ package: ROBOREPO_PLUGIN_PACKAGE }) - 1;
+  const entry = config.plugins[index];
+  config.plugins[index] = { ...entry, options: { ...(entry.options ?? {}), ...options, renderedRules: recordRules(lists) } };
+  return render(config);
+}
+
 // Git reads exactly GIT_CONFIG_COUNT of the GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n pairs.
 function reconcileGitConfigCount(env) {
   let count = 0;
@@ -59,8 +89,8 @@ function reconcileGitConfigCount(env) {
   env.GIT_CONFIG_COUNT = String(count);
 }
 
-// The baseline merged into the person's file: their keys win, except the lists RoboRepo owns and
-// its plugin entry, whose environment gains any baseline variable it lacks. Returns the local text
+// The baseline merged into the person's file: their keys win, RoboRepo's rules join theirs, and its
+// plugin entry's environment gains any baseline variable it lacks. Returns the local text
 // unchanged, after a message on stderr, when it cannot be rewritten faithfully.
 export function mergeOpencodeConfig(repoText, localText, { warn = (message) => console.error(message) } = {}) {
   const repo = readOpencodeConfig(repoText).value ?? {};
@@ -73,8 +103,9 @@ export function mergeOpencodeConfig(repoText, localText, { warn = (message) => c
   // Once RoboRepo has rendered this file, its lists carry the person's settings, which the baseline
   // does not: keep them, and let the permission render that follows an update refresh them.
   const rendered = roborepoPluginIndex(local.value) !== -1;
-  for (const key of ["permissions", "policies"]) {
-    if (repo[key] !== undefined && !(rendered && Array.isArray(local.value[key]))) merged[key] = repo[key];
+  for (const list of RULE_LISTS) {
+    if (rendered && Array.isArray(local.value[list])) continue;
+    if (repo[list] !== undefined) merged[list] = combineRules(list, repo[list], personRules(local.value, list, []));
   }
   if (isPlainObject(repo.mcp) || isPlainObject(local.value.mcp)) {
     const servers = { ...(repo.mcp?.servers ?? {}), ...(local.value.mcp?.servers ?? {}) };
@@ -88,7 +119,8 @@ export function mergeOpencodeConfig(repoText, localText, { warn = (message) => c
     const existing = localIndex === -1 ? {} : plugins[localIndex];
     const env = { ...(base.options?.env ?? {}), ...roborepoPluginEnv({ plugins }) };
     reconcileGitConfigCount(env);
-    const entry = { ...base, ...existing, options: { ...(base.options ?? {}), ...(existing.options ?? {}), env } };
+    const record = [...new Set([...renderedRules(repo), ...renderedRules({ plugins })])];
+    const entry = { ...base, ...existing, options: { ...(base.options ?? {}), ...(existing.options ?? {}), env, ...(record.length ? { renderedRules: record } : {}) } };
     if (localIndex === -1) plugins.push(entry);
     else plugins[localIndex] = entry;
     merged.plugins = plugins;

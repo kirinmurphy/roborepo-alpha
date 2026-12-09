@@ -22,6 +22,13 @@ import { resolveBehaviors, resolveArbitraryCommands, temporaryLocationPaths } fr
 // asks, which hold if the plugin fails to load.
 const PLUGIN_ANSWERED_ROWS = Object.freeze({ push: "push-code", github: "post-to-github", delete: "delete-files" });
 
+// Certificate-authority bundles the *.pem pattern would hide from agent shells, beside the inventory's
+// readableExceptions. Without them pip, and Homebrew programs on either kind of Mac, reach no server.
+const PUBLIC_CERTIFICATES = Object.freeze([
+  "*/cacert.pem",
+  ...["/opt/homebrew", "/usr/local"].flatMap((prefix) => ["ca-certificates", "openssl@3", "openssl@4"].map((name) => `${prefix}/etc/${name}/cert.pem`)),
+]);
+
 const TOOL_ACTIONS = { Read: "read", Write: "edit", Edit: "edit" };
 
 // The rendered { permissions, policies } for resolved rows.
@@ -93,25 +100,17 @@ export function opencodePermissionLists(manifest, overrides = {}, { agentIdentit
   return { permissions: unique(permissions), policies: unique(policies) };
 }
 
-// Writes the lists into the config text. Text RoboRepo cannot rewrite faithfully is returned as it
-// is, after `warn`.
-export function renderOpencodePermissions(current, lists, { readConfig, warn = (message) => console.error(message), refusalMessage }) {
-  const { value, refusal } = readConfig(current);
-  if (refusal) {
-    warn(refusalMessage(refusal));
-    return current;
-  }
-  return `${JSON.stringify({ ...value, permissions: lists.permissions, policies: lists.policies }, null, 2)}\n`;
-}
-
 // The settings the plugin reads beside the lists, from the same resolved rows.
 export function opencodePluginOptions(manifest, overrides = {}, { agentIdentityProviders = [], provider = null } = {}) {
   const rows = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders, provider });
   const rowOf = (id) => rows.find((row) => row.id === id);
   const denied = rows.filter((row) => row.kind === "tools-scoped" && row.bucket === "deny" && row.pathsFrom !== "temporaryLocations");
+  const secretRows = denied.filter((row) => actionsFor(row.tools).includes("read"));
   return {
     repoWriteBoundary: rowOf("repo-write-boundary")?.bucket ?? "ask",
     temporaryLocations: temporaryLocationPaths(manifest, "opencode"),
+    secretFolders: [...new Set(secretRows.flatMap((row) => row.paths ?? []).flatMap((scopePath) => /^(~\/.+)\/\*\*$/.exec(scopePath)?.[1] ?? []))],
+    publicFiles: secretRows.length ? [...new Set([...secretRows.flatMap((row) => row.readableExceptions ?? []), ...PUBLIC_CERTIFICATES])] : [],
     guardedCommands: Object.fromEntries(Object.entries(PLUGIN_ANSWERED_ROWS).map(([name, id]) => [name, rowOf(id)?.bucket === "ask" ? rowOf(id).commands : []])),
     deniedFiles: Object.fromEntries(["read", "edit"].map((action) => [action, [...new Set(denied
       .filter((row) => actionsFor(row.tools).includes(action))

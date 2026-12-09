@@ -36,6 +36,7 @@ export default {
       coreDir,
       gitHooksDir: path.join(roborepoDir, 'git-hooks'),
       hooksFile: path.join(roborepoDir, 'hooks.json'),
+      shellsDir: path.join(roborepoDir, 'shells'),
       home: os.homedir(),
       log,
       getSession: typeof ctx?.session?.get === 'function' ? (sessionID) => ctx.session.get({ sessionID }) : null,
@@ -53,7 +54,7 @@ export default {
       register.call(ctx[domain], rest.join('.'), handler)
       hooks.push(name)
     }
-    writeStatus({ instructionsApi: typeof put === 'function', node: nodePath, hooks })
+    writeStatus({ secretFiles: plugin.secretFiles, instructionsApi: typeof put === 'function', node: nodePath, hooks })
   },
 }
 

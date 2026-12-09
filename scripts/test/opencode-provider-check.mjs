@@ -132,6 +132,25 @@ assert.ok(validateJsonSchema(schema, { permissions: [{ action: "shell", resource
   assert.equal(merged.model, "mine", "the person's own keys win");
   assert.deepEqual(merged.permissions, JSON.parse(local).permissions, "lists RoboRepo already rendered, with the person's settings, survive a baseline merge");
   assert.deepEqual(JSON.parse(mergeOpencodeConfig(generated, '{"model":"mine"}')).permissions, JSON.parse(generated).permissions, "a file RoboRepo has not rendered yet gets the baseline's");
+
+  // A person's own entries survive the first install, a settings change, and a repeated render.
+  const mine = { permissions: [{ action: "shell", resource: "make *", effect: "deny" }, { action: "shell", resource: "git push *", effect: "ask" }], policies: [{ action: "tool.use", resource: "shell:*", effect: "allow" }, { action: "mcp.use", resource: "x", effect: "deny" }] };
+  const renderWith = (text, behaviors = {}) => opencode.adapters.permissions.render(text, manifest, { behaviors }, "opencode.json", {});
+  const ours = opencodePermissionLists(manifest, {}, { provider: opencode });
+  let current = mergeOpencodeConfig(generated, JSON.stringify(mine));
+  for (const behaviors of [{}, { "pull-code": "deny" }, {}, {}]) {
+    current = renderWith(mergeOpencodeConfig(generated, current), behaviors);
+    const { permissions, policies } = JSON.parse(current);
+    assert.deepEqual(permissions.slice(-2), mine.permissions, "the person's permissions come last, so they win");
+    assert.deepEqual(policies.slice(0, 2), mine.policies, "the person's policies come first, so RoboRepo's denies hold");
+    assert.equal(policies.at(-1).effect, "deny");
+    assert.equal(policies.some((policy) => policy.resource === "shell:git pull *"), behaviors["pull-code"] === "deny", "RoboRepo's own rules follow its settings");
+  }
+  assert.equal(JSON.parse(current).permissions.length, ours.permissions.length + 2, "nothing is added twice");
+  const edited = JSON.parse(current);
+  edited.permissions.splice(3, 0, { action: "webfetch", resource: "*", effect: "ask" });
+  assert.deepEqual(JSON.parse(renderWith(JSON.stringify(edited))).permissions.slice(-3, -2), [{ action: "webfetch", resource: "*", effect: "ask" }], "a rule added among RoboRepo's is still the person's");
+
   assert.equal(merged.plugins[0], "other-plugin", "other plugin entries stay where they were");
   const env = merged.plugins[1].options.env;
   assert.equal(env.GIT_CONFIG_KEY_0, "core.hooksPath", "the baseline's backstop variables join the entry");
@@ -279,12 +298,16 @@ if (args[0] === "plugin" && args[1] === "list") process.stdout.write(process.env
   fs.writeFileSync(paths.status, JSON.stringify({ ...healthy, instructionsApi: false }));
   assert.deepEqual(failures(), []);
   assert.ok(opencode.adapters.hostService.check({ executable, paths, retryDelayMs: 0 }).some((f) => f.level === "warn" && /no session instructions API/.test(f.message)), "a missing instructions API is a warning");
+  fs.writeFileSync(paths.status, JSON.stringify({ ...healthy, secretFiles: "names" }));
+  assert.ok(opencode.adapters.hostService.check({ executable, paths, retryDelayMs: 0 }).some((f) => f.level === "warn" && /could not hide secret files/.test(f.message)), "shells that can read secret files are a warning");
   fs.writeFileSync(paths.alternateConfig, "{}");
   assert.ok(opencode.adapters.hostService.check({ executable, paths, retryDelayMs: 0 }).some((f) => f.level === "warn" && /opencode\.jsonc also exists/.test(f.message)), "an opencode.jsonc beside opencode.json is a warning");
   assert.ok(opencode.adapters.hostService.install({ executable, alternateConfig: paths.alternateConfig })[0].startsWith("warn: "), "update warns about it too");
 
   const sidecar = path.join(home, "roborepo", "hooks.json");
   fs.writeFileSync(sidecar, "{}");
+  fs.mkdirSync(path.join(home, "roborepo", "shells", "abc"), { recursive: true });
+  fs.writeFileSync(path.join(home, "roborepo", "shells", "abc", "zsh"), "");
   assert.ok(opencode.adapters.hostService.remove({ executable, dryRun: true }).every((line) => /^would /.test(line)), "a dry run only says what it would do");
   assert.ok(fs.existsSync(sidecar), "and removes nothing");
   fs.rmSync(paths.plugin, { recursive: true });

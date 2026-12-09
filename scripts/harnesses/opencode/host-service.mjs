@@ -82,12 +82,12 @@ export function removeServiceSwitches(executable, { dryRun = false } = {}) {
   });
 }
 
-// Deletes what install rows cannot: the hooks sidecar, which packages merge into, the status file the
-// plugin writes, and the `roborepo git trust` list. All sit in roborepo/, a folder only RoboRepo
-// uses; it goes too once empty.
-export function removePluginState({ hooks, status, trustedGitHooks, roborepo }, { dryRun = false } = {}) {
-  const lines = [hooks, status, trustedGitHooks].filter((file) => fs.existsSync(file)).map((file) => {
-    if (!dryRun) fs.rmSync(file);
+// Deletes what install rows cannot: the hooks sidecar, which packages merge into, the status file and
+// shell wrappers the plugin writes, and the `roborepo git trust` list. All sit in roborepo/, a folder
+// only RoboRepo uses; it goes too once empty.
+export function removePluginState({ hooks, status, shells, trustedGitHooks, roborepo }, { dryRun = false } = {}) {
+  const lines = [hooks, status, shells, trustedGitHooks].filter((file) => fs.existsSync(file)).map((file) => {
+    if (!dryRun) fs.rmSync(file, { recursive: true });
     return `${dryRun ? "would remove" : "remove"}: ${file}`;
   });
   if (!dryRun) {
@@ -139,6 +139,7 @@ export function checkOpencodeSafeguards(executable, { paths, readConfig, hasPlug
   if (status && !status.node) add("fail", "OpenCode: the RoboRepo plugin found no node on the PATH OpenCode runs with, so every checked call is refused. Put Node on it (opencode service set env PATH ...), then restart OpenCode");
   const missingHooks = SAFEGUARD_HOOKS.filter((name) => status && !(status.hooks ?? []).includes(name));
   if (missingHooks.length) add("fail", `OpenCode: this release does not offer the ${missingHooks.join(", ")} hook, so RoboRepo's safeguards do not run; only the rendered permissions hold`);
+  if (status?.secretFiles === "names") add("warn", "OpenCode: this system could not hide secret files (.env, private keys) from agent shells, so RoboRepo only refuses commands that name one; a script can still read them. On Linux, install bubblewrap (bwrap) and allow unprivileged user namespaces, then restart OpenCode");
   if (status?.instructionsApi === false) add("warn", "OpenCode: this release has no session instructions API, so repos' AGENTS.md and CLAUDE.md are not added to sessions");
   return findings;
 }
