@@ -53,6 +53,11 @@ assert.match(rootHelp, /init/);
 assert.ok(rootHelp.indexOf("init") < rootHelp.indexOf("web"));
 assert.ok(rootHelp.indexOf("web") < rootHelp.indexOf("library"));
 assert.ok(rootHelp.indexOf("library") < rootHelp.indexOf("update"));
+// `add` (a skill you already have) is a primary command, listed after the portal and before the
+// library.
+const addLine = rootHelp.search(/^\s+add\s+Add a skill/m);
+assert.ok(addLine > rootHelp.indexOf("Primary commands:") && addLine < rootHelp.indexOf("Namespaces:"), "add is listed among the primary commands");
+assert.ok(rootHelp.indexOf("web") < addLine && addLine < rootHelp.indexOf("library"));
 assert.equal(catalog.nodes.web.execution.prependArgs, undefined);
 assert.deepEqual(catalog.nodes.web.interactiveArgs, ["--detach"]);
 
