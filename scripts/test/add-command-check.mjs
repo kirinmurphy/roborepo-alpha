@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // `roborepo add skill` in an isolated home: a folder becomes a workspace package that is turned on,
 // leaves the original alone, and prints a receipt; --off and --id; refusals that write
-// nothing (a taken id, a folder without SKILL.md, a catalog that does not validate); a native
-// harness skill of the same name reported as not applied and left untouched; `package remove`
+// nothing (a taken id, a folder without SKILL.md, a catalog that does not validate, a name a harness
+// already uses for its own skill, also refused by `package dev create`); `package remove`
 // afterwards; and a GitHub-style URL (a file:// fixture repo) going through the source add and the
 // install service's own confirmation.
 import assert from "node:assert/strict";
@@ -168,36 +168,56 @@ try {
     assert.ok(!fs.existsSync(path.join(roots.workspaceDir, "claimed")), "the failed package folder is removed");
   }
 
-  // A native harness skill of the same name: the add reports it as not applied, with the reason,
-  // and the native skill is untouched.
+  // A harness's own skill of the same name: enable leaves it in place, so a new skill by that name
+  // would never load there. Every command that creates one refuses the name up front, writes
+  // nothing, and leaves the harness's skill untouched.
   {
     const native = claudeSkill("house-style");
     fs.mkdirSync(native, { recursive: true });
     fs.writeFileSync(path.join(native, "SKILL.md"), skillMd("house-style", "The user's own."));
     const nativeBefore = treeHash(native);
-    const result = addJson(makeSkillFolder("house-style"));
-    // As with `package enable`, a partly applied package still exits 0; the receipt says what did not apply.
-    assert.equal(result.status, 0, result.output);
-    assert.equal(result.receipt.package.status, "partial");
-    assert.match(result.receipt.package.reason, /Claude Code has its own skill named house-style/);
-    assert.ok(result.receipt.blocked.some((entry) => entry.harness === "claude" && /its own skill/.test(entry.reason)));
+    const folder = makeSkillFolder("house-style");
+    const result = addJson(folder);
+    assert.equal(result.status, 6, result.output);
+    assert.match(result.stderr, /Claude Code \(.*house-style\) already has its own skill named house-style.*choose another name with --id/);
+    assert.ok(!fs.existsSync(path.join(roots.workspaceDir, "house-style")), "a refused name writes nothing");
+
+    // --id gets past it, as the message says.
+    const renamed = addJson(folder, "--id", "house-style-team");
+    assert.equal(renamed.status, 0, renamed.output);
+    assert.equal(renamed.receipt.package.status, "enabled");
+
+    // `package dev create` (what /skill-write runs) and `package dev add-skill` refuse it too.
+    const created = cli("package", "dev", "create", "house-style", "--kind=auto-skill", "--workspace");
+    assert.notEqual(created.status, 0, created.output);
+    assert.match(created.stderr, /already has its own skill named house-style.*choose another package id/);
+    assert.ok(!fs.existsSync(path.join(roots.workspaceDir, "house-style")), "dev create writes nothing");
+    const addedSkill = cli("package", "dev", "add-skill", "house-style-team", "house-style");
+    assert.notEqual(addedSkill.status, 0, addedSkill.output);
+    assert.match(addedSkill.stderr, /already has its own skill named house-style.*choose another skill id/);
+    assert.ok(!fs.existsSync(path.join(roots.workspaceDir, "house-style-team", "skills", "house-style")), "add-skill writes nothing");
+    cli("package", "remove", "house-style-team");
+
+    // A GitHub skill keeps the name its repo gives it, so it is still added and reported as not
+    // applied in that harness, with the reason; `package status` agrees.
+    const clash = makeRepo("native-clash", { "SKILL.md": skillMd("house-style", "A remote skill.") });
+    const remote = addJson(clash.url, "--yes");
+    assert.equal(remote.status, 0, remote.output);
+    assert.equal(remote.receipt.package.status, "partial");
+    assert.match(remote.receipt.package.reason, /Claude Code has its own skill named house-style/);
+    assert.ok(remote.receipt.blocked.some((entry) => entry.harness === "claude" && /its own skill/.test(entry.reason)));
+    assert.equal(JSON.parse(cli("package", "status", "house-style", "--json").stdout).status, "partial", "package status agrees with the receipt");
     assert.ok(!fs.lstatSync(native).isSymbolicLink(), "the native skill stays a real folder");
     assert.equal(treeHash(native), nativeBefore, "the native skill is untouched");
-    const text = cli("package", "status", "house-style", "--json");
-    assert.equal(JSON.parse(text.stdout).status, "partial", "package status agrees with the receipt");
     cli("package", "remove", "house-style");
 
-    // A harness entry that links to the user's own folder elsewhere is theirs too: enable leaves it,
-    // so the receipt must not count it as applied.
+    // A harness entry that links to the user's own folder elsewhere is theirs too.
     const ownCopy = makeSkillFolder("linked-own");
     fs.symlinkSync(ownCopy, claudeSkill("linked-own"));
     const linked = addJson(makeSkillFolder("linked-own-src"), "--id", "linked-own");
-    assert.equal(linked.status, 0, linked.output);
-    assert.equal(linked.receipt.package.status, "partial");
-    assert.ok(!linked.receipt.applied.includes("Claude Code skills"), "Claude keeps loading the user's linked skill");
-    assert.match(linked.receipt.package.reason, /Claude Code has its own skill named linked-own/);
+    assert.equal(linked.status, 6, linked.output);
+    assert.match(linked.stderr, /already has its own skill named linked-own/);
     assert.equal(fs.readlinkSync(claudeSkill("linked-own")), ownCopy, "the user's link is untouched");
-    cli("package", "remove", "linked-own");
   }
 
   // A copy that fails partway (a link to nothing) leaves no package folder behind.

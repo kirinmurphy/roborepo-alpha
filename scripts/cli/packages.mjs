@@ -5,7 +5,7 @@ import { renderHomeRules, knownHarnessIds, harnessIdsWithCapability } from "./ru
 import { forgetPackageIds, readEnabledPackagesRegistry, readAppliedPackageIds, selectedRootIds, setPackageApplied, setPackageEnabled, effectiveEnabledIds, withPackageSelection } from "./package-state.mjs";
 import { recommendedClosure, requiredBy, requiredClosure, rootsRequiring } from "./package-graph.mjs";
 import { composePackageCatalog, loadPackageCatalog, shadowedMessage, unavailablePackageMessage, unavailablePackageReason, validatePackageCatalog, BUILT_IN_PACKAGES_DIR, readPackageCategories } from "./package-catalog.mjs";
-import { buildPackageLiveState } from "./package-probes.mjs";
+import { buildPackageLiveState, nativeSkillConflict } from "./package-probes.mjs";
 import { recordLiveInstall } from "./package-install-store.mjs";
 import { removeLockRecord } from "./package-lock.mjs";
 import { REGISTERED_COMPONENT_TYPES, forgetPackageRegistrations, readPackageRegistrations, recordPackageRegistrations, registeredComponent, registrationsForRetiredPackage } from "./package-registrations.mjs";
@@ -146,8 +146,12 @@ function createPackage(rest) {
   // Local package, never a new built-in.
   const toWorkspace = packageMode || opts.workspace;
   const packagesDir = toWorkspace ? workspacePackagesDir : BUILT_IN_PACKAGES_DIR;
-  if (toWorkspace) initializeWorkspace();
   const config = packageTemplate(opts);
+  for (const resource of config.resources.filter((entry) => entry.type === "skill")) {
+    const conflict = nativeSkillConflict(resource.id);
+    if (conflict) throw new Error(`${conflict}; choose another package id`);
+  }
+  if (toWorkspace) initializeWorkspace();
   const files = config.resources.flatMap((resource) => {
     if (resource.type === "skill") return [{ path: `${resource.source}/SKILL.md`, content: skillBody(resource.id, config.description) }];
     if (resource.type === "slash-command") return [{ path: resource.source, content: commandBody(resource.name, config.description) }];
@@ -212,6 +216,8 @@ function addSkillToPackage(rest) {
   if ((pkg.resources || []).some((r) => r.type === "skill" && r.id === skillId)) {
     throw new Error(`package ${pkgId} already has skill ${skillId}`);
   }
+  const conflict = nativeSkillConflict(skillId);
+  if (conflict) throw new Error(`${conflict}; choose another skill id`);
 
   const description = flags.get("description") || `${titleize(skillId)} skill.`;
   const configPath = pkg.sourceFile || path.join(pkg.sourceRoot, "package.config.json");

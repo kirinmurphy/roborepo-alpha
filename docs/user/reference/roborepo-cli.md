@@ -117,8 +117,13 @@ Turn off:    roborepo package disable my-reviewer
 Remove:      roborepo package remove my-reviewer   (leaves the folder in your workspace)
 ```
 
-When the skill does not reach every harness, a `Not applied:` line gives the reason, such as a
-harness that already has its own skill of the same name, which RoboRepo leaves untouched. Like
+A folder whose name a harness already uses for its own skill (`~/.claude/skills/<name>`, say) is
+refused before anything is written, since RoboRepo leaves that skill in place and the new one would
+never load there; choose another name with `--id`. `package dev create` and `package dev add-skill`
+refuse the name the same way. A GitHub skill keeps its repo's name, so it is still added.
+
+When the skill does not reach every harness, a `Not applied:` line gives the reason, such as that
+harness's own skill of the same name. Like
 `package enable`, a partly applied add still exits 0, and one whose apply stopped on an error
 prints the receipt with the error and exits 1. `--json` returns the same facts as an object.
 

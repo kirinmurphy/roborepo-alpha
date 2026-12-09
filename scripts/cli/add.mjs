@@ -15,7 +15,7 @@ import { PackageServiceError, addSource, listAvailablePackages, listSources } fr
 import { installWithConfirmation } from "./package-source-command.mjs";
 import { ADDED_SKILLS_CATEGORY, contentsSummary, normalizeGitUrl, readSkillFrontmatter } from "./package-source-git.mjs";
 import { packageStatusSummary, withRequiredPackages } from "./package-status.mjs";
-import { buildPackageLiveState, skillHarnessViews } from "./package-probes.mjs";
+import { buildPackageLiveState, nativeSkillConflict, skillHarnessViews } from "./package-probes.mjs";
 import { effectiveEnabledIds } from "./package-state.mjs";
 import { makePrompter, selectMenu } from "./prompts.mjs";
 
@@ -112,6 +112,8 @@ async function addLocalSkill(target, flags) {
   // Every refusal comes before initializeWorkspace, so a refused add writes nothing at all.
   const packageDir = path.join(workspacePackagesDir, id);
   refuseTakenId(id, packageDir);
+  const conflict = nativeSkillConflict(id);
+  if (conflict) throw new PackageServiceError(`${conflict}; choose another name with --id`, { code: "refused" });
   // Copying a folder that holds the workspace would copy the new package into itself.
   if (isInside(packageDir, folder)) {
     throw new PackageServiceError(`${target} contains your workspace; choose the skill's own folder`, { code: "refused" });

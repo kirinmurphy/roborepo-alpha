@@ -221,6 +221,16 @@ export function skillHarnessViews(skillId) {
   return views;
 }
 
+// Why a new skill named skillId would never load in some harness, or null. Enable leaves a harness's
+// own skill of that name in place, so creating one under the same name only ever reads Blocked;
+// commands that create a skill refuse the name up front instead.
+export function nativeSkillConflict(skillId) {
+  const owned = skillHarnessViews(skillId).filter((view) => view.state === "native");
+  if (!owned.length) return null;
+  const where = owned.map((view) => `${view.label} (${view.path})`).join(" and ");
+  return `${where} already ${owned.length === 1 ? "has" : "have"} its own skill named ${skillId}, which RoboRepo leaves in place, so a new one by that name would never load there`;
+}
+
 function skillEntryState(target, cachePath) {
   let stat;
   try {

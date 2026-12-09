@@ -254,7 +254,10 @@ The receipt reads the package's live state (`packageStatusSummary`, `buildPackag
 `skillHarnessViews` in `package-probes.mjs`, which says per installed harness whether the skill's
 entry is RoboRepo's link, a native skill folder of the same name, or missing. A native folder
 makes the skill component `blocked`, so the package reads `partial` in `package status` and the
-portal shows **Blocked** on its card.
+portal shows **Blocked** on its card. Commands that create a skill under a name the user picks (a
+folder add, `package dev create`, `package dev add-skill`) refuse a name with a native folder up
+front through `nativeSkillConflict`, so only a GitHub skill, whose name its repo sets, or a native
+folder made after the add can reach that state.
 
 ## The portal
 
