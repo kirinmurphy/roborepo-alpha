@@ -36,16 +36,15 @@ The eight-pass cap was set on purpose. One plan ran 18 passes and logged 79 find
 "Validator loop"). A fixed cap bounded that cost, but it treats every finding alike: a pass that
 finds a security bypass and a pass that finds a wording nit both count the same toward the cap.
 
-Pass counts recorded in the plan store's `### Verification` lines (active, review, and completed
-plans; execute and review loops counted together) show what the cap does in practice:
+The plan store's `### Verification` lines show how often loops run long. Execute and review loops
+are counted together, and plans word their pass records differently, so these counts are a floor:
 
-| Loop ended clean on | Loops |
+| Command (run in the store's `plans/` folder) | Result |
 | --- | --- |
-| Pass 1–5 | 24 |
-| Pass 6 or 7 | 10 |
-| Pass 9 or 13 (before the cap existed) | 2 |
+| `grep -rhoi -E "clean on pass [0-9]+" active review completed` | 24 loops clean on pass 1–5, 10 on pass 6 or 7, 2 past pass 8 |
+| `grep -rli -E "pass 8\b\|eight-pass cap" active review completed` | 17 plans with a loop that reached pass 8 or the cap |
 
-Separately, 17 plans have a loop that reached pass 8 or the cap; that count overlaps the rows above.
+Other wordings ("pass 11 clean", "pass 17 clean") record more loops that ran past eight passes.
 
 Late passes still find real defects. The review loop of "GitHub Integration Part 01: Agents Act on GitHub Under Their Own Identity"
 (`w7vls1yk`) found a `blocking` hook
@@ -113,18 +112,21 @@ flowchart TD
 | Hard ceiling | 12 passes |
 | Repeated failure | When one requirement yields a `blocking` finding on three consecutive passes, the loop stops and that requirement becomes an `escalate` finding naming the passes and what each fix tried, handled as each skill handles `escalate` |
 
-What stays the same at every stop:
+Unchanged at a limit (soft or hard), as at today's cap:
 
-- The last pass's findings are always recorded and fixed. A limit caps passes, never fixes. The one
-  exception is the repeated-failure stop: its third finding for the stuck requirement is recorded as
-  `escalate` and not fixed again; the pass's other findings are fixed as usual.
-- When the loop ends anywhere but a clean pass, `### Verification` records which limit ended it and
-  that the last pass's fixes were not revalidated, and the final report names them.
-- Only a clean pass readies the pull request. Every other ending leaves it a draft. After a limit,
-  `/plan-review` runs its own Validator over the unrevalidated fixes. After a repeated-failure stop
-  in `/plan-execute`, the open `escalate` finding fails the completion preflight, so the plan stays
-  in `active/` until the user answers, as any open escalation does today. In `/plan-review`, the
-  stop becomes a decision in the review packet.
+- The last pass's findings are recorded and fixed. A limit caps passes, never fixes.
+- `### Verification` records which limit ended the loop and that the last pass's fixes were not
+  revalidated. In `/plan-execute` the final report names them, the pull request stays a draft, and
+  `/plan-review` runs its own Validator over them. In `/plan-review` the review packet names them.
+- Only a clean pass readies the pull request.
+
+New at a repeated-failure stop:
+
+- The stuck requirement's third finding is recorded as `escalate` and not fixed again; the pass's
+  other findings are fixed as usual.
+- In `/plan-execute`, the open `escalate` finding fails the completion preflight, so the plan stays
+  in `active/` until the user answers, as any open escalation does today. In `/plan-review`, it
+  becomes a decision in the review packet.
 
 The implementer decides whether three findings concern one requirement, by comparing the last three
 pass reports: they name the same acceptance criterion or describe the same behavior. A finding names
@@ -147,9 +149,11 @@ track.
 - [ ] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [ ] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
       adaptive rule and drop the "about four" suggestion it replaces.
-- [ ] Update the asserted phrases in `scripts/test/plan-suite-skills-check.mjs` for execute and review,
-      and add assertions that the escalation rule is present and that "eight-pass cap" and "Cap at eight
-      passes" are absent from the execute and review skills.
+- [ ] Update the asserted phrases in `scripts/test/plan-suite-skills-check.mjs` for execute, review,
+      and the plan-review push block ("not at its cap. Otherwise leave it a draft"). Assert that the
+      skills state the soft limit, ceiling, and repeated-failure stop; that a limit still records
+      the last pass's fixes as not revalidated; that only a clean pass readies the pull request; and
+      that "eight-pass cap" and "Cap at eight passes" are gone.
 - [ ] Regenerate the rendered commands with `roborepo skill render-commands`.
 
 ## Validation
