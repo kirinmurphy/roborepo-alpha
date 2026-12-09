@@ -353,3 +353,36 @@ None open.
 - `docs/internal/package-sources.md`: `add` writes ordinary workspace packages and calls the install
   service for URLs.
 - `docs/internal/cli-internals.md`: the new `add` command module.
+
+## Completion summary
+
+A user who already has a skill folder (one holding a `SKILL.md`) adds it with
+`roborepo add skill <folder>`: the folder is copied into their workspace as an ordinary Local
+package, turned on, and a receipt says what was written and how to inspect, turn off, or remove it.
+A GitHub URL goes through the existing source add and install, with that install's own preview and
+confirmation, and bare `roborepo add` asks for either. A name a harness already uses for its own
+skill is refused before anything is written. Package badges on the Agents page now read
+**Partly installed** or **Blocked**, with the reason on hover. Landed in main through
+kirinmurphy/roborepo-alpha#146.
+
+## Verification
+
+- Landed: main cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce (merge of kirinmurphy/roborepo-alpha#146);
+  `roborepo plans landed` found it absorbs the branch tip, and its tree equals the approved commit's.
+- Absorbing commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
+- Approved commit: a7796efa74afb3a79ab6cec7fdbe4e11675855cf (human); approval fresh, no authored
+  commits after it.
+- Gate: CI run 48396772594 on main at cf056c39 passed on check (ubuntu-latest),
+  check (macos-latest), and windows-installer.
+- Focused checks on main at cf056c39, 2026-12-09: `add-command-check.mjs`,
+  `package-lifecycle-check.mjs`, `cli-command-catalog-check.mjs`, and
+  `package-relationships-check.mjs` passed.
+- `package-catalog-check.mjs` fails locally on "tighten should be last in Code Conventions", the base
+  failure recorded under Review. The check is registered in `check-groups.json`; the cause of the
+  local failure was not investigated.
+- Implementation review: the review's Validator passes ended clean at a7796efa; the landed tree is
+  identical, so they were reused rather than repeated.
+- Docs of record checked against main: `roborepo-cli.md`, `config-control-panel.md`,
+  `package-sources.md`, and `cli-internals.md` describe the command, and the control panel doc the
+  badges.
+- Not rerun at closure: the `package-sources` browser spec, last recorded passing at 95305a56.
