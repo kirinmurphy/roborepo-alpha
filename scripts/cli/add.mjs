@@ -269,7 +269,7 @@ function receiptFor(id, { tab, enabled = null, wrote = [], copiedFrom = null, in
     copiedFrom,
     installedFrom,
     applied: [...new Set(views.filter((view) => view.state === "linked").map((view) => `${view.label} skills`))],
-    blocked: views.filter((view) => view.state !== "linked").map((view) => ({ harness: view.harness, reason: view.state === "native" ? `${view.label} has its own skill named ${view.skill} at ${view.path}` : `not linked into ${view.label}` })),
+    blocked: views.filter((view) => view.state !== "linked").map((view) => ({ harness: view.harness, reason: view.state === "native" ? `${view.label} uses its own skill named ${view.skill} at ${view.path}` : `not linked into ${view.label}` })),
     commands: {
       inspect: `roborepo package inspect ${id}`,
       disable: `roborepo package disable ${id}`,
@@ -292,7 +292,7 @@ function formatReceipt(receipt) {
   if (!receipt.package.on) lines.push(`${label("Applied")}nothing yet; turn it on with roborepo package enable ${receipt.package.id}`);
   else {
     lines.push(`${label("Applied")}${receipt.applied.join(", ") || "no harness"}`);
-    if (receipt.package.status === "partial" || !receipt.package.applyOk) lines.push(`${label("Not applied")}${receipt.package.reason || "see roborepo package status"}`);
+    if (receipt.package.status === "partial" || !receipt.package.applyOk) lines.push(`${label("Not applied")}${receipt.blocked.map((entry) => entry.reason).join("; ") || receipt.package.reason || "see roborepo package status"}`);
   }
   lines.push("");
   lines.push(`${label("Inspect")}${receipt.commands.inspect}`);

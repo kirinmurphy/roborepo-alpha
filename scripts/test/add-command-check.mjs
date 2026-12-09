@@ -207,6 +207,8 @@ try {
     assert.match(remote.receipt.package.reason, /^On for Codex\. Claude Code uses its own skill named house-style at /);
     assert.ok(remote.receipt.blocked.some((entry) => entry.harness === "claude" && /its own skill/.test(entry.reason)));
     assert.equal(JSON.parse(cli("package", "status", "house-style", "--json").stdout).status, "partial", "package status agrees with the receipt");
+    const printed = cli("add", "skill", clash.url, "--yes");
+    assert.match(printed.stdout, /Not applied: +Claude Code uses its own skill named house-style at /, printed.stdout);
     assert.ok(!fs.lstatSync(native).isSymbolicLink(), "the native skill stays a real folder");
     assert.equal(treeHash(native), nativeBefore, "the native skill is untouched");
     cli("package", "remove", "house-style");
