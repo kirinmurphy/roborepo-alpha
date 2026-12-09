@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
 reviewed_commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
-worktree:
+worktree: telemetry-capture-counting-corrections
 ---
 
 # Count Tokens Once and Record Context Size on Every Capture
