@@ -117,7 +117,7 @@ function trimToSessionCount(captures, count, edge) {
 // Two independently filtered cohorts, with no marker and so no before/after split. Reads the same rows
 // as the report: one per operation, its delta recomputed before the cohorts are cut.
 export function compareCohorts(captures, metricId, { cohortA, cohortB, markers = [] }) {
-  const operations = withCounterDeltas(canonicalFlowRows(normalizeObservations(captures)));
+  const operations = withCounterDeltas(canonicalFlowRows(normalizeObservations(captures)), captures);
   const measure = (filter) => {
     const cohort = applyCohortFilter(operations, normalizeCohortFilter(filter), { markers });
     return { sessions: sessionIdsOf(cohort).size, value: computeMetric(metricId, cohort, { markers }) };
@@ -144,7 +144,7 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   // Metrics read the same rows as the report: one per operation, its delta recomputed before any
   // cohort is cut. A stored delta can subtract across a session's counters.
   const operations = canonicalFlowRows(normalizeObservations(allCaptures));
-  const recomputed = withCounterDeltas(operations);
+  const recomputed = withCounterDeltas(operations, allCaptures);
   const recomputedOf = new Map(operations.map((row, index) => [row, recomputed[index]]));
   const withDeltas = (rows) => rows.map((row) => recomputedOf.get(row)).filter(Boolean);
   const before = withDeltas(split.before), after = withDeltas(split.after), excluded = split.excluded;

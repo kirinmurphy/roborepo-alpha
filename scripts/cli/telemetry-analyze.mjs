@@ -17,7 +17,7 @@ export function analyzeTelemetry(events, options = {}) {
   const observations = normalizeObservations(scopedEvents);
   // One representative row per operation, so mirrored captures never double-count. Deltas are
   // recomputed before the filter: a kept capture must not absorb the usage of those filtered out.
-  const operations = withCounterDeltas(canonicalFlowRows(normalizedFilter ? normalizeObservations(events) : observations));
+  const operations = withCounterDeltas(canonicalFlowRows(normalizedFilter ? normalizeObservations(events) : observations), events);
   const rows = normalizedFilter ? applyCohortFilter(operations, normalizedFilter, { markers }) : operations;
   const report = analyzeRows(rows, scopedEvents, events, normalizedFilter, options);
   report.conditions = buildConditionsReport(scopedEvents, report, options, observations);

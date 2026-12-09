@@ -6,8 +6,8 @@ const REPEATED_DOCUMENT_READ_COUNT = 2;
 const DOC_EXTS = new Set([".md", ".mdx", ".rst", ".txt"]);
 const SOURCE_EXTS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".css", ".scss", ".sh", ".py", ".rb", ".go", ".rs", ".java", ".kt", ".swift", ".php", ".cs", ".cpp", ".c", ".h", ".hpp", ".toml", ".yaml", ".yml"]);
 
-export function spikeSessions(operations) {
-  const growth = counterGrowth(operations.filter(hasTokens));
+export function spikeSessions(operations, evidence) {
+  const growth = counterGrowth(operations.filter(hasTokens), evidence.filter(hasTokens));
   const deltas = growth.map((entry) => entry.growth).filter((value) => value > 0);
   let threshold = 50_000;
   if (deltas.length >= 2) {
@@ -22,18 +22,23 @@ export function spikeSessions(operations) {
 // totals (one per transcript), so each capture is first placed on one: by its `counter` label once
 // that label has been seen, otherwise on the total it could have grown from — the highest one that
 // does not exceed it. A first-seen label takes over an unlabelled total it continues.
-function counterGrowth(captures) {
+function counterGrowth(captures, evidence) {
   const perSession = new Map();
   for (const row of captures) {
     const key = sessionKey(row);
     if (!perSession.has(key)) perSession.set(key, []);
     perSession.get(key).push(row);
   }
+  // Each labelled total's first reading anywhere in the evidence: `captures` keeps one row per
+  // operation, so the reading that saw the first growth can be missing from it.
+  const firstReading = new Map();
+  for (const row of [...evidence].sort(byCaptureOrder)) {
+    const key = JSON.stringify([sessionKey(row), row.counter]);
+    if (row.counter != null && !firstReading.has(key)) firstReading.set(key, row);
+  }
   const out = [];
   for (const rows of perSession.values()) {
-    rows.sort((a, b) => String(a.ts).localeCompare(String(b.ts))
-      || String(a.spool_provenance?.source ?? "").localeCompare(String(b.spool_provenance?.source ?? ""))
-      || (a.spool_provenance?.sequence ?? 0) - (b.spool_provenance?.sequence ?? 0));
+    rows.sort(byCaptureOrder);
     const totals = []; // [{ label, value }]
     let first = true;
     for (const row of rows) {
@@ -46,16 +51,26 @@ function counterGrowth(captures) {
       }
       let growth = home ? Math.max(0, value - home.value) : value;
       // The evidence can start partway through a running total (the spool trims, a report can be
-      // windowed). The growth recorded when the capture was taken then caps a first reading that
-      // would otherwise equal the whole total. That record is usable for the session's opening
-      // capture and for any labelled one; unlabelled captures recorded growth across totals.
-      if (!home && (first || label !== null) && Number.isFinite(row.delta_tokens)) growth = Math.min(growth, Math.max(0, row.delta_tokens));
+      // windowed). The growth recorded with a total's first reading then says how much of it came
+      // earlier. That record is usable for the session's opening capture and for any labelled total;
+      // unlabelled captures recorded growth across totals.
+      if (!home && (first || label !== null)) {
+        const reading = label === null ? row : firstReading.get(JSON.stringify([sessionKey(row), label]));
+        const earlier = Number.isFinite(reading.delta_tokens) ? reading.tokens.total - Math.max(0, reading.delta_tokens) : 0;
+        growth = Math.max(0, value - Math.max(0, earlier));
+      }
       first = false;
       if (home) home.value = value; else totals.push({ label, value });
       out.push({ row, growth });
     }
   }
   return out;
+}
+
+function byCaptureOrder(a, b) {
+  return String(a.ts).localeCompare(String(b.ts))
+    || String(a.spool_provenance?.source ?? "").localeCompare(String(b.spool_provenance?.source ?? ""))
+    || (a.spool_provenance?.sequence ?? 0) - (b.spool_provenance?.sequence ?? 0);
 }
 
 export function loopSessions(operations) {

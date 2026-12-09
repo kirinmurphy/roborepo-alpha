@@ -217,7 +217,7 @@ The report object behind the command and `/api/data` carries these fields for wh
 | Field | Contents |
 | --- | --- |
 | `composition.all`, `composition.week` | `input`, `cache_creation`, `cache_read`, `output` and their sum `total`, for the whole report and for the seven days before the latest capture. Adds up what each capture in the report used, so usage a filter or time window leaves out is not counted |
-| `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`, `excess_over_median`: how much of all tokens the 20 largest sessions hold |
+| `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`, `excess_over_median`: how much of all tokens the 20 largest sessions hold. Uses session totals, which under a filter or time window also include usage from before it, so do not divide these by `composition.all` |
 | `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
 | `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
 
@@ -225,7 +225,7 @@ The report object behind the command and `/api/data` carries these fields for wh
 
 | Finding | Rule |
 | --- | --- |
-| Delta | A capture's token total minus the previous total on the same counter. The report, marker comparisons and cohort comparisons all recompute deltas from the stored totals. The delta stored on a capture is used only to bound the first capture on a counter, whose earlier captures the spool may have trimmed: for the first capture of a session, and for any capture that carries a `counter`. |
+| Delta | A capture's token total minus the previous total on the same counter. The report, marker comparisons and cohort comparisons all recompute deltas from the stored totals. The delta stored on a capture is used only to find the total a counter started from, because the spool may have trimmed its earlier captures: from the counter's earliest capture when captures carry a `counter`, otherwise from the first capture of the session. |
 | Session total | The sum of each counter's highest total |
 | Model response | Counted once, however many transcript entries repeat its usage. Entries of one response share a message id; a later entry replaces the usage an earlier one added |
 | Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |

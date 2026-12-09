@@ -28,6 +28,7 @@ testInterleavedCountersWithoutLabels();
 testLabelJoinsTheCounterItContinues();
 testLabelledCountersIgnoreTotals();
 testCutSessionOpensNoCounterWithItsWholeTotal();
+testCounterOpeningWithToolCallsKeepsItsFirstUsage();
 testFilterKeepsEachCapturesOwnDelta();
 testMixedModelSessionHasNoModel();
 console.log("telemetry detector rule checks passed");
@@ -158,6 +159,33 @@ function testCutSessionOpensNoCounterWithItsWholeTotal() {
     assert.equal(report.spikes.filter((spike) => spike.session_id === "cut").length, 0);
     assertOracleAgreesOnSpikes([...quiet, ...events], report);
   }
+}
+
+// A tool call is captured before and after it runs, and the report keeps the later capture. When a
+// subagent's first captures are tool calls, the earlier one holds the growth of its first model call,
+// also when several calls run at once and another one finishes first.
+function testCounterOpeningWithToolCallsKeepsItsFirstUsage() {
+  const half = (event, call_id, total, stored, counter) => capture("fleet-tools", total, { event, call_id, counter, delta_tokens: stored });
+  const parent = [half("PreToolUse", "a", 20_000, 20_000, "parent"), half("PostToolUse", "a", 20_000, 0, "parent")];
+  const child = [
+    half("PreToolUse", "b", 90_000, 90_000, "child"), half("PreToolUse", "c", 90_000, 0, "child"),
+    half("PostToolUse", "c", 90_000, 0, "child"), half("PostToolUse", "b", 90_000, 0, "child"),
+    half("PreToolUse", "d", 95_000, 5000, "child"), half("PostToolUse", "d", 95_000, 0, "child"),
+  ];
+  const events = [...parent, ...child];
+  const report = analyzeTelemetry(events);
+  assert.deepEqual(report.timeline.map((point) => point.delta).sort((a, b) => a - b), [0, 5000, 20_000, 90_000]);
+  assert.equal(report.composition.all.total, sessionOf(report, "fleet-tools").total_tokens, "the split holds the whole session");
+
+  // Enough quiet sessions that the subagent's first call stands out as a spike.
+  const withQuiet = [...Array.from({ length: 40 }, (_, i) => capture(`still-${i}`, 1000)), ...events];
+  const spiking = analyzeTelemetry(withQuiet);
+  assert.deepEqual(spiking.spikes.map((spike) => spike.delta_tokens), [90_000]);
+  assertOracleAgreesOnSpikes(withQuiet, spiking);
+
+  // The same counter with its start trimmed: only what its remaining captures saw counts.
+  const trimmed = analyzeTelemetry(child.slice(4));
+  assert.deepEqual(trimmed.timeline.map((point) => point.delta), [5000]);
 }
 
 // A report filtered to one model or repo drops captures from the middle of a session. The next kept

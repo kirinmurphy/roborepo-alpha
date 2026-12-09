@@ -78,7 +78,7 @@ token-bearing row:
 | Has no `counter` | The counter whose last total is the largest one not above the row's total. If none fits, a new counter |
 
 A row's delta is its total minus its counter's previous total. The first row on a counter has a delta
-equal to its total, unless the cap under Known limits applies. The second table row keeps one
+equal to its total, less the starting total described under Known limits. The second table row keeps one
 transcript captured before and after labelling as one counter.
 
 Known limits:
@@ -86,10 +86,13 @@ Known limits:
 - Placing an unlabelled row by its total can pick the wrong counter once a subagent's total passes
   its parent's. A labelled row does not depend on the comparison.
 - The spool drops its oldest lines when full, and a report can cover a time window, so a counter's
-  first row may not be its first capture. That row's delta is capped at the delta stored at capture
-  time, which was measured against the capture before it. The cap applies to a session's first row
-  and to any labelled row that opens a counter. Without it, every session cut by a trim would open
-  with a spike the size of its whole total.
+  first row may not be its first capture. A labelled counter therefore starts from the total that stood
+  before its earliest capture in the evidence: that capture's total minus the delta stored with it.
+  The earliest capture need not be a row, because one row per operation keeps the capture after a tool
+  ran and drops the one before it, which often saw the growth. Without this rule, every session cut by
+  a trim would open with a spike the size of its whole total.
+- A session's first unlabelled row uses its own stored delta the same way. When an unlabelled session
+  opens with a tool call, the growth its dropped capture saw is not counted.
 - An unlabelled row that opens a later counter has no usable stored delta, so its delta is its
   total. When a cut starts on an unlabelled subagent row, the parent's next row can also join the
   subagent's counter. Both affect only sessions recorded before counters were labelled.

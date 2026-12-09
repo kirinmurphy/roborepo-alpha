@@ -9,9 +9,13 @@ import { hasTokens, sessionKeyOf } from "./captures.mjs";
 // recomputed and whose `counter_slot` numbers the counter within the session, in order of first
 // appearance. Each copy also carries the same delta split by usage kind (`delta_usage`) and as
 // re-read context, new context and output (`delta_parts`), and `delta_calls`, the model calls behind
-// it when the capture counts them.
-// Input rows are never modified: the spool store hands the same objects to every report.
-export function withCounterDeltas(rows) {
+// it when the capture counts them. Input rows are never modified: the spool store hands the same
+// objects to every report.
+//
+// `captures` is the evidence the rows were picked from. The rows hold one capture per operation, so
+// the capture that first saw a counter's usage, often the one before a tool ran, may not be a row.
+export function withCounterDeltas(rows, captures) {
+  const startingTotals = labelledStartingTotals(captures);
   const bySession = new Map();
   rows.forEach((row, index) => {
     if (!hasTokens(row)) return;
@@ -29,15 +33,15 @@ export function withCounterDeltas(rows) {
       const slot = counterFor(counters, row.counter ?? null, total);
       const counter = counters[slot];
       const opensCounter = counter.last == null;
-      let delta = Math.max(0, total - (counter.last ?? 0));
       // A counter's first capture here may not be its first ever: the spool drops its oldest
       // lines when it is full, and a report can cover a time window. The delta stored at capture
-      // time was measured against the capture before it, so it bounds a first delta that would
-      // otherwise be the whole total. It is trusted for the session's first capture and for a
-      // labelled one, whose stored delta was taken within its own transcript; an unlabelled
-      // capture that opens a later counter stored a delta across counters.
-      const storedDeltaHolds = position === 0 || row.counter != null;
-      if (opensCounter && storedDeltaHolds && Number.isFinite(row.delta_tokens)) delta = Math.min(delta, Math.max(0, row.delta_tokens));
+      // time was measured against the capture before it, so it gives the total the counter started
+      // from. It is trusted for a labelled counter, whose stored deltas were taken within its own
+      // transcript, and for the session's first row; an unlabelled row that opens a later counter
+      // stored a delta across counters.
+      const startingTotal = row.counter != null ? startingTotals.get(labelledKey(row)) ?? 0
+        : position === 0 ? totalBefore(row) : 0;
+      const delta = Math.max(0, total - (opensCounter ? startingTotal : counter.last));
       const usage = splitDelta(row.tokens, counter.lastTokens, delta);
       const calls = row.session?.model_calls;
       // A counter's first capture has a call count to measure from only when its delta is its
@@ -52,6 +56,24 @@ export function withCounterDeltas(rows) {
     });
   }
   return result;
+}
+
+const labelledKey = (row) => JSON.stringify([sessionKeyOf(row), row.counter]);
+
+// The running total just before a capture, or 0 when it stored no delta.
+function totalBefore(capture) {
+  return Number.isFinite(capture.delta_tokens) ? Math.max(0, capture.tokens.total - Math.max(0, capture.delta_tokens)) : 0;
+}
+
+// Per labelled counter, the total that stood before its earliest capture.
+function labelledStartingTotals(captures) {
+  const earliest = new Map();
+  for (const capture of captures) {
+    if (!hasTokens(capture) || capture.counter == null) continue;
+    const key = labelledKey(capture);
+    if (!earliest.has(key) || spoolOrder(capture, earliest.get(key)) < 0) earliest.set(key, capture);
+  }
+  return new Map([...earliest].map(([key, capture]) => [key, totalBefore(capture)]));
 }
 
 // Captures written before counters were labelled carry no `counter`, so their totals place them:
