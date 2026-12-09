@@ -114,6 +114,17 @@ function trimToSessionCount(captures, count, edge) {
   return captures.filter((event) => keep.has(event.session_id || "unknown"));
 }
 
+// Two independently filtered cohorts, with no marker and so no before/after split. Reads the same rows
+// as the report: one per operation, its delta recomputed before the cohorts are cut.
+export function compareCohorts(captures, metricId, { cohortA, cohortB, markers = [] }) {
+  const operations = withCounterDeltas(canonicalFlowRows(normalizeObservations(captures)));
+  const measure = (filter) => {
+    const cohort = applyCohortFilter(operations, normalizeCohortFilter(filter), { markers });
+    return { sessions: sessionIdsOf(cohort).size, value: computeMetric(metricId, cohort, { markers }) };
+  };
+  return { metric: metricId, cohort_a: measure(cohortA), cohort_b: measure(cohortB), correlation_only: true };
+}
+
 // Core marker-relative comparison. Returns a structured result even when data is insufficient — the
 // caller decides whether to surface it, and insufficient data never produces a false
 // conclusion; this function never throws for thin data, only for a genuinely unknown

@@ -12,6 +12,7 @@ export const LONG_SESSION_COUNT = 20;
 // A context size counts as a session's startup only when it was captured within this many model
 // calls of the start. Later calls carry the conversation so far, not what loads before any work.
 export const STARTUP_MAX_MODEL_CALLS = 3;
-// Tools whose target file identifies a repeat: reading the same file returns the same content.
+// Tools whose target file identifies a repeat: reading the same file usually returns the same
+// content. Captures hold no line range, so paging through one file counts as a repeat too.
 // Editing or searching one file repeatedly is ordinary work, each call asking something different.
 export const REPEATABLE_FILE_TOOLS = new Set(["Read"]);

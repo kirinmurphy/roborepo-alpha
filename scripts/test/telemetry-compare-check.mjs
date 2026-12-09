@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import {
-  splitCohortsByMarker, equalizeCohorts, compareAcrossMarker, buildFinding, describeMarkerComparison,
+  splitCohortsByMarker, equalizeCohorts, compareAcrossMarker, compareCohorts, buildFinding, describeMarkerComparison,
   CONFIDENCE_LABELS,
 } from "../cli/telemetry-compare.mjs";
 
@@ -17,6 +17,7 @@ testCompareAcrossMarkerStrongSignal();
 testCompareAcrossMarkerDominantSessionFlag();
 testCompareRecomputesDeltasPerCounter();
 testCompareCountsGrowthSeenBeforeTheTool();
+testCohortFilterKeepsEachCallsOwnDelta();
 testUnknownMetricThrows();
 testBuildFindingShape();
 testDescribeMarkerComparisonCorrelationLanguage();
@@ -125,6 +126,23 @@ function testCompareCountsGrowthSeenBeforeTheTool() {
   const perCall = compareAcrossMarker(captures, marker(), "tokens.delta_per_call", { minimumSessionsPerCohort: 10 });
   assert.equal(perCall.before.value, 1000);
   assert.equal(perCall.after.value, 1000);
+}
+
+// A session that switches models is cut in the middle by a model filter. Each kept call keeps its own
+// delta, and a call captured before and after it runs counts once.
+function testCohortFilterKeepsEachCallsOwnDelta() {
+  const models = ["model-a", "model-b", "model-b", "model-a"];
+  const totals = [1000, 51_000, 101_000, 102_000];
+  const switching = (id, start) => models.flatMap((model, call) => ["PreToolUse", "PostToolUse"].map((name, half) => ({
+    ...event({ sessionId: id, minutesFromMarker: start + call + half / 2, tokensTotal: totals[call] }),
+    event: name, call_id: `${id}-${call}`, counter: "one", session: { model } })));
+  const before = manySessions("before", 12, -1000, switching), after = manySessions("after", 12, 10, switching);
+  const across = compareAcrossMarker([...before, ...after], marker(), "tokens.delta_per_call", { cohortFilter: { models: ["model-a"] } });
+  assert.deepEqual([across.before.value, across.after.value], [1000, 1000]);
+
+  const cohorts = compareCohorts(after, "tokens.delta_per_call", { cohortA: { models: ["model-a"] }, cohortB: { models: ["model-b"] } });
+  assert.deepEqual(cohorts.cohort_a, { sessions: 12, value: 1000 });
+  assert.deepEqual(cohorts.cohort_b, { sessions: 12, value: 50_000 });
 }
 
 function testCompareAcrossMarkerDominantSessionFlag() {

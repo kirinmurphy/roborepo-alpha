@@ -22,6 +22,7 @@ const sessionOf = (report, id) => report.sessions.find((row) => row.session_id =
 
 testCompositionAndTokensPerToolCall();
 testWeekCompositionCountsOnlyTheWeek();
+testCompositionLeavesOutDroppedCaptures();
 testConcentrationMatchesHandComputation();
 testStartupContextIsTheFirstCountersFirstMeasurement();
 testStartupMedianExcludesUnmeasuredSessions();
@@ -61,6 +62,21 @@ function testWeekCompositionCountsOnlyTheWeek() {
   ]);
   assert.deepEqual(report.composition.week, { input: 700, cache_creation: 0, cache_read: 5800, output: 240, total: 6740 },
     "a counter contributes only what it gained inside the trailing week");
+}
+
+// Totals are cumulative, so a kept capture's total also holds the usage of captures a model filter or
+// a time window left out. The split counts only what the kept captures used.
+function testCompositionLeavesOutDroppedCaptures() {
+  const step = (input, cache_read, delta_tokens, model) => capture("switching", { input, cache_read }, { counter: "one", delta_tokens, session: { model } });
+  const events = [step(1000, 0, 1000, "model-a"), step(3000, 90_000, 92_000, "model-b"), step(3500, 94_500, 5000, "model-a")];
+  const filtered = analyzeTelemetry(events, { cohortFilter: { models: ["model-a"] } });
+  const expected = { input: 1500, cache_creation: 0, cache_read: 4500, output: 0, total: 6000 };
+  assert.deepEqual(filtered.composition.all, expected);
+  assert.deepEqual(filtered.composition.week, expected);
+
+  const windowed = analyzeTelemetry(events.slice(2));
+  assert.equal(windowed.composition.all.total, 5000, "a session cut by the window counts from the cut");
+  assert.equal(windowed.composition.week.total, windowed.usage_windows.seven_day, "the split agrees with the weekly usage figure");
 }
 
 function testConcentrationMatchesHandComputation() {

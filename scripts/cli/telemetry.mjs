@@ -16,11 +16,8 @@ import {
   createMarker, startExperiment, endExperiment, experimentStatus,
   MARKER_TYPES, OUTCOME_STATUSES, EXPECTED_DIRECTIONS, TASK_CATEGORIES,
 } from "./telemetry-markers.mjs";
-import { isKnownMetric, listMetrics, computeMetric } from "./telemetry-metrics.mjs";
-import { normalizeCohortFilter, applyCohortFilter } from "./telemetry-cohort.mjs";
-import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
-import { normalizeObservations, canonicalFlowRows } from "./telemetry-observations.mjs";
-import { compareAcrossMarker, describeMarkerComparison } from "./telemetry-compare.mjs";
+import { isKnownMetric, listMetrics } from "./telemetry-metrics.mjs";
+import { compareAcrossMarker, compareCohorts, describeMarkerComparison } from "./telemetry-compare.mjs";
 import { readAppendedLines } from "./jsonl-tail.mjs";
 import { startPortalServer } from "./portal-server.mjs";
 import { computePortalSourceHash } from "./portal-source-hash.mjs";
@@ -1833,20 +1830,8 @@ function loadTelemetryAnalysisRequest(body) {
   // No marker: compare two independently-filtered cohorts directly (metric value + sample size for
   // each), without the before/after marker-relative machinery (there is no shared timestamp to split
   // sessions around). Still surfaces sample size so the explorer can flag thin cohorts the same way.
-  // One row per operation, with deltas recomputed per counter before the cohorts are cut, as in the report.
-  const operations = withCounterDeltas(canonicalFlowRows(normalizeObservations(allEvents.filter((e) => e.tokens))));
-  const cohortA = applyCohortFilter(operations, normalizeCohortFilter(body.cohort_a), { markers });
-  const cohortB = applyCohortFilter(operations, normalizeCohortFilter(body.cohort_b), { markers });
-  const sessionsOf = (captures) => new Set(captures.map((e) => e.session_id).filter(Boolean)).size;
-  return {
-    ok: true,
-    finding: {
-      metric: metricId,
-      cohort_a: { sessions: sessionsOf(cohortA), value: computeMetric(metricId, cohortA, { markers }) },
-      cohort_b: { sessions: sessionsOf(cohortB), value: computeMetric(metricId, cohortB, { markers }) },
-      correlation_only: true,
-    },
-  };
+  const finding = compareCohorts(allEvents.filter((e) => e.tokens), metricId, { cohortA: body.cohort_a, cohortB: body.cohort_b, markers });
+  return { ok: true, finding };
 }
 
 function countBy(events, keyFor) {

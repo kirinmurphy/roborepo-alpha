@@ -61,43 +61,24 @@ export function rollupSessions(captures) {
 
 // Where the tokens went: the split between fresh input, cache writes, cache reads and output, for
 // everything in the report and for the trailing week, plus how concentrated usage is in the
-// largest sessions. Totals are sums of the four parts, so the parts always add up.
+// largest sessions. The split adds up each capture's own growth rather than reading running totals,
+// which also hold the usage of captures a filter or time window left out.
 export function tokenComposition(captures, sessions, latestTs) {
-  const weekStart = latestTs ? new Date(Date.parse(latestTs) - WEEK_MS).toISOString() : null;
-  const all = emptyParts();
-  const beforeWeek = emptyParts();
-  for (const peaks of counterPeaks(captures, weekStart).values()) {
-    addParts(all, peaks.latest);
-    addParts(beforeWeek, peaks.beforeCutoff);
+  const latest = Date.parse(latestTs);
+  const all = emptyUsage(), week = emptyUsage();
+  for (const event of captures) {
+    addUsage(all, event.delta_usage);
+    if (latest - Date.parse(event.ts) <= WEEK_MS) addUsage(week, event.delta_usage);
   }
-  const week = emptyParts();
-  for (const name of PART_NAMES) week[name] = Math.max(0, all[name] - beforeWeek[name]);
   return { all: withTotal(all), week: withTotal(week), concentration: sessionConcentration(sessions) };
 }
 
 const WEEK_MS = 7 * 86400000;
-const PART_NAMES = ["input", "cache_creation", "cache_read", "output"];
-const emptyParts = () => Object.fromEntries(PART_NAMES.map((name) => [name, 0]));
-const withTotal = (parts) => ({ ...parts, total: PART_NAMES.reduce((sum, name) => sum + parts[name], 0) });
-function addParts(target, capture) {
-  if (!capture) return;
-  for (const name of PART_NAMES) target[name] += capture.tokens?.[name] ?? 0;
-}
-
-// Per counter: the capture holding its highest total, and the one holding its highest total
-// before the cutoff. Totals are cumulative, so the difference between the two is what the counter
-// spent since the cutoff.
-function counterPeaks(captures, cutoff) {
-  const peaks = new Map();
-  for (const event of captures) {
-    const key = `${sessionKeyOf(event)}\0${event.counter_slot ?? 0}`;
-    const current = peaks.get(key) ?? { latest: null, beforeCutoff: null };
-    const total = event.tokens?.total ?? 0;
-    if (!current.latest || total >= current.latest.tokens.total) current.latest = event;
-    if (cutoff && event.ts < cutoff && (!current.beforeCutoff || total >= current.beforeCutoff.tokens.total)) current.beforeCutoff = event;
-    peaks.set(key, current);
-  }
-  return peaks;
+const USAGE_KINDS = ["input", "cache_creation", "cache_read", "output"];
+const emptyUsage = () => Object.fromEntries(USAGE_KINDS.map((kind) => [kind, 0]));
+const withTotal = (usage) => ({ ...usage, total: USAGE_KINDS.reduce((sum, kind) => sum + usage[kind], 0) });
+function addUsage(target, usage) {
+  for (const kind of USAGE_KINDS) target[kind] += usage[kind];
 }
 
 function sessionConcentration(sessions) {

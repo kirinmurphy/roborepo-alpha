@@ -7,8 +7,9 @@ import { hasTokens, sessionKeyOf } from "./captures.mjs";
 
 // Returns the rows in their original order. Token-bearing rows are copies whose delta_tokens is
 // recomputed and whose `counter_slot` numbers the counter within the session, in order of first
-// appearance. Each copy also carries `delta_parts`, the same delta split into re-read context, new
-// context and output, and `delta_calls`, the model calls behind it when the capture counts them.
+// appearance. Each copy also carries the same delta split by usage kind (`delta_usage`) and as
+// re-read context, new context and output (`delta_parts`), and `delta_calls`, the model calls behind
+// it when the capture counts them.
 // Input rows are never modified: the spool store hands the same objects to every report.
 export function withCounterDeltas(rows) {
   const bySession = new Map();
@@ -37,7 +38,7 @@ export function withCounterDeltas(rows) {
       // capture that opens a later counter stored a delta across counters.
       const storedDeltaHolds = position === 0 || row.counter != null;
       if (opensCounter && storedDeltaHolds && Number.isFinite(row.delta_tokens)) delta = Math.min(delta, Math.max(0, row.delta_tokens));
-      const parts = splitDelta(row.tokens, counter.lastTokens, delta);
+      const usage = splitDelta(row.tokens, counter.lastTokens, delta);
       const calls = row.session?.model_calls;
       // A counter's first capture has a call count to measure from only when its delta is its
       // whole total, that is, when the transcript starts here.
@@ -47,7 +48,7 @@ export function withCounterDeltas(rows) {
       counter.last = total;
       counter.lastTokens = row.tokens;
       if (Number.isFinite(calls)) counter.lastCalls = calls;
-      result[index] = copyWithDelta(row, delta, slot, parts, deltaCalls);
+      result[index] = copyWithDelta(row, delta, slot, usage, deltaCalls);
     });
   }
   return result;
@@ -87,16 +88,18 @@ function spoolOrder(a, b) {
 // bounded first delta (see above) is smaller than the growth the totals show.
 function splitDelta(tokens, previous, delta) {
   const grew = (key) => Math.max(0, (tokens[key] ?? 0) - (previous?.[key] ?? 0));
-  const raw = { reread: grew("cache_read"), new: grew("input") + grew("cache_creation"), output: grew("output") };
-  const sum = raw.reread + raw.new + raw.output;
-  if (sum <= delta || sum === 0) return raw;
-  const scaled = { new: Math.floor(raw.new * delta / sum), output: Math.floor(raw.output * delta / sum) };
-  // Re-read context takes the rounding remainder, so the parts add up to exactly the delta.
-  return { reread: delta - scaled.new - scaled.output, ...scaled };
+  const raw = { input: grew("input"), cache_creation: grew("cache_creation"), cache_read: grew("cache_read"), output: grew("output") };
+  const sum = raw.input + raw.cache_creation + raw.cache_read + raw.output;
+  if (sum <= delta) return raw;
+  const scaled = (key) => Math.floor(raw[key] * delta / sum);
+  const usage = { input: scaled("input"), cache_creation: scaled("cache_creation"), output: scaled("output") };
+  // Cache reads take the rounding remainder, so the kinds add up to exactly the delta.
+  return { ...usage, cache_read: delta - usage.input - usage.cache_creation - usage.output };
 }
 
-function copyWithDelta(row, delta, slot, parts, calls) {
-  const copy = { ...row, delta_tokens: delta, delta_parts: parts, delta_calls: calls };
+function copyWithDelta(row, delta, slot, usage, calls) {
+  const parts = { reread: usage.cache_read, new: usage.input + usage.cache_creation, output: usage.output };
+  const copy = { ...row, delta_tokens: delta, delta_usage: usage, delta_parts: parts, delta_calls: calls };
   Object.defineProperty(copy, "counter_slot", { value: slot, enumerable: false });
   // The spool position is attached as a hidden property, which a spread does not carry over.
   if (row.spool_provenance) Object.defineProperty(copy, "spool_provenance", { value: row.spool_provenance, enumerable: false });

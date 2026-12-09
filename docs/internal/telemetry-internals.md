@@ -21,8 +21,8 @@ How telemetry is built, for people changing it. User-facing behavior is in
 
 The analysis is one pipeline: `analyzeTelemetry()` normalizes events into observations, keeps one
 representative row per operation (`canonicalFlowRows`), assigns each row to a counter and recomputes
-its delta (`withCounterDeltas`, which also splits the delta into re-read, new and output as
-`delta_parts` and counts its model calls as `delta_calls`), derives spikes, loops, read warnings and
+its delta (`withCounterDeltas`, which also splits the delta by usage kind as `delta_usage` and into
+re-read, new and output as `delta_parts`, and counts its model calls as `delta_calls`), derives spikes, loops, read warnings and
 tool costs from those rows, then always builds the conditions report from the same findings. There
 is no second "legacy" rollup. Sessions are identified by `[harness, session_id]` everywhere; a bare
 `session_id` is never a key, because providers reuse ids across harnesses.
@@ -48,7 +48,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-capture-signals-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
 | The demo must not confound the intervention with repo or model | `telemetry-conditions-demo.mjs` | `telemetry-conditions-presentation-check` |
 | A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts) |
-| A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `compareAcrossMarker` | `telemetry-detector-rules-check` (filtered mid-session) |
+| A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition`, `compareAcrossMarker`, `compareCohorts` | `telemetry-detector-rules-check`, `telemetry-token-report-check`, `telemetry-compare-check` (each filtered mid-session) |
 | A model call is counted only for a real response: not for a notice Claude Code writes itself, nor a Codex usage event that repeats the last total | `countModelResponse`, `applyCodexEntry` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-correctness-check` |
 | A model response counts once, however many transcript entries repeat its usage | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-capture-v3-check`, `telemetry-correctness-check` (a response split across captures) |
 | A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
@@ -65,7 +65,7 @@ its captures arrive under the parent's session id.
 Capture keeps its transcript cursor and its delta cursor per session and transcript, and stamps each
 record with `counter`, a hash of the transcript path. Records written before that carry no label, and
 their stored deltas subtract across counters, so the report and every comparison
-(`compareAcrossMarker`, the two-cohort comparison) recompute deltas before reading one. All three do
+(`compareAcrossMarker`, `compareCohorts`) recompute deltas before reading one. All three do
 it on one row per operation and before any model, repo or cohort filter: recomputing after a filter
 would hand the usage of the dropped rows to the next kept one. For each
 session, in timestamp order with spool position breaking ties, `withCounterDeltas` places every
@@ -101,6 +101,10 @@ Known limits:
   Claude Code the earlier totals counted a response once per entry, so the corrected total is lower:
   when it falls below the last stored one, the capture opens a second counter and the session counts
   twice.
+- A counter whose total dips, as when two hooks overlap and write out of order, counts the dip again in
+  its next delta. Keeping the highest total instead would misread a transcript that was rewritten.
+- A capture holds a read file's path but no line range, so 8 reads in a row of different parts of one
+  file count as a loop.
 - Tool-call counts written before counters were labelled were rebuilt at every switch between
   counters and cannot be repaired, so `tokens_per_tool_call` is null for a session with several
   counters and any unlabelled row.
@@ -112,9 +116,10 @@ repeating the response's usage. `transcriptStats` (`scripts/harnesses/transcript
 counts each response once: a later entry of the same id replaces the usage the earlier one added,
 and the cursor carries that usage so a response split across two captures still counts once.
 
-`rollupSessions` and `tokenComposition` (`telemetry-analysis/sessions.mjs`) read each counter's
-peak row: a session's total and token split are sums over its counters, and its startup context is
-the first non-zero context size on the counter that appeared first.
+`rollupSessions` (`telemetry-analysis/sessions.mjs`) reads each counter's peak row: a session's total
+and token split are sums over its counters, and its startup context is the first non-zero context
+size on the counter that appeared first. `tokenComposition` adds up each row's own growth instead,
+because a peak also holds the usage of rows that a filter or time window left out.
 
 ### Scenario matrix
 
