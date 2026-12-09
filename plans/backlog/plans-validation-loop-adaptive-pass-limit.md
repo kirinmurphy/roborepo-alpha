@@ -68,7 +68,7 @@ never revalidated and leaves their pull requests as drafts.
 
 - Changing what the Validator checks or how it rates findings (`implementation-review` owns that).
 - Narrowing later passes to the changed lines only, or fixing wording findings without a new pass.
-  Both are listed as separate ideas in `plan-suite-deferred-topics.md`.
+  Both are listed as separate ideas in `docs/internal/plan-suite-deferred-topics.md`.
 - Making the limits configurable per repository or per plan.
 
 ## Current state
@@ -79,7 +79,7 @@ never revalidated and leaves their pull requests as drafts.
 | `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` | Step 6, "Cap at eight passes": the eighth pass's findings are fixed, the loop ends, and `### Verification` records that those fixes were not revalidated. The "Running the Validator" list says the loop "can run eight passes" |
 | `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` | Mark ready: the pull request is readied only when the Validator ended clean, "not the eight-pass cap"; two more passages say a Validator "stopped at its cap" still hands over feedback and leaves the pull request a draft for `/plan-review` |
 | `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` | Exceptions: "without a cap entry below" means the loop ended clean, and the list includes "a Validation Loop that reached the cap" |
-| `globals/packages/plan-suite/skills/plan-review/SKILL.md` | Review's own fix loop (step 5) stops on no **fix** findings "or after eight passes", with the same not-revalidated record; two more passages say "its cap" or "the cap" about review's loop, and step 3 one about an execute loop |
+| `globals/packages/plan-suite/skills/plan-review/SKILL.md` | Review's own fix loop (step 5) stops on no **fix** findings "or after eight passes", with the same not-revalidated record; two more passages say "its cap" about review's loop, and step 3 one about an execute loop |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Both the execute and review walkthroughs say "for at most eight passes" |
 | `docs/internal/plan-suite-deferred-topics.md` | "The cap is now eight passes", and suggests trying about four |
 | `scripts/test/plan-suite-skills-check.mjs` | Asserts "eight-pass cap", "Cap at eight passes", "the eighth pass's findings are … fixed like any other pass's" in execute and review, and "not at its cap" in the plan-review push block |
@@ -129,17 +129,17 @@ track.
 
 ## Implementation plan
 
-- [ ] Rewrite step 6 of `references/validation-loop.md` as the limit rule above, keeping its
+- [ ] Rewrite step 6 of `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` as the limit rule above, keeping its
       not-revalidated record; change "the loop can run eight passes" in the Validator
       inputs to name the ceiling.
-- [ ] Update `plan-execute/SKILL.md`: the description's loop sentence, the Validation Loop section's
+- [ ] Update `globals/packages/plan-suite/skills/plan-execute/SKILL.md`: the description's loop sentence, the Validation Loop section's
       "Never run the submit transition" bullet, and the Completion Conditions bullet.
-- [ ] Update `references/handoff.md` so its three cap passages read as any limit or an escalation,
-      and both cap passages in `references/final-report.md` so they name which limit or the
+- [ ] Update `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` so its three cap passages read as any limit or an escalation,
+      and both cap passages in `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` so they name which limit or the
       escalation ended the loop.
-- [ ] Apply the same rule to `plan-review/SKILL.md`: state step 5's stop condition as a clean pass,
-      add the limits, and update the two other passages that say "its cap" or "the cap" about
-      review's loop, plus step 3's passage about an execute loop "that reached its cap".
+- [ ] Apply the same rule to `globals/packages/plan-suite/skills/plan-review/SKILL.md`: state step 5's stop condition as a clean pass,
+      add the limits, and update the two other passages that say "its cap" about review's
+      loop, plus step 3's passage about an execute loop "that reached its cap".
 - [ ] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [ ] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
       adaptive rule and drop the "about four" suggestion it replaces.
@@ -159,8 +159,9 @@ track.
 
 Acceptance criteria:
 
-- Every place in Current state states the soft limit, the blocking-only continuation, the ceiling,
-  and the repeated-failure escalation, or points to the reference that does.
+- Every skill, reference, and doc passage named in Current state states the soft limit, the
+  blocking-only continuation, the ceiling, and the repeated-failure escalation, or points to the
+  reference that does.
 - A loop that ends at a limit still fixes the last pass's findings and records them as not
   revalidated.
 - The pull request is readied only after a clean pass.
