@@ -52,7 +52,7 @@ Two checks enforce this, for Claude and Codex alike:
 
 | Check | When it runs | What it does |
 | --- | --- | --- |
-| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. Asks before deleting any remote branch (`--delete`, `:branch`). Does not stop a push whose every destination is a local repository under a temp folder (a throwaway test fixture), whatever the branch is called, unless a Git `insteadOf` rule matching a written path could rewrite it. A linked worktree under a temp folder whose main repository is elsewhere shares that repository's branches, so it does not count, nor does a repository whose `refs`, `reftable`, or `packed-refs` (or anything inside them) link out of the temp folder, nor a path that is not a repository yet. A remote name the hook cannot read (`origin` of a repository the command clones first) is judged as any other push. `$TMPDIR` in the target or in `git -C` is read as the temp folder, unless the command names `TMPDIR` other than as `$TMPDIR` or `${TMPDIR}` (`TMPDIR=.`, `export TMPDIR`, `read TMPDIR`, `${TMPDIR:=.}`) or holds a `$'…'` string, since it may set it. The `pre-push` hook still refuses `main`, `master`, and the remote's default branch there, so a fixture push goes through only to a feature branch. A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
+| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. A push to a repo in a folder on this machine (a path, a `file:` URL, or an `insteadOf` rewrite to one) runs that repo's own hooks outside the sandbox, so it asks when that repo would run anything: a receiving hook (`pre-receive`, `update`, `post-receive`, `post-update`, `reference-transaction`, `proc-receive`, `push-to-checkout`) in its hooks folder, or a key in its own config beyond plain repository, remote, branch, and `receive.*` settings (`core.hooksPath`, `core.fsmonitor`, a `filter.*`). A local repo with neither, such as a test fixture, is judged like a hosted one; for a linked worktree the hooks are its main repository's. `$TMPDIR` in `git -C` is read as the temp folder, unless the command names `TMPDIR` other than as `$TMPDIR` or `${TMPDIR}` (`TMPDIR=.`, `export TMPDIR`, `read TMPDIR`, `${TMPDIR:=.}`) or holds a `$'…'` string, since it may set it. Asks before deleting any remote branch (`--delete`, `:branch`). A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
 | Git `pre-push` hook | When git pushes | Checks the exact refs git sends, including through aliases and scripts. Refuses protected destinations and any update that is not a fast-forward. Looks up the remote's default branch from the remote when it is not recorded locally, and refuses when it cannot |
 
 Anything else in the same command (`git push origin feat && npm publish`) keeps the hook from
@@ -110,10 +110,22 @@ The `pre-push` hook reaches only agent shells. RoboRepo sets `core.hooksPath` fo
 `GIT_CONFIG_*` variables in `~/.claude/settings.json` (`env`) and `~/.codex/config.toml`
 (`shell_environment_policy.set`). They point at `~/.claude/git-hooks` or `~/.codex/git-hooks`, which
 install with the base configuration. Your own terminal is unaffected. Those hooks then run the
-repo's own hooks (from `.git/hooks` or the repo's `core.hooksPath`), so tools like Husky keep
-working in agent sessions. Only the common client-side hooks are passed through: commit, merge,
-rebase, checkout, applypatch, push, gc and rewrite hooks. Others, such as `reference-transaction`,
-do not run in agent shells.
+repo's own hooks (from `.git/hooks` or the repo's `core.hooksPath`). Only the common client-side
+hooks are passed through: commit, merge, rebase, checkout, applypatch, push, gc and rewrite hooks.
+Others, such as `reference-transaction`, do not run in agent shells.
+
+Agent `git push`, `pull`, `fetch`, `checkout` and `switch` run outside Claude's sandbox, so the
+repo hooks they can fire (`pre-push`, `pre-merge-commit`, `prepare-commit-msg`, `commit-msg`,
+`post-merge`, `pre-rebase`, `post-checkout`, `post-commit`, `post-rewrite`, `pre-auto-gc`) run for
+agents only in a repo you trusted with `roborepo git trust`. In an untrusted repo the agent sees
+`roborepo: skipped this repository's pre-push hook` instead, and its commits skip the commit-message
+hooks too; `pre-commit` still runs. One trust covers every worktree of the repo, but never a
+checkout in a temporary folder (`/tmp`, the system temp folders, agent scratch). `roborepo git
+untrust` reverses it and `roborepo git trusted` lists trusted repos.
+
+Trusting a repo whose hooks, or the files they call, live in the checkout (Husky, lefthook, a
+tracked hooks folder) lets an agent that edits those files run code outside the sandbox again.
+Trust only repos where that is acceptable.
 
 A push from your own terminal is never blocked. Pair this with branch protection on the remote for
 a guard that does not depend on the local machine.

@@ -347,6 +347,11 @@ every provider renders them; `delete-files` and `switch-branches` depend on the 
 | `switch-branches` | Default stays `ask` | `git checkout *` and `git switch *` are now in `excludedCommands`, because the desktop app runs sandboxed commands without consulting ask rules. `protected-branch-push.mjs` denies, not asks, a move of a checkout on a protected branch and creating and checking out a branch in the primary checkout; its deny outranks this ask. It also denies a file checkout written with `--` or `--ours`/`--theirs`, naming the matching `git restore`, which this ask does not cover |
 | `check-harness-config` | New, default `allow` | The read-only `skill`, `config`, `workspace`, `package dev`, and `dev` checks, split from `mutate-harness-config`, which now lists those namespaces' writing verbs instead of the namespaces. An ask rule outranks an allow rule, so an allow beside the old `Bash(roborepo skill:*)` ask would have changed nothing. Check forms are allowed as `<command> --check`; the same command without it (`skill audit`, `skill render-commands`, `skill triggers`, `config rules`) is in neither behavior and prompts by default. `agent-permission-defaults-check.mjs` lists each check as reviewed read-only |
 
+`roborepo git trust` and `git untrust` sit in `mutate-harness-config` (ask) and in
+`ROBOREPO_UNSANDBOXED_SUBCOMMANDS`: they write the trust file in each harness home, which the
+sandbox refuses so that an agent cannot trust a repository by itself. The read-only
+`roborepo git trusted` is listed by name in `inspect-install` (allow).
+
 `plan-store-commands` (which includes `plans validate` and `plans repair`) and `plan-lifecycle`
 (`roborepo plans sync-base` and `stop-servers`) together pre-approve every plans subcommand a plan
 workflow runs. They are two of the four guarded allow behaviors whose commands run outside the shell

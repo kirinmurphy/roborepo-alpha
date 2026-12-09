@@ -57,7 +57,12 @@ for (const name of ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_
 gitEnv.ROBOREPO_STATE_ROOT = seedHookSnapshot(path.join(tmp, "default-state"));
 // An agent shell carries the core.hooksPath override itself; the "human" git here must not.
 for (const key of Object.keys(gitEnv)) if (/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(key)) delete gitEnv[key];
-fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
+// origin's address is hosted, as the guard sees it: a push into a folder on this machine asks,
+// because the receiving repository's hooks would run. This test's own transfers rewrite that
+// address to a local bare repository through the global config, which the guard does not read.
+const hostedOrigin = "https://example.invalid/remote.git";
+const hookGlobalConfig = path.join(tmp, "hook.gitconfig");
+fs.writeFileSync(hookGlobalConfig, "");
 const agentEnv = { ...gitEnv, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: gitHooks };
 
 function git(cwd, args, env = gitEnv) {
@@ -74,7 +79,8 @@ const work = path.join(tmp, "work");
 gitOk(tmp, "init", "-q", "--bare", "-b", "trunk", remote);
 gitOk(tmp, "init", "-q", "-b", "main", work);
 gitOk(work, "commit", "-q", "--allow-empty", "-m", "init");
-gitOk(work, "remote", "add", "origin", remote);
+fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, `[url "${remote}"]\n\tinsteadOf = ${hostedOrigin}\n`);
+gitOk(work, "remote", "add", "origin", hostedOrigin);
 gitOk(work, "push", "-q", "origin", "main", "main:trunk");
 gitOk(work, "remote", "set-head", "origin", "trunk");
 gitOk(work, "branch", "-q", "--set-upstream-to=origin/main");
@@ -108,12 +114,8 @@ function hookInput(command, { cwd = work, toolName = "Bash", key = "command", ev
   return { cwd, hook_event_name: event, tool_name: toolName, tool_input: { [key]: command } };
 }
 
-// This check's repositories live under the system temp folder, where the hook treats a push as
-// landing in a throwaway repository. Its temp roots are narrowed to one folder inside, so the
-// repositories here are judged like real ones unless a case says otherwise.
-const throwawayRoot = path.join(tmp, "throwaway");
 function hookEnvironment(env) {
-  return { ...gitEnv, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ROBOREPO_TEMP_ROOTS: throwawayRoot, ...env };
+  return { ...gitEnv, GIT_CONFIG_GLOBAL: hookGlobalConfig, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ...env };
 }
 
 function decideInProcess(command, options) {
@@ -822,6 +824,73 @@ for (const [key, value] of [
 }
 assert.equal(decide("git push origin feat"), "allow", "with the keys unset the push is verified again");
 
+// A push into a repository on this machine runs that repository's receiving hooks outside the
+// sandbox, so it asks however the address reaches a folder. A hosted address stays verified.
+// The repository here gets a receiving hook, since one with none runs nothing of its own.
+{
+  const receivingHook = path.join(remote, "hooks", "pre-receive");
+  fs.writeFileSync(receivingHook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const localDecisions = (setup, command, why) => {
+    gitOk(work, "remote", "add", "mirror", "https://example.invalid/mirror.git");
+    gitOk(work, "update-ref", "refs/remotes/mirror/trunk", "HEAD");
+    gitOk(work, "symbolic-ref", "refs/remotes/mirror/HEAD", "refs/remotes/mirror/trunk");
+    // Control: with only the hosted address the same push is verified, so the ask below comes
+    // from the local address alone.
+    assert.equal(decide(command), "allow", `hosted control for: ${why}`);
+    setup();
+    assert.equal(decide(command), "ask", why);
+    assert.equal(decide(command, { toolName: "exec_command", hookPath: codexHook, key: "cmd" }), "deny", `Codex denies: ${why}`);
+    gitOk(work, "remote", "remove", "mirror");
+  };
+  localDecisions(() => gitOk(work, "remote", "set-url", "mirror", remote), "git push mirror feat", "a bare repository in a folder");
+  localDecisions(() => gitOk(work, "remote", "set-url", "mirror", `file://${remote}`), "git push mirror feat", "a file:// URL");
+  localDecisions(() => gitOk(work, "config", `url.${remote}.insteadOf`, "https://example.invalid/mirror.git"), "git push mirror feat", "an insteadOf rewrite to a folder");
+  gitOk(work, "config", "--unset", `url.${remote}.insteadOf`);
+  localDecisions(() => {
+    gitOk(work, "config", "--add", "remote.mirror.pushurl", "https://example.invalid/mirror.git");
+    gitOk(work, "config", "--add", "remote.mirror.pushurl", remote);
+  }, "git push mirror feat", "a second pushurl that is a folder");
+  assert.equal(decide("git push origin feat"), "allow", "a hosted remote is still verified");
+  // Its default branch is unknown too, so the reason, not the decision, shows the local check ran.
+  const named = withEnvironment(hookEnvironment({}), () => decideHookInput(hookInput(`git push ${remote} feat`, {})));
+  assert.equal(named?.decision, "ask", "a folder named directly on the command line");
+  assert.match(named.reason, /on this machine, whose own hooks would run outside the sandbox/, "the ask names the local repository");
+
+  // A bare push goes to remote.pushDefault before branch.<b>.remote, as Git sends it. The checkout
+  // is on tracks-main, whose branch.<b>.remote is the hosted origin.
+  gitOk(work, "remote", "add", "mirror", remote);
+  gitOk(work, "config", "remote.pushDefault", "mirror");
+  assert.equal(decide("git push"), "ask", "local remote.pushDefault wins over a hosted branch.<b>.remote");
+  // The protected-branch check reads that remote's default branch, here tracks-main.
+  gitOk(work, "remote", "set-url", "mirror", "https://example.invalid/mirror.git");
+  gitOk(work, "update-ref", "refs/remotes/mirror/tracks-main", "HEAD");
+  gitOk(work, "symbolic-ref", "refs/remotes/mirror/HEAD", "refs/remotes/mirror/tracks-main");
+  assert.equal(decide("git push"), "deny", "the pushDefault remote's default branch is protected");
+  gitOk(work, "config", "--unset", "remote.pushDefault");
+  gitOk(work, "remote", "remove", "mirror");
+
+  // An address holding a line break prints as two lines, neither of which may exist, while Git
+  // pushes to the folder the whole address names. Such an address is never judged.
+  gitOk(work, "remote", "add", "r", "https://example.invalid/split.git");
+  gitOk(work, "update-ref", "refs/remotes/r/trunk", "HEAD");
+  gitOk(work, "symbolic-ref", "refs/remotes/r/HEAD", "refs/remotes/r/trunk");
+  assert.equal(decide("git push r feat"), "allow", "hosted control for the split address");
+  gitOk(work, "config", "remote.r.url", "r\nr");
+  assert.equal(decide("git push r feat"), "ask", "a remote address holding a line break asks");
+  gitOk(work, "remote", "remove", "r");
+
+  // With one remote and nothing naming it, Git pushes to that remote, not origin, whatever stale
+  // refs/remotes/origin/HEAD remains.
+  const solo = path.join(tmp, "solo");
+  gitOk(tmp, "init", "-q", "-b", "feat", solo);
+  gitOk(solo, "commit", "-q", "--allow-empty", "-m", "solo");
+  gitOk(solo, "remote", "add", "mirror", remote);
+  gitOk(solo, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+  gitOk(solo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  assert.equal(decide("git push", { cwd: solo }), "ask", "the sole remote, a local folder, is where the push lands");
+  fs.rmSync(receivingHook);
+}
+
 // pre-push backstop: git hands it the real destination refs.
 gitOk(work, "switch", "-q", "-c", "feature");
 gitOk(work, "commit", "-q", "--allow-empty", "-m", "work");
@@ -915,7 +984,9 @@ assert.equal(r.status, 0, `a human merge is not affected: ${r.stderr}`);
 gitOk(work, "switch", "-q", "feature");
 gitOk(work, "branch", "-q", "-D", "master", "side");
 
-// The repo's own hooks still run under the override, from .git/hooks or its own core.hooksPath.
+// The repo's own sandboxed-only hooks still run under the override, from .git/hooks or its own
+// core.hooksPath. Hooks an unsandboxed command fires (pre-push here) run only in a trusted
+// repository; agent-git-hook-trust-check.mjs covers that.
 const log = path.join(tmp, "hook.log");
 const repoHook = (dir, name) => {
   fs.mkdirSync(dir, { recursive: true });
@@ -925,8 +996,10 @@ repoHook(path.join(work, ".git", "hooks"), "pre-push");
 repoHook(path.join(work, ".git", "hooks"), "pre-commit");
 gitOk(work, "commit", "-q", "--allow-empty", "-m", "chained");
 assert.equal(git(work, ["commit", "-q", "--allow-empty", "-m", "chained"], agentEnv).status, 0);
-assert.equal(git(work, ["push", "-q", "origin", "feature"], agentEnv).status, 0);
-assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").slice(-2), ["pre-commit 0", "pre-push 1"], "repo hooks chained, with pre-push stdin intact");
+r = git(work, ["push", "-q", "origin", "feature"], agentEnv);
+assert.equal(r.status, 0, r.stderr);
+assert.match(r.stderr, /skipped this repository's pre-push hook/, "an untrusted repository's pre-push is skipped and says so");
+assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").slice(-2), ["pre-commit 0", "pre-commit 0"], "pre-commit chained; pre-push skipped");
 
 const customHooks = path.join(work, ".custom-hooks");
 repoHook(customHooks, "pre-commit");
@@ -1357,6 +1430,20 @@ for (const [cwd, command, expected] of branchMoveCases) {
 assert.match(hookReason("git switch -c x", onFeature), /primary checkout/, "the creation deny names the primary checkout");
 assert.match(hookReason("git switch side", onMain), /protected branch "main"/, "the move deny names the branch");
 assert.equal(decide("git switch -c x", { cwd: linkedOnFeature, env: { ...temps, ROBOREPO_PROTECTED_BRANCHES: "linked-feature" } }), "deny", "extra protected names guard branch moves");
+// A push remote set to a fork does not hide the default branch of the remote the branch tracks.
+{
+  const priorHead = git(linkedOnFeature, ["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]).stdout.trim();
+  gitOk(linkedOnFeature, "config", "remote.pushDefault", "fork");
+  gitOk(linkedOnFeature, "config", "branch.linked-feature.remote", "origin");
+  gitOk(linkedOnFeature, "update-ref", "refs/remotes/origin/linked-feature", "HEAD");
+  gitOk(linkedOnFeature, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/linked-feature");
+  assert.equal(decide("git switch -c x", { cwd: linkedOnFeature, env: temps }), "deny", "the tracked remote's default branch stays protected under a fork pushDefault");
+  gitOk(linkedOnFeature, "config", "--unset", "remote.pushDefault");
+  gitOk(linkedOnFeature, "config", "--unset", "branch.linked-feature.remote");
+  if (priorHead) gitOk(linkedOnFeature, "symbolic-ref", "refs/remotes/origin/HEAD", priorHead);
+  else gitOk(linkedOnFeature, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+  gitOk(linkedOnFeature, "update-ref", "-d", "refs/remotes/origin/linked-feature");
+}
 // Only the primary checkout shares its git dir with the common dir.
 assert.equal(path.resolve(onMain, gitOk(onMain, "rev-parse", "--git-dir")), path.resolve(onMain, gitOk(onMain, "rev-parse", "--git-common-dir")), "primary: git dir is the common dir");
 assert.notEqual(path.resolve(linkedOnMain, gitOk(linkedOnMain, "rev-parse", "--git-dir")), path.resolve(linkedOnMain, gitOk(linkedOnMain, "rev-parse", "--git-common-dir")), "linked: git dir is not the common dir");
@@ -1453,75 +1540,61 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   assert.equal(decide(command, { cwd: linkedOnFeature, env: temps }), "defer", command);
 }
 
-// A push that lands in a throwaway repository under a temp root is no protected push, whatever the
-// branch is called, and $TMPDIR in the target is read as the temp folder.
+// A push into a repository on this machine that would run nothing of its own (no receiving hook,
+// no config beyond plain keys) is verified like a hosted one; a hook or a program-naming key there
+// still asks, and protected names stay refused. `$TMPDIR` in `git -C` is read as the temp folder.
 {
-  const fixture = path.join(throwawayRoot, "fx");
-  const fixtureRemote = path.join(fixture, "remote.git");
+  const fixture = path.join(tmp, "quiet");
+  const receiver = path.join(fixture, "remote.git");
   const fixtureWork = path.join(fixture, "work");
   fs.mkdirSync(fixture, { recursive: true });
-  gitOk(fixture, "init", "-q", "--bare", "-b", "main", fixtureRemote);
+  gitOk(fixture, "init", "-q", "--bare", "-b", "main", receiver);
   gitOk(fixture, "init", "-q", "-b", "main", fixtureWork);
   gitOk(fixtureWork, "commit", "-q", "--allow-empty", "-m", "init");
-  gitOk(fixtureWork, "remote", "add", "origin", fixtureRemote);
-  const inTempEnv = { TMPDIR: throwawayRoot };
-  for (const [cwd, command, expected] of [
-    [fixtureWork, "git push origin main", "allow"],
-    [fixtureWork, "git push $TMPDIR/fx/remote.git HEAD:main", "allow"],
-    [fixtureWork, `git push file://${fixtureRemote} HEAD:main`, "allow"],
-    [work, "git -C $TMPDIR/fx/work push origin main", "allow"],
-    [fixtureWork, "git push origin --delete feature", "allow"],
-    // Force stays refused, and a push from a temp repository to a remote outside the temp roots is judged as ever.
-    [fixtureWork, "git push --force origin main", "deny"],
-    [fixtureWork, `git push ${remote} HEAD:main`, "deny"],
-    [work, "git push origin main", "deny"],
-    // A remote the hook cannot read yet (a repository the command clones first) is a name, not a path.
-    [work, "git clone https://github.com/x/y.git $TMPDIR/c && git -C $TMPDIR/c push origin main", "deny"],
-    [work, "git clone https://github.com/x/y.git $TMPDIR/c && git -C $TMPDIR/c push origin --delete feature", "ask"],
-    [work, "git -C $TMPDIR/nope push origin main", "deny"],
-    // A command that sets TMPDIR itself makes `$TMPDIR` unknown.
-    [work, `TMPDIR=${path.dirname(work)}; git -C $TMPDIR/${path.basename(work)} push origin main`, "deny"],
-  ]) {
-    assert.equal(decide(command, { cwd, env: inTempEnv }), expected, `fixture: ${command}`);
+  gitOk(fixtureWork, "remote", "add", "origin", receiver);
+  gitOk(fixtureWork, "update-ref", "refs/remotes/origin/main", "HEAD");
+  gitOk(fixtureWork, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  gitOk(fixtureWork, "switch", "-q", "-c", "feat");
+  const inTmp = { TMPDIR: tmp };
+  const quiet = (why, expected = "allow") => assert.equal(decide("git push origin feat", { cwd: fixtureWork }), expected, why);
+  quiet("a repository with only sample hooks receives quietly");
+  assert.equal(decide("git push origin main", { cwd: fixtureWork }), "deny", "a protected name is refused there too");
+  assert.equal(decide("git push --force origin feat", { cwd: fixtureWork }), "deny", "force is refused there too");
+  assert.equal(decide("git -C $TMPDIR/quiet/work push origin feat", { env: inTmp }), "allow", "$TMPDIR in git -C is the temp folder");
+  assert.equal(decide(`git push file://${receiver} HEAD:feat`, { cwd: fixtureWork }), "ask", "a written path has no recorded default branch");
+
+  const hook = path.join(receiver, "hooks", "pre-receive");
+  fs.writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  quiet("a receiving hook asks", "ask");
+  assert.equal(decide("git push origin feat", { cwd: fixtureWork, toolName: "exec_command", hookPath: codexHook, key: "cmd" }), "deny", "Codex denies a push into a repository with a hook");
+  fs.rmSync(hook);
+  quiet("removing the hook makes it quiet again");
+
+  for (const [key, value] of [["core.hooksPath", "/elsewhere"], ["core.fsmonitor", "./watch"], ["filter.x.smudge", "./run"], ["include.path", "other.config"]]) {
+    gitOk(receiver, "config", key, value);
+    quiet(`the receiver's own ${key} asks`, "ask");
+    gitOk(receiver, "config", "--unset", key);
   }
-  // A linked worktree under a temp root shares a real repository's refs, so it is no throwaway, and
-  // a path that is no repository yet (one the command creates) cannot be checked.
-  const linkedInTemp = path.join(fixture, "wt");
-  gitOk(work, "worktree", "add", "-q", "-b", "wt-probe", linkedInTemp);
-  for (const [cwd, command] of [
-    [linkedInTemp, "git push . HEAD:main"],
-    [fixtureWork, `git push ${linkedInTemp} HEAD:main`],
-    [fixtureWork, "git push $TMPDIR/fx/new.git HEAD:main"],
-  ]) {
-    assert.notEqual(decide(command, { cwd, env: inTempEnv }), "allow", `not a throwaway: ${command}`);
-  }
-  // A temp repository whose refs reach a real repository through a symlink is no throwaway either.
-  for (const part of ["refs", "refs/heads", "packed-refs"]) {
-    const bare = path.join(fixture, `linked-${part.replace("/", "-")}.git`);
-    gitOk(fixture, "init", "-q", "--bare", "-b", "main", bare);
-    const real = path.join(work, ".git", part);
-    if (!fs.existsSync(real)) fs.writeFileSync(real, "");
-    fs.rmSync(path.join(bare, part), { recursive: true, force: true });
-    fs.symlinkSync(real, path.join(bare, part));
-    assert.notEqual(decide(`git push ${bare} HEAD:feat`, { cwd: fixtureWork, env: inTempEnv }), "allow", `symlinked ${part}`);
-  }
-  // The same holds for the reftable ref format, where Git supports it.
-  const realReftable = path.join(tmp, "real-reftable.git");
-  if (git(tmp, ["init", "-q", "--bare", "--ref-format=reftable", realReftable]).status === 0) {
-    const bare = path.join(fixture, "linked-reftable.git");
-    gitOk(fixture, "init", "-q", "--bare", "--ref-format=reftable", bare);
-    fs.rmSync(path.join(bare, "reftable"), { recursive: true, force: true });
-    fs.symlinkSync(path.join(realReftable, "reftable"), path.join(bare, "reftable"));
-    assert.notEqual(decide(`git push ${bare} HEAD:feat`, { cwd: fixtureWork, env: inTempEnv }), "allow", "symlinked reftable");
-  }
-  // Rewrite rules for other prefixes, such as the agent identity's GitHub rules, leave a written path trusted.
-  gitOk(fixtureWork, "config", "url.https://github.com/.insteadOf", "git@github.com:");
-  assert.equal(decide(`git push ${fixtureRemote} HEAD:main`, { cwd: fixtureWork, env: inTempEnv }), "allow", "an unrelated insteadOf keeps the temp trust");
-  // A rewrite rule whose prefix matches could send a written path anywhere, so it is no longer trusted.
-  gitOk(fixtureWork, "config", `url.${remote}.pushInsteadOf`, fixtureRemote);
-  assert.equal(decide(`git push ${fixtureRemote} HEAD:main`, { cwd: fixtureWork, env: inTempEnv }), "deny", "pushInsteadOf takes the temp trust away");
-  // A remote whose URL the rewrite reaches is judged by where git sends it.
-  assert.equal(decide("git push origin main", { cwd: fixtureWork, env: inTempEnv }), "deny", "a remote rewritten out of the temp roots is protected");
+  gitOk(receiver, "config", "receive.denyNonFastForwards", "true");
+  quiet("a plain receive setting keeps it quiet");
+
+  // The developer's global hooks folder runs there too, so its receiving hooks count.
+  const globalHooks = path.join(tmp, "global-hooks");
+  fs.mkdirSync(globalHooks, { recursive: true });
+  fs.writeFileSync(path.join(globalHooks, "post-receive"), "#!/bin/sh\n", { mode: 0o755 });
+  const globalConfig = path.join(tmp, "global-hooks.gitconfig");
+  fs.writeFileSync(globalConfig, `[core]\n\thooksPath = ${globalHooks}\n`);
+  assert.equal(decide("git push origin feat", { cwd: fixtureWork, env: { GIT_CONFIG_GLOBAL: globalConfig } }), "ask", "a global hooks folder with a receiving hook asks");
+
+  // A linked worktree's receiving hooks are its main repository's.
+  const linked = path.join(fixture, "wt");
+  gitOk(work, "worktree", "add", "-q", "-b", "wt-probe", linked);
+  const sharedHook = path.join(git(work, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).stdout.trim(), "hooks", "post-receive");
+  fs.writeFileSync(sharedHook, "#!/bin/sh\n", { mode: 0o755 });
+  gitOk(fixtureWork, "remote", "set-url", "origin", linked);
+  quiet("a linked worktree whose main repository has a hook asks", "ask");
+  fs.rmSync(sharedHook);
+  gitOk(work, "worktree", "remove", "--force", linked);
 }
 
 // A delete target held in another variable is judged by the folder the command runs in, as before:

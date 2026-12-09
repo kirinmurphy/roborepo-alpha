@@ -44,6 +44,10 @@ export const ROBOREPO_UNSANDBOXED_SUBCOMMANDS = Object.freeze([
   "github status",
   // Adds and removes linked worktrees, whose records under .git/worktrees the sandbox keeps read-only.
   "git worktrees",
+  // Write the trust file in each harness home, which the sandbox refuses on purpose: an agent must
+  // not be able to trust a repository's hooks from inside it. Each keeps its ask rule.
+  "git trust",
+  "git untrust",
   // Starts roborepo's own portal on a local port (allowLocalBinding stays off), and stops it again,
   // which signals a process the sandboxed command did not start.
   "web",

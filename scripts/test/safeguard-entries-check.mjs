@@ -31,9 +31,6 @@ const env = {
   GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com",
   ROBOREPO_STATE_ROOT: path.join(tmp, "state"),
   ROBOREPO_GIT_HOOKS_DIR: path.join(repoRoot, "globals/system/git-hooks"),
-  // These repositories sit in the system temp folder, where the guard treats a push as landing in a
-  // throwaway repository; narrowed temp roots keep them judged like real ones.
-  ROBOREPO_TEMP_ROOTS: path.join(tmp, "throwaway"),
 };
 fs.writeFileSync(env.GIT_CONFIG_GLOBAL, "");
 
@@ -51,6 +48,10 @@ gitOk(work, "commit", "-q", "--allow-empty", "-m", "init");
 gitOk(work, "remote", "add", "origin", remote);
 gitOk(work, "push", "-q", "origin", "main");
 gitOk(work, "remote", "set-head", "origin", "main");
+// The guard asks about a push into a folder on this machine, whose receiving hooks would run, so
+// origin gets a hosted address once the fixtures' real transfers are done. The guard reads only the
+// remote-tracking refs, never the remote itself.
+gitOk(work, "remote", "set-url", "origin", "https://example.invalid/remote.git");
 gitOk(work, "switch", "-q", "-c", "feat");
 const outside = path.join(path.parse(tmp).root, "roborepo-safeguard-entries-nowhere", "x.txt");
 

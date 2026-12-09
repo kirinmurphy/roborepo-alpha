@@ -427,9 +427,11 @@ scratch folders past the store's bounds without a prompt. The guarded delivery c
 These commands run outside the shell sandbox, so each one is allowed only because it checks what it
 acts on. Other `roborepo` commands are allowed only when they are read-only and listed by name
 (`telemetry status`, `telemetry report`, `telemetry oracle`, `git inventory`,
-`git worktrees archives`): a whole namespace such as `roborepo git` is never allowed. The
+`git worktrees archives`, `git trusted`): a whole namespace such as `roborepo git` is never allowed. The
 `discard-local-data` behavior prompts for the three that erase data or remove a worktree:
-`telemetry disable`, `telemetry purge`, and `git worktrees discard`.
+`telemetry disable`, `telemetry purge`, and `git worktrees discard`. `mutate-harness-config` prompts
+for `git trust` and `git untrust`, which run outside the sandbox and decide whether agent Git
+commands may run a repo's own hooks.
 The lifecycle commands retain their transition, synchronization, and process guards. The plan-store
 allow covers shell invocation. The archive and close skills still require their workflow approvals. Raw fetch and GitHub commands follow their
 existing policies: the prompts for `gh pr edit` and `gh pr ready`, and the denials for `gh pr merge`,

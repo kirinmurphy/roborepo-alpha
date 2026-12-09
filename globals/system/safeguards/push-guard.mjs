@@ -474,10 +474,19 @@ function currentBranch(cwd) {
   return git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
 }
 
+// The remote a bare `git push` uses, in Git's own order: branch.<b>.pushRemote, remote.pushDefault,
+// branch.<b>.remote, the only remote when there is exactly one, then origin.
 function defaultRemote(cwd, branch) {
-  return (branch && (git(cwd, ['config', `branch.${branch}.pushRemote`]) || git(cwd, ['config', `branch.${branch}.remote`])))
+  return (branch && git(cwd, ['config', `branch.${branch}.pushRemote`]))
     || git(cwd, ['config', 'remote.pushDefault'])
+    || (branch && git(cwd, ['config', `branch.${branch}.remote`]))
+    || soleRemote(cwd)
     || 'origin'
+}
+
+function soleRemote(cwd) {
+  const remotes = git(cwd, ['remote']).split('\n').filter(Boolean)
+  return remotes.length === 1 ? remotes[0] : ''
 }
 
 // The branch a refspec writes to on the remote, or null when it writes no branch (a tag, a
@@ -552,8 +561,6 @@ function classifyPush(cwd, args) {
   if (forcedRefspec) return denyForce(`refspec \`${forcedRefspec}\``)
   const branch = currentBranch(cwd)
   remote ??= defaultRemote(cwd, branch)
-  // A throwaway repository under a temp root holds no branch anyone else reads, whatever it is named.
-  if (landsInTemp(cwd, remote)) return localTransport(cwd, remote) ?? VERIFIED
   const { names: protectedNames, defaultKnown } = protectedBranches(cwd, remote)
   const mapped = Boolean(git(cwd, ['config', '--get-all', `remote.${remote}.push`]))
 
@@ -583,62 +590,11 @@ function classifyPush(cwd, args) {
   return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
 }
 
-// Whether every address `remote` pushes to is a local repository under a temp root: a remote's
-// push URLs (with insteadOf rules applied by git), or the path or `file://` URL written in its
-// place. A written path is trusted only while no insteadOf rule's prefix matches it, since that rule
-// could send it elsewhere; rules for other prefixes (`git@github.com:`) leave it alone.
-function landsInTemp(cwd, remote) {
-  const configured = git(cwd, ['remote', 'get-url', '--push', '--all', remote])
-  if (!configured) {
-    // A bare name (`origin`) is a remote this hook could not read, perhaps of a repository the
-    // command has yet to clone, not a path: it is judged as any other push.
-    if (!remote.includes('/') && !remote.startsWith('.')) return false
-    // `-z` keeps a base URL with a space whole: entries end in NUL, and a newline ends each key.
-    const rules = git(cwd, ['config', '-z', '--get-regexp', '^url\\..*\\.(push)?insteadof$'])
-    const prefixes = rules.split('\0').filter(Boolean).map((entry) => entry.slice(entry.indexOf('\n') + 1))
-    if (prefixes.some((prefix) => remote.startsWith(prefix))) return false
-  }
-  const addresses = configured ? configured.split('\n') : [remote]
-  return addresses.every((address) => {
-    const local = address.startsWith('file://') ? address.slice('file://'.length) : address
-    // Any other scheme (`https://`, `ssh://`, `ext::`) or an scp-style `host:path` leaves the machine.
-    if (!local || /^[A-Za-z][\w+.-]*:/.test(local) || /^[^/]*:/.test(local)) return false
-    const target = physicalPath(path.resolve(cwd, local))
-    if (!inTemp(target)) return false
-    // A linked worktree under a temp root shares the refs of its main repository, which may be a
-    // real one, so the refs' own home must be under a temp root too. A path that is not a repository
-    // yet (one the same command creates) cannot be checked, so it is not trusted.
-    const commonDir = git(target, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-    return Boolean(commonDir) && refsInTemp(commonDir)
-  })
-}
-
-// Whether a repository's refs all live under a temp root: its Git folder, `packed-refs`, and every
-// folder or link under `refs/` and `reftable/` (the other ref storage format), since any of them may
-// be a symlink into a real repository. A refs tree too large to walk quickly is not trusted.
-function refsInTemp(commonDir) {
-  if (![commonDir, path.join(commonDir, 'packed-refs')].every((part) => inTemp(physicalPath(part)))) return false
-  const pending = [path.join(commonDir, 'refs'), path.join(commonDir, 'reftable')]
-  for (let walked = 0; pending.length; walked += 1) {
-    if (walked > 500) return false
-    const dir = pending.pop()
-    if (!inTemp(physicalPath(dir))) return false
-    let entries = []
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const entry of entries) if (entry.isDirectory() || entry.isSymbolicLink()) pending.push(path.join(dir, entry.name))
-  }
-  return true
-}
-
-// An ask when this repository's own config names a program the push would run, else null. A
-// verified push says the destination refs are safe; it says nothing about a program an agent wrote
-// into `.git/config`, which Git runs outside the sandbox when the push does. Keys from the
-// developer's global config and from RoboRepo's own agent settings do not count: only the local and
-// worktree scopes, included files with them.
+// An ask when this repository's own config names a program the push would run, or when the push
+// lands in a repository on this machine that would run a hook or program of its own, else null. A verified push says the destination refs are
+// safe; it says nothing about a program an agent wrote into `.git/config`, which Git runs outside
+// the sandbox when the push does. Keys from the developer's global config and from RoboRepo's own
+// agent settings do not count: only the local and worktree scopes, included files with them.
 const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand|askpass)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
 function localTransport(cwd, remote) {
   const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
@@ -647,7 +603,62 @@ function localTransport(cwd, remote) {
   // A helper address (`ext::sh -c …`) is a command line of its own.
   const helper = git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
   if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
+  // A push into a repository on this machine runs that repository's own receiving hooks, outside
+  // the sandbox. `ls-remote --get-url` applies insteadOf and legacy remote files; the push URLs
+  // apply pushInsteadOf. Git prints each address on its own line, so an address that holds a line
+  // break would be read as two; such an address is never judged.
+  if (addressHoldsLineBreak(cwd)) return ask('a remote address or URL rewrite in this repository\'s Git config holds a line break, so this hook cannot tell where the push lands')
+  const addresses = [
+    ...git(cwd, ['ls-remote', '--get-url', remote]).split('\n'),
+    ...git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n'),
+  ].filter(Boolean)
+  const localAddress = addresses.find((address) => isLocalAddress(cwd, remote, address) && !receivesQuietly(cwd, address))
+  if (localAddress) return ask(`\`${remote}\` is the repository at \`${localAddress}\` on this machine, whose own hooks would run outside the sandbox`)
   return null
+}
+
+// The hooks Git runs in the repository that receives a push.
+const RECEIVING_HOOKS = ['pre-receive', 'update', 'proc-receive', 'reference-transaction', 'post-receive', 'post-update', 'push-to-checkout']
+// The keys a repository's own config may set while receiving a push runs nothing it names. Any
+// other local key (`core.hooksPath`, `core.fsmonitor`, a `filter.*` a checkout would run) asks.
+const QUIET_RECEIVER_KEYS = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\..+\.(url|pushurl|fetch|push|mirror|tagopt|prune)|branch\..+\.(remote|merge|rebase|pushremote)|user\.(name|email)|init\.defaultbranch|extensions\.(objectformat|refstorage|worktreeconfig)|receive\.(denycurrentbranch|denydeletecurrent|denynonfastforwards|denydeletes)|gc\.auto)$/
+
+// Whether a push into the local repository at `address` runs nothing that repository holds: no
+// receiving hook in its hooks folder, and nothing in its own config beyond the plain keys above.
+// The verified allow covers only a command that is all pushes, so nothing in it adds a hook first.
+// A path that is not a repository yet cannot be checked, so it is not quiet.
+function receivesQuietly(cwd, address) {
+  const target = path.resolve(cwd, address.replace(/^file:\/\//i, ''))
+  const commonDir = git(target, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  if (!commonDir) return false
+  // RoboRepo's own override reaches a command only through the environment; the developer's global
+  // and system config are the developer's, so only the repository's own scopes are read.
+  const listed = git(target, ['config', '--show-scope', '--includes', '--list', '--name-only'])
+  const own = listed.split('\n').filter((line) => /^(?:local|worktree)\t/.test(line)).map((line) => line.split('\t')[1])
+  if (own.some((key) => !QUIET_RECEIVER_KEYS.test(key))) return false
+  const hooksPath = git(target, ['config', '--show-scope', '--type=path', '--get-all', 'core.hooksPath'])
+    .split('\n').filter((line) => line && !line.startsWith('command\t')).pop()?.split('\t')[1]
+  const hooksDir = hooksPath ? path.resolve(target, hooksPath) : path.join(commonDir, 'hooks')
+  return !RECEIVING_HOOKS.some((hook) => fs.existsSync(path.join(hooksDir, hook)))
+}
+
+// Whether any remote URL, push URL, or insteadOf rewrite value holds a line break. With -z, each
+// entry is `<key>\n<value>\0`, so a second newline is one inside the value.
+function addressHoldsLineBreak(cwd) {
+  const listed = git(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'])
+  return listed.split('\0').some((entry) => entry.indexOf('\n') !== entry.lastIndexOf('\n'))
+}
+
+// A copy of isLocalGitRemote and its plain-word rule (modules/repositories/git-exec.mjs): this hook
+// imports only Node's own modules. A path, a `file:` URL, or a Windows drive path is local; anything
+// with a colon before its first slash (`scheme://`, `helper::`, scp-style `host:path`) is not.
+function isLocalAddress(cwd, remote, address) {
+  const local = /^file:/i.test(address) || /^[A-Za-z]:[\\/]/.test(address) || !/^[^/]*:/.test(address)
+  if (!local) return false
+  // `ls-remote --get-url` echoes back a name it does not know; that is a folder only when one of
+  // the two names Git tries exists.
+  const plainWord = address === remote && !/[\\/]|^\./.test(address)
+  return !plainWord || [address, `${address}.git`].some((name) => fs.existsSync(path.resolve(cwd, name)))
 }
 
 // REST paths and GraphQL mutations that merge. Agents never merge (merge-pull-requests), and the
@@ -894,6 +905,12 @@ function inTemp(target) {
   })
 }
 
+// The remotes whose default branch a checkout's branch must not be: where it pushes, where it
+// tracks, and origin. A push remote set to a fork must not hide the upstream's default branch.
+function checkoutRemotes(dir, branch) {
+  return [...new Set([defaultRemote(dir, branch), git(dir, ['config', `branch.${branch}.remote`]), 'origin'].filter(Boolean))]
+}
+
 // The checkout holding `dir` when it has a protected branch checked out, else null.
 function checkoutAt(dir) {
   if (checkoutCache.has(dir) && !branchChanges.size) return checkoutCache.get(dir)
@@ -901,7 +918,7 @@ function checkoutAt(dir) {
   const top = git(dir, ['rev-parse', '--show-toplevel'])
   const branches = top ? [currentBranch(dir), ...(branchChanges.get(top) ?? [])].filter(Boolean) : []
   for (const branch of branches) {
-    if (branch === UNKNOWN_BRANCH || protectedBranches(dir, defaultRemote(dir, branch)).names.has(branch)) {
+    if (branch === UNKNOWN_BRANCH || checkoutRemotes(dir, branch).some((remote) => protectedBranches(dir, remote).names.has(branch))) {
       found = { top, branch }
       break
     }

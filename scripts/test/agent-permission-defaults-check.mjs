@@ -124,9 +124,9 @@ for (const command of ["roborepo config apply", "roborepo skill sync-global", "r
 for (const command of ["roborepo skill audit", "roborepo skill render-commands", "roborepo config rules"]) {
   assert.ok(!claude.allow.includes(`Bash(${command}:*)`), `${command} without --check is not allowed`);
 }
-// Commands that erase data or remove a worktree outside the sandbox prompt, on every harness, and
-// no allow rule is a prefix of them.
-for (const command of ["roborepo telemetry disable", "roborepo telemetry purge", "roborepo git worktrees discard"]) {
+// Commands that erase data, remove a worktree, or let agents run a repository's hooks outside the
+// sandbox prompt, on every harness, and no allow rule is a prefix of them.
+for (const command of ["roborepo telemetry disable", "roborepo telemetry purge", "roborepo git worktrees discard", "roborepo git trust", "roborepo git untrust"]) {
   const tokens = command.split(" ");
   assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
   assert.ok(codex.includes(`pattern=${JSON.stringify(tokens).replaceAll(",", ", ")}, decision="prompt"`), `Codex prompts for ${command}`);
@@ -138,7 +138,13 @@ for (const command of ["roborepo telemetry disable", "roborepo telemetry purge",
 for (const command of ["roborepo telemetry", "roborepo git"]) {
   assert.ok(!claude.allow.includes(`Bash(${command}:*)`), `${command} is not allowed as a whole namespace`);
 }
-for (const command of ["roborepo telemetry status", "roborepo telemetry report", "roborepo git inventory", "roborepo plans validate", "roborepo plans repair", "roborepo plans sync-base"]) {
+// Trusting a repository writes each harness home, which the sandbox refuses on purpose, so the two
+// commands that change trust run outside it, behind their prompt.
+for (const sub of ["git trust", "git untrust"]) {
+  assert.ok(ROBOREPO_UNSANDBOXED_SUBCOMMANDS.includes(sub), `roborepo ${sub} runs outside the sandbox`);
+}
+assert.ok(codex.includes('pattern=["roborepo", "git", "trusted"], decision="allow"'), "Codex allows roborepo git trusted");
+for (const command of ["roborepo git trusted", "roborepo telemetry status", "roborepo telemetry report", "roborepo git inventory", "roborepo plans validate", "roborepo plans repair", "roborepo plans sync-base"]) {
   assert.ok(claude.allow.includes(`Bash(${command}:*)`), `${command} stays allowed`);
 }
 

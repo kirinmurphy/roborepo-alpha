@@ -112,6 +112,14 @@ for (const reviewer of ["user", "auto_review"]) {
   git(work, "push", "-q", "origin", "main");
   git(work, "remote", "set-head", "origin", "main");
   git(work, "switch", "-q", "-c", "feature");
+  // From here the guard sees origin as hosted. `mirror` is the bare repository in a folder, whose
+  // receiving hooks a push would run outside the sandbox.
+  git(work, "remote", "set-url", "origin", "https://example.invalid/remote.git");
+  git(work, "remote", "add", "mirror", remote);
+  git(work, "update-ref", "refs/remotes/mirror/main", "HEAD");
+  git(work, "symbolic-ref", "refs/remotes/mirror/HEAD", "refs/remotes/mirror/main");
+  // A repository with no receiving hook runs nothing of its own, so give it one.
+  fs.writeFileSync(path.join(remote, "hooks", "pre-receive"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
   for (const identity of [false, true]) {
     const state = seedHookSnapshot(path.join(home, identity ? "push-identity-state" : "push-state"));
@@ -123,9 +131,7 @@ for (const reviewer of ["user", "auto_review"]) {
     const decide = (command) => {
       const result = spawnSync(process.execPath, [hook], {
         input: JSON.stringify({ cwd: work, tool_name: "Bash", tool_input: { command } }),
-        // The repositories here sit under the system temp folder, where the hook treats a push as
-        // throwaway; narrowed temp roots make it judge them like real ones.
-        encoding: "utf8", env: { ...gitEnv, ROBOREPO_STATE_ROOT: state, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ROBOREPO_TEMP_ROOTS: path.join(home, "throwaway") },
+        encoding: "utf8", env: { ...gitEnv, ROBOREPO_STATE_ROOT: state, ROBOREPO_GIT_HOOKS_DIR: gitHooks },
       });
       assert.equal(result.status, 0, result.stderr);
       return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : undefined;
@@ -136,6 +142,7 @@ for (const reviewer of ["user", "auto_review"]) {
       "git push --receive-pack ./probe.sh origin feature",
       "git push --exec=./probe.sh origin feature",
       "git push origin main",
+      "git push mirror feature",
     ]) assert.equal(decide(command), "deny", `${label}: ${command}`);
     assert.equal(decide("git push origin feature"), undefined, `${label}: a plain feature push gets no PreToolUse answer`);
   }

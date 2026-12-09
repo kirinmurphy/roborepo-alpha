@@ -1,0 +1,13 @@
+{
+  "path": ["git", "trusted"],
+  "kind": "command",
+  "title": "Trusted repos",
+  "description": "List repos whose own hooks agent Git commands may run",
+  "order": 52,
+  "usage": "roborepo git trusted [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/git-hook-trust.mjs",
+    "export": "gitTrustedCommand"
+  }
+}
