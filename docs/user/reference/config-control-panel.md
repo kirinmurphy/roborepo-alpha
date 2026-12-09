@@ -189,8 +189,10 @@ Add does what **Add Skills from GitHub** does with that repo's URL: the repo is 
 latest commit, and a repo with one package shows its install preview, then installs and turns on.
 Nothing is downloaded until you select Add. A failed add shows its error and keeps the
 suggestion; a suggestion you added leaves the section, and comes back as a suggestion if you
-remove the repo. The section is gone once every suggestion is added. Until the workspace holds a skill, the Local tab shows three steps in place of the empty
-workspace card, each ticked off once done:
+remove the repo. The section is gone once every suggestion is added.
+
+Until the workspace holds a skill, the Local tab shows three steps in place of the empty workspace
+card, each ticked off once done:
 
 1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
    (see [Moving the workspace](#moving-the-workspace)). A folder you sync or push to GitHub keeps
