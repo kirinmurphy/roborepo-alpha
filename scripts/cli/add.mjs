@@ -247,7 +247,9 @@ async function choosePackage(sourceId, offered, flags) {
 
 // The facts the receipt prints, also returned as --json. `applied` lists each installed harness
 // that now shows the skill; `blocked` gives each harness that does not, and why, from the live-state
-// probes. `status` is the package's probed status (`enabled`, `partial`, or `disabled` when it is off).
+// probes. `notApplied` is what the receipt's Not applied line prints: apply errors and probe problems,
+// with a skill a harness shadows given by its per-harness reason rather than its probe detail, which
+// opens with where the skill does load. `status` is the package's probed status (`enabled`, `partial`, or `disabled` when it is off).
 // `on` is read back rather than taken from --off: `--off` on a package that was already on leaves it on.
 function receiptFor(id, { tab, enabled = null, wrote = [], copiedFrom = null, installedFrom = null, removeNote }) {
   const catalog = loadPackageCatalog({ includeUnavailable: true });
@@ -261,6 +263,15 @@ function receiptFor(id, { tab, enabled = null, wrote = [], copiedFrom = null, in
   const problems = (live?.components || []).filter((component) => component.desired && ["missing", "blocked"].includes(component.state));
   const applyErrors = (enabled?.outcomes || []).filter((outcome) => outcome.outcome === "blocked").map((outcome) => `${outcome.id}: ${outcome.message}`);
   const reasons = [...applyErrors, ...problems.map((component) => component.detail || `${component.type} ${component.id} ${component.state}`)];
+  const nativeReason = (view) => `${view.label} uses its own skill named ${view.skill} at ${view.path}`;
+  const blocked = views.filter((view) => view.state !== "linked").map((view) => ({ harness: view.harness, reason: view.state === "native" ? nativeReason(view) : `not linked into ${view.label}` }));
+  const native = views.filter((view) => view.state === "native");
+  const shadowed = (component) => component.type === "skill" && native.some((view) => view.skill === component.id);
+  const notApplied = [...new Set([
+    ...applyErrors,
+    ...problems.filter((component) => !shadowed(component)).map((component) => component.detail || `${component.type} ${component.id} ${component.state}`),
+    ...native.map(nativeReason),
+  ])];
   return {
     kind: "skill",
     skills: skillIds,
@@ -269,7 +280,8 @@ function receiptFor(id, { tab, enabled = null, wrote = [], copiedFrom = null, in
     copiedFrom,
     installedFrom,
     applied: [...new Set(views.filter((view) => view.state === "linked").map((view) => `${view.label} skills`))],
-    blocked: views.filter((view) => view.state !== "linked").map((view) => ({ harness: view.harness, reason: view.state === "native" ? `${view.label} uses its own skill named ${view.skill} at ${view.path}` : `not linked into ${view.label}` })),
+    blocked,
+    notApplied,
     commands: {
       inspect: `roborepo package inspect ${id}`,
       disable: `roborepo package disable ${id}`,
@@ -292,7 +304,7 @@ function formatReceipt(receipt) {
   if (!receipt.package.on) lines.push(`${label("Applied")}nothing yet; turn it on with roborepo package enable ${receipt.package.id}`);
   else {
     lines.push(`${label("Applied")}${receipt.applied.join(", ") || "no harness"}`);
-    if (receipt.package.status === "partial" || !receipt.package.applyOk) lines.push(`${label("Not applied")}${receipt.blocked.map((entry) => entry.reason).join("; ") || receipt.package.reason || "see roborepo package status"}`);
+    if (receipt.package.status === "partial" || !receipt.package.applyOk) lines.push(`${label("Not applied")}${receipt.notApplied.join("; ") || "see roborepo package status"}`);
   }
   lines.push("");
   lines.push(`${label("Inspect")}${receipt.commands.inspect}`);

@@ -206,6 +206,7 @@ try {
     assert.equal(remote.receipt.package.status, "partial");
     assert.match(remote.receipt.package.reason, /^On for Codex\. Claude Code uses its own skill named house-style at /);
     assert.ok(remote.receipt.blocked.some((entry) => entry.harness === "claude" && /its own skill/.test(entry.reason)));
+    assert.deepEqual(remote.receipt.notApplied, [`Claude Code uses its own skill named house-style at ${native}`], "Not applied gives the harness reason, not the probe detail");
     assert.equal(JSON.parse(cli("package", "status", "house-style", "--json").stdout).status, "partial", "package status agrees with the receipt");
     const printed = cli("add", "skill", clash.url, "--yes");
     assert.match(printed.stdout, /Not applied: +Claude Code uses its own skill named house-style at /, printed.stdout);
