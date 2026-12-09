@@ -197,7 +197,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "A limit, soft or hard, caps passes, never fixes",
     "which limit ended the loop and that the last pass's fixes were not revalidated",
     "draws a `blocking` finding on three consecutive passes",
-    "Hold it and keep validating everything else",
+    "needs a decision, not another fix. Hold it and keep validating everything else",
     "Record the third finding as `escalate`",
     "**Held findings earn no passes.**",
     "keeps an active plan in `active/`",

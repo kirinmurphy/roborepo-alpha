@@ -292,8 +292,9 @@ or `actionable` finding to fix, within these rules:
 | A limit ends the loop | Fixes the last pass's findings like any other's, and records which limit it was and that those fixes were not revalidated |
 | One requirement draws a `blocking` finding on three passes in a row | Holds it as an open question and carries on with everything else |
 
-You are asked about a held requirement once the loop ends. The plan stays active until you answer,
-and the fix that follows is validated again.
+You are asked about a held requirement once the loop ends. Until you answer, an active plan stays
+active, and a plan already in review stays in review with the finding open. The fix that follows your
+answer is validated again.
 
 The findings and the passes are recorded in the plan's `## Review` section. Then the run does the
 completion preflight (`roborepo plans preflight`), which checks that:
@@ -336,8 +337,8 @@ fixed and pushed again, up to three times per check; a check still failing after
 finished plan in `active/` instead of moving it to review, with the failure recorded as a blocker.
 When fixing review findings, the plan stays in `review/` and the blocker is reported. A failure the base branch has too, or a
 repository with no CI checks, is named in the report and never counted as passing. The pull request
-leaves draft only when CI passed at its head commit and the validator ended clean rather than at
-its pass limit. The report gives the pull request link, whether it is a draft or ready, whether it
+leaves draft only when CI passed at its head commit, the validator ended clean rather than at a pass
+limit, and no escalated question is open. The report gives the pull request link, whether it is a draft or ready, whether it
 merges cleanly, the CI result the wait reached, and how the reviewer answered the review request. An unfinished plan never waits for CI: it stays
 in `active/` and its branch is pushed. The merge
 only ever goes from the base into the plan's branch; merging the pull request stays yours. A

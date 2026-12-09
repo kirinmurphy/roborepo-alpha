@@ -71,7 +71,8 @@ Include, when they apply:
 - a Validation Loop that ended at a pass limit, naming which (the soft limit of 8 or the hard
   ceiling of 12), with the last pass's fixes, which were not revalidated;
 - a requirement the Validation Loop held, naming the passes that flagged it; its question goes under
-  Needs you;
+  Needs you. When it kept the plan in `active/`, also say that reviewer feedback on the pull request
+  was not handled and waits for the run that resumes after the answer;
 - checks that fail on the base branch as well;
 - issues outside this plan, from the Validator or the run, each proposed as separate work when it
   is worth doing;

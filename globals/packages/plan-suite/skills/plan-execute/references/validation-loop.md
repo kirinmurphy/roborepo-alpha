@@ -46,14 +46,14 @@ disk, and record in the plan that the Validator ran in-session.
 1. **Validator pass.** The Validator applies the `implementation-review` rubric to the current work
    and reports.
 2. **Record.** First hold any requirement that keeps failing (Held requirements, below). Then add
-   each `blocking` or `actionable` finding classed `fix` or `escalate` as an unchecked checkbox under `## Review` → `### Findings` in the plan, saved with
-   `roborepo plans save`, and each `base` result under `### Verification`. A `note` is shown in the
-   pass's report and not recorded. `Outside this scope` items stay out of the plan and go to the
-   user in the final report.
+   each `blocking` or `actionable` finding classed `fix` or `escalate` as an unchecked checkbox under
+   `## Review` → `### Findings` in the plan, saved with `roborepo plans save`, and each `base` result
+   under `### Verification`. A `note` is shown in the pass's report and not recorded. `Outside this
+   scope` items stay out of the plan and go to the user in the final report.
 3. **Fix.** Fix every `fix` finding that is not held, rerun the checks it affects, commit, push, and
-   check the finding off with its commit: `- [x] Missing retry test — fixed (<short commit>)`. Never ask the user whether
-   to fix a `fix` finding, however many passes have run. An `escalate` finding stays unchecked and
-   gets an Open Questions entry under the Decision Policy.
+   check the finding off with its commit: `- [x] Missing retry test — fixed (<short commit>)`. Never
+   ask the user whether to fix a `fix` finding, however many passes have run. An `escalate` finding
+   stays unchecked and gets an Open Questions entry under the Decision Policy.
    Then repeat the Implementation Workflow's environment step for the files the fixes changed:
    start the environment when a served file is newly changed and nothing serves it yet, restart
    one that is running code a fix changed, and report its URL or the failed start.
@@ -80,8 +80,8 @@ Show each pass's report in the run's output, a clean pass included.
 
 ## Held requirements
 
-A requirement that draws a `blocking` finding on three consecutive passes needs a decision, not a
-fourth fix. Hold it and keep validating everything else:
+A requirement that draws a `blocking` finding on three consecutive passes needs a decision, not
+another fix. Hold it and keep validating everything else:
 
 - **Escalate it.** Record the third finding as `escalate`, with an Open Questions entry naming the
   passes and what each fix tried. Do not fix it again until the user answers.
