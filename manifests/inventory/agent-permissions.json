@@ -101,7 +101,7 @@
     {
       "id": "repo-write-boundary",
       "label": "Repository boundary",
-      "description": "Writes inside the repository you are working in proceed; writes outside it follow this setting. Reads are wider: the whole repository family (a worktree, its primary checkout, and its sibling worktrees) is readable, because comparing a branch against main is routine while writing across checkouts is how one session clobbers another's work. Each harness enforces it with a write-scope hook at tool-call time, its OS sandbox, or its own outside-workspace rule, so the boundary is the current checkout rather than a fixed directory; a harness with none of these cannot carry these permissions. Worktrees of the current repo in its worktree folder (~/.worktrees/<repo name>, unless its plans config or a cleanup folder you confirmed names another) are entered without a prompt in harnesses that support it; any other folder still asks.",
+      "description": "Writes inside the repository you are working in proceed; writes outside it follow this setting. Reads are wider: the whole repository family (a worktree, its primary checkout, and its sibling worktrees) is readable, because comparing a branch against main is routine while writing across checkouts is how one session clobbers another's work. Each harness enforces it with a write-scope hook at tool-call time, its OS sandbox, or its own outside-workspace rule, so the boundary is the current checkout rather than a fixed directory; a harness with none of these cannot carry these permissions. OpenCode enforces it with its own external_directory rule, whose asks the RoboRepo plugin answers by the same zones (deny where it cannot place the path); set to allow, outside-repo access on OpenCode is unbounded. Worktrees of the current repo in its worktree folder (~/.worktrees/<repo name>, unless its plans config or a cleanup folder you confirmed names another) are entered without a prompt in harnesses that support it; any other folder still asks.",
       "kind": "repo-scope",
       "tools": [
         "Read",
@@ -114,7 +114,7 @@
     {
       "id": "sandbox-shell",
       "label": "Sandboxed shell commands",
-      "description": "Run each shell command inside the OS sandbox, which confines writes to the current repository, the temp folders in Write scope, and the npm cache, keeps Read credential files unreadable, and sends network traffic through Reach allowed hosts. Allow runs sandboxed commands without prompting, whatever their shape (pipes, loops, inline scripts), unless an ask or deny rule names them; ask keeps the sandbox but prompts by the command rules; deny turns the sandbox off. Docker, the git network commands, and roborepo cannot work inside it, gh would prompt on every call, and git checkout and git switch run outside it so Switch branches prompts in the desktop app, which skips ask rules for sandboxed commands; a call made only of those runs outside it under the command rules. A pipe, or most other commands added to the call, keeps it sandboxed; a leading cd was seen not to, so do not rely on either. Codex always sandboxes its commands, so this applies to Claude only.",
+      "description": "Run each shell command inside the OS sandbox, which confines writes to the current repository, the temp folders in Write scope, and the npm cache, keeps Read credential files unreadable, and sends network traffic through Reach allowed hosts. Allow runs sandboxed commands without prompting, whatever their shape (pipes, loops, inline scripts), unless an ask or deny rule names them; ask keeps the sandbox but prompts by the command rules; deny turns the sandbox off. Docker, the git network commands, and roborepo cannot work inside it, gh would prompt on every call, and git checkout and git switch run outside it so Switch branches prompts in the desktop app, which skips ask rules for sandboxed commands; a call made only of those runs outside it under the command rules. A pipe, or most other commands added to the call, keeps it sandboxed; a leading cd was seen not to, so do not rely on either. Codex always sandboxes its commands and OpenCode has no sandbox, so this applies to Claude only.",
       "kind": "shell-sandbox",
       "claudeOnly": true,
       "bucket": "allow",
@@ -123,7 +123,7 @@
     {
       "id": "delete-files",
       "label": "Delete files",
-      "description": "Remove files from disk (rm, git rm). Allowed because a harness's OS sandbox limits deletes to the session's checkout and the temp folders in Write scope, and the push guard asks before a delete in a checkout that has main or another protected branch checked out (denies where the harness cannot ask). Temp folders and feature-branch checkouts never prompt. A harness with no OS sandbox, or with its sandbox turned off, renders this at least ask: hooks read only the command text, so they cannot bound a delete inside a script or other shell writes outside the repo.",
+      "description": "Remove files from disk (rm, git rm). Allowed because a harness's OS sandbox limits deletes to the session's checkout and the temp folders in Write scope, and the push guard asks before a delete in a checkout that has main or another protected branch checked out (denies where the harness cannot ask). Temp folders and feature-branch checkouts never prompt. A harness with no OS sandbox, or with its sandbox turned off, renders this at least ask: hooks read only the command text, so they cannot bound a delete inside a script or other shell writes outside the repo. OpenCode has no OS sandbox, so there it renders ask, and the RoboRepo plugin answers it: allow when every path is inside the current repo or a temp folder and the push guard does not object, deny otherwise.",
       "kind": "commands",
       "commands": [
         [
@@ -187,7 +187,7 @@
     {
       "id": "push-code",
       "label": "Push code",
-      "description": "Send commits to a remote (git push). Prompts by default. Where a harness runs the push guard as a hook, the guard approves pushes it verifies land on a non-protected branch and denies the rest, so agents push to feature branches without a prompt; force variants are denied separately by rewrite-history. A harness whose hook decides this ask renders no rule for it, because an ask rule would outrank the guard's approval. Under the GitHub agent identity the row becomes allow wherever the guard runs, and the guard still denies protected branches. A harness without the push guard as a hook, or without RoboRepo's agent-shell environment, keeps a real ask rule (deny where it cannot ask) whatever this is set to.",
+      "description": "Send commits to a remote (git push). Prompts by default. Where a harness runs the push guard as a hook, the guard approves pushes it verifies land on a non-protected branch and denies the rest, so agents push to feature branches without a prompt; force variants are denied separately by rewrite-history. A harness whose hook decides this ask renders no rule for it, because an ask rule would outrank the guard's approval. Under the GitHub agent identity the row becomes allow wherever the guard runs, and the guard still denies protected branches. A harness without the push guard as a hook, or without RoboRepo's agent-shell environment, keeps a real ask rule (deny where it cannot ask) whatever this is set to. OpenCode runs the guard in its RoboRepo plugin, so its rule stays ask and the plugin answers it: allow for a push the guard verifies, deny otherwise; you push the rest yourself.",
       "kind": "commands",
       "commands": [
         [
@@ -354,7 +354,7 @@
       "id": "post-to-github",
       "host": "github",
       "label": "Post to GitHub",
-      "description": "Write where other people read it: comment on, edit, review, close or reopen a pull request, or open and comment on issues. Prompts, since it speaks for you; allowed when agents act as the GitHub agent identity, because the bot speaks as itself.",
+      "description": "Write where other people read it: comment on, edit, review, close or reopen a pull request, or open and comment on issues. Prompts, since it speaks for you; allowed when agents act as the GitHub agent identity, because the bot speaks as itself. On OpenCode the rule stays ask, and the RoboRepo plugin allows it only while agent shells carry the bot's full identity, so gh cannot fall back to your account.",
       "kind": "commands",
       "commands": [
         [
@@ -1144,7 +1144,8 @@
       ],
       "harnesses": [
         "claude",
-        "codex"
+        "codex",
+        "opencode"
       ],
       "cleanup": {
         "by": "os",
@@ -1159,7 +1160,8 @@
       ],
       "harnesses": [
         "claude",
-        "codex"
+        "codex",
+        "opencode"
       ],
       "cleanup": {
         "by": "retention-store",

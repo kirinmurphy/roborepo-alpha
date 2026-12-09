@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "ShellRewrite": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.config/opencode/roborepo/hooks/minimize-bash-output.mjs\"",
+            "statusMessage": "RoboRepo: concise command output"
+          }
+        ]
+      }
+    ],
+    "_descriptions": {
+      "RoboRepo: concise command output": "Limits noisy build, lint, and typecheck output and blocks matching watch, verbose, and debug commands. ShellRewrite is a RoboRepo-only event the OpenCode plugin runs once per shell command, before its permission check."
+    }
+  }
+}

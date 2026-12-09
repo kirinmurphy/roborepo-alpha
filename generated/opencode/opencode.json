@@ -1,0 +1,861 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "./roborepo/plugin",
+      "options": {
+        "env": {
+          "GIT_CONFIG_COUNT": "1",
+          "GIT_CONFIG_KEY_0": "core.hooksPath",
+          "GIT_CONFIG_VALUE_0": "~/.config/opencode/roborepo/git-hooks"
+        },
+        "repoWriteBoundary": "ask",
+        "temporaryLocations": [
+          "/tmp",
+          "/private/tmp",
+          "/private/var/folders/*/*/T",
+          "~/.roborepo/scratch"
+        ]
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "action": "external_directory",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/*",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/private/tmp/*",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/private/var/folders/*/*/T/*",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "~/.roborepo/scratch/*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "rm *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "pytest *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "./scripts/doctor.sh *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "./scripts/verify-install.sh *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git rm *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git add *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git commit *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git pull *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git checkout *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git switch *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo agent-run *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo doctor *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo index *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo runtime *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo version *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo update *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo maintenance *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo mcp *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo skill *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo config *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo harness *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo apply *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo permissions *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo rules *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo setup *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo workspace *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo presets *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo bundle *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo experimental *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo onboard-intro *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo init *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo library *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo uninstall *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo scratch *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "go test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "cargo test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "./scripts/install/main.sh --dry-run *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm install *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npx tsc *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npx eslint *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npx jest *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git log *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr view *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr list *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr checks *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr diff *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh run list *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh run view *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh repo view *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr create *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr comment *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr edit *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr ready *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr review *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr close *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "gh pr reopen *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "gh issue create *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "gh issue comment *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo github status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package list *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package inspect *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package validate *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo telemetry status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo telemetry report *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo telemetry oracle *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo git inventory *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo git trusted *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans init *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans show *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans save *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans approve *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans config *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans order *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans promote *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans start *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans submit *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans reopen *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans close *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans archive *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans preflight *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans merge-readiness *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans approval *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans report *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans landed *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans validate *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans repair *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package enable *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package disable *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package reconcile *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package adopt-live *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package manage *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package dev *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo git trust *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo git untrust *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo telemetry disable *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo telemetry purge *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery fetch *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery pr-body *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery pr-ready *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery retry-ci *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery request-review *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery update-main *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery worktree *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery wrap-up *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans sync-base *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo plans stop-servers *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm run test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "uv run pytest *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run skills:compile *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run skills:validate *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run lint *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run build:preview *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run build *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run dev *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run check *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run check:prose *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npx next lint *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo git github status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo git worktrees archives *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo git worktrees discard *",
+      "effect": "ask"
+    }
+  ],
+  "policies": [
+    {
+      "action": "tool.use",
+      "resource": "read:*/.ssh/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.aws/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.gnupg/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.config/gcloud/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/Library/Keychains/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.env",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.env.local",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.env.*.local",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.env.development",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.env.production",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.env.staging",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/.env.test",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:/*.pem",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/id_rsa",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*/id_ed25519",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:*/repo_plans/*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh secret *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh variable *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh release *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh api *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:git push --force *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:git push -f *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:git push --force-with-lease *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:git checkout main *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:git switch main *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh pr merge *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh auth token *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh repo edit *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh repo delete *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh repo rename *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:gh workflow run *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:roborepo github setup *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:git checkout -B main *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:roborepo git github setup *",
+      "effect": "deny"
+    }
+  ]
+}

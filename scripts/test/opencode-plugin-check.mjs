@@ -1,0 +1,299 @@
+#!/usr/bin/env node
+// RoboRepo's OpenCode plugin (globals/harnesses/opencode/plugin/) against a stub OpenCode host and
+// the real safeguards core: every row of the core-answer table and the guarded-request conditions,
+// with and without the backstop and identity variables and with repo-write-boundary at ask and
+// allow; outside-repo access from a read and from an edit; a core that crashes or hangs; the
+// minimizer and agent-shell environment in shell.create.before; a failing sidecar hook; repo
+// instructions; the session title; and the telemetry events.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const safeguards = path.join(repoRoot, "globals/system/safeguards");
+const gitHooksDir = path.join(repoRoot, "globals/system/git-hooks");
+const { bridgeDecision } = await import(pathToFileURL(path.join(safeguards, "bridge.mjs")).href);
+const { createRoborepoPlugin, repoInstructionFiles, findNode } = await import(pathToFileURL(path.join(repoRoot, "globals/harnesses/opencode/plugin/roborepo-plugin.mjs")).href);
+const pluginEntry = (await import(pathToFileURL(path.join(repoRoot, "globals/harnesses/opencode/plugin/index.mjs")).href)).default;
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-opencode-plugin-")));
+const home = path.join(tmp, "home");
+const stateRoot = path.join(tmp, "state");
+const scratch = path.join(home, "scratch");
+fs.mkdirSync(scratch, { recursive: true });
+const gitEnv = {
+  GIT_CONFIG_GLOBAL: path.join(tmp, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com",
+};
+fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
+// The core child inherits this environment, as it would inherit the OpenCode service's.
+Object.assign(process.env, gitEnv, { HOME: home, ROBOREPO_STATE_ROOT: stateRoot, TMPDIR: path.join(tmp, "system-tmp") });
+fs.mkdirSync(process.env.TMPDIR, { recursive: true });
+for (const name of ["GIT_CONFIG_COUNT", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "ROBOREPO_TEMP_ROOTS"]) delete process.env[name];
+
+function git(cwd, ...args) {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: process.env });
+  assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`);
+}
+function repoOn(name, branch) {
+  const remote = path.join(tmp, `${name}.git`);
+  const dir = path.join(tmp, name);
+  git(tmp, "init", "-q", "--bare", "-b", "main", remote);
+  git(tmp, "init", "-q", "-b", "main", dir);
+  git(dir, "commit", "-q", "--allow-empty", "-m", "init");
+  git(dir, "remote", "add", "origin", remote);
+  git(dir, "push", "-q", "origin", "main");
+  git(dir, "remote", "set-head", "origin", "main");
+  git(dir, "remote", "set-url", "origin", "https://example.invalid/remote.git");
+  if (branch !== "main") git(dir, "switch", "-q", "-c", branch);
+  return dir;
+}
+const work = repoOn("work", "feat");
+const sibling = path.join(tmp, "work-sibling");
+git(work, "worktree", "add", "-q", "-b", "other", sibling);
+const protectedCheckout = repoOn("protected", "main");
+fs.writeFileSync(path.join(work, "notes.txt"), "x");
+fs.mkdirSync(path.join(work, "sub"), { recursive: true });
+
+// The hook snapshot the core reads: the boundary bucket and the temporary locations.
+const snapshot = path.join(stateRoot, "hook-snapshot", "manifests", "inventory");
+fs.mkdirSync(snapshot, { recursive: true });
+// The core reads the boundary from here and the plugin from its options; an install renders both
+// from the same setting.
+function writeSnapshot(boundary) {
+  fs.writeFileSync(path.join(snapshot, "agent-permissions.json"), JSON.stringify({
+    behaviors: ["repo-write-boundary", "read-files", "write-files", "read-scope", "write-scope"].map((id) => ({ id, bucket: id === "repo-write-boundary" ? boundary : "allow" })),
+    temporaryLocations: [{ id: "scratch", harnesses: ["opencode"], paths: ["~/scratch"] }],
+  }));
+}
+writeSnapshot("ask");
+
+const backstop = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: gitHooksDir };
+const botDir = path.join(stateRoot, "github-agent", "gh");
+const identity = { ...backstop, GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_1: "include.path", GIT_CONFIG_VALUE_1: path.join(tmp, "bot.gitconfig"), GH_CONFIG_DIR: botDir, GH_TOKEN: "", GITHUB_TOKEN: "" };
+
+const hooksFile = path.join(tmp, "hooks.json");
+const recorded = path.join(tmp, "recorded.jsonl");
+const recorder = `node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>require('fs').appendFileSync(${JSON.stringify(recorded).replace(/"/g, "'")},s+'\\n'))"`;
+function writeSidecar(hooks) {
+  fs.writeFileSync(hooksFile, JSON.stringify({ hooks }));
+}
+const minimizer = `node "${path.join(repoRoot, "globals/harnesses/codex/hooks/minimize-bash-output.mjs")}"`;
+
+let putCalls = [];
+let titleUpdates = [];
+let sessionTitle;
+function plugin({ env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs, cwd = work } = {}) {
+  return createRoborepoPlugin({
+    options: { env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"] },
+    bridgeDecision,
+    coreDir,
+    gitHooksDir,
+    hooksFile,
+    home,
+    timeLimitMs,
+    getSession: async () => ({ location: { directory: cwd }, ...(sessionTitle ? { title: sessionTitle } : {}) }),
+    updateSession: async (input) => { titleUpdates.push(input); },
+    putInstruction: async (input) => { putCalls.push(input); },
+  }).hooks;
+}
+
+// The host's order for one shell call: shell.create.before, then the permission check.
+async function shell(hooks, command, { effect = "ask", resources, cwd = work } = {}) {
+  const create = { command, cwd, env: {} };
+  await hooks["shell.create.before"](create);
+  const event = { sessionID: "s1", action: "shell", resources: resources ?? command.split(/\s*&&\s*/), source: { type: "tool", id: "x" }, effect };
+  await hooks["permission.evaluate"](event);
+  return { event, create };
+}
+async function outside(hooks, tool, resource, id = `${tool}-${resource}`) {
+  await hooks["tool.execute.before"]({ tool, id, sessionID: "s1", input: {} });
+  const event = { sessionID: "s1", action: "external_directory", resources: [resource], source: { type: "tool", id }, effect: "ask" };
+  await hooks["permission.evaluate"](event);
+  return event;
+}
+
+try {
+  writeSidecar({ ShellRewrite: [{ matcher: "Bash", hooks: [{ type: "command", command: "exit 3" }, { type: "command", command: minimizer }] }] });
+
+  // --- shell.create.before: environment and the minimizer, past a failing hook ---------------
+  {
+    const { create } = await shell(plugin(), "npm run lint", { effect: "allow" });
+    assert.equal(create.command, "npm run lint 2>&1 | tail -n 120", "the minimizer rewrites the command, after a failing hook is skipped");
+    assert.equal(create.env.GIT_CONFIG_KEY_0, "core.hooksPath", "the agent shell gets the backstop variables");
+    await assert.rejects(plugin()["shell.create.before"]({ command: "vitest --watch", cwd: work, env: {} }), /watch, verbose, or debug/, "a minimizer deny stops the command");
+  }
+
+  // --- core answers -----------------------------------------------------------------------------
+  {
+    const hooks = plugin();
+    assert.equal((await shell(hooks, "git push origin feat")).event.effect, "allow", "core allow on a verified push: allow");
+    const main = (await shell(hooks, "git push origin main")).event;
+    assert.equal(main.effect, "deny", "core deny: deny");
+    assert.match(main.message, /roborepo/, "with RoboRepo's reason");
+    assert.equal((await shell(hooks, "git push --all origin")).event.effect, "deny", "core ask: deny");
+    assert.equal((await shell(hooks, "git status", { effect: "allow" })).event.effect, "allow", "core defer on an unguarded request: OpenCode's result stands");
+    assert.equal((await shell(hooks, "git pull", { effect: "ask" })).event.effect, "ask", "core defer on an unguarded ask: the ask stands");
+    assert.equal((await shell(hooks, "git push origin feat", { effect: "deny" })).event.effect, "deny", "the plugin never loosens a deny");
+    assert.equal((await shell(hooks, "git switch -c x", { effect: "allow", cwd: protectedCheckout })).event.effect, "deny", "a branch move in a protected checkout is denied even where OpenCode allows it");
+    assert.equal((await shell(hooks, "git reset --hard", { effect: "allow", cwd: protectedCheckout })).event.effect, "deny", "a core ask no row covers becomes a deny");
+  }
+
+  // --- guarded requests -------------------------------------------------------------------------
+  {
+    assert.equal((await shell(plugin({ env: {} }), "git push origin feat")).event.effect, "deny", "without the backstop variables a push is denied");
+    assert.equal((await shell(plugin(), "git add . && git push origin feat")).event.effect, "deny", "a push chained after another command is denied");
+    assert.equal((await shell(plugin(), "cd sub && git push origin feat", { resources: ["cd sub", "git push origin feat"] })).event.effect, "allow", "a leading cd is fine");
+
+    const comment = "gh pr comment 1 --body hi";
+    const denied = (await shell(plugin(), comment)).event;
+    assert.equal(denied.effect, "deny", "gh writes without the identity variables are denied");
+    assert.match(denied.message, /act as your own account/);
+    assert.equal((await shell(plugin({ env: identity }), comment)).event.effect, "allow", "with the identity's full set they are allowed");
+    assert.equal((await shell(plugin({ env: { ...identity, GH_TOKEN: "x" } }), comment)).event.effect, "deny", "a token left in the shell keeps them denied");
+
+    assert.equal((await shell(plugin(), "rm notes.txt")).event.effect, "allow", "rm inside the repo is allowed");
+    assert.equal((await shell(plugin(), `rm ${path.join(scratch, "x")}`)).event.effect, "allow", "rm in a temporary location is allowed");
+    assert.equal((await shell(plugin(), "rm ~/scratch/x")).event.effect, "allow", "a ~/ path is expanded");
+    const outsideRm = (await shell(plugin(), `rm -rf ${path.join(tmp, "elsewhere")}`)).event;
+    assert.equal(outsideRm.effect, "deny", "rm outside the repo is denied");
+    assert.match(outsideRm.message, /outside the current repo/);
+    assert.equal((await shell(plugin(), "git rm notes.txt")).event.effect, "allow", "git rm inside the repo is allowed");
+    // A path is approved only when it can be placed exactly.
+    fs.symlinkSync(home, path.join(work, "link-out"));
+    for (const command of [
+      "rm -rf $HOME/x", 'rm -rf "$HOME/x"', "rm -rf ${HOME}", "rm -rf $(pwd)/../x", "rm -rf `pwd`", "rm -rf {/a,/b}", "rm -rf ~root/x", "rm -rf \\/etc",
+      "rm -rf ../x", "rm -rf sub/../../x", "rm -rf ../*", "rm -rf */x", "rm -rf .*", "rm -rf link-out/x", "rm -rf link-out/", "rm -rf link-out/../x", "rm notes.txt > /etc/x", "rm =ls",
+    ]) {
+      assert.equal((await shell(plugin(), command, { resources: [command] })).event.effect, "deny", `${command} is denied`);
+    }
+    for (const command of ["rm -rf sub/*", "rm -f 'a b.txt' 2>/dev/null", "rm -- -odd", "rm link-out", "rm '$literal'", `rm ${path.join(work, "sub", "x")}`]) {
+      assert.equal((await shell(plugin(), command, { resources: [command] })).event.effect, "allow", `${command} stays in the repo`);
+    }
+    for (const move of ["cd ..", "cd sub"]) {
+      assert.equal((await shell(plugin(), `${move} && rm -rf x`)).event.effect, "deny", `a delete after ${move} is denied`);
+    }
+    const elsewhere = (await shell(plugin(), "rm only-here.txt", { cwd: sibling })).event;
+    assert.equal(elsewhere.effect, "deny", "a delete run in another checkout is not in the session's repo");
+    // Two sessions starting the same command at once: both folders have to pass.
+    const twice = plugin();
+    await twice["shell.create.before"]({ command: "rm twin.txt", cwd: sibling, env: {} });
+    assert.equal((await shell(twice, "rm twin.txt")).event.effect, "deny", "an ambiguous folder takes the stricter answer");
+    assert.equal((await shell(plugin(), "rm README.md", { cwd: protectedCheckout })).event.effect, "deny", "rm in a checkout on main is denied (the core asks)");
+  }
+
+  // --- outside the repo -------------------------------------------------------------------------
+  {
+    const hooks = plugin();
+    assert.equal((await outside(hooks, "read", `${sibling}/*`)).effect, "allow", "a read of a sibling worktree is allowed");
+    assert.equal((await outside(hooks, "edit", `${sibling}/*`)).effect, "deny", "an edit of a sibling worktree is denied");
+    assert.equal((await outside(hooks, "bash", `${sibling}/*`)).effect, "deny", "any other tool counts as a write");
+    assert.equal((await outside(hooks, "read", `${path.join(tmp, "elsewhere")}/*`)).effect, "deny", "a read outside the repo family is denied");
+    assert.equal((await outside(hooks, "edit", `${scratch}/*`)).effect, "allow", "a temporary location is allowed");
+    assert.equal((await outside(hooks, "shell", "*")).effect, "deny", "a command OpenCode could not analyze is denied");
+    writeSnapshot("allow");
+    const open = plugin({ boundary: "allow" });
+    assert.equal((await outside(open, "shell", "*")).effect, "allow", "with the boundary off it is allowed");
+    assert.equal((await outside(open, "edit", `${path.join(tmp, "elsewhere")}/*`)).effect, "allow", "with the boundary off outside writes are allowed");
+    writeSnapshot("ask");
+    assert.equal((await outside(plugin({ boundary: "allow" }), "edit", `${path.join(tmp, "elsewhere")}/*`)).effect, "deny", "where the plugin and the core disagree, the stricter answer wins");
+    const unknown = { sessionID: "s1", action: "external_directory", resources: [`${sibling}/*`], source: { type: "tool", id: "never-seen" }, effect: "ask" };
+    await hooks["permission.evaluate"](unknown);
+    assert.equal(unknown.effect, "deny", "a call the plugin never saw counts as a write");
+
+    const planted = { sessionID: "s1", action: "edit", resources: [path.join(work, ".opencode", "plugins", "x.js")], effect: "allow" };
+    await hooks["permission.evaluate"](planted);
+    assert.equal(planted.effect, "deny", "planting OpenCode project config is denied");
+    const ordinary = { sessionID: "s1", action: "edit", resources: [path.join(work, "src.js")], effect: "allow" };
+    await hooks["permission.evaluate"](ordinary);
+    assert.equal(ordinary.effect, "allow", "an ordinary edit in the repo is allowed");
+  }
+
+  // --- a core that cannot answer denies -----------------------------------------------------------
+  {
+    const broken = (name, body) => {
+      const dir = path.join(tmp, name);
+      fs.cpSync(safeguards, dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "push-guard.mjs"), body);
+      return dir;
+    };
+    const crash = broken("crash", "export function decideShellRequest() { process.exit(3) }\nexport function environmentShellsActAsBot() { return false }\n");
+    assert.equal((await shell(plugin({ coreDir: crash }), "git status", { effect: "allow" })).event.effect, "deny", "a crashing core denies");
+    const hang = broken("hang", "export function decideShellRequest() { for (;;) {} }\nexport function environmentShellsActAsBot() { return false }\n");
+    assert.equal((await shell(plugin({ coreDir: hang, timeLimitMs: 300 }), "git status", { effect: "allow" })).event.effect, "deny", "a hung core denies");
+    const silent = broken("silent", "export function decideShellRequest() { return { decision: 'maybe' } }\nexport function environmentShellsActAsBot() { return false }\n");
+    assert.equal((await shell(plugin({ coreDir: silent }), "git status", { effect: "allow" })).event.effect, "deny", "a core with no readable decision denies");
+    const noBridge = createRoborepoPlugin({ options: { env: backstop }, bridgeDecision: null, coreDir: "/missing", gitHooksDir, hooksFile, home }).hooks;
+    assert.equal((await shell(noBridge, "git status", { effect: "allow" })).event.effect, "deny", "a safeguards folder that cannot load denies");
+    // OpenCode's own executable is not Node: the core runs in the Node the plugin found on PATH.
+    const noNode = createRoborepoPlugin({ options: { env: backstop }, bridgeDecision, nodePath: null, coreDir: safeguards, gitHooksDir, hooksFile, home }).hooks;
+    const noNodeAnswer = (await shell(noNode, "git status", { effect: "allow" })).event;
+    assert.equal(noNodeAnswer.effect, "deny", "with no node on PATH every checked call is denied");
+    assert.match(noNodeAnswer.message, /no `node` on the PATH/);
+    const notNode = createRoborepoPlugin({ options: { env: backstop }, bridgeDecision, nodePath: "/bin/echo", coreDir: safeguards, gitHooksDir, hooksFile, home }).hooks;
+    assert.equal((await shell(notNode, "git status", { effect: "allow" })).event.effect, "deny", "a runtime that is not Node gives no decision, which denies");
+    assert.equal(findNode({ PATH: path.dirname(process.execPath) }), process.execPath, "findNode finds node on PATH");
+    assert.equal(findNode({ PATH: tmp }), null, "and reports none when PATH has none");
+  }
+
+  // --- repo instructions, titles, telemetry --------------------------------------------------------
+  {
+    fs.writeFileSync(path.join(work, "AGENTS.md"), "root rules");
+    fs.mkdirSync(path.join(work, "sub"), { recursive: true });
+    fs.writeFileSync(path.join(work, "sub", "CLAUDE.md"), "sub rules");
+    fs.writeFileSync(path.join(work, "CLAUDE.md"), "ignored: AGENTS.md wins in its folder");
+    assert.deepEqual(repoInstructionFiles(path.join(work, "sub")).map((f) => f.relative), ["AGENTS.md", path.join("sub", "CLAUDE.md")], "AGENTS.md, else CLAUDE.md, repo root first");
+
+    const title = `node "${path.join(repoRoot, "scripts/cli/main.mjs")}" plans session-title --harness opencode`;
+    writeSidecar({
+      SessionStart: [{ matcher: "startup|resume", hooks: [{ type: "command", command: recorder }] }],
+      UserPromptSubmit: [{ matcher: "", hooks: [{ type: "command", command: title }, { type: "command", command: recorder }] }],
+      PreToolUse: [{ matcher: "", hooks: [{ type: "command", command: recorder }] }],
+      PostToolUse: [{ matcher: "", hooks: [{ type: "command", command: recorder }] }],
+      Stop: [{ hooks: [{ type: "command", command: recorder }] }],
+    });
+    putCalls = [];
+    titleUpdates = [];
+    const hooks = plugin({ cwd: path.join(work, "sub") });
+    await hooks["session.prompt"]({ sessionID: "s2", prompt: { text: "/plan-execute go\nSession title: /plan-execute: Ship the thing" } });
+    assert.deepEqual(putCalls.map((c) => c.value.split("\n")[0]), ["Instructions from AGENTS.md in this repo:", `Instructions from ${path.join("sub", "CLAUDE.md")} in this repo:`], "repo instructions are added, nearest folder last");
+    assert.ok(putCalls.every((c) => c.sessionID === "s2" && /^[a-z0-9][a-z0-9._-]*$/.test(c.key)), "keyed per file for this session, in the key format OpenCode accepts");
+    assert.deepEqual(putCalls.map((c) => c.key), ["roborepo-agents.md", "roborepo-sub-claude.md"]);
+    assert.deepEqual(titleUpdates, [{ sessionID: "s2", title: "/plan-execute: Ship the thing" }], "the plan-suite title hook sets the stage title");
+    sessionTitle = "/plan-execute: Ship the thing";
+    await hooks["session.prompt"]({ sessionID: "s2", prompt: { text: "keep going" } });
+    sessionTitle = undefined;
+    assert.equal(putCalls.length, 2, "instructions are added once per session");
+    await hooks["tool.execute.before"]({ tool: "shell", id: "t1", sessionID: "s2", input: { command: "ls" } });
+    await hooks["tool.execute.after"]({ tool: "shell", id: "t1", sessionID: "s2", input: { command: "ls" } });
+    await hooks["session.experimental.idle"]({ sessionID: "s2" });
+    await hooks["session.experimental.idle"]({ sessionID: "s2", background: true });
+    const events = fs.readFileSync(recorded, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    assert.deepEqual(events.map((e) => e.hook_event_name), ["SessionStart", "UserPromptSubmit", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"], "one SessionStart on the first prompt, tool events around the call, Stop on idle");
+    assert.equal(events[3].tool_name, "shell");
+    assert.equal(events[3].session_id, "s2");
+    assert.equal(events[3].cwd, path.join(work, "sub"));
+  }
+
+  // --- the module OpenCode loads registers each hook and records the instructions API --------------
+  {
+    const registered = [];
+    const domain = (name) => ({ hook: (event, handler) => registered.push([`${name}.${event}`, typeof handler]) });
+    const statusFile = path.join(repoRoot, "globals/harnesses/opencode/status.json");
+    const ctx = { options: {}, tool: domain("tool"), shell: domain("shell"), permission: domain("permission"), session: { ...domain("session"), get: async () => ({}), update: async () => {}, instructions: { entry: { put: async () => {} } } } };
+    try {
+      await pluginEntry.setup(ctx);
+      assert.deepEqual(registered.map(([name]) => name).sort(), ["permission.evaluate", "session.experimental.idle", "session.prompt", "shell.create.before", "tool.execute.after", "tool.execute.before"], "every hook registers under OpenCode's domain and name");
+      assert.equal(JSON.parse(fs.readFileSync(statusFile, "utf8")).instructionsApi, true, "setup records that the instructions API exists");
+    } finally {
+      fs.rmSync(statusFile, { force: true });
+    }
+  }
+
+  console.log("opencode plugin: follows the core, allows guarded requests only by their conditions, fails closed, and runs repo instructions, titles, telemetry, and the minimizer");
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

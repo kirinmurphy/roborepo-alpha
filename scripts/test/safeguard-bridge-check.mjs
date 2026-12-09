@@ -142,7 +142,46 @@ try {
   assert.equal(unspawnable.decision, "deny", "a core that cannot be started is denied");
   assert.match(unspawnable.reason, /could not start/, "the reason says the core could not start");
 
-  console.log("safeguard bridge: allows only what the core allows, denies on a crash, a hang, a missing core, and an unreadable event");
+  // `env` reaches the child: the core reads the bot identity from the agent shell's variables the
+  // host passes, not from the host's own environment.
+  const stateRoot = process.env.ROBOREPO_STATE_ROOT;
+  fs.mkdirSync(path.join(stateRoot, "package-runtime", "github-agent-identity"), { recursive: true });
+  fs.writeFileSync(path.join(stateRoot, "package-runtime", "github-agent-identity", "gitconfig"), "");
+  const botDir = path.join(stateRoot, "github-agent", "gh");
+  const asBot = options({ context: { ...options().context, shellIdentity: "environment" } });
+  const ghApi = bash("gh api repos/o/r/issues");
+  assert.equal((await bridgeDecision(ghApi, asBot))?.decision, "deny", "without the identity in the shell's variables, gh api is refused");
+  assert.equal(await bridgeDecision(ghApi, { ...asBot, env: { GH_CONFIG_DIR: botDir } }), null, "GH_CONFIG_DIR passed only through env makes the core treat the shell as the bot");
+  process.env.GH_TOKEN = "host-token";
+  try {
+    assert.equal((await bridgeDecision(ghApi, { ...asBot, env: { GH_CONFIG_DIR: botDir } }))?.decision, "deny", "a host token the shell inherits keeps the shell acting as its owner");
+    assert.equal(await bridgeDecision(ghApi, { ...asBot, env: { GH_CONFIG_DIR: botDir, GH_TOKEN: "" } }), null, "a token the shell clears through env reads as unset");
+  } finally {
+    delete process.env.GH_TOKEN;
+  }
+
+  // A harness home outside the home folder's top level (~/.config/opencode) is guarded as itself,
+  // not as ~/opencode: a temporary location inside it is ignored, and a write there defers.
+  const fakeHome = path.join(tmp, "home");
+  const opencodeHome = path.join(fakeHome, ".config", "opencode");
+  fs.mkdirSync(path.join(opencodeHome, "tmp"), { recursive: true });
+  fs.mkdirSync(path.join(fakeHome, "scratchy"), { recursive: true });
+  const snapshot = path.join(stateRoot, "hook-snapshot", "manifests", "inventory");
+  fs.mkdirSync(snapshot, { recursive: true });
+  fs.writeFileSync(path.join(snapshot, "agent-permissions.json"), JSON.stringify({
+    behaviors: ["repo-write-boundary", "read-files", "write-files", "read-scope", "write-scope"].map((id) => ({ id, bucket: id === "repo-write-boundary" ? "ask" : "allow" })),
+    temporaryLocations: [{ id: "t", harnesses: ["stub"], paths: ["~/.config/opencode/tmp", "~/scratchy"] }],
+  }));
+  const homed = (overrides = {}) => options({ env: { HOME: fakeHome, TMPDIR: path.join(tmp, "system-tmp"), ROBOREPO_TEMP_ROOTS: "" }, context: { ...options().context, harnessHomes: [opencodeHome] }, ...overrides });
+  const unsandboxedDelete = (target) => ({ tool: "bash", args: { command: `rm ${target}` } });
+  const unsandboxedRequest = (event) => ({ kind: "shell", command: event.args.command, cwd: work, sandboxBypassRequested: true });
+  assert.equal((await bridgeDecision(unsandboxedDelete(path.join(opencodeHome, "tmp", "x")), homed({ toRequest: unsandboxedRequest })))?.decision, "ask", "a temporary location inside a nested harness home is not temporary to the push guard");
+  assert.equal(await bridgeDecision(unsandboxedDelete(path.join(fakeHome, "scratchy", "x")), homed({ toRequest: unsandboxedRequest })), null, "an ordinary temporary location still is");
+  const writeTo = (filePath) => ({ tool: "write", args: { filePath } });
+  assert.equal(await bridgeDecision(writeTo(path.join(opencodeHome, "tmp", "x")), homed()), null, "a write inside a nested harness home defers, never allowed as temporary");
+  assert.equal((await bridgeDecision(writeTo(path.join(fakeHome, "scratchy", "x")), homed()))?.decision, "allow", "a write to an ordinary temporary location is allowed");
+
+  console.log("safeguard bridge: allows only what the core allows, denies on a crash, a hang, a missing core, and an unreadable event, and reads the shell environment the host passes");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -15,6 +15,7 @@ flowchart LR
   XE["Codex entry<br/>hooks/protected-branch-push.mjs<br/>+ codex-shell-identity.mjs"] --> P
   P["claude-pretooluse.mjs<br/>hook input → request<br/>decision → answer"] --> C1[push-guard.mjs]
   P --> C2[write-scope.mjs]
+  OE["OpenCode plugin<br/>roborepo/plugin"] --> B
   B["bridge.mjs<br/>(in-process hosts)"] --> K[bridge-child.mjs] --> C1
   K --> C2
 ```
@@ -29,6 +30,7 @@ flowchart LR
 | `globals/system/hooks/claude/protected-branch-push.mjs` | Claude's push entry |
 | `globals/harnesses/claude/hooks/repo-write-scope.mjs` | Claude's write-scope entry |
 | `globals/harnesses/codex/hooks/protected-branch-push.mjs`, `codex-shell-identity.mjs` | Codex's push entry, and its reader for whether Codex's shells act as a Git host's bot |
+| `globals/harnesses/opencode/plugin/` | OpenCode's plugin, which calls the core through the bridge (see [OpenCode Plugin](#opencode-plugin)) |
 
 The core is one source, installed as `safeguards/` beside `hooks/` in each harness home
 (`manifests/platform/manifest.tsv`, `manifests/platform/presets.json`): by the `base` bundle for
@@ -406,6 +408,60 @@ the link rather than deleting through it.
 symlink, and can diverge the same way. Existing machines need the root config merge/export
 workflow before new baseline session defaults appear in active Codex sessions.
 
+## OpenCode Plugin
+
+OpenCode 2 runs hooks only as in-process plugins, so RoboRepo ships one:
+`globals/harnesses/opencode/plugin/` (`index.mjs` wires OpenCode's plugin API into
+`roborepo-plugin.mjs`, which holds the logic), installed to `~/.config/opencode/roborepo/plugin/`
+with the safeguards core beside it in `roborepo/safeguards/`, the agent git hooks in
+`roborepo/git-hooks/`, and the hooks sidecar `roborepo/hooks.json`. `opencode.json` lists it as
+`{ "package": "./roborepo/plugin", "options": { env, repoWriteBoundary, temporaryLocations } }`;
+the permission render fills the last two and packages' config patches the first.
+
+| OpenCode event | What the plugin does |
+| --- | --- |
+| `tool.execute.before` | Records the call id and tool, for `external_directory`; runs sidecar `PreToolUse` hooks |
+| `shell.create.before` | Adds `options.env` to the shell; runs sidecar `ShellRewrite` hooks (the minimizer) with `Bash` input and applies `updatedInput.command`, or stops the command on a `deny`; records the command and folder for the permission check that follows |
+| `permission.evaluate` `shell` | The core's push decision on the whole command, then the guarded-request conditions below |
+| `permission.evaluate` `read`, `edit` | The core's write-scope decision per path; a write the core leaves alone to `opencode.json(c)`, `.opencode/`, or `.git/` is denied |
+| `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
+| `tool.execute.after` | Sidecar `PostToolUse` hooks |
+| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |
+| `session.experimental.idle` | Sidecar `Stop` (not for background sessions) |
+
+**Raise rules.** The plugin never answers `ask`: it cannot tell a person from an unattended
+`opencode run --auto`, which approves any ask a policy does not require. It never loosens a
+`deny`. The core runs through `bridgeDecision` with `acceptsAsk: false` and `env` set to the shell
+variables, so a core `ask` is a `deny` and the bot check reads the agent shell's variables.
+
+| Core answers | Plugin answers |
+| --- | --- |
+| `deny`, or `ask` | `deny`, on any request |
+| `allow` or `defer` | On a guarded request (a static `ask` for `git push`, `gh`, `rm`, `git rm`, or outside-repo access), `allow` only when its condition holds, else `deny`. On any other request, `allow` for a core `allow` and nothing for `defer` |
+
+| Guarded request | Condition for `allow` |
+| --- | --- |
+| `git push` | The core allowed it (a verified push with `core.hooksPath` pointing at `roborepo/git-hooks` in the shell variables) |
+| `gh` | The shell variables carry the identity package's full set: `GIT_CONFIG_KEY_1=include.path` and its value, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN` |
+| `rm`, `git rm` | Every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused |
+| Any of these beside another command | Never, except `cd` beside a push or `gh`; a delete after a `cd` is refused, because its paths move |
+
+**Failures.** A safeguards folder that cannot load, a core that crashes, runs past its limit, or
+prints no decision, and a throw inside `permission.evaluate` all deny. A sidecar hook that cannot
+start, times out (10 s), or prints nothing readable is skipped: those hooks guard nothing.
+
+**Repo instructions.** With project config off OpenCode loads no repo `AGENTS.md` or `CLAUDE.md`.
+On a session's first prompt the plugin reads, in each folder from the repo root down to the
+session's folder, `AGENTS.md` or else `CLAUDE.md`, and adds each with
+`session.instructions.entry.put({ sessionID, key, value })`, nearest folder last. The key is `roborepo-` and the path, lower-cased with other characters as `-`, since OpenCode accepts only `^[a-z0-9][a-z0-9._-]*$`.
+That API is experimental: setup records in `roborepo/status.json` whether it exists, and doctor
+warns when it does not.
+
+The core runs in the first `node` on OpenCode's `PATH`, because OpenCode is a compiled Bun binary whose
+own executable cannot run it; with no `node` there, every checked call is denied.
+
+`scripts/test/opencode-plugin-check.mjs` drives the plugin against a stub host and the real core.
+
 ## Codex native names and contextual help
 
 Codex hook fragments keep native names and approval explanations beside their definitions.
@@ -430,8 +486,8 @@ descriptions. This check runs in the CI gate.
 
 ## Agent git hooks and the repository pre-push hook
 
-Agent shells set `core.hooksPath` to RoboRepo's agent hooks (`~/.claude/git-hooks` or
-`~/.codex/git-hooks`, from `globals/system/git-hooks/`) in git's `command` config scope. An agent
+Agent shells set `core.hooksPath` to RoboRepo's agent hooks (`~/.claude/git-hooks`,
+`~/.codex/git-hooks`, or `~/.config/opencode/roborepo/git-hooks`, from `globals/system/git-hooks/`) in git's `command` config scope. An agent
 hook runs its own check, if it has one, then calls `roborepo_chain_hook`
 (`globals/system/git-hooks/chain.sh`). The
 chain resolves the repository's own hooks directory from `core.hooksPath` in every scope except

@@ -634,6 +634,13 @@ export function disabledRecommendations(pkg, catalog, effectiveIds) {
     .map((dep) => ({ id: dep.id, label: dep.label, description: dep.description }));
 }
 
+// Whether a harness's home exists here. A package's hooks, settings, and command wrappers go only
+// to installed harnesses, as its skill links do (setSkillInstalled), so enabling a package never
+// creates the home of a harness this machine does not have.
+function harnessInstalled(harness) {
+  return typeof harnessHome[harness] === "string" && fs.existsSync(harnessHome[harness]);
+}
+
 // Apply one package's resources to every harness. Used by enable and by reconcile, which
 // re-applies effective packages without touching the registry.
 async function applyPackageComponents(pkg, { dryRun = false } = {}) {
@@ -668,6 +675,10 @@ async function applyPackageComponents(pkg, { dryRun = false } = {}) {
         break;
       case "hooks": {
         const hooksPath = path.join(repoRoot, component.source);
+        if (!harnessInstalled(component.harness)) {
+          console.log(`  skip: hooks for ${component.harness} (not installed on this machine)`);
+          break;
+        }
         if (dryRun) {
           console.log(`  [dry-run] merge hooks from ${component.source} (${component.harness})`);
           if (component.scripts?.length) installHookScripts(component.harness, component.scripts, repoRoot, { dryRun: true });
@@ -687,18 +698,22 @@ async function applyPackageComponents(pkg, { dryRun = false } = {}) {
         installPackageRuntimeAsset(pkg, component, { dryRun });
         break;
       case "config-patch":
+        if (!harnessInstalled(component.harness)) {
+          console.log(`  skip: ${component.harness} settings (not installed on this machine)`);
+          break;
+        }
         applyConfigPatches(pkg, component, { dryRun });
         break;
       case "skill":
         if (dryRun) {
           console.log(`  [dry-run] install skill ${component.id}`);
-          for (const harnessName of knownHarnessIds()) {
+          for (const harnessName of knownHarnessIds().filter(harnessInstalled)) {
             installPackageCommands(pkg, harnessHome[harnessName], harnessName, { dryRun: true });
           }
           break;
         }
         servicePromises.push(setSkillComponent(component.id, true));
-        for (const harnessName of knownHarnessIds()) {
+        for (const harnessName of knownHarnessIds().filter(harnessInstalled)) {
           installPackageCommands(pkg, harnessHome[harnessName], harnessName);
         }
         break;

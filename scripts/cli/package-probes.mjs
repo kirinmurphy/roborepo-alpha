@@ -5,7 +5,9 @@ import { harnessHome, repoRoot, rootConfigActive } from "./paths.mjs";
 import { hookFilePath } from "./hook-composition.mjs";
 import { compareHookReadiness, fragmentHooks } from "../harnesses/hook-readiness.mjs";
 import { hookRecordsFromFile } from "../harnesses/root-config-hooks.mjs";
-import { getHarnessProvider } from "../harnesses/registry.mjs";
+import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
+import { hasHarnessPath, resolveHarnessPath } from "../harnesses/paths.mjs";
+import { slashCommandLiveDir } from "./skill-command-config.mjs";
 import { stateSkillsDir, telemetryDir } from "./state-paths.mjs";
 import { packageRuntimeAssetDestination } from "./package-runtime-assets.mjs";
 import { probeConfigPatches } from "./package-config-patches.mjs";
@@ -15,10 +17,13 @@ import { requiredClosure } from "./package-graph.mjs";
 
 const CLAUDE_SETTINGS = path.join(os.homedir(), ".claude", "settings.json");
 const CODEX_CONFIG = path.join(os.homedir(), ".codex", "config.toml");
-const LIVE_RULE_FILES = {
-  claude: path.join(os.homedir(), ".claude", "CLAUDE.md"),
-  codex: path.join(os.homedir(), ".codex", "AGENTS.md"),
-};
+const LIVE_RULE_FILES = Object.fromEntries(listHarnessProviders()
+  .filter((provider) => hasHarnessPath(provider.manifest, "rules"))
+  .map((provider) => [provider.id, resolveHarnessPath(provider.manifest, "rules")]));
+
+function harnessInstalled(harness) {
+  return typeof harnessHome[harness] === "string" && fs.existsSync(harnessHome[harness]);
+}
 
 function readJson(filePath, fallback = {}) {
   try {
@@ -214,8 +219,9 @@ function probeSkill(component, desired, pkg) {
   const commandsByHarness = skillCommandNamesByHarness(pkg, component.id);
   const commandChecks = [];
   for (const [harness, names] of Object.entries(commandsByHarness)) {
+    if (!harnessInstalled(harness)) continue;
     for (const name of names) {
-      const wrapperPath = path.join(os.homedir(), `.${harness}`, "commands", `${name}.md`);
+      const wrapperPath = path.join(harnessHome[harness], slashCommandLiveDir(harness), `${name}.md`);
       commandChecks.push(fs.existsSync(wrapperPath));
     }
   }
@@ -280,6 +286,9 @@ export function buildPackageLiveState(packages, { hookRecords = null, effectiveI
     const components = [];
 
     for (const component of pkg.components || []) {
+      // A harness this machine does not have receives nothing (applyPackageComponents skips it),
+      // so its components are not part of the package's state here.
+      if ((component.type === "hooks" || component.type === "config-patch") && !harnessInstalled(component.harness)) continue;
       const componentDesired = baseDesired;
       if (component.type === "rules") components.push(probeRules(component, componentDesired));
       else if (component.type === "command") components.push(probeCommand(component, componentDesired));

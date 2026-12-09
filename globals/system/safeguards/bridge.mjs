@@ -34,7 +34,15 @@ const DEFAULT_TIME_LIMIT_MS = 10000
 //   harness, acceptsAsk   as for harnessAnswer
 //   timeLimitMs how long the core may run
 //   coreDir     the safeguards folder holding bridge-child.mjs and the core (default: this folder)
-export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here }) {
+//   env         variables laid over the child's environment: the ones the host adds to the agent
+//               shell this request runs in. The host's own environment is not the agent shell's
+//               where the host sets shell variables per call, and `shellIdentity: 'environment'`
+//               and the core's git calls read the child's. An empty string reads as unset to the
+//               core, so a variable the shell clears is passed as ''.
+//   nodePath    the Node executable that runs the core (default: this process's). A host whose own
+//               runtime is not Node (OpenCode is a compiled Bun binary, so its process.execPath is
+//               opencode itself) passes one.
+export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here, env = {}, nodePath = process.execPath }) {
   let request
   try {
     request = toRequest(event)
@@ -42,7 +50,7 @@ export async function bridgeDecision(event, { toRequest, context, harness, accep
     return refuse(`could not read this ${harness} event (${describeError(error)})`)
   }
   if (!request) return null
-  const decision = await runCore({ request, context }, { coreDir, timeLimitMs })
+  const decision = await runCore({ request, context }, { coreDir, timeLimitMs, env, nodePath })
   if (decision.error) return refuse(decision.error)
   return harnessAnswer(decision, { harness, acceptsAsk })
 }
@@ -63,7 +71,7 @@ function describeError(error) {
 }
 
 // The core's decision from a child process, or { error } when it did not give one.
-function runCore(input, { coreDir, timeLimitMs }) {
+function runCore(input, { coreDir, timeLimitMs, env, nodePath }) {
   // Serialized before the spawn, so a request the host built with something JSON cannot carry (a
   // circular reference) denies instead of throwing inside the promise.
   let payload
@@ -84,7 +92,7 @@ function runCore(input, { coreDir, timeLimitMs }) {
     }
     let child
     try {
-      child = spawn(process.execPath, [path.join(coreDir, 'bridge-child.mjs')], { stdio: ['pipe', 'pipe', 'ignore'], detached: ownProcessGroup })
+      child = spawn(nodePath, [path.join(coreDir, 'bridge-child.mjs')], { stdio: ['pipe', 'pipe', 'ignore'], detached: ownProcessGroup, env: { ...process.env, ...env } })
     } catch (error) {
       finish({ error: `the safeguards core could not start (${describeError(error)})` })
       return

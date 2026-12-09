@@ -10,7 +10,7 @@ behavior, not the extension mechanism.
 ## What a Harness Is
 
 A harness is a coding agent that reads its configuration from a directory in your home folder —
-Claude Code reading `~/.claude`, Codex reading `~/.codex`.
+Claude Code reading `~/.claude`, Codex reading `~/.codex`, OpenCode reading `~/.config/opencode`.
 
 Each of these tools stores broadly the same kinds of things: rules the agent should follow, skills
 it can load, slash commands you can invoke, permission policy for what it may do without asking,
@@ -32,8 +32,10 @@ knows how to talk to one — see the interface guide for that distinction.
 | --- | --- | --- | --- |
 | Claude Code | `claude` | `~/.claude` | JSON (`settings.json`) |
 | Codex | `codex` | `~/.codex` | TOML (`config.toml`) |
+| OpenCode 2 | `opencode` | `~/.config/opencode` | JSON (`opencode.json`) |
 
-You do not need both. RoboRepo manages whichever it finds and ignores the rest.
+You do not need all of them. RoboRepo manages whichever it finds and ignores the rest. OpenCode
+1.x is not supported: discovery reports its version and leaves it alone.
 
 ## What Each Harness Receives
 
@@ -41,24 +43,25 @@ Support is not all-or-nothing. Each harness declares which capabilities it can a
 delivers exactly those. A blank cell means the harness has no native equivalent, not that support is
 missing or broken.
 
-| Capability | What it delivers | Claude | Codex |
-| --- | --- | :---: | :---: |
-| `root-config` | The harness's main settings file | ✅ | ✅ |
-| `rules` | Generated global rules the agent reads every session | ✅ | ✅ |
-| `permissions` | Allow/ask/deny policy for tools and commands | ✅ | ✅ |
-| `skills` | Shared skill folders, linked into the harness | ✅ | ✅ |
-| `slash-commands` | `/command` wrappers | ✅ | ✅ |
-| `hooks` | Scripts that run on agent lifecycle events | ✅ | ✅ |
-| `mcp` | MCP server registrations | ✅ | ✅ |
-| `package-config` | Package-owned config fragments (e.g. the usage status line) | ✅ | ✅ |
-| `telemetry-capture` | Session cost/tool-call capture | ✅ | ✅ |
-| `telemetry-rate-limits` | Rate-limit windows parsed from session data | — | ✅ |
-| `telemetry-transcripts` | Reading past session transcripts | ✅ | ✅ |
-| `session-launch` | Reserved for starting a session from RoboRepo; adapter pending | ⚠️ | ⚠️ |
-| `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — |
-| `paired-skill-gate` | A shell hook that holds a plan-store write until the plan command's always-required skills are loaded (plan-suite) | ✅ | ✅ |
+| Capability | What it delivers | Claude | Codex | OpenCode |
+| --- | --- | :---: | :---: | :---: |
+| `root-config` | The harness's main settings file | ✅ | ✅ | ✅ |
+| `rules` | Generated global rules the agent reads every session | ✅ | ✅ | ✅ |
+| `permissions` | Allow/ask/deny policy for tools and commands | ✅ | ✅ | ✅ |
+| `skills` | Shared skill folders, linked into the harness | ✅ | ✅ | ✅ |
+| `slash-commands` | `/command` wrappers | ✅ | ✅ | ✅ |
+| `hooks` | Scripts that run on agent lifecycle events | ✅ | ✅ | ✅ |
+| `mcp` | MCP server registrations | ✅ | ✅ | ✅ |
+| `package-config` | Package-owned config fragments (e.g. the usage status line) | ✅ | ✅ | ✅ |
+| `telemetry-capture` | Session cost/tool-call capture | ✅ | ✅ | ✅ |
+| `telemetry-rate-limits` | Rate-limit windows parsed from session data | — | ✅ | — |
+| `telemetry-transcripts` | Reading past session transcripts | ✅ | ✅ | ✅ |
+| `session-launch` | Reserved for starting a session from RoboRepo; adapter pending | ⚠️ | ⚠️ | — |
+| `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — | ✅ |
+| `paired-skill-gate` | A shell hook that holds a plan-store write until the plan command's always-required skills are loaded (plan-suite) | ✅ | ✅ | — |
 
-Only Codex reports rate-limit windows.
+Only Codex reports rate-limit windows. OpenCode keeps no Claude-style transcript of loaded skills,
+so it has no paired-skill gate.
 Claude and Codex declare `session-launch`, but its adapter is still a stub; discovery does not add
 a session-launch control.
 
@@ -112,6 +115,57 @@ As a result:
 - **Discovery cannot invent a harness.** Only providers RoboRepo ships can be discovered. A provider
   is executable code, so configuration cannot point RoboRepo at an arbitrary module and have it run.
 
+## OpenCode
+
+OpenCode reaches Google's Gemini models through an API key, your ChatGPT subscription, your Claude
+subscription through its Claude Agent provider (which drives your local Claude Code), and
+open-weight models. RoboRepo manages what it manages for the other harnesses, and leaves models,
+providers, and sign-ins to you:
+
+| You set up in OpenCode | How |
+| --- | --- |
+| Gemini | The `google` provider with `GEMINI_API_KEY` |
+| ChatGPT | Sign in with the `openai` provider |
+| Claude | The `claude-agent` provider; run `claude auth login` first. Anthropic does not allow signing in to Claude directly in third-party tools |
+| Open-weight models | Their APIs, OpenRouter, or OpenCode's Go plan |
+
+OpenCode keeps sign-ins in its own database and accepts `{env:NAME}` in config, so no secret
+enters a file RoboRepo writes.
+
+What is different about OpenCode:
+
+- **Safeguards run in a plugin.** OpenCode runs hooks only as plugins loaded into its own process,
+  so RoboRepo installs one, `~/.config/opencode/roborepo/plugin/`, listed in `opencode.json`.
+  It runs the same push guard and write-scope check as on Claude, and answers pushes, deletes, gh
+  writes, and outside-repo access itself: allowed when they check out, refused otherwise. It never
+  leaves one of them to an unattended approval.
+- **If the plugin fails to load**, OpenCode carries on without it. Pushes, deletes, and outside-repo
+  access then ask you, and the hard denies still hold, but commands only the push guard catches
+  (`git reset --hard`, `git clean -f`, `git merge` or `git rebase` in a checkout on `main`)
+  run without a prompt. `roborepo doctor --installed` reports a plugin OpenCode did not load.
+- **`opencode run --auto` relies on the plugin.** `--auto` approves every ask a policy does not
+  require, so with the plugin missing it would approve those asks too.
+- **Repo-level OpenCode config is ignored.** RoboRepo sets `OPENCODE_CONFIG_PROJECT_DISABLE=1` in
+  OpenCode's background service, so a cloned repo cannot loosen permissions or remove the plugin.
+  OpenCode then ignores repos' `opencode.json`, `.opencode/`, `.claude/`, and `.agents/`
+  folders. Each repo's own `AGENTS.md` (or `CLAUDE.md` where a folder has none) still reaches the
+  session: the plugin adds it.
+- **Claude's global files stay out.** RoboRepo also sets `OPENCODE_DISABLE_CLAUDE_CODE=1`, so
+  `~/.claude/CLAUDE.md` and `~/.claude/skills` do not load into OpenCode; OpenCode gets its own
+  rules and skills.
+- **Launches that skip the service skip the switch.** Every launch that goes through OpenCode's
+  background service carries these settings, T3 Code's included. A `--standalone` run, or a server
+  you start by hand, does not, and loads a repo's own config: do not use `--standalone` in a repo
+  you do not trust.
+- **Keep `opencode.json` plain JSON.** OpenCode accepts comments, but RoboRepo cannot rewrite them;
+  it leaves a file with comments or trailing commas unchanged and says so. An `opencode.jsonc`
+  beside it gets a warning, since OpenCode reads both.
+- **Session titles** follow the plan stage on the first plan command in a session. Once OpenCode has
+  titled a session itself, RoboRepo leaves that title alone.
+- **The Claude Agent route is not yet verified live.** OpenCode's source gives Claude Code only
+  OpenCode's own tools, so every call passes through OpenCode's permissions and the plugin; a live
+  session through `claude-agent` has not been run yet.
+
 ## Commands
 
 ```bash
@@ -142,7 +196,7 @@ have edited are kept. The CLI commands remain available for scripted workflows.
 ## Platform Support
 
 macOS and Linux are the primary platforms and share the same install path. Windows has its own
-PowerShell installer covering both harnesses — see [Windows](../first-time-setup.md#windows).
+PowerShell installer covering every supported harness — see [Windows](../first-time-setup.md#windows).
 
 ## Gemini CLI support was retired
 

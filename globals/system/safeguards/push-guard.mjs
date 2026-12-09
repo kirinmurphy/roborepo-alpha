@@ -799,10 +799,19 @@ function manifestTemporaryLocations() {
 function usableTemporaryLocations(folders, home) {
   const bases = [home, realDirectory(home)]
   const under = (names) => bases.flatMap((base) => names.map((name) => path.join(base, name)))
-  const harnessHomes = (context.harnessHomes ?? []).map((dir) => path.basename(dir))
+  // Each harness home as given and through the real home folder, since a home need not sit
+  // directly in the home folder (~/.config/opencode).
+  const harnessHomes = (context.harnessHomes ?? [])
+    .filter((dir) => typeof dir === 'string' && path.isAbsolute(dir))
+    .flatMap((dir) => {
+      const resolved = path.resolve(dir).replace(/\/+$/, '')
+      const relative = path.relative(home, resolved)
+      const insideHome = relative && !relative.startsWith('..') && !path.isAbsolute(relative)
+      return insideHome ? bases.map((base) => path.join(base, relative)) : [resolved]
+    })
   // Folders an entry must not hold, and folders an entry must not sit inside.
-  const homes = [...bases, ...under(['.ssh', ...harnessHomes, '.roborepo'])].map((dir) => dir.split('/'))
-  const closed = under(['.ssh', ...harnessHomes])
+  const homes = [...bases, ...under(['.ssh', '.roborepo']), ...harnessHomes].map((dir) => dir.split('/'))
+  const closed = [...under(['.ssh']), ...harnessHomes]
   const managed = under(['.roborepo'])
   return folders
     .filter((folder) => typeof folder === 'string')

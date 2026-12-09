@@ -610,6 +610,16 @@ function applySelection(selected, catalog, { reconcile }) {
     if (selected.has(bundle.id)) applyBundle(bundle, rows, policy);
     else if (reconcile) removeBundle(bundle, rows);
   }
+  if (selected.has("base")) applyHostServiceSettings();
+}
+
+// Settings a harness keeps in a background service rather than a config file (the optional
+// `hostService` adapter group), applied with the base bundle whose config relies on them.
+function applyHostServiceSettings() {
+  for (const provider of listHarnessProviders()) {
+    if (typeof provider.adapters.hostService?.install !== "function" || !harnessAvailable(provider.id)) continue;
+    for (const line of provider.adapters.hostService.install()) console.log(line);
+  }
 }
 
 function applyBundle(bundle, rows, policy) {

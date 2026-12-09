@@ -331,6 +331,17 @@ import(process.argv[1] + "/scripts/harnesses/claude/index.mjs").then(async ({ cl
 ' "${repo_root}" || true
 }
 
+# Settings a harness keeps in its background service rather than a file (OpenCode's service
+# environment), removed through each provider's hostService adapter. An optional harness id scopes
+# it to one provider, for withdraw.
+remove_host_service_settings() {
+  command -v node >/dev/null 2>&1 || return 0
+  local args=(remove)
+  [[ "${dry_run}" -eq 1 ]] && args+=(--dry-run)
+  [[ -n "${1:-}" ]] && args+=("$1")
+  node "${repo_root}/scripts/cli/harness-host-service.mjs" "${args[@]}" || true
+}
+
 # The list of repositories whose own hooks agent Git commands may run (`roborepo git trust`). It
 # sits beside the agent Git hooks in the harness home, which uninstall and withdraw remove.
 remove_trusted_git_hooks() {

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { runGitProcessSync } from "../../modules/repositories/git-exec.mjs";
 import { stateDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir } from "./state-paths.mjs";
 import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measureLog } from "../../modules/retention/index.mjs";
@@ -24,6 +25,30 @@ import { normalizeGitRemote, localRepositoryIdForRoot } from "../../modules/repo
 
 const SCHEMA_VERSION = 3;
 
+// Stats for a harness whose hook input names no transcript file because its sessions live in a
+// database (manifest extensions.app.transcriptFormat other than "jsonl"): the provider's own
+// transcripts adapter locates and reads the session. Only such a harness pays for loading the
+// registry; every JSONL harness returns before it, keeping this hot path's import graph small.
+async function providerSessionStats(harness, sessionId) {
+  if (!sessionId || typeof harness !== "string" || !/^[a-z][a-z0-9-]*$/.test(harness)) return null;
+  let format;
+  try {
+    const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "globals", "harnesses", harness, "provider.json");
+    format = JSON.parse(fs.readFileSync(manifestPath, "utf8")).extensions?.app?.transcriptFormat;
+  } catch {
+    return null;
+  }
+  if (!format || format === "jsonl") return null;
+  try {
+    const { getHarnessProvider } = await import("../harnesses/registry.mjs");
+    const transcripts = getHarnessProvider(harness).adapters.transcripts;
+    const located = transcripts?.locate(sessionId);
+    return located ? transcripts.parse(located, { sessionId }).stats : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function telemetryCaptureCommand(args) {
   const options = parseCaptureArgs(args);
   const state = readTelemetryState();
@@ -38,7 +63,9 @@ export async function telemetryCaptureCommand(args) {
   const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
   const sessionId = input.session_id || input.conversation_id || null;
   const transcriptPath = input.transcript_path || input.transcriptPath || null;
-  const stats = transcriptStats(transcriptPath, { sessionId, collectorDir: telemetryCollectorDir });
+  const stats = transcriptPath
+    ? transcriptStats(transcriptPath, { sessionId, collectorDir: telemetryCollectorDir })
+    : await providerSessionStats(options.harness, sessionId);
   const event = options.event || input.hook_event_name || input.hookEventName || "unknown";
   const tool = toolMetadata(input);
   // Raw command text never leaves this function scope — classifyCommand() only returns a

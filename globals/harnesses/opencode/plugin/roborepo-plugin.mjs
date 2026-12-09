@@ -1,0 +1,556 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { deleteTargets } from './delete-targets.mjs'
+
+// RoboRepo's OpenCode plugin. OpenCode runs hooks only as in-process plugins, so this one module
+// carries every RoboRepo hook there:
+//
+//   - Safeguards: push and write-scope decisions come from the harness-neutral core, run through
+//     the bridge (safeguards/bridge.mjs) in a child process. The plugin adds only the narrow checks
+//     below (identity variables present, delete paths inside the repo, which tool raised an
+//     outside-repo request).
+//   - Agent shells: the environment from this plugin's options (core.hooksPath for the git pre-push
+//     backstop, and the GitHub bot identity when that package is on).
+//   - Repo instructions: OpenCode runs with project config off, which also drops each repo's
+//     AGENTS.md or CLAUDE.md; the plugin adds them back as session instruction entries.
+//   - Everything else (telemetry, session titles, the output minimizer) runs the command hooks
+//     listed in the hooks sidecar (roborepo/hooks.json, Claude's event vocabulary) with
+//     Claude-shaped input on stdin, and applies their output.
+//
+// The plugin never answers `ask`: it cannot tell a person at the keyboard from an unattended
+// `opencode run --auto`, which approves any ask a policy did not mark as required. For the guarded
+// requests (git push, gh writes, rm and git rm, outside-repo access), which render as static asks,
+// it always answers allow or deny. It never loosens a deny.
+//
+// Built by createRoborepoPlugin from injected dependencies, so a check can drive it with a stub
+// host; index.mjs wires the real ones.
+
+const GUARDED_PROJECT_FILES = ['opencode\\.jsonc?', '\\.opencode/.+']
+const READ_TOOLS = new Set(['read', 'glob', 'grep'])
+const HOOK_TIMEOUT_MS = 10000
+const PENDING_SHELL_MS = 60000
+const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG_DIR']
+
+// deps:
+//   options        the plugin entry's options from opencode.json: { env, repoWriteBoundary,
+//                  temporaryLocations }
+//   bridgeDecision the bridge's function, or null when the safeguards folder could not load
+//   nodePath       the Node executable the core runs in; null when none was found, which denies
+//                  every guarded call; omitted, the bridge's default (this process)
+//   coreDir        the safeguards folder
+//   gitHooksDir    the git-hooks folder the backstop runs from
+//   hooksFile      the hooks sidecar
+//   statusFile     where setup records what this OpenCode release offers, for doctor
+//   home           the home folder
+//   runHook        (command, inputText, { cwd }) => Promise<stdout text>; a failure rejects
+//   log            (message) => void
+//   timeLimitMs    the core's time limit
+export function createRoborepoPlugin(deps) {
+  const home = deps.home ?? os.homedir()
+  const options = deps.options ?? {}
+  const shellEnv = stringValues(options.env)
+  const boundary = typeof options.repoWriteBoundary === 'string' ? options.repoWriteBoundary : 'ask'
+  const temporaryLocations = (Array.isArray(options.temporaryLocations) ? options.temporaryLocations : [])
+    .filter((p) => typeof p === 'string')
+    .map((p) => expandHome(p, home))
+  const log = deps.log ?? (() => {})
+  const runHook = deps.runHook ?? runCommandHook
+  const context = {
+    gitHooksDir: deps.gitHooksDir,
+    backstopWired: backstopWired(shellEnv, deps.gitHooksDir, home),
+    shellIdentity: 'environment',
+    harnessHomes: [path.join(home, '.claude'), path.join(home, '.codex'), path.join(home, '.config', 'opencode')],
+    temporaryLocationsFor: 'opencode',
+    guardedProjectFiles: GUARDED_PROJECT_FILES,
+  }
+  const identityComplete = identityVariablesComplete(shellEnv)
+  const callTools = new BoundedMap(500)
+  const pendingShells = []
+  const sessions = new Map()
+
+  async function decide(request) {
+    if (!deps.bridgeDecision) {
+      return { decision: 'deny', reason: `roborepo: the safeguards folder ${deps.coreDir} could not load, so this call cannot be checked and is blocked. Run \`roborepo update\`.` }
+    }
+    // OpenCode's own process is not Node, so the core needs a Node from PATH to run in.
+    if (deps.nodePath === null) {
+      return { decision: 'deny', reason: 'roborepo: no `node` on the PATH OpenCode runs with, so the safeguards core cannot run and this call is blocked. Put Node on that PATH (for the background service: opencode service set env PATH ...), then restart OpenCode.' }
+    }
+    return deps.bridgeDecision({ request }, {
+      toRequest: (event) => event.request,
+      context,
+      harness: 'OpenCode',
+      acceptsAsk: false,
+      coreDir: deps.coreDir,
+      env: shellEnv,
+      ...(deps.nodePath ? { nodePath: deps.nodePath } : {}),
+      ...(deps.timeLimitMs ? { timeLimitMs: deps.timeLimitMs } : {}),
+    })
+  }
+
+  function readHooks(event) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(deps.hooksFile, 'utf8'))
+      const entries = parsed?.hooks?.[event]
+      return Array.isArray(entries) ? entries : []
+    } catch {
+      return []
+    }
+  }
+
+  // Runs the sidecar's handlers for one event, in order, and returns their parsed outputs. A handler
+  // that fails, times out, or prints no JSON is skipped: these hooks guard nothing.
+  async function runSidecar(event, input, { matcher = '', cwd } = {}) {
+    const outputs = []
+    for (const entry of readHooks(event)) {
+      if (!matches(entry.matcher, matcher)) continue
+      for (const handler of Array.isArray(entry.hooks) ? entry.hooks : []) {
+        if (handler?.type !== 'command' || typeof handler.command !== 'string') continue
+        try {
+          const stdout = await runHook(handler.command, JSON.stringify({ ...input, hook_event_name: event }), { cwd })
+          const text = String(stdout ?? '').trim()
+          if (!text) continue
+          try {
+            outputs.push(JSON.parse(text))
+          } catch {
+            // Plain-text output carries nothing the plugin applies.
+          }
+        } catch (error) {
+          log(`roborepo: hook skipped (${event}: ${handler.command}): ${error?.message ?? error}`)
+        }
+      }
+    }
+    return outputs
+  }
+
+  async function sessionInfo(sessionID) {
+    if (!deps.getSession) return null
+    try {
+      const info = await deps.getSession(sessionID)
+      return info && typeof info === 'object' ? (info.data ?? info) : null
+    } catch {
+      return null
+    }
+  }
+
+  async function sessionDirectory(sessionID) {
+    const info = await sessionInfo(sessionID)
+    const dir = info?.location?.directory ?? info?.directory
+    return typeof dir === 'string' && dir ? dir : null
+  }
+
+  // --- tool.execute.before / after ------------------------------------------------------------
+
+  async function toolBefore(event) {
+    if (typeof event?.id === 'string' && typeof event.tool === 'string') callTools.set(event.id, { tool: event.tool, input: event.input })
+    const cwd = (await sessionDirectory(event?.sessionID)) ?? undefined
+    await runSidecar('PreToolUse', toolHookInput(event, cwd), { matcher: event?.tool ?? '', cwd })
+  }
+
+  async function toolAfter(event) {
+    const cwd = (await sessionDirectory(event?.sessionID)) ?? undefined
+    await runSidecar('PostToolUse', toolHookInput(event, cwd), { matcher: event?.tool ?? '', cwd })
+  }
+
+  // --- shell.create.before --------------------------------------------------------------------
+
+  // Adds the agent-shell environment, then runs the ShellRewrite hooks (the output minimizer) on
+  // the command. This runs before the call's permission check, so the guard judges the command
+  // that will run. A rewrite hook's deny (watch or verbose flags) stops the command.
+  async function shellCreateBefore(event) {
+    if (!event || typeof event !== 'object') return
+    event.env = { ...(event.env ?? {}), ...shellEnv }
+    if (typeof event.command === 'string' && event.command) {
+      const input = { tool_name: 'Bash', tool_input: { command: event.command }, cwd: event.cwd }
+      for (const output of await runSidecar('ShellRewrite', input, { matcher: 'Bash', cwd: event.cwd })) {
+        const specific = output?.hookSpecificOutput
+        if (specific?.permissionDecision === 'deny') throw new Error(specific.permissionDecisionReason || 'roborepo: this command was refused')
+        const next = specific?.updatedInput?.command
+        if (typeof next === 'string' && next) event.command = next
+      }
+    }
+    const now = Date.now()
+    pendingShells.push({ command: event.command, cwd: event.cwd, at: now })
+    while (pendingShells.length && (pendingShells.length > 50 || now - pendingShells[0].at > PENDING_SHELL_MS)) pendingShells.shift()
+  }
+
+  // The full command and folder behind a shell permission request. OpenCode's request lists each
+  // sub-command; the shell it is about to run was recorded just before by shell.create.before.
+  // Neither carries the other's id, so every recent shell whose command holds these sub-commands is
+  // returned, and the caller needs all of them to pass: two sessions can run one command in
+  // different folders at once.
+  async function shellCalls(event) {
+    const resources = (event.resources ?? []).filter((r) => typeof r === 'string')
+    const sessionDir = await sessionDirectory(event.sessionID)
+    const pending = new Map()
+    for (const shell of pendingShells) {
+      if (typeof shell.command !== 'string' || !resources.every((r) => shell.command.includes(r))) continue
+      const call = { command: shell.command, cwd: shell.cwd ?? sessionDir ?? process.cwd() }
+      pending.set(JSON.stringify(call), call)
+    }
+    if (pending.size) return [...pending.values()]
+    const call = callTools.get(event.source?.id)
+    const input = call?.input ?? {}
+    const command = typeof input.command === 'string' && input.command ? input.command : resources.join(' && ')
+    const base = sessionDir ?? process.cwd()
+    const workdir = typeof input.workdir === 'string' ? input.workdir : typeof input.cwd === 'string' ? input.cwd : null
+    return [{ command, cwd: workdir ? path.resolve(base, workdir) : base }]
+  }
+
+  // --- permission.evaluate --------------------------------------------------------------------
+
+  async function permissionEvaluate(event) {
+    if (!event || typeof event !== 'object' || event.effect === 'deny') return
+    let answer
+    try {
+      answer = await evaluate(event)
+    } catch (error) {
+      answer = { decision: 'deny', reason: `roborepo: the OpenCode plugin failed while checking this call (${error?.message ?? error}), so it is blocked.` }
+    }
+    if (!answer) return
+    event.effect = answer.decision
+    if (answer.reason) event.message = answer.reason
+  }
+
+  async function evaluate(event) {
+    if (event.action === 'shell') return evaluateShell(event)
+    if (event.action === 'read' || event.action === 'edit') return evaluateFile(event)
+    if (event.action === 'external_directory') return evaluateOutside(event)
+    return null
+  }
+
+  async function evaluateShell(event) {
+    const answers = []
+    for (const call of await shellCalls(event)) {
+      const answer = await evaluateShellCall(event, call)
+      if (answer?.decision === 'deny') return answer
+      answers.push(answer)
+    }
+    return answers.every(Boolean) ? answers[0] : null
+  }
+
+  async function evaluateShellCall(event, { command, cwd }) {
+    const core = await decide({ kind: 'shell', command, cwd, sandboxBypassRequested: false })
+    if (core && core.decision !== 'allow') return core
+    const guarded = event.effect === 'ask' ? guardedKinds(event.resources ?? []) : null
+    if (!guarded || guarded.kinds.size === 0) return core
+    if (guarded.other.length) {
+      return deny(`roborepo: \`${guarded.other[0]}\` runs in the same command as a ${[...guarded.kinds].join(' and ')}, which RoboRepo checks only on its own. Run it as a separate command.`)
+    }
+    if (guarded.kinds.has('push') && core?.decision !== 'allow') {
+      return deny(context.backstopWired
+        ? 'roborepo: this push could not be verified as a push to a non-protected branch, and OpenCode cannot ask you to confirm it. Push it yourself.'
+        : 'roborepo: agent shells in OpenCode do not route git through the pre-push check, so this push cannot be verified. Push it yourself.')
+    }
+    if (guarded.kinds.has('github') && !identityComplete) {
+      return deny('roborepo: agent shells in OpenCode do not act as the GitHub bot account (its package is off or incomplete), so this gh command would act as your own account. Run it yourself.')
+    }
+    if (guarded.kinds.has('delete')) {
+      if (guarded.movesFolder) return deny('roborepo: this delete follows a `cd`, so its paths cannot be placed. Run it on its own, with paths from the current folder.')
+      const read = guarded.deletes.map((text) => deleteTargets(text, { cwd, home }))
+      const unreadable = read.find((result) => result.unreadable)
+      if (unreadable) return deny(`roborepo: cannot tell what \`${unreadable.unreadable}\` deletes: the shell still has to expand it. Write each path out in full, or delete it yourself.`)
+      const roots = deletableFolders((await sessionDirectory(event.sessionID)) ?? cwd)
+      const outside = read.flatMap((result) => result.targets).find((target) => !roots.some((dir) => inLocation(dir, target)))
+      if (outside) return deny(`roborepo: this delete reaches ${outside}, outside the current repo and the temporary folders, and OpenCode cannot ask you to confirm it. Delete it yourself.`)
+    }
+    return { decision: 'allow', reason: core?.reason ?? 'roborepo: checked by the RoboRepo plugin.' }
+  }
+
+  async function evaluateFile(event) {
+    const kind = event.action === 'read' ? 'file-read' : 'file-write'
+    const cwd = (await sessionDirectory(event.sessionID)) ?? process.cwd()
+    let strictest = null
+    for (const resource of event.resources ?? []) {
+      if (typeof resource !== 'string' || !resource || resource === '*') continue
+      const answer = await decide({ kind, filePath: resource, cwd })
+      // The core leaves a write to a file that decides what the agent may do to the harness's own
+      // prompts. OpenCode's would be an ask that --auto approves, so the plugin refuses it.
+      if (!answer && kind === 'file-write' && guardedProjectFile(resource)) {
+        return deny(`roborepo: ${resource} is OpenCode or Git configuration that decides what agents may do, so agents may not write it. Edit it yourself.`)
+      }
+      if (!answer) continue
+      if (answer.decision === 'deny') return answer
+      strictest ??= answer
+    }
+    return strictest
+  }
+
+  async function evaluateOutside(event) {
+    const call = callTools.get(event.source?.id)
+    const kind = call && READ_TOOLS.has(call.tool) ? 'file-read' : 'file-write'
+    const cwd = (await sessionDirectory(event.sessionID)) ?? process.cwd()
+    const resources = (event.resources ?? []).filter((r) => typeof r === 'string' && r)
+    if (!resources.length) return null
+    for (const resource of resources) {
+      if (resource === '*') {
+        if (boundary === 'allow') continue
+        return deny('roborepo: OpenCode could not tell which folders this command reaches, so it cannot be checked against the repo boundary. Run it yourself or rewrite it so the paths are plain.')
+      }
+      const dir = resource.replace(/[\\/]\*$/, '')
+      const answer = await decide({ kind, filePath: dir, cwd })
+      if (answer?.decision === 'allow') continue
+      if (answer?.decision === 'deny') return answer
+      if (!answer && boundary === 'allow') continue
+      return deny(`roborepo: ${dir} is outside the repo this session works in${kind === 'file-read' ? '' : ' (writes stay inside the current checkout)'}, and OpenCode cannot ask you to confirm it. Do it yourself, or change "repo-write-boundary" in RoboRepo's permissions.`)
+    }
+    return { decision: 'allow', reason: 'roborepo: inside the repo family or a temporary folder.' }
+  }
+
+  // Where a delete may land: the repo the session works in (never one the command moved to) and the
+  // temporary folders, each as its links resolve, since delete targets are resolved too.
+  function deletableFolders(sessionDir) {
+    const root = repositoryRoot(sessionDir)
+    return [...(root ? [root] : []), ...temporaryLocations, os.tmpdir()].flatMap((dir) => [dir, realDirectory(dir)])
+  }
+
+  // --- session.prompt / idle ------------------------------------------------------------------
+
+  async function sessionPrompt(event) {
+    const sessionID = event?.sessionID
+    if (typeof sessionID !== 'string') return
+    const info = await sessionInfo(sessionID)
+    const cwd = info?.location?.directory ?? info?.directory ?? undefined
+    if (!sessions.has(sessionID)) {
+      sessions.set(sessionID, { started: Date.now() })
+      if (sessions.size > 500) sessions.delete(sessions.keys().next().value)
+      await addRepoInstructions(sessionID, cwd)
+      await runSidecar('SessionStart', { session_id: sessionID, cwd, source: 'startup' }, { matcher: 'startup', cwd })
+    }
+    const prompt = typeof event.prompt === 'string' ? event.prompt : typeof event.prompt?.text === 'string' ? event.prompt.text : ''
+    const title = typeof info?.title === 'string' && info.title.trim() ? info.title : undefined
+    const outputs = await runSidecar('UserPromptSubmit', { session_id: sessionID, cwd, prompt, ...(title ? { session_title: title } : {}) }, { cwd })
+    const nextTitle = outputs.map((output) => output?.hookSpecificOutput?.sessionTitle).find((value) => typeof value === 'string' && value)
+    if (nextTitle && deps.updateSession) {
+      try {
+        await deps.updateSession({ sessionID, title: nextTitle })
+      } catch (error) {
+        log(`roborepo: could not set the session title (${error?.message ?? error})`)
+      }
+    }
+  }
+
+  async function sessionIdle(event) {
+    const sessionID = event?.sessionID
+    if (typeof sessionID !== 'string' || event.background === true) return
+    const cwd = (await sessionDirectory(sessionID)) ?? undefined
+    await runSidecar('Stop', { session_id: sessionID, cwd }, { cwd })
+  }
+
+  // Each folder from the repo root down to the session's folder: its AGENTS.md, or CLAUDE.md where
+  // it has none, as OpenCode itself reads them with project config on. Nearest folder last.
+  async function addRepoInstructions(sessionID, cwd) {
+    if (!deps.putInstruction || typeof cwd !== 'string') return
+    for (const file of repoInstructionFiles(cwd)) {
+      try {
+        const text = fs.readFileSync(file.path, 'utf8')
+        await deps.putInstruction({ sessionID, key: instructionKey(file.relative), value: `Instructions from ${file.relative} in this repo:\n\n${text}` })
+      } catch (error) {
+        log(`roborepo: could not add ${file.path} to the session (${error?.message ?? error})`)
+      }
+    }
+  }
+
+  return {
+    context,
+    hooks: {
+      'tool.execute.before': toolBefore,
+      'tool.execute.after': toolAfter,
+      'shell.create.before': shellCreateBefore,
+      'permission.evaluate': permissionEvaluate,
+      'session.prompt': sessionPrompt,
+      'session.experimental.idle': sessionIdle,
+    },
+  }
+}
+
+// The instruction files for a session folder: [{ path, relative }], repo root first.
+export function repoInstructionFiles(cwd) {
+  const root = repositoryRoot(cwd)
+  if (!root) return []
+  const folders = []
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    folders.unshift(dir)
+    if (dir === root || path.dirname(dir) === dir) break
+  }
+  if (folders[0] !== root) return []
+  return folders.flatMap((dir) => {
+    const name = ['AGENTS.md', 'CLAUDE.md'].find((file) => isFile(path.join(dir, file)))
+    return name ? [{ path: path.join(dir, name), relative: path.relative(root, path.join(dir, name)) || name }] : []
+  })
+}
+
+function deny(reason) {
+  return { decision: 'deny', reason }
+}
+
+// OpenCode accepts instruction entry keys matching ^[a-z0-9][a-z0-9._-]*$ (seen live in 2.4.6:
+// "roborepo:AGENTS.md" was refused), so a file's path becomes "roborepo-sub-claude.md".
+export function instructionKey(relativePath) {
+  return `roborepo-${relativePath.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')}`
+}
+
+function guardedProjectFile(target) {
+  const normalized = target.split(path.sep).join('/')
+  if (normalized.split('/').includes('.git')) return true
+  return GUARDED_PROJECT_FILES.some((pattern) => new RegExp(`(?:^|/)${pattern}$`, 'i').test(normalized))
+}
+
+function toolHookInput(event, cwd) {
+  return {
+    session_id: event?.sessionID,
+    cwd,
+    tool_name: event?.tool,
+    tool_input: event?.input ?? {},
+    tool_use_id: event?.id,
+  }
+}
+
+// Which guarded commands a shell request holds, from its sub-commands as OpenCode lists them.
+function guardedKinds(resources) {
+  const kinds = new Set()
+  const deletes = []
+  const other = []
+  let movesFolder = false
+  for (const resource of resources) {
+    if (typeof resource !== 'string') continue
+    const words = resource.trim().split(/\s+/)
+    if (words[0] === 'git' && words[1] === 'push') kinds.add('push')
+    else if (words[0] === 'gh') kinds.add('github')
+    else if (words[0] === 'rm') { kinds.add('delete'); deletes.push(resource.trim()) }
+    else if (words[0] === 'git' && words[1] === 'rm') { kinds.add('delete'); deletes.push(resource.trim()) }
+    else if (words[0] === 'cd') movesFolder = true
+    else other.push(resource)
+  }
+  return { kinds, deletes, other, movesFolder }
+}
+
+function realDirectory(dir) {
+  try {
+    return fs.realpathSync(dir)
+  } catch {
+    return dir
+  }
+}
+
+function expandHome(p, home) {
+  if (p === '~') return home
+  return p.startsWith('~/') ? path.join(home, p.slice(2)) : p
+}
+
+// A location may hold `*` for one folder name, as the temporary locations do.
+function inLocation(location, target) {
+  const want = path.resolve(location).split(path.sep)
+  const have = path.resolve(target).split(path.sep)
+  if (have.length < want.length) return false
+  return want.every((part, i) => part === '*' ? have[i] !== '' : part === have[i])
+}
+
+function repositoryRoot(start) {
+  if (typeof start !== 'string' || !start) return null
+  let dir = path.resolve(start)
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.git'))) return dir
+    const up = path.dirname(dir)
+    if (up === dir) return null
+    dir = up
+  }
+}
+
+function isFile(p) {
+  try {
+    return fs.statSync(p).isFile()
+  } catch {
+    return false
+  }
+}
+
+function matches(matcher, value) {
+  if (!matcher || matcher === '*') return true
+  try {
+    return new RegExp(`^(?:${matcher})$`).test(value)
+  } catch {
+    return matcher === value
+  }
+}
+
+function stringValues(env) {
+  if (!env || typeof env !== 'object') return {}
+  return Object.fromEntries(Object.entries(env).filter(([, value]) => typeof value === 'string'))
+}
+
+// The backstop is wired when the shell environment points core.hooksPath at the git-hooks folder.
+export function backstopWired(env, gitHooksDir, home = os.homedir()) {
+  const count = Number(env.GIT_CONFIG_COUNT)
+  if (!(count >= 1) || env.GIT_CONFIG_KEY_0 !== 'core.hooksPath' || !gitHooksDir) return false
+  const value = env.GIT_CONFIG_VALUE_0
+  return typeof value === 'string' && path.resolve(expandHome(value, home)) === path.resolve(gitHooksDir)
+}
+
+// The GitHub identity package's full set: an include of the bot's Git settings, its gh config
+// folder, and the person's tokens cleared, so gh cannot fall back to the person's account.
+export function identityVariablesComplete(env) {
+  return Number(env.GIT_CONFIG_COUNT) >= 2
+    && env.GIT_CONFIG_KEY_1 === 'include.path'
+    && IDENTITY_VARIABLES.every((name) => typeof env[name] === 'string' && env[name] !== '')
+    && env.GH_TOKEN === '' && env.GITHUB_TOKEN === ''
+}
+
+// The first `node` executable on PATH, or null.
+export function findNode(env = process.env) {
+  const names = process.platform === 'win32' ? ['node.exe', 'node.cmd'] : ['node']
+  for (const dir of String(env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+    for (const name of names) {
+      const candidate = path.join(dir, name)
+      try {
+        fs.accessSync(candidate, fs.constants.X_OK)
+        if (fs.statSync(candidate).isFile()) return candidate
+      } catch {
+        // Not here; keep looking.
+      }
+    }
+  }
+  return null
+}
+
+// Runs one command hook with its input on stdin and resolves with its stdout.
+export function runCommandHook(command, input, { cwd, timeoutMs = HOOK_TIMEOUT_MS } = {}) {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (fn, value) => { if (!settled) { settled = true; clearTimeout(timer); fn(value) } }
+    let child
+    try {
+      child = spawn(command, { shell: true, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    } catch (error) {
+      reject(error)
+      return
+    }
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      finish(reject, new Error(`timed out after ${timeoutMs} ms`))
+    }, timeoutMs)
+    let stdout = ''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.on('error', (error) => finish(reject, error))
+    child.on('close', (code) => (code === 0 ? finish(resolve, stdout) : finish(reject, new Error(`exited with ${code}`))))
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+  })
+}
+
+class BoundedMap extends Map {
+  constructor(limit) {
+    super()
+    this.limit = limit
+  }
+
+  set(key, value) {
+    super.delete(key)
+    super.set(key, value)
+    if (this.size > this.limit) super.delete(this.keys().next().value)
+    return this
+  }
+}

@@ -74,6 +74,7 @@ if [[ -f "${state_file}" ]]; then
 fi
 
 remove_mcp_servers
+remove_host_service_settings
 remove_preset_state
 remove_rules_state
 remove_install_backups

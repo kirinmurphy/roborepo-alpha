@@ -21,7 +21,8 @@
           "name": "tighten",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]

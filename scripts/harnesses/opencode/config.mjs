@@ -1,0 +1,202 @@
+// OpenCode's root config, ~/.config/opencode/opencode.json: merge, path edits, and MCP servers.
+// Text in, text out; callers write through their own tracked writers.
+//
+// OpenCode reads the file as JSONC, but RoboRepo's editors write plain JSON and cannot keep
+// comments or trailing commas. A file holding either is refused: left unchanged, with a message,
+// rather than rewritten without them.
+//
+// RoboRepo owns three things in this file: the `permissions` and `policies` lists, which each
+// permission render replaces whole, and its own plugin entry in `plugins`
+// ({ package: "./roborepo/plugin", options: { env } }). The plugin entry's `options.env` is the
+// environment the plugin adds to agent shells; packages reach it through the virtual key path
+// ["agentShellEnv", NAME], so a config-patch needs no way to address an array entry.
+
+export const ROBOREPO_PLUGIN_PACKAGE = "./roborepo/plugin";
+export const AGENT_SHELL_ENV_KEY = "agentShellEnv";
+
+// Parses the file strictly. `refusal` is set, and `value` null, for text OpenCode would read
+// (JSONC) but RoboRepo cannot rewrite faithfully.
+export function readOpencodeConfig(text) {
+  if (!text || !text.trim()) return { value: {}, refusal: null };
+  try {
+    const value = JSON.parse(text);
+    if (!isPlainObject(value)) return { value: null, refusal: "it is not a JSON object" };
+    return { value, refusal: null };
+  } catch {
+    return { value: null, refusal: "it has comments, trailing commas, or other syntax plain JSON does not allow" };
+  }
+}
+
+export function refusalMessage(refusal, target = "opencode.json") {
+  return `roborepo: left ${target} unchanged: ${refusal}. RoboRepo writes plain JSON and would drop them; remove them, then run roborepo update.`;
+}
+
+function render(value) {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+function isPlainObject(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+// The index of RoboRepo's plugin entry in `plugins`, or -1.
+export function roborepoPluginIndex(config) {
+  if (!Array.isArray(config?.plugins)) return -1;
+  return config.plugins.findIndex((entry) => isPlainObject(entry) && entry.package === ROBOREPO_PLUGIN_PACKAGE);
+}
+
+export function roborepoPluginEnv(config) {
+  const index = roborepoPluginIndex(config);
+  const env = index === -1 ? null : config.plugins[index].options?.env;
+  return isPlainObject(env) ? env : {};
+}
+
+// Git reads exactly GIT_CONFIG_COUNT of the GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n pairs.
+function reconcileGitConfigCount(env) {
+  let count = 0;
+  while (typeof env[`GIT_CONFIG_KEY_${count}`] === "string" && typeof env[`GIT_CONFIG_VALUE_${count}`] === "string") count += 1;
+  if (count === 0 && env.GIT_CONFIG_COUNT === undefined) return;
+  env.GIT_CONFIG_COUNT = String(count);
+}
+
+// The baseline merged into the person's file: their keys win, except the lists RoboRepo owns and
+// its plugin entry, whose environment gains any baseline variable it lacks. Returns the local text
+// unchanged, after a message on stderr, when it cannot be rewritten faithfully.
+export function mergeOpencodeConfig(repoText, localText, { warn = (message) => console.error(message) } = {}) {
+  const repo = readOpencodeConfig(repoText).value ?? {};
+  const local = readOpencodeConfig(localText);
+  if (local.refusal) {
+    warn(refusalMessage(local.refusal));
+    return localText;
+  }
+  const merged = { ...repo, ...local.value };
+  for (const key of ["permissions", "policies"]) {
+    if (repo[key] !== undefined) merged[key] = repo[key];
+  }
+  if (isPlainObject(repo.mcp) || isPlainObject(local.value.mcp)) {
+    const servers = { ...(repo.mcp?.servers ?? {}), ...(local.value.mcp?.servers ?? {}) };
+    merged.mcp = { ...(repo.mcp ?? {}), ...(local.value.mcp ?? {}), ...(Object.keys(servers).length ? { servers } : {}) };
+  }
+  const repoIndex = roborepoPluginIndex(repo);
+  if (repoIndex !== -1) {
+    const plugins = Array.isArray(local.value.plugins) ? [...local.value.plugins] : [];
+    const localIndex = roborepoPluginIndex({ plugins });
+    const base = repo.plugins[repoIndex];
+    const existing = localIndex === -1 ? {} : plugins[localIndex];
+    const env = { ...(base.options?.env ?? {}), ...roborepoPluginEnv({ plugins }) };
+    reconcileGitConfigCount(env);
+    const entry = { ...base, ...existing, options: { ...(base.options ?? {}), ...(existing.options ?? {}), env } };
+    if (localIndex === -1) plugins.push(entry);
+    else plugins[localIndex] = entry;
+    merged.plugins = plugins;
+  }
+  return render(merged);
+}
+
+// --- path edits (config-edit capability) -----------------------------------------------------
+
+function parseForEdit(text) {
+  const { value, refusal } = readOpencodeConfig(text);
+  if (refusal) throw new Error(refusalMessage(refusal));
+  return value;
+}
+
+function isAgentShellPath(keyPath) {
+  return keyPath[0] === AGENT_SHELL_ENV_KEY && keyPath.length === 2;
+}
+
+function get(text, keyPath) {
+  let node = parseForEdit(text);
+  if (isAgentShellPath(keyPath)) {
+    const env = roborepoPluginEnv(node);
+    return Object.hasOwn(env, keyPath[1]) ? { found: true, value: env[keyPath[1]] } : { found: false, value: undefined };
+  }
+  for (const key of keyPath) {
+    if (!isPlainObject(node) || !Object.hasOwn(node, key)) return { found: false, value: undefined };
+    node = node[key];
+  }
+  return { found: true, value: node };
+}
+
+function set(text, keyPath, value) {
+  const root = parseForEdit(text);
+  if (isAgentShellPath(keyPath)) {
+    if (!Array.isArray(root.plugins)) root.plugins = [];
+    let index = roborepoPluginIndex(root);
+    if (index === -1) {
+      root.plugins.push({ package: ROBOREPO_PLUGIN_PACKAGE });
+      index = root.plugins.length - 1;
+    }
+    const entry = root.plugins[index];
+    entry.options = isPlainObject(entry.options) ? entry.options : {};
+    entry.options.env = isPlainObject(entry.options.env) ? entry.options.env : {};
+    entry.options.env[keyPath[1]] = value;
+    return render(root);
+  }
+  let node = root;
+  for (const key of keyPath.slice(0, -1)) {
+    if (!Object.hasOwn(node, key)) node[key] = {};
+    if (!isPlainObject(node[key])) throw new Error(`cannot set ${keyPath.join(".")}: ${key} is not an object`);
+    node = node[key];
+  }
+  node[keyPath.at(-1)] = value;
+  return render(root);
+}
+
+// Removes the key, then any parent object the removal left empty. RoboRepo's plugin entry itself
+// is never removed this way: it loads the safeguards whatever packages are on.
+function remove(text, keyPath) {
+  const root = parseForEdit(text);
+  if (isAgentShellPath(keyPath)) {
+    const index = roborepoPluginIndex(root);
+    const env = index === -1 ? null : root.plugins[index].options?.env;
+    if (!isPlainObject(env) || !Object.hasOwn(env, keyPath[1])) return text;
+    delete env[keyPath[1]];
+    if (Object.keys(env).length === 0) delete root.plugins[index].options.env;
+    if (Object.keys(root.plugins[index].options).length === 0) delete root.plugins[index].options;
+    return render(root);
+  }
+  const chain = [root];
+  for (const key of keyPath.slice(0, -1)) {
+    const next = chain.at(-1)[key];
+    if (!isPlainObject(next)) return text;
+    chain.push(next);
+  }
+  const parent = chain.at(-1);
+  if (!Object.hasOwn(parent, keyPath.at(-1))) return text;
+  delete parent[keyPath.at(-1)];
+  for (let depth = chain.length - 1; depth > 0; depth -= 1) {
+    if (Object.keys(chain[depth]).length > 0) break;
+    delete chain[depth - 1][keyPath[depth - 1]];
+  }
+  return render(root);
+}
+
+export const opencodeConfigEdit = Object.freeze({ get, set, delete: remove });
+
+// --- MCP servers (mcp.servers.<name>) --------------------------------------------------------
+
+function isHttpUrl(value) {
+  return /^https?:\/\//i.test(value);
+}
+
+export function opencodeMcpServer(spec) {
+  return isHttpUrl(spec.commandOrUrl)
+    ? { type: "remote", url: spec.commandOrUrl }
+    : { type: "local", command: [spec.commandOrUrl, ...(spec.args ?? [])] };
+}
+
+export function listOpencodeMcpServers(text) {
+  const { value } = readOpencodeConfig(text);
+  return Object.keys(value?.mcp?.servers ?? {});
+}
+
+export function addOpencodeMcpServer(text, spec) {
+  if (listOpencodeMcpServers(text).includes(spec.name)) return { changed: false, content: text };
+  return { changed: true, content: set(text, ["mcp", "servers", spec.name], opencodeMcpServer(spec)) };
+}
+
+export function removeOpencodeMcpServer(text, name) {
+  if (!listOpencodeMcpServers(text).includes(name)) return { changed: false, content: text };
+  return { changed: true, content: remove(text, ["mcp", "servers", name]) };
+}

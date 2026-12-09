@@ -53,6 +53,38 @@
     },
     {
       "type": "config-patch",
+      "harness": "opencode",
+      "label": "Bot's Git settings, GitHub bot config directory, without your exported tokens",
+      "patches": [
+        {
+          "op": "set",
+          "path": ["agentShellEnv", "GIT_CONFIG_KEY_1"],
+          "value": "include.path"
+        },
+        {
+          "op": "set",
+          "path": ["agentShellEnv", "GIT_CONFIG_VALUE_1"],
+          "value": "${package-runtime:gitconfig}"
+        },
+        {
+          "op": "set",
+          "path": ["agentShellEnv", "GH_CONFIG_DIR"],
+          "value": "${roborepo-state:github-agent/gh}"
+        },
+        {
+          "op": "set",
+          "path": ["agentShellEnv", "GH_TOKEN"],
+          "value": ""
+        },
+        {
+          "op": "set",
+          "path": ["agentShellEnv", "GITHUB_TOKEN"],
+          "value": ""
+        }
+      ]
+    },
+    {
+      "type": "config-patch",
       "harness": "codex",
       "label": "Bot's Git settings, GitHub bot config directory, without your exported tokens, and network",
       "patches": [

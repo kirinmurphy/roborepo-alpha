@@ -14,7 +14,13 @@
         "codex:config.toml",
         "codex:AGENTS.md",
         "codex:MANAGED_BY_ROBOREPO.md",
-        "codex:git-hooks"
+        "codex:git-hooks",
+        "opencode:opencode.json",
+        "opencode:AGENTS.md",
+        "opencode:MANAGED_BY_ROBOREPO.md",
+        "opencode:roborepo/git-hooks",
+        "opencode:roborepo/safeguards",
+        "opencode:roborepo/plugin"
       ]
     },
     {
@@ -26,8 +32,8 @@
     {
       "id": "hooks",
       "label": "Hooks",
-      "description": "Claude and Codex lifecycle hooks.",
-      "rows": ["claude:hooks", "codex:hooks.json", "codex:hooks", "codex:safeguards"]
+      "description": "Harness lifecycle hooks.",
+      "rows": ["claude:hooks", "codex:hooks.json", "codex:hooks", "codex:safeguards", "opencode:roborepo/hooks.json", "opencode:roborepo/hooks/minimize-bash-output.mjs"]
     },
     {
       "id": "telemetry",

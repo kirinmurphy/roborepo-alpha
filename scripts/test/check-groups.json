@@ -48,6 +48,8 @@
     "safeguard-entries-check.mjs",
     "safeguard-floor-check.mjs",
     "safeguard-bridge-check.mjs",
+    "opencode-provider-check.mjs",
+    "opencode-plugin-check.mjs",
     "pre-push-gate-check.mjs",
     "minimize-bash-output-check.mjs",
     "codex-command-permission-check.mjs",
