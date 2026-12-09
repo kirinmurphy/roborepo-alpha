@@ -266,7 +266,7 @@ Also:
 | --- | --- |
 | Closes get longer and use more tokens for users who turned the skill on | Fresh-context helper; plans without a real design decision are skipped |
 | An anonymized article still leaks a name | The skill's anonymization rules apply, and the file is never committed, so the owner reads it, and runs any check the destination repo has, before publishing |
-| `save` becomes a way to copy or write files outside the sandbox | It picks its own destination, reads only Markdown from scratch, ignores a moved state root, and never overwrites; each refusal has a test |
+| `save` becomes a way to copy or write files outside the sandbox | It picks its own destination, reads only Markdown from scratch, refuses a moved state root, and never overwrites; each refusal has a test |
 | A Codex draft is deleted before the user saves it | The report says the draft is deleted 14 days after its last change |
 
 ## Decision Log
