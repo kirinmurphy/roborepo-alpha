@@ -204,7 +204,7 @@ try {
     const remote = addJson(clash.url, "--yes");
     assert.equal(remote.status, 0, remote.output);
     assert.equal(remote.receipt.package.status, "partial");
-    assert.match(remote.receipt.package.reason, /Claude Code has its own skill named house-style/);
+    assert.match(remote.receipt.package.reason, /^On for Codex\. Claude Code uses its own skill named house-style at /);
     assert.ok(remote.receipt.blocked.some((entry) => entry.harness === "claude" && /its own skill/.test(entry.reason)));
     assert.equal(JSON.parse(cli("package", "status", "house-style", "--json").stdout).status, "partial", "package status agrees with the receipt");
     assert.ok(!fs.lstatSync(native).isSymbolicLink(), "the native skill stays a real folder");

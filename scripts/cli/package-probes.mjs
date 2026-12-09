@@ -249,7 +249,8 @@ function probeSkill(component, desired, pkg) {
   const observed = fs.existsSync(cachePath);
   const managed = fs.existsSync(path.join(cachePath, ".builtin-managed"));
   // A harness that keeps its own skill of this name never sees this one.
-  const shadowed = observed && desired ? skillHarnessViews(component.id).filter((view) => view.state === "native") : [];
+  const views = observed && desired ? skillHarnessViews(component.id) : [];
+  const shadowed = views.filter((view) => view.state === "native");
 
   // Command-wrapper presence is a separate signal from cache presence: it must not change whether
   // this component reads as "external" (cache-only adopt-live detection depends on that), only
@@ -274,11 +275,19 @@ function probeSkill(component, desired, pkg) {
     detail: !observed
       ? "skill cache missing"
       : shadowed.length
-        ? shadowed.map((view) => `${view.label} has its own skill named ${component.id} at ${view.path}`).join("; ")
+        ? shadowedDetail(component.id, views, shadowed)
         : commandsMissing
           ? `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}; command wrapper(s) missing`
           : `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}`,
   });
+}
+
+// The Blocked badge's hover text: where the skill still loads first, so a half-working package does
+// not read as broken, then which harness keeps its own skill of this name instead.
+function shadowedDetail(skillId, views, shadowed) {
+  const working = views.filter((view) => view.state === "linked").map((view) => view.label);
+  const lead = working.length ? `On for ${working.join(" and ")}.` : "Not loaded in any harness.";
+  return `${lead} ${shadowed.map((view) => `${view.label} uses its own skill named ${skillId} at ${view.path}`).join("; ")}`;
 }
 
 function dependencyComponents(pkg, packageStatusById) {

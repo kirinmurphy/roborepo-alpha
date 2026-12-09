@@ -555,7 +555,7 @@ test("Local cards say when an added skill is only partly installed or blocked", 
     await expect(statusBadge("Ui Added Partial")).toHaveText("Partly installed");
     await expect(statusBadge("Ui Added Partial")).toHaveAttribute("title", /skill cache missing/);
     await expect(statusBadge("Ui Added Blocked")).toHaveText("Blocked");
-    await expect(statusBadge("Ui Added Blocked")).toHaveAttribute("title", /has its own skill named ui-added-blocked/);
+    await expect(statusBadge("Ui Added Blocked")).toHaveAttribute("title", /Claude Code uses its own skill named ui-added-blocked/);
   } finally {
     removeOwned({ packages: ids });
     fs.rmSync(nativeSkill, { recursive: true, force: true });
