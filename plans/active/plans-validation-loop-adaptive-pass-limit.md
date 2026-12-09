@@ -1,6 +1,6 @@
 ---
 id: ej2anntt
-next_action: Run /plan-execute on this plan to finish and validate the agreed change that holds a repeatedly failing requirement while validation continues.
+next_action: Run /plan-review on this plan for the human review of the new validation pass limits and held-requirement rule in PR #147.
 blocked_by: []
 depends_on: []
 related: []
@@ -260,7 +260,6 @@ None: every check in Validation ran and passed.
 - [x] `validation-loop.md` says a held requirement needs "not a fourth fix", but only two fixes are tried — fixed (c2b562bd)
 
 ### Verification
-- Validation: clean on pass 1 at 9901802a (fresh-context subagent). It reported two `note` items, both applied afterwards in 6a15597c and not revalidated: the review skill's soft-limit bullet now says "after pass 8 or later" so pass 8 itself is not gated, and both skills record a repeated-failure stop's other fixes as not revalidated.
-- Checks at 6a15597c: `node scripts/test/plan-suite-skills-check.mjs` → ok; `npm run check:prose` → 3/3 passed. At 9901802a: `node scripts/cli/main.mjs skill render-commands --check` → 0 files changed.
-- After the clean pass, not revalidated: 5f06cb45 shortened both SKILL.md bodies to fit the 500-line limit CI enforces, and 3f3fd915 corrected the handoff reference to say a repeated-failure stop skips the handoff.
-- CI at 3f3fd915: Ubuntu, macOS, and Windows jobs passed. The macOS job passed on a retry; its first attempt never got a runner.
+- Validation: clean on pass 3 at c2b562bd (fresh-context subagents), after the user changed the rule to hold a failing requirement while the loop continues. The passes reviewed the whole diff, including the earlier commits. Two optional `note` items were left as they are.
+- Checks at c2b562bd: `node scripts/test/plan-suite-skills-check.mjs` → ok; `node scripts/cli/main.mjs skill render-commands --check` → 0 files changed; `node scripts/cli/main.mjs doctor` → 103 checks passed; `npm run check:prose` → 3/3 passed.
+- Superseded: the first version, which ended the loop at a failing requirement, validated clean on pass 1 at 9901802a and passed CI at 3f3fd915.
