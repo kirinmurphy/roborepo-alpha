@@ -1,6 +1,6 @@
 ---
 id: na5ghilt
-next_action: Built and validated; CI on kirinmurphy/roborepo-alpha#148 was still running at a59ab214. Once it finishes, rerun /plan-execute on this plan to read the result, mark the pull request ready if green, and submit the plan to review.
+next_action: Built and validated. Linux and Windows CI passed on kirinmurphy/roborepo-alpha#148; the macOS check never got a GitHub machine and was retried once. When it passes, run /plan-execute on this plan to submit it to review and mark the pull request ready.
 blocked_by: []
 depends_on: []
 related: ["4qzo8h0s", "jdsobwn"]
