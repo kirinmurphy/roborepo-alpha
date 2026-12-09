@@ -313,6 +313,11 @@
     },
     {
       "action": "shell",
+      "resource": "roborepo add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
       "resource": "roborepo uninstall *",
       "effect": "ask"
     },

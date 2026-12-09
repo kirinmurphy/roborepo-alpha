@@ -17,7 +17,7 @@ export function packageStatusSummary(id, { catalog = loadPackageCatalog({ includ
 
 // A package's status folds in the packages it `requires`, so they must be probed with it; probing
 // it alone would report every dependency as missing and the package as partial.
-function withRequiredPackages(pkg, catalog) {
+export function withRequiredPackages(pkg, catalog) {
   const byId = new Map(catalog.map((item) => [item.id, item]));
   const selected = new Map([[pkg.id, pkg]]);
   const pending = [...(pkg.requires || [])];

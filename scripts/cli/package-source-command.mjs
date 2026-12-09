@@ -148,37 +148,9 @@ export function packageInstallCommand(rest = []) {
   return run(async () => {
     const [reference] = positional;
     if (!reference) throw new PackageServiceError("usage: roborepo package install <package|source/package> [--yes]", { code: "usage" });
-    let preview;
-    let result;
-    // The install is bound to the plan shown here (`expectedPlan`). If a source changed before the
-    // install ran, the service refuses; an interactive user sees the new plan and is asked again,
-    // and any other run exits with the confirmation-required status.
-    for (let attempt = 1; ; attempt++) {
-      preview = previewInstall(reference);
-      // Every remote package the install brings, dependencies included, is shown before any prompt.
-      for (const entry of preview.packages.filter((item) => item.sourceType === "git")) {
-        console.log(`${entry.qualifiedName} (${entry.trust}) at ${short(entry.revision)} contains:`);
-        for (const line of formatContentsSummary(entry.contents)) console.log(line);
-      }
-      let confirmed = flags.has("yes");
-      if (preview.needsConfirmation && !confirmed && interactive(flags)) {
-        // The same warning the portal's install dialog shows.
-        if (preview.warning) console.log(preview.warning);
-        const unverified = preview.packages.filter((item) => item.trust === "unverified").map((item) => item.qualifiedName);
-        confirmed = await confirm(`Install ${unverified.join(", ")} from an unverified source?`);
-        if (!confirmed) {
-          console.log("not installed");
-          return;
-        }
-      }
-      try {
-        result = installPackage(reference, { confirmed, expectedPlan: preview.plan });
-        break;
-      } catch (err) {
-        if (!(err instanceof PackageServiceError) || !err.details?.planChanged || flags.has("yes") || !interactive(flags) || attempt >= 3) throw err;
-        console.log(err.message);
-      }
-    }
+    const installed = await installWithConfirmation(reference, flags);
+    if (!installed) return;
+    const { preview, result } = installed;
     if (flags.has("json")) return emitJson(result);
     for (const item of result.installed) {
       const where = item.kind === "live" ? `in place at ${item.path}` : `at ${short(item.revision)}`;
@@ -187,6 +159,42 @@ export function packageInstallCommand(rest = []) {
     }
     console.log(`next: roborepo package enable ${preview.packageId}`);
   }, flags);
+}
+
+// Shows what installing `reference` brings, asks a terminal user to confirm an unverified source,
+// and installs. `flags` is the parsed flag map: `yes` confirms without asking, `json` keeps the
+// run non-interactive. Returns { preview, result }, or null when the user declined. A refusal
+// throws the service's PackageServiceError; `roborepo add skill <url>` uses this too, so a URL add
+// shows the same preview and confirmation as `package install`.
+export async function installWithConfirmation(reference, flags) {
+  // The install is bound to the plan shown here (`expectedPlan`). If a source changed before the
+  // install ran, the service refuses; an interactive user sees the new plan and is asked again,
+  // and any other run exits with the confirmation-required status.
+  for (let attempt = 1; ; attempt++) {
+    const preview = previewInstall(reference);
+    // Every remote package the install brings, dependencies included, is shown before any prompt.
+    for (const entry of preview.packages.filter((item) => item.sourceType === "git")) {
+      console.log(`${entry.qualifiedName} (${entry.trust}) at ${short(entry.revision)} contains:`);
+      for (const line of formatContentsSummary(entry.contents)) console.log(line);
+    }
+    let confirmed = flags.has("yes");
+    if (preview.needsConfirmation && !confirmed && interactive(flags)) {
+      // The same warning the portal's install dialog shows.
+      if (preview.warning) console.log(preview.warning);
+      const unverified = preview.packages.filter((item) => item.trust === "unverified").map((item) => item.qualifiedName);
+      confirmed = await confirm(`Install ${unverified.join(", ")} from an unverified source?`);
+      if (!confirmed) {
+        console.log("not installed");
+        return null;
+      }
+    }
+    try {
+      return { preview, result: installPackage(reference, { confirmed, expectedPlan: preview.plan }) };
+    } catch (err) {
+      if (!(err instanceof PackageServiceError) || !err.details?.planChanged || flags.has("yes") || !interactive(flags) || attempt >= 3) throw err;
+      console.log(err.message);
+    }
+  }
 }
 
 // `roborepo package install <source> --all`: every package a GitHub source offers that is not

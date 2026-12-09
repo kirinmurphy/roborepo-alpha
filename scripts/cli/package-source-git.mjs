@@ -256,7 +256,7 @@ function writeSynthesizedConfig(dest, { id, label, description, skills }) {
 
 // `name` and a one-line `description` from SKILL.md frontmatter, including a folded (`>`) or
 // literal (`|`) description.
-function readSkillFrontmatter(file) {
+export function readSkillFrontmatter(file) {
   const text = fs.readFileSync(file, "utf8");
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] || "";
   const lines = frontmatter.split(/\r?\n/);

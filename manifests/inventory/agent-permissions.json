@@ -853,6 +853,10 @@
         ],
         [
           "roborepo",
+          "add"
+        ],
+        [
+          "roborepo",
           "uninstall"
         ]
       ],
