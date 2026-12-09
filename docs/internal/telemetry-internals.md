@@ -47,7 +47,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | Shell results group by the command behind them, never by shell tool name; only shell tools are classified | `linkShellResultCategories` in `telemetry-analyze.mjs`; `SHELL_TOOL_NAMES`/`shellOperation` in `telemetry-classify.mjs` | `telemetry-shell-groups-check`, `telemetry-classify-check` |
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-capture-signals-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
 | The demo must not confound the intervention with repo or model | `telemetry-conditions-demo.mjs` | `telemetry-conditions-presentation-check` |
-| A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts) |
+| A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts, a transcript that moves) |
 | A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition`, `compareAcrossMarker`, `compareCohorts` | `telemetry-detector-rules-check`, `telemetry-token-report-check`, `telemetry-compare-check` (each filtered mid-session) |
 | A model call is counted only for a real response: not for a notice Claude Code writes itself, nor a Codex usage event that repeats the last total | `countModelResponse`, `applyCodexEntry` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-correctness-check` |
 | A model response counts once, however many transcript entries repeat its usage | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-capture-v3-check`, `telemetry-correctness-check` (a response split across captures) |
@@ -63,7 +63,9 @@ session that starts a subagent has one per agent, because each agent writes its 
 its captures arrive under the parent's session id.
 
 Capture keeps its transcript cursor and its delta cursor per session and transcript, and stamps each
-record with `counter`, a hash of the transcript path. Records written before that carry no label, and
+record with `counter`, a hash of the transcript's file name. The folder is left out on purpose: Claude
+Code moves a session's transcripts when the session enters a worktree, and the moved file has to
+continue its counter. Records written before that carry no label, and
 their stored deltas subtract across counters, so the report and every comparison
 (`compareAcrossMarker`, `compareCohorts`) recompute deltas before reading one. All three do
 it on one row per operation and before any model, repo or cohort filter: recomputing after a filter

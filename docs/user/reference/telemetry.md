@@ -63,7 +63,7 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 
 | Field | Meaning | Missing or null |
 | --- | --- | --- |
-| `counter` | A hash of the transcript the token counts were read from, never the path. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
+| `counter` | A hash of the file name of the transcript the token counts were read from, never the name or path itself. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
 | `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
 | `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session has no model-call count |
 

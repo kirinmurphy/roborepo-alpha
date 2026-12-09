@@ -7,7 +7,7 @@ import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measu
 // PreToolUse/PostToolUse path must not pay to load either provider's full adapter module (root
 // config, permissions, MCP, etc.) just to append one JSONL line. The registry dispatch is for
 // on-demand callers (portal session drill-down) that already pay for a heavier import graph.
-import { mcpServerOf, transcriptStats } from "../harnesses/transcript-parse.mjs";
+import { mcpServerOf, transcriptStats, transcriptName } from "../harnesses/transcript-parse.mjs";
 import { classifyCommand, failureSignature, SHELL_TOOL_NAMES } from "./telemetry-classify.mjs";
 import { generateCaptureId } from "./telemetry-schemas/capture-schema-v3.mjs";
 import { privacyHash } from "./telemetry-schemas/hash.mjs";
@@ -91,8 +91,8 @@ export async function telemetryCaptureCommand(args) {
     prompt: promptMetadata(input),
     tokens: stats ? stats.tokens : null,
     // Which running total `tokens` belongs to. One session id can report through several
-    // transcripts, each with its own total; the path is hashed, never stored.
-    counter: stats ? hash(transcriptPath) : null,
+    // transcripts, each with its own total; the file name is hashed, never stored.
+    counter: stats ? hash(transcriptName(transcriptPath)) : null,
     delta_tokens: stats ? deltaTokens(sessionId, transcriptPath, stats.tokens.total) : null,
     session: stats
       ? {
@@ -480,7 +480,7 @@ function promptPreview(prompt) {
 // cursor yields the full total as its first delta.
 function deltaTokens(sessionId, transcriptPath, cumulativeTotal) {
   if (!sessionId || typeof cumulativeTotal !== "number") return null;
-  const cursorPath = path.join(telemetryCollectorDir, `cursor-${hash(JSON.stringify([sessionId, transcriptPath]))}.json`);
+  const cursorPath = path.join(telemetryCollectorDir, `cursor-${hash(JSON.stringify([sessionId, transcriptName(transcriptPath)]))}.json`);
   let previous = 0;
   try {
     previous = JSON.parse(fs.readFileSync(cursorPath, "utf8")).total || 0;

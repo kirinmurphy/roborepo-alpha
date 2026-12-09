@@ -111,7 +111,8 @@ function testCompareRecomputesDeltasPerCounter() {
   const after = manySessions("after", 12, 10, (id, m) => twoCounters(id, m));
   const perCall = compareAcrossMarker([...before, ...after], marker(), "tokens.delta_per_call", { minimumSessionsPerCohort: 10 });
   // Recomputed deltas per session: 1000, 200, 100, 60, 100; the stored 900 and 940 are not read.
-  assert.ok(perCall.after.value <= 1000 && perCall.after.value < 500, `per-call delta comes from recomputed deltas, got ${perCall.after.value}`);
+  // Over 12 sessions, the trimmed mean drops the 6 lowest (60) and the 6 highest (1000) of 60 values.
+  assert.equal(perCall.after.value, (6 * 60 + 24 * 100 + 12 * 200 + 6 * 1000) / 48);
   assert.equal(perCall.after.value, perCall.before.value);
   const total = compareAcrossMarker([...before, ...after], marker(), "tokens.total", { minimumSessionsPerCohort: 10 });
   assert.equal(total.after.value, 1200 + 260, "a session total adds each counter's highest total");

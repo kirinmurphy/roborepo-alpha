@@ -10,7 +10,7 @@ import { readAppendedLines } from "../cli/jsonl-tail.mjs";
 // Incremental by transcript: a long session's transcript grows every turn, and this used to be
 // called on every PreToolUse/PostToolUse with a full read+reparse from byte 0 — O(n) per call,
 // O(n^2) over a session. A cursor (byte offset + carried-forward counters) lets each call parse only
-// the bytes appended since the last capture. The cursor is keyed by session and transcript path,
+// the bytes appended since the last capture. The cursor is keyed by session and transcript,
 // because one session id can report through several transcripts (an agent and the subagents it
 // starts each write their own); one cursor per session would restart its counts at every switch.
 // `collectorDir` is required for the cursor to persist; omit it (or pass no sessionId) to fall back
@@ -22,8 +22,15 @@ const MCP_TOOL_PREFIX = "mcp__";
 // notice; it is not a model the session ran on, and no model call stands behind the message.
 export const PLACEHOLDER_MODEL = "<synthetic>";
 
+// Which of a session's transcripts a path names: its file name, which differs per agent. The folder is
+// left out because Claude Code moves a session's transcripts to another one when the session enters a
+// worktree, and the moved file must continue its counts instead of starting over.
+export function transcriptName(transcriptPath) {
+  return path.basename(transcriptPath);
+}
+
 function cursorPath(collectorDir, sessionId, transcriptPath) {
-  const key = createHash("sha256").update(JSON.stringify([String(sessionId), transcriptPath])).digest("hex").slice(0, 24);
+  const key = createHash("sha256").update(JSON.stringify([String(sessionId), transcriptName(transcriptPath)])).digest("hex").slice(0, 24);
   return path.join(collectorDir, `transcript-${key}.json`);
 }
 

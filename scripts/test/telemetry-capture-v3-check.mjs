@@ -23,6 +23,7 @@ try {
   testCallAwareDurationPairingSurvivesConcurrentCalls();
   testDerivedCallIdForHarnessWithoutToolUseId();
   testCodexCaptureReadsCurrentTranscriptTokens();
+  testMovedTranscriptContinuesItsCounter();
   testAlternatingTranscriptsKeepTheirOwnCounters();
   testCaptureRecordsContextSizeAndModelCalls();
   testOperationClassificationOnBashCommand();
@@ -117,6 +118,24 @@ function testCodexCaptureReadsCurrentTranscriptTokens() {
   assert.equal(record.session.model, "gpt-5.4");
 }
 
+// Claude Code moves a session's transcript to another folder when the session enters a worktree.
+function testMovedTranscriptContinuesItsCounter() {
+  const root = fs.mkdtempSync(path.join(tmp, "moved-"));
+  const [from, to] = ["primary", "worktree"].map((folder) => path.join(root, folder, "session.jsonl"));
+  for (const file of [from, to]) fs.mkdirSync(path.dirname(file));
+  const response = (id) => JSON.stringify({ type: "assistant", message: { id, model: "claude-test", content: [], usage: { input_tokens: 1000, output_tokens: 0 } } }) + "\n";
+  const captureAt = (file) => capture({ session_id: "moved-session", cwd: repoRoot, transcript_path: file }, { event: "Stop" });
+  fs.writeFileSync(from, response("msg_1") + response("msg_2"));
+  captureAt(from);
+  fs.renameSync(from, to);
+  fs.appendFileSync(to, response("msg_3"));
+  captureAt(to);
+  const records = spoolRecords().filter((entry) => entry.session_id === "moved-session");
+  assert.deepEqual(records.map((entry) => entry.tokens.total), [2000, 3000]);
+  assert.deepEqual(records.map((entry) => entry.delta_tokens), [2000, 1000], "the move adds no delta");
+  assert.equal(records[0].counter, records[1].counter);
+}
+
 // One session id can report through several transcripts (an agent and a subagent it starts).
 // Each keeps its own running total and counts, and each capture says which one it read.
 function testAlternatingTranscriptsKeepTheirOwnCounters() {
@@ -134,7 +153,7 @@ function testAlternatingTranscriptsKeepTheirOwnCounters() {
   assert.equal(records[0].counter, records[2].counter);
   assert.equal(records[1].counter, records[3].counter);
   assert.notEqual(records[0].counter, records[1].counter, "the two transcripts are different counters");
-  assert.ok(!JSON.stringify(records).includes("codex-basic.jsonl"), "the transcript path itself is never stored");
+  assert.ok(!JSON.stringify(records).includes("codex-basic.jsonl"), "the transcript's name is never stored");
 }
 
 function testCaptureRecordsContextSizeAndModelCalls() {
