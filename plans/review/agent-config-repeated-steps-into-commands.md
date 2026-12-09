@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Run /plan-review on this plan for pull request kirinmurphy/roborepo-alpha#145 (draft, head 004de8c, ported onto main's shared safeguards core with delete-variable resolution dropped); the live prompt re-measure stays for after merge.
+next_action: Run /plan-review on this plan for pull request kirinmurphy/roborepo-alpha#145 (draft, head f2a5089, ported onto main's shared safeguards core with delete-variable resolution dropped, pass 10's findings fixed); the live prompt re-measure stays for after merge.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -348,12 +348,21 @@ Checks at 1a613633:
       asked) — narrowed to commands that name `TMPDIR` other than as `$TMPDIR`
 - [x] zsh `test $X 'HOME[D=1]'` with an expanded `-v` still wrote a delete variable — removed with
       the variable resolution
+- [x] The heredoc refusal denied commands main asked about: a body read as input by a script run
+      by path or with `-c`, and a second heredoc that unbalanced the quotes — narrowed to the
+      command's one heredoc read as an interpreter's script (f2a5089)
+- [x] `${TMPDIR:=.}` and `$'TMPDIR=.'` set TMPDIR unseen — both now count as naming it (f2a5089)
+- [x] `expandTmpdir`'s comment sat on `tmpdirRewritten` — moved (f2a5089)
+- [x] Four stress inputs tested the removed variable resolution — replaced by one `${TMPDIR` input (f2a5089)
 
 ### Verification
 - Validation: eight fresh-context passes, none clean; the cap was reached at 6039c1e and pass 8's
   fixes (de6f8ed) were not revalidated. A ninth pass the owner asked for (at d7b84be) found the
   four findings above; the owner then dropped delete-variable resolution
 - After the port to the shared safeguards core (004de8c): the push-guard, safeguard (bridge, characterization 58 cases, entries, floor), Codex permission and output, hook policy, install drift, permission defaults, prompt counter, write scope, forge parity, shared rows, harness notes, run coverage, rules render, and orphan checks passed; `npm run check:prose` 5/5
+- Pass 10 (at 004de8c) checked the port: every intended change present, nothing of the variable
+  resolution left, temp-fixture pushes still need a wired backstop; its findings are fixed above.
+  After them (f2a5089): `protected-branch-push-check` passed; `run-checks --filter safeguard,codex-pretooluse-output,hook-policy-snapshot` 6/6; `npm run check:prose` 5/5
 - `node scripts/test/protected-branch-push-check.mjs` → pass at de6f8ed
 - `node scripts/test/run-checks.mjs --filter codex-command-permission,hook-policy-snapshot,install-drift,agent-permission-defaults` → 4/4 pass at de6f8ed
 
