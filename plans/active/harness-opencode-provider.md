@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Finish the validation loop on the OpenCode pull request (an independent reviewer checks the work and its findings are fixed), then watch CI and submit the plan for review
+next_action: Build Phase 5 (block secret files in OpenCode's shell and search, keep a person's own permission rules, refuse deleting the repo or its .git folder, and leave nothing behind on uninstall), then run review pass 2 on the pull request, watch CI, and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -468,6 +468,29 @@ Phase 4: docs and live run
 - [x] Re-run the live checks below against the built plugin in a throwaway home, and add the
       repo-instructions and `external_directory` read-or-write checks.
 
+Phase 5: owner decisions from the first review (2026-12-09)
+
+- [ ] Secret files are protected in OpenCode's shell and search tools, not only its read tool. The owner does not accept
+      `cat .env` working. Two layers to evaluate, neither tried yet:
+      1. The plugin refuses a shell command or a `grep`/`glob` call that names a `deniedFiles` path. Simple, but it reads text,
+         so a script or a built-up name passes.
+      2. The operating system refuses the read: `shell.create.before` can change `shell` and `command`, so the plugin may be
+         able to start agent shells under `sandbox-exec` (macOS) or `bwrap` (Linux) with those files unreadable. Prototype it
+         live first: whether the permission check still sees the original command, whether Git, Node, and package managers
+         still work, what happens where the tool is missing, and Windows.
+      Prefer the second if the prototype holds, with the first as the fallback and for the search tools. This narrows the "An OS
+      sandbox" non-goal: the aim is unreadable secret files, not a full write sandbox. Correct the guide, which now says
+      shell commands can reach these files, and say what remains uncovered.
+- [ ] A person's own `permissions` and `policies` entries in `opencode.json` survive install, update, and package changes. RoboRepo
+      records which entries it wrote and keeps the rest after its own rules; uninstall removes only RoboRepo's.
+- [ ] The plugin refuses a delete of the repo's root folder or its `.git` folder, or anything inside `.git`.
+- [ ] A complete uninstall leaves no RoboRepo artifact, for every harness. Known: `~/.roborepo/scratch` stays and makes uninstall
+      exit 1 (on `main` too: `renderPermissionsTo` creates it and nothing removes it). Also check package hooks left in
+      `~/.codex/hooks.json`, empty `commands/` and `skills/` folders RoboRepo created, `*_original_*` config backups, the service
+      switches, and shell wiring. Keep what the person made, including a workspace inside the state folder. Compare a
+      throwaway home before install with the same home after install, packages, update, and uninstall. Then drop the scratch
+      workaround in `scripts/test/opencode-lifecycle-check.mjs`.
+
 ## Validation
 
 | Check | Proves |
@@ -554,13 +577,20 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] The Tokens page asked for a session's title without naming the session — fixed (dd128f4f)
 - [x] The portal's rules view and package status knew only Claude and Codex — fixed (dd128f4f)
 - [x] Doctor did not report a plugin without Node or without the permission hook — fixed (dd128f4f)
-- [ ] A person's own `permissions` and `policies` entries are replaced at install — escalated, see Open Questions
+- [ ] A person's own `permissions` and `policies` entries are replaced at install — the owner decided to keep them; see Phase 5
 
 ### Verification
 
+- Validation: pass 2 at 27aaa327 was stopped before it reported, because the owner's decisions change the code; run it after Phase 5
 - Validation: pass 1 at b6d46774 reported 7 blocking and 8 actionable findings (fresh-context subagent)
 
 ## Decision Log
+
+- 2026-12-09 (owner): Keep a person's own permission rules in `opencode.json`, after RoboRepo's, over replacing them with a
+  warning. Accepted cost: a person's own allow can loosen one of RoboRepo's asks.
+- 2026-12-09 (owner): Refuse agent deletes of the repo folder and its `.git` folder in OpenCode.
+- 2026-12-09 (owner): Secret files must be protected in OpenCode beyond its read tool; a documented limit is not enough.
+- 2026-12-09 (owner): A complete uninstall leaves no RoboRepo artifacts. Added to this plan's scope, for every harness.
 
 - 2026-12-09 (agent): On `read` and `edit` the plugin only refuses. Alternative: the design's "allow for a core allow".
   Reason: it removed OpenCode's own prompt for `.env` files and a person's ask on edits. The design table now says so.
@@ -618,19 +648,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Open Questions
 
-- **What should happen to permission rules a person already wrote in `opencode.json`?** RoboRepo replaces the
-  `permissions` and `policies` lists when it first manages the file, so a person's own deny disappears until uninstall
-  gives their file back. Blocks: submitting this plan.
-  - Keep them (recommended): RoboRepo records which entries it wrote and leaves the rest, placed after its own rules.
-    Pro: no setting is lost. Con: a person's own allow can also loosen one of RoboRepo's asks, as their choice.
-  - Replace them, with a warning that names each dropped rule, and say so in the guide. Pro: one owner, as with Claude's
-    `permissions`. Con: a dropped deny loosens their setup.
-  - Not decided by the agent because it changes what happens to a person's security settings.
-- **Should agents be allowed to delete the repo folder itself or its `.git` folder in OpenCode?** `rm -rf .git` is inside the
-  repo, so the design allows it on a feature branch; in a primary checkout that loses every unpushed branch.
-  Recommended: refuse both. Blocks nothing.
-
-Check 6's live half waits on the owner's sign-in but does not change the design.
+None. Check 6's live half waits on the owner's sign-in but does not change the design.
 
 ## Documentation Impact
 
