@@ -1,6 +1,6 @@
 ---
 id: na5ghilt
-next_action: Ready to build. Run /plan-execute on this plan; start with the suggested-sources list and its reader, then the CLI command and portal route, then the Suggested section on the Agents page's Remote tab.
+next_action: Implementation committed (da06856a) with draft PR kirinmurphy/roborepo-alpha#148; the Validation Loop runs next, then the completion preflight and handoff.
 blocked_by: []
 depends_on: []
 related: ["4qzo8h0s", "jdsobwn"]
@@ -165,15 +165,25 @@ must not build on `readTrustedCatalog` or `trustedCatalog`.
 
 ## Implementation plan
 
-- [ ] Add `manifests/inventory/suggested-package-sources.json` with the Cloudflare entry and
+- [x] Add `manifests/inventory/suggested-package-sources.json` with the Cloudflare entry and
       `readSuggestedSources` with the field rules above.
-- [ ] Add `suggestedSources()` with `addedAs` matched on the normalized URL.
-- [ ] Add `roborepo package source suggested [--json]` and its command definition.
-- [ ] Add `GET /api/packages/suggested` and its client call.
-- [ ] Extract `addRepo(location, id)` from `onAdd`, and render the Suggested section with an Add
+- [x] Add `suggestedSources()` with `addedAs` matched on the normalized URL.
+- [x] Add `roborepo package source suggested [--json]` and its command definition.
+- [x] Add `GET /api/packages/suggested` and its client call.
+- [x] Extract `addRepo(location, id)` from `onAdd`, and render the Suggested section with an Add
       button that calls it.
-- [ ] Add the checks under Validation.
-- [ ] Update the docs under Documentation impact.
+- [x] Add the checks under Validation.
+- [x] Update the docs under Documentation impact.
+
+## Not tested
+
+- [x] The shipped Cloudflare suggestion still yields exactly one package, so Add installs and turns
+      it on in one step — Verified by agent 2026-12-09 at da06856a:
+      `ROBOREPO_STATE_ROOT=<scratch> roborepo package source add https://github.com/cloudflare/security-audit-skill`
+      → `1 package(s) available: cloudflare-security-audit-skill/security-audit`.
+- [x] The Suggested section's look on the real Agents page — Verified by agent 2026-12-09 at da06856a:
+      `roborepo browser run` against the worktree portal with the list routed as not added → check
+      passed; screenshot shows the section below the repo cards with the name, description, and Add.
 
 ## Validation
 
@@ -209,6 +219,18 @@ None.
 | `manifests/inventory/README.md` | The list's fields and how to add a suggestion |
 
 ## Decision Log
+
+- **2026-12-09: A suggestion's Add sends no id.** Alternatives: send the entry's `defaultId`, or
+  none. None lets `addSource` derive the same `<owner>-<repo>` id the add dialog would, so there is
+  one rule for the id; sending it would duplicate that rule in the client.
+- **2026-12-09: A suggestion whose add is under way stays listed with Add disabled.** Alternatives:
+  hide it while pending, or leave Add enabled. Hiding makes a failed add's suggestion disappear and
+  come back; an enabled Add allows a second, refused add of the same repo.
+- **2026-12-09: The list is read in its own request beside the package view.** Alternatives: fold
+  it into `GET /api/packages/sources`, or a separate route. Separate keeps a bad list from failing
+  the Remote tab, which the plan requires, and matches the route the plan names.
+- **2026-12-09: Added a UI case for an unreadable list.** The plan promises the section shows its
+  own error and leaves the tab working; the case asserts it with a routed 500.
 
 - **2026-12-09: Suggest, don't download in advance.** Decided by the user. Replaces the earlier
   design that downloaded pinned default sources during `init` and `update`. Nothing is fetched for
