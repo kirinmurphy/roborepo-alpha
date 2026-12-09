@@ -120,8 +120,11 @@ What stays the same at every stop:
   `escalate` and not fixed again; the pass's other findings are fixed as usual.
 - When the loop ends anywhere but a clean pass, `### Verification` records which limit ended it and
   that the last pass's fixes were not revalidated, and the final report names them.
-- Only a clean pass readies the pull request. Every other ending leaves it a draft, and
-  `/plan-review` runs its own Validator over the unrevalidated fixes.
+- Only a clean pass readies the pull request. Every other ending leaves it a draft. After a limit,
+  `/plan-review` runs its own Validator over the unrevalidated fixes. After a repeated-failure stop
+  in `/plan-execute`, the open `escalate` finding fails the completion preflight, so the plan stays
+  in `active/` until the user answers, as any open escalation does today. In `/plan-review`, the
+  stop becomes a decision in the review packet.
 
 The implementer decides whether three findings concern one requirement, by comparing the last three
 pass reports: they name the same acceptance criterion or describe the same behavior. A finding names
@@ -166,6 +169,8 @@ Acceptance criteria:
 - A loop that ends at a limit still fixes the last pass's findings and records them as not
   revalidated.
 - The pull request is readied only after a clean pass.
+- A repeated-failure stop in `/plan-execute` leaves the plan in `active/` with an Open Questions
+  entry; in `/plan-review` it appears as a decision in the review packet.
 
 ## Risks
 
