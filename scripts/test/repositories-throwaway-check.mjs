@@ -44,13 +44,13 @@ const disk = (folders) => {
     readdirSync: (target) => { if (!(target in folders)) throw missing(); return folders[target]; },
   };
 };
-const home = disk({ "/Users/me": ["projects"], "/Volumes": ["Macintosh HD"], "/Users/me/share": [], "/media/me": ["other"] });
+const home = disk({ "/Users/me": ["projects"], "/Volumes": ["Macintosh HD"], "/Users/me/share": [".DS_Store"], "/media/me": ["other"] });
 {
   const state = (target) => inspectCheckout(target, { fsApi: home }).state;
   assert.equal(state("/Users/me/.sandbox-x1/workspace"), "absent", "deleted along with its parent folder");
   assert.equal(state("/Volumes/Drive/code/app"), "unreadable", "an unplugged drive is not a deletion");
   assert.equal(state("/media/me/Drive/code/app"), "unreadable");
-  assert.equal(state("/Users/me/share/code/app"), "unreadable", "an empty folder may be an unused mount point");
+  assert.equal(state("/Users/me/share/code/app"), "unreadable", "a folder with nothing visible in it may be an unused mount point");
 }
 
 // --- which repositories are throwaways ---
@@ -134,6 +134,12 @@ const home = disk({ "/Users/me": ["projects"], "/Volumes": ["Macintosh HD"], "/U
     "the running throwaway is not added, and the earlier leftovers are forgotten");
   assert.deepEqual(await refresh([running(DELETED, checkout(path.join(projects, "deleted")))]), [DELETED, REAL],
     "a forgotten repository returns once something runs in it again");
+
+  // First seen through a linked worktree that is gone by the time the sweep runs.
+  const LINKED = "git:github.com/me/linked";
+  const linked = { ...running(LINKED, path.join(projects, "linked-worktree")), git: { isWorktree: true } };
+  assert.ok((await refresh([linked])).includes(LINKED),
+    "a deleted worktree does not prove its main checkout was deleted");
 }
 
 console.log("repositories-throwaway-check passed");

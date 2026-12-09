@@ -61,8 +61,13 @@ in throwaway folders. Those do not stay on Home:
 | Checkouts | What happens |
 | --- | --- |
 | All in a temporary folder (system temp or `~/.roborepo/scratch`) | Never added by auto-discovery, and removed if already listed |
-| All deleted | Removed from the list at the next refresh; returns when something runs in the repository again |
+| All deleted, including a main checkout | Removed from the list at the next refresh; returns when something runs in the repository again |
+| Only linked worktrees were known, and they were deleted | Kept, because the main checkout may still exist |
 | On an unplugged drive or unmounted share | Kept |
+
+A missing checkout counts as deleted only when the nearest folder above it that still exists has
+visible contents and is not where drives are mounted (such as `/Volumes`). Otherwise it may only be
+unavailable, and the repository stays.
 
 This applies only to repositories auto-discovery found by itself. One you added as a folder, pinned,
 ignored, restored, or set up worktree cleanup for is kept. Runtime still lists what is running in a

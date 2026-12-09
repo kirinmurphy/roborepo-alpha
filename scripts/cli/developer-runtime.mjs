@@ -435,6 +435,7 @@ function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporar
     sources.push({
       repositoryId: resolved.repositoryId,
       projectRoot: resolved.projectRoot,
+      git: resolved.git,
       // rootId is null for a shared/unverified stack by design, so derive it from the path here —
       // the checkout is worth remembering even when the stack is not attributed to it.
       rootId: resolved.rootId || computeRootId(resolved.projectRoot),
@@ -465,6 +466,9 @@ function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporar
         evidence: project.identityKind === "git" ? "git-remote" : "cwd-in-git-root",
         confidence: project.confidence || "medium",
         localRoot: project.rootId || null,
+        // Without it the first checkout seen is taken for the main one, and deleting a worktree
+        // would then look like deleting the repository.
+        localRootKind: (project.git?.isWorktree ?? resolveGitDir(project.projectRoot || "")?.isWorktree) ? "worktree" : "clone",
         // The checkout this listener actually ran from. rootId is derived from exactly this path
         // (withRepositoryFields in modules/developer-runtime/discovery.mjs), so the two always agree —
         // recording the path alongside the id is what lets a repository be located when nothing is

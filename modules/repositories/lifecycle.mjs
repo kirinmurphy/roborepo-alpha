@@ -63,8 +63,12 @@ export function inspectCheckout(rootPath, { fsApi = fs } = {}) {
 const MOUNT_PARENT = /^\/(Volumes|mnt|media(\/[^/]+)?|run\/media(\/[^/]+)?)?$/;
 
 // Whether a missing checkout was deleted rather than unmounted. Judged by the nearest folder above it
-// that still exists: one that holds mounted drives, or is empty as an unused mount point is, proves
-// nothing about what was below it.
+// that still exists: one that holds mounted drives, or has no visible entries as an unused mount point
+// usually has (Finder can leave a .DS_Store in one), proves nothing about what was below it.
+//
+// A share mounted outside the usual places whose empty mount point holds a visible file still reads as
+// deleted. Telling that apart needs the volume recorded per checkout; until then such a repository
+// returns the next time something runs in it.
 function confirmedDeleted(rootPath, { fsApi = fs } = {}) {
   try {
     fsApi.statSync(rootPath);
@@ -74,7 +78,7 @@ function confirmedDeleted(rootPath, { fsApi = fs } = {}) {
   }
   for (let dir = path.dirname(rootPath); !MOUNT_PARENT.test(dir); dir = path.dirname(dir)) {
     try {
-      return fsApi.readdirSync(dir).length > 0;
+      return fsApi.readdirSync(dir).some((name) => !name.startsWith("."));
     } catch (err) {
       if (err?.code !== "ENOENT") return false;
     }
