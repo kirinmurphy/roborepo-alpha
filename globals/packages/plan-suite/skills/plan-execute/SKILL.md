@@ -1,6 +1,6 @@
 ---
 name: plan-execute
-description: Use when starting, resuming, or fixing the implementation of a prepared repository plan. Accepts a plan in ready, active, or review. From ready it will create or safely reuse an isolated worktree and commit the start transition; in active it resumes in the recorded worktree; in review it fixes only the findings review sent back. It implements every in-scope unblocked objective without milestone check-ins, logs autonomous decisions, queues blocked questions for the end, then runs a validation loop in which a fresh-context validator checks the work and the agent fixes what it finds until a pass is clean or the eight-pass cap is reached, and moves the plan to review once that loop has ended, the completion preflight passes, and CI on the pull request is not blocked. Safe to rerun across sessions. Do not use for preparing a backlog plan (plan-promote), the human review or approval (plan-review), post-merge closure (plan-close), archiving (plan-archive), or implementation without an existing plan.
+description: Use when starting, resuming, or fixing the implementation of a prepared repository plan. Accepts a plan in ready, active, or review. From ready it will create or safely reuse an isolated worktree and commit the start transition; in active it resumes in the recorded worktree; in review it fixes only the findings review sent back. It implements every in-scope unblocked objective without milestone check-ins, logs autonomous decisions, queues blocked questions for the end, then runs a validation loop in which a fresh-context validator checks the work and the agent fixes what it finds until a pass is clean or a pass limit ends the loop (eight passes, extended to twelve only while passes still find blocking defects), and moves the plan to review once that loop has ended, the completion preflight passes, and CI on the pull request is not blocked. Safe to rerun across sessions. Do not use for preparing a backlog plan (plan-promote), the human review or approval (plan-review), post-merge closure (plan-close), archiving (plan-archive), or implementation without an existing plan.
 ---
 
 # Plan Execute
@@ -234,9 +234,13 @@ the Validator, and the record it leaves in `## Review`; the rubric the Validator
   an Open Questions entry, and a `base` failure, which is recorded and never blocks, is not a
   finding.
 - **Never run the submit transition until the loop has ended:** a pass reports no `blocking` or
-  `actionable` `fix` findings, or the eight-pass cap is reached. The cap limits passes only: the
-  last pass's findings are fixed like any other's, and the run continues, recording that those fixes
-  were not revalidated.
+  `actionable` `fix` findings, or a pass limit ends it. The soft limit is 8 passes; past it, another
+  pass runs only while the previous pass had a `blocking` `fix` finding, up to the hard ceiling of
+  12. A limit caps passes only: the last pass's findings are fixed like any other's, and the run
+  continues, recording which limit ended the loop and that those fixes were not revalidated.
+- A requirement that draws a `blocking` finding on three consecutive passes ends the loop with a
+  repeated-failure stop: it becomes an `escalate` finding, and the plan stays in `active/` until
+  the user answers.
 - Push each pass's fixes once committed. A pass never waits for CI.
 
 ## Implementation Completion
@@ -435,8 +439,9 @@ A run is complete when:
 
 - every in-scope, unblocked objective has been implemented;
 - acceptance criteria have been evaluated;
-- the Validation Loop ended on a pass with no `blocking` or `actionable` `fix` findings, or at its
-  cap with the last pass's findings fixed, and says so;
+- the Validation Loop ended on a pass with no `blocking` or `actionable` `fix` findings, at the soft
+  limit or hard ceiling with the last pass's findings fixed, or at a repeated-failure stop with its
+  escalation in Open Questions, and says which;
 - targeted verification has passed or failures are explained;
 - required broader verification has been run when practical;
 - autonomous decisions are in the Decision Log;

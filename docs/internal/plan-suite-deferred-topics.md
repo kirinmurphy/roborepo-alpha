@@ -51,11 +51,14 @@ execute and spend more tokens per plan, so measure it on a real plan before tuni
 ## Validator loop
 
 Evidence: one plan took 18 passes and logged 79 findings, and 37 of 91 branch commits matched
-validation or record bookkeeping. The cap is now eight passes.
+validation or record bookkeeping. The loop now has an adaptive limit: a soft limit of 8 passes,
+past which another pass runs only while the previous pass had a `blocking` `fix` finding; a hard
+ceiling of 12; and a repeated-failure stop that escalates a requirement drawing a `blocking`
+finding on three consecutive passes to the user. A fixed cap could not tell a late `blocking`
+bypass from a late wording nit.
 
 - Run a full pass first, then later passes only on what changed since.
 - Fix wording and comment findings once, without restarting the loop.
-- Consider a cap of about four, tested on a real plan. Behavior checks should grow as churn shrinks.
 
 ## Status and handoff
 

@@ -170,8 +170,12 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "which is recorded and never blocks",
     "Never run the submit transition until the loop has ended",
     "without asking the user",
-    "eight-pass cap",
+    "The soft limit is 8 passes",
+    "only while the previous pass had a `blocking` `fix` finding, up to the hard ceiling of 12",
+    "that those fixes were not revalidated",
+    "ends the loop with a repeated-failure stop",
   ]);
+  assert.ok(!skill.includes("eight-pass cap"), "plan-execute: the fixed eight-pass cap was replaced by pass limits");
   const loop = readPackageFile("plan-suite/skills/plan-execute/references/validation-loop.md");
   assertNoBaseInputLoophole("validation-loop.md", loop);
   for (const phrase of [...CONVENTION_CHECK_PHRASES, "## The rubric", "| `escalate` |"]) {
@@ -186,10 +190,20 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Do not give it a summary of what was built",
     "record in the plan that the Validator ran in-session",
     "Never ask the user whether to fix a `fix` finding",
-    "Cap at eight passes",
-    "the eighth pass's findings are recorded and fixed like any other pass's",
+    "**Pass limits.**",
+    "N is 12, the hard ceiling",
+    "N is below 8, the soft limit",
+    "Pass N had a `blocking` `fix` finding | Fix and run pass N+1",
+    "A limit, soft or hard, caps passes, never fixes",
+    "which limit ended the loop and that the last pass's fixes were not revalidated",
+    "drew a `blocking` finding on passes N-2, N-1, and N",
+    "Record the stuck requirement's third finding as `escalate`",
+    "keeps the plan in `active/` until the user answers",
     "only `/plan-review` writes `### Approval`",
   ]);
+  for (const phrase of ["Cap at eight passes", "eight passes"]) {
+    assert.ok(!loop.includes(phrase), `validation-loop.md: the fixed cap wording "${phrase}" is gone`);
+  }
 
   const completion = skill.slice(order[4], order[5]);
   includesAll("plan-execute completion", completion, [
@@ -276,8 +290,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "| No checks reported 2 minutes after the push | Not green |",
     "Run `roborepo delivery pr-ready` only when all of these hold",
     "the Validator ended clean",
+    "not a pass limit (the soft limit or the hard ceiling) or a repeated-failure stop",
     "CI is green at the head commit",
   ]);
+  assert.ok(!handoffReference.includes("eight-pass cap"), "handoff.md: only a clean pass readies the pull request, under the new pass limits");
   assert.ok(!handoff.includes("`roborepo delivery pr-ready` when the open pull request is a draft"), "plan-execute: a draft is no longer readied regardless of CI");
   // A finished plan merges base and waits for CI before submit; an unfinished one never waits.
   const handOffAt = completion.indexOf("**Complete:** hand off the feature branch first");
@@ -396,7 +412,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "A Blocked result keeps `### Result` pending",
     "With no open pull request for the branch, open the draft",
     "`roborepo delivery fetch <remote>`",
-    "not at its cap. Otherwise leave it a draft",
+    "not at a pass limit or a repeated-failure stop. Otherwise leave it a draft",
     "never the base branch or any other protected branch",
     "Never force-push",
   ]);
@@ -446,8 +462,16 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "fixed in review (<short commit>)",
     "run another Validator pass over the result",
     "without asking the human",
-    "the eighth pass's findings are fixed like any other pass's",
+    "Stop at a clean pass",
+    "the same pass limits as `/plan-execute`'s Validation Loop",
+    "**Repeated-failure stop:**",
+    "present it as a decision in the review packet",
+    "**Hard ceiling:** stop after pass 12",
+    "from pass 8 on, another pass runs only when the previous pass had a `blocking` **fix** finding",
+    "the last pass's findings are fixed like any other pass's",
+    "that those fixes were not revalidated",
   ]);
+  assert.ok(!review.includes("after eight passes"), "plan-review: the fixed eight-pass cap was replaced by pass limits");
   // The packet shows plain outcomes first; commits and evidence detail are offered on request.
   const packet = review.slice(order[5], order[6]);
   const secondLayer = packet.indexOf("The second layer is offered in one line and given when the human asks");

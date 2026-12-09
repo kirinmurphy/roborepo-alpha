@@ -199,8 +199,8 @@ of it. The human's review is the independent check; this step makes sure they re
 
 - Read the plan's requirements, acceptance criteria, `## Documentation impact`, Decision Log, Open
   Questions, and the `## Review` record the Validation Loop left. A plan whose record shows neither
-  a clean pass nor a loop that reached its cap was submitted without validation; say so in the
-  record.
+  a clean pass nor a loop that ended at a pass limit or a repeated-failure stop was submitted
+  without validation; say so in the record.
 - Read the repository's CI result for the reviewed commit, from its forge when available. Run the
   canonical completion gate locally, once, only when no CI result exists for that commit; a CI run
   still in progress is waited for, not reproduced locally. Run the
@@ -297,11 +297,23 @@ since this session may run with different permissions; clear it when the check p
 open with its reason when the tool still refuses. Never check off a person-only entry on your own
 judgment.
 
-After code fixes, run another Validator pass over the result, as in step 3. Stop when a pass reports
-no **fix** findings, or after eight passes. The cap limits passes only: the eighth pass's findings are
-fixed like any other pass's, then the review continues without another pass. Record under
-`### Verification` that those fixes were not revalidated, and name them in the review packet. Commit
-the updated plan in the worktree.
+After code fixes, run another Validator pass over the result, as in step 3. Stop at a clean pass:
+one that reports no `blocking` or `actionable` **fix** findings. Otherwise the same pass limits as
+`/plan-execute`'s Validation Loop decide whether another pass runs, in this order:
+
+- **Repeated-failure stop:** one requirement drew a `blocking` finding on three consecutive passes.
+  Stop; record its third finding as **escalate**, not fixed again, and present it as a decision in
+  the review packet, naming the passes and what each fix tried. Fix the pass's other findings as
+  usual. Whether three findings concern one requirement is your judgment over the last three pass
+  reports: they name the same acceptance criterion or describe the same behavior.
+- **Hard ceiling:** stop after pass 12.
+- **Soft limit:** below pass 8, any finding that kept the pass from being clean earns another pass;
+  from pass 8 on, another pass runs only when the previous pass had a `blocking` **fix** finding.
+
+A limit, soft or hard, caps passes only: the last pass's findings are fixed like any other pass's,
+then the review continues without another pass. Record under `### Verification` which limit ended
+the loop and that those fixes were not revalidated, and name them in the review packet. Commit the
+updated plan in the worktree.
 
 ### 6. Present the review and ask for approval
 
@@ -356,7 +368,8 @@ The first layer, always shown:
 - the review request's line from step 6, and whether its feedback was handled or has not arrived;
 - base failures, named as such, and issues outside this plan, each proposed as separate work when it
   is worth doing;
-- when the Validator reached its cap, the last pass's fixes, which were not revalidated;
+- when the Validator stopped at a pass limit, which limit, and the last pass's fixes, which were
+  not revalidated;
 - the checks only the human can make: each `## Not tested` entry the walkthrough left open, with
   its steps, the expected result, and the reason an agent could not make it; entries the
   walkthrough cleared appear as evidence, with who ran them;
@@ -412,7 +425,7 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    fails only because the base moved, follow When only the base moved in step 2 instead.
 4. Mark the pull request ready with `roborepo delivery pr-ready` when it is still a draft and all of
    these hold: merge readiness passed, CI is green at the reviewed commit, and step 5's Validator
-   loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at its cap. Otherwise leave it a draft and
+   loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at a pass limit or a repeated-failure stop. Otherwise leave it a draft and
    name the condition that failed. Approval is recorded on the plans branch, so this step pushes
    nothing to the feature branch and starts no CI run.
 5. Tell the user to merge the plan's pull request themselves, then run `/plan-close`. A pull

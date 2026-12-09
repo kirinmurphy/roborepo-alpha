@@ -24,7 +24,7 @@ target worktree, on the session's own model; never pass `isolation: "worktree"`.
 - the base branch, so it reads the full diff with `git diff <base>...HEAD`;
 - the gate evidence: the affected checks' commands and output, plus the latest finished CI result
   for the branch when one exists, naming the commit it ran on. A pass never waits for CI, because a
-  run takes 15–22 minutes and the loop can run eight passes; the handoff watches CI once the loop
+  run takes 15–22 minutes and the loop can run up to twelve passes; the handoff watches CI once the loop
   has ended. Do not run the full local gate to produce it;
 - the paired skills this run loaded;
 - the instruction to load `implementation-review` and report in its format, with the plan's
@@ -52,13 +52,30 @@ disk, and record in the plan that the Validator ran in-session.
    one that is running code a fix changed, and report its URL or the failed start.
 4. **Repeat.** The next pass validates the revised work, not the previous report. A fix can
    introduce a new finding, which the next pass catches.
-5. **Stop** when a pass reports no `blocking` or `actionable` `fix` findings. Open `escalate`
-   findings do not restart the loop; they wait for the user's answers.
-6. **Cap at eight passes.** The cap limits how many passes run, not how findings are handled: the
-   eighth pass's findings are recorded and fixed like any other pass's. The loop then ends without
-   another pass and the run continues to Implementation Completion. Record under `### Verification`
-   that the last pass's fixes were not revalidated, and name them in the final report; `/plan-review`
-   runs its own Validator over them.
+5. **Stop** when a pass reports no `blocking` or `actionable` `fix` findings: a clean pass. Open
+   `escalate` findings do not restart the loop; they wait for the user's answers.
+6. **Pass limits.** After each pass that is not clean, decide whether another pass runs, in this
+   order:
+
+   | After pass N | Then |
+   | --- | --- |
+   | One requirement drew a `blocking` finding on passes N-2, N-1, and N | Repeated-failure stop: end the loop |
+   | N is 12, the hard ceiling | End the loop |
+   | N is below 8, the soft limit | Fix and run pass N+1 |
+   | Pass N had a `blocking` `fix` finding | Fix and run pass N+1 |
+   | Otherwise | End the loop at the soft limit |
+
+   A limit, soft or hard, caps passes, never fixes: the last pass's findings are recorded and fixed
+   like any other pass's, and the run continues to Implementation Completion. Record under
+   `### Verification` which limit ended the loop and that the last pass's fixes were not
+   revalidated, and name them in the final report; `/plan-review` runs its own Validator over them.
+
+   At a **repeated-failure stop**, more passes would not settle the requirement; a question to the
+   user would. Record the stuck requirement's third finding as `escalate`, not fixed again, with an
+   Open Questions entry naming the passes and what each fix tried. Fix the pass's other findings as
+   usual. The open escalation keeps the plan in `active/` until the user answers. Whether three
+   findings concern one requirement is your judgment over the last three pass reports: they name
+   the same acceptance criterion or describe the same behavior.
 
 Show each pass's report in the run's output, a clean pass included.
 
