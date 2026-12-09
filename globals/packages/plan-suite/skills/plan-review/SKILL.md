@@ -304,11 +304,11 @@ one that reports no `blocking` or `actionable` **fix** findings. Otherwise the s
 - **Repeated-failure stop:** one requirement drew a `blocking` finding on three consecutive passes.
   Stop; record its third finding as **escalate**, not fixed again, and present it as a decision in
   the review packet, naming the passes and what each fix tried. Fix the pass's other findings as
-  usual. Whether three findings concern one requirement is your judgment over the last three pass
+  usual, and record that those fixes were not revalidated. Whether three findings concern one requirement is your judgment over the last three pass
   reports: they name the same acceptance criterion or describe the same behavior.
 - **Hard ceiling:** stop after pass 12.
-- **Soft limit:** below pass 8, any finding that kept the pass from being clean earns another pass;
-  from pass 8 on, another pass runs only when the previous pass had a `blocking` **fix** finding.
+- **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
+  pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
 
 A limit, soft or hard, caps passes only: the last pass's findings are fixed like any other pass's,
 then the review continues without another pass. Record under `### Verification` which limit ended

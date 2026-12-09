@@ -73,7 +73,7 @@ disk, and record in the plan that the Validator ran in-session.
    At a **repeated-failure stop**, more passes would not settle the requirement; a question to the
    user would. Record the stuck requirement's third finding as `escalate`, not fixed again, with an
    Open Questions entry naming the passes and what each fix tried. Fix the pass's other findings as
-   usual. The open escalation keeps the plan in `active/` until the user answers. Whether three
+   usual, and record under `### Verification` that those fixes were not revalidated. The open escalation keeps the plan in `active/` until the user answers. Whether three
    findings concern one requirement is your judgment over the last three pass reports: they name
    the same acceptance criterion or describe the same behavior.
 

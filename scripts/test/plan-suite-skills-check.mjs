@@ -467,7 +467,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "**Repeated-failure stop:**",
     "present it as a decision in the review packet",
     "**Hard ceiling:** stop after pass 12",
-    "from pass 8 on, another pass runs only when the previous pass had a `blocking` **fix** finding",
+    "after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding",
     "the last pass's findings are fixed like any other pass's",
     "that those fixes were not revalidated",
   ]);
