@@ -28,7 +28,7 @@ const probe = `
   const IDLE = "git:github.com/example/idle-checkout-fixture";
   const checkout = (name) => {
     const dir = stateRoot + "/" + name;
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir + "/.git", { recursive: true });
     return dir;
   };
   for (const [repositoryId, name] of [[REAL, "alpha"], [IDLE, "idle-checkout-fixture"]]) {

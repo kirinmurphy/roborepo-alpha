@@ -151,9 +151,19 @@ const home = disk({ "/Users/me": ["projects"], "/Volumes": ["Macintosh HD"], "/U
   assert.deepEqual(loadRegistry({ stateRoot }).repositories[LINKED].localRoots.map((root) => root.kind), ["worktree"],
     "a linked worktree is never recorded as the main checkout");
   fs.rmSync(first, { recursive: true });
-  // The second one vanished mid-scan, so its Git details say "not a worktree".
-  const vanished = { ...running(LINKED, path.join(projects, "vanished")), git: { isWorktree: false } };
-  assert.ok((await refresh([vanished])).includes(LINKED), "deleted worktrees do not prove the main checkout was deleted");
+  // More worktrees, each caught mid-scan at a different point of being deleted, then gone.
+  const deletions = {
+    "folder gone": (dir) => fs.rmSync(dir, { recursive: true }),
+    ".git gone, folder left": (dir) => fs.rmSync(path.join(dir, ".git")),
+    "Git's own record gone": (dir) => fs.rmSync(path.join(projects, "main", ".git", "worktrees", path.basename(dir)), { recursive: true }),
+  };
+  for (const [stage, remove] of Object.entries(deletions)) {
+    const dir = linkedWorktree("second");
+    remove(dir);
+    await refresh([{ ...running(LINKED, dir), git: { isWorktree: false } }]);
+    fs.rmSync(dir, { recursive: true, force: true });
+    assert.ok((await refresh([])).includes(LINKED), `${stage}: a deleted worktree does not prove the main checkout was deleted`);
+  }
 }
 
 console.log("repositories-throwaway-check passed");

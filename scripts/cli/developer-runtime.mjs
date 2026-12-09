@@ -459,10 +459,10 @@ function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporar
     seen.add(rootKey);
     // Read here, not taken from the scan: Git details collected after a checkout vanished report "not
     // a worktree", and a deleted worktree recorded as the main checkout would look like a deleted
-    // repository. Checking that the folder exists after reading the kind proves the kind was real; a
-    // checkout that is already gone is not worth recording.
-    const isWorktree = project.projectRoot ? resolveGitDir(project.projectRoot)?.isWorktree === true : false;
-    if (project.projectRoot && !fs.existsSync(project.projectRoot)) continue;
+    // repository. Every discovered root had a .git, so one whose Git directory no longer resolves is
+    // being deleted: its kind is unknown, and it is not worth recording.
+    const checkout = project.projectRoot ? resolveGitDir(project.projectRoot) : null;
+    if (project.projectRoot && !(checkout && fs.existsSync(checkout.gitDir))) continue;
     try {
       recordRepositoryDiscovery({
         repositoryId,
@@ -472,7 +472,7 @@ function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporar
         evidence: project.identityKind === "git" ? "git-remote" : "cwd-in-git-root",
         confidence: project.confidence || "medium",
         localRoot: project.rootId || null,
-        localRootKind: isWorktree ? "worktree" : "clone",
+        localRootKind: checkout?.isWorktree ? "worktree" : "clone",
         // The checkout this listener actually ran from. rootId is derived from exactly this path
         // (withRepositoryFields in modules/developer-runtime/discovery.mjs), so the two always agree —
         // recording the path alongside the id is what lets a repository be located when nothing is
