@@ -135,11 +135,25 @@ const home = disk({ "/Users/me": ["projects"], "/Volumes": ["Macintosh HD"], "/U
   assert.deepEqual(await refresh([running(DELETED, checkout(path.join(projects, "deleted")))]), [DELETED, REAL],
     "a forgotten repository returns once something runs in it again");
 
-  // First seen through a linked worktree that is gone by the time the sweep runs.
+  // A repository known only through linked worktrees: its main checkout was never seen.
   const LINKED = "git:github.com/me/linked";
-  const linked = { ...running(LINKED, path.join(projects, "linked-worktree")), git: { isWorktree: true } };
-  assert.ok((await refresh([linked])).includes(LINKED),
-    "a deleted worktree does not prove its main checkout was deleted");
+  const linkedWorktree = (name) => {
+    const dir = path.join(projects, name);
+    const gitDir = path.join(projects, "main", ".git", "worktrees", name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(gitDir, { recursive: true });
+    fs.writeFileSync(path.join(dir, ".git"), `gitdir: ${gitDir}\n`);
+    fs.writeFileSync(path.join(gitDir, "commondir"), "../..\n");
+    return dir;
+  };
+  const first = linkedWorktree("first");
+  await refresh([running(LINKED, first)]);
+  assert.deepEqual(loadRegistry({ stateRoot }).repositories[LINKED].localRoots.map((root) => root.kind), ["worktree"],
+    "a linked worktree is never recorded as the main checkout");
+  fs.rmSync(first, { recursive: true });
+  // The second one vanished mid-scan, so its Git details say "not a worktree".
+  const vanished = { ...running(LINKED, path.join(projects, "vanished")), git: { isWorktree: false } };
+  assert.ok((await refresh([vanished])).includes(LINKED), "deleted worktrees do not prove the main checkout was deleted");
 }
 
 console.log("repositories-throwaway-check passed");

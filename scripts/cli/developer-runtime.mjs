@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { appRoot, STATE_ROOT as stateRoot } from "./paths.mjs";
 import { collectGitContext } from "../../modules/developer-runtime/git.mjs";
 import {
@@ -435,7 +436,6 @@ function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporar
     sources.push({
       repositoryId: resolved.repositoryId,
       projectRoot: resolved.projectRoot,
-      git: resolved.git,
       // rootId is null for a shared/unverified stack by design, so derive it from the path here —
       // the checkout is worth remembering even when the stack is not attributed to it.
       rootId: resolved.rootId || computeRootId(resolved.projectRoot),
@@ -457,6 +457,12 @@ function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporar
     const rootKey = `${repositoryId}\0${project.rootId || project.projectRoot || ""}`;
     if (seen.has(rootKey)) continue;
     seen.add(rootKey);
+    // Read here, not taken from the scan: Git details collected after a checkout vanished report "not
+    // a worktree", and a deleted worktree recorded as the main checkout would look like a deleted
+    // repository. Checking that the folder exists after reading the kind proves the kind was real; a
+    // checkout that is already gone is not worth recording.
+    const isWorktree = project.projectRoot ? resolveGitDir(project.projectRoot)?.isWorktree === true : false;
+    if (project.projectRoot && !fs.existsSync(project.projectRoot)) continue;
     try {
       recordRepositoryDiscovery({
         repositoryId,
@@ -466,9 +472,7 @@ function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporar
         evidence: project.identityKind === "git" ? "git-remote" : "cwd-in-git-root",
         confidence: project.confidence || "medium",
         localRoot: project.rootId || null,
-        // Without it the first checkout seen is taken for the main one, and deleting a worktree
-        // would then look like deleting the repository.
-        localRootKind: (project.git?.isWorktree ?? resolveGitDir(project.projectRoot || "")?.isWorktree) ? "worktree" : "clone",
+        localRootKind: isWorktree ? "worktree" : "clone",
         // The checkout this listener actually ran from. rootId is derived from exactly this path
         // (withRepositoryFields in modules/developer-runtime/discovery.mjs), so the two always agree —
         // recording the path alongside the id is what lets a repository be located when nothing is
