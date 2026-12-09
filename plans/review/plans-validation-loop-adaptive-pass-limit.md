@@ -1,6 +1,6 @@
 ---
 id: ej2anntt
-next_action: Run /plan-review on this plan for the human review of the adaptive Validation Loop pass limits in PR #147.
+next_action: Run /plan-execute on this plan to finish and validate the agreed change that holds a repeatedly failing requirement while validation continues.
 blocked_by: []
 depends_on: []
 related: []
@@ -16,8 +16,8 @@ worktree: plans-validation-loop-adaptive-pass-limit
 reviews the diff, the agent fixes what it finds, and the loop repeats. Today both loops stop at a
 clean pass or after eight passes, whatever the eighth pass found. This plan replaces that fixed cap with an adaptive
 limit in both: a loop continues past eight passes only while the previous pass still found a
-`blocking` `fix` finding, never past twelve, and stops early to ask the user when one requirement keeps
-failing.
+`blocking` `fix` finding, and never past twelve. A requirement that keeps failing is held as a question
+for the user while the loop carries on with everything else.
 
 ## Terms
 
@@ -27,10 +27,10 @@ failing.
 | `blocking` | `implementation-review`'s severity for incorrect, missing, or unsafe required behavior, or a project-invariant violation |
 | `actionable` | Its severity for a concrete quality issue worth fixing before the work is clean |
 | `fix` / `escalate` | Its finding classes: the agent fixes a `fix` finding without asking; an `escalate` finding goes to the user, as an Open Questions entry in `/plan-execute` and as a decision in the review packet in `/plan-review` |
-| Clean pass | A pass that reports no `blocking` or `actionable` `fix` finding |
+| Clean pass | A pass that reports no `blocking` or `actionable` `fix` finding, apart from held ones |
 | Soft limit | The pass count after which only a `blocking` finding earns another pass |
 | Hard ceiling | The pass count after which no further pass runs |
-| Repeated-failure stop | Ending the loop because one requirement drew a `blocking` finding on three consecutive passes |
+| Held requirement | One that drew a `blocking` finding on three consecutive passes. It becomes an `escalate` finding and gets no more fixes until the user answers; the loop continues without it |
 
 ## Context
 
@@ -67,11 +67,11 @@ never revalidated and leaves their pull requests as drafts.
 
 ## Goals
 
-- A loop that is still finding `blocking` `fix` findings gets more passes than it does today. Only the
-  repeated-failure stop below ends a loop sooner than today's cap would.
+- A loop that is still finding `blocking` `fix` findings gets more passes than it does today.
 - A loop whose late passes find only `actionable` issues stops at the soft limit instead of earning
   more passes, which keeps the bookkeeping cost the cap was set to bound.
-- A requirement that keeps failing reaches the user as a question instead of using up passes.
+- A requirement that keeps failing reaches the user as a question instead of using up passes, and
+  does not keep the rest of the work from being validated.
 - The limit reads the same in both skills, their references, the user guide, and the rendered commands.
 
 ## Non-goals
@@ -97,22 +97,23 @@ never revalidated and leaves their pull requests as drafts.
 
 ## Proposed design
 
-After each pass reports, the loop decides whether to run another pass. Every ending except a clean
-pass first fixes that pass's `fix` findings, as the list below the table describes:
+After each pass reports, the loop first holds any requirement that keeps failing, then decides from
+the remaining findings whether to run another pass:
 
 ```mermaid
 flowchart TD
-  P[Pass N reports] -->|then check| C{Clean pass?}
-  C -->|yes, end| E[End: clean]
-  C -->|no, check| R{Same requirement blocking on passes N-2, N-1 and N?}
-  R -->|yes, end| Q[End: escalate the requirement to the user]
-  R -->|no, check| H{N = 12?}
-  H -->|yes, end| L[End: at the hard ceiling]
+  P[Pass N reports] -->|then check| R{Same requirement blocking on passes N-2, N-1 and N?}
+  R -->|yes| Q[Hold it: escalate, no more fixes]
+  Q -->|set held findings aside| C{Any other blocking or actionable fix finding?}
+  R -->|no| C
+  C -->|no, end| E[End: clean]
+  C -->|yes, check| H{N = 12?}
+  H -->|yes, fix and end| L[End: at the hard ceiling]
   H -->|no, check| S{N < 8?}
-  S -->|yes, continue| NEXT[Fix findings, run pass N+1]
-  S -->|no, check| B{Pass N had a blocking fix finding?}
+  S -->|yes, continue| NEXT[Fix those findings, run pass N+1]
+  S -->|no, check| B{Is one of them blocking?}
   B -->|yes, continue| NEXT
-  B -->|no, end| A[End: at the soft limit]
+  B -->|no, fix and end| A[End: at the soft limit]
 ```
 
 | Rule | Value |
@@ -120,7 +121,7 @@ flowchart TD
 | Soft limit | 8 passes, today's cap. Below it, any finding that keeps a pass from being clean earns another pass, as today |
 | Past the soft limit | Another pass runs only when the previous pass had a `blocking` `fix` finding |
 | Hard ceiling | 12 passes |
-| Repeated failure | When one requirement yields a `blocking` finding on three consecutive passes, the loop stops and that requirement becomes an `escalate` finding naming the passes and what each fix tried, handled as each skill handles `escalate` |
+| Repeated failure | When one requirement yields a `blocking` finding on three consecutive passes, it is held: it becomes an `escalate` finding naming the passes and what each fix tried, and the loop continues on everything else |
 
 Unchanged at a limit (soft or hard), as at today's cap:
 
@@ -130,13 +131,16 @@ Unchanged at a limit (soft or hard), as at today's cap:
   `/plan-review` runs its own Validator over them. In `/plan-review` the review packet names them.
 - Only a clean pass readies the pull request.
 
-New at a repeated-failure stop:
+New for a held requirement:
 
-- The stuck requirement's third finding is recorded as `escalate` and not fixed again; the pass's
-  other findings are fixed as usual.
-- In `/plan-execute`, the open `escalate` finding fails the completion preflight, so the plan stays
-  in `active/` until the user answers, as any open escalation does today. In `/plan-review`, it
-  becomes a decision in the review packet.
+- The third finding is recorded as `escalate` and not fixed again. A finding that cannot be fixed
+  without the user's answer is held with it.
+- Held findings do not earn another pass, even when a later Validator reports them again. The pass's
+  other findings are fixed and revalidated as usual.
+- The user is asked once, after the loop ends. In `/plan-execute`, the open `escalate` finding fails
+  the completion preflight, so the plan stays in `active/` and its pull request stays a draft. In
+  `/plan-review`, it becomes a decision in the review packet.
+- The fix that follows the answer goes through the loop again, counting passes from 1.
 
 The implementer decides whether three findings concern one requirement, by comparing the last three
 pass reports: they name the same acceptance criterion or describe the same behavior. A finding names
@@ -150,21 +154,23 @@ track.
       Validator" list to name the ceiling.
 - [x] Update `globals/packages/plan-suite/skills/plan-execute/SKILL.md`: the description's loop sentence, the Validation Loop section's
       "Never run the submit transition" bullet, and the Completion Conditions bullet.
-- [x] Update `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` so its three cap passages read as any limit or an escalation,
-      and both cap passages in `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` so they name which limit or the
-      escalation ended the loop.
+- [x] Update `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` so its three cap passages read as any limit or a held requirement,
+      and both cap passages in `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` so they name which limit
+      ended the loop and any held requirement.
 - [x] Apply the same rule to `globals/packages/plan-suite/skills/plan-review/SKILL.md`: state step 5's stop condition as a clean pass,
-      add the limits, surface a repeated-failure stop as a decision in the review packet, and update the two other passages that say "its cap" about review's
+      add the limits, surface a held requirement as a decision in the review packet, and update the two other passages that say "its cap" about review's
       loop, plus step 3's passage about an execute loop "that reached its cap".
 - [x] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [x] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
       adaptive rule and drop the "about four" suggestion it replaces.
 - [x] Update the asserted phrases in `scripts/test/plan-suite-skills-check.mjs` for execute, review,
       and the plan-review push block ("not at its cap. Otherwise leave it a draft"). Assert that the
-      skills state the soft limit, ceiling, and repeated-failure stop; that a limit still records
+      skills state the soft limit, ceiling, and held-requirement rule; that a limit still records
       the last pass's fixes as not revalidated; that only a clean pass readies the pull request; and
       that "eight-pass cap" and "Cap at eight passes" are gone.
 - [x] Regenerate the rendered commands with `roborepo skill render-commands`.
+- [ ] Replace the stop after three failing passes with the held-requirement rule in both skills,
+      their references, both docs, and the test assertions.
 
 ## Validation
 
@@ -188,19 +194,23 @@ the new limits. Three hits are unrelated: the completion-report checker's cap in
 Acceptance criteria:
 
 - Every skill, reference, and doc passage named in Current state states the soft limit, the
-  blocking-only continuation, the ceiling, and the repeated-failure escalation, or points to the
+  blocking-only continuation, the ceiling, and the held-requirement rule, or points to the
   reference that does.
 - A loop that ends at a limit still fixes the last pass's findings and records them as not
   revalidated.
 - The pull request is readied only after a clean pass.
-- A repeated-failure stop in `/plan-execute` leaves the plan in `active/` with an Open Questions
-  entry; in `/plan-review` it appears as a decision in the review packet.
+- A held requirement does not end the loop or earn another pass; every other finding is still fixed
+  and revalidated within the limits.
+- A held requirement in `/plan-execute` leaves the plan in `active/` with an Open Questions entry; in
+  `/plan-review` it appears as a decision in the review packet.
+- The fix that follows the user's answer is validated by a new loop.
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| A run with steady `blocking` findings costs up to 12 passes | The repeated-failure rule stops a single stuck requirement after three passes; only distinct new defects keep the loop going |
+| A run with steady `blocking` findings costs up to 12 passes | A stuck requirement is held after three passes; only distinct new defects keep the loop going |
+| The user's answer undoes work validated while the requirement was held | Findings that depend on the answer are held too, and the fix that follows it is validated again |
 | "Same requirement" is the implementer's judgment | A missed repeat costs passes, bounded by the ceiling; a false repeat reaches the user as a question, who can send it back |
 
 ## Decision Log
@@ -213,11 +223,15 @@ Acceptance criteria:
   the user reported.
 - `/plan-review`'s fix loop takes the same limit, by the user's choice: both loops use the same
   Validator, severities, and not-revalidated record.
+- A requirement that keeps failing is held while the loop continues, by the user's choice after seeing
+  the first version, which ended the loop. Ending it left the pass's other fixes unchecked and
+  stopped work the question did not block. The cost is extra passes before the user is asked, bounded
+  by the same limits.
 - Rendered the commands with the worktree's own CLI (`node scripts/cli/main.mjs skill render-commands`),
   not the installed `roborepo`: the installed binary renders from its own copy of the skills and
   reported no change. Alternative: the plan's literal `roborepo skill render-commands`, which left the
   generated commands stale.
-- The skill description names the soft limit and ceiling but not the repeated-failure stop, which
+- The skill description names the soft limit and ceiling but not the held-requirement rule, which
   the SKILL.md Validation Loop section and `references/validation-loop.md` state. Alternative: all
   three rules in the one-sentence description, which makes the trigger text long for every session
   that lists the skill.
