@@ -38,6 +38,8 @@ export function decideHookInput(input) {
       // Claude's agent shells carry core.hooksPath through the agent-shell environment.
       backstopWired: true,
       shellsActAsBot: core.push.environmentShellsActAsBot,
+      // Claude's sandbox gives the shell this TMPDIR, while this hook keeps the app's own.
+      sandboxTempDirs: [process.env.CLAUDE_CODE_TMPDIR || `/tmp/claude-${process.getuid?.() ?? 0}`],
       // The harness homes: no temporary location may hold or sit inside one.
       harnessHomes: [path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.codex')],
     }), SETTINGS)

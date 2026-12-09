@@ -276,13 +276,18 @@ word Git only echoed back counts only when a folder `<word>` or `<word>.git` exi
 `localRemoteRefusal` in `modules/repositories/git-exec.mjs` uses for RoboRepo's own transfers. Such
 a repository counts only when it would run something: any file but a `.sample` in its hooks folder
 (its common Git folder's `hooks/`, or the `core.hooksPath` the developer's config names, read from
-the Git folder as receive-pack reads it), any key in its own local or worktree config outside
+the Git folder as receive-pack reads it; a configured folder that seems missing counts too), any key in its own local or worktree config outside
 `QUIET_RECEIVER_KEYS` in the push guard (plain repository, remote, branch, and `receive.*` settings),
-or `receive.denyCurrentBranch=updateInstead`. A fixture repository with none is judged like a hosted
-one. The repository judged is the one receive-pack opens: a relative address from the checkout's top
-folder, then `<path>/.git`, `<path>`, `<path>.git/.git`, `<path>.git`, without walking up. A path
-that is not a repository yet, a `~` address, and any Git read that fails, times out, or overflows
-count, since they cannot be read for certain. A bare
+`receive.denyCurrentBranch=updateInstead`, or a symbolic link at the top of its Git folder or among
+its refs and logs, which would carry the write elsewhere. A fixture repository with none is judged like a hosted
+one. The repository judged is the one receive-pack opens: `<path>/.git`, `<path>`, `<path>.git/.git`,
+`<path>.git`, without walking up. Only an address with one reading is followed, an absolute path with
+no `.` or `..` step or the same as a `file:///` URL without `%`: Git decodes a URL, drops its host,
+follows a link before `..`, and reads a relative address from a folder `core.worktree` can move. Every
+other address, a path that is not a repository yet, and any Git read that fails, times out, or
+overflows count, since they cannot be read for certain. `git -C $TMPDIR/…` is followed to the one temp
+folder that holds the path: the hook's own, or the sandbox's, which the Claude entry passes as
+`sandboxTempDirs` because a sandboxed shell has another `TMPDIR` than the hook. A bare
 `git push` picks its remote in Git's order: `branch.<b>.pushRemote`, `remote.pushDefault`,
 `branch.<b>.remote`, the only remote when there is exactly one, then `origin`. Only explicit allow/deny results are accepted; missing, failed, timed-out,
 or inconclusive results deny that matched push. Chained non-push commands cannot inherit approval.

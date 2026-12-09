@@ -854,7 +854,7 @@ assert.equal(decide("git push origin feat"), "allow", "with the keys unset the p
   // Its default branch is unknown too, so the reason, not the decision, shows the local check ran.
   const named = withEnvironment(hookEnvironment({}), () => decideHookInput(hookInput(`git push ${remote} feat`, {})));
   assert.equal(named?.decision, "ask", "a folder named directly on the command line");
-  assert.match(named.reason, /on this machine, whose own hooks would run outside the sandbox/, "the ask names the local repository");
+  assert.match(named.reason, /on this machine, and this hook cannot rule out that a push there runs/, "the ask names the local repository");
 
   // A bare push goes to remote.pushDefault before branch.<b>.remote, as Git sends it. The checkout
   // is on tracks-main, whose branch.<b>.remote is the hosted origin.
@@ -1529,14 +1529,15 @@ assert.match(reasonFor("python3 - <<'EOF'\nimport os\nos.system('git push origin
 for (const [command, restore] of [
   ["git checkout -- a.txt", "git restore -- a.txt"],
   ["git checkout -q -- a.txt b.txt", "git restore -- a.txt b.txt"],
-  ["git checkout HEAD~1 -- a.txt", "git restore --source=HEAD~1 --staged --worktree -- a.txt"],
+  ["git checkout HEAD~1 -- a.txt", "git restore --source=HEAD~1 --staged --worktree --overlay -- a.txt"],
   ["git checkout --theirs -- a.txt", "git restore --theirs -- a.txt"],
   ["git checkout --ours a.txt", "git restore --ours -- a.txt"],
 ]) {
   assert.ok(reasonFor(command, { cwd: onFeature, env: temps }).includes(`Run \`${restore}\` instead`), `${command} names ${restore}`);
 }
-// Forms the redirect does not cover keep today's handling: no `--`, a patch, or a path the hook cannot read.
-for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git checkout -- "$FILE"']) {
+// Forms the redirect does not cover keep today's handling: no `--`, a patch, a path the shell fills in, or
+// `git -C`, which the approval rule does not match and whose folder a suggestion must not lose.
+for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git checkout -- "$FILE"', "git checkout -- ~/a.txt", "git checkout -- *.txt", `git -C ${linkedOnFeature} checkout -- a.txt`]) {
   assert.equal(decide(command, { cwd: linkedOnFeature, env: temps }), "defer", command);
 }
 
@@ -1589,17 +1590,96 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   fs.mkdirSync(nested, { recursive: true });
   gitOk(fixtureWork, "init", "-q", "--bare", "-b", "main", path.join(fixtureWork, "sub.git"));
   fs.writeFileSync(path.join(fixtureWork, "sub.git", "hooks", "pre-receive"), "#!/bin/sh\n", { mode: 0o755 });
-  for (const [url, why] of [[nested, "a plain folder beside a hooked <name>.git"], ["~/hooked.git", "a ~ address"], ["../remote.git", "a relative address read from the top folder"]]) {
+  const pushTo = (url, expected, why) => {
     gitOk(fixtureWork, "remote", "set-url", "origin", url);
-    const cwd = url.startsWith("..") ? nested : fixtureWork;
-    const expected = url.startsWith("..") ? "allow" : "ask";
-    assert.equal(decide("git push origin feat", { cwd }), expected, why);
+    quiet(why, expected);
+  };
+  pushTo(nested, "ask", "a plain folder beside a hooked <name>.git");
+  pushTo("~/hooked.git", "ask", "a ~ address");
+  pushTo("../remote.git", "ask", "a relative address, whose base depends on the sender's config");
+  pushTo(`file://${receiver}`, "allow", "a file:/// URL of a quiet receiver");
+  pushTo(`${receiver}/`, "allow", "a trailing slash names the same receiver");
+
+  // Addresses that Git reads as `hooked` while a plain reading lands on a quiet decoy. The real push
+  // runs too, so each case proves where Git goes.
+  const marker = path.join(fixture, "hook-ran");
+  const bare = (dir, hooked) => {
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    gitOk(fixture, "init", "-q", "--bare", "-b", "main", dir);
+    if (hooked) fs.writeFileSync(path.join(dir, "hooks", "post-receive"), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+    return dir;
+  };
+  const decoys = {
+    "a percent-encoded file URL": (dir) => {
+      bare(`${dir}/r%65al.git`);
+      bare(`${dir}/real.git`, true);
+      return `file://${dir}/r%65al.git`;
+    },
+    "a file URL with a host": (dir) => {
+      const hooked = bare(`${dir}/real.git`, true);
+      bare(path.join(fixtureWork, "localhost", hooked));
+      return `file://localhost${hooked}`;
+    },
+    "`..` after a symbolic link": (dir) => {
+      bare(`${dir}/r.git`);
+      bare(`${dir}/else/r.git`, true);
+      fs.mkdirSync(`${dir}/else/sub`);
+      fs.symlinkSync(`${dir}/else/sub`, `${dir}/link`);
+      return `${dir}/link/../r.git`;
+    },
+    "a folder name ending in a space": (dir) => {
+      bare(`${dir}/r.git`);
+      return bare(`${dir}/r.git `, true);
+    },
+    "a Git folder holding a `.git` of its own": (dir) => {
+      gitOk(fixture, "init", "-q", "-b", "main", `${dir}/r`);
+      fs.writeFileSync(`${dir}/r/.git/hooks/post-receive`, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+      bare(`${dir}/r/.git/.git`);
+      return `${dir}/r`;
+    },
+  };
+  for (const [index, [why, build]] of Object.entries(decoys).entries()) {
+    pushTo(build(path.join(fixture, `decoy${index}`)), "ask", why);
+    gitOk(fixtureWork, "push", "-q", "origin", "feat");
+    assert.ok(fs.existsSync(marker), `${why}: Git pushes to the hooked repository`);
+    fs.rmSync(marker);
   }
-  // From the subfolder, `../remote.git` is the receiver beside the work tree, not one beside `sub`.
-  fs.writeFileSync(path.join(fixture, "remote.git", "hooks", "pre-receive"), "#!/bin/sh\n", { mode: 0o755 });
-  assert.equal(decide("git push origin feat", { cwd: nested }), "ask", "the relative receiver's hook counts from a subfolder");
-  fs.rmSync(path.join(fixture, "remote.git", "hooks", "pre-receive"));
+  fs.rmSync(path.join(fixtureWork, "localhost"), { recursive: true });
   gitOk(fixtureWork, "remote", "set-url", "origin", receiver);
+
+  // A push URL is judged however many follow it: a listing past execFile's default buffer is read whole.
+  const senderConfig = path.join(fixtureWork, ".git", "config");
+  const plainSender = fs.readFileSync(senderConfig, "utf8");
+  const manyUrls = Array.from({ length: 600 }, (_, i) => `\tpushurl = https://example.invalid/${"x".repeat(2000)}${i}\n`).join("");
+  fs.writeFileSync(senderConfig, `${plainSender}[remote "origin"]\n\tpushurl = ${path.join(fixture, "decoy0", "real.git")}\n${manyUrls}`);
+  quiet("a hooked push URL among many asks", "ask");
+  fs.writeFileSync(senderConfig, plainSender);
+
+  // A symbolic link among the receiver's refs or logs writes outside it.
+  for (const link of ["refs/heads/d", "logs"]) {
+    fs.symlinkSync(path.join(work, ".git", "refs", "heads"), path.join(receiver, link));
+    quiet(`a symbolic link at ${link} asks`, "ask");
+    fs.rmSync(path.join(receiver, link));
+  }
+  quiet("the receiver is quiet without the links");
+
+  // `git -C $TMPDIR/…` is the folder the shell will use: Claude's sandbox has its own temp folder.
+  const appTmp = path.join(fixture, "app-tmp");
+  fs.mkdirSync(appTmp);
+  const sandboxed = { TMPDIR: appTmp, CLAUDE_CODE_TMPDIR: tmp };
+  const fromTmpdir = (command, expected, why, env = sandboxed) => assert.equal(decide(command, { cwd: fixture, env }), expected, why);
+  fromTmpdir("git -C $TMPDIR/quiet/work push origin feat", "allow", "a fixture only the sandbox's temp folder holds");
+  fromTmpdir('git -C "${TMPDIR}/quiet/work" push origin main', "deny", "protected names stay refused there");
+  fromTmpdir("git -C $TMPDIR/absent push origin feat", "ask", "a folder neither temp folder holds");
+  fs.cpSync(fixtureWork, path.join(appTmp, "quiet", "work"), { recursive: true });
+  fromTmpdir("git -C $TMPDIR/quiet/work push origin feat", "ask", "a folder both temp folders hold");
+  fs.cpSync(fixtureWork, path.join(fixture, "$TMPDIR", "only"), { recursive: true });
+  fromTmpdir("git -C $TMPDIR/only push origin feat", "ask", "a folder literally named $TMPDIR is not the expanded one");
+  fs.renameSync(path.join(appTmp, "quiet", "work"), path.join(appTmp, "only"));
+  gitOk(path.join(fixture, "$TMPDIR", "only"), "remote", "set-url", "origin", path.join(fixture, "decoy0", "real.git"));
+  fromTmpdir("git -C wor* push origin feat", "ask", "a folder the shell matches");
+  fromTmpdir("git -C '$TMPDIR/only' push origin feat", "ask", "a single-quoted $TMPDIR is the folder of that name");
+  fromTmpdir("git -C $TMPDIR/only push origin feat", "allow", "the same word unquoted is the temp folder");
 
   for (const [key, value] of [["core.hooksPath", "/elsewhere"], ["core.fsmonitor", "./watch"], ["filter.x.smudge", "./run"], ["include.path", "other.config"]]) {
     gitOk(receiver, "config", key, value);
@@ -1620,6 +1700,8 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   const globalConfig = path.join(tmp, "global-hooks.gitconfig");
   fs.writeFileSync(globalConfig, `[core]\n\thooksPath = ${globalHooks}\n`);
   assert.equal(decide("git push origin feat", { cwd: fixtureWork, env: { GIT_CONFIG_GLOBAL: globalConfig } }), "ask", "a global hooks folder with a receiving hook asks");
+  fs.writeFileSync(globalConfig, "[core]\n\thooksPath = ~someone/hooks\n");
+  assert.equal(decide("git push origin feat", { cwd: fixtureWork, env: { GIT_CONFIG_GLOBAL: globalConfig } }), "ask", "a global hooks folder only Git can find asks");
 
   // A linked worktree's receiving hooks are its main repository's.
   const linked = path.join(fixture, "wt");
@@ -1654,6 +1736,18 @@ for (const [command, expected] of [
   ["export $'TMPDIR=.'; rm -rf $TMPDIR/x", "ask"],
   ['printf -v "$(printf T%sDIR MP)" %s .; rm -rf $TMPDIR/x', "ask"],
   ['eval "$(echo T)MPDIR=."; rm -rf $TMPDIR/x', "ask"],
+  ["'source' ./f; rm -rf $TMPDIR/x", "ask"],
+  ["if true; then . ./f; fi; rm -rf $TMPDIR/x", "ask"],
+  ['(export "$N=."; rm -rf $TMPDIR/x)', "ask"],
+  ["export {T,X}MPDIR=.; rm -rf $TMPDIR/x", "ask"],
+  // The same words as arguments, or with a name written out, set no TMPDIR.
+  ['find . -name "*.log"; rm -rf $TMPDIR/x', "defer"],
+  ["grep -rn foo . | head; rm -f $TMPDIR/out", "defer"],
+  ["cat .claude/settings.local.json; rm $TMPDIR/x", "defer"],
+  ["/usr/local/bin/node $TMPDIR/p.mjs; rm -rf $TMPDIR/p.mjs", "defer"],
+  ['echo "read done"; rm -rf $TMPDIR/source', "defer"],
+  ["export A=$B; rm -rf $TMPDIR/x", "defer"],
+  ["while read -r line; do echo $line; done < f; rm -rf $TMPDIR/x", "defer"],
 ]) {
   assert.equal(decide(command, { cwd: onMain, env: temps }), expected, `temp delete: ${command}`);
 }
