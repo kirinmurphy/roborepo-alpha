@@ -474,3 +474,38 @@ None.
 - Decision: approved
 - Reviewed implementation commit: 4ef325093063a3b92e184d6ddb12f37e3bb1ed56
 - Confirmed by: human
+
+## Completion summary
+
+An agent's Git command that runs outside the sandbox no longer runs a repository's own hook
+scripts unless the developer has trusted that repository with `roborepo git trust` (prompted,
+outside the sandbox, covering every worktree Git records for it, never one in a temporary folder).
+`roborepo git untrust` and `roborepo git trusted` remove and list trust, and uninstall and harness
+withdraw remove the trust files. The push guard now picks a push's remote in Git's own order and
+asks before an agent push to a repository folder on this machine (Codex denies it). A developer's
+own terminal runs hooks as before. Landed in main through kirinmurphy/roborepo-alpha#143.
+
+## Verification
+
+- Landed: main d3e0ce4c9c8a5f4b148fba4f5b895ee4b04afdd7 (merge of kirinmurphy/roborepo-alpha#143);
+  `roborepo plans landed` found it absorbs the branch tip with no tree change.
+- Absorbing commit: d3e0ce4c9c8a5f4b148fba4f5b895ee4b04afdd7
+- Approved commit: 4ef325093063a3b92e184d6ddb12f37e3bb1ed56 (human); approval fresh, branch tip
+  equals the approved commit, no authored commits after it.
+- Gate: CI push run 48346818690 on main at d3e0ce4c passed on all three legs (check ubuntu-latest,
+  check macos-latest, windows-installer). The macOS leg's first attempt was cancelled after 15
+  minutes without a runner and passed on one rerun. PR CI at 4ef32509 had passed on the same legs.
+- Focused checks on main at d3e0ce4c, 2026-12-09, outside Claude's sandbox:
+  agent-git-hook-trust, protected-branch-push, codex-command-permission,
+  agent-permission-defaults and managed-uninstall checks passed.
+- Plan claims checked against main: the three command definitions, `scripts/cli/git-hook-trust.mjs`,
+  the sandbox exclusions for `git trust` and `git untrust`, the check-group registration, and trust
+  file removal in uninstall and withdraw (asserted in `scripts/test/test-cli.sh`) are present.
+- Docs of record checked against main: `roborepo-cli.md` (the three `roborepo git` commands and the
+  trust file), `repositories.md` (worktree-cleanup hook runs for agents only in a trusted repo),
+  `config-control-panel.md` (`git trusted` allowed; `git trust` and `git untrust` ask and run
+  outside the sandbox), `testing.md` (the trust check runs outside the sandbox).
+- Both `## Not tested` live checks were run by the user on 2026-12-09 after the merge and are
+  recorded there.
+- Not verified: whether Claude keeps prefixed `git pull`, `git checkout` and `git switch` inside
+  its sandbox, and Codex's sandboxing of approved Git commands (recorded under Risks).
