@@ -331,6 +331,20 @@ import(process.argv[1] + "/scripts/harnesses/claude/index.mjs").then(async ({ cl
 ' "${repo_root}" || true
 }
 
+# The list of repositories whose own hooks agent Git commands may run (`roborepo git trust`). It
+# sits beside the agent Git hooks in the harness home, which uninstall and withdraw remove.
+remove_trusted_git_hooks() {
+  local home_path="$1"
+  local file="${home_path}/roborepo-trusted-git-hooks"
+  [[ -e "${file}" ]] || return 0
+  if [[ "${dry_run}" -eq 1 ]]; then
+    echo "remove: ${file}"
+  else
+    rm -f "${file}"
+    echo "remove: ${file}"
+  fi
+}
+
 remove_install_backups() {
   local dir file home_path
   while IFS=$'\t' read -r _id home_path _present _display_name _root_config_path _confidence; do

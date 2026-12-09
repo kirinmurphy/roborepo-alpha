@@ -112,6 +112,12 @@ for (const reviewer of ["user", "auto_review"]) {
   git(work, "push", "-q", "origin", "main");
   git(work, "remote", "set-head", "origin", "main");
   git(work, "switch", "-q", "-c", "feature");
+  // From here the guard sees origin as hosted. `mirror` is the bare repository in a folder, whose
+  // receiving hooks a push would run outside the sandbox.
+  git(work, "remote", "set-url", "origin", "https://example.invalid/remote.git");
+  git(work, "remote", "add", "mirror", remote);
+  git(work, "update-ref", "refs/remotes/mirror/main", "HEAD");
+  git(work, "symbolic-ref", "refs/remotes/mirror/HEAD", "refs/remotes/mirror/main");
   const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
   for (const identity of [false, true]) {
     const state = seedHookSnapshot(path.join(home, identity ? "push-identity-state" : "push-state"));
@@ -134,6 +140,7 @@ for (const reviewer of ["user", "auto_review"]) {
       "git push --receive-pack ./probe.sh origin feature",
       "git push --exec=./probe.sh origin feature",
       "git push origin main",
+      "git push mirror feature",
     ]) assert.equal(decide(command), "deny", `${label}: ${command}`);
     assert.equal(decide("git push origin feature"), undefined, `${label}: a plain feature push gets no PreToolUse answer`);
   }

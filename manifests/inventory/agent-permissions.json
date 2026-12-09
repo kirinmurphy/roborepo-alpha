@@ -543,7 +543,7 @@
     {
       "id": "inspect-install",
       "label": "Inspect roborepo state",
-      "description": "Read-only roborepo commands (doctor, index, runtime, version, telemetry status/report/oracle, git inventory, git worktrees archives, package list/inspect/status/validate). Safe to run unattended: none of them changes config, data, or a checkout. Each telemetry and git command is listed by name, so one that changes state is never covered by its namespace.",
+      "description": "Read-only roborepo commands (doctor, index, runtime, version, telemetry status/report/oracle, git inventory, git worktrees archives, git trusted, package list/inspect/status/validate). Safe to run unattended: none of them changes config, data, or a checkout. Each telemetry and git command is listed by name, so one that changes state is never covered by its namespace.",
       "kind": "commands",
       "commands": [
         [
@@ -607,6 +607,11 @@
           "git",
           "worktrees",
           "archives"
+        ],
+        [
+          "roborepo",
+          "git",
+          "trusted"
         ]
       ],
       "bucket": "allow",
@@ -735,7 +740,7 @@
     {
       "id": "mutate-harness-config",
       "label": "Change harness configuration",
-      "description": "roborepo namespaces that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
+      "description": "roborepo namespaces that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set, git trust/untrust). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
       "kind": "commands",
       "commands": [
         [
@@ -823,6 +828,16 @@
         [
           "roborepo",
           "onboard-intro"
+        ],
+        [
+          "roborepo",
+          "git",
+          "trust"
+        ],
+        [
+          "roborepo",
+          "git",
+          "untrust"
         ],
         [
           "roborepo",

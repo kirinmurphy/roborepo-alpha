@@ -1554,7 +1554,14 @@ assert "harness withdraw: unknown id is rejected" \
   bash -c "! HOME='${wd_home}' ROBOREPO_STATE_ROOT='${wd_home}/.roborepo' node '${cli}' harness withdraw bogus-harness >/dev/null 2>&1"
 assert "harness withdraw: dry-run makes no change" \
   bash -c "HOME='${wd_home}' ROBOREPO_STATE_ROOT='${wd_home}/.roborepo' node '${cli}' harness withdraw claude --dry-run >/dev/null 2>&1 && test -f '${wd_home}/.claude/settings.json'"
+# `roborepo git trust` writes this list beside each harness's agent Git hooks.
+printf '/some/repo/.git\n' > "${wd_home}/.claude/roborepo-trusted-git-hooks"
+printf '/some/repo/.git\n' > "${wd_home}/.codex/roborepo-trusted-git-hooks"
 HOME="${wd_home}" ROBOREPO_STATE_ROOT="${wd_home}/.roborepo" node "${cli}" harness withdraw claude --yes >/dev/null 2>&1
+assert "harness withdraw: removes the target provider's trusted repo list" \
+  bash -c "! test -e '${wd_home}/.claude/roborepo-trusted-git-hooks'"
+assert "harness withdraw: leaves the sibling provider's trusted repo list untouched" \
+  bash -c "test -f '${wd_home}/.codex/roborepo-trusted-git-hooks'"
 assert "harness withdraw: removes the target provider's root config" \
   bash -c "! test -f '${wd_home}/.claude/settings.json'"
 assert "harness withdraw: leaves the sibling provider's root config untouched" \

@@ -40,6 +40,10 @@ gitOk(work, "commit", "-q", "--allow-empty", "-m", "init");
 gitOk(work, "remote", "add", "origin", remote);
 gitOk(work, "push", "-q", "origin", "main");
 gitOk(work, "remote", "set-head", "origin", "main");
+// The guard asks about a push into a folder on this machine, whose receiving hooks would run, so
+// origin gets a hosted address once the fixtures' real transfers are done. The guard reads only the
+// remote-tracking refs, never the remote itself.
+gitOk(work, "remote", "set-url", "origin", "https://example.invalid/remote.git");
 gitOk(work, "switch", "-q", "-c", "feat");
 
 // The stub host: events are { tool, args }, and the host's plugin bridge maps them to requests.

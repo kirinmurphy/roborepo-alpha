@@ -342,6 +342,12 @@ function testUninstallWithConfirmedHarnesses() {
   // Config alongside the home dir, so evidence is executable + config -> confirmed.
   fs.mkdirSync(path.join(f.home, ".claude"), { recursive: true });
   fs.writeFileSync(path.join(f.home, ".claude", "settings.json"), '{"model":"opus"}\n');
+  // `roborepo git trust` writes one beside each harness's agent Git hooks.
+  const trustFiles = [".claude", ".codex"].map((dir) => path.join(f.home, dir, "roborepo-trusted-git-hooks"));
+  for (const file of trustFiles) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "/some/repo/.git\n");
+  }
 
   const withStubs = { PATH: `${binDir}:${process.env.PATH}` };
   const refresh = runCli(f, ["harness", "refresh"], withStubs);
@@ -359,6 +365,7 @@ function testUninstallWithConfirmedHarnesses() {
     fs.existsSync(path.join(f.home, ".claude", "settings.json")),
     "a user's own root config must survive managed uninstall",
   );
+  for (const file of trustFiles) assert.ok(!fs.existsSync(file), `uninstall removes ${file}`);
 }
 
 // --- Resource ownership inventory. See OWNED_STATE_ENTRIES near the top of this file.
