@@ -110,6 +110,8 @@ Known limits:
   its next delta. Keeping the highest total instead would misread a transcript that was rewritten.
 - A capture holds a read file's path but no line range, so 8 reads in a row of different parts of one
   file count as a loop.
+- When a time window or a trim cuts a session so that a subagent's first capture is the earliest one
+  left, that subagent's startup context is reported as the session's.
 - Loops are found per session, not per counter, and after a model or repo filter. Agents that each run
   the same command in turn can add up to a loop, another agent's calls can break one up, and a filter
   can hide the call that ended a run.
