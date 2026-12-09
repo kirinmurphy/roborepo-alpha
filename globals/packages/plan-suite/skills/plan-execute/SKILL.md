@@ -233,14 +233,10 @@ the Validator, and the record it leaves in `## Review`; the rubric the Validator
 - Findings carry `implementation-review`'s severity and class. Here an `escalate` finding becomes
   an Open Questions entry, and a `base` failure, which is recorded and never blocks, is not a
   finding.
-- **Never run the submit transition until the loop has ended:** a pass reports no `blocking` or
-  `actionable` `fix` findings, or a pass limit ends it. The soft limit is 8 passes; past it, another
-  pass runs only while the previous pass had a `blocking` `fix` finding, up to the hard ceiling of
-  12. A limit caps passes only: the last pass's findings are fixed like any other's, and the run
-  continues, recording which limit ended the loop and that those fixes were not revalidated.
-- A requirement that draws a `blocking` finding on three consecutive passes ends the loop with a
-  repeated-failure stop: it becomes an `escalate` finding, and the plan stays in `active/` until
-  the user answers.
+- **Never run the submit transition until the loop has ended** at a clean pass or a limit in
+  `references/validation-loop.md` step 6: soft limit 8 (past it, only a `blocking` `fix` finding earns
+  another pass), hard ceiling 12, or a repeated-failure stop escalating a requirement. A limit caps
+  passes, never fixes; record which ended the loop and that the last fixes were not revalidated.
 - Push each pass's fixes once committed. A pass never waits for CI.
 
 ## Implementation Completion
@@ -439,9 +435,8 @@ A run is complete when:
 
 - every in-scope, unblocked objective has been implemented;
 - acceptance criteria have been evaluated;
-- the Validation Loop ended on a pass with no `blocking` or `actionable` `fix` findings, at the soft
-  limit or hard ceiling with the last pass's findings fixed, or at a repeated-failure stop with its
-  escalation in Open Questions, and says which;
+- the Validation Loop ended clean, at a pass limit with the last pass's findings fixed, or at a
+  repeated-failure stop with its escalation in Open Questions, and says which;
 - targeted verification has passed or failures are explained;
 - required broader verification has been run when practical;
 - autonomous decisions are in the Decision Log;

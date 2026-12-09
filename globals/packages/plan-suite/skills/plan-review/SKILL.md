@@ -297,23 +297,21 @@ since this session may run with different permissions; clear it when the check p
 open with its reason when the tool still refuses. Never check off a person-only entry on your own
 judgment.
 
-After code fixes, run another Validator pass over the result, as in step 3. Stop at a clean pass:
-one that reports no `blocking` or `actionable` **fix** findings. Otherwise the same pass limits as
-`/plan-execute`'s Validation Loop decide whether another pass runs, in this order:
+After code fixes, run another Validator pass over the result, as in step 3. Stop at a clean pass (no
+`blocking` or `actionable` **fix** findings), or at `/plan-execute`'s pass limits, checked in order:
 
-- **Repeated-failure stop:** one requirement drew a `blocking` finding on three consecutive passes.
-  Stop; record its third finding as **escalate**, not fixed again, and present it as a decision in
-  the review packet, naming the passes and what each fix tried. Fix the pass's other findings as
-  usual, and record that those fixes were not revalidated. Whether three findings concern one requirement is your judgment over the last three pass
-  reports: they name the same acceptance criterion or describe the same behavior.
+- **Repeated-failure stop:** one requirement drew a `blocking` finding on three consecutive passes
+  (your judgment: the last three reports name the same criterion or behavior). Record its third
+  finding as **escalate**, not fixed again, and present it as a decision in the review packet,
+  naming the passes and what each fix tried; fix the pass's other findings as usual.
 - **Hard ceiling:** stop after pass 12.
 - **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
   pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
 
-A limit, soft or hard, caps passes only: the last pass's findings are fixed like any other pass's,
-then the review continues without another pass. Record under `### Verification` which limit ended
-the loop and that those fixes were not revalidated, and name them in the review packet. Commit the
-updated plan in the worktree.
+At any limit or stop, the last pass's findings are fixed like any other pass's, then the review
+continues without another pass. Record under `### Verification` which limit ended the loop and that
+those fixes were not revalidated, and name them in the review packet. Commit the updated plan in the
+worktree.
 
 ### 6. Present the review and ask for approval
 

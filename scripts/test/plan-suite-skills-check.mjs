@@ -170,10 +170,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "which is recorded and never blocks",
     "Never run the submit transition until the loop has ended",
     "without asking the user",
-    "The soft limit is 8 passes",
-    "only while the previous pass had a `blocking` `fix` finding, up to the hard ceiling of 12",
-    "that those fixes were not revalidated",
-    "ends the loop with a repeated-failure stop",
+    "a limit in `references/validation-loop.md` step 6",
+    "soft limit 8 (past it, only a `blocking` `fix` finding earns another pass), hard ceiling 12",
+    "a repeated-failure stop escalating a requirement",
+    "the last fixes were not revalidated",
   ]);
   assert.ok(!skill.includes("eight-pass cap"), "plan-execute: the fixed eight-pass cap was replaced by pass limits");
   const loop = readPackageFile("plan-suite/skills/plan-execute/references/validation-loop.md");
@@ -463,7 +463,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "run another Validator pass over the result",
     "without asking the human",
     "Stop at a clean pass",
-    "the same pass limits as `/plan-execute`'s Validation Loop",
+    "or at `/plan-execute`'s pass limits, checked in order",
     "**Repeated-failure stop:**",
     "present it as a decision in the review packet",
     "**Hard ceiling:** stop after pass 12",
