@@ -1,10 +1,10 @@
 ---
 id: r39y8kgu
-next_action: Run /plan-promote on this plan to confirm the step placement and the settings file shape against the current plan-close skill
+next_action: Run /plan-execute on this plan to build the roborepo case-study command and the last step of /plan-close that uses it.
 blocked_by: []
 depends_on: []
-related: [kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
-reviewed_commit:
+related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
+reviewed_commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
 worktree:
 ---
 
@@ -16,9 +16,10 @@ When a user has the case-study skill turned on, `/plan-close` ends by writing a 
 the closed plan's main design decision. It saves the case study into a folder the user set up
 once, then reports where it went. A new `roborepo case-study` command stores that folder per user,
 with an optional per-repo override. The case study is drafted and revised in a scratch folder,
-then `roborepo case-study save` copies the finished file into the destination: one new file, no
-permission prompt, and no access to anything else in that repo. The step never blocks or undoes a
-close, and it never commits in the destination repo.
+then `roborepo case-study save` copies the finished file into the destination: one new file, and no
+access to anything else in that repo. In Claude the save raises no permission prompt. In Codex,
+whose sandbox also confines pre-approved commands, the report gives the user the one save command to
+run. The step never blocks or undoes a close, and it never commits in the destination repo.
 
 ## Context
 
@@ -33,18 +34,29 @@ another repo and writing outside the working folder prompts. The owner keeps cas
 separate notes repo, one folder per source repo. The goal is fewer steps that need a person,
 without weakening the sandbox or validation.
 
+| Term | Meaning |
+| --- | --- |
+| Destination | The folder a repo's case studies are saved in, usually inside another repo |
+| Scratch folder | A temporary folder printed by `roborepo scratch <name>`, under `~/.roborepo/scratch/`, removed 14 days after its last change |
+| Ledger | `~/.roborepo/case-study/written.json`, the list of plans whose case study was saved |
+| State root | The folder RoboRepo keeps its own state in, `~/.roborepo` unless `ROBOREPO_STATE_ROOT` moves it |
+| Helper | A subagent with a fresh context that writes the case study; the closing agent itself where the harness has no subagents |
+
 ## Goals
 
 - A plan closed in a session where `case-study` is listed gets a case study, with no request.
 - The destination folder is set once per user, and per repo only where the default does not fit.
-- Writing the file raises no permission prompt, touches only the one new file, and does not widen
-  the sandbox.
+- Saving touches only the one new file and does not widen any harness's sandbox.
+- In Claude, saving raises no permission prompt. In Codex, it takes the user one pasted command.
 - A missing setting, a skipped plan, or a failed write leaves the close intact and is reported in
   one line.
 
 ## Non-goals
 
 - Committing or pushing in the destination repo.
+- Reading the destination repo: its tag lists, term blacklist, and checks are the owner's to apply
+  when they commit the article.
+- Granting Codex write access to the destination.
 - Writing case studies for plans closed before this ships. A sibling effort is writing that
   backlog by hand.
 - Changing the case-study skill's article rules (arc, voice, validator loop).
@@ -54,14 +66,18 @@ without weakening the sandbox or validation.
 
 | Piece | Today |
 | --- | --- |
-| `/plan-close` (`globals/packages/plan-suite/skills/plan-close/SKILL.md`) | Eleven steps. Step 8 commits completion; step 9 stops the worktree's servers; step 10 removes the worktree; step 11 names dependent follow-up plans. Paired Skills lists three `requires` rows and no `recommends` row. |
-| Skill availability | `globals/system/rules/shared/05-skill-loading.md`: load a paired skill when its condition matches and the session lists it; when the session does not list it, continue and name it once in the final report. Each plan-suite skill with a Paired Skills table repeats this for `recommends` rows under its Paired Skills table. |
-| User-level roborepo state | Files under `~/.roborepo/<area>/` (for example `~/.roborepo/plan-suite/settings.json`, now ignored by Plans). No case-study settings exist. |
+| `/plan-close` (`globals/packages/plan-suite/skills/plan-close/SKILL.md`) | Ten steps. Step 8 commits completion; step 9 runs `roborepo delivery wrap-up`, which stops servers and removes the worktree and branches; step 10 names dependent follow-up plans. An already-closed retry resumes step 9, then step 10. Paired Skills lists four `requires` rows and no `recommends` row. |
+| Skill availability | `globals/system/rules/shared/05-skill-loading.md`: a paired-skill row whose `Load when` condition does not match does nothing, silently. One whose condition matches but whose skill the session does not list is named once in the final report. plan-close's own sentence under its Paired Skills table omits the condition: it names every unlisted `recommends` skill. |
+| Package relationships | `roborepo skill audit` warns when a Paired Skills row names a package the manifest neither requires nor recommends. `plan-suite` recommends nothing, which `scripts/test/plan-suite-skills-check.mjs` and `scripts/test/package-relationships-check.mjs` assert. A recommendation is offered when the package is turned on and never enabled for the user. |
+| User-level state | Files under `~/.roborepo/<area>/`. No case-study settings exist. |
 | Per-repo plan config | `plans/plans-config.json` on the `repo-plans` branch. It is pushed and shared with everyone who clones the repo, so a personal home path does not belong in it. |
-| Repo name | `roborepo plans validate --json` reports `repository.name` (here `roborepo`). |
-| Sandbox | `scripts/harnesses/claude/sandbox-settings.mjs` lets Bash write only to the working folder and `CLAUDE_SANDBOX_WRITABLE_PATHS` (`~/.npm`, `~/.roborepo/scratch`). Commands that must write elsewhere are listed in `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` and allowed by rules in `manifests/inventory/agent-permissions.json`, the way `roborepo plans save` reaches the plans store. |
-| Writing outside the working folder | The file tools (Write, Edit) prompt for each file outside the session's folders. |
-| CLI commands | One `<name>.command.json` per command under `manifests/platform/cli/command-definitions/<group>/`, pointing at a module export; a group with subcommands also has a `kind: "namespace"` file (as `delivery/` does). |
+| Repo name and id | `roborepo plans validate --json` reports `repository.name` and `repository.repositoryId` (here `roborepo` and `git:github.com/kirinmurphy/roborepo-alpha`). |
+| Plan frontmatter | `parseFrontmatter` in `modules/plan-suite/index.mjs` accepts any `key: value` line, reports no finding for an unknown key, and `plans save` commits the Markdown as written. |
+| Claude sandbox | `scripts/harnesses/claude/sandbox-settings.mjs` confines Bash writes to the working folder and a few temporary paths. Commands that must write elsewhere are listed in `ROBOREPO_UNSANDBOXED_SUBCOMMANDS`. A `roborepo` subcommand on neither that list nor an ask rule runs sandboxed without a prompt, so its write to `~/.roborepo` fails. |
+| Codex sandbox | Under the `managed-workspace` profile, an allowed command, and a rerun with `require_escalated`, still runs inside the profile (measured with Codex 0.174.0; `scripts/harnesses/codex/delivery-grants.mjs`). `roborepo plans save` works there only because its exact paths are granted as writable. |
+| Guarded commands | `local/skills/roborepo-development/SKILL.md`, "Letting agents run an action without approval", is the pattern to follow. `scripts/test/agent-permission-defaults-check.mjs` fails when an allowed command runs outside the sandbox without belonging to a reviewed behavior. |
+| Reading an agent's file outside the sandbox | `readBodyFile` in `scripts/cli/delivery.mjs` (for `delivery pr-body`) accepts only a regular file inside a temp or scratch folder, refuses credential paths and a link that leads outside those folders, and ignores environment variables that would move those folders. |
+| CLI commands | One `<name>.command.json` per command under `manifests/platform/cli/command-definitions/<group>/`, plus a `namespace.json` for a group, as `delivery/` has. |
 
 ## Proposed design
 
@@ -69,7 +85,7 @@ without weakening the sandbox or validation.
 
 ```mermaid
 flowchart TD
-  A[Steps 1-11 close the plan] --> B{case-study listed in session?}
+  A[Close committed, wrap-up and follow-up handoff done] --> B{case-study listed in session?}
   B -- no --> Z[Step ends silently]
   B -- yes --> C{plan has case_study: skip?}
   C -- yes --> Y[One line: opted out]
@@ -77,32 +93,40 @@ flowchart TD
   D -- no --> X[One line: no design decision to write about]
   D -- yes --> E{roborepo case-study where resolves a folder?}
   E -- no --> W[One line: how to set the folder]
-  E -- yes --> F{already written for this plan id?}
+  E -- yes --> F{already saved for this plan id?}
   F -- yes --> V[One line: path of the existing case study]
-  F -- no --> G[Fresh-context helper writes and revises the case study in a scratch folder]
-  G --> H{roborepo case-study save copies it in?}
+  F -- no --> K{finished draft already in scratch?}
+  K -- yes --> H
+  K -- no --> G[Helper writes and revises the case study in a scratch folder]
+  G -- still failing at the 10-pass cap --> Q[Report gives the draft's path and what remained]
+  G -- clean --> H{roborepo case-study save copies it in?}
   H -- yes --> I[Final report names the saved path]
-  H -- refused --> U[One line: the reason and the draft's path]
+  H -- sandbox refuses, as in Codex --> T[Report gives the save command to run in a terminal]
+  H -- other refusal --> U[One line: the reason and the draft's path]
 ```
 
 ### Decisions
 
 | Decision | Choice |
 | --- | --- |
-| Where the step runs | New step 12, after the follow-up handoff. The close is already committed and the worktree removed. The helper reads the landed code at the absorbing commit that step 8 recorded in `## Verification` (`git show <commit>:<path>`), so it works whichever branch the primary checkout is on, and reads the plan with `roborepo plans show`. |
+| Where the step runs | The last step of `/plan-close`, after the follow-up handoff: step 11 today. The close is already committed and the worktree removed. The helper reads the landed code at the absorbing commit recorded in the plan's `## Verification` (`git show <commit>:<path>`), so it works whichever branch the primary checkout is on, and reads the plan with `roborepo plans show`. |
 | Failure | Never blocks, never undoes the close. Any failure is one line in the final report with the reason. |
-| "Skill turned on" | A `recommends` row for `case-study` in plan-close's Paired Skills. A session that does not list the skill skips the step **without** the usual "named once" line, so users who never turned it on see nothing. The row states this exception, and `05-skill-loading.md` gains one sentence allowing a row to mark itself silent. |
+| "Skill turned on" | A `recommends` row for `case-study` in plan-close's Paired Skills, whose `Load when` is "The session lists `case-study`, at `### 11. …`". A session without the skill does not match the condition, so the shared skill-loading rule already skips it silently. plan-close's own sentence about `recommends` rows is reworded to match that rule. |
+| Package manifest | `plan-suite` lists `case-study-pack` under `recommends`, which the row requires. Turning on the plan suite then offers the case-study skill; it is never turned on for the user. |
 | Setting scope | Per user, in `~/.roborepo/case-study/settings.json`: a default `destination` with a `{repo}` placeholder, plus `repos.<repositoryId>` overrides for `destination` and `anonymize`. |
 | `{repo}` | The repository name that `roborepo plans validate --json` reports. Folders that don't match (the owner's `pretty_good_universe`, `visa_planner`) use an override. |
 | Nothing configured | Skip and print the exact `roborepo case-study config` command. Never guess a path. |
 | Anonymize | Per-repo `anonymize`, default `true`. The skill's per-article question is answered from this value, so the step asks nothing. |
-| Topic | The plan's main design decision, read from its Decision Log and design. The skill's candidate-list question is not asked. |
-| Write path | The helper drafts and revises in `roborepo scratch case-study-<plan id>` through every validator pass, then runs `roborepo case-study save <plan id> <draft.md>` once. Only that command writes into the destination, and it raises no prompt. |
+| Topic | The plan's main design decision, read from its Decision Log and design. One plan gives one article; the skill's candidate-list and split questions are not asked. |
+| Write path | The helper works on `draft.md` in `roborepo scratch case-study-<plan id>` through every validator pass, renames it to `case-study.md` once a pass is clean, then runs `roborepo case-study save` once. Only that command writes into the destination. |
+| Validator still finding problems at its 10-pass cap | Not saved. The report gives the draft's path and what remained. |
+| Codex | `save` fails on the sandbox's refusal and prints the command for the user to run in a terminal, which the report passes on. No folder is granted. |
+| Place in the final report | The saved path, or the one-line reason there is none, goes under Record. The command a Codex user runs goes under Next step, after the prompts `roborepo plans report` prints, labelled "Save the case study". It is not under Needs you, which holds only what stops closure or a follow-up. |
 | Commit | None. The file is left uncommitted in the destination repo. |
 | Which plans | Only plans whose Decision Log or design records a choice between real alternatives. |
 | Opt out | Frontmatter `case_study: skip` on the plan. |
-| Retries | `save` records the plan id in a ledger, so an already-closed retry writes a missing case study and never a second one. |
-| Cost | The case study is written by a fresh-context helper (a subagent where the harness has one, inline otherwise), because its validator loop runs up to 10 passes. |
+| Retries | The already-closed retry path continues to this step too. The ledger stops a second article for a saved plan, and a finished `case-study.md` still in scratch is saved rather than written again. |
+| Cost | A fresh-context helper writes the case study, because its validator loop runs up to 10 passes. The helper returns only the outcome, not each pass's report. |
 
 ### The `roborepo case-study` command
 
@@ -110,7 +134,7 @@ flowchart TD
 roborepo case-study config --destination <path-with-{repo}>            set the default
 roborepo case-study config --repo <repositoryId> --destination <path>  set one repo's folder
 roborepo case-study config --repo <repositoryId> --anonymize <true|false>
-roborepo case-study where [--json]                                     resolve for the current repo
+roborepo case-study where [<plan id>] [--json]                         resolve for the current repo
 roborepo case-study save <plan id> <draft.md> [--json]                 copy into the folder
 ```
 
@@ -126,88 +150,130 @@ roborepo case-study save <plan id> <draft.md> [--json]                 copy into
 }
 ```
 
-Command rules:
+`where` resolves the folder and the `anonymize` value from settings and the current repo, and prints
+the repo's id for use with `config --repo`. Given a plan id, it also reports the saved path when the
+ledger holds that plan. It only reads, so it stays sandboxed.
 
-- `where` resolves the folder from settings and the current repo, and reports whether the ledger
-  already holds this plan id. It reads only, so it stays sandboxed.
-- `save` resolves the destination itself from settings and the current repo; it takes no target
-  path, so an agent cannot aim it elsewhere.
-- `save` creates the destination folder if its parent exists, and refuses otherwise.
-- `save` names the file from the draft's H1 or `title` frontmatter, kebab-cased as the case-study
-  skill already specifies, and refuses to overwrite an existing file or a plan id already in the
-  ledger.
-- `save` records `{ planId, repositoryId, path, savedAt }` in `~/.roborepo/case-study/written.json`.
-- `save` writes outside the working folder and under `~/.roborepo`, which the sandbox refuses, so
-  it joins `ROBOREPO_UNSANDBOXED_SUBCOMMANDS`; `agent-permissions.json` gets allow rules for `where`
-  and `save`. `config` stays under the existing ask rules for config writes.
+`save` runs outside Claude's sandbox without a prompt, so it checks everything it acts on:
+
+| Input | Rule |
+| --- | --- |
+| Destination | Resolved from settings and the current repo. It takes no target path, so an agent cannot aim it elsewhere |
+| State root | Refuses when the environment points it anywhere but the account's own `~/.roborepo`. Otherwise an agent could supply its own settings file, and so its own destination |
+| Draft | A regular file inside the scratch store whose resolved path ends in `.md`, read with the guard `delivery pr-body` uses but with scratch as the only accepted root, not the system temp folders. Without this, `save` would copy any file on the machine, credentials included |
+| Plan id | Must have the plan id format and not be in the ledger |
+| Folder | Created when its parent exists; refused otherwise |
+| Filename | From the draft's `title` frontmatter or H1, kebab-cased and shortened as the case-study skill specifies. Created exclusively, so an existing file or link is never overwritten or followed |
+
+It writes the article, then records `{ planId, repositoryId, path, savedAt }` in the ledger. If the
+ledger write fails, it removes the article it just created, so a retry starts clean. When the
+operating system refuses the write, it exits non-zero and prints the same command, with absolute
+paths and the repo folder to run it from, for the user's terminal.
+
+Permissions:
+
+| Subcommand | Claude sandbox | Rule |
+| --- | --- | --- |
+| `where` | Inside | Allowed, in the read-only "Inspect roborepo state" behavior |
+| `save` | Outside (`ROBOREPO_UNSANDBOXED_SUBCOMMANDS`) | Allowed, in a new guarded behavior `save-case-study` |
+| `config` | Outside (`ROBOREPO_UNSANDBOXED_SUBCOMMANDS`) | Asks, in `mutate-harness-config`: it decides where `save` may write |
 
 ### Placement in code
 
 | Code | Owns |
 | --- | --- |
-| `modules/case-study/` | Settings read and write, destination resolution, filename, save, ledger |
-| `scripts/cli/case-study.mjs` | Argument parsing and output only, calling the module |
-| `manifests/platform/cli/command-definitions/case-study/` | A namespace definition and three command definitions (`config`, `where`, `save`) |
-| `globals/packages/plan-suite/skills/plan-close/SKILL.md` | Step 12, the `recommends` row, the opt-out field |
-| `globals/packages/case-study-pack/skills/case-study/SKILL.md` | A short "Called from `/plan-close`" section: topic from the plan, anonymization from settings, draft in scratch and save through the command, no questions |
+| `modules/case-study/` | Settings read and write, destination resolution, filename, save, ledger. Each function takes the state root as a parameter, as `modules/retention/` does |
+| `scripts/cli/case-study.mjs` | Argument parsing, the state-root check, reading the draft, output, and exit codes |
+| A shared file beside `scripts/cli/delivery.mjs` | The guarded file reader, moved out of `delivery.mjs` now that a second command needs it. It takes the accepted roots and a label for its messages, so `pr-body` keeps its behavior and wording |
+| `manifests/platform/cli/command-definitions/case-study/` | A `namespace.json` and three command definitions (`config`, `where`, `save`) |
+| `globals/packages/plan-suite/` | plan-close's last step, its `recommends` row, the retry path, and the manifest's `recommends` entry |
+| `globals/packages/case-study-pack/skills/case-study/SKILL.md` | A short "Called from `/plan-close`" section: topic from the plan, anonymization from `where`, draft in scratch, save through the command, no questions, no reads in the destination repo, and only the outcome returned |
+
+### Related plans
+
+None of these is a dependency. Whichever lands second rebases.
+
+| Plan | State | Relationship |
+| --- | --- | --- |
+| Checks That Run After a Plan Merges (`gdmeoy8y`) | ready | Reorders and renumbers plan-close's steps, with cleanup still after the close. This step stays last, after the follow-up handoff, whatever its number |
+| Move Repeated Agent Steps into Commands (`1byrqfpb`) | review | Edits `agent-permissions.json`, the generated permission files, and `agent-permission-defaults-check.mjs`, and narrows `mutate-harness-config` to writing verbs. `case-study config` is one |
+| A plan's filename can be changed with one command (`iz3vuxyi`) | backlog | Edits the same retry section of plan-close, for renamed plans |
+| A current server is running whenever a plan is ready to review (`kqgr1d65`) | backlog | No change to plan-close. Its description of step 9 predates the wrap-up command and needs a refresh when it is promoted |
+| Live Evals for Skill Routing and Plan Closing (`0jped168`) | backlog | Its plan-close fixtures turn on a named set of packages without `case-study-pack`, so this step ends silently there |
+| Approval Survives Clean Merges of the Base Branch (`d9ywaa8d`) | completed | Landed in plan-close step 6. No overlap |
 
 ## Implementation plan
 
-- [ ] Add `modules/case-study/` with settings, resolve, save and ledger, and `scripts/cli/case-study.mjs`, and the `case-study/` namespace and three command definitions.
-- [ ] Add `case-study save` to `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` and allow rules for `where` and `save` in `manifests/inventory/agent-permissions.json`; give Codex whatever route lets `roborepo plans save` write outside its sandbox today.
-- [ ] Add step 12 and the silent `recommends` row to plan-close `SKILL.md`; add the silent-row sentence to `globals/system/rules/shared/05-skill-loading.md`.
-- [ ] Teach the plan validator and `roborepo plans save` to accept `case_study: skip` (check whether unknown frontmatter is kept today), and document it in plan-write's `references/plan-schema.md`.
-- [ ] Add the "Called from `/plan-close`" section to the case-study skill.
+- [ ] Move the guarded file reader out of `scripts/cli/delivery.mjs` into a shared file, with no change to what `delivery pr-body` accepts or prints. Update the imports of `readBodyFile`, `scratchBodyRoots`, and `isBodyLocation` in `scripts/cli/scratch.mjs`, `scripts/test/delivery-operations-check.mjs`, and `scripts/test/scratch-command-check.mjs`.
+- [ ] Add `modules/case-study/` (settings, resolve, filename, save, ledger), `scripts/cli/case-study.mjs`, and the `case-study/` namespace and three command definitions.
 - [ ] Add `scripts/test/case-study-command-check.mjs` and register it in `scripts/test/test-cli.sh`.
-- [ ] Regenerate outputs (`roborepo update` path) and confirm the new allow rules appear in `generated/claude/settings.json`.
+- [ ] Add `case-study save` and `case-study config` to `ROBOREPO_UNSANDBOXED_SUBCOMMANDS`, each with its reason; add the three permission rules to `manifests/inventory/agent-permissions.json`; in `scripts/test/agent-permission-defaults-check.mjs`, add `save-case-study` to the guarded behaviors and assert each of the three rules in the Claude and Codex renderings; re-render with `node scripts/build/render-agent-permissions.mjs`.
+- [ ] Add the last step, the `recommends` row, the retry continuation, and the Final Report placement to plan-close `SKILL.md`, and reword its sentence about unlisted `recommends` skills; add `case-study-pack` to `recommends` in `globals/packages/plan-suite/package.config.json`; update the step order and "recommends nothing" assertions in `scripts/test/plan-suite-skills-check.mjs`, and make `scripts/test/package-relationships-check.mjs` expect `case-study-pack` as the plan suite's one recommendation.
+- [ ] Add the "Called from `/plan-close`" section to the case-study skill.
+- [ ] Document `case_study: skip` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
+- [ ] Update the docs listed under Documentation impact.
 
 ## Validation
 
-`scripts/test/case-study-command-check.mjs`, against a temporary `ROBOREPO_STATE_ROOT` and a temporary destination:
+`scripts/test/case-study-command-check.mjs`, with a temporary state root, scratch folder, and
+destination passed in explicitly:
 
 - `where` with no settings exits non-zero and prints the `config` command.
-- `{repo}` expands to the repository name; a `repos` override wins over it.
-- `save` writes the file under the resolved folder and records the ledger entry; `where` then
-  reports the plan id as written.
-- `save` refuses a second save for the same plan id, an existing filename, and a destination whose
-  parent does not exist.
+- `{repo}` expands to the repository name; a `repos` override wins over it; `anonymize` defaults to
+  `true`.
+- `save` writes the file under the resolved folder and records the ledger entry; `where <plan id>`
+  then reports its path.
+- `save` refuses, and writes nothing, for: a second save of the same plan id, an existing filename, a
+  link at the target filename, a destination whose parent does not exist, a draft outside scratch, a
+  draft that is a link out of scratch, and a malformed plan id.
+- The real CLI refuses `save` when `ROBOREPO_STATE_ROOT` points somewhere else.
+- A failed ledger write leaves no article behind.
+- A destination that cannot be written exits non-zero and prints the terminal command.
 
 Also:
 
-- The plan-suite canonical and findings checks pass with a plan carrying `case_study: skip`.
-- The generated Claude settings contain the allow rules and the unsandboxed entry.
-- Skill content checks (`roborepo skill audit --check`) pass for the edited skills.
+- The existing `delivery pr-body` checks (`scripts/test/delivery-operations-check.mjs`) and
+  `scripts/test/scratch-command-check.mjs` pass after the reader moves, with only their imports changed.
+- `scripts/test/agent-permission-defaults-check.mjs` passes, and shows `save` and `where` allowed and
+  `config` asking in both the Claude and Codex renderings.
+- `scripts/test/plan-suite-skills-check.mjs`, `scripts/test/package-catalog-check.mjs`,
+  `scripts/test/package-relationships-check.mjs`, and
+  `roborepo skill audit --check` pass, with no new package-boundary warning.
+- `npm run check:prose` and `roborepo doctor` pass. CI runs the full gate.
 
 ## Not tested
 
-- [ ] A real `/plan-close` in a session with `case-study` listed writes a case study into the configured folder with no permission prompt. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article.
+- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder configured, writes a case study into that folder with no permission prompt. Expected: one new uncommitted file there, named in the close report. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article.
+- [ ] A real `/plan-close` in Codex ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs a person: the last action is the user's own, outside the agent's sandbox.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `globals/packages/plan-suite/skills/plan-close/SKILL.md` | Step 12 and the Paired Skills row |
+| `docs/user/reference/roborepo-cli.md` | A Case Studies section: the three subcommands, the settings file, and what `save` refuses |
+| `docs/user/guides/plan/lifecycle/plan-suite.md` | The last step of `/plan-close`, how to set the folder, and `case_study: skip`. Its Paired Skills section: the relationship table, and the line that says the suite recommends nothing |
+| `docs/user/reference/config-control-panel.md` | The `save-case-study` behavior, `case-study config` among the commands that ask, and the example that says `plan-suite` has nothing left to recommend |
+| `docs/internal/config-panel-internals.md` | The guarded allow behaviors and the unsandboxed subcommands it lists |
+| `docs/internal/cli-internals.md` | Module rows for `scripts/cli/case-study.mjs` and the shared file reader |
+| `globals/packages/plan-suite/skills/plan-close/SKILL.md` | The last step, the Paired Skills row, and the retry path |
 | `globals/packages/case-study-pack/skills/case-study/SKILL.md` | Called-from-plan-close section |
 | `globals/packages/plan-suite/skills/plan-write/references/plan-schema.md` | `case_study: skip` frontmatter |
-| `globals/system/rules/shared/05-skill-loading.md` | Silent `recommends` rows |
-| CLI help | Generated from the command definitions; no hand-written reference doc lists `roborepo` subcommands |
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
 | Closes get longer and use more tokens for users who turned the skill on | Fresh-context helper; plans without a real design decision are skipped |
-| An anonymized article still leaks a name | The skill's anonymization rules apply, including a blacklist file or check the destination project enforces; the file is never committed, so the owner reads it before publishing |
-| Other plans edit plan-close at the same time | `kqgr1d65` changes only step 9's command (and says so), `d9ywaa8d` rewords step 6, `iz3vuxyi` edits the retry fallback, `0jped168` adds `/plan-close` eval scenarios whose fixture sessions are expected not to list `case-study` (unverified). None touch the new step; rebase on whichever lands first. |
+| An anonymized article still leaks a name | The skill's anonymization rules apply, and the file is never committed, so the owner reads it, and runs any check the destination repo has, before publishing |
+| `save` becomes a way to copy or write files outside the sandbox | It picks its own destination, reads only Markdown from scratch, ignores a moved state root, and never overwrites; each refusal has a test |
+| A Codex draft is deleted before the user saves it | The report says the draft is deleted 14 days after its last change |
 
 ## Decision Log
 
 - 2026-11-25: The owner agreed the design in the table under Decisions: last step after cleanup, never blocking; `recommends` row as the on switch, skipped silently; per-user setting with `{repo}` and per-repo overrides, not `plans-config.json`; skip when unset; a single `roborepo case-study save` writer instead of widening the sandbox; no commit in the destination; only plans with a real design decision; `case_study: skip` to opt out; anonymize by default.
 - 2026-11-25: The owner chose a one-time, session-wide grant of the destination folder over a single `roborepo case-study save` writer, so the helper can write and revise the file directly. `save` became `record`, which only updates the ledger.
 - 2026-11-25: The owner reverted to drafting in scratch and copying in with `roborepo case-study save`: a folder grant would let the agent edit any file there for the session, while `save` touches only the one new file and needs no prompt. `record` folded back into `save`.
-
-## Open questions
-
-- **How `save` writes outside the sandbox from Codex.** `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` covers
-  Claude only. Recommendation: use the route `roborepo plans save` already uses on Codex, found
-  during `/plan-promote`.
+- 2026-12-09: On Codex, the owner chose to run the save command themselves. Codex keeps allowed commands inside its sandbox, so the alternatives were granting it the destination folder, which would let any Codex session in that repo change existing files there, or skipping case studies on Codex.
+- 2026-12-09: The silent skip comes from the row's own `Load when` condition instead of a new sentence in the shared skill-loading rule. The behavior is the same, and no rule every session loads has to grow.
+- 2026-12-09: `save` accepts only a Markdown file from scratch and refuses a moved state root. It runs unprompted outside Claude's sandbox, so without both checks an agent could use it to copy any file or write to any folder.
+- 2026-12-09: The helper does not read the destination repo, which keeps the promise that only the one new file is touched. The skill's tag and blacklist steps, which need files from that repo, are left to the owner.
