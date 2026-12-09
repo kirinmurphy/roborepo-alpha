@@ -1,10 +1,10 @@
 ---
 id: b0i6t311
-next_action: Run /plan-promote on this plan to check it against the repository and move it to ready; it has no open questions
+next_action: Run /plan-execute on this plan to start building; the first step brings the counting fixes from the experiment branch onto main as a three-way merge
 blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
-reviewed_commit:
+reviewed_commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
 worktree:
 ---
 
@@ -41,7 +41,7 @@ be discarded.
 | Spike | A capture whose delta exceeds the spike threshold in `scripts/cli/telemetry-analysis/policy.mjs` |
 | Loop | A run of consecutive calls the loop detector flags as repeated |
 | Oracle | A second, independently written implementation of the findings (`scripts/cli/telemetry-oracle-*.mjs`) that the checks compare with the production detectors |
-| The experiment | Branch `telemetry-tokens-action-first-page` at commit `6979a0a9`, pull request 106, built under plan [[5c9yallm]] |
+| The experiment | Branch `telemetry-tokens-action-first-page` at commit `6979a0a9`, draft pull request 106, built under plan [[5c9yallm]]. It last merged `main` at `c10d508b` |
 
 ## Goals
 
@@ -66,7 +66,7 @@ be discarded.
 
 ## Current state
 
-Code on `main` was read at `4ce6f688`. The faults and their evidence were measured under plan
+Code on `main` was read at `cf056c39`. The faults and their evidence were measured under plan
 [[5c9yallm]] against one machine's spool on 2026-12-01.
 
 | Fault on `main` | Cause | Evidence |
@@ -86,22 +86,67 @@ The experiment fixes all six, with checks, among its changes to 37 files under `
 changes to the report's fields are additions, with one exception: it rewrote `report.insights`,
 which the `main` page's "Action items" section reads.
 
+`main` has changed since the experiment last merged it. Two of those changes are in files this plan
+also edits, and copying the experiment's version of those files would undo them:
+
+| File | What `main` gained |
+| --- | --- |
+| `scripts/cli/telemetry-capture.mjs`, `scripts/cli/telemetry.mjs` and `scripts/harnesses/transcript-parse.mjs` | Spool and collector files readable by the user only (mode `0600`, folders `0700`) |
+| `scripts/cli/telemetry-capture.mjs` | Git reads through the hardened runner in `modules/repositories/git-exec.mjs` |
+
+A trial on 2026-12-09 merged the in-scope changes onto a scratch copy of `cf056c39`. One brought-over
+file conflicted, `transcript-parse.mjs`, in one place: the cursor write needs both the experiment's
+transcript key and `main`'s file mode. With the exclusions below applied, every
+`scripts/test/telemetry-*-check.mjs` passed, as did the conditions and documentation browser specs
+with no edits. The trial is not part of the implementation.
+
 ## Proposed design
 
 ### What is brought over
 
 The branch starts from `main` and brings over the experiment's changes under `scripts/` and
-`local/dev-fixtures/`, leaving out the action list and whatever serves the experiment's page.
+`local/dev-fixtures/`, leaving out the action list and whatever serves the experiment's page. Each
+file is merged three ways, from `c10d508b` to the experiment, so `main`'s later changes stay. No file
+that `main` also changed is copied whole.
 
-| Brought over | Left out |
+Brought over:
+
+- Capture: cursors keyed by session and transcript, a `counter` label, context size, model calls,
+  one count per model response (`scripts/cli/telemetry-capture.mjs`,
+  `scripts/harnesses/transcript-parse.mjs`, `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`).
+- Analysis: counter assignment and recomputed deltas (`scripts/cli/telemetry-analysis/counters.mjs`),
+  the loop and spike-cause rules, session totals summed across counters, the token split,
+  concentration with its `LONG_SESSION_COUNT` constant, tokens per tool call and startup context
+  (`sessions.mjs`, `rows.mjs`).
+- The oracle's independent copies of those rules.
+- The comparisons' use of recomputed deltas and summed counters: `telemetry-compare.mjs`,
+  `telemetry-metrics.mjs`, and the two-cohort comparison in `scripts/cli/telemetry.mjs`
+  (`loadTelemetryAnalysisRequest`).
+- The session dialog's loop sentence in `scripts/cli/telemetry-session-findings.mjs`, which the new
+  loop rule makes true: "ran the same call", not "fired".
+- Their checks, the two new checks' entries in `scripts/test/check-groups.json`, their fixtures, and
+  the demo spool `portal/tokens/mock-spool.jsonl`, which those checks read.
+
+Left out of files that are otherwise brought over:
+
+| File | Left out |
 | --- | --- |
-| Capture: cursors keyed by session and transcript, a `counter` label, context size, model calls, one count per model response (`scripts/cli/telemetry-capture.mjs`, `scripts/harnesses/transcript-parse.mjs`, `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`) | The rewritten `scripts/cli/telemetry-insights.mjs`, and the constants only it reads in `policy.mjs`: `MAX_ACTIONS`, `ACTION_MIN_SHARE`, `LONG_SESSION_SHARE` |
-| Analysis: counter assignment and recomputed deltas (`scripts/cli/telemetry-analysis/counters.mjs`), the loop and spike-cause rules, session totals summed across counters, the token split, concentration with its `LONG_SESSION_COUNT` constant, tokens per tool call and startup context (`sessions.mjs`, `rows.mjs`) | The command-line report's printing of ranked actions in `scripts/cli/telemetry.mjs` |
-| The oracle's independent copies of those rules | The cases in `scripts/test/telemetry-token-report-check.mjs` that check the action ranking or import a module under `portal/tokens/` |
-| The comparisons' use of recomputed deltas and summed counters (`telemetry-compare.mjs`, `telemetry-metrics.mjs`) | The page's browser specs (`tokens-page.spec.mjs` and the experiment's edits to `telemetry-conditions.spec.mjs` and `telemetry-documentation.spec.mjs`) and the screenshot selector in `scripts/dev/docs-screenshots.mjs` |
-| Their checks and fixtures, and the demo spool `portal/tokens/mock-spool.jsonl`, which those checks read | Every other change under `portal/` |
-| | The removal of the session dialog's testing line in `scripts/cli/telemetry-session-findings.mjs` |
-| | The experiment's edit to the headline assertion in `scripts/test/telemetry-conditions-presentation-check.mjs`, which holds only with the rewritten action list |
+| `scripts/cli/telemetry-analysis/policy.mjs` | `MAX_ACTIONS`, `ACTION_MIN_SHARE`, `LONG_SESSION_SHARE`: only the action list reads them |
+| `scripts/cli/telemetry-analysis/spikes.mjs` | `OVERSIZED_RESULT_CAUSES`, for the same reason |
+| `scripts/cli/telemetry.mjs` | Printing ranked actions, and dropping the testing summary from the session dialog's data |
+| `scripts/cli/telemetry-session-findings.mjs` | The removal of the testing line |
+| `scripts/test/telemetry-token-report-check.mjs` | Cases and assertions that read the action list or import a module under `portal/tokens/` |
+| `scripts/test/telemetry-detector-rules-check.mjs` | The spike-explanation case, which imports `portal/tokens/explore-format.js` |
+| Any | Comments that describe the experiment's page, such as "Explore" |
+
+Left out whole:
+
+- the rewritten `scripts/cli/telemetry-insights.mjs`;
+- the edit to `scripts/test/telemetry-conditions-presentation-check.mjs`, which holds only with that
+  action list;
+- the page's browser specs (`tokens-page.spec.mjs` and the edits to `telemetry-conditions.spec.mjs`
+  and `telemetry-documentation.spec.mjs`) and the selector in `scripts/dev/docs-screenshots.mjs`;
+- every other change under `portal/`.
 
 How each rule works is recorded in plan [[5c9yallm]] and in the experiment's
 `docs/internal/telemetry-internals.md`, which this plan brings over for these parts.
@@ -115,35 +160,49 @@ values. Two page details change with the data:
 - a spike with no measured cause shows the cause `unknown` and its hint;
 - the "spikes" badge keeps counting causes, as today. Changing it is page work.
 
-### Deleting the miscounted captures
+### After merge: deleting the miscounted captures
 
-Captures recorded by the old build cannot be corrected, so they are deleted once, after this
-change is merged and the installed build is capturing with it. The deletion is a one-time
-operation on one machine, and a fresh install never needs it, so no command for it is added to
-the repository: the agent closing this plan writes a throwaway script outside the checkout. The owner approved this under plan
-[[5c9yallm]] on 2026-12-05. The rule from that plan stands:
+Captures recorded by the old build cannot be corrected, so they are deleted once, after this change
+is merged and the installed build is capturing with it. The owner approved this under plan
+[[5c9yallm]] on 2026-12-05.
 
-- in the Claude Code spool, delete whole every session that has a token capture with no
-  `counter`;
-- delete transcript cursors that have no model-call count;
-- leave Codex captures, which the overcount never affected.
+This is a step of closing the plan, not a checklist task: a plan cannot reach review with an open
+task, and this one cannot run before the merge. It runs once on one machine, and a fresh install
+never needs it, so no command for it is added to the repository.
 
-The deletion is a dry run first, reporting the sessions, lines and cursors it would remove, and
-runs for real only on the owner's confirmation of those counts.
+When `/plan-close` runs, before it moves the plan to completed, the agent:
+
+1. Confirms the installed `roborepo` runs the merged code and that a new Claude Code capture carries
+   a `counter`.
+2. Writes a throwaway script outside the checkout and runs it as a dry run, reporting the sessions,
+   lines and cursors it would remove.
+3. Asks the owner to confirm those counts, and stops there without a yes.
+4. Runs `roborepo telemetry backup`, then the deletion, and records the counts in the plan.
+
+What the script deletes:
+
+- in the Claude Code spool, every line of each session that has a token capture with no `counter`;
+- transcript cursors with no `modelCalls` field;
+- nothing from the Codex spool, which the overcount never affected.
+
+The script rewrites the spool in place and keeps its file mode, as `capSpool` in
+`scripts/cli/telemetry-capture.mjs` does, because readers hold a byte offset into that file. Live
+sessions append to it, so the script checks the file size just before writing and starts over if it
+changed since the read.
 
 ## Implementation checklist
 
-- [ ] Create the branch from `main` and bring over the experiment's `scripts/` and
-  `local/dev-fixtures/` changes, leaving out the parts listed above
-- [ ] Split `scripts/test/telemetry-token-report-check.mjs` so the report cases come over, and the
-  cases that check the action ranking or import a `portal/tokens/` module stay behind
-- [ ] Confirm nothing brought over imports a module that was left out
-- [ ] The `main` Tokens page renders the corrected report: its browser checks pass, and a spike
-  with cause `unknown` shows its hint
-- [ ] Demo data and seed carry the new capture fields
-- [ ] Documentation updated per Documentation impact
-- [ ] After merge and install: write the throwaway deletion script to the rule above, run it as a
-  dry run, get the owner's confirmation of its counts, then run the deletion
+- [ ] Merge the experiment's in-scope changes onto a branch from `main`, three ways per file, leaving
+  out the parts listed above; `main`'s file modes and hardened Git reads are still in place
+- [ ] Trim `scripts/test/telemetry-token-report-check.mjs` and
+  `scripts/test/telemetry-detector-rules-check.mjs` to the cases that need neither the action list
+  nor a `portal/tokens/` module
+- [ ] Confirm nothing brought over imports a module that was left out, and no brought-over constant
+  is unused
+- [ ] Add a browser case: a report whose spike cause is `unknown` shows that cause and its hint on
+  the `main` Tokens page
+- [ ] Confirm the demo data and the demo seed carry `counter`, context size and model calls
+- [ ] Update the documents listed under Documentation impact
 
 ## Validation
 
@@ -163,11 +222,18 @@ runs for real only on the owner's confirmation of those counts.
   - the four parts of the token split sum to the reported total;
   - a session whose subagent counter appears first reports the parent's first context size as its
     startup context.
+- `scripts/test/telemetry-correctness-check.mjs`, brought over: a response whose entries are split
+  across two captures is counted once.
+- `scripts/test/telemetry-compare-check.mjs`, brought over: a comparison of sessions with two counters
+  ignores the stored cross-counter deltas and adds the counters' totals.
+- `scripts/test/telemetry-capture-signals-check.mjs`, already on `main`, passes unchanged: spool and
+  collector files are private to the user.
 - `scripts/test/telemetry-schemas-check.mjs`: a capture written before this change still
   validates.
 - `node scripts/test/run-checks.mjs --filter telemetry` passes, including the oracle checks.
-- `node scripts/test/portal-ui/run.mjs` passes for the Tokens page and the conditions page
-  without edits to their layout assertions.
+- `node scripts/test/portal-ui/run.mjs telemetry-conditions telemetry-documentation` passes. Existing
+  assertions are unchanged; the new case in `telemetry-conditions.spec.mjs` serves a report with one
+  `unknown` spike cause and finds its hint under "What made tokens jump".
 - `bash scripts/doctor.sh --quiet` passes.
 - The change touches a capture schema and installed capture code, so CI's full gate decides; it
   is not rerun locally.
@@ -176,9 +242,9 @@ runs for real only on the owner's confirmation of those counts.
 
 | Document | Update |
 | --- | --- |
-| `docs/user/reference/telemetry.md` | Capture fields `counter`, context size and model calls. Report fields: the token split, concentration, tokens per tool call, startup context. The corrected loop rule and the `unknown` spike cause |
-| `docs/internal/telemetry-internals.md` | Counter assignment and recomputed deltas, one count per model response, and the known limit for a session running across the upgrade |
-| `docs/user/guides/telemetry.md` | One note where the guide describes loops and spikes: figures seen before this change were computed under the old rules |
+| `docs/user/reference/telemetry.md` | Capture fields `counter`, context size and model calls. Report fields: the token split, concentration, tokens per tool call, startup context. The corrected loop rule and the `unknown` spike cause. The experiment's text on ranked actions and its page stays out |
+| `docs/internal/telemetry-internals.md` | Counter assignment and recomputed deltas, one count per model response, and the known limit for a session running across the upgrade. The experiment's "Action ranking" section, page modules and chart text stay out |
+| `docs/user/guides/telemetry.md` | "Runaway loops" flags the same command or file read repeated in a row, not the same tool. One note there: loop and spike figures seen before this change were computed under the old rules |
 
 ## Risks
 
@@ -192,14 +258,32 @@ runs for real only on the owner's confirmation of those counts.
   replaces the page; the numbers under them are no longer inflated.
 - **Splitting the experiment's work leaves a dangling import.** Mitigation: the checklist item
   that searches for one, and the telemetry checks.
+- **Bringing files over undoes newer work on `main`.** Mitigation: three-way merges, and `main`'s
+  existing check that telemetry files are private.
+- **Pull request 106 gets merged by mistake.** It would bring the page the owner set aside. Its plan,
+  [[5c9yallm]], is still active and its next action still points toward review. Mitigation: the pull
+  request is a draft; archiving that plan is the owner's call and does not block this one.
 
 ## Not tested
 
 - [ ] A live Codex session that starts a subagent records two `counter` values and keeps each
-      agent's tool-call count. Steps: after this change is installed, run a Codex session that
-      starts a subagent, then open the Tokens page. Expected: the session shows no spike the size
-      of the parent's whole total. Needs a person: it takes a signed-in Codex account running a
-      real session, which an agent must not use.
+      agent's tool-call count. Steps, before merge: in a terminal, run
+      `PATH="<this plan's worktree>/bin:$PATH" codex`, so the hooks' `roborepo` command is this build,
+      and ask for a task that starts a subagent. The agent then reads that session's lines in
+      `~/.roborepo/telemetry/spool/codex.jsonl`. Expected: two or more `counter` values, a tool-call
+      count that never drops within one of them, and no `delta_tokens` near the parent's whole total.
+      Captures with no `counter` mean the hooks ran the installed build instead.
+      Needs a person: it takes a signed-in Codex account running a real session, which an agent must
+      not use.
+
+## Related plans
+
+| Plan | State on 2026-12-09 | Relationship |
+| --- | --- | --- |
+| [[5c9yallm]], the experiment | Active; its code is not on `main` | Source of this work, not a dependency. This plan takes over its counting fixes and its deletion step |
+| [[j5rvawzh]], the list page | Backlog, depends on this plan | Brings over everything this plan leaves out |
+| [[57sy12d1]], permission requests | Backlog, depends on this plan | Adds one more capture field afterwards |
+| [[8tmvbh4c]], the OpenCode harness | Active | Independent. Its telemetry phase adds a third source of captures; whichever lands second confirms those captures carry a `counter` |
 
 ## Decision Log
 
@@ -207,3 +291,10 @@ runs for real only on the owner's confirmation of those counts.
   owner's decision: they are a capture problem, independent of how the output is presented.
 - 2026-12-05: The miscounted Claude Code captures are deleted after install, carried forward from
   the owner's decision of the same date under plan [[5c9yallm]].
+- 2026-12-09: The experiment's files are merged three ways instead of copied, because `main` has since
+  made telemetry files private to the user and hardened capture's Git reads.
+- 2026-12-09: The deletion moved from the checklist to a step of closing the plan. A plan with an open
+  task cannot reach review, and the deletion needs the merge first. A backup before it was added
+  because the deletion cannot otherwise be undone.
+- 2026-12-09: The live Codex check runs before merge, from the plan's worktree, because approval needs
+  it settled.
