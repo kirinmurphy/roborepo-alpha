@@ -200,7 +200,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Hold it and keep validating everything else",
     "Record the third finding as `escalate`",
     "**Held findings earn no passes.**",
-    "keeps the plan in `active/` until the user answers",
+    "keeps an active plan in `active/`",
+    "A Review Findings run leaves the plan in `review/` with the finding unchecked, and still runs its handoff",
     "goes through this loop again, counting passes from 1",
     "only `/plan-review` writes `### Approval`",
   ]);
@@ -415,7 +416,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "A Blocked result keeps `### Result` pending",
     "With no open pull request for the branch, open the draft",
     "`roborepo delivery fetch <remote>`",
-    "not at a pass limit. Otherwise leave it a draft",
+    "ended at a clean pass, not at a pass limit. Otherwise leave it a draft",
+    "counting Validator passes from 1",
     "never the base branch or any other protected branch",
     "Never force-push",
   ]);

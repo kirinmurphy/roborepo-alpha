@@ -89,8 +89,9 @@ fourth fix. Hold it and keep validating everything else:
   `escalate` under the same question.
 - **Held findings earn no passes.** A later Validator may report one again, as `fix` or otherwise.
   Treat it as the finding already held: do not record it twice or count it in steps 5 and 6.
-- **Ask once, at the end.** The question joins the run's final batch. The open escalation keeps the
-  plan in `active/` until the user answers.
+- **Ask once, at the end.** The question joins the run's final batch. Until the user answers, the
+  open escalation keeps an active plan in `active/`. A Review Findings run leaves the plan in
+  `review/` with the finding unchecked, and still runs its handoff.
 - **Validate the answer.** The fix that follows it goes through this loop again, counting passes
   from 1.
 

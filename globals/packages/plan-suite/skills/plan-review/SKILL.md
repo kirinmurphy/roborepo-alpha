@@ -422,7 +422,7 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    fails only because the base moved, follow When only the base moved in step 2 instead.
 4. Mark the pull request ready with `roborepo delivery pr-ready` when it is still a draft and all of
    these hold: merge readiness passed, CI is green at the reviewed commit, and step 5's Validator
-   loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at a pass limit. Otherwise leave it a draft and
+   loop ended at a clean pass, not at a pass limit. Otherwise leave it a draft and
    name the condition that failed. Approval is recorded on the plans branch, so this step pushes
    nothing to the feature branch and starts no CI run.
 5. Tell the user to merge the plan's pull request themselves, then run `/plan-close`. A pull

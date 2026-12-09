@@ -283,13 +283,20 @@ a `note` never holds up the loop) and one of three classes, by consequence rathe
 | `base` | The base branch fails the same check | It is recorded as verification, and blocks nothing |
 
 The run never asks before fixing a `fix` finding. The loop repeats until a pass finds no `blocking`
-or `actionable` finding to fix. After eight passes (the soft limit), another pass runs only while the
-previous pass still found a `blocking` finding to fix, and never past twelve (the hard ceiling). A limit caps passes only: the last pass's findings are fixed like
-any other's, and the run records which limit ended the loop and that those fixes were not revalidated. When one
-requirement draws a `blocking` finding on three passes in a row, the run stops trying to fix it and
-holds it as an open question, while the loop carries on with everything else. You are asked once the
-loop ends, the plan stays active until you answer, and the fix that follows is validated again. The findings and the passes are recorded in the plan's `## Review` section. Then it runs the completion preflight
-(`roborepo plans preflight`), which checks that:
+or `actionable` finding to fix, within these rules:
+
+| When | What the run does |
+| --- | --- |
+| Eight passes have run (the soft limit) | Runs another only while the previous pass still found a `blocking` finding to fix |
+| Twelve passes have run (the hard ceiling) | Runs no more |
+| A limit ends the loop | Fixes the last pass's findings like any other's, and records which limit it was and that those fixes were not revalidated |
+| One requirement draws a `blocking` finding on three passes in a row | Holds it as an open question and carries on with everything else |
+
+You are asked about a held requirement once the loop ends. The plan stays active until you answer,
+and the fix that follows is validated again.
+
+The findings and the passes are recorded in the plan's `## Review` section. Then the run does the
+completion preflight (`roborepo plans preflight`), which checks that:
 
 - no task outside `## Not tested` is unchecked;
 - `blocked_by` is empty;
