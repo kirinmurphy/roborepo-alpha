@@ -915,6 +915,29 @@ export function sourcesStatus(status) {
   return node;
 }
 
+// Remote's Suggested section: one row per suggested repo, its name, what it is, and Add. `entries`:
+// [{ repo, display, description, adding }]; `error`: why the list could not be read.
+// Callbacks: onAddSuggested(entry).
+export function suggestedSources(entries, { onAddSuggested }, { error = null } = {}) {
+  const node = tpl("tpl-suggested-sources");
+  const status = node.querySelector('[data-slot="error"]');
+  status.hidden = !error;
+  status.textContent = error ? `Suggested repos could not be read: ${error}` : "";
+  node.querySelector('[data-slot="list"]').replaceChildren(...entries.map((entry) => {
+    const row = tpl("tpl-suggested-source");
+    fill(row, { name: entry.display, description: entry.description });
+    const add = row.querySelector('[data-slot="add"]');
+    add.setAttribute("aria-label", `Add ${entry.display}`);
+    add.disabled = Boolean(entry.adding);
+    add.addEventListener("click", () => {
+      add.disabled = true;
+      onAddSuggested(entry);
+    });
+    return row;
+  }));
+  return node;
+}
+
 // What sits above a used Local or Remote tab's sources: what the tab holds, the add, the result of
 // the last add or refresh, and any add still running. `state`: { pending: [{ location }],
 // status: { text, error } | null }.

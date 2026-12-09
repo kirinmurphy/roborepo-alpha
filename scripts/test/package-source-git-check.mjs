@@ -246,6 +246,47 @@ try {
   assert.doesNotMatch(pluginDirPreview, /plugin files not installed/, `a declared hook is not a preview-only file\n${pluginDirPreview}`);
 
   // ---------------------------------------------------------------------------------------------
+  // Suggested sources: the shipped list reads offline; each entry says whether it is added, matched
+  // on the normalized URL; a malformed or repeated entry fails naming it.
+  const suggestedFile = path.join(roots.appRoot, "manifests", "inventory", "suggested-package-sources.json");
+  const shippedSuggestions = fs.readFileSync(suggestedFile, "utf8");
+  const shipped = runModules(roots.env, { g: "scripts/cli/package-source-git.mjs" }, "return g.readSuggestedSources();");
+  assert.ok(shipped.ok, shipped.error);
+  assert.ok(shipped.value.length > 0 && shipped.value.every((entry) => entry.url.startsWith("https://github.com/")), JSON.stringify(shipped.value));
+  const writeSuggestions = (entries) => fs.writeFileSync(suggestedFile, JSON.stringify({ schemaVersion: 1, entries }));
+  const suggestedRepo = makeRepo("suggested-skill", { "SKILL.md": skill("suggested-skill", "A suggested skill.") });
+  writeSuggestions([
+    { repo: suggestedRepo.url, description: "Fixture suggestion." },
+    { repo: "https://github.com/acme/hand-added", description: "Added by hand with .git." },
+  ]);
+  const suggestionFor = (url) => json("package", "source", "suggested").find((entry) => entry.repo === url);
+  assert.equal(suggestionFor(suggestedRepo.url).addedAs, null, "a suggestion not added yet");
+  assert.match(ok("package", "source", "suggested"), new RegExp(`roborepo package source add ${suggestedRepo.url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  const addedSuggestion = json("package", "source", "add", suggestedRepo.url);
+  assert.equal(suggestionFor(suggestedRepo.url).addedAs, addedSuggestion.source.id, "a suggestion added names its source id");
+  assert.match(ok("package", "source", "suggested"), new RegExp(`added as ${addedSuggestion.source.id}`));
+  // A source stored with `.git` matches its suggestion written without it.
+  const handAdded = runModules(roots.env, { s: "scripts/cli/package-sources.mjs", svc: "scripts/cli/package-service.mjs" }, `
+    s.writeSourceConfig([...s.readSourceConfig().sources, { id: "hand", type: "git", url: "https://github.com/acme/hand-added.git", enabled: true, trust: "unverified" }]);
+    return svc.suggestedSources().find((entry) => entry.display === "acme/hand-added").addedAs;
+  `);
+  assert.ok(handAdded.ok, handAdded.error);
+  assert.equal(handAdded.value, "hand");
+  ok("package", "source", "remove", "hand");
+  ok("package", "source", "remove", addedSuggestion.source.id);
+  writeSuggestions([{ repo: "https://github.com/acme/one", description: "Fine." }, { repo: "https://github.com/acme/two" }]);
+  const missingDescription = cli("package", "source", "suggested");
+  assert.notEqual(missingDescription.status, 0);
+  assert.match(missingDescription.output, /suggested package source 2: description must be one non-empty line/);
+  writeSuggestions([{ repo: "not a repo", description: "Bad URL." }]);
+  assert.match(cli("package", "source", "suggested").output, /suggested package source 1: unsupported repo URL/);
+  writeSuggestions([{ repo: "https://github.com/acme/one", description: "First." }, { repo: "github.com/acme/one.git", description: "Again." }]);
+  const repeated = cli("package", "source", "suggested");
+  assert.notEqual(repeated.status, 0);
+  assert.match(repeated.output, /suggested package source 2: github\.com\/acme\/one\.git repeats suggested package source 1/);
+  fs.writeFileSync(suggestedFile, shippedSuggestions);
+
+  // ---------------------------------------------------------------------------------------------
   // The trusted catalog: an entry pins a reviewed commit even after the branch moved, installs
   // without a confirmation, and carries a Trusted badge.
   const trustedRepo = makeRepo("trusted-skill", { "SKILL.md": skill("trusted-skill", "A reviewed skill.") });

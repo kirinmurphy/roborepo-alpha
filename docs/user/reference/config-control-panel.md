@@ -181,7 +181,15 @@ the source's installed packages: each is turned off first, a Remote package's in
 deleted, and a Local folder's files are never touched.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
-GitHub**. Until the workspace holds a skill, the Local tab shows three steps in place of the empty
+GitHub**.
+
+Below the Remote tab's repos (or its note, on an unused tab), a **Suggested** section lists GitHub
+repos RoboRepo suggests that you have not added, each with what it offers and an **Add** button.
+Add does what **Add Skills from GitHub** does with that repo's URL: the repo is fetched at its
+latest commit, and a repo with one package shows its install preview, then installs and turns on.
+Nothing is downloaded until you select Add. A failed add shows its error and keeps the
+suggestion; a suggestion you added leaves the section, and comes back as a suggestion if you
+remove the repo. The section is gone once every suggestion is added. Until the workspace holds a skill, the Local tab shows three steps in place of the empty
 workspace card, each ticked off once done:
 
 1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick

@@ -25,6 +25,7 @@ import { PackageSourceError } from "./package-sources.mjs";
 
 export const GIT_CATALOG_SCHEMA_VERSION = 1;
 export const TRUSTED_CATALOG_PATH = path.join(appRoot, "manifests", "inventory", "trusted-package-sources.json");
+export const SUGGESTED_SOURCES_PATH = path.join(appRoot, "manifests", "inventory", "suggested-package-sources.json");
 // Packages synthesized from skill folders or plugins land in this catalog category.
 export const ADDED_SKILLS_CATEGORY = "added-skills";
 
@@ -80,6 +81,40 @@ export function readTrustedCatalog(file = TRUSTED_CATALOG_PATH) {
 
 export function trustedEntryFor(url, entries = readTrustedCatalog()) {
   return entries.find((entry) => entry.url === url) || null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Suggested sources: repos shipped with the application that the user can add in one step. Unlike
+// the trusted catalog they carry no commit: an added suggestion is an ordinary source that follows
+// its default branch, and installs from it are confirmed like any other.
+
+export function readSuggestedSources(file = SUGGESTED_SOURCES_PATH) {
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (err) {
+    if (err?.code === "ENOENT") return [];
+    throw new Error(`invalid suggested package sources ${file}: ${err.message}`);
+  }
+  if (data?.schemaVersion !== 1 || !Array.isArray(data.entries)) {
+    throw new Error("suggested package sources must contain { schemaVersion: 1, entries: [...] }");
+  }
+  const seen = new Map();
+  return data.entries.map((entry, index) => {
+    const label = `suggested package source ${index + 1}`;
+    if (typeof entry?.description !== "string" || entry.description.trim() === "" || /[\r\n]/.test(entry.description)) {
+      throw new Error(`${label}: description must be one non-empty line`);
+    }
+    let normalized;
+    try {
+      normalized = normalizeGitUrl(entry.repo);
+    } catch (err) {
+      throw new Error(`${label}: ${err.message}`);
+    }
+    if (seen.has(normalized.url)) throw new Error(`${label}: ${entry.repo} repeats suggested package source ${seen.get(normalized.url)}`);
+    seen.set(normalized.url, index + 1);
+    return { repo: entry.repo, url: normalized.url, display: normalized.display, defaultId: normalized.defaultId, description: entry.description.trim() };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------

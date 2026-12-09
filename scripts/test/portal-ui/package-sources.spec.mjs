@@ -601,6 +601,67 @@ test("adding a repo with one package installs it and turns it on", async ({ page
   }
 });
 
+// Remote's Suggested section lists each suggested repo not added yet. Add runs the add dialog's add:
+// a one-package repo installs after its confirmation and turns on, and leaves the section. A failed
+// add keeps the suggestion and shows the error. The list is routed to fixtures, so nothing reaches
+// the network.
+test("a suggested repo is added, installed, and turned on in one step", async ({ page }) => {
+  const repo = path.join(tmp, "ui-suggested");
+  fs.mkdirSync(repo, { recursive: true });
+  fixtureGit(repo, "init", "-q");
+  commit(repo, { "packages/uisuggested/package.config.json": manifest("uisuggested", "UI Suggested"), "packages/uisuggested/rules.md": "## UI suggested\n" });
+  const repoUrl = pathToFileURL(repo).href;
+  const missing = "https://github.com/example/missing-suggestion";
+  const fixtures = [
+    { repo: repoUrl, url: repoUrl, display: repo, description: "A suggested fixture repo." },
+    { repo: missing, url: `${missing}.git`, display: "example/missing-suggestion", description: "A suggestion whose add fails." },
+  ];
+  // Each suggestion is added when a source has its URL, as the service reports it.
+  await page.route("**/api/packages/suggested", (route) => {
+    const urls = new Set(cliJson("package", "source", "list").map((source) => source.location));
+    route.fulfill({ json: { ok: true, result: fixtures.map((entry) => ({ ...entry, addedAs: urls.has(entry.url) ? "added" : null })) } });
+  });
+  await page.route("**/api/packages/sources", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const { location } = route.request().postDataJSON();
+    if (location === missing) return route.fulfill({ status: 503, json: { ok: false, error: { code: "unavailable", message: "repo not reachable (test)", details: null } } });
+    // Held briefly, so the pending row can be seen.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return route.fallback();
+  });
+  try {
+    await page.goto("/agents");
+    await page.getByRole("tab", { name: /Remote/ }).click();
+    const suggested = page.getByRole("region", { name: "Suggested" });
+    await expect(suggested.getByText("A suggested fixture repo.")).toBeVisible();
+    await expect(suggested.getByText("A suggestion whose add fails.")).toBeVisible();
+
+    await suggested.getByRole("button", { name: "Add example/missing-suggestion" }).click();
+    await expect(page.locator(".sources-status")).toHaveText("repo not reachable (test)");
+    await expect(suggested.getByRole("button", { name: "Add example/missing-suggestion" })).toBeEnabled();
+
+    await suggested.getByRole("button", { name: `Add ${repo}` }).click();
+    await expect(page.locator(".source-pending")).toContainText(`Adding ${repoUrl}`);
+    await expect(suggested.getByRole("button", { name: `Add ${repo}` })).toBeDisabled();
+    await dialog(page).getByRole("button", { name: "Install and Turn On", exact: true }).click();
+    await expect(page.locator(".sources-status")).toHaveText("Added UI Suggested and turned it on.");
+    expect(listed("uisuggested")).toMatchObject({ installed: true, active: true });
+    await expect(card(page, "UI Suggested").getByRole("checkbox", { name: "UI Suggested" })).toBeChecked();
+    await expect(suggested.getByText("A suggested fixture repo.")).toHaveCount(0);
+    await expect(suggested.getByText("A suggestion whose add fails.")).toBeVisible();
+  } finally {
+    removeOwned({ packages: ["uisuggested"], sources: ["ui-suggested"] });
+  }
+});
+
+test("a suggested list that cannot be read shows its error and leaves the Remote tab working", async ({ page }) => {
+  await page.route("**/api/packages/suggested", (route) => route.fulfill({ status: 500, json: { ok: false, error: { code: "invalid", message: "suggested list unreadable (test)", details: null } } }));
+  await page.goto("/agents");
+  await page.getByRole("tab", { name: /Remote/ }).click();
+  await expect(page.getByRole("region", { name: "Suggested" })).toContainText("Suggested repos could not be read: suggested list unreadable (test)");
+  await expect(page.getByRole("button", { name: "Add Skills from GitHub" })).toBeEnabled();
+});
+
 // A package's manifest is written by whoever published it. Its link reaches the page only as an
 // http or https address: a `javascript:` entry never becomes an anchor.
 test("a package link with a script scheme is never rendered as an anchor", async ({ page }) => {

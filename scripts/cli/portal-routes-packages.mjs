@@ -25,6 +25,7 @@ import {
   removeSource,
   setSourceEnabled,
   sourceInfo,
+  suggestedSources,
 } from "./package-service.mjs";
 import { runPackageServiceInChild } from "./package-service-runner.mjs";
 import { currentWriteActor } from "./write-log.mjs";
@@ -118,6 +119,15 @@ export const packagesRoutes = defineRoutes([
       if (isFolderLocation(typed)) return addSource({ location: typed, id: id?.trim() || null });
       return runPackageServiceInChild("addSource", [{ location: typed, id: id?.trim() || null }], { actor });
     }),
+  },
+  {
+    // Suggested repos and whether each is added. Read from the shipped list; runs no Git.
+    method: "GET",
+    path: "/api/packages/suggested",
+    handler: (req, res) => {
+      answer(res, () => suggestedSources());
+      return true;
+    },
   },
   {
     // The id an add would give this repo URL, shown in the add dialog before the add. Runs no Git.

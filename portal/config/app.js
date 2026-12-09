@@ -337,6 +337,9 @@ const TAB_STORAGE_KEY = "roborepo.agents.packageTab";
 let packageData = null; // packageView()
 let sourcesData = null; // listSources()
 let workspaceData = null; // GET /api/workspace: where the user's own skills live
+// GET /api/packages/suggested, read on its own so a failure only affects the Suggested section:
+// { entries } or { error }, null before the first read.
+let suggestedData = null;
 let packageLoadError = null;
 let activeTab = readStoredTab();
 const sourcesState = { pending: [], status: null };
@@ -463,6 +466,7 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
       ...(sourcesState.status ? [tmpl.sourcesStatus(sourcesState.status)] : []),
       tmpl.sourcesOnboarding(activeTab, sourceCallbacks, workspaceData, { skillWriteOn, backup }),
       ...(activeTab === "local" ? [] : cards()),
+      ...suggestedSection(),
     ];
   }
   return [
@@ -473,7 +477,20 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
     ...(sourcesData && (activeTab !== "local" || sourcesState.status || sourcesState.pending.length) ? [tmpl.sourcesToolbar(activeTab, sourcesState, sourceCallbacks)] : []),
     ...rendered,
     ...cards(),
+    ...suggestedSection(),
   ];
+}
+
+// Remote's Suggested section: each suggested repo not added yet, with an Add that runs the same add
+// as the add dialog. Gone once every suggestion is added; a failed read shows its error here alone.
+// A suggestion whose add is under way keeps its place with Add disabled, so it is not added twice.
+function suggestedSection() {
+  if (activeTab !== "remote" || !suggestedData) return [];
+  if (suggestedData.error) return [tmpl.suggestedSources([], sourceCallbacks, { error: suggestedData.error.message })];
+  const entries = suggestedData.entries.filter((entry) => !entry.addedAs);
+  if (!entries.length) return [];
+  const adding = new Set(sourcesState.pending.map((pending) => pending.location));
+  return [tmpl.suggestedSources(entries.map((entry) => ({ ...entry, adding: adding.has(entry.repo) })), sourceCallbacks)];
 }
 
 // The sources behind the open tab. The built-in library is the System tab itself, so it is not
@@ -737,6 +754,37 @@ function installAllLabel(preview) {
   return `Install and Turn On ${preview.packages.length}`;
 }
 
+// Adds the repo at `location` as a source, shown as a pending row while it is fetched. A repo with
+// one package is asking to use it: it installs, after the preview's confirmation when that needs
+// one, and turns on. The add dialog and a suggestion's Add both come here.
+async function addRepo(location, id = null) {
+  const entry = { location };
+  sourcesState.pending.push(entry);
+  sourcesState.status = null;
+  render(lastSnapshot);
+  try {
+    const result = await api.addPackageSource(location, id);
+    const count = result.packages.length;
+    let added = `Added ${tmpl.sourceName(result.source)}: ${count} package${count === 1 ? "" : "s"}.`;
+    if (count === 1) {
+      const ref = `${result.source.id}/${result.packages[0]}`;
+      try {
+        if (!(await installAndTurnOn([ref]))) throw new Error("Nothing installed.");
+        const label = packageData?.packages.find((row) => row.qualifiedName === ref)?.label || result.packages[0];
+        added = `Added ${label} and turned it on.`;
+      } catch (err) {
+        added = `Added ${tmpl.sourceName(result.source)}. ${err.message}`;
+      }
+    }
+    sourcesState.status = { text: added };
+  } catch (err) {
+    sourcesState.status = { text: err.message, error: true };
+  } finally {
+    sourcesState.pending = sourcesState.pending.filter((pending) => pending !== entry);
+  }
+  await reloadAll();
+}
+
 // Repos whose skills that are off the user has opened, so the list stays open across re-renders.
 // Closed by default, and for the page's life only.
 const expandedSources = new Set();
@@ -783,33 +831,10 @@ const sourceCallbacks = {
   async onAdd() {
     const request = await addSourceDialog.ask();
     if (!request) return;
-    const entry = { location: request.location };
-    sourcesState.pending.push(entry);
-    sourcesState.status = null;
-    render(lastSnapshot);
-    try {
-      const result = await api.addPackageSource(request.location, request.id);
-      const count = result.packages.length;
-      let added = `Added ${tmpl.sourceName(result.source)}: ${count} package${count === 1 ? "" : "s"}.`;
-      // Adding a repo with one package is asking to use it: it installs and turns on at once.
-      if (count === 1) {
-        const ref = `${result.source.id}/${result.packages[0]}`;
-        try {
-          if (!(await installAndTurnOn([ref]))) throw new Error("Nothing installed.");
-          const label = packageData?.packages.find((row) => row.qualifiedName === ref)?.label || result.packages[0];
-          added = `Added ${label} and turned it on.`;
-        } catch (err) {
-          added = `Added ${tmpl.sourceName(result.source)}. ${err.message}`;
-        }
-      }
-      sourcesState.status = { text: added };
-    } catch (err) {
-      sourcesState.status = { text: err.message, error: true };
-    } finally {
-      sourcesState.pending = sourcesState.pending.filter((pending) => pending !== entry);
-    }
-    await reloadAll();
+    await addRepo(request.location, request.id);
   },
+  // A suggested repo's Add: the same add as the dialog's, with the id the service derives.
+  onAddSuggested: (suggestion) => addRepo(suggestion.repo),
   // A source's switch: on installs whatever is not installed yet and turns every package on; two or
   // more new installs are shown first, as Install All. Off turns every package off.
   async onGroupToggle(source, items, enabled) {
@@ -858,14 +883,15 @@ async function loadPackageState() {
   if (currentRepositoryScope()) return;
   const seq = ++packageReadSeq;
   try {
-    const [view, sources, workspace] = await Promise.all([
+    const [view, sources, workspace, suggested] = await Promise.all([
       api.fetchPackages(),
       api.fetchSources(),
       // The onboarding can do without it, so a failed read leaves it null instead of failing the tab.
       api.fetchWorkspace().catch(() => null),
+      api.fetchSuggestedSources().then((entries) => ({ entries }), (error) => ({ error })),
     ]);
     if (seq !== packageReadSeq) return;
-    [packageData, sourcesData, workspaceData] = [view, sources, workspace];
+    [packageData, sourcesData, workspaceData, suggestedData] = [view, sources, workspace, suggested];
     packageLoadError = null;
     void checkForUpdates();
   } catch (err) {
