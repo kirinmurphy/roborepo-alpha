@@ -53,6 +53,21 @@ The same repository found by several sources is one repository: identity comes f
 (or, without one, from the checkout), never from which source found it. Overlapping folders such as
 `~/projects` and `~/projects/app` therefore still produce one `app`.
 
+### Test and deleted repositories
+
+Auto-discovery sees agent sessions as well as dev servers, so it also sees the ones that tests start
+in throwaway folders. Those do not stay on Home:
+
+| Checkouts | What happens |
+| --- | --- |
+| All in a temporary folder (system temp or `~/.roborepo/scratch`) | Never added by auto-discovery, and removed if already listed |
+| All deleted | Removed from the list at the next refresh; returns when something runs in the repository again |
+| On an unplugged drive or unmounted share | Kept |
+
+This applies only to repositories auto-discovery found by itself. One you added as a folder, pinned,
+ignored, restored, or set up worktree cleanup for is kept. Runtime still lists what is running in a
+temporary folder while it runs.
+
 ### Manage repositories
 
 **Manage repositories** opens one dialog from Settings, Home's heading, the repo selector's **Manage Repos** row on Plans, Tokens, and Agents, and the empty states. Top to bottom it shows:

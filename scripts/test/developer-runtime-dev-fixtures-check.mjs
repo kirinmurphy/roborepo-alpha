@@ -55,7 +55,7 @@ const probe = `
   };
   const refresh = async () => {
     runtime.clearDeveloperRuntimeSnapshotCache();
-    const snapshot = await runtime.refreshDeveloperRuntimeSnapshot({ discover, refreshGit: async () => {} });
+    const snapshot = await runtime.refreshDeveloperRuntimeSnapshot({ discover, refreshGit: async () => {}, isTemporary: () => false });
     return {
       repositories: snapshot.repositories.map((repository) => repository.repositoryId).sort(),
       projects: snapshot.projects.map((project) => project.repositoryId),

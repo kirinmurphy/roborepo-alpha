@@ -12,6 +12,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { isFixtureRepository } from "./dev-fixtures.mjs";
 import { checkoutRootsFor } from "./registry.mjs";
 
 export const LIFECYCLE_STATES = ["active", "idle", "stale"];
@@ -22,8 +23,8 @@ export const AGE_OUT_MS = 30 * 24 * 60 * 60 * 1000;
 // A single checkout's readability, as three outcomes rather than a boolean, because "I could not
 // look" must never collapse into "it is not there".
 //   present     - the directory and its .git both resolve
-//   absent      - the parent is readable and the checkout genuinely is not in it
-//   unreadable  - the parent could not be read at all (unmounted share, unplugged drive, EACCES)
+//   absent      - the checkout genuinely is not there, alone or deleted along with its parents
+//   unreadable  - we could not look (unmounted share, unplugged drive, EACCES)
 export function inspectCheckout(rootPath, { fsApi = fs } = {}) {
   try {
     fsApi.statSync(rootPath);
@@ -35,7 +36,10 @@ export function inspectCheckout(rootPath, { fsApi = fs } = {}) {
       try {
         fsApi.statSync(parent);
         return { state: "absent", reason: "checkout directory no longer exists" };
-      } catch {
+      } catch (parentErr) {
+        if (parentErr?.code === "ENOENT" && confirmedDeleted(rootPath, { fsApi })) {
+          return { state: "absent", reason: "checkout directory no longer exists" };
+        }
         return { state: "unreadable", reason: "parent directory is not readable" };
       }
     }
@@ -52,6 +56,30 @@ export function inspectCheckout(rootPath, { fsApi = fs } = {}) {
     return { state: "unreadable", reason: `.git is not readable (${err?.code || "unknown"})` };
   }
   return { state: "present", reason: null };
+}
+
+// Folders whose children are mounted drives, where a missing child means "not plugged in". Also
+// matches "/", so a walk up the tree always ends here.
+const MOUNT_PARENT = /^\/(Volumes|mnt|media(\/[^/]+)?|run\/media(\/[^/]+)?)?$/;
+
+// Whether a missing checkout was deleted rather than unmounted. Judged by the nearest folder above it
+// that still exists: one that holds mounted drives, or is empty as an unused mount point is, proves
+// nothing about what was below it.
+function confirmedDeleted(rootPath, { fsApi = fs } = {}) {
+  try {
+    fsApi.statSync(rootPath);
+    return false;
+  } catch (err) {
+    if (err?.code !== "ENOENT") return false;
+  }
+  for (let dir = path.dirname(rootPath); !MOUNT_PARENT.test(dir); dir = path.dirname(dir)) {
+    try {
+      return fsApi.readdirSync(dir).length > 0;
+    } catch (err) {
+      if (err?.code !== "ENOENT") return false;
+    }
+  }
+  return false;
 }
 
 // The lifecycle state of one repository.
@@ -176,6 +204,41 @@ export function lastSeenAtFor(record) {
   ].filter(Boolean);
   if (!stamps.length) return null;
   return stamps.reduce((newest, s) => (Date.parse(s) > Date.parse(newest) ? s : newest));
+}
+
+// Repositories auto-discovery picked up that are not worth remembering: every checkout is in a
+// temporary folder, or every checkout was deleted. Auto-discovery adds a deleted one again the next
+// time something runs in it.
+//
+// Anything the user decided about a repository keeps it: a folder they added, a pin, hiding or
+// restoring it, an enrollment, worktree cleanup, or an alias.
+export function throwawayRepositoryIds(registry, { isTemporary = () => false, fsApi = fs } = {}) {
+  return Object.entries(registry.repositories || {})
+    .filter(([id, record]) => {
+      if (isFixtureRepository(id) || !onlyAutoDiscovered(record) || hasUserDecision(registry, id, record)) return false;
+      const roots = checkoutRootsFor(registry, id);
+      // A root with no path, or one another repository took over, is missing here and proves nothing.
+      if (!roots.length || roots.length !== record.localRoots.length) return false;
+      if (roots.every((root) => isTemporary(root.path))) return true;
+      // A repository known only by linked worktrees can still have its main checkout somewhere.
+      return roots.some((root) => root.kind !== "worktree") && roots.every((root) => confirmedDeleted(root.path, { fsApi }));
+    })
+    .map(([id]) => id);
+}
+
+// Agent sessions (telemetry) only add evidence to a repository a source already found.
+function onlyAutoDiscovered(record) {
+  return record.discoveries.some((discovery) => discovery.source === "developer-runtime")
+    && record.discoveries.every((discovery) => ["developer-runtime", "telemetry"].includes(discovery.source));
+}
+
+function hasUserDecision(registry, id, record) {
+  return record.pinned === true
+    || record.visibility === "hidden"
+    || Boolean(record.restoredAt)
+    || Boolean(record.worktreeCleanup)
+    || Object.keys(record.enrollments).length > 0
+    || Object.entries(registry.aliases || {}).some(([from, to]) => from === id || to === id);
 }
 
 // Repositories that should drop out of the normal list because they have not been seen in 30 days.
