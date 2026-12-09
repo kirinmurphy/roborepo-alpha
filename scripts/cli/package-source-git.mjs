@@ -52,6 +52,13 @@ export function normalizeGitUrl(input) {
   return { url: `https://github.com/${owner}/${repo}.git`, display: `${owner}/${repo}`, defaultId: slugify(`${owner}-${repo}`) };
 }
 
+// Compares two normalized URLs as the same repo: GitHub ignores case in owner and repo names, while
+// a file:// path keeps its own.
+export function sameGitRepo(a, b) {
+  const key = (url) => (url.startsWith("https://github.com/") ? url.toLowerCase() : url);
+  return key(a) === key(b);
+}
+
 function slugify(value) {
   return String(value).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "source";
 }
@@ -99,7 +106,7 @@ export function readSuggestedSources(file = SUGGESTED_SOURCES_PATH) {
   if (data?.schemaVersion !== 1 || !Array.isArray(data.entries)) {
     throw new Error("suggested package sources must contain { schemaVersion: 1, entries: [...] }");
   }
-  const seen = new Map();
+  const seen = [];
   return data.entries.map((entry, index) => {
     const label = `suggested package source ${index + 1}`;
     if (typeof entry?.description !== "string" || entry.description.trim() === "" || /[\r\n]/.test(entry.description)) {
@@ -111,8 +118,9 @@ export function readSuggestedSources(file = SUGGESTED_SOURCES_PATH) {
     } catch (err) {
       throw new Error(`${label}: ${err.message}`);
     }
-    if (seen.has(normalized.url)) throw new Error(`${label}: ${entry.repo} repeats suggested package source ${seen.get(normalized.url)}`);
-    seen.set(normalized.url, index + 1);
+    const repeated = seen.findIndex((url) => sameGitRepo(url, normalized.url));
+    if (repeated !== -1) throw new Error(`${label}: ${entry.repo} repeats suggested package source ${repeated + 1}`);
+    seen.push(normalized.url);
     return { repo: entry.repo, url: normalized.url, display: normalized.display, defaultId: normalized.defaultId, description: entry.description.trim() };
   });
 }

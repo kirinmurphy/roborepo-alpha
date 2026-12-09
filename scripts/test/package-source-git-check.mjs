@@ -265,9 +265,9 @@ try {
   const addedSuggestion = json("package", "source", "add", suggestedRepo.url);
   assert.equal(suggestionFor(suggestedRepo.url).addedAs, addedSuggestion.source.id, "a suggestion added names its source id");
   assert.match(ok("package", "source", "suggested"), new RegExp(`added as ${addedSuggestion.source.id}`));
-  // A source stored with `.git` matches its suggestion written without it.
+  // A source stored with `.git`, and in another case, matches its suggestion: GitHub ignores case.
   const handAdded = runModules(roots.env, { s: "scripts/cli/package-sources.mjs", svc: "scripts/cli/package-service.mjs" }, `
-    s.writeSourceConfig([...s.readSourceConfig().sources, { id: "hand", type: "git", url: "https://github.com/acme/hand-added.git", enabled: true, trust: "unverified" }]);
+    s.writeSourceConfig([...s.readSourceConfig().sources, { id: "hand", type: "git", url: "https://github.com/Acme/Hand-Added.git", enabled: true, trust: "unverified" }]);
     return svc.suggestedSources().find((entry) => entry.display === "acme/hand-added").addedAs;
   `);
   assert.ok(handAdded.ok, handAdded.error);
@@ -284,6 +284,11 @@ try {
   const repeated = cli("package", "source", "suggested");
   assert.notEqual(repeated.status, 0);
   assert.match(repeated.output, /suggested package source 2: github\.com\/acme\/one\.git repeats suggested package source 1/);
+  writeSuggestions([{ repo: "https://github.com/acme/one", description: "First." }, { repo: "https://github.com/Acme/One", description: "Again, in another case." }]);
+  assert.match(cli("package", "source", "suggested").output, /suggested package source 2: https:\/\/github\.com\/Acme\/One repeats suggested package source 1/);
+  // A local path keeps its case: two folders may differ only by it.
+  writeSuggestions([{ repo: "file:///repos/one", description: "First." }, { repo: "file:///repos/One", description: "Another folder." }]);
+  assert.equal(json("package", "source", "suggested").length, 2);
   fs.writeFileSync(suggestedFile, shippedSuggestions);
 
   // ---------------------------------------------------------------------------------------------

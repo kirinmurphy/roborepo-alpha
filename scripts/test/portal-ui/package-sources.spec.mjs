@@ -654,12 +654,21 @@ test("a suggested repo is added, installed, and turned on in one step", async ({
   }
 });
 
-test("a suggested list that cannot be read shows its error and leaves the Remote tab working", async ({ page }) => {
-  await page.route("**/api/packages/suggested", (route) => route.fulfill({ status: 500, json: { ok: false, error: { code: "invalid", message: "suggested list unreadable (test)", details: null } } }));
+test("a suggested list that cannot be read shows its error, leaves the Remote tab working, and recovers", async ({ page }) => {
+  let readable = false;
+  const suggestion = { repo: "https://github.com/example/recovered", url: "https://github.com/example/recovered.git", display: "example/recovered", description: "Listed once the read works.", addedAs: null };
+  await page.route("**/api/packages/suggested", (route) => (readable
+    ? route.fulfill({ json: { ok: true, result: [suggestion] } })
+    : route.fulfill({ status: 500, json: { ok: false, error: { code: "invalid", message: "suggested list unreadable (test)", details: null } } })));
   await page.goto("/agents");
   await page.getByRole("tab", { name: /Remote/ }).click();
-  await expect(page.getByRole("region", { name: "Suggested" })).toContainText("Suggested repos could not be read: suggested list unreadable (test)");
+  const suggested = page.getByRole("region", { name: "Suggested" });
+  await expect(suggested).toContainText("Suggested repos could not be read: suggested list unreadable (test)");
   await expect(page.getByRole("button", { name: "Add Skills from GitHub" })).toBeEnabled();
+  // Nothing else on the page changes, so the page's own 10 s poll must redraw for this alone.
+  readable = true;
+  await expect(suggested.getByRole("button", { name: "Add example/recovered" })).toBeVisible({ timeout: 20_000 });
+  await expect(suggested).not.toContainText("could not be read");
 });
 
 // A package's manifest is written by whoever published it. Its link reaches the page only as an

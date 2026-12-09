@@ -39,6 +39,7 @@ import {
   readSuggestedSources,
   readTrustedCatalog,
   refreshGitSource,
+  sameGitRepo,
   trustedEntryFor,
 } from "./package-source-git.mjs";
 import { effectiveEnabledIds, readAppliedPackageIds, readEnabledPackagesRegistry, selectedRootIds } from "./package-state.mjs";
@@ -346,7 +347,7 @@ export function suggestedSources() {
     url,
     display,
     description,
-    addedAs: sources.find((record) => record.type === "git" && record.url === url)?.id || null,
+    addedAs: sources.find((record) => record.type === "git" && sameGitRepo(record.url, url))?.id || null,
   }));
 }
 

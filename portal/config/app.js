@@ -338,7 +338,7 @@ let packageData = null; // packageView()
 let sourcesData = null; // listSources()
 let workspaceData = null; // GET /api/workspace: where the user's own skills live
 // GET /api/packages/suggested, read on its own so a failure only affects the Suggested section:
-// { entries } or { error }, null before the first read.
+// { entries } or { error: message }, null before the first read.
 let suggestedData = null;
 let packageLoadError = null;
 let activeTab = readStoredTab();
@@ -486,7 +486,7 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
 // A suggestion whose add is under way keeps its place with Add disabled, so it is not added twice.
 function suggestedSection() {
   if (activeTab !== "remote" || !suggestedData) return [];
-  if (suggestedData.error) return [tmpl.suggestedSources([], sourceCallbacks, { error: suggestedData.error.message })];
+  if (suggestedData.error) return [tmpl.suggestedSources([], sourceCallbacks, { error: suggestedData.error })];
   const entries = suggestedData.entries.filter((entry) => !entry.addedAs);
   if (!entries.length) return [];
   const adding = new Set(sourcesState.pending.map((pending) => pending.location));
@@ -888,7 +888,7 @@ async function loadPackageState() {
       api.fetchSources(),
       // The onboarding can do without it, so a failed read leaves it null instead of failing the tab.
       api.fetchWorkspace().catch(() => null),
-      api.fetchSuggestedSources().then((entries) => ({ entries }), (error) => ({ error })),
+      api.fetchSuggestedSources().then((entries) => ({ entries }), (err) => ({ error: err.message })),
     ]);
     if (seq !== packageReadSeq) return;
     [packageData, sourcesData, workspaceData, suggestedData] = [view, sources, workspace, suggested];
@@ -986,12 +986,14 @@ onRepositoriesChanged(() => {
 function applySnapshot(snap) {
   if (snap === STALE) return;
   lastSnapshot = snap;
-  // The package view and sources render beside the snapshot, so a change in either redraws too.
+  // The package view, sources, and suggestions render beside the snapshot, so a change in any of
+  // them redraws too.
   const changed = snapshotChanged(last, {
     snap,
     configError: configError?.message || null,
     packageData,
     sourcesData,
+    suggestedData,
     packageLoadError: packageLoadError?.message || null,
   });
   if (changed) {

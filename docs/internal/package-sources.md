@@ -203,7 +203,8 @@ folder. Uninstall removes `package-sources.json` and `packages/`.
   entry. A suggestion carries no commit and confers no trust: adding one is an ordinary
   `addSource()` that follows the default branch, and its installs are confirmed like any other.
   `suggestedSources()` returns each entry with `addedAs`, the id of the git source whose stored
-  (normalized) URL equals the entry's, or null. Nothing is fetched until the user adds one.
+  (normalized) URL equals the entry's, or null. Both comparisons ignore case for GitHub URLs, as
+  GitHub does (`sameGitRepo()`). Nothing is fetched until the user adds one.
 
 ## The package service and CLI
 
