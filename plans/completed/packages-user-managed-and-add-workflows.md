@@ -1,6 +1,6 @@
 ---
 id: user-managed-packages-and-add-workflows
-next_action: Approve commit a7796efa in /plan-review, then merge PR 146 and run /plan-close.
+next_action:
 blocked_by: []
 depends_on: ["bysyzl1e"]
 related: ["jdsobwn", "62hoz5a9", "o9zwxuav", "4qzo8h0s", "74h2tlim", "package-cli-test-guide"]
