@@ -28,6 +28,9 @@ failing.
 | `actionable` | Its severity for a concrete quality issue worth fixing before the work is clean |
 | `fix` / `escalate` | Its finding classes: the agent fixes a `fix` finding without asking; an `escalate` finding goes to the user, as an Open Questions entry in `/plan-execute` and as a decision in the review packet in `/plan-review` |
 | Clean pass | A pass that reports no `blocking` or `actionable` `fix` finding |
+| Soft limit | The pass count after which only a `blocking` finding earns another pass |
+| Hard ceiling | The pass count after which no further pass runs |
+| Repeated-failure stop | Ending the loop because one requirement drew a `blocking` finding on three consecutive passes |
 
 ## Context
 
@@ -39,10 +42,17 @@ finds a security bypass and a pass that finds a wording nit both count the same 
 The plan store's `### Verification` lines show how often loops run long. Execute and review loops
 are counted together, and plans word their pass records differently, so these counts are a floor:
 
-| Command (run in the store's `plans/` folder) | Result |
+Run in the plan store's `plans/` folder:
+
+```sh
+grep -rhoi -E "clean on pass [0-9]+" active review completed
+grep -rli -E "pass 8\b|eight-pass cap" active review completed
+```
+
+| Command | Result |
 | --- | --- |
-| `grep -rhoi -E "clean on pass [0-9]+" active review completed` | 24 loops clean on pass 1–5, 10 on pass 6 or 7, 2 past pass 8 |
-| `grep -rli -E "pass 8\b\|eight-pass cap" active review completed` | 17 plans with a loop that reached pass 8 or the cap |
+| First | 24 loops clean on pass 1–5, 10 on pass 6 or 7, 2 past pass 8 |
+| Second | 17 plans with a loop that reached pass 8 or the cap |
 
 Other wordings ("pass 11 clean", "pass 17 clean") record more loops that ran past eight passes.
 
@@ -163,7 +173,16 @@ track.
 | `node scripts/test/plan-suite-skills-check.mjs` | The new limit wording is in the execute skill, its loop reference, and review; the old cap wording is gone |
 | `roborepo skill render-commands --check` | The rendered `plan-execute` commands match the skill |
 | `npm run check:prose` | The changed skill and doc text passes the content, link, and size checks |
-| `grep -rn -i -E "eight|\bcap\b" globals/packages/plan-suite docs/user/guides/plan generated/packages/plan-suite docs/internal/plan-suite-deferred-topics.md scripts/test/plan-suite-skills-check.mjs` | No source still states the old cap; each remaining "cap" about the Validation Loop names the new limits (the completion-report checker's cap in `plan-review/SKILL.md` and the "two-rewrite cap" in `plan-write/references/completion-report.md` are unrelated) |
+
+Then search for wording the change should have removed:
+
+```sh
+grep -rn -i -E "eight|\bcap\b" globals/packages/plan-suite docs/user/guides/plan generated/packages/plan-suite docs/internal/plan-suite-deferred-topics.md scripts/test/plan-suite-skills-check.mjs
+```
+
+No source should still state the old cap, and each remaining "cap" about the Validation Loop names
+the new limits. Two hits are unrelated: the completion-report checker's cap in
+`plan-review/SKILL.md` and the "two-rewrite cap" in `plan-write/references/completion-report.md`.
 
 Acceptance criteria:
 
