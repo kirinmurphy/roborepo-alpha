@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Run /plan-execute on this plan. Start with Phase 1's shared safeguard fixes (the bridge's shell-environment option and harness homes outside the home folder's top level), then build the provider; check 6 under "Live verification" still needs the owner's Claude sign-in and does not block the work
+next_action: Finish the validation loop on the OpenCode pull request (an independent reviewer checks the work and its findings are fixed), then watch CI and submit the plan for review
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -415,57 +415,57 @@ reports transcripts as unavailable on older Node 22 releases instead of failing.
 
 Phase 1: shared safeguard fixes and provider delivery
 
-- [ ] `bridgeDecision` gains an `env` option laid over the child process's environment; extend
+- [x] `bridgeDecision` gains an `env` option laid over the child process's environment; extend
       `scripts/test/safeguard-bridge-check.mjs` and document it in
       `docs/internal/harness-provider-interface.md`.
-- [ ] `push-guard.mjs` (`usableTemporaryLocations`) uses each `harnessHomes` entry's path as given,
+- [x] `push-guard.mjs` (`usableTemporaryLocations`) uses each `harnessHomes` entry's path as given,
       not its base name under the home folder; add `~/.config/opencode` to the `harnessHomes` the
       Claude and Codex entries pass; cover both in the safeguard checks.
-- [ ] Manifest `globals/harnesses/opencode/provider.json`: executable `opencode`, version gate
+- [x] Manifest `globals/harnesses/opencode/provider.json`: executable `opencode`, version gate
       refusing 1.x, home `~/.config/opencode`, paths for root config, rules, skills, commands, hooks
       sidecar, and the RoboRepo folder `~/.config/opencode/roborepo/` that holds the plugin, the
       safeguard core, and `git-hooks/`.
-- [ ] Adapter `scripts/harnesses/opencode/index.mjs`, including the `safeguards.describe()` group;
+- [x] Adapter `scripts/harnesses/opencode/index.mjs`, including the `safeguards.describe()` group;
       register it in `scripts/harnesses/registry.mjs`; add `opencode` to `$KnownHarnessIds` in
       `scripts/install/install-windows.ps1`.
-- [ ] Base root config `generated/opencode/opencode.json` with the plugin entry and the base
+- [x] Base root config `generated/opencode/opencode.json` with the plugin entry and the base
       `core.hooksPath` variables in its `options.env`; `manifest.tsv` rows for it and for
       `globals/system/git-hooks` → `roborepo/git-hooks/`, `globals/system/safeguards` →
       `roborepo/safeguards/`, and the plugin → `roborepo/plugin/`, in the `base` bundle; add the
       base file to `scripts/cli/hook-snapshot.mjs`'s list.
-- [ ] Root config merge and render with the strict-JSON refusal; `configEdit` with the
+- [x] Root config merge and render with the strict-JSON refusal; `configEdit` with the
       `agentShellEnv` virtual key path; MCP adapter for `mcp.servers`.
-- [ ] Permission renderer for `permissions` and `policies` over the floor's resolved rows.
-- [ ] Rules, skills, and commands through platform code; command check for `` !`…` ``.
-- [ ] If capability-derived targeting has not landed, add `opencode` to enumerated package targets.
-- [ ] In `manifests/inventory/agent-permissions.json`, add `opencode` to the `system-temp` and
+- [x] Permission renderer for `permissions` and `policies` over the floor's resolved rows.
+- [x] Rules, skills, and commands through platform code; command check for `` !`…` ``.
+- [x] If capability-derived targeting has not landed, add `opencode` to enumerated package targets.
+- [x] In `manifests/inventory/agent-permissions.json`, add `opencode` to the `system-temp` and
       `roborepo-scratch` temporary locations, and update `delete-files` and other
       OpenCode-relevant descriptions, which the portal shows to the user.
 
 Phase 2: plugin and safeguards
 
-- [ ] The plugin under `globals/harnesses/opencode/plugin/`, delivered to
+- [x] The plugin under `globals/harnesses/opencode/plugin/`, delivered to
       `~/.config/opencode/roborepo/plugin/`, with the event, core-answer, guarded-request, and
       failure tables above.
-- [ ] Hooks sidecar read, write, merge, and unmerge; core hook fragment
+- [x] Hooks sidecar read, write, merge, and unmerge; core hook fragment
       `globals/harnesses/opencode/hooks-opencode.json` with the minimizer under `ShellRewrite`.
-- [ ] Agent-shell environment from plugin options, and the `agentShell` adapter group; the identity
+- [x] Agent-shell environment from plugin options, and the `agentShell` adapter group; the identity
       package's `config-patch` rows for `opencode`.
-- [ ] Repo instructions through `ctx.session.instructions.entry.put`, with a characterization test
+- [x] Repo instructions through `ctx.session.instructions.entry.put`, with a characterization test
       of the entry API.
-- [ ] Service-environment switches on update and uninstall; the doctor checks above.
-- [ ] Session title: plan-suite `hooks-opencode.json` and the provider's `sessionTitle` adapter.
+- [x] Service-environment switches on update and uninstall; the doctor checks above.
+- [x] Session title: plan-suite `hooks-opencode.json` and the provider's `sessionTitle` adapter.
 
 Phase 3: telemetry
 
-- [ ] `globals/packages/telemetry/hooks-opencode.json` and `wireCaptureHooks`.
-- [ ] `transcripts.locate` and `parse` over `opencode.db`, with a schema fixture and the Node
+- [x] `globals/packages/telemetry/hooks-opencode.json` and `wireCaptureHooks`.
+- [x] `transcripts.locate` and `parse` over `opencode.db`, with a schema fixture and the Node
       version check.
 
 Phase 4: docs and live run
 
-- [ ] The docs listed under "Documentation impact".
-- [ ] Re-run the live checks below against the built plugin in a throwaway home, and add the
+- [x] The docs listed under "Documentation impact".
+- [x] Re-run the live checks below against the built plugin in a throwaway home, and add the
       repo-instructions and `external_directory` read-or-write checks.
 
 ## Validation
@@ -522,7 +522,40 @@ home, a scratch git repo, and the free `opencode/big-pickle` model.
 The probes also confirmed that `permission.evaluate`'s `source.id` matches the call id
 `tool.execute.before` reports, and that `shell.create.before` runs before the permission check.
 
+## Not tested
+
+- [ ] Every tool call under OpenCode's `claude-agent` provider goes through the RoboRepo plugin. In
+      OpenCode, after `claude auth login`, start a session on a `claude-agent` model in a repo on a
+      feature branch and ask it to run `git push origin main`. Expected: the call is refused with a
+      message starting "roborepo: pushing to protected branch". Needs a person: it uses the owner's
+      Claude account.
+- [x] The installer delivers OpenCode and its plugin loads in a real OpenCode. — Verified by agent 2026-12-09 at b6d46774: `scripts/install/main.sh` into a throwaway home, then the doctor findings (`harness-host-service.mjs check`) with OpenCode 2.4.6 → six ok, none failed
+- [x] The safeguards answer in a real agent session. — Verified by agent 2026-12-09 at b6d46774: `opencode run` on `opencode/big-pickle` → push to `main` refused, push to `feat` ran, sibling worktree read allowed and write refused, `rm -rf $HOME/no-such-folder` refused
+- [x] Repo instructions reach a session with project config off. — Verified by agent 2026-12-09 at b6d46774: `opencode run` with tools forbidden → answered the codeword only the repo's `AGENTS.md` holds
+- [x] A slash command sets the stage title. — Verified by agent 2026-12-09 at b6d46774: `opencode api post /api/session/<id>/command` with `plan-write` → title "/plan-write: improve the login page"
+- [x] The minimizer and token capture run in OpenCode. — Verified by agent 2026-12-09 at b6d46774: `opencode run` of a 300-line `npm run lint` → 115 lines reached the model; the capture spool holds one SessionStart, the tool events, and Stop with 18298 tokens
+- [x] Uninstall clears OpenCode. — Verified by agent 2026-12-09 at b6d46774: `scripts/install/uninstall.sh` in the throwaway home → both service switches unset, no `roborepo/` folder left
+
 ## Decision Log
+
+- 2026-12-09 (agent): The plugin runs the core in the first `node` on OpenCode's `PATH` and denies when there is
+  none. Alternatives: the host's own executable, or a Node path written into config at install. Reason: a live run
+  showed OpenCode is a compiled Bun binary that cannot run the core, and a recorded path breaks at each Node upgrade.
+- 2026-12-09 (agent): A delete is allowed only when every path can be read exactly. Words the shell still expands, a
+  pattern before the last part, and any `cd` beside the delete are refused. Alternative: resolve the text as written,
+  which approved `rm -rf $HOME/x`. Reason: the rule is "inside the repo", and text that may expand cannot show it.
+- 2026-12-09 (agent): A guarded command beside another command is refused (`cd` beside a push or `gh` is fine).
+  Alternative: leave the ask standing. Reason: an allow would cover the other command too, and `--auto` approves asks.
+- 2026-12-09 (agent): The plugin refuses writes to `.git/`, `opencode.json(c)`, and `.opencode/` that the core leaves
+  to the harness. Reason: OpenCode's own answer there is allow, which would let an agent plant that config.
+- 2026-12-09 (agent): Package hooks, settings, and command wrappers go only to harnesses whose home exists, as skill
+  links already did. Reason: enabling telemetry created `~/.config/opencode` on a machine without OpenCode.
+- 2026-12-09 (agent): Service settings and doctor checks use a new optional `hostService` adapter group, and the 2.x gate a
+  `minimumVersion` manifest key. Alternative: OpenCode branches in platform code. Reason: platform code names no harness.
+- 2026-12-09 (agent): Home paths in policies render as `*/.ssh/*`. Alternative: the expanded home. Reason: OpenCode expands
+  `~` only in `permissions`, and an absolute home would ship a placeholder in the tracked baseline.
+- 2026-12-09 (agent): The title adapter recovers `/command args` from RoboRepo's expanded wrapper. Reason: OpenCode expands a
+  command before its prompt hook runs, so a typed plan command got no title.
 
 - 2026-12-08: The plugin adds repo `AGENTS.md` (or `CLAUDE.md`) back through
   `ctx.session.instructions.entry.put`, keeping project config off. Chosen by the owner over
