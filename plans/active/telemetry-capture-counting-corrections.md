@@ -314,6 +314,11 @@ changed since the read.
   tool call once instead of once before and once after it runs, matching the report.
 - 2026-12-09: A Codex usage event counts as a model call only when the cumulative total changed. Whether
   Codex repeats events was not checked on a real transcript; the rule is right either way.
+- 2026-12-09: The token split adds up each capture's own usage. Alternative, as on the experiment: read
+  each counter's highest total, which also holds the usage of captures a filter or time window left out.
+- 2026-12-09: Reading different parts of one file 8 times in a row still counts as a loop, as this plan
+  specifies, because a capture holds no line range. It is listed as a known limit. Alternative: record
+  the range, which adds a capture field this plan does not have.
 
 ## Review
 
@@ -323,3 +328,5 @@ changed since the read.
 - [x] A notice Claude Code writes itself counted as a model call and reset the context size to 0 — fixed (2875de83)
 - [x] A Codex usage event repeating the last total counted as a model call — fixed (2875de83)
 - [x] The command-line report still described a loop by the old rule — fixed (2875de83)
+- [x] The token split counted usage from captures a filter or time window left out — fixed (076b5c42)
+- [x] No check covered a comparison whose filter cuts a session in the middle — fixed (076b5c42)
