@@ -46,9 +46,10 @@ plans; execute and review loops counted together) show what the cap does in prac
 | Loops clean on pass 9 or 13 (before the cap existed) | 2 |
 | Plans with a loop that reached pass 8 or the cap | 17 |
 
-Late passes still find real defects. The agent-identity plan's review loop found a `blocking` hook
+Late passes still find real defects. The review loop of "GitHub Integration Part 01: Agents Act on GitHub Under Their Own Identity"
+(`w7vls1yk`) found a `blocking` hook
 bypass on its eighth pass, after its execute loop had ended clean. The opposite case also happens:
-plan `1byrqfpb` (PR #145) reached the cap because one feature kept producing new guard bypasses,
+"Move Repeated Agent Steps into Commands" (`1byrqfpb`, PR #145) reached the cap because one feature kept producing new guard bypasses,
 pass after pass. More passes would not have settled that; a question to the user would have.
 
 The user reports that `/plan-execute` reaches the cap often, which ends runs with fixes that were
@@ -56,8 +57,8 @@ never revalidated and leaves their pull requests as drafts.
 
 ## Goals
 
-- A loop that is still finding `blocking` defects gets more passes than it does today, and no loop
-  stops sooner than it does today.
+- A loop that is still finding `blocking` defects gets more passes than it does today. Only the
+  repeated-failure stop below ends a loop sooner than today's cap would.
 - A loop whose late passes find only `actionable` issues stops at the soft limit instead of earning
   more passes, which keeps the bookkeeping cost the cap was set to bound.
 - A requirement that keeps failing reaches the user as a question instead of using up passes.
@@ -76,8 +77,8 @@ never revalidated and leaves their pull requests as drafts.
 | --- | --- |
 | `globals/packages/plan-suite/skills/plan-execute/SKILL.md` | The description and the Validation Loop section end the loop on a clean pass "or the eight-pass cap"; Completion Conditions accept a loop that ended "at its cap with the last pass's findings fixed" |
 | `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` | Step 6, "Cap at eight passes": the eighth pass's findings are fixed, the loop ends, and `### Verification` records that those fixes were not revalidated. The "Running the Validator" list says the loop "can run eight passes" |
-| `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` | Mark ready: the pull request is readied only when the Validator ended clean, "not the eight-pass cap"; a capped run leaves it a draft for `/plan-review` |
-| `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` | The report lists "a Validation Loop that reached the cap" |
+| `globals/packages/plan-suite/skills/plan-execute/references/handoff.md` | Mark ready: the pull request is readied only when the Validator ended clean, "not the eight-pass cap"; two more passages say a Validator "stopped at its cap" still hands over feedback and leaves the pull request a draft for `/plan-review` |
+| `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` | Exceptions: "without a cap entry below" means the loop ended clean, and the list includes "a Validation Loop that reached the cap" |
 | `globals/packages/plan-suite/skills/plan-review/SKILL.md` | Review's own fix loop (step 5) stops on no **fix** findings "or after eight passes", with the same not-revalidated record; three more passages say "its cap" or "the cap" |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Both the execute and review walkthroughs say "for at most eight passes" |
 | `docs/internal/plan-suite-deferred-topics.md` | "The cap is now eight passes", and suggests trying about four |
@@ -92,21 +93,21 @@ pass first fixes that pass's `fix` findings, as the list below the table describ
 ```mermaid
 flowchart TD
   P[Pass N reports] -->|then check| C{Clean pass?}
-  C -->|yes| E[End: clean]
-  C -->|no| R{Same requirement blocking on passes N-2, N-1 and N?}
-  R -->|yes| Q[End: escalate it as an Open Question]
-  R -->|no| H{N = 12?}
-  H -->|yes| L[End: at the hard ceiling]
-  H -->|no| S{N < 8?}
-  S -->|yes| NEXT[Fix findings, run pass N+1]
-  S -->|no| B{Pass N had a blocking fix finding?}
-  B -->|yes| NEXT
-  B -->|no| A[End: at the soft limit]
+  C -->|yes, end| E[End: clean]
+  C -->|no, check| R{Same requirement blocking on passes N-2, N-1 and N?}
+  R -->|yes, end| Q[End: escalate it as an Open Question]
+  R -->|no, check| H{N = 12?}
+  H -->|yes, end| L[End: at the hard ceiling]
+  H -->|no, check| S{N < 8?}
+  S -->|yes, continue| NEXT[Fix findings, run pass N+1]
+  S -->|no, check| B{Pass N had a blocking fix finding?}
+  B -->|yes, continue| NEXT
+  B -->|no, end| A[End: at the soft limit]
 ```
 
 | Rule | Value |
 | --- | --- |
-| Soft limit | 8 passes, today's cap. Below it, any `blocking` or `actionable` `fix` finding earns another pass, as today |
+| Soft limit | 8 passes, today's cap. Below it, any finding that keeps a pass from being clean earns another pass, as today |
 | Past the soft limit | Another pass runs only when the previous pass had a `blocking` `fix` finding |
 | Hard ceiling | 12 passes |
 | Repeated failure | When one requirement yields a `blocking` finding on three consecutive passes, the loop stops and that requirement becomes an `escalate` Open Questions entry naming the passes and what each fix tried |
@@ -128,16 +129,17 @@ track.
 
 ## Implementation plan
 
-- [ ] Rewrite step 6 of `references/validation-loop.md` as the limit rule above, keeping the existing
-      record and final-report wording; change "the loop can run eight passes" in the Validator
+- [ ] Rewrite step 6 of `references/validation-loop.md` as the limit rule above, keeping its
+      not-revalidated record; change "the loop can run eight passes" in the Validator
       inputs to name the ceiling.
 - [ ] Update `plan-execute/SKILL.md`: the description's loop sentence, the Validation Loop section's
       "Never run the submit transition" bullet, and the Completion Conditions bullet.
-- [ ] Update `references/handoff.md` Mark ready so "not the eight-pass cap" reads as any limit or an
-      escalation, and `references/final-report.md` so "reached the cap" names which limit or the
+- [ ] Update `references/handoff.md` so its three cap passages read as any limit or an escalation,
+      and both cap passages in `references/final-report.md` so they name which limit or the
       escalation ended the loop.
-- [ ] Apply the same rule to `plan-review/SKILL.md`: step 5's loop and the three other passages that
-      say "its cap" or "the cap" about this loop.
+- [ ] Apply the same rule to `plan-review/SKILL.md`: state step 5's stop condition as a clean pass,
+      add the limits, and update the three other passages that say "its cap" or "the cap" about
+      this loop.
 - [ ] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [ ] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
       adaptive rule and drop the "about four" suggestion it replaces.
@@ -152,7 +154,7 @@ track.
 | `node scripts/test/plan-suite-skills-check.mjs` | The new limit wording is in the execute skill, its loop reference, and review; the old cap wording is gone |
 | `roborepo skill render-commands --check` | The rendered `plan-execute` commands match the skill |
 | `npm run check:prose` | The changed skill and doc text passes the content, link, and size checks |
-| `grep -rn -i -E "eight|\bcap\b" globals/packages/plan-suite docs/user/guides/plan generated/packages/plan-suite scripts/test/plan-suite-skills-check.mjs` | No source still states the old cap; each remaining "cap" about the Validation Loop names the new limits (the completion-report checker's own cap in `plan-review/SKILL.md` is unrelated) |
+| `grep -rn -i -E "eight|\bcap\b" globals/packages/plan-suite docs/user/guides/plan generated/packages/plan-suite docs/internal/plan-suite-deferred-topics.md scripts/test/plan-suite-skills-check.mjs` | No source still states the old cap; each remaining "cap" about the Validation Loop names the new limits (the completion-report checker's own cap in `plan-review/SKILL.md` is unrelated) |
 
 Acceptance criteria:
 
