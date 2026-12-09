@@ -203,6 +203,7 @@
       "Bash(roborepo dev start:*)",
       "Bash(roborepo dev stop:*)",
       "Bash(roborepo library:*)",
+      "Bash(roborepo add:*)",
       "Bash(roborepo uninstall:*)",
       "Bash(roborepo telemetry disable:*)",
       "Bash(roborepo telemetry purge:*)",

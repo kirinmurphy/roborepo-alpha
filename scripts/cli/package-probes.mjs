@@ -5,7 +5,8 @@ import { harnessHome, repoRoot, rootConfigActive } from "./paths.mjs";
 import { hookFilePath } from "./hook-composition.mjs";
 import { compareHookReadiness, fragmentHooks } from "../harnesses/hook-readiness.mjs";
 import { hookRecordsFromFile } from "../harnesses/root-config-hooks.mjs";
-import { getHarnessProvider } from "../harnesses/registry.mjs";
+import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
+import { hasHarnessPath, resolveHarnessPath } from "../harnesses/paths.mjs";
 import { stateSkillsDir, telemetryDir } from "./state-paths.mjs";
 import { packageRuntimeAssetDestination } from "./package-runtime-assets.mjs";
 import { probeConfigPatches } from "./package-config-patches.mjs";
@@ -202,10 +203,54 @@ function skillCommandNamesByHarness(pkg, skillId) {
   return byHarness;
 }
 
+// Where a skill shows in each installed harness, judged as enable's linkSkillView judges it:
+// `linked` when the harness's entry links to this skill's cache; `native` when it is the user's own
+// skill, which enable leaves alone and the harness loads instead (a real folder, or a link to an
+// existing folder outside the cache); `missing` otherwise (nothing there, or a stale link enable
+// would replace). A harness whose home folder does not exist is left out, as enable leaves it out.
+export function skillHarnessViews(skillId) {
+  const cachePath = path.join(stateSkillsDir, skillId);
+  const views = [];
+  for (const provider of listHarnessProviders()) {
+    if (!hasHarnessPath(provider.manifest, "skills")) continue;
+    const dir = resolveHarnessPath(provider.manifest, "skills");
+    if (!fs.existsSync(path.dirname(dir))) continue;
+    const target = path.join(dir, skillId);
+    views.push({ harness: provider.id, label: harnessDisplayName(provider.id), path: target, state: skillEntryState(target, cachePath) });
+  }
+  return views;
+}
+
+// Why a new skill named skillId would never load in some harness, or null. Enable leaves a harness's
+// own skill of that name in place, so creating one under the same name only ever reads Blocked;
+// commands that create a skill refuse the name up front instead.
+export function nativeSkillConflict(skillId) {
+  const owned = skillHarnessViews(skillId).filter((view) => view.state === "native");
+  if (!owned.length) return null;
+  const where = owned.map((view) => `${view.label} (${view.path})`).join(" and ");
+  return `${where} already ${owned.length === 1 ? "has" : "have"} its own skill named ${skillId}, which RoboRepo leaves in place, so a new one by that name would never load there`;
+}
+
+function skillEntryState(target, cachePath) {
+  let stat;
+  try {
+    stat = fs.lstatSync(target);
+  } catch {
+    return "missing";
+  }
+  if (!stat.isSymbolicLink()) return "native";
+  const link = fs.readlinkSync(target);
+  if (link === cachePath) return fs.existsSync(target) ? "linked" : "missing";
+  return !link.startsWith(stateSkillsDir + path.sep) && fs.existsSync(target) ? "native" : "missing";
+}
+
 function probeSkill(component, desired, pkg) {
   const cachePath = path.join(stateSkillsDir, component.id);
   const observed = fs.existsSync(cachePath);
   const managed = fs.existsSync(path.join(cachePath, ".builtin-managed"));
+  // A harness that keeps its own skill of this name never sees this one.
+  const views = observed && desired ? skillHarnessViews(component.id) : [];
+  const shadowed = views.filter((view) => view.state === "native");
 
   // Command-wrapper presence is a separate signal from cache presence: it must not change whether
   // this component reads as "external" (cache-only adopt-live detection depends on that), only
@@ -225,14 +270,24 @@ function probeSkill(component, desired, pkg) {
   return componentResult(component, {
     desired,
     observed,
-    blocked: commandsMissing,
+    blocked: commandsMissing || shadowed.length > 0,
     owner: managed ? "roborepo" : observed ? "external" : null,
     detail: !observed
       ? "skill cache missing"
-      : commandsMissing
-        ? `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}; command wrapper(s) missing`
-        : `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}`,
+      : shadowed.length
+        ? shadowedDetail(component.id, views, shadowed)
+        : commandsMissing
+          ? `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}; command wrapper(s) missing`
+          : `cache ${managed ? "managed" : "unmanaged"}: ${cachePath}`,
   });
+}
+
+// The Blocked badge's hover text: where the skill still loads first, so a half-working package does
+// not read as broken, then which harness keeps its own skill of this name instead.
+function shadowedDetail(skillId, views, shadowed) {
+  const working = views.filter((view) => view.state === "linked").map((view) => view.label);
+  const lead = working.length ? `On for ${working.join(" and ")}.` : "Not loaded in any harness.";
+  return `${lead} ${shadowed.map((view) => `${view.label} uses its own skill named ${skillId} at ${view.path}`).join("; ")}`;
 }
 
 function dependencyComponents(pkg, packageStatusById) {

@@ -22,6 +22,9 @@ use, and later edits take effect without installing or updating anything.
    - a description that says when to use it and when not to, in the words a user would say;
    - the body: the steps, rules, and examples someone would need cold, without this session.
    Show the id, description, and an outline to the user and adjust before writing anything.
+   Before showing the id, run `roborepo skill inspect <id>`. Anything but `skill not found` means a
+   skill by that name already exists (a harness's own skill keeps loading instead of a new one), so
+   pick another id.
 
 2. **Make sure the user chose where their skills live.** Run `roborepo workspace status` and read
    its `location:` line.
@@ -41,7 +44,8 @@ use, and later edits take effect without installing or updating anything.
    ```
 
    It prints the new `package.config.json` path; the skill file is
-   `<package folder>/skills/<id>/SKILL.md`. If the id is taken, choose another with the user.
+   `<package folder>/skills/<id>/SKILL.md`. If the id is taken, or a harness already has its own
+   skill by that name, it refuses and writes nothing: choose another id with the user.
 
 4. **Write the skill.** Replace the scaffolded `SKILL.md` body with the distilled content. Keep the
    frontmatter `name` equal to the id and the `description` from step 1.

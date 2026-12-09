@@ -1005,6 +1005,10 @@
         ],
         [
           "roborepo",
+          "add"
+        ],
+        [
+          "roborepo",
           "uninstall"
         ]
       ],
