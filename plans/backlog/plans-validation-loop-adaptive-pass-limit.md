@@ -26,7 +26,7 @@ failing.
 | Pass | One Validator review of the current diff, followed by the agent's fixes |
 | `blocking` | `implementation-review`'s severity for incorrect, missing, or unsafe required behavior, or a project-invariant violation |
 | `actionable` | Its severity for a concrete quality issue worth fixing before the work is clean |
-| `fix` / `escalate` | Its finding classes: the agent fixes a `fix` finding without asking; an `escalate` finding becomes an Open Questions entry |
+| `fix` / `escalate` | Its finding classes: the agent fixes a `fix` finding without asking; an `escalate` finding goes to the user, as an Open Questions entry in `/plan-execute` and as a decision in the review packet in `/plan-review` |
 | Clean pass | A pass that reports no `blocking` or `actionable` `fix` finding |
 
 ## Context
@@ -39,12 +39,13 @@ finds a security bypass and a pass that finds a wording nit both count the same 
 Pass counts recorded in the plan store's `### Verification` lines (active, review, and completed
 plans; execute and review loops counted together) show what the cap does in practice:
 
-| Outcome | Count |
+| Loop ended clean on | Loops |
 | --- | --- |
-| Loops clean on pass 1–5 | 24 |
-| Loops clean on pass 6 or 7 | 10 |
-| Loops clean on pass 9 or 13 (before the cap existed) | 2 |
-| Plans with a loop that reached pass 8 or the cap | 17 |
+| Pass 1–5 | 24 |
+| Pass 6 or 7 | 10 |
+| Pass 9 or 13 (before the cap existed) | 2 |
+
+Separately, 17 plans have a loop that reached pass 8 or the cap; that count overlaps the rows above.
 
 Late passes still find real defects. The review loop of "GitHub Integration Part 01: Agents Act on GitHub Under Their Own Identity"
 (`w7vls1yk`) found a `blocking` hook
@@ -95,7 +96,7 @@ flowchart TD
   P[Pass N reports] -->|then check| C{Clean pass?}
   C -->|yes, end| E[End: clean]
   C -->|no, check| R{Same requirement blocking on passes N-2, N-1 and N?}
-  R -->|yes, end| Q[End: escalate it as an Open Question]
+  R -->|yes, end| Q[End: escalate the requirement to the user]
   R -->|no, check| H{N = 12?}
   H -->|yes, end| L[End: at the hard ceiling]
   H -->|no, check| S{N < 8?}
@@ -110,7 +111,7 @@ flowchart TD
 | Soft limit | 8 passes, today's cap. Below it, any finding that keeps a pass from being clean earns another pass, as today |
 | Past the soft limit | Another pass runs only when the previous pass had a `blocking` `fix` finding |
 | Hard ceiling | 12 passes |
-| Repeated failure | When one requirement yields a `blocking` finding on three consecutive passes, the loop stops and that requirement becomes an `escalate` Open Questions entry naming the passes and what each fix tried |
+| Repeated failure | When one requirement yields a `blocking` finding on three consecutive passes, the loop stops and that requirement becomes an `escalate` finding naming the passes and what each fix tried, handled as each skill handles `escalate` |
 
 What stays the same at every stop:
 
@@ -138,7 +139,7 @@ track.
       and both cap passages in `globals/packages/plan-suite/skills/plan-execute/references/final-report.md` so they name which limit or the
       escalation ended the loop.
 - [ ] Apply the same rule to `globals/packages/plan-suite/skills/plan-review/SKILL.md`: state step 5's stop condition as a clean pass,
-      add the limits, and update the two other passages that say "its cap" about review's
+      add the limits, surface a repeated-failure stop as a decision in the review packet, and update the two other passages that say "its cap" about review's
       loop, plus step 3's passage about an execute loop "that reached its cap".
 - [ ] Update both passages of `docs/user/guides/plan/lifecycle/plan-suite.md`.
 - [ ] Update the "Validator loop" section of `docs/internal/plan-suite-deferred-topics.md`: record the
