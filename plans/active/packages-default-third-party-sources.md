@@ -1,6 +1,6 @@
 ---
 id: na5ghilt
-next_action: Implementation and Validation Loop done (clean on pass 2 at a59ab214); CI and the PR handoff for kirinmurphy/roborepo-alpha#148 remain, then submit to review.
+next_action: Built and validated; CI on kirinmurphy/roborepo-alpha#148 was still running at a59ab214. Once it finishes, rerun /plan-execute on this plan to read the result, mark the pull request ready if green, and submit the plan to review.
 blocked_by: []
 depends_on: []
 related: ["4qzo8h0s", "jdsobwn"]
@@ -261,5 +261,5 @@ None.
 - Local gate `scripts/test/test-cli.sh --quiet` at da06856a: 425 passed, 1 failed. The failure is a
   base failure: `scripts/test/cli-surface-integration-check.mjs` ("single-repo refresh should leave
   other cached ahead repos in the main list", a terminal-menu timing check) fails intermittently on
-  `main` at cf056c39 too, 2 of 5 runs, and 2 of 4 on this branch.
+  `main` at cf056c39 too: 2 of 6 runs there, 3 of 4 on this branch, same assertion.
 - `bash scripts/doctor.sh --quiet` → passed (102 checks).
