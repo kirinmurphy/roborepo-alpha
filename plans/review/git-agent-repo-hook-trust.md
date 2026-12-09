@@ -464,6 +464,6 @@ None.
   passed on one rerun
 
 ### Result
-- Status: complete — landed in main as d3e0ce4c; both live checks run after the merge
+- Status: complete
 - Reviewed implementation commit: 4ef325093063a3b92e184d6ddb12f37e3bb1ed56
 - Base commit: 73126dc3f672b504645ed01d72843fe76b359616
