@@ -45,10 +45,21 @@ export function withRelationshipFindings(plans) {
 // Every plan in the one repository containing `cwd`, validated exactly as the portal validates it.
 // Any checkout of the repository resolves to the same store, so this reads alike from all of them.
 export function buildRepositoryPlanSnapshot({ cwd = process.cwd() } = {}) {
-  const store = requireStore(path.resolve(cwd));
-  const repository = repositoryRecord(fs.realpathSync(store.root), { name: path.basename(store.primary) });
+  const repository = storeRepository(requireStore(path.resolve(cwd)));
   const plans = withRelationshipFindings(discoverPlansInRepository(repository));
   return { repository: publicRepository(repository), root: repository.root, plans };
+}
+
+// The name and id `roborepo plans validate` reports for the repository containing `cwd`, and its
+// primary checkout, without reading any plan.
+export function planRepositoryIdentity({ cwd = process.cwd() } = {}) {
+  const store = requireStore(path.resolve(cwd));
+  const { name, repositoryId } = storeRepository(store);
+  return { name, repositoryId, primary: store.primary };
+}
+
+function storeRepository(store) {
+  return repositoryRecord(fs.realpathSync(store.root), { name: path.basename(store.primary) });
 }
 
 // Each plan's id, H1 title, and store-relative path, read from the files alone. For callers that

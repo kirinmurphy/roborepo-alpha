@@ -1,0 +1,19 @@
+{
+  "path": [
+    "case-study",
+    "save"
+  ],
+  "kind": "command",
+  "title": "save",
+  "description": "Copy a finished draft into the current repo's case study folder",
+  "order": 20,
+  "usage": "roborepo case-study save <plan-id> <draft.md> [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/case-study.mjs",
+    "export": "caseStudyCommand",
+    "prependArgs": [
+      "save"
+    ]
+  }
+}

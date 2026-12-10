@@ -1,0 +1,19 @@
+{
+  "path": [
+    "case-study",
+    "config"
+  ],
+  "kind": "command",
+  "title": "config",
+  "description": "Set the folder case studies are saved in",
+  "order": 0,
+  "usage": "roborepo case-study config [--repo <repo-id>] [--destination <path>] [--anonymize <true|false>]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/case-study.mjs",
+    "export": "caseStudyCommand",
+    "prependArgs": [
+      "config"
+    ]
+  }
+}

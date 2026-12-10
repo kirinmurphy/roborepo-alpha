@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
-import { readBodyFile, scratchBodyRoots } from "../cli/delivery.mjs";
+import { readBodyFile, scratchRoots as scratchBodyRoots } from "../cli/guarded-file.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 
 // These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
