@@ -3,10 +3,7 @@
 /* Tokens page-specific styles. Palette/reset/chrome from portal/shared/base.css. */
 
 /* ── Page body: shared .inner column, grid rhythm (generous spacing between layers) ── */
-/* The approved /tokens composition uses a 1060px content column. Keep the shared portal
-   wrapper's narrower default for other pages, while giving this report the same breathing room
-   as its reference layout. */
-main.inner { max-width: 1100px; margin: 0 auto; padding: var(--space-xl) var(--space-lg) 64px; display: grid; gap: var(--space-2xl); }
+main.inner { padding: var(--space-xl) var(--space-lg) 64px; display: grid; gap: var(--space-2xl); }
 /* Sections own their header + content; the section container carries ONE consistent
    bottom margin. The head strip gets only a small padding — hierarchy comes from the
    head-to-body contrast, not from inflating the header's own spacing. */

@@ -2464,6 +2464,17 @@ test.describe("repository-first portal Home", () => {
     });
     expect(desktop.maxWidth).toBe("1180px");
     expect(Math.abs(desktop.left - desktop.right)).toBeLessThanOrEqual(1);
+    // Tokens keeps the wide column; the reading pages narrow only their content, not the header.
+    const columns = async (url) => {
+      await page.goto(url);
+      return page.evaluate(() => [
+        getComputedStyle(document.querySelector("main.inner")).maxWidth,
+        getComputedStyle(document.querySelector(".portal-header .inner")).maxWidth,
+      ]);
+    };
+    expect(await columns("/tokens")).toEqual(["1180px", "1180px"]);
+    for (const url of ["/agents", "/plans", "/runtime", "/settings"]) expect(await columns(url), url).toEqual(["1024px", "1180px"]);
+    await page.goto("/");
     await page.setViewportSize({ width: 420, height: 780 });
     const card = await roboRepoCard(page).boundingBox();
     expect(card.x).toBeGreaterThanOrEqual(0);

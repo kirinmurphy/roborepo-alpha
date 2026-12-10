@@ -410,6 +410,13 @@ samp {
   padding-right: var(--space-lg);
   box-sizing: border-box;
 }
+/* Agents, Plans, Runtime, and Settings read better in a narrower column. Home, repo pages, and Tokens
+ * lay out wide rows and charts and keep the full one, as do the header and footer on every page. The
+ * repo filter's band lines up with the page's own column, so it narrows with it. */
+.inner.inner-narrow,
+body:has(main.inner-narrow) .repository-scope-bar > .inner {
+  max-width: 1024px;
+}
 
 .portal-header .inner {
   display: flex;
