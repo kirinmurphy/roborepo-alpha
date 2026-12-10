@@ -19,6 +19,7 @@ import {
 } from "../../modules/case-study/index.mjs";
 import { planRepositoryIdentity } from "../../modules/plan-suite/index.mjs";
 import { isValidPlanId } from "../../modules/plan-suite/plan-id.mjs";
+import { shellQuote } from "../harnesses/shell-quote.mjs";
 import { databaseHome, readGuardedFile, scratchRoots } from "./guarded-file.mjs";
 import { STATE_ROOT } from "./roots.mjs";
 
@@ -72,18 +73,19 @@ function configure(args, { stateRoot }) {
   return { ok: true, lines: [`Saved for ${repo ?? "every repo without its own folder"}: ${set}`, `Settings: ${settingsPathFor(stateRoot)}`] };
 }
 
-function where(args, { stateRoot, home, cwd }) {
+function where(args, { stateRoot, home: accountHome, cwd }) {
+  const home = accountHome ?? os.homedir();
   const { positionals } = parse(args, { json: { type: "boolean" } }, USAGE.where);
   if (positionals.length > 1) throw new Error(USAGE.where);
   const [planId] = positionals;
   if (planId !== undefined) requirePlanId(planId);
   const { name, repositoryId } = planRepositoryIdentity({ cwd });
-  const { destination, anonymize } = resolveDestination(readSettings(stateRoot), { name, repositoryId }, home ?? os.homedir());
+  const { destination, anonymize } = resolveDestination(readSettings(stateRoot), { name, repositoryId }, home);
   const saved = planId === undefined ? null : findSavedCaseStudy(stateRoot, { repositoryId, planId });
   const report = { repository: { name, repositoryId }, destination, anonymize, saved };
   if (destination === null) return { ok: false, ...report, reason: `No case study folder is set (repo id ${repositoryId})`, command: CONFIGURE_COMMAND };
-  // Found here, a missing folder costs nothing; found by `save`, it costs a finished article its place.
-  const problem = folderProblem(destination);
+  // Found here, an unusable folder costs nothing; found by `save`, it costs a finished article its place.
+  const problem = folderProblem(destination, home);
   if (problem) return { ok: false, ...report, reason: `${problem}; the case study folder for ${repositoryId} is ${destination}` };
   return {
     ok: true,
@@ -113,7 +115,7 @@ function save(args, { stateRoot, home, cwd }) {
   const { destination } = resolveDestination(readSettings(stateRoot), { name, repositoryId }, home);
   if (destination === null) return { ok: false, reason: `No case study folder is set (repo id ${repositoryId})`, command: CONFIGURE_COMMAND };
   try {
-    const entry = saveCaseStudy({ stateRoot, repositoryId, planId, destination, markdown });
+    const entry = saveCaseStudy({ stateRoot, home, repositoryId, planId, destination, markdown });
     return { ok: true, ...entry, lines: [`Saved ${entry.path}`] };
   } catch (error) {
     if (!WRITE_REFUSED.has(error.code)) throw error;
@@ -148,8 +150,4 @@ function realpathOrNull(value) {
   } catch {
     return null;
   }
-}
-
-function shellQuote(value) {
-  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }

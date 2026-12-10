@@ -374,7 +374,7 @@ into it. They work inside a repo that has a plan store.
 | --- | --- |
 | `roborepo case-study config --destination <path>` | Sets the default folder. `{repo}` in the path becomes the repo's name, the one `roborepo plans validate --json` reports |
 | `roborepo case-study config --repo <repo-id> [--destination <path>] [--anonymize <true\|false>]` | Sets one repo's own folder, or whether its articles hide the project's name (they do by default) |
-| `roborepo case-study where [<plan-id>] [--json]` | Prints the current repo's id, folder, and `anonymize` value, and where that plan's case study was saved, if it was. Exits 1 when no folder is set or its parent does not exist |
+| `roborepo case-study where [<plan-id>] [--json]` | Prints the current repo's id, folder, and `anonymize` value, and where that plan's case study was saved, if it was. Exits 1 when no folder is set, its parent does not exist, or its path goes through a link |
 | `roborepo case-study save <plan-id> <draft.md> [--json]` | Copies a finished draft from `~/.roborepo/scratch/` into the folder as one new file, named from the article's title |
 
 ```sh
@@ -401,6 +401,8 @@ file it writes. Agents run it without a prompt, so it refuses:
 - a draft outside the scratch folder, one that links out of it, or a file that is not `.md`;
 - a filename already taken, by a file or a link: it never overwrites;
 - a destination whose parent folder does not exist;
+- a destination that is a link or sits under one, unless the link is your home folder itself or above
+  it: set the folder by its real path instead;
 - a title of fewer than two words, because agents read some one-word files, such as `claude.md`, as
   instructions;
 - a `ROBOREPO_STATE_ROOT` or `HOME` that points anywhere but your account's own `~/.roborepo`.

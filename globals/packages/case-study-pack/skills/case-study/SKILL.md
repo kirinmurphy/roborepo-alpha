@@ -142,8 +142,8 @@ destination project:
 - **Never read the destination project.** Skip its tags and blacklist; the owner applies them before
   publishing.
 - **Draft in scratch.** Write and revise `draft.md` in the scratch folder through every validator
-  pass. Give it a title of at least two words, as `title` frontmatter or the H1: the save command
-  names the file from it.
+  pass. Give it a plain one-line title of at least two words, as `title` frontmatter or the H1: the
+  save command names the file from it.
 - **Finish by renaming.** Only when a validator pass is clean, rename `draft.md` to `case-study.md`. At
   the 10-pass cap, leave it as `draft.md` and do not save it.
 - **Save once,** from the primary checkout, as a command of its own with no pipe or chain:

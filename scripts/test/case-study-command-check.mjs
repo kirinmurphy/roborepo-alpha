@@ -132,6 +132,29 @@ try {
   setFolder(saved.path);
   refuses(["save", "other001", second], /is not a folder/, "a destination that is a file");
 
+  // ---- a destination swapped for a link, as an agent could do to a folder in its own checkout
+  const guarded = path.join(home, ".claude", "agents");
+  fs.mkdirSync(guarded, { recursive: true });
+  const swapped = path.join(home, "notes", "swapped");
+  fs.symlinkSync(guarded, swapped);
+  for (const [destination, label] of [[swapped, "a linked folder"], [path.join(swapped, "new"), "a new folder under a linked parent"]]) {
+    setFolder(destination);
+    refuses(["save", "other001", second], /a link that leads to .*agents/, label);
+    assert.match(run("where").reason, /a link that leads to/, `where reports ${label} before an article is written`);
+  }
+  fs.mkdirSync(path.join(guarded, "deep"));
+  setFolder(path.join(swapped, "deep"));
+  refuses(["save", "other001", second], /a link that leads to/, "an existing folder under a linked parent");
+  assert.deepEqual(files(guarded), ["deep"], "nothing is written through a link");
+  fs.symlinkSync(path.join(home, "absent"), path.join(home, "notes", "dangling"));
+  setFolder(path.join(home, "notes", "dangling"));
+  refuses(["save", "other001", second], /is not a folder/, "a link that leads nowhere");
+  // The account's home may itself be reached through a link.
+  const linkedHome = path.join(tmp, "linked-home");
+  fs.symlinkSync(home, linkedHome);
+  setFolder("~/notes/posts/via-home");
+  assert.equal(runCaseStudy(["where"], { stateRoot, home: linkedHome, cwd: repo }).ok, true, "a linked home is accepted");
+
   // ---- a failed ledger write leaves no article, and no folder it made
   const fresh = path.join(posts, "fresh");
   setFolder(fresh);
@@ -139,6 +162,8 @@ try {
   fs.writeFileSync(ledgerPathFor(stateRoot), "{");
   assert.match(run("save", "other001", second).reason, /not valid JSON/, "an unreadable ledger is refused, not replaced");
   assert.equal(fs.readFileSync(ledgerPathFor(stateRoot), "utf8"), "{");
+  fs.writeFileSync(ledgerPathFor(stateRoot), '{"schemaVersion":1,"saved":{}}');
+  assert.match(run("save", "other001", second).reason, /written\.json does not hold a list/, "a ledger of the wrong shape is refused by name");
   fs.writeFileSync(ledgerPathFor(stateRoot), kept);
   // Root ignores folder modes, so these two run only as an ordinary user.
   if (process.getuid?.() !== 0 && process.platform !== "win32") {

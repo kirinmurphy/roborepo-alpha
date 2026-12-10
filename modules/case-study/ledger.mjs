@@ -9,11 +9,20 @@ export function ledgerPathFor(stateRoot) {
 }
 
 export function findSavedCaseStudy(stateRoot, { repositoryId, planId }) {
-  return readStateFile(ledgerPathFor(stateRoot), EMPTY).saved
+  return readLedger(stateRoot).saved
     .find((entry) => entry.planId === planId && entry.repositoryId === repositoryId) ?? null;
 }
 
+// Not locked: two saves in the same instant can lose one entry, and the cost is one extra article if
+// that plan's close is ever run again.
 export function recordSavedCaseStudy(stateRoot, entry) {
-  const ledger = readStateFile(ledgerPathFor(stateRoot), EMPTY);
+  const ledger = readLedger(stateRoot);
   writeStateFile(ledgerPathFor(stateRoot), { ...ledger, saved: [...ledger.saved, entry] });
+}
+
+function readLedger(stateRoot) {
+  const file = ledgerPathFor(stateRoot);
+  const ledger = readStateFile(file, EMPTY);
+  if (!Array.isArray(ledger.saved)) throw new Error(`${file} does not hold a list of saved case studies; fix or remove it`);
+  return ledger;
 }

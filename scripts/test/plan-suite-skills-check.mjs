@@ -667,7 +667,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "`roborepo case-study save <plan-id> <folder>/case-study.md --json`",
   ]);
   includesAll("plan-close retry reaches the case study", close.slice(close.indexOf("### Idempotent retries"), close.indexOf("## Paired Skills")), ["continue to steps 10 and 11"]);
-  includesAll("plan-close reports the case study", close.slice(close.indexOf("## Final Report")), ["\"Save the case study\"", "None of these goes under Needs you"]);
+  includesAll("plan-close reports the case study", close.slice(close.indexOf("## Final Report")), ["any refused save with its `reason` and the draft's path", "\"Save the case study\"", "None of these goes under Needs you"]);
   includesAll("case-study skill, called from plan-close", readPackageFile("case-study-pack/skills/case-study/SKILL.md"), [
     "## Called from `/plan-close`",
     "**Ask nothing.**",

@@ -383,9 +383,10 @@ Describe reused evidence as historical when it matters.
 
 When step 11 ran, its result is one line under Record: the saved path, noting that the file is not
 committed, or why there is none. An article that never passed its validator is reported with the
-draft's path and what remained. When the save printed `status: write-refused`, as it does in Codex,
-add its `command`, fenced, as the last item under Next step, labelled "Save the case study", and say
-that the draft is deleted 14 days after its last change. None of these goes under Needs you.
+draft's path and what remained, and any refused save with its `reason` and the draft's path. When the
+save printed `status: write-refused`, as it does in Codex, add its `command`, fenced, as the last item
+under Next step, labelled "Save the case study", and say that the draft is deleted 14 days after its
+last change. None of these goes under Needs you.
 
 ## Boundaries
 
