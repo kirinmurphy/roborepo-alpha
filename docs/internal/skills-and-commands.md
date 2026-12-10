@@ -79,8 +79,10 @@ Examples:
   fixes in the same session, and records human approval; `plan-close` uses
   it too. `implementation-review` is a dependency-only package that
   `plan-suite` requires. So is `merged-pr-wrapup`, which `plan-close` and
-  `quick-change-close` load to run `roborepo delivery wrap-up` after a merge
-  and read its report.
+  `quick-change-close` load after a merge. It owns the close order
+  (`roborepo delivery update-main`, `post-merge`, then `wrap-up`), the rules
+  for settling post-merge checks, and how to read each report; the caller
+  supplies the target, the checks, and where evidence goes.
   Deterministic plan rules live in `roborepo plans validate`, the lifecycle
   transitions (`roborepo plans promote|start|submit|reopen|close|archive`),
   `roborepo plans init|show|save|approve|config namespaces`, and

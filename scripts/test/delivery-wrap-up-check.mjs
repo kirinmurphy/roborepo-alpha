@@ -718,10 +718,11 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
     console.log("✓ The GitHub adapter finds merged pull requests, reads a commit's runs, and deletes a branch, conditionally on its commit when asked, pinned to github.com.");
   }
 
-  // Neither skill's prose runs a Git or gh command that wrap-up runs.
+  // The close skills' prose runs no Git or gh command that wrap-up runs. Reading a pull request's
+  // description, where a quick change lists its post-merge checks, is not one.
   for (const skill of ["globals/packages/merged-pr-wrapup/skills/merged-pr-wrapup/SKILL.md", "globals/packages/quick-change-close/skills/quick-change-close/SKILL.md", "globals/packages/plan-suite/skills/plan-close/SKILL.md"]) {
     const text = fs.readFileSync(path.join(repoRoot, skill), "utf8");
-    for (const pattern of [/git push \S+ --delete/, /gh pr view/, /gh run list/, /git merge-base --is-ancestor/, /git merge-tree/, /git merge --ff-only/, /git fetch <remote> <base>:<base>/, /plans stop-servers/, /worktrees cleanup --/, /worktrees discard/, /git ls-files/, /mv -- /]) {
+    for (const pattern of [/git push \S+ --delete/, /gh pr view (?!<number> --json body`)/, /gh run list/, /git merge-base --is-ancestor/, /git merge-tree/, /git merge --ff-only/, /git fetch <remote> <base>:<base>/, /plans stop-servers/, /worktrees cleanup --/, /worktrees discard/, /git ls-files/, /mv -- /]) {
       assert.doesNotMatch(text, pattern, `${skill} still runs a step wrap-up owns: ${pattern}`);
     }
   }

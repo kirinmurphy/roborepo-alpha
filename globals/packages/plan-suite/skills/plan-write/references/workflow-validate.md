@@ -32,6 +32,10 @@ It reports, in the shape
   (`NOT_TESTED_UNEXPLAINED`, which quotes the entries). Both are advisory here, but
   `roborepo plans submit` and `plans preflight` refuse the second: run the check and record its
   evidence, or give the reason an agent cannot.
+- Post-merge checks: on an active or review plan, each open `## Post-merge checks` entry with no
+  `Needs the merge:` reason and each checked one with no evidence (`POST_MERGE_CHECK_UNEXPLAINED`,
+  advisory, refused by `plans submit` and `plans preflight`). On a completed plan, each open entry
+  (`UNCONFIRMED_POST_MERGE_CHECK`, blocking) and each one checked without evidence.
 - Relationships: duplicate ids, and `depends_on`, `related`, and `blocked_by` entries that resolve
   to no plan.
 - Repository: problems with `plans/plans-config.json` and `plans/plans-order.json`, which

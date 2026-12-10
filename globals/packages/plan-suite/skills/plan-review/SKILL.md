@@ -297,6 +297,10 @@ since this session may run with different permissions; clear it when the check p
 open with its reason when the tool still refuses. Never check off a person-only entry on your own
 judgment.
 
+A `## Post-merge checks` entry whose `Needs the merge:` reason does not hold is a **fix** too: run the
+check here, or move it to `## Not tested`. Leave one whose reason holds open; only `/plan-close`
+clears it.
+
 After code fixes, run another Validator pass over the result, as in step 3. Stop when a pass reports
 no **fix** findings, or after eight passes. The cap limits passes only: the eighth pass's findings are
 fixed like any other pass's, then the review continues without another pass. Record under
@@ -332,7 +336,8 @@ read [references/manual-walkthrough.md](references/manual-walkthrough.md) and fo
 check per turn, the expected result stated before the human acts, and each result saved to the plan
 as it lands. Do not hand the human the open checks as a list to work through alone, and do not ask
 for approval while the walkthrough is unfinished. The human runs what an agent may not; the agent
-reads the result wherever one can be read, and only the human settles a check of judgment.
+reads the result wherever one can be read, and only the human settles a check of judgment. The
+walkthrough skips `## Post-merge checks`, which cannot run yet.
 
 Then resolve the feature branch's tip as a full commit id: that is the implementation the human is
 asked to approve. Record `### Result` with `Status: complete`, that full reviewed implementation
@@ -362,6 +367,8 @@ The first layer, always shown:
   walkthrough cleared appear as evidence, with who ran them;
 - the commands to allow: each `Blocked:` entry as the exact command a tool refused, and its error.
   A check an agent ran is evidence under its criterion, never a request to the human;
+- the open `## Post-merge checks` entries, as what `/plan-close` will check after the merge. They need
+  nothing now, and approval never waits on them;
 - each escalated finding as a decision: the options, their consequences, and a recommendation.
 
 The second layer is offered in one line and given when the human asks. The plan's `## Review`

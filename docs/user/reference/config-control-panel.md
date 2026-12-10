@@ -427,7 +427,8 @@ These default-allow behaviors cover the named workflow operations.
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |
-| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update |
+| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update, or when it shares a shell call with `delivery update-main` |
+| `run-post-merge-commands` | `delivery post-merge`. Claude asks, and Codex refuses, in the same case, and when it shares a shell call with any other command |
 
 `roborepo scratch` checks the folder name, writes only under `~/.roborepo/scratch/`, and prunes
 scratch folders past the store's bounds without a prompt. The guarded delivery commands validate their repository, branch, and head targets before acting.

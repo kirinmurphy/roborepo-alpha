@@ -28,7 +28,9 @@ target worktree, on the session's own model; never pass `isolation: "worktree"`.
   has ended. Do not run the full local gate to produce it;
 - the paired skills this run loaded;
 - the instruction to load `implementation-review` and report in its format, with the plan's
-  acceptance criteria and `## Documentation impact` as the requirements.
+  acceptance criteria and `## Documentation impact` as the requirements. The rubric also judges
+  whether each `## Post-merge checks` reason holds; a check that could run in the worktree is run
+  now, or moves to `## Not tested`.
 
 Do not give it a summary of what was built, why, or where to look. Without a subagent interface, run
 the pass in this session as a separate read-only step that rereads the plan and the full diff from

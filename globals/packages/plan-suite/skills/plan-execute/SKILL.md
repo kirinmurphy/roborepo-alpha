@@ -163,7 +163,7 @@ way, the run then proceeds without questions.
    phases or milestones.
 7. Keep the plan synchronized with:
    - the Decision Log and Open Questions sections;
-   - the `## Not tested` section;
+   - the `## Not tested` and `## Post-merge checks` sections;
    - scope corrections;
    - blockers;
    - completed work;
@@ -248,10 +248,11 @@ human accepted it.
 1. Judge whether the stated requirements were implemented. A deterministic gate cannot prove that,
    so this judgment is the agent's, recorded with the checks that ran.
 2. Run the repository's canonical completion preflight command for `<plan>`,
-   `roborepo plans preflight <plan> --json`. It checks that no task outside `## Not tested` is unchecked, `blocked_by` is empty, the worktree has no
+   `roborepo plans preflight <plan> --json`. It checks that no task outside `## Not tested` and `## Post-merge checks` is unchecked, `blocked_by` is empty, the worktree has no
    uncommitted changes, the feature branch has a commit of its own, and the plan passes the review
    validator. That validator tolerates an open Not tested entry only when it gives the reason an
-   agent cannot clear it, and refuses a cleared entry with no evidence, naming each entry to fix.
+   agent cannot clear it, and a post-merge check only when it says why it needs the merge. It refuses
+   a cleared entry with no evidence, naming each entry to fix.
 3. **Incomplete, blocked, or not yet validated:** the plan stays in `active/`. This includes a
    Validation Loop that left `escalate` findings open; their unchecked findings fail the preflight.
    Record the remaining tasks, findings, or blockers, set an actionable `next_action` written for a
@@ -334,6 +335,11 @@ A blocked check is retried through the harness's normal route before it is writt
 Only then write the `Blocked:` reason. The final report lists the command under Commands to allow;
 it is not an Open Question and marks no task blocked under the Blocker Policy.
 
+**A check that needs the landed base branch** goes under `## Post-merge checks` instead, with its
+steps, expected result, and `Needs the merge: <why it cannot run before landing>`, as the schema's
+Post-merge checks section describes. Never run or clear one here, and never park a check there that
+could run in the worktree. `/plan-close` settles it.
+
 Never check off a person-only entry on your own judgment, never clear an entry without a
 resolution naming the passing evidence, and record a user's confirmation only from their explicit
 answer. `roborepo plans submit` refuses while an open entry gives no reason or a cleared one has
@@ -346,17 +352,9 @@ Minor implementation details need no analysis; make them and move on. For any de
 trivial:
 
 1. Identify realistic options and write down each one's pros and cons.
-2. Evaluate:
-   - correctness;
-   - explicit plan requirements;
-   - repository architecture and conventions;
-   - installed code-style guidance;
-   - clarity;
-   - maintainability;
-   - DRYness;
-   - testability;
-   - reversibility;
-   - operational risk.
+2. Evaluate correctness, explicit plan requirements, repository architecture and conventions,
+   installed code-style guidance, clarity, maintainability, DRYness, testability, reversibility, and
+   operational risk.
 3. Prefer:
    - explicit plan requirements;
    - then repository conventions;

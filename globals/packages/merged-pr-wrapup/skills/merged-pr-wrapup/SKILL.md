@@ -1,58 +1,117 @@
 ---
 name: merged-pr-wrapup
-description: Shared post-merge cleanup that /quick-change-close and /plan-close load after a pull request has merged. Runs `roborepo delivery wrap-up` by branch or by plan, relays its report, explains each refusal with what to do, and says whether the session is safe to archive. Do not use on its own to choose between a quick change and a plan, for pull requests that are still open, or for merging a pull request.
+description: Shared post-merge steps and cleanup that /quick-change-close and /plan-close load after a pull request has merged. Runs `roborepo delivery update-main`, `roborepo delivery post-merge`, and `roborepo delivery wrap-up` in order, settles the checks that had to wait for the merge, explains each refusal with what to do, and says whether the session is safe to archive. Do not use on its own to choose between a quick change and a plan, for pull requests that are still open, or for merging a pull request.
 ---
 
 # Merged PR Wrap-up
 
-Run one command after a pull request merges and tell the user what it found. The command,
-`roborepo delivery wrap-up`, owns every step: updating the local base branch, proving the merge
-landed, reading CI, running the repo's post-merge commands, stopping the worktree's dev servers,
-deleting the remote branch, removing the worktree and local branch, and moving untracked leftovers
-to a scratch folder. This skill never runs those steps itself.
+After a pull request merges, bring the machine up to date with it, settle the checks that had to
+wait for it, and clean up. Both close commands follow this order:
 
-The skill that loaded this one names the target:
+| Step | Who runs it | What it does |
+| --- | --- | --- |
+| 1. `roborepo delivery update-main` | This skill | Fast-forwards the local base branch to the merged one |
+| 2. `roborepo delivery post-merge` | This skill | Proves the merge, reads CI, and runs the repo's post-merge commands |
+| 3. Tests, review, approval, landing | `/plan-close` only | Decides whether the plan can close |
+| 4. Settle the post-merge checks | This skill | Runs or confirms each check that needed the merge |
+| 5. `roborepo plans close` | `/plan-close` only | Moves the plan to `completed/` |
+| 6. `roborepo delivery wrap-up` | This skill | Stops dev servers and removes the worktree and branches |
 
-| Caller | Command |
-| --- | --- |
-| `/quick-change-close` | `roborepo delivery wrap-up --branch <branch> --json` |
-| `/plan-close` | `roborepo delivery wrap-up --plan <id> --remote <remote> --base <base> --json` |
+The commands own every Git, host, and cleanup operation. This skill never does one by hand.
 
-## Run it
+The skill that loaded this one supplies three things:
 
-1. Run the command from the session's working folder. It may remove that folder; run nothing from
-   it afterwards.
-2. Each line it prints to stderr before the report names a repo post-merge command it is about to
-   run. Relay them as they come.
-3. A post-merge command such as `roborepo update` writes under the home folder, which a sandboxed
-   shell may refuse. When the `post-merge` row failed with a permission error ("Operation not
-   permitted", `EPERM`, `EACCES`), rerun outside the sandbox. Every step is safe to repeat: work
-   already done reports `skipped`.
-4. Removing a worktree writes to the repo's `.git/worktrees`, which a sandbox may also refuse. A
-   `cleanup` row that failed with a permission error gets the same rerun outside the sandbox.
+| | `/plan-close` | `/quick-change-close` |
+| --- | --- | --- |
+| Target | `--plan <id>` | `--branch <branch>` |
+| Checks come from | The plan's `## Post-merge checks` | The session and the pull request description |
+| Evidence goes to | The plan entry | The closing report |
+
+## Contents
+
+- Run the commands
+- Settle the post-merge checks
+- Read the report
+- Report
+
+## Run the commands
+
+Run each command as its own shell call, never joined to another with `&&`, `;`, or a pipe. The push
+guard compares the agent permission files before a call starts, so it asks (in Codex, refuses) when
+`delivery post-merge` shares a call with anything else.
+
+```sh
+roborepo delivery update-main <remote> --base <base> --json
+```
+
+```sh
+roborepo delivery post-merge <target> --remote <remote> --base <base> --json
+```
+
+```sh
+roborepo delivery wrap-up <target> --remote <remote> --base <base> --json
+```
+
+The remote defaults to `origin` and the base to the remote's default branch; leave them out unless
+the caller names others.
+
+1. **`update-main`** comes first because the other commands read the merged files. If it reports
+   `refused`, relay its `reason` and `command`, and stop until the user has settled it.
+2. **`post-merge`** prints a line to stderr before each repo command it runs. Relay them as they
+   come. When the merge changed agent permissions or hooks, Claude asks the user before it starts.
+   Codex refuses instead: give the user the exact command to run in their own terminal, and continue
+   from the output they report.
+3. **`wrap-up`** may remove the session's folder; run nothing from it afterwards.
+
+**When a sandbox refuses.** `post-merge` can write under the home folder, and `wrap-up` writes to the
+repo's `.git/worktrees`. When the `post-merge` or `cleanup` row failed with a permission error
+("Operation not permitted", `EPERM`, `EACCES`), rerun that command once outside the sandbox. Both
+are safe to repeat: work already done reports `skipped`, and a repo lists only post-merge commands
+that can run again.
 
 Run every rerun from the primary checkout (the report's `primary`, which the text report prints as
-`Primary checkout:`), with the same explicit `--branch <branch>` or `--plan <id>` as the first
-run: the first run may already have removed the session's folder.
+`Primary checkout:`), with the same explicit target as the first run. Never remove a worktree,
+delete a branch, or move files by hand to get past a refusal.
 
-Rerun at most once for a sandbox refusal. Never remove a worktree, delete a branch, or move files
-by hand to get past a refusal.
+**When `post-merge` does not finish.** Report the failed or refused row. A check that depends on
+what did not run stays open. With no such check the close continues, and the session is not safe to
+archive.
+
+## Settle the post-merge checks
+
+A post-merge check is a check, or a one-time action with a result to confirm, that needs the landed
+base branch. Take the list from the caller and settle each one after `post-merge` has run:
+
+| The check | What to do |
+| --- | --- |
+| An agent can run it | Run it from the primary checkout and compare the result with the expected one |
+| Only a person can judge it | Give the steps and the expected result, then record only the user's explicit answer |
+| It deletes data or cannot be undone | Ask for an explicit yes now, even when the plan or pull request describes it |
+| It must wait, such as a count over three days | Leave it open and say when it can run |
+| It fails | Report the output. It is a defect in landed work: leave it open, and fix it in a new pull request |
+
+Evidence names the date, the base branch commit the check ran against, the command or method, and
+the result. Never record a check as passed because its command started, or drop one without the
+user's decision. Run `wrap-up` only once every check is settled, or the user decided to skip or
+remove it.
 
 ## Read the report
 
-The JSON report has one row per step, in order, each `ok`, `skipped`, `refused`, `failed`, or
-`not-run` (an earlier step stopped the run), with a `summary` and its `evidence`.
+`post-merge` and `wrap-up` each print a JSON report with one row per step, in order, each `ok`,
+`skipped`, `refused`, `failed`, or `not-run` (an earlier step stopped the run), with a `summary` and
+its `evidence`.
 
 | Row refused or failed | What it means | What to tell the user |
 | --- | --- | --- |
 | `target` names `/plan-close` | An unfinished plan owns this worktree | Run `/plan-close <plan>` instead; nothing was changed |
-| `target`, other reason | The branch or plan could not be resolved, or the plan is not closed yet | The reason, and the plan's next command when it names one |
-| `update-main` | Git refused the fast-forward; the run checked the remote branch instead and went on | The `command` in its evidence, for the user to run in the primary checkout |
+| `target`, other reason | The branch or plan could not be resolved, or the plan is in a folder the command does not accept: `post-merge` takes `review/` and `completed/`, `wrap-up` only `completed/` | The reason, and the plan's next command when it names one |
+| `base` (`post-merge`) | The local base branch does not hold the remote one | Run `update-main` again as its own call, then rerun |
+| `update-main` (`wrap-up`) | Git refused the fast-forward; the run checked the remote branch instead and went on | The `command` in its evidence, for the user to run in the primary checkout |
 | `merge-evidence` | No merged pull request for this branch, the wrong base, or local commits made after its head | The commits named never reached the base branch: push them in a new pull request, then rerun |
-| `landing` | The branch's work is not in the base branch | Nothing was removed; name the branch, base, and reason |
-| `ci` | A CI run failed on the base branch for the merged commit, or CI could not be read from the Git host | The failing runs and their links, or the host's message; nothing was removed |
-| `post-merge` failed | A repo post-merge command failed, or the repo's `.roborepo/post-merge.json` is invalid | Each failed command with its exit code or the reason it stopped (such as its timeout), and its last output lines; cleanup still ran |
-| `post-merge` refused | No command ran: the base was not updated, the local base has commits the remote lacks, or the primary checkout has another branch out, so its files are not the merged base | Ask the user to update the base (the `update-main` row's command), push or drop its extra commits, or switch the primary checkout to it, then rerun from the primary checkout |
+| `landing` | The branch's work is not in the base branch, or a plan's branch is gone and no recorded commit proves it landed | Nothing ran or was removed; name the branch, base, and reason |
+| `ci` | A CI run failed on the base branch for the merged commit, or CI could not be read from the Git host | The failing runs and their links, or the host's message; nothing ran or was removed |
+| `post-merge` failed | A repo post-merge command failed, or the repo's `.roborepo/post-merge.json` is invalid | Each failed command with its exit code or the reason it stopped (such as its timeout), and its last output lines |
+| `post-merge` refused | No command ran: the local base has commits the remote lacks, or the primary checkout has another branch out, so its files are not the merged base | Ask the user to push or drop the extra commits, or switch the primary checkout to the base, then rerun |
 | `servers` | A dev server in the worktree did not stop | Its pid and ports; ask the user to stop it, then rerun |
 | `remote-branch` refused | The remote branch holds commits that never landed, someone pushed to it after wrap-up checked it, or a plan's worktree is gone and a remote branch by its name is still there | It was kept; name its commit and that the newer work needs its own pull request, or ask the user to confirm the branch is the plan's and delete it on the host |
 | `remote-branch` failed | The Git host refused the deletion (a protected branch, missing permission, an outage); cleanup still ran, except by plan, where the worktree and local branch are kept so a rerun knows the branch | The host's message; the user deletes the branch on the host or leaves it |
@@ -73,7 +132,8 @@ for 14 days after its last change.
 
 ## Report
 
-Lead with the outcome in one sentence, then one line per row, using the command's own summaries:
+Lead with the outcome in one sentence, then one line per row, using the commands' own summaries. Give
+a row both reports have once, and each post-merge check its own line:
 
 ```text
 ✓ Update main: fast-forwarded main from 1a2b3c4d5e6f to 6f5e4d3c2b1a
@@ -81,11 +141,13 @@ Lead with the outcome in one sentence, then one line per row, using the command'
 ✓ Landing: feature/x landed in main at 6f5e4d3c2b1a
 ✓ CI: CI passed for 6f5e4d3c2b1a
 ✓ Post-merge commands: ran Re-apply RoboRepo to this machine
+✓ Post-merge check: a fresh session runs `roborepo config status` with no prompt
 – Dev servers: no dev servers were running from the worktree
 ✓ Remote branch: deleted feature/x on the remote
 ✓ Worktree and branch: removed worktree … and branch feature/x
 → Safe to archive this session
 ```
 
-End with the safe-to-archive line only when the report's `safeToArchive` is true. Otherwise list
-what is left and what the user needs to do, and do not suggest archiving.
+End with the safe-to-archive line only when `safeToArchive` is true in both reports and no post-merge
+check is open. Name any check the user chose to skip. Otherwise list what is left and what the user
+needs to do, and do not suggest archiving.

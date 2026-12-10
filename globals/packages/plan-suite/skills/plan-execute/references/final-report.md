@@ -109,6 +109,9 @@ Validator covers them.
 
 ## Confirm or update
 
+An open `## Post-merge checks` entry needs nothing from the reader before review. Give their number
+once, as `Checks after the merge: <n>, run by /plan-close`.
+
 Single-value defaults the run chose that the reviewer may want changed, as `Label: value`, such as
 `Retry limit: 1`. A decision already under Decisions worth knowing is not repeated here; that table
 keeps the trade-offs that need a reason. These items do not block review and are not counted in the
