@@ -575,15 +575,18 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     // keeps approval, and only hand-resolved changes go back to the human.
     "Never ask the human whether to merge the base branch in",
     "#### When only the base moved",
+    "[references/base-moved.md](references/base-moved.md)",
+    "A merge that needed no hand resolution keeps a recorded approval and review Result fresh",
+    "A complete review awaiting approval must include step 6's exact-commit approval question",
+  ]);
+  includesAll("plan-review base moved", readPackageFile("plan-suite/skills/plan-review/references/base-moved.md"), [
     "This holds after the human approved, too.",
     "It also applies when a clean merge already landed but its evidence did not",
     "Bring the base in and renew the evidence without asking first",
-    "A merge that needed no hand resolution keeps a recorded approval and review Result fresh",
     "run a Validator pass scoped to those paths over the merged result",
     "Approval still `fresh`: ask the human nothing",
     "showing only what changed since their approval",
     "The only question this path can ask is that approval",
-    "A complete review awaiting approval must include step 6's exact-commit approval question",
   ]);
   const resume = readPackageFile("plan-suite/skills/plan-review/references/resume-review.md");
   includesAll("plan-review resume", resume, [
