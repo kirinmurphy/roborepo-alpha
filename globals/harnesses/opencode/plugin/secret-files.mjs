@@ -18,10 +18,15 @@ import { realPath, repositoryRoot } from './paths.mjs'
 // itself inside a sandbox) the plugin falls back to refusing a command that names such a file, and
 // doctor says so.
 
-// Where Git and gh find the person's sign-in. A plain git transfer or gh command, alone on its line,
-// keeps them, as those commands run outside the shell sandbox on Claude; everything else does not.
-const SIGN_IN_FOLDERS = ['~/.ssh', '~/Library/Keychains']
-const SIGN_IN_COMMAND = /^(?:gh|git(?: -C [\w./~@+][\w./~@+-]*)? (?:push|pull|fetch|clone|ls-remote))(?: [^\n\r;&|<>$`(){}\\]*)?$/
+// Where git over HTTPS and gh find the person's sign-in on macOS. A plain git transfer or gh command,
+// alone on its line, may read it, as those commands run outside the shell sandbox on Claude.
+const SIGN_IN_FOLDERS = ['~/Library/Keychains']
+const GIT_TRANSFERS = new Set(['push', 'pull', 'fetch', 'clone', 'ls-remote'])
+// The only options a plain transfer may carry. Others can run a program of the agent's choosing
+// (--upload-pack, --receive-pack, --exec, --template) or change Git's settings (-c), and Git accepts any
+// shortening of them, so this lists what is allowed rather than what is not.
+const GIT_TRANSFER_OPTION = /^(?:-[nqv46]|--(?:all|bare|branch|depth|dry-run|ff-only|follow-tags|heads|mirror|no-rebase|no-tags|porcelain|progress|prune|quiet|rebase|refs|set-upstream|single-branch|tags|verbose)(?:=[\w./-]+)?)$/
+const GH_COMMANDS = new Set(['api', 'gist', 'issue', 'label', 'pr', 'release', 'repo', 'run', 'search', 'status', 'workflow'])
 
 // Apple's own ssh may read ~/.ssh, so Git over SSH works in any command. The path is protected by
 // the system, so an agent cannot put another program there.
@@ -51,7 +56,7 @@ export function createSecretFiles({ globs = [], folders = [], readable = [], isS
       method: 'sandbox-exec',
       works: () => runs(SANDBOX_EXEC, ['-p', seatbeltProfile({ globs, folders, readable, home }), '/usr/bin/true']),
       async launcher({ command, shell }) {
-        const open = usesSignIn(command) ? SIGN_IN_FOLDERS : []
+        const open = signInProgram(command) ? SIGN_IN_FOLDERS : []
         return {
           data: seatbeltProfile({ globs, folders, readable, home, open }),
           script: (file) => `exec ${SANDBOX_EXEC} -f ${quote(file)} ${quote(shell)} "$@"`,
@@ -63,7 +68,7 @@ export function createSecretFiles({ globs = [], folders = [], readable = [], isS
       works: () => Boolean(bwrap) && runs(bwrap, ['--dev-bind', '/', '/', '--', '/bin/true']),
       async launcher({ command, shell, cwd }) {
         // ssh refuses its system config inside bubblewrap, where root's files seem to have no owner.
-        if (usesSignIn(command)) return null
+        if (signInProgram(command) === 'git') return null
         return {
           data: (await coverArguments({ folders, readable, isSecret, home, cwd })).map((word) => `${word}\0`).join(''),
           script: (file) => `exec ${quote(bwrap)} --args 9 -- ${quote(shell)} "$@" 9<${quote(file)}`,
@@ -111,8 +116,28 @@ function writeIfChanged(file, content, mode) {
   fs.renameSync(next, file)
 }
 
-export function usesSignIn(command) {
-  return typeof command === 'string' && SIGN_IN_COMMAND.test(command)
+// "git" for a plain transfer, "gh" for a plain gh command, null for anything else.
+export function signInProgram(command) {
+  const words = plainWords(command)
+  if (words?.[0] === 'gh') return GH_COMMANDS.has(words[1]) && !words.includes('--') ? 'gh' : null
+  if (words?.[0] !== 'git') return null
+  const [verb, ...rest] = words.slice(words[1] === '-C' ? 3 : 1)
+  if (!GIT_TRANSFERS.has(verb)) return null
+  const plain = (word) => (word.startsWith('-') ? GIT_TRANSFER_OPTION.test(word) || (word === '-u' && verb === 'push') || (word === '-b' && verb === 'clone') : !word.includes('::'))
+  return rest.every(plain) ? 'git' : null
+}
+
+// The command's words when the shell takes them exactly as written: each one bare, or quoted whole.
+// Null for anything it would expand, join, or run beside them.
+function plainWords(command) {
+  const words = []
+  const word = /(?:(--?[\w-]+=)?(?:"([^"$`\\]*)"|'([^']*)')|([^\s'"`$;&|<>(){}\\*?[\]!#]+))(?: +|$)/y
+  while (typeof command === 'string' && word.lastIndex < command.length) {
+    const found = word.exec(command)
+    if (!found) return null
+    words.push(found[4] ?? `${found[1] ?? ''}${found[2] ?? found[3]}`)
+  }
+  return words.length ? words : null
 }
 
 // --- macOS --------------------------------------------------------------------------------------
@@ -137,7 +162,7 @@ export function seatbeltProfile({ globs, folders, readable, home, open = [] }) {
     ...readable.flatMap((file) => (file.startsWith('*/') ? seatbeltFilter(file) : realAndWritten(file, home).map((real) => `(literal ${sbString(real)})`)))
       .map((filter) => `(allow file-read-data ${filter})`),
   ]
-  if (closed.includes('~/.ssh')) {
+  if (folders.includes('~/.ssh')) {
     for (const dir of realAndWritten('~/.ssh', home)) lines.push(`(allow file-read-data (require-all (process-path ${sbString(SYSTEM_SSH)}) (subpath ${sbString(dir)})))`)
   }
   return `${lines.join('\n')}\n`
@@ -182,7 +207,7 @@ function parentsBelowHome(folder, home) {
 export async function coverArguments({ folders, readable = [], isSecret, home, cwd }) {
   const covered = [...new Set(folders.map((folder) => realPath(path.join(home, folder.slice(2)))))].filter((dir) => fs.existsSync(dir))
   const isPublic = (file) => readable.some((name) => (name.startsWith('*/') ? file.endsWith(name.slice(1)) : file === name))
-  const files = await secretFilesIn(cwd, (file) => isSecret(file) && !isPublic(file))
+  const files = await secretFilesIn(cwd, (file) => isSecret(file) && !isPublic(file), home)
   return [
     '--dev-bind', '/', '/',
     ...covered.flatMap((dir) => ['--tmpfs', dir]),
@@ -191,8 +216,8 @@ export async function coverArguments({ folders, readable = [], isSecret, home, c
 }
 
 // The real paths of the secret files in the repo around `cwd`, or, outside any repo, directly in it.
-async function secretFilesIn(cwd, isSecret) {
-  const root = repositoryRoot(cwd)
+async function secretFilesIn(cwd, isSecret, home) {
+  const root = outermostRepo(cwd, home)
   const found = new Set()
   const pending = [root ?? path.resolve(cwd)]
   while (pending.length) {
@@ -216,6 +241,17 @@ async function secretFilesIn(cwd, isSecret) {
   return [...found].sort()
 }
 
+// A submodule or nested clone sits in a repo whose secret files are one `../` away, so the outermost
+// repo counts. A home folder that is itself a repo (dotfiles) does not: it would be searched whole.
+function outermostRepo(cwd, home) {
+  let found = null
+  for (let root = repositoryRoot(cwd); root; root = path.dirname(root) === root ? null : repositoryRoot(path.dirname(root))) {
+    if (found && `${realPath(home)}/`.startsWith(`${realPath(root)}/`)) break
+    found = root
+  }
+  return found
+}
+
 function isFile(file) {
   try {
     return fs.statSync(file).isFile()
@@ -236,7 +272,7 @@ function findBwrap(env = process.env) {
 //   isSecretAt  (path as written, cwd) => whether it is a secret file
 export function namedSecret(command, { cwd, home, isSecretAt }) {
   for (const raw of String(command ?? '').split(/[\s'"`;&|<>()=,:{}]+/)) {
-    const word = raw.replace(/\\/g, '').replace(/^(?:~|\$HOME)(?=\/|$)/, home)
+    const word = raw.replace(/\\/g, path.sep === '\\' ? '/' : '').replace(/^(?:~|\$HOME|%USERPROFILE%)(?=\/|$)/i, () => home)
     if (!word || word.startsWith('-')) continue
     // With a folder's name, everything in it is named.
     if (isSecretAt(word, cwd) || isSecretAt(`${word.replace(/\/+$/, '')}/x`, cwd)) return raw

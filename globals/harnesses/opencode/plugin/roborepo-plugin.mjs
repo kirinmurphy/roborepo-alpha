@@ -75,7 +75,9 @@ export function createRoborepoPlugin(deps) {
   const guardedCommands = { ...DEFAULT_GUARDED_COMMANDS, ...(options.guardedCommands ?? {}) }
   const deniedFiles = Object.fromEntries(['read', 'edit'].map((action) => [action, (options.deniedFiles?.[action] ?? []).map(globPattern)]))
   const log = deps.log ?? (() => {})
-  const isSecret = (file) => deniedFiles.read.some((pattern) => pattern.test(file))
+  // The globs name folders with `/`, whatever the system does.
+  const isDenied = (action, file) => deniedFiles[action].some((pattern) => pattern.test(file.split(path.sep).join('/')))
+  const isSecret = (file) => isDenied('read', file)
   const isSecretAt = (written, cwd) => filePaths(written, cwd).some(isSecret)
   const secretFiles = createSecretFiles({
     globs: options.deniedFiles?.read,
@@ -324,7 +326,7 @@ export function createRoborepoPlugin(deps) {
       const paths = filePaths(resource, cwd)
       // OpenCode names a file inside the session's folder relative to it, and matches policies on that
       // text, so a link to a denied file, or a session started inside a denied folder, passes them.
-      if (deniedFiles[event.action].some((pattern) => paths.some((file) => pattern.test(file)))) {
+      if (paths.some((file) => isDenied(event.action, file))) {
         return deny(`roborepo: ${resource} is a file agents may not ${event.action}. Do it yourself.`)
       }
       // An edit shows the text around it, and a patch can move the file to a name agents may read. A
@@ -498,11 +500,12 @@ function guardedKinds(resources, commands) {
   let movesFolder = false
   for (const resource of resources) {
     if (typeof resource !== 'string') continue
-    const words = resource.trim().split(/\s+/)
+    const text = programText(resource)
+    const words = text.split(/\s+/)
     const kind = Object.keys(commands).find((name) => commands[name].some((prefix) => prefix.every((word, i) => words[i] === word)))
     if (kind) {
       kinds.add(kind)
-      if (kind === 'delete') deletes.push(resource.trim())
+      if (kind === 'delete') deletes.push(text)
     }
     else if (words[0] === 'cd') movesFolder = true
     else other.push(resource)
@@ -510,9 +513,16 @@ function guardedKinds(resources, commands) {
   return { kinds, deletes, other, movesFolder }
 }
 
+// A sub-command from its program's name on: `FOO=1 command /bin/rm x` is `rm x`.
+function programText(resource) {
+  return resource.trim()
+    .replace(/^(?:(?:\w+=[^\s'"]*|command|exec|env|nohup|sudo|time)\s+)+/, '')
+    .replace(/^(?:\/[\w.+-]+)+\/(?=[\w.+-]+(?:\s|$))/, '')
+}
+
 // A file resource as absolute paths: as written, and with its links followed.
 function filePaths(resource, cwd) {
-  const written = resource.startsWith('/') ? resource : `${cwd}/${resource}`
+  const written = path.isAbsolute(resource) ? resource : `${cwd}/${resource}`
   const folder = physicalPath(written)
   return [...new Set([path.resolve(cwd, resource), ...(folder ? [folder, realPath(folder)] : [])])]
 }
@@ -533,8 +543,14 @@ function holdsRepository(target, root) {
   if (!root) return false
   const lower = (file) => path.resolve(file).toLowerCase()
   return [root, realPath(root)].some((dir) => {
-    const inside = path.relative(lower(target), lower(dir))
-    if (!inside.startsWith('..') && !path.isAbsolute(inside)) return true
+    const holds = (folder) => {
+      const inside = path.relative(lower(folder), lower(dir))
+      return !inside.startsWith('..') && !path.isAbsolute(inside)
+    }
+    if (holds(target)) return true
+    // A pattern in a folder above the repo can match the folder that leads to it.
+    const folder = path.dirname(target)
+    if (/[*?[]/.test(path.basename(target)) && holds(folder) && lower(folder) !== lower(dir)) return true
     const below = path.relative(lower(dir), lower(target)).split(path.sep)
     return below[0] !== '..' && below.includes('.git')
   })

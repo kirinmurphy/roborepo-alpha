@@ -49,31 +49,48 @@ export function alternateConfigWarning(alternatePath) {
     : null;
 }
 
-// Sets every switch whose value differs. Returns one line per switch.
-export function installServiceSwitches(executable, { dryRun = false, alternateConfig = null } = {}) {
+// Sets every switch whose value differs. Returns one line per switch. `record` is the file that keeps
+// the value each switch had before RoboRepo set it ("" for none), so uninstall gives it back and leaves
+// alone a switch the person had already set.
+export function installServiceSwitches(executable, { dryRun = false, alternateConfig = null, record = null } = {}) {
   const warning = alternateConfigWarning(alternateConfig);
-  return [...(warning ? [warning] : []), ...setSwitches(executable, { dryRun })];
+  return [...(warning ? [warning] : []), ...setSwitches(executable, { dryRun, record })];
 }
 
-function setSwitches(executable, { dryRun }) {
+function setSwitches(executable, { dryRun, record }) {
   if (!executable) return ["skip: OpenCode service settings (no opencode executable found)"];
-  return Object.entries(SERVICE_SWITCHES).map(([name, value]) => {
-    if (serviceEnvValue(executable, name) === value) return `ok: OpenCode service ${name}=${value}`;
+  const before = { ...readJson(record) };
+  const lines = Object.entries(SERVICE_SWITCHES).map(([name, value]) => {
+    const have = serviceEnvValue(executable, name);
+    if (have === value) return `ok: OpenCode service ${name}=${value}`;
     if (dryRun) return `would set: OpenCode service ${name}=${value}`;
     try {
       run(executable, ["service", "set", "env", name, value]);
+      before[name] ??= have ?? "";
       return `set: OpenCode service ${name}=${value}`;
     } catch (error) {
       return `warn: could not set OpenCode service ${name} (${firstLine(error)}); run: opencode service set env ${name} ${value}`;
     }
   });
+  if (record && !dryRun) {
+    fs.mkdirSync(path.dirname(record), { recursive: true });
+    fs.writeFileSync(record, `${JSON.stringify(before, null, 2)}\n`);
+  }
+  return lines;
 }
 
-export function removeServiceSwitches(executable, { dryRun = false } = {}) {
+export function removeServiceSwitches(executable, { dryRun = false, record = null } = {}) {
   if (!executable) return ["skip: OpenCode service settings (no opencode executable found)"];
+  // Without a record every switch counts as RoboRepo's.
+  const before = readJson(record) ?? Object.fromEntries(Object.keys(SERVICE_SWITCHES).map((name) => [name, ""]));
   return Object.keys(SERVICE_SWITCHES).map((name) => {
-    if (dryRun) return `would unset: OpenCode service ${name}`;
+    if (!Object.hasOwn(before, name)) return `ok: OpenCode service ${name} was set before RoboRepo; kept`;
+    if (dryRun) return `would ${before[name] ? "restore" : "unset"}: OpenCode service ${name}`;
     try {
+      if (before[name]) {
+        run(executable, ["service", "set", "env", name, before[name]]);
+        return `restore: OpenCode service ${name}=${before[name]}`;
+      }
       run(executable, ["service", "unset", "env", name]);
       return `unset: OpenCode service ${name}`;
     } catch (error) {
@@ -85,8 +102,8 @@ export function removeServiceSwitches(executable, { dryRun = false } = {}) {
 // Deletes what install rows cannot: the hooks sidecar, which packages merge into, the status file and
 // shell wrappers the plugin writes, and the `roborepo git trust` list. All sit in roborepo/, a folder
 // only RoboRepo uses; it goes too once empty.
-export function removePluginState({ hooks, status, shells, trustedGitHooks, roborepo }, { dryRun = false } = {}) {
-  const lines = [hooks, status, shells, trustedGitHooks].filter((file) => fs.existsSync(file)).map((file) => {
+export function removePluginState({ hooks, status, switches, shells, trustedGitHooks, roborepo }, { dryRun = false } = {}) {
+  const lines = [hooks, status, switches, shells, trustedGitHooks].filter((file) => fs.existsSync(file)).map((file) => {
     if (!dryRun) fs.rmSync(file, { recursive: true });
     return `${dryRun ? "would remove" : "remove"}: ${file}`;
   });
@@ -135,7 +152,7 @@ export function checkOpencodeSafeguards(executable, { paths, readConfig, hasPlug
   }
   const alternate = alternateConfigWarning(paths.alternateConfig);
   if (alternate) add("warn", alternate.replace(/^warn: /, "OpenCode: "));
-  const status = readStatus(paths.status);
+  const status = readJson(paths.status);
   if (status && !status.node) add("fail", "OpenCode: the RoboRepo plugin found no node on the PATH OpenCode runs with, so every checked call is refused. Put Node on it (opencode service set env PATH ...), then restart OpenCode");
   const missingHooks = SAFEGUARD_HOOKS.filter((name) => status && !(status.hooks ?? []).includes(name));
   if (missingHooks.length) add("fail", `OpenCode: this release does not offer the ${missingHooks.join(", ")} hook, so RoboRepo's safeguards do not run; only the rendered permissions hold`);
@@ -159,7 +176,7 @@ export function pluginListed(executable, { retryDelayMs = 3000 } = {}) {
   }
 }
 
-function readStatus(file) {
+function readJson(file) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {

@@ -261,6 +261,16 @@ if (args[0] === "plugin" && args[1] === "list") process.stdout.write(process.env
   const executable = path.join(bin, "opencode");
   const calls = () => fs.readFileSync(log, "utf8");
 
+  // A switch the person set themselves stays after uninstall, and a value RoboRepo replaced comes back.
+  const ownSwitch = path.join(tmp, "own-switches.json");
+  fs.writeFileSync(state, JSON.stringify({ OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_CONFIG_PROJECT_DISABLE: "0" }));
+  opencode.adapters.hostService.install({ executable, record: ownSwitch });
+  opencode.adapters.hostService.install({ executable, record: ownSwitch });
+  assert.equal(JSON.parse(fs.readFileSync(state, "utf8")).OPENCODE_CONFIG_PROJECT_DISABLE, "1");
+  opencode.adapters.hostService.remove({ executable, record: ownSwitch });
+  assert.deepEqual(JSON.parse(fs.readFileSync(state, "utf8")), { OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_CONFIG_PROJECT_DISABLE: "0" }, "uninstall leaves the service as the person had it");
+  fs.writeFileSync(state, "{}");
+
   const installed = opencode.adapters.hostService.install({ executable });
   assert.match(calls(), /service set env OPENCODE_CONFIG_PROJECT_DISABLE 1/, "update sets the project-config switch");
   assert.match(calls(), /service set env OPENCODE_DISABLE_CLAUDE_CODE 1/, "and the Claude-fallback switch");

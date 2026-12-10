@@ -69,7 +69,8 @@ The installer records the merged active file after it writes it, so later drift 
 the current state of the file.
 
 **Uninstall.** Uninstall takes RoboRepo's settings out of each root config and keeps yours, whether you
-added them before or after the install. A value RoboRepo replaced goes back to what it was. A file that
+added them before or after the install. A value RoboRepo replaced goes back to what it was, and one you
+deleted stays deleted. A file that
 held only RoboRepo's settings is deleted. An `opencode.json` with comments is left as it is, with a
 warning, because RoboRepo cannot rewrite it.
 

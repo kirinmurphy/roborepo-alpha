@@ -87,7 +87,7 @@ let putCalls = [];
 let titleUpdates = [];
 let sessionTitle;
 const rendered = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
-function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs, cwd = work } = {}) {
+function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work } = {}) {
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
@@ -189,6 +189,8 @@ try {
     const nested = repoOn("roomy/nested", "feat");
     const inTemporary = plugin({ options: { temporaryLocations: [tmp] }, cwd: nested });
     assert.match((await shell(inTemporary, `rm -rf ${roomy}`, { resources: [`rm -rf ${roomy}`], cwd: nested })).event.message, /repo's own folder/, "a folder that holds the repo is denied, in a temporary location too");
+    for (const command of [`rm -rf ${roomy}/*`, `rm -rf ${roomy}/ne*`, "rm -rf ../*"]) assert.equal((await shell(inTemporary, command, { resources: [command], cwd: nested })).event.effect, "deny", `${command} can match the repo`);
+    for (const command of ["/bin/rm -rf .git", "FOO=1 rm -rf .git", "command rm -rf .git"]) assert.equal((await shell(plugin(), command, { resources: [command], effect: "allow" })).event.effect, "deny", `${command} is a delete too`);
     assert.equal((await shell(inTemporary, `rm -rf ${tmp}/other/.git`, { resources: [`rm -rf ${tmp}/other/.git`], cwd: nested })).event.effect, "allow", "another clone in a temporary location may go");
     for (const command of ["rm git-link", "rm .gitignore", "rm -rf *"]) assert.equal((await shell(plugin(), command, { resources: [command] })).event.effect, "allow", `${command} is allowed`);
     const removeTool = { sessionID: "s1", action: "edit", resources: [work], effect: "allow" };

@@ -24,9 +24,11 @@ Uninstall takes RoboRepo's settings out of a root config and keeps the rest, dri
 
 1. `packages` undoes each applied package from its recorded registrations: hooks and their scripts,
    config patches, MCP servers. It runs first, while that state still exists.
-2. `root-config` calls the provider's `rootConfig.withdraw(current, { ours, original })`. `ours` is what
-   RoboRepo renders into an empty config; `original` is the pre-install backup. The result is the
-   original plus everything in the current file that is not RoboRepo's. An empty result deletes the file.
+2. `root-config` calls the provider's `rootConfig.withdraw(current, { ours, original, applied })`. `ours` is what
+   RoboRepo renders into an empty config; `original` is the pre-install backup; `applied` is that backup
+   as RoboRepo changed it, which tells a value the person deleted from one RoboRepo removed. The result is
+   the original, without the person's later deletions, plus everything in the current file that is not
+   RoboRepo's. An empty result deletes the file. The backup is then deleted, so a later install makes its own.
 3. `repo-hooks` removes the `post-merge` cleanup hook, by its marker, from each checkout in the registry.
 
 A file the provider cannot read (an `opencode.json` with comments) is left with a warning. A provider

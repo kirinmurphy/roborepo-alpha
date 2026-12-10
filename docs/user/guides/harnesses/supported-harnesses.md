@@ -182,7 +182,7 @@ secret files. Nothing else is restricted.
 | System | How files are hidden | What is hidden |
 | --- | --- | --- |
 | macOS | `sandbox-exec`, built in | Every file the rule names, anywhere on the disk |
-| Linux with bubblewrap (`bwrap`) | Covered by empty files | The current repo (except `node_modules`) and the credential folders |
+| Linux with bubblewrap (`bwrap`) | Covered by empty files. Not yet run on a real Linux machine | The current repo, with any repo around it (except `node_modules`), and the credential folders |
 | Linux without it, Windows | Not hidden: a command that names one is refused | A script that opens the file itself can still read it. `roborepo doctor --installed` warns |
 
 What you may notice:
@@ -192,13 +192,16 @@ What you may notice:
 - On macOS only `rm` can delete a hidden file. `npm ci` fails when an installed package ships a `.pem`
   file; run `rm -rf node_modules` first.
 - On macOS, programs that start a sandbox of their own (`swift build`, Codex) fail inside an agent's shell.
-- A plain `git push`, `pull`, `fetch`, `clone`, or `gh` command, alone on its line, can use your saved
-  sign-in. In a longer command only Git over SSH can, on macOS.
+- Git over SSH works in every command on macOS. Git over HTTPS and `gh` can use a sign-in saved in your
+  keychain only when the command is alone on its line and has no unusual options.
 
 What is still exposed:
 
 - Secrets that are not in those files: environment variables, or a `.env` committed to Git.
 - A copy or hard link of a secret file that already has another name.
+- On Linux, a plain `git push`, `pull`, `fetch`, `clone`, or `ls-remote` runs without the covers, because
+  `ssh` does not work under them. Git itself sends no secret file, but a program named in Git's settings
+  could read one.
 - An agent that sets out to get around this: by handing a key to `ssh` as its config file, changing
   Git's settings before a plain `git fetch`, or asking a program outside its shell (Docker, OpenCode's own
   service) to read the file.

@@ -90,7 +90,7 @@ const renderPermissions = `const { renderPermissionsToHome, readPermissionOverri
   });
   assert.doesNotMatch(repair.stderr, /Error|at file:/, `the repair check reads an OpenCode config: ${repair.stderr}`);
   h.uninstall();
-  assert.deepEqual(h.readConfig(), original, "uninstall restores the person's own config");
+  assert.deepEqual(h.readConfig(), { model: original.model }, "uninstall gives the person's own config back, without the setting they deleted since");
 }
 
 // Every OpenCode session shares one database, so a title lookup has to say which session it wants.

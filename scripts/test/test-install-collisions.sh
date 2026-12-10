@@ -988,7 +988,7 @@ test_uninstall_stops_repo_owned_processes() {
     return
   fi
 
-  bash -c "exec -a '$process_root/scripts/cli/main.mjs web --no-open --port 19999' sleep 30" &
+  bash -c "exec -a '$process_root/scripts/cli/main.mjs web --no-open --port 19999' sleep 600" &
   pid=$!
   ROBOREPO_UNINSTALL_PROCESS_ROOT="$process_root" HOME="$home_dir" "$repo_root/scripts/install/uninstall.sh" >"$home_dir/uninstall.out"
   sleep 0.3
@@ -1011,7 +1011,7 @@ test_uninstall_ignores_stale_portal_pid_file() {
     return
   fi
 
-  sleep 30 &
+  sleep 600 &
   pid=$!
   mkdir -p "$home_dir/.roborepo/portal"
   printf '%s\n' "$pid" > "$home_dir/.roborepo/portal/server-4317.pid"

@@ -142,7 +142,7 @@ Each capability maps to a required adapter group and method set, defined in
 
 | Capability | Group | Required methods |
 | --- | --- | --- |
-| `root-config` | `rootConfig` | `merge`, `render`; optional `withdraw(current, { ours, original })`, which takes RoboRepo's settings back out for uninstall (text, `""` when nothing is left, `null` when unreadable) |
+| `root-config` | `rootConfig` | `merge`, `render`; optional `withdraw(current, { ours, original, applied })`, which takes RoboRepo's settings back out for uninstall (text, `""` when nothing is left, `null` when unreadable) |
 | `rules` | `rules` | `render` |
 | `permissions` | `permissions` | `render` |
 | `skills` | `skills` | `link` |

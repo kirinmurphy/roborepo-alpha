@@ -3,8 +3,12 @@
 // to it, so neither deleting the file nor putting an old copy back keeps what the others wrote.
 //
 // What stays is:
-//   the config as it was before install (`original`), plus
+//   the config as it was before install (`original`), without what the person has changed or deleted
+//   since, plus
 //   everything in the current file that RoboRepo would not have written (`ours`).
+//
+// A value missing from the current file was deleted by the person only if RoboRepo had left it there,
+// which `applied`, the original as RoboRepo changed it, shows.
 //
 // Text in, text out: "" when nothing is left, null when the file cannot be read as plain JSON.
 
@@ -17,8 +21,9 @@ const ROBOREPO_KEY = "MANAGED_BY_ROBOREPO";
 
 //   ours      texts RoboRepo renders for this file, each from an empty config
 //   original  the file's text before install, or null
+//   applied   what RoboRepo made of `original`; needed with it
 //   prepare   (parsed current) => the same without what the provider can identify itself
-export function withdrawJsonConfig(currentText, { ours, original = null, prepare = (value) => value }) {
+export function withdrawJsonConfig(currentText, { ours, original = null, applied = "{}", prepare = (value) => value }) {
   const current = parseObject(currentText);
   if (!current) return null;
   let kept = prepare(current);
@@ -28,7 +33,9 @@ export function withdrawJsonConfig(currentText, { ours, original = null, prepare
   const before = parseObject(original);
   // The person's own file was not plain JSON before install either, so it goes back as it was.
   if (!before) return original;
-  const result = combine(withoutRoborepoEntries(before) ?? {}, kept);
+  const still = followEdits(withoutRoborepoEntries(before) ?? {}, parseObject(applied) ?? {}, current) ?? {};
+  const result = combine(still, kept);
+  if (!Object.keys(result).length && Object.keys(before).length) return "";
   return isDeepStrictEqual(result, before) ? original : print(result);
 }
 
@@ -83,6 +90,27 @@ function unlessEmptied(before, after) {
 
 function mapObject(value, change) {
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, change(child, key)]).filter(([, child]) => child !== undefined));
+}
+
+// `before` as the person has it now, wherever RoboRepo had left their value alone; undefined when they
+// deleted it. Where RoboRepo replaced or removed the value, `before` is what they last chose.
+function followEdits(before, applied, current) {
+  if (applied === undefined) return before;
+  if (current === undefined) return undefined;
+  if (Array.isArray(before) && Array.isArray(applied) && Array.isArray(current)) {
+    const has = (list) => { const texts = new Set(list.map((item) => JSON.stringify(item))); return (item) => texts.has(JSON.stringify(item)); };
+    const wasApplied = has(applied);
+    const isCurrent = has(current);
+    return unlessEmptied(before, before.filter((item) => !wasApplied(item) || isCurrent(item)));
+  }
+  if (isObject(before) && isObject(applied) && isObject(current)) {
+    return unlessEmptied(before, mapObject(before, (child, key) => followEdits(child, own(applied, key), own(current, key))));
+  }
+  return isDeepStrictEqual(before, applied) ? current : before;
+}
+
+function own(value, key) {
+  return Object.hasOwn(value, key) ? value[key] : undefined;
 }
 
 // `before` with `kept` laid over it: lists joined, a changed value taken from `kept`.

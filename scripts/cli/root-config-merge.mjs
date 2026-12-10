@@ -297,9 +297,11 @@ function permissionBlockTables(localText) {
 }
 
 // The reverse of mergeCodexConfig, for uninstall and `harness withdraw`: the config as it was before
-// install (`original`, or null) plus every line of the current file RoboRepo would not have written.
-// `ours` holds the texts RoboRepo renders for this file. "" when nothing is left.
-export function withdrawCodexConfig(currentText, { ours, original = null }) {
+// install (`original`, or null), without what the person changed or deleted since, plus every line of
+// the current file RoboRepo would not have written. `ours` holds the texts RoboRepo renders for this
+// file, and `applied` what it made of `original`. "" when nothing is left. withdrawJsonConfig
+// (scripts/harnesses/config-withdraw.mjs) does the same for JSON.
+export function withdrawCodexConfig(currentText, { ours, original = null, applied = "" }) {
   const owned = new Map();
   const ownedComments = new Set();
   for (const section of ours.flatMap((text) => splitTomlSections(text))) {
@@ -323,10 +325,33 @@ export function withdrawCodexConfig(currentText, { ours, original = null }) {
   }
   const rest = kept.length ? `${kept.join("\n\n")}\n` : "";
   if (original === null) return rest;
-  if (!rest) return original;
-  const result = mergeCodexConfig(original, rest);
+  const still = followTomlEdits(original, applied, currentText);
+  const result = rest && still.trim() ? mergeCodexConfig(still, rest) : rest || still;
   const squeeze = (text) => text.split(/\r?\n/).filter((line) => line.trim()).join("\n");
   return squeeze(result) === squeeze(original) ? original : result;
+}
+
+// `original` as the person has it now, wherever RoboRepo had left their line alone.
+function followTomlEdits(original, applied, current) {
+  const index = (text) => {
+    const tables = new Map();
+    for (const section of splitTomlSections(text)) {
+      const statements = tables.get(section.header) ?? new Map();
+      for (const { key, lines } of tomlStatements(section.lines)) if (key) statements.set(key, lines);
+      tables.set(section.header, statements);
+    }
+    return tables;
+  };
+  const was = index(applied);
+  const now = index(current);
+  return splitTomlSections(original).flatMap((section) => {
+    if (section.header && was.has(section.header) && !now.has(section.header)) return [];
+    const lines = tomlStatements(section.lines).flatMap(({ key, lines: statement }) => {
+      const left = key && was.get(section.header)?.get(key)?.join("\n").trim() === statement.join("\n").trim();
+      return left ? now.get(section.header)?.get(key) ?? [] : statement;
+    });
+    return [lines.join("\n"), ""];
+  }).join("\n");
 }
 
 function withoutPermissionBlock(text) {

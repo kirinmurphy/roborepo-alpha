@@ -8,13 +8,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import nodeModule from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+const { registerHooks } = nodeModule;
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const pluginDir = path.join(repoRoot, "globals/harnesses/opencode/plugin");
 const load = (file) => import(pathToFileURL(path.join(pluginDir, file)).href);
 const { createRoborepoPlugin } = await load("roborepo-plugin.mjs");
-const { coverArguments, seatbeltProfile, usesSignIn } = await load("secret-files.mjs");
+const { coverArguments, seatbeltProfile, signInProgram } = await load("secret-files.mjs");
 const options = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-opencode-secrets-")));
@@ -44,9 +46,13 @@ const profileInput = { globs: options.deniedFiles.read, folders: options.secretF
 assert.doesNotMatch(seatbeltProfile(profileInput), /regex[^)]*[kK]\][^)]*eychains/, "the system's own keychains are not matched by name");
 
 // Only a plain git transfer or gh command, alone, keeps the person's sign-in.
-for (const command of ["git push origin feat", "git -C sub fetch", "gh pr list --limit 5", "git ls-remote origin"]) assert.ok(usesSignIn(command), `${command} keeps the sign-in`);
-for (const command of ["git push; cat x", "git fetch && cat x", "gh pr view $(cat x)", "git -c core.sshCommand=x fetch", "GIT_SSH_COMMAND=x git fetch", "git status", "cat x # git push", "ghost", "git push\ncat x", "git fetch > x"]) {
-  assert.ok(!usesSignIn(command), `${command} does not`);
+for (const command of ["git push origin feat", "git push -u origin feat", "git -C sub fetch --prune", "git clone --depth=1 git@example.com:a/b.git", "git ls-remote origin"]) assert.equal(signInProgram(command), "git", `${command} is a plain transfer`);
+for (const command of ["gh pr list --limit 5", "gh pr create --title 'Ignore .env' --body=\"two words\""]) assert.equal(signInProgram(command), "gh", `${command} is a plain gh command`);
+for (const command of ["git push; cat x", "git fetch && cat x", "gh pr view $(cat x)", "git -c core.sshCommand=x fetch", "GIT_SSH_COMMAND=x git fetch", "git status", "cat x # git push", "ghost", "git push\ncat x", "git fetch > x",
+  // Options that run a program or change Git's settings, in any form Git accepts.
+  "git ls-remote --upload-pack='cp x' .", "git fetch --upl=x .", "git clone -u x .", "git push --receive-pack=x .", "git push --exec=x .", "git clone -c a=b .", "git clone --config a=b .", "git clone --template=x .", "git clone ext::x",
+  "gh alias set x y", "gh extension exec x", "gh repo clone a/b -- -u x", "gh pr create --body-file *", "git fet'ch'"]) {
+  assert.equal(signInProgram(command), null, `${command} does not`);
 }
 
 // --- Linux: what bubblewrap is told to cover ----------------------------------------------------------
@@ -58,6 +64,9 @@ for (const command of ["git push; cat x", "git fetch && cat x", "gh pr view $(ca
   assert.ok(!args.includes(path.join(home, ".aws")), "and one that does not exist left out");
   assert.ok(args.includes(path.join(repo, "server.secret")) && args.includes(path.join(repo, "sub", "key.secret")), "secret files anywhere in the repo are covered");
   assert.ok(!args.some((word) => word.includes("node_modules") || word.includes("bundle")), "packages are not searched, and public files stay");
+  fs.mkdirSync(path.join(repo, "sub", ".git"));
+  assert.ok((await coverArguments({ folders: [], isSecret, home, cwd: path.join(repo, "sub") })).includes(path.join(repo, "server.secret")), "from a nested repo, the outer repo's secret files are covered too");
+  fs.rmdirSync(path.join(repo, "sub", ".git"));
 }
 
 // --- the fallback: commands that name a secret file --------------------------------------------------
@@ -74,6 +83,33 @@ for (const command of ["git push; cat x", "git fetch && cat x", "gh pr view $(ca
     assert.equal(await run(command), "deny", `${command} is refused by name`);
   }
   for (const command of ["cat .env.example", "ls sub", "cat notes.txt", "npm test"]) assert.equal(await run(command), "allow", `${command} runs`);
+}
+
+// --- Windows paths --------------------------------------------------------------------------------------
+if (registerHooks) {
+  const probe = path.join(tmp, "windows.mjs");
+  fs.writeFileSync(probe, `
+import { registerHooks } from "node:module";
+registerHooks({ resolve: (name, context, next) => next(name === "node:path" ? "node:path/win32" : name, context) });
+const { createRoborepoPlugin } = await import(${JSON.stringify(pathToFileURL(path.join(pluginDir, "roborepo-plugin.mjs")).href)});
+const cwd = "C:\\\\work\\\\repo";
+const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async () => null, coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
+const answers = {};
+for (const command of ["cat .env", "type sub\\\\.env.local", "type C:\\\\work\\\\repo\\\\.env", "cat ~/.ssh/id_x", "type %USERPROFILE%\\\\.aws\\\\credentials", "cat notes.txt"]) {
+  await hooks["shell.create.before"]({ command, cwd, shell: "bash.exe", env: {} });
+  const event = { sessionID: "s", action: "shell", resources: [command], effect: "allow" };
+  await hooks["permission.evaluate"](event);
+  answers[command] = event.effect;
+}
+const search = { tool: "grep", sessionID: "s", status: "completed", result: { output: [{ entry: { path: "sub\\\\.env" }, line: 1, text: "x" }], content: "x" } };
+await hooks["tool.execute.after"](search);
+console.log(JSON.stringify({ answers: Object.values(answers), kept: search.result.output.length }));
+`);
+  const result = spawnSync(process.execPath, [probe], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { answers: ["deny", "deny", "deny", "deny", "deny", "allow"], kept: 0 }, "secret files are recognized by Windows paths");
+} else {
+  console.log("skip: this Node cannot stand in Windows paths");
 }
 
 // --- the search tool --------------------------------------------------------------------------------------
@@ -152,6 +188,15 @@ if (real.secretFiles === "names") {
   await works("rm -rf node_modules && echo gone", /gone/);
   if (macOS) {
     await works("ssh -F ~/.ssh/config -G walrus-host", /user agreed/);
+    // ssh reads a key with a default name in a plain transfer as in a longer command, and nothing else does.
+    write(path.join(home, ".ssh", "id_ed25519"), "Host key-was-read\n  User agreed\n");
+    fs.writeFileSync(path.join(tmp, "ssh-probe"), `#!/bin/sh\n/usr/bin/ssh -F "$HOME/.ssh/id_ed25519" -G key-was-read >&2\ncat "$HOME/.ssh/id_dummy" >&2\nexit 1\n`, { mode: 0o755 });
+    write(env.GIT_CONFIG_GLOBAL, `[user]\n  name = t\n  email = t@example.com\n[core]\n  sshCommand = ${path.join(tmp, "ssh-probe")}\n`);
+    for (const command of ["git ls-remote git@example.invalid:a/b.git", "echo x; git ls-remote git@example.invalid:a/b.git"]) {
+      const { text } = await run(command);
+      assert.match(text, /user agreed/, `${command}: ssh reads the key`);
+      assert.doesNotMatch(text, /walrus/, `${command}: no other program does`);
+    }
     await works("rm .env && echo gone", /gone/);
   }
   console.log(`opencode secret files: real shells under ${real.secretFiles} read no dummy secret, and git, node, and file work run`);

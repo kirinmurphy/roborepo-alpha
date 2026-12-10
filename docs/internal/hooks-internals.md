@@ -444,7 +444,7 @@ variables, so a core `ask` is a `deny` and the bot check reads the agent shell's
 | --- | --- |
 | `git push` | The core allowed it (a verified push with `core.hooksPath` pointing at `roborepo/git-hooks` in the shell variables) |
 | `gh` writes (`post-to-github`) | The shell variables carry the identity package's full set: `GIT_CONFIG_KEY_1=include.path` and its value, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN` |
-| `rm`, `git rm` | Every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused. So is the repo's own folder, a folder that holds it, and anything in its `.git` |
+| `rm`, `git rm` | Every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused. So is the repo's own folder, a folder that holds it, and anything in its `.git`. `/bin/rm` and `X=1 rm` count as `rm` |
 | Any of these beside another command | Never, except `cd` beside a push or `gh`; a delete after a `cd` is refused, because its paths move |
 
 **Secret files.** `secret-files.mjs` keeps the files of denied `Read` rows (`options.deniedFiles.read`,
@@ -454,13 +454,14 @@ with the same file name in `roborepo/shells/<hash>/`, and the check still sees t
 
 | `method` | Wrapper | Notes |
 | --- | --- | --- |
-| `sandbox-exec` | A Seatbelt profile: allow everything, deny `file-read-data`, `file-write-unlink`, and `file-link` on these files | Seatbelt checks a rename as an unlink, so both are denied, except to `/bin/rm`. Parents of credential folders cannot be moved. `/usr/bin/ssh` alone may read `~/.ssh` |
-| `bwrap` | `--dev-bind / /`, `--tmpfs` over credential folders, `/dev/null` over each secret file in the repo, listed at each command | bubblewrap covers paths, not patterns |
+| `sandbox-exec` | A Seatbelt profile: allow everything, deny `file-read-data`, `file-write-unlink`, and `file-link` on these files | Seatbelt checks a rename as an unlink, so both are denied, except to `/bin/rm`. Parents of credential folders cannot be moved. `/usr/bin/ssh` alone may read `~/.ssh`, in every command |
+| `bwrap` | `--dev-bind / /`, `--tmpfs` over credential folders, `/dev/null` over each secret file in the outermost repo around the command, listed at each command | bubblewrap covers paths, not patterns |
 | `names` | None | The fallback: `namedSecret` refuses a command whose text names such a file |
 
 Setup tries the wrapper once and records the method as `secretFiles` in `status.json`; doctor warns on
-`names`. A plain `git` transfer or `gh` command alone (`usesSignIn`) keeps `~/.ssh` and the keychain
-readable on macOS and runs without bubblewrap on Linux, as those commands run outside Claude's sandbox.
+`names`. `signInProgram` recognizes a plain `git` transfer or `gh` command: alone, every word as written, and
+for Git only listed options, since others (`--upload-pack`, `-c`, or any shortening) run a program. On macOS
+both may read the keychain. On Linux the Git ones run without bubblewrap, where `ssh` refuses its config.
 `publicFiles` re-allows certificate bundles the `*.pem` pattern hides. OpenCode runs ripgrep itself, outside
 any agent shell, so `grep` results are filtered afterwards, without saying that anything was dropped: a
 count would let an agent guess a secret piece by piece. A result of an unknown shape is withheld.

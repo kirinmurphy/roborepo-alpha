@@ -88,6 +88,16 @@ function renderPermissions(current, manifest, overrides = {}, _target, { agentId
   return renderOpencodeRules(current, opencodePermissionLists(manifest, overrides, context), opencodePluginOptions(manifest, overrides, context));
 }
 
+// The rules RoboRepo wrote are recorded, so they are taken out by that record alone: comparing them with
+// a render would also take a person's own copy of one.
+function withdrawOpencodeConfig(current, { ours, ...options }) {
+  return withdrawJsonConfig(current, {
+    ...options,
+    ours: ours.map((text) => JSON.stringify({ ...JSON.parse(text), permissions: undefined, policies: undefined })),
+    prepare: withoutRoborepoRules,
+  });
+}
+
 // --- MCP ----------------------------------------------------------------------------------------
 
 function readText(file) {
@@ -131,6 +141,10 @@ function servicePaths() {
   };
 }
 
+function switchRecord() {
+  return path.join(resolveHarnessPath(opencodeManifest, "roborepo"), "service-switches.json");
+}
+
 function executable(options) {
   return options?.executable === undefined ? selectedHarnessExecutable(opencodeManifest) : options.executable;
 }
@@ -152,7 +166,7 @@ export const opencodeProvider = defineHarnessProvider({
     rootConfig: {
       merge: (repoText, localText) => mergeOpencodeConfig(repoText, localText),
       render: (content) => content,
-      withdraw: (current, options) => withdrawJsonConfig(current, { ...options, prepare: withoutRoborepoRules }),
+      withdraw: withdrawOpencodeConfig,
     },
     configEdit: opencodeConfigEdit,
     // Agent shells get the environment the RoboRepo plugin adds from its own options.
@@ -189,12 +203,13 @@ export const opencodeProvider = defineHarnessProvider({
       list: mcpList,
     },
     hostService: {
-      install: (options = {}) => installServiceSwitches(executable(options), { alternateConfig: resolveHarnessPath(opencodeManifest, "rootConfigAlternate"), ...options }),
+      install: (options = {}) => installServiceSwitches(executable(options), { alternateConfig: resolveHarnessPath(opencodeManifest, "rootConfigAlternate"), record: switchRecord(), ...options }),
       remove: (options = {}) => [
-        ...removeServiceSwitches(executable(options), options),
+        ...removeServiceSwitches(executable(options), { record: switchRecord(), ...options }),
         ...removePluginState({
           hooks: resolveHarnessPath(opencodeManifest, "hooks"),
           status: resolveHarnessPath(opencodeManifest, "pluginStatus"),
+          switches: switchRecord(),
           shells: path.join(resolveHarnessPath(opencodeManifest, "roborepo"), "shells"),
           trustedGitHooks: path.join(resolveHarnessPath(opencodeManifest, "roborepo"), "roborepo-trusted-git-hooks"),
           roborepo: resolveHarnessPath(opencodeManifest, "roborepo"),

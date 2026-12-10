@@ -6,9 +6,11 @@ import path from 'node:path'
 // The path with every link in its parent folders followed. The last part is left as it is, because
 // deleting a link removes the link, unless a trailing slash or dot makes it the folder behind it.
 export function physicalPath(absolute) {
-  const parts = absolute.split('/').filter(Boolean)
-  const followLast = /(?:\/|\/\.|\/\.\.)$/.test(absolute)
-  let current = '/'
+  const separator = path.sep === '\\' ? /[\\/]/ : /\//
+  const { root } = path.parse(absolute)
+  const parts = absolute.slice(root.length).split(separator).filter(Boolean)
+  const followLast = ['', '.', '..'].includes(absolute.split(separator).at(-1))
+  let current = root
   for (const [i, part] of parts.entries()) {
     if (part === '.') continue
     if (part === '..') { current = path.dirname(current); continue }

@@ -91,11 +91,11 @@ function installEverything(h) {
   const own = {
     ".zshrc": '# mine\n\nexport PATH="${HOME}/.local/bin:${PATH}"\nalias ll="ls -l"\n',
     ".bashrc": "# mine too\n",
-    ".claude/settings.json": json({ model: "opus", permissions: { allow: ["Bash(make *)", "Bash(git add:*)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] } }),
+    ".claude/settings.json": json({ model: "opus", env: { OLD_TOKEN: "x", KEPT: "1" }, permissions: { allow: ["Bash(make *)", "Bash(git add:*)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] } }),
     ".claude/CLAUDE.md": "# mine\n", ".claude/skills/mine/SKILL.md": "mine\n", ".claude/commands/mine.md": "mine\n", ".claude/notes_original_draft.md": "mine\n",
-    ".codex/config.toml": '# my model\nmodel = "gpt-6"\napproval_policy = "never"\n\n[mcp_servers.mine]\ncommand = "x"\n',
+    ".codex/config.toml": '# my model\nmodel = "gpt-6"\napproval_policy = "never"\n\n[mcp_servers.mine]\ncommand = "x"\n\n[mcp_servers.old]\ncommand = "y"\n',
     ".codex/AGENTS.md": "# mine\n", ".codex/hooks.json": json({ hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] } }),
-    ".config/opencode/opencode.json": json({ model: "openai/gpt", permissions: [{ action: "shell", resource: "make *", effect: "deny" }] }),
+    ".config/opencode/opencode.json": json({ model: "openai/gpt", username: "old", permissions: [{ action: "shell", resource: "make *", effect: "deny" }, { action: "shell", resource: "old *", effect: "allow" }] }),
     ".config/opencode/AGENTS.md": "# mine\n", ".config/opencode/commands/mine.md": "mine\n",
   };
   const h = makeHome("own", own);
@@ -104,9 +104,14 @@ function installEverything(h) {
 
   // Edits after the install, by the person or by the harness itself.
   const edit = (file, change) => { const value = JSON.parse(h.read(file)); change(value); h.write(file, `${JSON.stringify(value, null, 2)}\n`); };
-  edit(".claude/settings.json", (c) => { c.theme = "dark"; c.permissions.allow.push("Bash(later *)"); });
-  h.write(".codex/config.toml", `${h.read(".codex/config.toml")}\n[projects."/x"]\ntrust_level = "trusted"\n`);
-  edit(".config/opencode/opencode.json", (c) => { c.theme = "dark"; c.permissions.push({ action: "shell", resource: "later *", effect: "ask" }); });
+  edit(".claude/settings.json", (c) => { c.theme = "dark"; c.permissions.allow.push("Bash(later *)"); delete c.env.OLD_TOKEN; });
+  h.write(".codex/config.toml", `${h.read(".codex/config.toml").replace(/\[mcp_servers\.old\]\ncommand = "y"\n/, "")}\n[projects."/x"]\ntrust_level = "trusted"\n`);
+  edit(".config/opencode/opencode.json", (c) => {
+    c.theme = "dark";
+    delete c.username;
+    // A later rule, and the person's own copy of one RoboRepo also writes.
+    c.permissions = [...c.permissions.filter((rule) => rule.resource !== "old *"), { action: "shell", resource: "later *", effect: "ask" }, { action: "shell", resource: "git push *", effect: "ask" }];
+  });
   h.write(".roborepo/workspace/packages/mine/notes.md", "mine\n");
   h.write(".roborepo/scratch/topic/x.txt", "temporary\n");
 
@@ -133,13 +138,13 @@ function installEverything(h) {
     assert.equal(after[file], own[file], `${file} is as the person left it`);
   }
   const { hooks, ...claude } = JSON.parse(after[".claude/settings.json"]);
-  assert.deepEqual(claude, { model: "opus", permissions: { allow: ["Bash(make *)", "Bash(git add:*)", "Bash(later *)"] }, theme: "dark" }, "Claude's settings hold the person's values, before and after");
+  assert.deepEqual(claude, { model: "opus", env: { KEPT: "1" }, permissions: { allow: ["Bash(make *)", "Bash(git add:*)", "Bash(later *)"] }, theme: "dark" }, "Claude's settings hold the person's values, before and after, and not the token they deleted");
   assert.deepEqual(hooks, JSON.parse(own[".claude/settings.json"]).hooks);
-  assert.equal(after[".codex/config.toml"], `${own[".codex/config.toml"]}\n[projects."/x"]\ntrust_level = "trusted"\n`, "Codex's config, with its comment, the person's approval policy, and the later table");
+  assert.equal(after[".codex/config.toml"], `${own[".codex/config.toml"].replace(/\n\[mcp_servers\.old\]\ncommand = "y"\n/, "")}\n[projects."/x"]\ntrust_level = "trusted"\n`, "Codex's config, with its comment, the person's approval policy, and the later table");
   assert.deepEqual(JSON.parse(after[".codex/hooks.json"]), JSON.parse(own[".codex/hooks.json"]), "Codex's hooks");
   assert.deepEqual(JSON.parse(after[".config/opencode/opencode.json"]), {
     model: "openai/gpt", theme: "dark",
-    permissions: [{ action: "shell", resource: "make *", effect: "deny" }, { action: "shell", resource: "later *", effect: "ask" }],
+    permissions: [{ action: "shell", resource: "make *", effect: "deny" }, { action: "shell", resource: "later *", effect: "ask" }, { action: "shell", resource: "git push *", effect: "ask" }],
   }, "OpenCode's config, with rules from before and after the install");
   assert.equal(after[".roborepo/workspace/packages/mine/notes.md"], "mine\n", "the workspace inside the state folder");
   assert.ok(!fs.existsSync(hook), "the cleanup hook is gone from the repo");
@@ -148,13 +153,29 @@ function installEverything(h) {
   assert.deepEqual(Object.keys(before).filter((file) => !(file in after)), [], "and nothing of theirs is gone");
 }
 
+// --- after a withdraw, the next install backs up the config as it is then ------------------------------------
+{
+  const h = makeHome("again", { ".config/opencode/opencode.json": json({ model: "first", username: "first" }) });
+  const install = () => h.script("scripts/install/main.sh", "--no-presets-onboard", "--on-conflict", "keep");
+  install();
+  h.script("scripts/install/withdraw.sh", "opencode", "--yes");
+  assert.deepEqual(JSON.parse(h.read(".config/opencode/opencode.json")), { model: "first", username: "first" }, "withdraw gives the config back");
+  h.write(".config/opencode/opencode.json", json({ model: "second" }));
+  install();
+  h.script("scripts/install/uninstall.sh");
+  assert.deepEqual(JSON.parse(h.read(".config/opencode/opencode.json")), { model: "second" }, "a config from before the first install does not come back");
+}
+
 // --- taking settings out of one config ---------------------------------------------------------------------
 {
   const ours = [json({ env: { A: "1" }, list: ["x", "y"], on: true, nested: { only: ["ours"] } })];
-  const withdraw = (current, original = null) => withdrawJsonConfig(json(current), { ours, original: original && json(original) });
+  // RoboRepo adds its values to the original, and replaces `on`.
+  const applied = (original) => json({ ...original, env: { A: "1" }, list: ["x", "y"], on: true });
+  const withdraw = (current, original = null) => withdrawJsonConfig(json(current), { ours, original: original && json(original), applied: applied(original) });
   assert.equal(withdraw({ env: { A: "1" }, list: ["y", "x"], on: true, nested: { only: ["ours"] } }), "", "a file that is all RoboRepo's goes");
   assert.deepEqual(JSON.parse(withdraw({ env: { A: "2" }, list: ["x", "mine"], on: true })), { env: { A: "2" }, list: ["mine"] }, "a value the person changed stays");
   assert.deepEqual(JSON.parse(withdraw({ list: ["x", "y"], on: true, mine: 1 }, { list: ["x"], on: false })), { list: ["x"], on: false, mine: 1 }, "a value RoboRepo replaced comes back");
+  assert.deepEqual(JSON.parse(withdraw({ list: ["x", "y"], on: true, b: 2 }, { a: 1, b: 1, on: false })), { b: 2, on: false }, "a value the person deleted or changed since does not");
   assert.deepEqual(JSON.parse(withdraw({ empty: {}, allow: ["Bash(roborepo x:*)", "Read(~/.roborepo/scratch/**)", "Bash(cd ~/projects/roborepo)"] })), { empty: {}, allow: ["Bash(cd ~/projects/roborepo)"] }, "rules of an older release go, a person's path that names the project stays");
   assert.equal(withdrawJsonConfig("{ // mine\n}", { ours }), null, "a file that is not plain JSON is left to the person");
 

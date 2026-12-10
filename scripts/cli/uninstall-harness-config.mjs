@@ -43,20 +43,28 @@ export function withdrawRootConfig(harness, file, baseline, { dryRun = false, ho
   const backup = path.join(home, ".roborepo", "backups", "pre-install", harness, path.basename(file));
   const original = fs.existsSync(backup) ? fs.readFileSync(backup, "utf8") : null;
   const current = fs.readFileSync(file, "utf8");
+  const baselineText = fs.readFileSync(baseline, "utf8");
   let next;
   try {
-    next = withdraw(current, { ours: roborepoRenders(provider, file, fs.readFileSync(baseline, "utf8")), original });
+    const render = rootConfigPermissionRender(provider.id, file) ?? ((text) => text);
+    const applied = original === null ? undefined : render(provider.adapters.rootConfig.merge(baselineText, original));
+    next = withdraw(current, { ours: roborepoRenders(provider, file, baselineText), original, applied });
   } catch (error) {
     return { left: `${error.message}` };
   }
   if (next === null) return { left: "it is not plain JSON" };
   const would = dryRun ? "would " : "";
+  // Used up: a later install starts from the file as it is now, and has to back that up afresh.
+  const spendBackup = () => { if (!dryRun) fs.rmSync(backup, { force: true }); };
+  if (next === current) spendBackup();
   if (next === current) return { line: `ok (root_config): ${file} holds nothing of RoboRepo's` };
   if (next === "") {
     if (!dryRun) fs.rmSync(file);
+    spendBackup();
     return { line: `${would}remove (root_config): ${file}` };
   }
   if (!dryRun) fs.writeFileSync(file, next);
+  spendBackup();
   return { line: next === original ? `${would}restore (root_config): ${backup} -> ${file}` : `${would}clean (root_config): took RoboRepo's settings out of ${file}, kept yours` };
 }
 
