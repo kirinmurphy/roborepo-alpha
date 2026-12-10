@@ -411,9 +411,20 @@ The skill files that state these rules are listed under Implementation plan.
 - Review: main at 67a587a1cb5452d062116e40ecfd228224605901 merged in without conflicts, giving f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc; it changes no file this plan changes
 - Review: every script under Validation passed locally at f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc, with `npm run check:prose`,
   `protected-branch-push-check.mjs`, and `safeguard-characterization-check.mjs`
-- CI at f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc: pending
+- CI at f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc: superseded by the merges below before it finished
+- Review: main at ef471d7c merged in with one hand-resolved conflict in plan-review's SKILL.md, which
+  kept this plan's post-merge paragraph and main's new pass limits (831a3cca); clean on a pass scoped
+  to the merge (fresh-context subagent)
+- Review: the merge took plan-review's SKILL.md past its 500-line limit, so the moved-base procedure
+  moved to `references/base-moved.md` (2305420c, 558c4be3); clean on a pass scoped to the move
+  (fresh-context subagent)
+- Review: main at df2bb84af3f3e00d498c7bd9829a8991f127c2b1 merged in with one hand-resolved conflict in `docs/internal/cli-internals.md`,
+  keeping main's new paragraph and this plan's rewording (38df629d)
+- Review: every script under Validation passed locally at 38df629dfa80ff11f810ecb3027cac5ebffc1f49, with `npm run check:prose`,
+  `protected-branch-push-check.mjs`, and `safeguard-characterization-check.mjs`
+- CI at 38df629dfa80ff11f810ecb3027cac5ebffc1f49: pending
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc
-- Base commit: 67a587a1cb5452d062116e40ecfd228224605901
+- Reviewed implementation commit: 38df629dfa80ff11f810ecb3027cac5ebffc1f49
+- Base commit: df2bb84af3f3e00d498c7bd9829a8991f127c2b1
