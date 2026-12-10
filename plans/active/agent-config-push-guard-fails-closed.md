@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: Ready to build; run /plan-execute on this plan, which starts by adding the failing slow-Git and push-word tests.
+next_action: Implementation is committed on branch push-guard-fails-closed; run the validation loop and hand off the pull request.
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -244,16 +244,16 @@ the bundle. `isForceOption` already reads `-f` that way.
 
 ## Implementation plan
 
-- [ ] Add the cases under Validation to `scripts/test/protected-branch-push-check.mjs`, and confirm that
+- [x] Add the cases under Validation to `scripts/test/protected-branch-push-git-failure-check.mjs` (see Decision Log), and confirm that
       those whose answer changes fail on the current guard
-- [ ] Merge `git()` and `strictGit()` into one throwing helper, with the in-repository walk
-- [ ] Set the "nothing found" exits for the `get-url` and `ls-remote` calls, and replace the `@{push}` read
-- [ ] Catch `GitReadFailure` in `classifyCommand` and `judgeCommand`, and keep the denies that need no read
-- [ ] Remember a timeout or kill, but not an error exit, for the rest of the decision
-- [ ] Remove the failed-read branch from `localTransport`
-- [ ] Check push words after `--`, option values, and globs in the remote, refspec, and option words
-- [ ] Read shortened long options as the full ones, and `-d` inside a short bundle as a delete
-- [ ] Update the guard's header comment and the docs under Documentation impact
+- [x] Merge `git()` and `strictGit()` into one throwing helper, with the in-repository walk
+- [x] Set the "nothing found" exits for the `get-url` and `ls-remote` calls, and replace the `@{push}` read
+- [x] Catch `GitReadFailure` in `classifyCommand` and `judgeCommand`, and keep the denies that need no read
+- [x] Remember a timeout or kill, but not an error exit, for the rest of the decision
+- [x] Remove the failed-read branch from `localTransport`
+- [x] Check push words after `--`, option values, and globs in the remote, refspec, and option words
+- [x] Read shortened long options as the full ones, and `-d` inside a short bundle as a delete
+- [x] Update the guard's header comment and the docs under Documentation impact
 
 ## Validation
 
@@ -332,3 +332,24 @@ None.
 - 2026-12-10: Shortened options joined the scope while preparing the plan. `git push --no-verif --al origin`
   runs without a prompt and reaches `main`, and the fix is in the same check. Only shortened spellings of
   options that already ask or deny change, so ordinary pushes gain no prompt.
+- 2026-12-10: The new cases live in their own check, `scripts/test/protected-branch-push-git-failure-check.mjs`,
+  not in `protected-branch-push-check.mjs`. Alternatives: append them to that file, or a new file. The existing
+  file is about 1,660 lines and takes about five minutes; the new one needs its own fixtures (a fake `git`,
+  odd folders) and runs in under a minute on its own. Both match the `protected-branch-push` filter, and the
+  new one is in the `ci` group beside the old.
+- 2026-12-10: A start of an option that fits several guarded options (`--re`, `--forc`) asks, even when two of
+  them would deny (`--force`, `--force-with-lease`). Alternatives: deny when every fit denies. Git rejects an
+  ambiguous start, so the command cannot run either way; asking keeps one simple rule.
+- 2026-12-10: A failed read inside `classifyPush` keeps a deny only for a refspec naming a fixed protected
+  name (main, master, repo-plans, `ROBOREPO_PROTECTED_BRANCHES`); with a working Git, the same refspec under
+  `remote.<name>.push` still asks, as before. Alternatives: check fixed names before any read, which would
+  turn that ask into a deny with a working Git, against the goal that working-Git answers stay the same.
+
+## Not tested
+
+- [ ] A repository owned by another user asks for a delete on its main branch, quoting Git's
+      `detected dubious ownership` error. Steps: `git init -b main /tmp/other`, then
+      `sudo chown -R nobody /tmp/other`, then from an agent shell run `rm /tmp/other/x`; expected: a prompt
+      whose reason quotes "detected dubious ownership". The same code path (an unexpected exit 128 inside a
+      repository) is covered by the broken-config case. Needs a person: changing a folder's owner needs
+      root, an account an agent must not use.
