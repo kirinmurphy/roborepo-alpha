@@ -1792,7 +1792,9 @@ const RUNS_NAMED_PROGRAM = new Set([
 // Shells whose scripts readShellCommand reads, and the other programs that take one with `-c`.
 const READ_SHELLS = new Set([...SHELLS, 'dash', 'ash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh'])
 const TAKES_SCRIPT = new Set([...READ_SHELLS, 'su', 'runuser', 'sg', 'flock', 'script', 'npx', 'npm', 'pnpm'])
-// Subcommands that run the program named right after them.
+// Subcommands that run another program. The package managers' take options with values before it
+// (`npm exec -p pkg gh …`), so without a `--` any later word may be that program; RoboRepo's and git's
+// run the next word.
 const RUNNER_SUBCOMMANDS = {
   roborepo: [['run'], ['agent-run']],
   npm: [['exec'], ['x']],
@@ -1801,6 +1803,7 @@ const RUNNER_SUBCOMMANDS = {
   bun: [['x'], ['exec']],
   git: [['bisect', 'run']],
 }
+const EXACT_RUNNERS = new Set(['roborepo', 'git'])
 
 // What a shell command runs, for a harness that matches its own command rules by their first words
 // and would miss another spelling of them:
@@ -1837,8 +1840,8 @@ export function readShellCommand(command) {
         if (name === 'trap') scripts.push(args.find((arg) => !arg.startsWith('-')) ?? '')
         if (readsInputAsScript(name, args) || (name === 'eval' && args.some((arg) => arg.includes('$')))) runsPrinted = true
         if (PRINTERS.has(name)) printed.push(...printedTexts(name, args))
-        const launched = afterRunnerSubcommand(named)
-        if (launched.length) visitWords(launched)
+        for (const launched of afterRunnerSubcommand(named)) visitWords(launched)
+        scripts.push(...sessionScripts(name, args))
       }
       for (const nested of scripts) {
         // A script made of another command's output, or of what `xargs` reads.
@@ -1925,17 +1928,34 @@ function gitScripts(args, [verb, ...rest]) {
   return scripts
 }
 
-// The words of the command a runner's subcommand starts (`npm exec -- gh …`), or none.
+// The word lists a runner's subcommand may start (`pnpm -C . exec gh …`), each from its program on.
+// Global options may come before the subcommand, with values that are not marked.
 function afterRunnerSubcommand([name, ...args]) {
   const prefixes = Object.hasOwn(RUNNER_SUBCOMMANDS, name) ? RUNNER_SUBCOMMANDS[name] : []
-  const words = args.slice(Math.max(0, args.findIndex((arg) => !arg.startsWith('-'))))
-  const prefix = prefixes.find((candidate) => candidate.every((word, i) => words[i] === word))
-  if (!prefix) return []
-  const rest = words.slice(prefix.length)
-  const program = rest.findIndex((word) => !word.startsWith('-'))
-  // Options before `--` may take values (`npm exec -p pkg -- gh`).
-  const start = rest[0]?.startsWith('-') && rest.includes('--') ? rest.indexOf('--') + 1 : program
-  return start === -1 ? [] : rest.slice(start)
+  for (let at = 0; at < args.length; at += 1) {
+    const prefix = prefixes.find((candidate) => candidate.every((word, i) => args[at + i] === word))
+    if (!prefix) continue
+    const rest = args.slice(at + prefix.length)
+    if (rest.includes('--')) return [rest.slice(rest.indexOf('--') + 1)]
+    const program = rest.findIndex((word) => !word.startsWith('-'))
+    if (program === -1) return []
+    if (EXACT_RUNNERS.has(name)) return [rest.slice(program)]
+    return rest.map((_, i) => rest.slice(i)).filter((words) => !words[0].startsWith('-'))
+  }
+  return []
+}
+
+// The shell command `watch`, `tmux` or `screen` is given to run.
+function sessionScripts(name, args) {
+  const operands = []
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i].startsWith('-')) i += /^-[ntscxS]$|^--interval$/.test(args[i]) ? 1 : 0
+    else operands.push(args[i])
+  }
+  if (name === 'watch' || name === 'screen') return operands.length ? [operands.join(' ')] : []
+  if (name !== 'tmux') return []
+  const command = operands.findIndex((word) => ['new-session', 'new', 'new-window', 'neww', 'split-window', 'splitw', 'run-shell', 'run', 'respawn-pane'].includes(word))
+  return command === -1 ? [] : operands.slice(command + 1)
 }
 
 // Whether a shell takes its script from its input (`… | sh`, `bash -s`, `bash <<< …`, `bash <(…)`)

@@ -190,6 +190,8 @@ try {
       "printf 'ls\\ngh api user\\n' | sh", "printf 'gh %s user' api | sh", "echo -e 'ls\\ngh api user' | sh", "cat <<< 'gh api user' | sh", "eval \"$(echo 'gh api user')\"",
       "trap -- 'gh api user' EXIT", "rm>log -rf .git", "gh api>out user", "gh {api,user}",
       "roborepo run gh api user", "npm exec -- gh api user", "pnpm exec gh api user", "git submodule foreach 'gh api user'", "git rebase --exec 'gh api user' main", "git bisect run gh api user",
+      "pnpm -C . exec rm -rf .git", "npm --prefix . exec rm -rf .git", "npm exec -p cowsay gh api user", "pnpm --dir . dlx gh api user", "yarn --cwd . exec gh api user",
+      "watch -n1 'gh api user'", "tmux new-session -d 'gh api user'", "screen -dm gh api user",
     ]) {
       assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "deny", `${command} is denied`);
     }
