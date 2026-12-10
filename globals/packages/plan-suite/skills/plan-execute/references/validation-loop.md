@@ -81,7 +81,8 @@ Show each pass's report in the run's output, a clean pass included.
 ## Held requirements
 
 A requirement that draws a `blocking` finding on three consecutive passes needs a decision, not
-another fix. Hold it and keep validating everything else:
+another fix. Hold it and keep validating everything else. One that an earlier `/plan-execute` or
+`/plan-review` run left held and unanswered stays held from the first pass.
 
 - **Escalate it.** Record the third finding as `escalate`, with an Open Questions entry naming the
   passes and what each fix tried. Do not fix it again until the user answers.
@@ -92,8 +93,8 @@ another fix. Hold it and keep validating everything else:
 - **Ask once, at the end.** The question joins the run's final batch. Until the user answers, the
   open escalation keeps an active plan in `active/`. A Review Findings run leaves the plan in
   `review/` with the finding unchecked, and still runs its handoff.
-- **Validate the answer.** The fix that follows it goes through this loop again, counting passes
-  from 1.
+- **Validate the answer.** The answer ends the hold: record it in the Decision Log and remove the
+  Open Questions entry. The fix that follows goes through this loop again, counting passes from 1.
 
 Whether three findings concern one requirement is your judgment over the last three pass reports:
 they name the same acceptance criterion or describe the same behavior.

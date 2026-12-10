@@ -298,12 +298,12 @@ judgment.
 After code fixes, run another Validator pass over the result, as in step 3. Stop at a clean pass (no
 `blocking` or `actionable` **fix** findings apart from held ones) or at `/plan-execute`'s pass limits:
 
-- **Held requirement:** one that drew a `blocking` finding on three consecutive passes (your judgment:
-  the reports name the same criterion or behavior), or that an earlier `/plan-execute` or
-  `/plan-review` run left held and unanswered. Record it once as **escalate**, with an Open Questions
-  entry naming the passes and what each fix tried. Until the human answers, do not fix it or any
-  finding that depends on it, even when a pass reports it as **fix**. Neither earns another pass; the
-  loop continues on the rest. Present it as a decision in the review packet, with that history.
+- **Held requirement:** one that drew a `blocking` finding on three consecutive passes, or that an
+  earlier `/plan-execute` or `/plan-review` run left held and unanswered. Follow Held requirements in
+  [`../plan-execute/references/validation-loop.md`](../plan-execute/references/validation-loop.md): it
+  and every finding that depends on it become **escalate** under one Open Questions entry, get no fix
+  until the human answers, even when a pass reports them as **fix**, and earn no pass. The loop
+  continues on the rest. Present it as a decision in the review packet, with that entry's history.
 - **Hard ceiling:** stop after pass 12. A fix made later, in step 6, starts a new count.
 - **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
   pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
