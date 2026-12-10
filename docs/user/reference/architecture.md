@@ -12,19 +12,25 @@ flowchart LR
   repo["roborepo"]
   codexGen["generated/codex/"]
   claudeGen["generated/claude/"]
+  opencodeGen["generated/opencode/"]
   codexHome["~/.codex"]
   claudeHome["~/.claude"]
+  opencodeHome["~/.config/opencode"]
   codexRuntime["Codex runtime state<br/>auth, logs, history, sqlite, cache, sessions"]
   claudeRuntime["Claude runtime state<br/>local settings, logs, history, cache, sessions, todos"]
+  opencodeRuntime["OpenCode runtime state<br/>sign-ins and sessions (sqlite), service settings"]
 
   repo -->|renders| codexGen
   repo -->|renders| claudeGen
+  repo -->|renders| opencodeGen
 
   codexGen -. copy/render plus root config export .-> codexHome
   claudeGen -. copy/render plus root config export .-> claudeHome
+  opencodeGen -. copy/render plus root config export .-> opencodeHome
 
   codexRuntime -->|lives in| codexHome
   claudeRuntime -->|lives in| claudeHome
+  opencodeRuntime -->|lives in| opencodeState["~/.local/share/opencode<br/>and service.json in ~/.config/opencode"]
 
   codexRuntime -. ignored .-> gitignore[".gitignore"]
   claudeRuntime -. ignored .-> gitignore
@@ -67,6 +73,16 @@ Claude (`~/.claude/` from `generated/claude/` plus `globals/harnesses/claude/`):
 - `commands/` composed from enabled packages only
 - `skills/<name>` links to `~/.roborepo/skills/<name>` for each enabled shared skill
 
+OpenCode (`~/.config/opencode/` from `generated/opencode/` plus `globals/harnesses/opencode/`):
+
+- `AGENTS.md` rendered from base fragments plus enabled package fragments
+- `opencode.json` exported as a local active file, with RoboRepo's rules beside yours
+- `MANAGED_BY_ROBOREPO.md`
+- `commands/` composed from enabled packages only
+- `skills/<name>` links to `~/.roborepo/skills/<name>` for each enabled shared skill
+- `roborepo/` holds what RoboRepo's OpenCode plugin needs: `plugin/`, `safeguards/`, `git-hooks/`,
+  `hooks/`, and `hooks.json`, composed from system hooks plus enabled package hook resources
+
 ## Install Workflow Filesystem Shapes
 
 Root config files are mutable user state. The repo keeps portable baseline templates, but active home files are local copies or user-owned files, not direct symlinks.
@@ -91,6 +107,11 @@ Repo files are source input. The global harness path receives concrete files or 
 ~/.claude/commands              # managed_copy
 ~/.claude/hooks                 # managed_files
 ~/.claude/skills/<name>         # symlink to ~/.roborepo/skills/<name>
+~/.config/opencode/AGENTS.md    # rendered_rules
+~/.config/opencode/commands     # managed_copy
+~/.config/opencode/roborepo/{plugin,safeguards,git-hooks}  # managed_files
+~/.config/opencode/roborepo/hooks.json  # hook_fragment: core entries merged beside package hooks
+~/.config/opencode/skills/<name>  # symlink to ~/.roborepo/skills/<name>
 ~/.roborepo/skills/<name>       # managed skill cache with .builtin-managed marker
 ```
 
@@ -109,6 +130,9 @@ Repo files are portable baselines. Active global files are local copies or exist
 
 <repo>/generated/claude/settings.json           # repo baseline
 ~/.claude/settings.json                 # active local file
+
+<repo>/generated/opencode/opencode.json         # repo baseline
+~/.config/opencode/opencode.json        # active local file
 ```
 
 Implication: runtime trust, hook approvals, local profiles, and machine-specific state stay out of repo source. If both sides exist, the installer merges the baseline into the local file rather than replacing it.
@@ -118,6 +142,7 @@ Agent permission defaults are authored in `manifests/inventory/agent-permissions
 - `generated/codex/config.toml` receives generated session defaults such as `sandbox_mode`, `approval_policy`, and workspace network access.
 - `generated/codex/rules/roborepo.rules` receives generated shell command prefix policy such as allowed local commands and denied Git remote commands.
 - `generated/claude/settings.json` receives generated `permissions.allow`, `permissions.deny`, and `permissions.ask` arrays from the same behavior and command buckets.
+- `generated/opencode/opencode.json` receives generated `permissions` and `policies` lists, and the plugin's options, from the same buckets.
 
 Because `~/.codex/rules/roborepo.rules` and root config are copied, repo edits require `roborepo update` or the relevant renderer before they affect an existing machine.
 
@@ -153,6 +178,7 @@ that cache entry:
   own native skills are real directories at `~/.codex/skills/.system/` and are left untouched.
 - **Claude** reads `~/.claude/skills`. The installer links enabled shared skills to the same
   cache entry, and `~/.claude/skills/<name>` points at it too.
+- **OpenCode** reads `~/.config/opencode/skills`, linked the same way.
 
 The cache entries carry the `.builtin-managed` marker. Skills are materialized by enumerating the
 package catalog plus the required system support skill.

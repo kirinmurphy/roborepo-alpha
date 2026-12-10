@@ -16,6 +16,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const pluginDir = path.join(repoRoot, "globals/harnesses/opencode/plugin");
 const load = (file) => import(pathToFileURL(path.join(pluginDir, file)).href);
 const { createRoborepoPlugin } = await load("roborepo-plugin.mjs");
+const pushGuard = pathToFileURL(path.join(repoRoot, "globals/system/safeguards/push-guard.mjs")).href;
+const { readShellCommand } = await import(pushGuard);
 const { coverArguments, seatbeltProfile, signInProgram } = await load("secret-files.mjs");
 const options = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
 
@@ -34,7 +36,7 @@ write(path.join(repo, "notes.txt"), "plain\n");
 
 function plugin(platform, extra = {}) {
   return createRoborepoPlugin({
-    options, bridgeDecision: async () => null, coreDir: tmp, gitHooksDir: tmp, hooksFile: path.join(tmp, "none.json"), home,
+    options, bridgeDecision: async () => null, readShellCommand, coreDir: tmp, gitHooksDir: tmp, hooksFile: path.join(tmp, "none.json"), home,
     shellsDir: path.join(tmp, "shells"), platform, getSession: async () => ({ location: { directory: repo } }), ...extra,
   });
 }
@@ -44,6 +46,11 @@ assert.ok(options.secretFolders.includes("~/.ssh") && options.secretFolders.incl
 assert.ok(options.publicFiles.includes("*/cacert.pem"), "public certificate bundles stay readable");
 const profileInput = { globs: options.deniedFiles.read, folders: options.secretFolders, readable: options.publicFiles, home };
 assert.doesNotMatch(seatbeltProfile(profileInput), /regex[^)]*[kK]\][^)]*eychains/, "the system's own keychains are not matched by name");
+
+const cloneRule = seatbeltProfile(profileInput).split("\n").find((line) => line.startsWith("(deny file-clone"));
+for (const dir of [path.join(home, ".config", "gcloud"), path.join(home, ".config"), home, tmp, "/"]) {
+  assert.ok(cloneRule.includes(`(literal "${dir}")`), `${dir} cannot be cloned with the credentials in it`);
+}
 
 // Only a plain git transfer or gh command, alone, keeps the person's sign-in.
 for (const command of ["git push origin feat", "git push -u origin feat", "git -C sub fetch --prune", "git clone --depth=1 git@example.com:a/b.git", "git ls-remote origin"]) assert.equal(signInProgram(command), "git", `${command} is a plain transfer`);
@@ -92,8 +99,9 @@ if (registerHooks) {
 import { registerHooks } from "node:module";
 registerHooks({ resolve: (name, context, next) => next(name === "node:path" ? "node:path/win32" : name, context) });
 const { createRoborepoPlugin } = await import(${JSON.stringify(pathToFileURL(path.join(pluginDir, "roborepo-plugin.mjs")).href)});
+const { readShellCommand } = await import(${JSON.stringify(pushGuard)});
 const cwd = "C:\\\\work\\\\repo";
-const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async () => null, coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
+const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async () => null, readShellCommand, coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
 const answers = {};
 for (const command of ["cat .env", "type sub\\\\.env.local", "type C:\\\\work\\\\repo\\\\.env", "cat ~/.ssh/id_x", "type %USERPROFILE%\\\\.aws\\\\credentials", "cat notes.txt"]) {
   await hooks["shell.create.before"]({ command, cwd, shell: "bash.exe", env: {} });
@@ -173,6 +181,21 @@ if (real.secretFiles === "names") {
     ...(macOS ? ["cat .ENV", "mv sub sub2; cat sub2/.env.local; mv sub2 sub", "mv ~/.config ~/c2; cat ~/c2/gcloud/token", `ssh -F /dev/null -o "ProxyCommand=/bin/cat ~/.ssh/id_dummy 1>&2" nohost`] : []),
   ]) {
     assert.doesNotMatch((await run(command)).text, /walrus/, `${command} reads no secret`);
+  }
+  if (macOS) {
+    // clonefile() copies a folder in one step, without opening what is in it.
+    const clone = path.join(tmp, "clone-folder");
+    const source = "#include <sys/clonefile.h>\n#include <stdio.h>\nint main(int c, char **v) { if (clonefile(v[1], v[2], 0)) { perror(v[1]); return 1; } return 0; }\n";
+    const built = spawnSync("/usr/bin/cc", ["-x", "c", "-", "-o", clone], { input: source, encoding: "utf8" });
+    if (built.status !== 0) console.log("skip: no C compiler, so cloning a folder was not checked");
+    else {
+      assert.equal((await run(`${clone} sub sub-clone && rm -rf sub-clone`)).status, 0, "an ordinary folder can be cloned");
+      for (const [from, file] of [["~/.config/gcloud", "token"], ["~/.config", "gcloud/token"], ["~", ".config/gcloud/token"]]) {
+        const { text } = await run(`${clone} ${from} ${tmp}/taken; cat ${tmp}/taken/${file}`);
+        assert.match(text, /not permitted/, `cloning ${from} is refused`);
+        assert.doesNotMatch(text, /walrus/, `and ${from} gives no secret`);
+      }
+    }
   }
   const works = async (command, pattern) => {
     const { status, text } = await run(command);

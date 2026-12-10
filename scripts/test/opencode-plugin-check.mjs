@@ -16,6 +16,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const safeguards = path.join(repoRoot, "globals/system/safeguards");
 const gitHooksDir = path.join(repoRoot, "globals/system/git-hooks");
 const { bridgeDecision } = await import(pathToFileURL(path.join(safeguards, "bridge.mjs")).href);
+const { readShellCommand } = await import(pathToFileURL(path.join(safeguards, "push-guard.mjs")).href);
 const { createRoborepoPlugin, repoInstructionFiles, findNode } = await import(pathToFileURL(path.join(repoRoot, "globals/harnesses/opencode/plugin/roborepo-plugin.mjs")).href);
 const pluginEntry = (await import(pathToFileURL(path.join(repoRoot, "globals/harnesses/opencode/plugin/index.mjs")).href)).default;
 
@@ -91,6 +92,7 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
+    readShellCommand,
     coreDir,
     gitHooksDir,
     hooksFile,
@@ -159,6 +161,26 @@ try {
     assert.equal((await shell(plugin({ env: identity }), comment)).event.effect, "allow", "with the identity's full set they are allowed");
     assert.equal((await shell(plugin({ env: { ...identity, GH_TOKEN: "x" } }), comment)).event.effect, "deny", "a token left in the shell keeps them denied");
 
+    // A command that could act as another account is not the bot's, whatever the shell variables say.
+    const asBot = plugin({ env: identity });
+    for (const command of [
+      "GH_CONFIG_DIR=~/.config/gh gh pr comment 1 -b hi", "GH_TOKEN=abc gh pr comment 1 -b hi", "GH_HOST=x gh pr comment 1 -b hi", "HOME=/x gh pr comment 1 -b hi",
+      "env -u GH_CONFIG_DIR gh pr comment 1 -b hi", "env -i gh pr comment 1 -b hi", "sudo gh pr comment 1 -b hi", "sh -c 'GH_TOKEN=abc gh pr comment 1 -b hi'",
+    ]) assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "deny", `${command} is denied`);
+    const assigned = (await shell(asBot, "GH_CONFIG_DIR=/x; gh pr comment 1 -b hi", { resources: ["gh pr comment 1 -b hi"] })).event;
+    assert.equal(assigned.effect, "deny", "an assignment OpenCode does not list counts too");
+    assert.match(assigned.message, /which GitHub account/);
+    for (const command of ["gh pr -R a/b comment 1 -b hi", "gh pr comment 1 --body 'GH_TOKEN is unset; rm -rf .git'", "gh pr comment 1 --body-file - <<'EOF'\nrm -rf .git\nEOF"]) {
+      assert.equal((await shell(asBot, command, { resources: [command] })).event.effect, "allow", `${command} is a plain comment`);
+    }
+    for (const command of ['"gh" pr comment 1 -b hi', "\\gh pr comment 1 -b hi", "gh pr -R a/b comment 1 -b hi", "env -i gh pr comment 1 -b hi"]) {
+      assert.equal((await shell(plugin(), command, { effect: "allow", resources: [command] })).event.effect, "deny", `${command} needs the bot identity`);
+    }
+    // OpenCode matches a policy on the text as written, so the plugin holds denied rows in other spellings.
+    for (const command of ["command gh api user", '"gh" api user', "git -C . checkout main", "command roborepo git github setup"]) {
+      assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "deny", `${command} is denied`);
+    }
+
     assert.equal((await shell(plugin(), "rm notes.txt")).event.effect, "allow", "rm inside the repo is allowed");
     assert.equal((await shell(plugin(), `rm ${path.join(scratch, "x")}`)).event.effect, "allow", "rm in a temporary location is allowed");
     assert.equal((await shell(plugin(), "rm ~/scratch/x")).event.effect, "allow", "a ~/ path is expanded");
@@ -190,9 +212,19 @@ try {
     const inTemporary = plugin({ options: { temporaryLocations: [tmp] }, cwd: nested });
     assert.match((await shell(inTemporary, `rm -rf ${roomy}`, { resources: [`rm -rf ${roomy}`], cwd: nested })).event.message, /repo's own folder/, "a folder that holds the repo is denied, in a temporary location too");
     for (const command of [`rm -rf ${roomy}/*`, `rm -rf ${roomy}/ne*`, "rm -rf ../*"]) assert.equal((await shell(inTemporary, command, { resources: [command], cwd: nested })).event.effect, "deny", `${command} can match the repo`);
-    for (const command of ["/bin/rm -rf .git", "FOO=1 rm -rf .git", "command rm -rf .git"]) assert.equal((await shell(plugin(), command, { resources: [command], effect: "allow" })).event.effect, "deny", `${command} is a delete too`);
+    for (const command of [
+      "/bin/rm -rf .git", "FOO=1 rm -rf .git", "command rm -rf .git", "\\rm -rf .git", '"rm" -rf .git', "r''m -rf .git", "$'\\x72m' -rf .git", "RM -rf .git", "sudo -n rm -rf .git", "sudo -Eu root rm -rf .git",
+      "command -p rm -rf .git", "env -i rm -rf .git", "nice rm -rf .git", "stdbuf -o L rm -rf .git", 'X="a b" rm -rf .git', ">log rm -rf .git", "{rm,-rf,.git}", "rm$IFS-rf$IFS.git", "git -C . rm -r sub", "git --no-pager rm -r sub",
+      "sh -c 'rm -rf .git'", "eval rm -rf .git", "trap 'rm -rf .git' EXIT", "echo .git | xargs rm -rf", "find .git -exec rm {} +", "if true; then rm -rf .git; fi", "echo $(rm -rf .git)", `\\rm -rf ${home}/documents`,
+    ]) assert.equal((await shell(plugin(), command, { resources: [command], effect: "allow" })).event.effect, "deny", `${command} is a delete too`);
     assert.equal((await shell(inTemporary, `rm -rf ${tmp}/other/.git`, { resources: [`rm -rf ${tmp}/other/.git`], cwd: nested })).event.effect, "allow", "another clone in a temporary location may go");
-    for (const command of ["rm git-link", "rm .gitignore", "rm -rf *"]) assert.equal((await shell(plugin(), command, { resources: [command] })).event.effect, "allow", `${command} is allowed`);
+    assert.equal((await shell(plugin(), "rm notes.txt && env -C /other rm notes.txt", { effect: "allow" })).event.effect, "deny", "a plain delete does not cover a wrapped one with the same words");
+    assert.equal((await shell(plugin(), "rm notes.txt && rm sub/x")).event.effect, "allow", "two plain deletes in the repo run");
+    assert.equal((await shell(plugin(), "bash <<EOF\nrm -rf .git\nEOF", { effect: "allow", resources: ["bash"] })).event.effect, "deny", "a delete OpenCode does not list is found in the whole command");
+    for (const command of ["echo rm -rf .git", "git commit -m 'rm the old file'", "grep -rn 'rm -rf' .", "npm run rm", "env CI=1 npm test", "git log --grep rm", "cat > notes.md <<'EOF'\nrm -rf .git\nEOF"]) {
+      assert.equal((await shell(plugin(), command, { effect: "allow", resources: [command] })).event.effect, "allow", `${command} deletes nothing`);
+    }
+    for (const command of ["/bin/rm notes.txt", "rm git-link", "rm .gitignore", "rm -rf *"]) assert.equal((await shell(plugin(), command, { resources: [command] })).event.effect, "allow", `${command} is allowed`);
     const removeTool = { sessionID: "s1", action: "edit", resources: [work], effect: "allow" };
     await plugin()["permission.evaluate"](removeTool);
     assert.equal(removeTool.effect, "deny", "nor may a tool remove the repo's folder");

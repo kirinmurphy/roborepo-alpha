@@ -153,11 +153,15 @@ export function seatbeltProfile({ globs, folders, readable, home, open = [] }) {
   ]
   // Moving a parent would take a credential folder out from under its rule.
   const parents = [...new Set(closed.flatMap((folder) => parentsBelowHome(folder, home)))]
+  // Cloning a folder copies all of it in one step that reads no file, so a credential folder would
+  // come out under a path no rule names. That holds for every folder above it, up to the root.
+  const cloned = [...new Set(closed.flatMap((folder) => realAndWritten(folder, home)).flatMap(withFoldersAbove))]
   const lines = [
     '(version 1)',
     '(allow default)',
     `(deny file-read-data file-write-unlink file-link ${secret.join(' ')})`,
     ...(parents.length ? [`(deny file-write-unlink ${parents.map((dir) => `(literal ${sbString(dir)})`).join(' ')})`] : []),
+    ...(cloned.length ? [`(deny file-clone ${cloned.map((dir) => `(literal ${sbString(dir)})`).join(' ')})`] : []),
     `(allow file-write-unlink (require-all (process-path ${sbString(SYSTEM_RM)}) (require-any ${secret.join(' ')})))`,
     ...readable.flatMap((file) => (file.startsWith('*/') ? seatbeltFilter(file) : realAndWritten(file, home).map((real) => `(literal ${sbString(real)})`)))
       .map((filter) => `(allow file-read-data ${filter})`),
@@ -191,6 +195,11 @@ function sbString(text) {
 function realAndWritten(file, home) {
   const written = file.startsWith('~/') ? path.join(home, file.slice(2)) : file
   return [...new Set([written, realPath(written)])]
+}
+
+function withFoldersAbove(dir) {
+  const above = path.dirname(dir)
+  return above === dir ? [dir] : [dir, ...withFoldersAbove(above)]
 }
 
 function parentsBelowHome(folder, home) {

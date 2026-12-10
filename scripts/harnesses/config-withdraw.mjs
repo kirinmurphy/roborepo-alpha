@@ -15,8 +15,10 @@
 import { isDeepStrictEqual } from "node:util";
 
 // Entries only RoboRepo writes, whatever release wrote them: its own commands as permission rules or
-// hooks, files under its state folder, and its marker key.
-const ROBOREPO_ENTRY = /^(?:\w+\()?(?:\.\/bin\/)?roborepo[ :*)]|\.roborepo\//;
+// hooks, files under its state folder (but not the person's workspace there), and its marker key.
+const ROBOREPO_ENTRY = /^(?:\w+\()?(?:\.\/bin\/)?roborepo[ :*)]|\.roborepo\/(?!workspace(?:\/|$))/;
+// Lists that are one command's words, which mean nothing with a word taken out.
+const ARGUMENT_LISTS = new Set(["command", "args"]);
 const ROBOREPO_KEY = "MANAGED_BY_ROBOREPO";
 
 //   ours      texts RoboRepo renders for this file, each from an empty config
@@ -31,8 +33,9 @@ export function withdrawJsonConfig(currentText, { ours, original = null, applied
   kept = withoutRoborepoEntries(kept) ?? {};
   if (original === null) return Object.keys(kept).length ? print(kept) : "";
   const before = parseObject(original);
-  // The person's own file was not plain JSON before install either, so it goes back as it was.
-  if (!before) return original;
+  // RoboRepo never writes to a file that is not plain JSON, so the person rewrote this one since: what
+  // they have in it now is theirs, and the old text is not.
+  if (!before) return print(kept);
   const still = followEdits(withoutRoborepoEntries(before) ?? {}, parseObject(applied) ?? {}, current) ?? {};
   const result = combine(still, kept);
   if (!Object.keys(result).length && Object.keys(before).length) return "";
@@ -79,7 +82,10 @@ function withoutRoborepoEntries(value) {
     }));
   }
   if (!isObject(value)) return value;
-  return unlessEmptied(value, mapObject(value, (child, key) => (key === ROBOREPO_KEY ? undefined : withoutRoborepoEntries(child))));
+  return unlessEmptied(value, mapObject(value, (child, key) => {
+    if (key === ROBOREPO_KEY) return undefined;
+    return ARGUMENT_LISTS.has(key) && Array.isArray(child) ? child : withoutRoborepoEntries(child);
+  }));
 }
 
 // A container RoboRepo's entries filled goes with them; one the person left empty stays.

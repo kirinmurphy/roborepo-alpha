@@ -756,14 +756,19 @@ function apiLiftRefusal(args) {
   return null
 }
 
-// A provider's CLI with its options removed, matched against that entry's denied list.
-// `expands` holds, per argument, whether the shell expands anything in it (see splitCommands).
-function classifyHostCli(entry, args, expands) {
+function withoutHostCliOptions(entry, args) {
   const words = []
   for (let i = 0; i < args.length; i += 1) {
     if (entry.valueOptions.includes(args[i])) i += 1
     else if (!args[i].startsWith('-')) words.push(args[i])
   }
+  return words
+}
+
+// A provider's CLI with its options removed, matched against that entry's denied list.
+// `expands` holds, per argument, whether the shell expands anything in it (see splitCommands).
+function classifyHostCli(entry, args, expands) {
+  const words = withoutHostCliOptions(entry, args)
   const denied = entry.denied.find((prefix) => prefix.every((word, k) => words[k] === word))
   if (!denied) return null
   if (entry.allowedAsAgent.some((prefix) => prefix.join(' ') === denied.join(' ')) && agentIdentityActive(entry)) {
@@ -1761,6 +1766,52 @@ function classifyLaunches(text) {
     for (const script of launchScripts(words, at)) result = stricter(result, classifyLaunches(script))
   }
   return result
+}
+
+// Programs that run another one named somewhere in their own words (`sudo -Eu root rm`,
+// `find . -exec rm`). Their options are not all known, so any later word may be that program.
+const RUNS_NAMED_PROGRAM = new Set([
+  'sudo', 'doas', 'env', 'nice', 'ionice', 'nohup', 'setsid', 'stdbuf', 'time', 'exec', 'command', 'builtin', 'timeout', 'caffeinate', 'arch',
+  'busybox', 'xargs', 'parallel', 'find', 'npx', 'function', 'coproc',
+])
+
+// What a shell command runs, for a harness that matches its own command rules by their first words
+// and would miss another spelling of them:
+//   commands             every command, nested ones included, as plain words from its program on:
+//                        quotes, backslashes, redirects, assignments, and the program's folder are
+//                        gone, and so are the options between `git` or a host's CLI and its
+//                        subcommand. One command gives several when it may run a later word.
+//   changesHostIdentity  whether it could make a host's CLI act as another account
+// It reads text only: a script file, an alias, or a program name held in a variable passes.
+export function readShellCommand(command) {
+  const commands = []
+  const visit = (script) => {
+    for (const parsed of splitCommands(exposeNestedCommands(withoutComments(script)))) {
+      if (parsed[0] === SCOPE_OPEN || parsed[0] === SCOPE_CLOSE) continue
+      // `{rm,-rf,x}` is three words to the shell.
+      const words = withoutRedirects(parsed).flatMap((word, i) => (i === 0 && /^\{.*,.*\}$/.test(word) ? word.slice(1, -1).split(',') : [word]))
+      const at = launchedProgram(words)
+      const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
+      const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
+      for (const start of starts) if (start < words.length) commands.push(ruleWords(words.slice(start)))
+      for (const nested of launchScripts(words, at)) visit(nested)
+      if (words[at] === 'trap' && words[at + 1]) visit(words[at + 1])
+    }
+  }
+  const text = withoutHeredocBodies(command)
+  visit(text)
+  return { commands, changesHostIdentity: changesHostIdentity(text) }
+}
+
+// In any letter case, as macOS and Windows find programs. What a `$` adds to the name is unknown
+// (`rm$IFS-rf`), so the name ends there.
+function ruleWords([program, ...args]) {
+  const name = programName(program).split(/[$`]/)[0].toLowerCase().replace(/\.exe$/, '')
+  const host = hostCliFor(name)
+  if (host) return [name, ...withoutHostCliOptions(host, args)]
+  let verb = 0
+  if (name === 'git') while (args[verb]?.startsWith('-')) verb += GIT_VALUE_OPTIONS.has(args[verb]) ? 2 : 1
+  return [name, ...args.slice(verb)]
 }
 
 // Programs that run text they are given, or a file written earlier in the command.

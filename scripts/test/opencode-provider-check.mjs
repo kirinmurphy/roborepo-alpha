@@ -151,6 +151,21 @@ assert.ok(validateJsonSchema(schema, { permissions: [{ action: "shell", resource
   edited.permissions.splice(3, 0, { action: "webfetch", resource: "*", effect: "ask" });
   assert.deepEqual(JSON.parse(renderWith(JSON.stringify(edited))).permissions.slice(-3, -2), [{ action: "webfetch", resource: "*", effect: "ask" }], "a rule added among RoboRepo's is still the person's");
 
+  // With "commit code" at ask, the baseline's allow is not a rule RoboRepo rendered, so the same rule is the person's.
+  const asks = { "commit-code": "ask" };
+  const commitRules = (text) => JSON.parse(text).permissions.filter((rule) => rule.resource === "git commit *").map((rule) => rule.effect);
+  let committed = renderWith(mergeOpencodeConfig(generated, JSON.stringify({ model: "mine" })), asks);
+  const withOwn = JSON.parse(committed);
+  withOwn.permissions.push({ action: "shell", resource: "git commit *", effect: "allow" });
+  committed = JSON.stringify(withOwn);
+  for (let update = 0; update < 3; update += 1) {
+    committed = mergeOpencodeConfig(generated, committed);
+    assert.deepEqual(commitRules(committed), ["ask", "allow"], "a merge keeps the person's copy of a baseline rule");
+    assert.deepEqual(JSON.parse(opencode.adapters.rootConfig.withdraw(committed, { ours: [generated] })).permissions, [{ action: "shell", resource: "git commit *", effect: "allow" }], "and so does an uninstall then");
+    committed = renderWith(committed, asks);
+    assert.deepEqual(commitRules(committed), ["ask", "allow"], "and so does the render after it");
+  }
+
   assert.equal(merged.plugins[0], "other-plugin", "other plugin entries stay where they were");
   const env = merged.plugins[1].options.env;
   assert.equal(env.GIT_CONFIG_KEY_0, "core.hooksPath", "the baseline's backstop variables join the entry");

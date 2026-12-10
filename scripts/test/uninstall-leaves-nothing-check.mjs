@@ -166,6 +166,20 @@ function installEverything(h) {
   assert.deepEqual(JSON.parse(h.read(".config/opencode/opencode.json")), { model: "second" }, "a config from before the first install does not come back");
 }
 
+// --- a config that had comments at install, and that the person has since made plain JSON ----------------------
+{
+  const file = ".config/opencode/opencode.json";
+  const commented = '{ // mine\n  "model": "first"\n}\n';
+  const h = makeHome("commented", { [file]: commented });
+  h.script("scripts/install/main.sh", "--no-presets-onboard", "--on-conflict", "keep");
+  assert.equal(h.read(file), commented, "install leaves a file with comments alone");
+  h.write(file, json({ model: "second", theme: "dark" }));
+  h.roborepo("update");
+  assert.ok(JSON.parse(h.read(file)).plugins, "once it is plain JSON, update adds RoboRepo's settings");
+  h.script("scripts/install/uninstall.sh");
+  assert.deepEqual(JSON.parse(h.read(file)), { model: "second", theme: "dark" }, "uninstall keeps what the person has there now");
+}
+
 // --- taking settings out of one config ---------------------------------------------------------------------
 {
   const ours = [json({ env: { A: "1" }, list: ["x", "y"], on: true, nested: { only: ["ours"] } })];
@@ -177,6 +191,11 @@ function installEverything(h) {
   assert.deepEqual(JSON.parse(withdraw({ list: ["x", "y"], on: true, mine: 1 }, { list: ["x"], on: false })), { list: ["x"], on: false, mine: 1 }, "a value RoboRepo replaced comes back");
   assert.deepEqual(JSON.parse(withdraw({ list: ["x", "y"], on: true, b: 2 }, { a: 1, b: 1, on: false })), { b: 2, on: false }, "a value the person deleted or changed since does not");
   assert.deepEqual(JSON.parse(withdraw({ empty: {}, allow: ["Bash(roborepo x:*)", "Read(~/.roborepo/scratch/**)", "Bash(cd ~/projects/roborepo)"] })), { empty: {}, allow: ["Bash(cd ~/projects/roborepo)"] }, "rules of an older release go, a person's path that names the project stays");
+  const workspace = {
+    mcp: { servers: { mine: { command: ["node", "/Users/me/.roborepo/workspace/server.js"] }, odd: { command: "node", args: ["/Users/me/.roborepo/hooks/x.js", "--port"] } } },
+    hooks: { Stop: [{ hooks: [{ type: "command", command: "~/.roborepo/workspace/done.sh" }] }] },
+  };
+  assert.deepEqual(JSON.parse(withdraw({ ...workspace, allow: ["Read(~/.roborepo/workspace-old/**)"] })), workspace, "entries that point into the person's workspace stay, and no command loses a word");
   assert.equal(withdrawJsonConfig("{ // mine\n}", { ours }), null, "a file that is not plain JSON is left to the person");
 
   const toml = ['model = "a"\n# ours\n[t]\nk = [\n  "x",\n]\n'];

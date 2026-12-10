@@ -38,6 +38,10 @@ const PENDING_SHELL_MS = 60000
 // Used when the options name none (a config from before they were rendered): the widest reading, so
 // nothing guarded slips through.
 const DEFAULT_GUARDED_COMMANDS = { push: [['git', 'push']], github: [['gh']], delete: [['rm'], ['git', 'rm']] }
+// The spellings of a guarded command the plugin approves: the program first, with nothing in front.
+// A wrapper, an assignment, or an option before the verb can change whose account, folder, or program
+// it uses. A push needs none of this: the core reads all of it.
+const PLAIN_SPELLING = { github: /^gh\s/, delete: /^(?:(?:(?:\/usr)?\/bin\/)?rm|git\s+rm)(?:\s|$)/ }
 const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG_DIR']
 
 // deps:
@@ -47,11 +51,14 @@ const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG
 //                  temporaryLocations  folders agents may use outside the repo
 //                  guardedCommands     { push, github, delete }: the command prefixes of the rows the
 //                                      plugin answers itself, while the person has them at ask
+//                  deniedCommands      the command prefixes of denied rows, whose policies OpenCode
+//                                      matches only as the command is written
 //                  deniedFiles         { read, edit }: OpenCode globs of files those tools may not
 //                                      touch, matched here against the real absolute path
 //                  secretFolders       home folders among the read ones (`~/.ssh`)
 //                  publicFiles         files the read globs match that hold no secret
 //   bridgeDecision the bridge's function, or null when the safeguards folder could not load
+//   readShellCommand  the core's reading of what a command runs
 //   nodePath       the Node executable the core runs in; null when none was found, which denies
 //                  every guarded call; omitted, the bridge's default (this process)
 //   coreDir        the safeguards folder
@@ -73,6 +80,7 @@ export function createRoborepoPlugin(deps) {
     .filter((p) => typeof p === 'string')
     .map((p) => expandHome(p, home))
   const guardedCommands = { ...DEFAULT_GUARDED_COMMANDS, ...(options.guardedCommands ?? {}) }
+  const deniedCommands = Array.isArray(options.deniedCommands) ? options.deniedCommands : []
   const deniedFiles = Object.fromEntries(['read', 'edit'].map((action) => [action, (options.deniedFiles?.[action] ?? []).map(globPattern)]))
   const log = deps.log ?? (() => {})
   // The globs name folders with `/`, whatever the system does.
@@ -287,10 +295,14 @@ export function createRoborepoPlugin(deps) {
     if (core && core.decision !== 'allow') return core
     // Judged whatever OpenCode's own answer is: a saved "always allow" or an agent's permissions can
     // have turned the rendered ask into an allow.
-    const guarded = guardedKinds(event.resources ?? [], guardedCommands)
+    const guarded = guardedIn(command, event.resources ?? [], { read: deps.readShellCommand, guardedCommands, deniedCommands })
+    if (guarded.denied) return deny(`roborepo: this runs \`${guarded.denied.slice(0, 4).join(' ')}\`, which RoboRepo's permissions deny to agents. Run it yourself.`)
     if (guarded.kinds.size === 0) return core
     if (guarded.other.length) {
       return deny(`roborepo: \`${guarded.other[0]}\` runs in the same command as a ${[...guarded.kinds].join(' and ')}, which RoboRepo checks only on its own. Run it as a separate command.`)
+    }
+    if (guarded.unplain) {
+      return deny(`roborepo: \`${guarded.unplain.slice(0, 3).join(' ')}\` can be checked only as a plain command, with nothing in front of it and no wrapper or script around it. Write it that way, or run it yourself.`)
     }
     if (guarded.kinds.has('push') && core?.decision !== 'allow') {
       return deny(context.backstopWired
@@ -299,6 +311,9 @@ export function createRoborepoPlugin(deps) {
     }
     if (guarded.kinds.has('github') && !identityComplete) {
       return deny('roborepo: agent shells in OpenCode do not act as the GitHub bot account (its package is off or incomplete), so this gh command would act as your own account. Run it yourself.')
+    }
+    if (guarded.kinds.has('github') && guarded.changesHostIdentity) {
+      return deny('roborepo: this command changes which GitHub account `gh` acts as, so it may not act as the bot. Run it yourself.')
     }
     if (guarded.kinds.has('delete')) {
       if (guarded.movesFolder) return deny('roborepo: this delete follows a `cd`, so its paths cannot be placed. Run it on its own, with paths from the current folder.')
@@ -492,32 +507,37 @@ function toolHookInput(event, cwd) {
   }
 }
 
-// Which guarded commands a shell request holds, from its sub-commands as OpenCode lists them.
-function guardedKinds(resources, commands) {
-  const kinds = new Set()
-  const deletes = []
-  const other = []
-  let movesFolder = false
-  for (const resource of resources) {
-    if (typeof resource !== 'string') continue
-    const text = programText(resource)
-    const words = text.split(/\s+/)
-    const kind = Object.keys(commands).find((name) => commands[name].some((prefix) => prefix.every((word, i) => words[i] === word)))
-    if (kind) {
-      kinds.add(kind)
-      if (kind === 'delete') deletes.push(text)
-    }
-    else if (words[0] === 'cd') movesFolder = true
-    else other.push(resource)
+// What a shell request holds that RoboRepo guards, read from the whole command and from each
+// sub-command OpenCode lists (`resources`), so neither reader's miss hides one:
+//   denied       the words of a command a denied row names, or undefined
+//   kinds        the guarded kinds present
+//   unplain      the words of a guarded command that is not a listed sub-command in a plain spelling
+//   deletes      the delete sub-commands, as written
+//   other        sub-commands that are neither guarded nor a `cd`
+function guardedIn(command, resources, { read, guardedCommands, deniedCommands }) {
+  const startsWith = (words, prefix) => prefix.every((word, i) => words[i] === word)
+  const kindOf = (words) => Object.keys(guardedCommands).find((kind) => guardedCommands[kind].some((prefix) => startsWith(words, prefix)))
+  const whole = read(command)
+  const parts = resources.filter((text) => typeof text === 'string').map((text) => {
+    const { commands } = read(text)
+    return { text: text.trim(), commands, kind: commands.map(kindOf).find(Boolean) }
+  })
+  const all = [...whole.commands, ...parts.flatMap((part) => part.commands)]
+  const needsPlain = (words) => Object.hasOwn(PLAIN_SPELLING, kindOf(words) ?? '')
+  const isPlain = ({ text, commands, kind }) => commands.length === 1 && PLAIN_SPELLING[kind]?.test(text)
+  const plain = new Set(parts.filter(isPlain).map(({ commands }) => JSON.stringify(commands[0])))
+  const movesFolder = (part) => part.commands[0]?.[0] === 'cd'
+  return {
+    denied: all.find((words) => deniedCommands.some((prefix) => startsWith(words, prefix))),
+    kinds: new Set(all.map(kindOf).filter(Boolean)),
+    // Each sub-command by itself too: `rm x && env -C /other rm x` reads as the same words twice.
+    unplain: parts.filter((part) => !isPlain(part)).flatMap((part) => part.commands).find(needsPlain)
+      ?? whole.commands.find((words) => needsPlain(words) && !plain.has(JSON.stringify(words))),
+    deletes: parts.filter((part) => part.kind === 'delete').map((part) => part.text),
+    other: parts.filter((part) => !part.kind && !movesFolder(part)).map((part) => part.text),
+    movesFolder: parts.some(movesFolder),
+    changesHostIdentity: whole.changesHostIdentity,
   }
-  return { kinds, deletes, other, movesFolder }
-}
-
-// A sub-command from its program's name on: `FOO=1 command /bin/rm x` is `rm x`.
-function programText(resource) {
-  return resource.trim()
-    .replace(/^(?:(?:\w+=[^\s'"]*|command|exec|env|nohup|sudo|time)\s+)+/, '')
-    .replace(/^(?:\/[\w.+-]+)+\/(?=[\w.+-]+(?:\s|$))/, '')
 }
 
 // A file resource as absolute paths: as written, and with its links followed.

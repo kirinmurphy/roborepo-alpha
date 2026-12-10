@@ -84,20 +84,22 @@ export function opencodePermissionLists(manifest, overrides = {}, { agentIdentit
     for (const action of actionsFor(row.tools)) rule(action, "*", row.bucket);
   }
 
-  // 5. Shell commands, broad patterns before longer ones, since the last match wins.
-  const commands = [];
-  for (const row of rows.filter((r) => r.kind === "commands")) {
-    for (const pattern of row.commands ?? []) commands.push({ tokens: pattern.map(String), bucket: row.bucket });
-  }
-  for (const command of resolveArbitraryCommands(manifest, overrides.commands)) commands.push({ tokens: command.tokens.map(String), bucket: command.bucket });
-  commands.sort((a, b) => a.tokens.length - b.tokens.length);
-  for (const { tokens, bucket } of commands) rule("shell", `${tokens.join(" ")} *`, bucket);
+  // 5. Shell commands.
+  for (const { tokens, bucket } of commandRules(rows, manifest, overrides)) rule("shell", `${tokens.join(" ")} *`, bucket);
 
   for (const [server, tools] of Object.entries(manifest.mcp ?? {})) {
     for (const tool of tools) permissions.push({ action: `${server}_${tool}`, resource: "*", effect: "allow" });
   }
 
   return { permissions: unique(permissions), policies: unique(policies) };
+}
+
+// Every command prefix with its bucket, broad ones before longer ones, since the last match wins.
+function commandRules(rows, manifest, overrides) {
+  return [
+    ...rows.filter((row) => row.kind === "commands").flatMap((row) => (row.commands ?? []).map((tokens) => ({ tokens: tokens.map(String), bucket: row.bucket }))),
+    ...resolveArbitraryCommands(manifest, overrides.commands).map(({ tokens, bucket }) => ({ tokens: tokens.map(String), bucket })),
+  ].sort((a, b) => a.tokens.length - b.tokens.length);
 }
 
 // The settings the plugin reads beside the lists, from the same resolved rows.
@@ -112,6 +114,7 @@ export function opencodePluginOptions(manifest, overrides = {}, { agentIdentityP
     secretFolders: [...new Set(secretRows.flatMap((row) => row.paths ?? []).flatMap((scopePath) => /^(~\/.+)\/\*\*$/.exec(scopePath)?.[1] ?? []))],
     publicFiles: secretRows.length ? [...new Set([...secretRows.flatMap((row) => row.readableExceptions ?? []), ...PUBLIC_CERTIFICATES])] : [],
     guardedCommands: Object.fromEntries(Object.entries(PLUGIN_ANSWERED_ROWS).map(([name, id]) => [name, rowOf(id)?.bucket === "ask" ? rowOf(id).commands : []])),
+    deniedCommands: commandRules(rows.filter((row) => !row.claudeOnly && !row.codexOnly), manifest, overrides).filter(({ bucket }) => bucket === "deny").map(({ tokens }) => tokens),
     deniedFiles: Object.fromEntries(["read", "edit"].map((action) => [action, [...new Set(denied
       .filter((row) => actionsFor(row.tools).includes(action))
       .flatMap((row) => row.paths ?? [])
