@@ -17,7 +17,7 @@ a user has to know a good repo exists and find its URL first. Nothing in the app
 one.
 
 This plan ships a short list of suggested repos from providers the maintainer trusts, and shows
-them in a **Suggested** section on the Remote tab of the portal's Agents page. One click on a
+them in a **Suggested Skills** section on the Remote tab of the portal's Agents page. One click on a
 suggestion runs the add-repo flow the portal already has: it downloads the repo's latest commit,
 installs the skill after the usual confirmation, and turns it on. Nothing is downloaded until the
 user clicks. Turning installed skills on and off is unchanged. The first suggestion is Cloudflare's
@@ -79,7 +79,7 @@ flowchart LR
   L["suggested-package-sources.json"] -->|"read offline by"| S["suggestedSources()"]
   S -->|"served by"| R["GET /api/packages/suggested"]
   S -->|"printed by"| C["package source suggested"]
-  R -->|"rendered as"| P["Suggested section, Remote tab"]
+  R -->|"rendered as"| P["Suggested Skills section, Remote tab"]
   P -->|"Add runs"| A["existing add-repo flow"]
   A -->|"one package: confirm, install, turn on"| D["installed and on"]
 ```
@@ -115,10 +115,12 @@ The source id comes from `normalizeGitUrl`'s `defaultId`, as for a repo the user
 
 `readSuggestedSources(file)` in `scripts/cli/package-source-git.mjs` parses and validates the file,
 as `readTrustedCatalog` does today: a missing file is an empty list, and an invalid entry or a
-repeated normalized URL throws naming the entry. `suggestedSources()` in `scripts/cli/package-service.mjs` returns each entry with
+repeated normalized URL throws naming the entry; two GitHub URLs that differ only in case count as a repeat. `suggestedSources()` in `scripts/cli/package-service.mjs` returns each entry with
 `url`, `display`, `description`, and `addedAs`: the id of an existing git source whose stored `url`
-equals the entry's normalized URL, or null. Stored URLs are normalized
-(`https://github.com/<owner>/<repo>.git`), so a hand-added repo matches.
+names the same repo as the entry's normalized URL, or null. Stored URLs are normalized
+(`https://github.com/<owner>/<repo>.git`), so a hand-added repo matches. GitHub ignores case in
+owner and repo names, so GitHub URLs are compared without case (`sameGitRepo`); a `file://` URL
+keeps its case.
 
 ### Showing it
 
@@ -126,10 +128,11 @@ equals the entry's normalized URL, or null. Stored URLs are normalized
 | --- | --- |
 | `GET /api/packages/suggested` (`scripts/cli/portal-routes-packages.mjs`) | `suggestedSources()` |
 | `roborepo package source suggested [--json]` | Each suggestion: display name, description, and either `added as <id>` or the `roborepo package source add <repo>` command |
-| Remote tab, Suggested section | Each suggestion with `addedAs: null`: display name, description, and an **Add** button. Shown below the source cards, and on an empty Remote tab below the onboarding steps. Hidden when every suggestion is added |
+| Remote tab, Suggested Skills section | Each suggestion with `addedAs: null`: display name, description, and an **Add** button. Shown below the source cards, and on an empty Remote tab below the onboarding steps. Hidden when every suggestion is added |
 
 The list is read from disk, so the section loads offline. A failed read shows the section's error
-on its own and leaves the rest of the tab working.
+on its own and leaves the rest of the tab working. The section redraws whenever its own read
+changes, so the error clears on the next poll once the list reads again.
 
 ### Adding one
 
@@ -189,10 +192,10 @@ must not build on `readTrustedCatalog` or `trustedCatalog`.
 
 | Check | Asserts |
 | --- | --- |
-| `scripts/test/package-source-git-check.mjs`, new cases | The shipped list passes `readSuggestedSources` with no network. With a `file://` fixture list written into the test app root, as the trusted-catalog cases do: `suggestedSources()` reports `addedAs: null` before an add and the source id after; a source stored as `….git` matches an entry without `.git`; a malformed entry and a repeated URL each throw naming the entry |
+| `scripts/test/package-source-git-check.mjs`, new cases | The shipped list passes `readSuggestedSources` with no network. With a `file://` fixture list written into the test app root, as the trusted-catalog cases do: `suggestedSources()` reports `addedAs: null` before an add and the source id after; a source stored as `….git` matches an entry without `.git`; a source added in another case matches; a malformed entry, a repeated URL, and a case variant of a listed GitHub repo each throw naming the entry, while `file://` URLs keep their case |
 | `scripts/test/portal-package-routes-check.mjs` | `GET /api/packages/suggested` returns the list |
 | `scripts/test/cli-command-catalog-check.mjs` | The new command definition is valid |
-| `npm run test:portal-ui -- package-sources` (`scripts/test/portal-ui/package-sources.spec.mjs`) | With `GET /api/packages/suggested` routed to a fixture list (`page.route`, as the spec already does for other package routes) and the add answered by a fixture or a routed failure: the Suggested section lists an unadded suggestion with its description; clicking Add shows the pending row and then the added package turned on; an added suggestion leaves the section; a failed add keeps the suggestion and shows the error. No network |
+| `npm run test:portal-ui -- package-sources` (`scripts/test/portal-ui/package-sources.spec.mjs`) | With `GET /api/packages/suggested` routed to a fixture list (`page.route`, as the spec already does for other package routes) and the add answered by a fixture or a routed failure: the Suggested section lists an unadded suggestion with its description; clicking Add shows the pending row and then the added package turned on; an added suggestion leaves the section; a failed add keeps the suggestion and shows the error; an unreadable list shows the section's error, which clears once the list reads again. No network |
 
 Gate: the checks above, `scripts/test/test-cli.sh --quiet`, and `bash scripts/doctor.sh --quiet`.
 CI runs the full gate.
@@ -203,7 +206,7 @@ CI runs the full gate.
 | --- | --- |
 | A trusted provider pushes a harmful change | Suggestions are limited to providers the maintainer trusts; every install shows its confirmation, and the audit once 4qzo8h0s lands |
 | A suggested repo is renamed, deleted, or restructured | Add fails with the existing error and installs nothing; the maintainer edits the list |
-| A suggestion reads as an endorsement | The section is titled Suggested, and the install confirmation is the same as for any repo |
+| A suggestion reads as an endorsement | The section is titled Suggested Skills, and the install confirmation is the same as for any repo |
 
 ## Open questions
 
@@ -215,10 +218,17 @@ None.
 | --- | --- |
 | `docs/internal/package-sources.md` | Suggested sources: the list, `suggestedSources`, the route, and the shared add path |
 | `docs/user/reference/roborepo-cli.md` | `roborepo package source suggested` |
-| `docs/user/reference/config-control-panel.md` | The Suggested section on the Remote tab |
+| `docs/user/reference/config-control-panel.md` | The Suggested Skills section on the Remote tab |
 | `manifests/inventory/README.md` | The list's fields and how to add a suggestion |
 
 ## Decision Log
+
+- **2026-12-10: The section is titled Suggested Skills, with no description line.** Changed after
+  validation (57064353): the title names what is offered, and the line "Each install is confirmed
+  first" repeated what the install confirmation itself shows.
+- **2026-12-10: GitHub repos match without case.** Changed after validation (a13303f0): GitHub
+  ignores case in owner and repo names, so a repo added in another case counts as added, and the
+  shipped list rejects two case variants of one repo. `file://` URLs keep their case.
 
 - **2026-12-09: A suggestion's Add sends no id.** Alternatives: send the entry's `defaultId`, or
   none. None lets `addSource` derive the same `<owner>-<repo>` id the add dialog would, so there is
@@ -253,6 +263,10 @@ None.
 
 - [x] The Suggested paragraph in `docs/user/reference/config-control-panel.md` absorbed the
       Local tab's setup-steps lead-in — fixed (a59ab214)
+- [x] The plan still titled the section Suggested after 57064353 retitled it Suggested Skills and
+      dropped its description line — fixed in review (plan record and Decision Log)
+- [x] The plan described `addedAs` as exact URL equality and omitted the section's recovery redraw,
+      both changed by a13303f0 — fixed in review (plan record, Validation rows, Decision Log)
 
 ### Verification
 
@@ -265,3 +279,11 @@ None.
 - `bash scripts/doctor.sh --quiet` → passed (102 checks).
 - CI at a59ab214: Linux, macOS, and Windows passed (macOS on a retry; GitHub assigned no runner the
   first time).
+- Review 2026-12-10: `roborepo plans sync-base --base main` merged main (f39e2069) cleanly at
+  45d475a2348b7724b27330ab163648c6fb458c0e; pushed.
+- Review 2026-12-10 at 45d475a2: `node scripts/test/package-source-git-check.mjs` → ok;
+  `node scripts/test/portal-package-routes-check.mjs` → ok; `node scripts/test/cli-command-catalog-check.mjs`
+  → passed; `npm run test:portal-ui -- package-sources` → 14 passed.
+- Review Validator pass 1 at 45d475a2 (fresh-context subagent, covering a13303f0 and 57064353,
+  which landed after the last validation): 2 actionable fix findings, both plan text, fixed in the
+  plan record. No code findings; the docs already matched the code.
