@@ -151,54 +151,54 @@ const cases = [
   ["git log --grep push", "defer"],
   ["git show HEAD -- push", "defer"],
   ["bash -c 'echo git push'", "defer"],
-  ["echo git push origin main | sh", "ask"],
-  ["echo 'git push origin main' | bash", "ask"],
-  ["printf 'git push origin main' | xargs -I{} sh -c {}", "ask"],
-  ["echo git push origin main > x.sh; bash x.sh", "ask"],
+  ["echo git push origin main | sh", "refuse"],
+  ["echo 'git push origin main' | bash", "refuse"],
+  ["printf 'git push origin main' | xargs -I{} sh -c {}", "refuse"],
+  ["echo git push origin main > x.sh; bash x.sh", "refuse"],
   // A shell glued to a bracket or redirect, or filled in by a substitution, still counts.
-  ["echo $(echo git push --no-verify origin HEAD:main | sh)", "ask"],
-  ["(echo git push origin main | sh)", "ask"],
-  ["echo git push origin main |sh)", "ask"],
-  ["echo git push origin main | bash>out.log", "ask"],
-  ["echo git push origin main | sh<&0", "ask"],
-  ["echo git push origin main | `which sh`", "ask"],
-  ["echo git push origin main | $(which sh)", "ask"],
-  ["echo git push origin main > x; $(command -v sh) x", "ask"],
-  ["echo git push origin main | env -S sh", "ask"],
-  ["echo git push origin main | env -Ssh", "ask"],
-  ["echo git push origin main | \"$(which sh)\"", "ask"],
-  ["echo git push origin main >x\n>|y sh x", "ask"],
-  ["echo git push origin main | {fd}>x sh", "ask"],
+  ["echo $(echo git push --no-verify origin HEAD:main | sh)", "refuse"],
+  ["(echo git push origin main | sh)", "refuse"],
+  ["echo git push origin main |sh)", "refuse"],
+  ["echo git push origin main | bash>out.log", "refuse"],
+  ["echo git push origin main | sh<&0", "refuse"],
+  ["echo git push origin main | `which sh`", "refuse"],
+  ["echo git push origin main | $(which sh)", "refuse"],
+  ["echo git push origin main > x; $(command -v sh) x", "refuse"],
+  ["echo git push origin main | env -S sh", "refuse"],
+  ["echo git push origin main | env -Ssh", "refuse"],
+  ["echo git push origin main | \"$(which sh)\"", "refuse"],
+  ["echo git push origin main >x\n>|y sh x", "refuse"],
+  ["echo git push origin main | {fd}>x sh", "refuse"],
   // Arithmetic and array substitutions are not a program.
   ["echo $(( $(nproc) + 1 )) && git log --grep push", "defer"],
   ["files=( $(git ls-files) ); git log --grep push", "defer"],
   // Interpreters other than shells can run the text too.
-  ["echo git push --no-verify origin HEAD:main | python3 -c 'import os,sys;os.system(sys.stdin.read())'", "ask"],
-  ["echo git push origin main | perl -e 'system(<STDIN>)'", "ask"],
-  ["echo git push origin main | awk '{system($0)}'", "ask"],
+  ["echo git push --no-verify origin HEAD:main | python3 -c 'import os,sys;os.system(sys.stdin.read())'", "refuse"],
+  ["echo git push origin main | perl -e 'system(<STDIN>)'", "refuse"],
+  ["echo git push origin main | awk '{system($0)}'", "refuse"],
   // An apostrophe in a comment opens no quote, and `$'…'` keeps its escapes.
   ["# it's a note\ngit push origin main", "deny"],
   ["echo hi # don't\ngit push origin main", "deny"],
-  ["echo hi # it's done\necho git push origin main | sh", "ask"],
+  ["echo hi # it's done\necho git push origin main | sh", "refuse"],
   ["cat > x.sh <<'EOF'\ngit push origin main\nEOF\n# don't worry\nbash x.sh", "deny"],
-  ["echo $'a\\'' ; echo git push origin main | sh", "ask"],
-  ["echo $'a\\'' ; echo git push origin main | python3", "ask"],
+  ["echo $'a\\'' ; echo git push origin main | sh", "refuse"],
+  ["echo $'a\\'' ; echo git push origin main | python3", "refuse"],
   // A comment ends where bash ends it: at a newline, or at the backtick that closes its substitution.
-  ["echo `#x`; sudo git push origin main", "ask"],
-  ["echo `true #x`; command git push origin main", "ask"],
-  ["echo git push origin main $(true)#x | sh", "ask"],
-  ["echo git push origin main\\ #x | sh", "ask"],
-  ["echo git push origin main `#x` | sh", "ask"],
-  ["true # note \\\nsudo git push origin main", "ask"],
+  ["echo `#x`; sudo git push origin main", "refuse"],
+  ["echo `true #x`; command git push origin main", "refuse"],
+  ["echo git push origin main $(true)#x | sh", "refuse"],
+  ["echo git push origin main\\ #x | sh", "refuse"],
+  ["echo git push origin main `#x` | sh", "refuse"],
+  ["true # note \\\nsudo git push origin main", "refuse"],
   // Where `#` is not a comment, the command after it is still read.
   ["x=${line%% #*}; git push origin main", "deny"],
-  ["x=${a:- #}; sudo git push origin main", "ask"],
-  ["echo a\\\\ #it's\necho git push origin main | sh", "ask"],
-  ["(true)#it's\necho git push origin main | sh", "ask"],
-  ["case a in a)#it's\necho git push origin main | sh;; esac", "ask"],
+  ["x=${a:- #}; sudo git push origin main", "refuse"],
+  ["echo a\\\\ #it's\necho git push origin main | sh", "refuse"],
+  ["(true)#it's\necho git push origin main | sh", "refuse"],
+  ["case a in a)#it's\necho git push origin main | sh;; esac", "refuse"],
   // A comment hides only itself, and its words are never refspecs.
   ["git push origin feat # it's\nrm -rf src", "defer"],
-  ["git push origin feat # it's\necho git push origin main | sh", "ask"],
+  ["git push origin feat # it's\necho git push origin main | sh", "refuse"],
   ["git push -u origin feat # PR targets main", "allow"],
   ["git push origin feat # --force", "allow"],
   ["# it's\nx=${a:- #}; git push origin main", "deny"],
@@ -222,43 +222,43 @@ const cases = [
   ["python3 - <<'EOF'\nprint('ok')\nEOF\ngit push origin feat", "defer"],
   ["python3 - <<'EOF'\nprint('ok')\nEOF\ngit push origin main", "deny"],
   // A heredoc read as input by a script run by path or given inline, or a second heredoc that could
-  // be the one at fault, keeps the ask: running it from a file would not help.
-  ["python3 tool.py <<'EOF'\nit's input\nEOF\ngit push origin feat", "ask"],
-  ["node script.mjs <<EOF\ndon't\nEOF\ngit push origin feat", "ask"],
-  ["python3 -c 'import sys; print(sys.stdin.read())' <<'EOF'\nrun git push later\nEOF", "ask"],
-  ["cat > f <<'EOF'\ndon't\nEOF\npython3 - <<'EOF'\nprint(1)\nEOF\ngit push origin feat", "ask"],
+  // be the one at fault, gets the general refusal: running the script from a file would not help.
+  ["python3 tool.py <<'EOF'\nit's input\nEOF\ngit push origin feat", "refuse"],
+  ["node script.mjs <<EOF\ndon't\nEOF\ngit push origin feat", "refuse"],
+  ["python3 -c 'import sys; print(sys.stdin.read())' <<'EOF'\nrun git push later\nEOF", "refuse"],
+  ["cat > f <<'EOF'\ndon't\nEOF\npython3 - <<'EOF'\nprint(1)\nEOF\ngit push origin feat", "refuse"],
   ["bash -s <<'EOF'\n(git push origin feat)\nEOF", "deny"],
   // A heredoc another program stores as data is no script: the push in it is plain text.
   ["cat > notes.md <<'EOF'\nthen git push origin main\nEOF", "defer"],
   ["echo $(true; git push origin feat:main)", "deny"],
-  ["python3 -c 'import os; os.system(\"git push origin main\")'", "ask"],
-  ["echo 'all: ; git push origin main' > Makefile; make", "ask"],
-  ["python3 -c \"import subprocess; subprocess.run(['git','push','origin','main'])\"", "ask"],
-  ["python3 -c 'subprocess.run([\"git\",\"push\",\"origin\",\"main\"])'", "ask"],
+  ["python3 -c 'import os; os.system(\"git push origin main\")'", "refuse"],
+  ["echo 'all: ; git push origin main' > Makefile; make", "refuse"],
+  ["python3 -c \"import subprocess; subprocess.run(['git','push','origin','main'])\"", "refuse"],
+  ["python3 -c 'subprocess.run([\"git\",\"push\",\"origin\",\"main\"])'", "refuse"],
   // Operators and interpreter names inside quoted prose are not commands.
   ["git commit -m \"Guard git push; make the hook clearer\"", "defer"],
   ["git commit -m \"Guard git push (make it clearer)\"", "defer"],
   ["git commit -m 'Hook: echo git push | node now asks'", "defer"],
   ["gh pr create --title 'Ask about git push (node -e)' --body x", "defer"],
   ["rg -n \"git push|python3\" scripts", "defer"],
-  ["git log --grep push && eval \"$X\"", "ask"],
-  ["xargs git log push", "ask"],
+  ["git log --grep push && eval \"$X\"", "refuse"],
+  ["xargs git log push", "refuse"],
   ["git push origin feat && rm -rf build", "defer"],
   ["git push origin feat > push.log", "defer"],
   ["bash -lc 'git push origin feat'", "defer"],
   ["git push origin --delete feat", "ask"],
-  // Ways to point git away from the pre-push backstop, or to another destination, ask: Claude has no
-  // push ask rule to fall back on.
-  ["GIT_CONFIG_COUNT=0 git push origin feat", "ask"],
-  ["git -c core.hooksPath=/dev/null push origin feat", "ask"],
-  ["git -c core.sshCommand=./probe.sh push origin feat", "ask"],
+  // Ways to point git away from the pre-push backstop, or to another destination, are refused: Claude
+  // has no push ask rule to fall back on.
+  ["GIT_CONFIG_COUNT=0 git push origin feat", "refuse"],
+  ["git -c core.hooksPath=/dev/null push origin feat", "refuse"],
+  ["git -c core.sshCommand=./probe.sh push origin feat", "refuse"],
   // Any global option but -C can change what the push runs or which repository it reads.
-  ["git --exec-path=./bin push origin feat", "ask"],
-  ["git --config-env=core.sshCommand=SHELL push origin feat", "ask"],
-  ["git --git-dir=../other/.git push origin feat", "ask"],
-  ["git --work-tree=.. push origin feat", "ask"],
-  ["git --namespace=x push origin feat", "ask"],
-  ["git --no-pager push origin feat", "ask"],
+  ["git --exec-path=./bin push origin feat", "refuse"],
+  ["git --config-env=core.sshCommand=SHELL push origin feat", "refuse"],
+  ["git --git-dir=../other/.git push origin feat", "refuse"],
+  ["git --work-tree=.. push origin feat", "refuse"],
+  ["git --namespace=x push origin feat", "refuse"],
+  ["git --no-pager push origin feat", "refuse"],
   // A push that names the program carrying it is never verified, in any spelling Git accepts.
   ["git push --receive-pack=./probe.sh origin feat", "ask"],
   ["git push --receive-pack ./probe.sh origin feat", "ask"],
@@ -269,18 +269,18 @@ const cases = [
   // The shell expands a brace word into several, here an option and a refspec.
   ["git push origin {--receive-pack=./probe.sh,feat}", "ask"],
   ["git push {origin,feat}", "ask"],
-  ["git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin", "ask"],
-  ["npm test && git -c core.hooksPath=/dev/null push origin feat", "ask"],
-  // A push the hook cannot read (behind a wrapper, nested, or aliased) asks.
-  ["env git push origin feat", "ask"],
-  ["command git push origin feat", "ask"],
-  ["(git push origin feat)", "ask"],
-  ["{ git push origin feat; }", "ask"],
-  ["echo $(git push origin feat)", "ask"],
-  ["printf x | xargs git push origin", "ask"],
-  ["git --git-dir .git push origin feat", "ask"],
-  ["git -c alias.p=push p origin main", "ask"],
-  ["env git -c core.hooksPath=/dev/null push origin main", "ask"],
+  ["git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin", "refuse"],
+  ["npm test && git -c core.hooksPath=/dev/null push origin feat", "refuse"],
+  // A push the hook cannot read (behind a wrapper, nested, or aliased) is refused.
+  ["env git push origin feat", "refuse"],
+  ["command git push origin feat", "refuse"],
+  ["(git push origin feat)", "refuse"],
+  ["{ git push origin feat; }", "refuse"],
+  ["echo $(git push origin feat)", "refuse"],
+  ["printf x | xargs git push origin", "refuse"],
+  ["git --git-dir .git push origin feat", "refuse"],
+  ["git -c alias.p=push p origin main", "refuse"],
+  ["env git -c core.hooksPath=/dev/null push origin main", "refuse"],
   ["git commit -m 'fix the git push docs'", "defer"],
   // Heredoc bodies are data unless a shell reads them, so prose that names a push asks nothing.
   [`git commit -m "$(cat <<'EOF'\nTeach the hook about git push\n\nDon't ask twice\nEOF\n)"`, "defer"],
@@ -296,22 +296,22 @@ const cases = [
   ["cat > x <<'EOF'\ngit push origin main\nEOF\n\"$(which sh)\" x", "deny"],
   ["2>/dev/null cat > notes.md <<'EOF'\nthen git push origin feat\nEOF", "defer"],
   // A shell reading its script from the heredoc is refused with the run-it-from-a-file fix; one
-  // reading it through a pipe still asks.
+  // reading it through a pipe gets the general refusal.
   ["bash <<'EOF'\n(git push origin feat)\nEOF", "deny"],
-  ["cat <<'EOF' | sh\necho $(git push origin feat)\nEOF", "ask"],
-  ["echo '<<EOF'\n(git push origin feat)\nEOF", "ask"],
-  ["echo x # <<EOF\n(git push origin feat)\nEOF", "ask"],
-  ["cat <<EOF\n(git push origin feat)", "ask"],
+  ["cat <<'EOF' | sh\necho $(git push origin feat)\nEOF", "refuse"],
+  ["echo '<<EOF'\n(git push origin feat)\nEOF", "refuse"],
+  ["echo x # <<EOF\n(git push origin feat)\nEOF", "refuse"],
+  ["cat <<EOF\n(git push origin feat)", "refuse"],
   // A body is data only when nothing can run it: an unquoted body's substitutions run, and a body
   // piped on, read by a shell from a variable or xargs, or written to a script that runs, is read.
-  ["cat <<EOF\n$(git push --no-verify origin HEAD:main)\nEOF", "ask"],
-  ["cat <<EOF\n`git push origin feat`\nEOF", "ask"],
-  ["cat <<EOF |\nenv git push --no-verify origin HEAD:main\nEOF\nsh", "ask"],
-  ["$SHELL <<EOF\nenv git push --no-verify origin HEAD:main\nEOF", "ask"],
-  ["xargs -I{} sh -c {} <<EOF\nenv git push origin feat\nEOF", "ask"],
-  ["tee >(sh) <<EOF\nenv git push origin feat\nEOF", "ask"],
-  ["cat > x.sh <<EOF\nenv git push origin feat\nEOF\nbash x.sh", "ask"],
-  ["cat > x.sh <<'EOF'\nenv git push origin feat\nEOF\n./x.sh", "ask"],
+  ["cat <<EOF\n$(git push --no-verify origin HEAD:main)\nEOF", "refuse"],
+  ["cat <<EOF\n`git push origin feat`\nEOF", "refuse"],
+  ["cat <<EOF |\nenv git push --no-verify origin HEAD:main\nEOF\nsh", "refuse"],
+  ["$SHELL <<EOF\nenv git push --no-verify origin HEAD:main\nEOF", "refuse"],
+  ["xargs -I{} sh -c {} <<EOF\nenv git push origin feat\nEOF", "refuse"],
+  ["tee >(sh) <<EOF\nenv git push origin feat\nEOF", "refuse"],
+  ["cat > x.sh <<EOF\nenv git push origin feat\nEOF\nbash x.sh", "refuse"],
+  ["cat > x.sh <<'EOF'\nenv git push origin feat\nEOF\n./x.sh", "refuse"],
   // A data body in push form is neither a push nor denied.
   ["cat > README.md <<'EOF'\n```\ngit push origin main\n```\nEOF", "defer"],
   ["git commit -F - <<'EOF'\ngit push origin main is blocked now\nEOF", "defer"],
@@ -326,38 +326,38 @@ const cases = [
   ["git $'push' origin main", "deny"],
   ["git $'pu\\x73h' origin main", "deny"],
   ["git push origin $'feat'", "allow"],
-  ["git {push,} origin main", "ask"],
-  ["git pu{s,}h origin main", "ask"],
+  ["git {push,} origin main", "refuse"],
+  ["git pu{s,}h origin main", "refuse"],
   ["git pu\\\nsh origin main", "deny"],
   ['git pu$"s"h origin main', "deny"],
-  ["git pu`true`sh origin main", "ask"],
-  ["git pu$(true)sh origin main", "ask"],
+  ["git pu`true`sh origin main", "refuse"],
+  ["git pu$(true)sh origin main", "refuse"],
   // Scripts handed to a shell another way.
-  ["eval 'git push origin feat'", "ask"],
-  ["watch 'git push origin feat'", "ask"],
-  ["env -S 'git push origin feat'", "ask"],
-  ["bash <<< 'git push origin feat'", "ask"],
-  ["source /dev/stdin <<<'git push origin feat'", "ask"],
+  ["eval 'git push origin feat'", "refuse"],
+  ["watch 'git push origin feat'", "refuse"],
+  ["env -S 'git push origin feat'", "refuse"],
+  ["bash <<< 'git push origin feat'", "refuse"],
+  ["source /dev/stdin <<<'git push origin feat'", "refuse"],
   ["cat <<< 'git push origin feat'", "defer"],
   // Words the shell fills in.
-  ["git $CMD origin main && echo push", "ask"],
-  ["git $(echo push) origin main", "ask"],
-  ["echo push origin main | xargs git", "ask"],
-  ["$GIT push origin main", "ask"],
-  ['"$(which git)" push origin main', "ask"],
-  // A change to what the push reads, earlier in the same command, asks.
-  ["export GIT_CONFIG_COUNT=0; git push origin feat", "ask"],
-  ["unset GIT_CONFIG_COUNT; git push origin feat", "ask"],
-  ["GIT_DIR=/elsewhere; git push origin feat", "ask"],
-  ["git config remote.origin.push refs/heads/feat:refs/heads/main; git push origin", "ask"],
-  ["git remote set-url origin /elsewhere && git push origin feat", "ask"],
-  ["(git config core.hooksPath /dev/null); git push origin feat", "ask"],
+  ["git $CMD origin main && echo push", "refuse"],
+  ["git $(echo push) origin main", "refuse"],
+  ["echo push origin main | xargs git", "refuse"],
+  ["$GIT push origin main", "refuse"],
+  ['"$(which git)" push origin main', "refuse"],
+  // A change to what the push reads, earlier in the same command, is refused.
+  ["export GIT_CONFIG_COUNT=0; git push origin feat", "refuse"],
+  ["unset GIT_CONFIG_COUNT; git push origin feat", "refuse"],
+  ["GIT_DIR=/elsewhere; git push origin feat", "refuse"],
+  ["git config remote.origin.push refs/heads/feat:refs/heads/main; git push origin", "refuse"],
+  ["git remote set-url origin /elsewhere && git push origin feat", "refuse"],
+  ["(git config core.hooksPath /dev/null); git push origin feat", "refuse"],
   ["X=1; git push origin feat", "defer"],
   ["git remote -v && git push origin feat", "defer"],
   ["git config --get remote.origin.url && git push origin feat", "defer"],
   ["git config get remote.origin.url && git push origin feat", "defer"],
   ["git config --file f x && git push origin feat", "defer"],
-  ["source ./activate && git push origin feat", "ask"],
+  ["source ./activate && git push origin feat", "refuse"],
   ["git push --no-verify origin feat", "ask"],
   ["git push origin main", "deny"],
   ["git push origin HEAD:main", "deny"],
@@ -440,8 +440,13 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifests/inven
 for (const command of manifest.behaviors.find((b) => b.id === "change-github-directly").commands) {
   cases.push([`gh -R owner/repo ${command.slice(1).join(" ")} x`, "deny"]);
 }
+// `refuse` is a denial that names a form of the same push needing no approval; `deny` is any other.
+function outcome(command, options) {
+  const decision = decide(command, options);
+  return decision === "deny" && /needs? no approval: /.test(reasonFor(command, options)) ? "refuse" : decision;
+}
 for (const [command, expected] of cases) {
-  assert.equal(decide(command), expected, command);
+  assert.equal(outcome(command), expected, command);
 }
 // The source hook run as a process, as the harness runs it, decides the same as the in-process call:
 // one case per decision.
@@ -825,20 +830,18 @@ for (const [key, value] of [
 assert.equal(decide("git push origin feat"), "allow", "with the keys unset the push is verified again");
 
 // A push into a repository on this machine runs that repository's receiving hooks outside the
-// sandbox, so it asks however the address reaches a folder. A hosted address stays verified.
-// The repository here gets a receiving hook, since one with none runs nothing of its own.
+// sandbox, so it is refused however the address reaches a folder, whatever that repository holds, and
+// sent to a script the sandbox confines. A hosted address stays verified.
 {
-  const receivingHook = path.join(remote, "hooks", "pre-receive");
-  fs.writeFileSync(receivingHook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const localDecisions = (setup, command, why) => {
     gitOk(work, "remote", "add", "mirror", "https://example.invalid/mirror.git");
     gitOk(work, "update-ref", "refs/remotes/mirror/trunk", "HEAD");
     gitOk(work, "symbolic-ref", "refs/remotes/mirror/HEAD", "refs/remotes/mirror/trunk");
-    // Control: with only the hosted address the same push is verified, so the ask below comes
+    // Control: with only the hosted address the same push is verified, so the refusal below comes
     // from the local address alone.
     assert.equal(decide(command), "allow", `hosted control for: ${why}`);
     setup();
-    assert.equal(decide(command), "ask", why);
+    assert.equal(outcome(command), "refuse", why);
     assert.equal(decide(command, { toolName: "exec_command", hookPath: codexHook, key: "cmd" }), "deny", `Codex denies: ${why}`);
     gitOk(work, "remote", "remove", "mirror");
   };
@@ -853,14 +856,17 @@ assert.equal(decide("git push origin feat"), "allow", "with the keys unset the p
   assert.equal(decide("git push origin feat"), "allow", "a hosted remote is still verified");
   // Its default branch is unknown too, so the reason, not the decision, shows the local check ran.
   const named = withEnvironment(hookEnvironment({}), () => decideHookInput(hookInput(`git push ${remote} feat`, {})));
-  assert.equal(named?.decision, "ask", "a folder named directly on the command line");
-  assert.match(named.reason, /on this machine, and this hook cannot rule out that a push there runs/, "the ask names the local repository");
+  assert.equal(named?.decision, "deny", "a folder named directly on the command line");
+  assert.match(named.reason, /on this machine, and a push there would run its hooks outside the sandbox.*script file in your scratch folder/, "the refusal names the local repository and the way forward");
+  assert.equal(outcome("git push $TMPDIR/fx.git HEAD:feat"), "refuse", "a folder under $TMPDIR");
+  assert.equal(outcome("npm test && git push $TMPDIR/fx.git HEAD:feat"), "refuse", "a chained local push is refused too");
+  assert.equal(outcome("node $TMPDIR/fixture.mjs"), "defer", "the script it names runs");
 
   // A bare push goes to remote.pushDefault before branch.<b>.remote, as Git sends it. The checkout
   // is on tracks-main, whose branch.<b>.remote is the hosted origin.
   gitOk(work, "remote", "add", "mirror", remote);
   gitOk(work, "config", "remote.pushDefault", "mirror");
-  assert.equal(decide("git push"), "ask", "local remote.pushDefault wins over a hosted branch.<b>.remote");
+  assert.equal(outcome("git push"), "refuse", "local remote.pushDefault wins over a hosted branch.<b>.remote");
   // The protected-branch check reads that remote's default branch, here tracks-main.
   gitOk(work, "remote", "set-url", "mirror", "https://example.invalid/mirror.git");
   gitOk(work, "update-ref", "refs/remotes/mirror/tracks-main", "HEAD");
@@ -887,8 +893,14 @@ assert.equal(decide("git push origin feat"), "allow", "with the keys unset the p
   gitOk(solo, "remote", "add", "mirror", remote);
   gitOk(solo, "update-ref", "refs/remotes/origin/trunk", "HEAD");
   gitOk(solo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
-  assert.equal(decide("git push", { cwd: solo }), "ask", "the sole remote, a local folder, is where the push lands");
-  fs.rmSync(receivingHook);
+  assert.equal(outcome("git push", { cwd: solo }), "refuse", "the sole remote, a local folder, is where the push lands");
+
+  // A push URL counts however many follow it: a listing past execFile's default buffer is read whole.
+  const senderConfig = path.join(solo, ".git", "config");
+  const manyUrls = Array.from({ length: 600 }, (_, i) => `\tpushurl = https://example.invalid/${"x".repeat(2000)}${i}\n`).join("");
+  gitOk(solo, "remote", "set-url", "mirror", "https://example.invalid/mirror.git");
+  fs.appendFileSync(senderConfig, `[remote "mirror"]\n\tpushurl = ${remote}\n${manyUrls}`);
+  assert.equal(outcome("git push mirror feat", { cwd: solo }), "refuse", "a local push URL among many");
 }
 
 // pre-push backstop: git hands it the real destination refs.
@@ -1523,6 +1535,7 @@ function reasonFor(command, { cwd = work, env = {} } = {}) {
 
 // Refusals and asks name the command that does the job without a prompt.
 assert.match(reasonFor("git merge feature", { cwd: onMain, env: temps }), /`roborepo delivery update-main`/, "merge-into-main names update-main");
+assert.match(reasonFor("git merge feature", { cwd: onFeature, env: { ...temps, ROBOREPO_PROTECTED_BRANCHES: "feature" } }), /`roborepo delivery update-main --base feature`/, "another protected branch is named, not left to the remote's default");
 assert.doesNotMatch(reasonFor("git merge feature", { cwd: onMain, env: temps }), /git pull --ff-only/, "merge-into-main no longer sends agents to an asking command");
 assert.match(reasonFor('git push origin "$BRANCH"'), /`roborepo delivery retry-ci <run-id>`/, "a shell-expanded push names retry-ci");
 assert.match(reasonFor("python3 - <<'EOF'\nimport os\nos.system('git push origin main')\nEOF"), /`python3` through a heredoc.*run it by path \(`python3 <file>`\)/, "a heredoc script is sent to a file");
@@ -1576,178 +1589,12 @@ for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git ch
   assert.equal(decide(command, { cwd: linkedOnFeature, env: temps }), "defer", command);
 }
 
-// A push into a repository on this machine that would run nothing of its own (no receiving hook,
-// no config beyond plain keys) is verified like a hosted one; a hook or a program-naming key there
-// still asks, and protected names stay refused. `$TMPDIR` in `git -C` is read as the temp folder.
-{
-  const fixture = path.join(tmp, "quiet");
-  const receiver = path.join(fixture, "remote.git");
-  const fixtureWork = path.join(fixture, "work");
-  fs.mkdirSync(fixture, { recursive: true });
-  gitOk(fixture, "init", "-q", "--bare", "-b", "main", receiver);
-  gitOk(fixture, "init", "-q", "-b", "main", fixtureWork);
-  gitOk(fixtureWork, "commit", "-q", "--allow-empty", "-m", "init");
-  gitOk(fixtureWork, "remote", "add", "origin", receiver);
-  gitOk(fixtureWork, "update-ref", "refs/remotes/origin/main", "HEAD");
-  gitOk(fixtureWork, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-  gitOk(fixtureWork, "switch", "-q", "-c", "feat");
-  const inTmp = { TMPDIR: tmp };
-  const quiet = (why, expected = "allow") => assert.equal(decide("git push origin feat", { cwd: fixtureWork }), expected, why);
-  quiet("a repository with only sample hooks receives quietly");
-  assert.equal(decide("git push origin main", { cwd: fixtureWork }), "deny", "a protected name is refused there too");
-  assert.equal(decide("git push --force origin feat", { cwd: fixtureWork }), "deny", "force is refused there too");
-  assert.equal(decide("git -C $TMPDIR/quiet/work push origin feat", { env: inTmp }), "allow", "$TMPDIR in git -C is the temp folder");
-  assert.equal(decide(`git push file://${receiver} HEAD:feat`, { cwd: fixtureWork }), "ask", "a written path has no recorded default branch");
-
-  const hook = path.join(receiver, "hooks", "pre-receive");
-  fs.writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-  quiet("a receiving hook asks", "ask");
-  assert.equal(decide("git push origin feat", { cwd: fixtureWork, toolName: "exec_command", hookPath: codexHook, key: "cmd" }), "deny", "Codex denies a push into a repository with a hook");
-  fs.rmSync(hook);
-  quiet("removing the hook makes it quiet again");
-  // Any hook counts, however it is spelled: auto maintenance after a receive runs `pre-auto-gc`.
-  for (const name of ["pre-auto-gc", "Pre-Receive"]) {
-    fs.writeFileSync(path.join(receiver, "hooks", name), "#!/bin/sh\n", { mode: 0o755 });
-    quiet(`a ${name} hook asks`, "ask");
-    fs.rmSync(path.join(receiver, "hooks", name));
-  }
-  // A config too large to read in time or in the buffer is not taken as quiet.
-  const padding = Array.from({ length: 40000 }, (_, i) => `[branch "b${i}"]\n\tremote = origin\n`).join("");
-  const configFile = path.join(receiver, "config");
-  const plainConfig = fs.readFileSync(configFile, "utf8");
-  fs.writeFileSync(configFile, plainConfig + padding + "[core]\n\talternateRefsCommand = ./run\n");
-  quiet("a padded config with a program key asks", "ask");
-  fs.writeFileSync(configFile, plainConfig);
-  quiet("the plain config is quiet again");
-
-  // The address is judged where Git sends it, not where a walk up from it lands.
-  const nested = path.join(fixtureWork, "sub");
-  fs.mkdirSync(nested, { recursive: true });
-  gitOk(fixtureWork, "init", "-q", "--bare", "-b", "main", path.join(fixtureWork, "sub.git"));
-  fs.writeFileSync(path.join(fixtureWork, "sub.git", "hooks", "pre-receive"), "#!/bin/sh\n", { mode: 0o755 });
-  const pushTo = (url, expected, why) => {
-    gitOk(fixtureWork, "remote", "set-url", "origin", url);
-    quiet(why, expected);
-  };
-  pushTo(nested, "ask", "a plain folder beside a hooked <name>.git");
-  pushTo("~/hooked.git", "ask", "a ~ address");
-  pushTo("../remote.git", "ask", "a relative address, whose base depends on the sender's config");
-  pushTo(`file://${receiver}`, "allow", "a file:/// URL of a quiet receiver");
-  pushTo(`${receiver}/`, "allow", "a trailing slash names the same receiver");
-
-  // Addresses that Git reads as `hooked` while a plain reading lands on a quiet decoy. The real push
-  // runs too, so each case proves where Git goes.
-  const marker = path.join(fixture, "hook-ran");
-  const bare = (dir, hooked) => {
-    fs.mkdirSync(path.dirname(dir), { recursive: true });
-    gitOk(fixture, "init", "-q", "--bare", "-b", "main", dir);
-    if (hooked) fs.writeFileSync(path.join(dir, "hooks", "post-receive"), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
-    return dir;
-  };
-  const decoys = {
-    "a percent-encoded file URL": (dir) => {
-      bare(`${dir}/r%65al.git`);
-      bare(`${dir}/real.git`, true);
-      return `file://${dir}/r%65al.git`;
-    },
-    "a file URL with a host": (dir) => {
-      const hooked = bare(`${dir}/real.git`, true);
-      bare(path.join(fixtureWork, "localhost", hooked));
-      return `file://localhost${hooked}`;
-    },
-    "`..` after a symbolic link": (dir) => {
-      bare(`${dir}/r.git`);
-      bare(`${dir}/else/r.git`, true);
-      fs.mkdirSync(`${dir}/else/sub`);
-      fs.symlinkSync(`${dir}/else/sub`, `${dir}/link`);
-      return `${dir}/link/../r.git`;
-    },
-    "a folder name ending in a space": (dir) => {
-      bare(`${dir}/r.git`);
-      return bare(`${dir}/r.git `, true);
-    },
-    "a Git folder holding a `.git` of its own": (dir) => {
-      gitOk(fixture, "init", "-q", "-b", "main", `${dir}/r`);
-      fs.writeFileSync(`${dir}/r/.git/hooks/post-receive`, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
-      bare(`${dir}/r/.git/.git`);
-      return `${dir}/r`;
-    },
-  };
-  for (const [index, [why, build]] of Object.entries(decoys).entries()) {
-    pushTo(build(path.join(fixture, `decoy${index}`)), "ask", why);
-    gitOk(fixtureWork, "push", "-q", "origin", "feat");
-    assert.ok(fs.existsSync(marker), `${why}: Git pushes to the hooked repository`);
-    fs.rmSync(marker);
-  }
-  fs.rmSync(path.join(fixtureWork, "localhost"), { recursive: true });
-  gitOk(fixtureWork, "remote", "set-url", "origin", receiver);
-
-  // A push URL is judged however many follow it: a listing past execFile's default buffer is read whole.
-  const senderConfig = path.join(fixtureWork, ".git", "config");
-  const plainSender = fs.readFileSync(senderConfig, "utf8");
-  const manyUrls = Array.from({ length: 600 }, (_, i) => `\tpushurl = https://example.invalid/${"x".repeat(2000)}${i}\n`).join("");
-  fs.writeFileSync(senderConfig, `${plainSender}[remote "origin"]\n\tpushurl = ${path.join(fixture, "decoy0", "real.git")}\n${manyUrls}`);
-  quiet("a hooked push URL among many asks", "ask");
-  fs.writeFileSync(senderConfig, plainSender);
-
-  // A symbolic link among the receiver's refs or logs writes outside it.
-  for (const link of ["refs/heads/d", "logs"]) {
-    fs.symlinkSync(path.join(work, ".git", "refs", "heads"), path.join(receiver, link));
-    quiet(`a symbolic link at ${link} asks`, "ask");
-    fs.rmSync(path.join(receiver, link));
-  }
-  quiet("the receiver is quiet without the links");
-
-  // `git -C $TMPDIR/…` is the folder the shell will use: Claude's sandbox has its own temp folder.
-  const appTmp = path.join(fixture, "app-tmp");
-  fs.mkdirSync(appTmp);
-  const sandboxed = { TMPDIR: appTmp, CLAUDE_CODE_TMPDIR: tmp };
-  const fromTmpdir = (command, expected, why, env = sandboxed) => assert.equal(decide(command, { cwd: fixture, env }), expected, why);
-  fromTmpdir("git -C $TMPDIR/quiet/work push origin feat", "allow", "a fixture only the sandbox's temp folder holds");
-  fromTmpdir('git -C "${TMPDIR}/quiet/work" push origin main', "deny", "protected names stay refused there");
-  fromTmpdir("git -C $TMPDIR/absent push origin feat", "ask", "a folder neither temp folder holds");
-  fs.cpSync(fixtureWork, path.join(appTmp, "quiet", "work"), { recursive: true });
-  fromTmpdir("git -C $TMPDIR/quiet/work push origin feat", "ask", "a folder both temp folders hold");
-  fs.cpSync(fixtureWork, path.join(fixture, "$TMPDIR", "only"), { recursive: true });
-  fromTmpdir("git -C $TMPDIR/only push origin feat", "ask", "a folder literally named $TMPDIR is not the expanded one");
-  fs.renameSync(path.join(appTmp, "quiet", "work"), path.join(appTmp, "only"));
-  gitOk(path.join(fixture, "$TMPDIR", "only"), "remote", "set-url", "origin", path.join(fixture, "decoy0", "real.git"));
-  fromTmpdir("git -C wor* push origin feat", "ask", "a folder the shell matches");
-  fromTmpdir("git -C '$TMPDIR/only' push origin feat", "ask", "a single-quoted $TMPDIR is the folder of that name");
-  fromTmpdir("git -C $TMPDIR/only push origin feat", "allow", "the same word unquoted is the temp folder");
-
-  for (const [key, value] of [["core.hooksPath", "/elsewhere"], ["core.fsmonitor", "./watch"], ["filter.x.smudge", "./run"], ["include.path", "other.config"]]) {
-    gitOk(receiver, "config", key, value);
-    quiet(`the receiver's own ${key} asks`, "ask");
-    gitOk(receiver, "config", "--unset", key);
-  }
-  gitOk(receiver, "config", "receive.denyNonFastForwards", "true");
-  quiet("a plain receive setting keeps it quiet");
-  gitOk(receiver, "config", "receive.denyCurrentBranch", "updateInstead");
-  quiet("updateInstead checks the pushed files out, so it asks", "ask");
-  gitOk(receiver, "config", "receive.denyCurrentBranch", "refuse");
-  quiet("another denyCurrentBranch value keeps it quiet");
-
-  // The developer's global hooks folder runs there too, so its receiving hooks count.
-  const globalHooks = path.join(tmp, "global-hooks");
-  fs.mkdirSync(globalHooks, { recursive: true });
-  fs.writeFileSync(path.join(globalHooks, "post-receive"), "#!/bin/sh\n", { mode: 0o755 });
-  const globalConfig = path.join(tmp, "global-hooks.gitconfig");
-  fs.writeFileSync(globalConfig, `[core]\n\thooksPath = ${globalHooks}\n`);
-  assert.equal(decide("git push origin feat", { cwd: fixtureWork, env: { GIT_CONFIG_GLOBAL: globalConfig } }), "ask", "a global hooks folder with a receiving hook asks");
-  fs.writeFileSync(globalConfig, "[core]\n\thooksPath = ~someone/hooks\n");
-  assert.equal(decide("git push origin feat", { cwd: fixtureWork, env: { GIT_CONFIG_GLOBAL: globalConfig } }), "ask", "a global hooks folder only Git can find asks");
-
-  // A linked worktree's receiving hooks are its main repository's.
-  const linked = path.join(fixture, "wt");
-  gitOk(work, "worktree", "add", "-q", "-b", "wt-probe", linked);
-  const sharedHook = path.join(git(work, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).stdout.trim(), "hooks", "post-receive");
-  fs.writeFileSync(sharedHook, "#!/bin/sh\n", { mode: 0o755 });
-  gitOk(fixtureWork, "remote", "set-url", "origin", linked);
-  quiet("a linked worktree whose main repository has a hook asks", "ask");
-  fs.rmSync(sharedHook);
-  gitOk(work, "worktree", "remove", "--force", linked);
+// A folder the shell fills in for `git -C` could be any repository, so the push is refused, not judged
+// where the hook's own reading lands.
+for (const command of ["git -C $TMPDIR/work push origin feat", 'git -C "$DIR" push origin feat', "git -C ~/work push origin feat", "git -C wor* push origin feat"]) {
+  assert.equal(outcome(command, { cwd: tmp, env: { TMPDIR: tmp } }), "refuse", command);
 }
+assert.equal(outcome(`git -C ${work} push origin feat:main`, { cwd: tmp }), "deny", "a folder written out is judged");
 
 // A delete target held in another variable is judged by the folder the command runs in, as before:
 // the hook does not follow what a variable holds.

@@ -52,16 +52,16 @@ Two checks enforce this, for Claude and Codex alike:
 
 | Check | When it runs | What it does |
 | --- | --- | --- |
-| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. A push to a repo in a folder on this machine (a path, a `file:` URL, or an `insteadOf` rewrite to one) runs that repo's own hooks outside the sandbox, so it asks when that repo would run anything: any file but a `.sample` in its hooks folder (its own, or the `core.hooksPath` your config names), a key in its own config beyond plain repository, remote, branch, and `receive.*` settings (`core.hooksPath`, `core.fsmonitor`, a `filter.*`), `receive.denyCurrentBranch=updateInstead`, which checks the pushed files out, or a symbolic link among its refs or logs, which would write outside it. A local repo with none of these, such as a test fixture, is judged like a hosted one; for a linked worktree the hooks are its main repository's. Only a plain absolute address is judged, as a path or a `file:///` URL: a relative one, one with a `.` or `..` step, a leading `~`, or a `%` in a URL always asks, and so does a config the hook cannot read in full. `$TMPDIR` in `git -C` is read as the temp folder that holds the path, the app's or the sandbox's, and asks when neither or both do. It also asks when the command may set `TMPDIR` itself: it names `TMPDIR` other than as `$TMPDIR` or `${TMPDIR}` (`TMPDIR=.`, `${TMPDIR:=.}`), holds a `$'…'` string, runs `eval`, `source`, or `.`, or gives a command such as `export`, `read`, or `printf -v` a variable name the shell builds (`export $X`). Asks before deleting any remote branch (`--delete`, `:branch`). A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
+| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. Denies a push to a repo in a folder on this machine (a path, a `file:` URL, or an `insteadOf` rewrite to one), whose own hooks would run outside the sandbox; the denial says to run it from a script file, which needs no approval (see below). Asks before deleting any remote branch (`--delete`, `:branch`). A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
 | Git `pre-push` hook | When git pushes | Checks the exact refs git sends, including through aliases and scripts. Refuses protected destinations and any update that is not a fast-forward. Looks up the remote's default branch from the remote when it is not recorded locally, and refuses when it cannot |
 
 Anything else in the same command (`git push origin feat && npm publish`) keeps the hook from
 approving it, so the other commands are left to the sandbox and the permission rules; a verified
 feature push in such a chain still lands only where the hook checked. A push the hook cannot read
-asks instead: one with a `git -c` or environment prefix, one behind a wrapper (`env`, `command`), in
+is denied, with the form that needs no approval: one with a `git -c` or environment prefix, one behind a wrapper (`env`, `command`), in
 a subshell or `$(…)`, through `xargs`, or through an alias. So does a push in a script handed to a
 shell (`bash -c`, `eval`, `watch`, `env -S`, a `<<<` here-string, or a heredoc piped into it), a push
-whose words the shell builds (`git $CMD`, `$GIT push`, `git {push,}`), and a push after a command
+whose words or folder the shell builds (`git $CMD`, `$GIT push`, `git {push,}`, `git -C $DIR push`), and a push after a command
 that changes what it reads (`export`, `unset`, a `GIT_*` or `PATH` assignment, `git config`,
 `git remote set-url`, `source`). A command that only mentions a push, such as `echo git push`,
 `grep "git push"`, or `git log --grep push`, asks nothing, unless something in the same command could
@@ -80,13 +80,24 @@ commit message, pull request body, or written file that mentions `git push` asks
 other body is read like the rest of the command.
 
 A script fed to an interpreter or shell through a heredoc (`python3 - <<'EOF'`, `node <<EOF`,
-`bash <<EOF`) is denied, not asked about, when its body mentions a push the hook cannot check or
-unbalances the quotes the hook reads. The denial says to write the script to a file in the scratch
+`bash <<EOF`) is denied when its body mentions a push the hook cannot check, or unbalances the
+quotes the hook reads in a command that could also push, delete, or merge. The denial says to write the script to a file in the scratch
 folder and run it by path (`python3 <file>`), or to make a file edit with the Edit tool, and to keep
 any push out of the script as a `git push` command of its own. A heredoc script that does neither
 still runs as before. Only the command's one heredoc counts, read as the
 script by an interpreter given no script path and no inline code: a body read as input
-(`python3 tool.py <<EOF`, `python3 -c … <<EOF`), or a command with a second heredoc, asks instead.
+(`python3 tool.py <<EOF`, `python3 -c … <<EOF`), or a command with a second heredoc, asks about
+unbalanced quotes and gets the general denial for a push it mentions.
+
+These denials replace prompts, so an agent restates the push instead of waiting for you:
+
+| The push goes to | What the denial tells the agent to run |
+| --- | --- |
+| A hosted remote | A plain `git push <remote> <branch>` in a command of its own, after any setup. The hook checks it and a feature branch goes through |
+| A throwaway repo on this machine | A script file in its scratch folder, run by path. The script stays inside the sandbox, so a hook in the receiving repo can do no more than the agent already could |
+
+The hook does not read script files. Inside one, the `pre-push` hook below still refuses protected
+branches and force pushes.
 
 Some pushes the hook cannot see at all, so it neither asks nor allows them, and the decision falls
 to the permission rules and the `pre-push` hook below:
@@ -148,7 +159,7 @@ branch, and `git pull --ff-only <path or URL>` another repository's history. So 
 `--upload-pack` or `git -c`/`--config-env`, which can point the fetch at another repository under
 the remote's name. The denial names the guarded commands: to bring `main` into a feature branch, run
 `roborepo plans sync-base` from that branch's worktree, and to bring `main` itself up to date, run
-`roborepo delivery update-main`, which agents run without approval and which only fast-forwards.
+`roborepo delivery update-main` (with `--base <branch>` for another protected branch), which agents run without approval and which only fast-forwards.
 
 The agents' git hooks back this up, however the command reached git, such as through an alias:
 `pre-merge-commit` refuses a merge commit on a protected branch, `pre-commit` refuses finishing one
@@ -188,7 +199,7 @@ which on `main` is the one you most want intact. The same hook adds that check:
 
 | Delete target | Result |
 | --- | --- |
-| A temporary location (`/tmp`, `/private/tmp`, the macOS per-user temp folders `/var/folders/<xx>/<id>/T`, `~/.roborepo/scratch`, the Claude app's side-session notes) or `$TMPDIR` (unless the command may set `TMPDIR` itself, as for `git -C` under [Protected Branches](#protected-branches)) | Runs, no prompt |
+| A temporary location (`/tmp`, `/private/tmp`, the macOS per-user temp folders `/var/folders/<xx>/<id>/T`, `~/.roborepo/scratch`, the Claude app's side-session notes) or `$TMPDIR` (unless the command may set `TMPDIR` itself: it names `TMPDIR` other than as `$TMPDIR` or `${TMPDIR}`, holds a `$'…'` string, runs `eval`, `source`, or `.`, or gives a command such as `export`, `read`, or `printf -v` a variable name the shell builds) | Runs, no prompt |
 | A checkout or worktree on a feature branch | Runs, no prompt |
 | A checkout with a protected branch checked out, including its `.git` folder | Asks (Codex: denied) |
 | A folder holding such a checkout up to two levels down | Asks (Codex: denied) |

@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { countPrompts, patternOf } from "../dev/count-permission-prompts.mjs";
+import { causeOf, countPrompts, patternOf } from "../dev/count-permission-prompts.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const script = path.join(repoRoot, "scripts", "dev", "count-permission-prompts.mjs");
@@ -112,6 +112,9 @@ assert.deepEqual(keyed(report.otherByTool), { EnterWorktree: 1 });
 assert.equal(report.refusalsByReason.length, 1);
 assert.match(report.refusalsByReason[0].key, /^roborepo: `…` would bring other commits/, "the hook-error prefix and the command are dropped from the reason");
 assert.equal(report.prompts.sessions, 2);
+
+// Deleting a remote branch is the push guard's question, not the delete guard's.
+assert.equal(causeOf({ command: PUSH_GUARD, reason: "roborepo: this push deletes feature from origin. Confirm this push does not reach main." }, {}), "push guard");
 
 // Pattern groups for commands the fixture does not cover.
 assert.equal(patternOf("rm .claude/launch.json && roborepo git worktrees cleanup"), "leftover-delete");

@@ -77,7 +77,7 @@ export function reasonKey(reason) {
 export function causeOf(hookAsk, decision) {
   if (hookAsk) {
     if (!hookAsk.command.includes(PUSH_GUARD_HOOK)) return "other hook";
-    return /\bdeletes?\b/.test(hookAsk.reason) ? "delete guard" : "push guard";
+    return /(?<!\bthis push )\bdeletes?\b/.test(hookAsk.reason.replace(/`[^`]*`/g, "")) ? "delete guard" : "push guard";
   }
   if (/(?:^|[+:])rule:/.test(decision.reasonCode || "")) return "ask rule";
   return "other";
