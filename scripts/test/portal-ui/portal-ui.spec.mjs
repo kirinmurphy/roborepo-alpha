@@ -70,7 +70,7 @@ test.describe("Agents page", () => {
     const modal = page.locator("dialog#config-modal");
     await expect(modal).toBeVisible();
     await expect(modal.locator("#modal-title")).toHaveText("Development Planning Lifecycle");
-    await expect(modal.locator(".package-contents-summary")).toHaveText("7 skills · 1 rules fragment · 2 hooks files");
+    await expect(modal.locator(".package-contents-summary")).toHaveText("7 skills · 1 rules fragment · 3 hooks files");
     await expect(modal.locator(".package-contents-label")).toHaveText(["/plan-suite-init", "/plan-write", "/plan-promote", "/plan-execute", "/plan-review", "/plan-close", "/plan-archive", "Rules", "Hooks"]);
     // Every row that loads context shows its own cost: a skill's when-loaded size, the rules
     // fragment's startup size. A hooks file loads nothing into context, so its row shows none.

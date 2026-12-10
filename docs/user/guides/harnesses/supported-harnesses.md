@@ -182,7 +182,7 @@ secret files. Nothing else is restricted.
 | System | How files are hidden | What is hidden |
 | --- | --- | --- |
 | macOS | `sandbox-exec`, built in | Every file the rule names, anywhere on the disk |
-| Linux with bubblewrap (`bwrap`) | Covered by empty files. Not yet run on a real Linux machine | The current repo, with any repo around it (except `node_modules`), and the credential folders |
+| Linux with bubblewrap (`bwrap`) | Covered by empty files | The current repo, with any repo around it (except `node_modules`), and the credential folders |
 | Linux without it, Windows | Not hidden: a command that names one is refused | A script that opens the file itself can still read it. `roborepo doctor --installed` warns |
 
 What you may notice:
