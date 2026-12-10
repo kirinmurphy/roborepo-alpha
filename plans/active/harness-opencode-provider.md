@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Fix review pass 6's findings listed under Review, push, and run pass 7; then watch CI and submit
+next_action: Run review pass 7 and fix what it finds; then watch CI and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -610,10 +610,10 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] `harness withdraw` left RoboRepo's slash commands in the harness's commands folder — fixed (79d3e944)
 - [x] The `roborepo-support` skill named only Claude and Codex — fixed (79d3e944)
 
-- [ ] Telemetry did not recognize OpenCode's tool names, so test runs, edits, reads, and MCP calls went uncounted
-- [ ] Denied commands passed in more shell forms (`-ce`, escapes in printed text, `rm>log`, `roborepo run`, `npm exec`)
-- [ ] `harness withdraw codex` said hooks and permissions stayed when it had removed them
-- [ ] The telemetry, CLI, and Claude hooks references left OpenCode out
+- [x] Telemetry did not recognize OpenCode's tool names, so test runs, edits, reads, and MCP calls went uncounted — fixed (b671c614)
+- [x] Denied commands passed in more shell forms (`-ce`, escapes in printed text, `rm>log`, `roborepo run`, `npm exec`) — fixed (b671c614)
+- [x] `harness withdraw codex` said hooks and permissions stayed when it had removed them — fixed (b671c614)
+- [x] The telemetry, CLI, and Claude hooks references left OpenCode out — fixed (b671c614)
 
 ### Verification
 
@@ -631,6 +631,9 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Decision Log
 
+- 2026-12-10 (agent): The plugin gives hooks and telemetry Claude's tool names (`shell` is `Bash`, an MCP tool
+  `<server>_<tool>` is `mcp__<server>__<tool>`, split by the configured server names). Alternative: teach capture OpenCode's names.
+  Reason: every sidecar hook already expects Claude-shaped input, so one translation serves them all.
 - 2026-12-10 (agent): With a shell that reads its input in a command, all text `echo` or `printf` prints there counts as its
   script. Alternative: follow which command feeds which. Reason: it errs toward refusing, and needs no pipe tracking.
 - 2026-12-10 (agent): One check (`harnessInstalled`) decides whether RoboRepo may write to a harness: its home exists and its
