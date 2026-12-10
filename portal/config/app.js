@@ -543,7 +543,7 @@ function nameConflictNote(ignored, inUse) {
   const tabLabel = (name) => packageData.tabs.find((tab) => tab.id === sourceTabOf(name.split("/")[0]))?.label;
   const [ignoredTab, inUseTab] = [tabLabel(ignored), tabLabel(inUse)];
   const other = [ignoredTab === inUseTab ? "another" : "a", inUseTab, "package"].filter(Boolean).join(" ");
-  return `Name conflict: ${["this", ignoredTab, "package"].filter(Boolean).join(" ")} has the same name as ${other}. RoboRepo is using ${inUse} and ignoring this one. To switch, run: roborepo package install ${ignored}`;
+  return `Name conflict: ${["this", ignoredTab, "package"].filter(Boolean).join(" ")} has the same name as ${other}. RoboRepo is using ${inUse} and ignoring this one. To switch, turn that one off, then run: roborepo package install ${ignored}`;
 }
 
 function handlePackageAction(kind, item) {

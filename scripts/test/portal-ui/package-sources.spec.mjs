@@ -505,7 +505,7 @@ test("cards show each state the package view reports", async ({ page }) => {
 
 
     await page.getByRole("tab", { name: /Local/ }).click();
-    await expect(card(page, "local/stshadow").locator(".package-state-note")).toHaveText("Name conflict: this Local package has the same name as a Remote package. RoboRepo is using stshade/stshadow and ignoring this one. To switch, run: roborepo package install local/stshadow");
+    await expect(card(page, "local/stshadow").locator(".package-state-note")).toHaveText("Name conflict: this Local package has the same name as a Remote package. RoboRepo is using stshade/stshadow and ignoring this one. To switch, turn that one off, then run: roborepo package install local/stshadow");
     const gone = card(page, "stfolder/stgone");
     await expect(gone.locator(".package-state-note")).toContainText("Can't be found: ");
     await gone.getByRole("button", { name: "Remove stfolder/stgone" }).click();
