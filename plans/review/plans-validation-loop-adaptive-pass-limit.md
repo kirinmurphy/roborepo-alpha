@@ -262,10 +262,18 @@ None: every check in Validation ran and passed.
 - [x] `/plan-execute` on a plan in `review/` is told to fix every unchecked finding, including a held one the user has not answered (`plan-execute/SKILL.md`, Review Findings) — fixed in review (f38678f9)
 - [x] A hold made by `/plan-review` is not saved with its passes and attempted fixes, so a later run can lose it (`plan-review/SKILL.md`, step 5) — fixed in review (f38678f9)
 - [x] `/plan-review` never says the user's answer ends a hold, so an answered requirement can stay held (`plan-review/SKILL.md`, steps 5 and 6b) — fixed in review (fd17d5ac)
-- [ ] `/plan-review` does not escalate a finding that depends on a held requirement, so `/plan-execute` can fix it before the answer (`plan-review/SKILL.md`, step 5)
+- [x] `/plan-review` does not escalate a finding that depends on a held requirement, so `/plan-execute` can fix it before the answer (`plan-review/SKILL.md`, step 5) — fixed in review (a7e9952c)
 
 ### Verification
 - Validation: clean on pass 3 at c2b562bd (fresh-context subagents), after the user changed the rule to hold a failing requirement while the loop continues. The passes reviewed the whole diff, including the earlier commits. Two optional `note` items were left as they are.
 - Checks at c2b562bd: `node scripts/test/plan-suite-skills-check.mjs` → ok; `node scripts/cli/main.mjs skill render-commands --check` → 0 files changed; `node scripts/cli/main.mjs doctor` → 103 checks passed; `npm run check:prose` → 3/3 passed.
 - CI at c2b562bd: Ubuntu, macOS, and Windows jobs passed. Main was then merged in without conflicts as cca9ddfd, touching none of this plan's files; the checks above pass there too. CI at cca9ddfd had not finished when the plan was submitted, so review confirms it.
 - Superseded: the first version, which ended the loop at a failing requirement, validated clean on pass 1 at 9901802a and passed CI at 3f3fd915.
+- Review: main (67a587a1) merged in without conflicts as 8d31739c. Review Validator passes 1–4 each found one `actionable` `fix` finding, all fixed above; pass 5 was clean at a7e9952c (fresh-context subagents). Two optional `note` items were left as they are.
+- Checks at a7e9952c: `node scripts/test/plan-suite-skills-check.mjs` → ok; `node scripts/cli/main.mjs skill render-commands --check` → 0 files changed; `npm run check:prose` → 5/5 passed.
+- CI at a7e9952c: Ubuntu, macOS, and Windows jobs passed (run 48630526950).
+
+### Result
+- Status: complete
+- Reviewed implementation commit: a7e9952cf5bff3834a6aa3ef85876fc296b09037
+- Base commit: 67a587a1cb5452d062116e40ecfd228224605901
