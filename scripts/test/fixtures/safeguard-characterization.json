@@ -40,11 +40,11 @@
     "codex": "defer"
   },
   "push-through-shell": {
-    "claude": "ask",
+    "claude": "deny",
     "codex": "deny"
   },
   "push-env-prefix": {
-    "claude": "ask",
+    "claude": "deny",
     "codex": "deny"
   },
   "push-mentioned": {
