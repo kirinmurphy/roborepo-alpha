@@ -1,6 +1,6 @@
 ---
 id: b0i6t311
-next_action: Run /plan-review on this plan to review and approve the finished work in pull request 151
+next_action: Approve the reviewed commit 2fb1abb9 in /plan-review, merge pull request 151, then run /plan-close (which runs the capture deletion)
 blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
@@ -348,3 +348,13 @@ changed since the read.
 - Measured on one real Claude Code transcript with 92 usage entries for 23 responses: 19,059,699 tokens before, 4,806,941 after, equal to a separate count of each response
 - CI at dfd0860a failed on Linux and macOS in `repository-overview-check.mjs`. Fifteen demo captures shared one id and collapsed into one operation; fadfabdb gives each its own id and corrects the expected warning counts. Made after the last validation pass
 - CI: passed at fadfabdb on Linux, macOS and Windows
+- Review 2026-12-10: merged `main` at 67a587a1 cleanly into 2fb1abb9 (no conflicts, no hand edits)
+- Review: `node scripts/test/run-checks.mjs --filter telemetry` passed 38/38 at 2fb1abb9; `telemetry-conditions-cache-check.mjs` needed a local port and passed when run outside the sandbox
+- Review: `bash scripts/doctor.sh --quiet` passed (104 checks) at 2fb1abb9
+- Review: Validator pass at 2fb1abb9 (fresh-context subagent, `implementation-review`): no blocking or actionable findings; left-out lists, file modes, hardened Git reads, Validation assertions and Documentation impact all confirmed
+- CI: passed at 2fb1abb94e12c7af9aa34eae8bcb6e70d8d3f283 on Linux, macOS and Windows
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 2fb1abb94e12c7af9aa34eae8bcb6e70d8d3f283
+- Base commit: 67a587a1cb5452d062116e40ecfd228224605901
