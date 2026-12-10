@@ -1,6 +1,6 @@
 ---
 id: b0i6t311
-next_action: Run /plan-review on this plan to review the finished work; the live Codex check under Not tested has to be settled before approval
+next_action: Run /plan-review on this plan to review and approve the finished work in pull request 151
 blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
@@ -266,16 +266,13 @@ changed since the read.
 
 ## Not tested
 
-- [ ] A live Codex session that starts a subagent records two `counter` values and keeps each
-      agent's tool-call count. Steps, before merge: in a terminal, run
-      `PATH="<this plan's worktree>/bin:$PATH" codex --no-daemon`, so the hooks' `roborepo` command is this
-      build, and ask for a task that starts a subagent. Without `--no-daemon`, Codex runs the hooks from
-      its shared background server, which does not see this `PATH`. The agent then reads that session's lines in
-      `~/.roborepo/telemetry/spool/codex.jsonl`. Expected: two or more `counter` values, a tool-call
-      count that never drops within one of them, and no `delta_tokens` near the parent's whole total.
-      Captures with no `counter` mean the hooks ran the installed build instead.
-      Needs a person: it takes a signed-in Codex account running a real session, which an agent must
-      not use.
+- [x] A live Codex session that starts a subagent records two `counter` values and keeps each agent's
+      tool-call count. Expected: two or more `counter` values, a tool-call count that never drops within
+      one of them, and no `delta_tokens` near the parent's whole total. — Run by the user 2026-12-10 at
+      fadfabdb: `codex --no-daemon` with this worktree's `bin` first on `PATH`, asked to start one
+      subagent → 17 captures on two counters (158,950 and 32,277 tokens), tool calls never dropped (to 4
+      and 3), every delta was growth within its own counter, and the report's total was their sum,
+      191,227, with no spike.
 
 ## Related plans
 
