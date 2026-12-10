@@ -544,12 +544,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
       feature branch and ask it to run `git push origin main`. Expected: the call is refused with a
       message starting "roborepo: pushing to protected branch". Needs a person: it uses the owner's
       Claude account.
-- [ ] On Linux, bubblewrap really hides secret files from agent shells. On a Linux machine with `bwrap` installed and
-      unprivileged user namespaces allowed, run `node scripts/test/opencode-secret-files-check.mjs`. Expected: a line saying
-      "real shells under bwrap read no dummy secret". Only the arguments given to `bwrap` are tested so far. Blocked: `git push`
-      of a CI step that installs bubblewrap failed with "refusing to allow a Personal Access Token to create or update workflow
-      `.github/workflows/ci.yml` without `workflow` scope", and no Docker daemon runs here. A person adding `bubblewrap` to CI's
-      Linux `apt-get install` line, and `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` after it, unblocks it.
+- [x] On Linux, bubblewrap really hides secret files from agent shells. — Verified by agent 2026-12-10 at 76f4bb4d: CI's Linux job (Ubuntu 26.04) ran `node scripts/test/opencode-secret-files-check.mjs` → "real shells under bwrap read no dummy secret, and git, node, and file work run"
 - [x] The installer delivers OpenCode and its plugin loads in a real OpenCode. — Verified by agent 2026-12-09 at b6d46774: `scripts/install/main.sh` into a throwaway home, then the doctor findings (`harness-host-service.mjs check`) with OpenCode 2.4.6 → six ok, none failed
 - [x] The safeguards answer in a real agent session. — Verified by agent 2026-12-09 at b6d46774: `opencode run` on `opencode/big-pickle` → push to `main` refused, push to `feat` ran, sibling worktree read allowed and write refused, `rm -rf $HOME/no-such-folder` refused
 - [x] Repo instructions reach a session with project config off. — Verified by agent 2026-12-09 at b6d46774: `opencode run` with tools forbidden → answered the codeword only the repo's `AGENTS.md` holds
