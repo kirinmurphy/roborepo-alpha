@@ -151,7 +151,7 @@ What a Local or Remote card shows:
 | Its source now points at another repo | "Its source now points at a different repo", and no **Update** |
 | Its source no longer offers it | "No longer offered by its source"; the installed copy keeps working |
 | Installed but can't be found | Under Needs Attention: "Can't be found", the reason, and **Remove** |
-| Another source's package with the same id is in use | Under Needs Attention: "Hidden by `<source>/<id>`" |
+| Another source's package with the same id is in use | Under Needs Attention: "Name conflict", which package is in use, and how to switch to this one |
 | Two sources offer the same id and none is installed | Under Needs Attention, one card per source: "Shares its id with …", and **Install** to choose that one |
 | On, but some of its pieces did not land | **Partly installed**; hover the badge for what is missing |
 | On, but something refuses one of its pieces, such as a harness's own skill of the same name | **Blocked**; hover the badge for the reason. RoboRepo leaves the harness's own skill alone |
@@ -626,11 +626,16 @@ temporary files. Each entry names what cleans it up:
 
 | Location | For | Cleaned up by |
 | --- | --- | --- |
-| `/tmp`, `/private/tmp` (includes Claude's session scratchpad and sandbox `TMPDIR`), and the macOS per-user temp folders `/private/var/folders/<xx>/<id>/T` | Claude, Codex | The operating system. The cache folders beside `T` are not listed: macOS does not age them out |
+| `/tmp`, `/private/tmp` (includes Claude's session scratchpad and sandbox `TMPDIR`) | Claude, Codex | The operating system |
+| The macOS per-user temp folders `/private/var/folders/<xx>/<id>/T` | Codex | The operating system. The cache folders beside `T` are not listed: macOS does not age them out |
 | `~/.roborepo/scratch` | Claude, Codex | `roborepo scratch`: folders unchanged for 14 days, or past 500 MB |
 | `~/Library/Application Support/Claude/side-session-notes` (the Claude app's hand-over notes between side sessions) | Claude | A Claude session-start hook: folders unchanged for 14 days, or past 500 MB |
 
-Reading, writing, editing, and deleting in them never prompts, while `read-files`/`write-files` and
+The macOS per-user temp folder is not listed for Claude: every app you run keeps files there, and
+Claude's sandbox points `TMPDIR` under `/tmp` instead. Claude's file tools ask before using it, and
+its sandboxed shell commands cannot write to it.
+
+Reading, writing, editing, and deleting in a location listed for the harness never prompts, while `read-files`/`write-files` and
 `read-scope`/`write-scope` stay `allow`. The `read-secrets` denylist still applies inside them.
 Changes to the list take effect after the next render (`roborepo update`, or a
 permission change in the panel); the repository boundary is checked on every tool call, so it needs

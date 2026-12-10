@@ -51,6 +51,7 @@ import {
 } from "./repositories.mjs";
 import { loadRegistry, updateRegistry, recordDiscoveryIfKnown, resolveRepositoryScope, listedRepositoryIds } from "../../modules/repositories/index.mjs";
 import { createRepositoryOverviewService } from "./repository-overview.mjs";
+import { createPullRequestStatuses } from "./repository-pull-requests.mjs";
 import { MOCK_FIRST_RUN_VIEWS_ENABLED, mockHomeOverview } from "./mock-home.mjs";
 import { buildTelemetryRepositoryProjection, fixtureTelemetryRepositories, homeTelemetryProjection } from "./telemetry-repository-overview.mjs";
 import { previewRepositoryWorktree, removeRepositoryWorktree, stopRepositoryWorktreeServers } from "./worktree-cleanup.mjs";
@@ -804,6 +805,7 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
     loadPlanCloseEnabled: () => packageStatusSummary("plan-suite").enabled,
     loadMockHomeOverview: mockHomeOverview,
     mockHomeEnabled: MOCK_FIRST_RUN_VIEWS_ENABLED,
+    pullRequestStatuses: createPullRequestStatuses(),
     loadTelemetry: () => homeTelemetryProjection({
       enabled: readTelemetryState().enabled === true,
       projection: loadTelemetryRepositoryProjection(),
@@ -1289,10 +1291,13 @@ export function reconcileTelemetryRepositories() {
   const sig = `${spoolSignature()}|${registrySignature()}`;
   if (_telemetryReconcileSig === sig) return;
   _telemetryReconcileSig = sig;
-  const seen = new Set(); // repository_id
+  // repository_id -> its newest session event. Dating the evidence by this scan instead would keep
+  // every repository in the spool "seen today", so none of them could ever age out.
+  const seen = new Map();
   for (const event of readSpoolEventsCached()) {
     const id = event?.repo?.repository_id;
-    if (id) seen.add(id);
+    const at = Date.parse(event?.ts);
+    if (id && Number.isFinite(at)) seen.set(id, Math.max(at, seen.get(id) ?? at));
   }
   if (seen.size === 0) return;
   try {
@@ -1300,8 +1305,8 @@ export function reconcileTelemetryRepositories() {
       stateRoot,
       mutate: (registry) => {
         let changed = false;
-        for (const id of seen) {
-          if (recordDiscoveryIfKnown(registry, id, { source: "telemetry", evidence: "telemetry-session", confidence: id.startsWith("git:") ? "high" : "medium" })) changed = true;
+        for (const [id, at] of seen) {
+          if (recordDiscoveryIfKnown(registry, id, { source: "telemetry", evidence: "telemetry-session", confidence: id.startsWith("git:") ? "high" : "medium", seenAt: new Date(at).toISOString() })) changed = true;
         }
         return changed;
       },

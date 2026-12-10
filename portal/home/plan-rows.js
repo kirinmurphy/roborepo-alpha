@@ -1,8 +1,9 @@
 import { portalFillSlots as fill, portalMiddleEllipsis, portalTpl as tpl } from "/portal/shared/api.js";
 import { planCompletion } from "/portal/plans/plan-completion.js";
+import { pullRequestStatus } from "./pull-request-status.js";
 
 // What a matched plan hands the shared checkout row (buildRootSection's `identity`): the plans glyph,
-// and the title, completion, and next action in place of the branch label. Everything else on the
+// and the title, completion, pull request, and next action in place of the branch label. Everything else on the
 // row — Git warning, port, Links, worktree dropdown — still comes from the checkout. Once the worktree
 // has merged, a Close action says so itself, so the row drops its merged badge.
 export function matchedPlanIdentity(plan, checkout, { nextAction = null, onOpenPlan, onCopyPrompt } = {}) {
@@ -11,7 +12,9 @@ export function matchedPlanIdentity(plan, checkout, { nextAction = null, onOpenP
   const closes = nextAction?.command === "plan-close";
   node.append(planItem(plan, onOpenPlan, { showCompletion: !closes }));
   const closesMerged = closes && checkout.worktreeState === "landed";
-  if (nextAction) node.querySelector("[data-slot=controls]").append(nextActionButton(plan, nextAction, { merged: closesMerged, onCopyPrompt }));
+  const controls = node.querySelector("[data-slot=controls]");
+  if (checkout.pullRequest) controls.append(pullRequestStatus(checkout.pullRequest));
+  if (nextAction) controls.append(nextActionButton(plan, nextAction, { merged: closesMerged, onCopyPrompt }));
   return { glyph: "plans", label: "Plan", node, hideWorktreeBadge: closesMerged };
 }
 

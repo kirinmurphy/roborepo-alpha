@@ -1,6 +1,6 @@
 ---
 name: plan-execute
-description: Use when starting, resuming, or fixing the implementation of a prepared repository plan. Accepts a plan in ready, active, or review. From ready it will create or safely reuse an isolated worktree and commit the start transition; in active it resumes in the recorded worktree; in review it fixes only the findings review sent back. It implements every in-scope unblocked objective without milestone check-ins, logs autonomous decisions, queues blocked questions for the end, then runs a validation loop in which a fresh-context validator checks the work and the agent fixes what it finds until a pass is clean or the eight-pass cap is reached, and moves the plan to review once that loop has ended, the completion preflight passes, and CI on the pull request is not blocked. Safe to rerun across sessions. Do not use for preparing a backlog plan (plan-promote), the human review or approval (plan-review), post-merge closure (plan-close), archiving (plan-archive), or implementation without an existing plan.
+description: Use when starting, resuming, or fixing the implementation of a prepared repository plan. Accepts a plan in ready, active, or review. From ready it will create or safely reuse an isolated worktree and commit the start transition; in active it resumes in the recorded worktree; in review it fixes only the findings review sent back. It implements every in-scope unblocked objective without milestone check-ins, logs autonomous decisions, queues blocked questions for the end, then runs a validation loop in which a fresh-context validator checks the work and the agent fixes what it finds until a pass is clean or a pass limit ends the loop (eight passes, extended to twelve only while passes still find blocking defects), and moves the plan to review once that loop has ended, the completion preflight passes, and CI on the pull request is not blocked. Safe to rerun across sessions. Do not use for preparing a backlog plan (plan-promote), the human review or approval (plan-review), post-merge closure (plan-close), archiving (plan-archive), or implementation without an existing plan.
 ---
 
 # Plan Execute
@@ -233,10 +233,11 @@ the Validator, and the record it leaves in `## Review`; the rubric the Validator
 - Findings carry `implementation-review`'s severity and class. Here an `escalate` finding becomes
   an Open Questions entry, and a `base` failure, which is recorded and never blocks, is not a
   finding.
-- **Never run the submit transition until the loop has ended:** a pass reports no `blocking` or
-  `actionable` `fix` findings, or the eight-pass cap is reached. The cap limits passes only: the
-  last pass's findings are fixed like any other's, and the run continues, recording that those fixes
-  were not revalidated.
+- **Never run the submit transition until the loop has ended** at a clean pass or a limit in
+  `references/validation-loop.md` step 6: soft limit 8 (past it, only a `blocking` `fix` finding earns
+  another pass) or hard ceiling 12. A limit caps passes, never fixes; record which ended the loop and
+  that the last fixes were not revalidated. A requirement `blocking` on three consecutive passes is
+  held: it becomes an `escalate` finding, and the loop continues on everything else.
 - Push each pass's fixes once committed. A pass never waits for CI.
 
 ## Implementation Completion
@@ -279,11 +280,11 @@ Mark ready rule, after [references/pr-feedback.md](references/pr-feedback.md) ha
 
 A plan in `review/` returns here only to fix what review recorded.
 
-1. Read `## Review` in the plan. The unchecked items under `### Findings` are the work;
-   nothing else is in scope. `/plan-review` fixes every finding whose fix is clear in its own
-   session, so what reaches here is what the user chose to send to a separate session, usually after
-   deciding an escalated question. A finding marked `fixed in review` is already resolved; leave it
-   as it is.
+1. Read `## Review` in the plan. The unchecked items under `### Findings` are the work; nothing else
+   is in scope. `/plan-review` fixes clear findings itself, so what reaches here is what the user sent
+   to a separate session. Do not fix an escalated finding, such as a held requirement, that the user
+   has not answered: leave it unchecked, with an Open Questions entry, and ask in the final batch.
+   A finding marked `fixed in review` is already resolved; leave it as it is.
 2. Fix each finding within the plan's existing requirements, with the same verification discipline
    as the Implementation Workflow, including its environment step (reuse a server running from the worktree only while it runs the current code; restart a stale one) and the behavioral evidence handoff, then run the Validation Loop over the result.
 3. Check each fixed finding off and add its resolution after a dash, for example
@@ -435,8 +436,7 @@ A run is complete when:
 
 - every in-scope, unblocked objective has been implemented;
 - acceptance criteria have been evaluated;
-- the Validation Loop ended on a pass with no `blocking` or `actionable` `fix` findings, or at its
-  cap with the last pass's findings fixed, and says so;
+- the Validation Loop ended clean, or at a named pass limit with the last pass's findings fixed;
 - targeted verification has passed or failures are explained;
 - required broader verification has been run when practical;
 - autonomous decisions are in the Decision Log;

@@ -168,7 +168,8 @@ function bucketOf(platform, id) {
 // The manifest's temporaryLocations for the harness the context names: the one list of folders
 // agents use for temporary files, each with a cleanup, so reading and writing there never needs a
 // prompt. TMPDIR joins it because it is a system temp folder whose path differs per process (a
-// sandbox may point it elsewhere).
+// sandbox may point it elsewhere), unless the list gives that folder to other harnesses only: on
+// macOS the hook's own TMPDIR is the per-user folder every app shares, which is not listed for Claude.
 //
 // An entry that is the home folder, a folder that holds it, or `/` is not a temporary folder at
 // all: honoring it would allow every write under the home folder. Neither is one that holds a
@@ -176,10 +177,15 @@ function bucketOf(platform, id) {
 // an entry is ignored.
 function temporaryLocations(platform, context, home) {
   const expandHome = (p) => (p === '~' ? home : p.startsWith('~/') ? path.join(home, p.slice(2)) : p)
+  const listed = platform?.manifest.temporaryLocations ?? []
+  const isOwn = (location) => (location.harnesses ?? []).includes(context.temporaryLocationsFor)
+  const tmpdir = realpath(os.tmpdir())
+  const holdsTmpdir = listed.filter((location) => (location.paths ?? [])
+    .some((folder) => typeof folder === 'string' && inLocation(realpath(expandHome(folder)), tmpdir)))
   return [
-    os.tmpdir(),
-    ...(platform?.manifest.temporaryLocations ?? [])
-      .filter((location) => (location.harnesses ?? []).includes(context.temporaryLocationsFor))
+    ...(holdsTmpdir.length && !holdsTmpdir.some(isOwn) ? [] : [os.tmpdir()]),
+    ...listed
+      .filter(isOwn)
       .flatMap((location) => location.paths ?? [])
       .filter((folder) => typeof folder === 'string')
       .map(expandHome)
