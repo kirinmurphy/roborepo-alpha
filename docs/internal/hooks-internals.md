@@ -62,7 +62,8 @@ permission manifest only from the hook snapshot in `~/.roborepo/hook-snapshot/`
 Git said it found nothing (exit 1 by default, 2 for `git remote get-url`, and the messages
 `not a git repository`, `must be run in a work tree`, `cannot use bare repository`, `No such ref`,
 read with `LC_ALL=C`), or when the folder is missing or lies in no repository (a walk up the real
-path for `.git` or a bare repository's `HEAD`, `objects`, and `refs`; `GIT_DIR` counts as one). Any
+path for `.git` or a bare repository's `HEAD`, `objects`, and `refs`; `GIT_DIR` counts as one, and a
+`.git` file whose `gitdir:` target is gone does not, since Git versions word that error differently). Any
 other failure throws `GitReadFailure`, so a caller that forgets about failure stops the command. The
 throw is caught only where a simple command is judged: around `classifyPush` in `classifyCommand`,
 and around each Git-reading judgment in `judgeCommand`. There `gitReadFailed` turns it into that

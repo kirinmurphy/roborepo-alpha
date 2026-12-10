@@ -184,6 +184,10 @@ for (const command of ["git push origin main", "git push origin HEAD:master", "g
   assert.equal(decide(command, { env: failing }), "deny", `failing Git keeps the deny: ${command}`);
 }
 assert.equal(decide("git push origin release", { env: { ...failing, ROBOREPO_PROTECTED_BRANCHES: "release" } }), "deny", "failing Git keeps the deny for a configured protected name");
+// A leftover worktree folder is no repository, whatever words a Git version uses for it.
+for (const command of ["rm f", "git merge side", "git switch side"]) {
+  assert.equal(decide(command, { cwd: leftover, env: failing }), "defer", `failing Git in a leftover worktree folder: ${command}`);
+}
 // A Git that is missing from PATH cannot read the branch either.
 assert.equal(decide("rm f", { env: { PATH: noGitDir } }), "ask", "missing Git asks");
 // Output past the buffer is no stall: a retry gives the same overflow.

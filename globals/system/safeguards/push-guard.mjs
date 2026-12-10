@@ -505,17 +505,31 @@ function git(cwd, args, { emptyStatus = 1 } = {}) {
 
 // Whether `cwd` lies in a repository, read from the files alone so it needs no Git: a `.git` entry in it
 // or a folder above it, or a bare repository (HEAD, objects, and refs together). GIT_DIR names one
-// from anywhere.
+// from anywhere. A `.git` file whose `gitdir:` target is gone (a leftover worktree folder) is none:
+// Git versions word that error differently, so it is not left to NOTHING_FOUND.
 function inRepository(cwd) {
   if (process.env.GIT_DIR) return true
   let dir = realDirectory(cwd)
   for (;;) {
-    if (fs.existsSync(path.join(dir, '.git'))) return true
+    const dotGit = path.join(dir, '.git')
+    if (fs.existsSync(dotGit)) return !fs.statSync(dotGit).isFile() || gitfileTargetExists(dir, dotGit)
     if (['HEAD', 'objects', 'refs'].every((name) => fs.existsSync(path.join(dir, name)))) return true
     const parent = path.dirname(dir)
     if (parent === dir) return false
     dir = parent
   }
+}
+
+// Whether the folder a `.git` file names (`gitdir: <path>`, relative to the file's folder) exists. A
+// file that names none counts as existing, so an unreadable one still stops the command.
+function gitfileTargetExists(dir, dotGit) {
+  let target
+  try {
+    target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'))?.[1]
+  } catch {
+    return true
+  }
+  return !target || fs.existsSync(path.resolve(dir, target))
 }
 
 // The answer for `command` when a Git read it needed failed: a deny that asks for a retry after a
