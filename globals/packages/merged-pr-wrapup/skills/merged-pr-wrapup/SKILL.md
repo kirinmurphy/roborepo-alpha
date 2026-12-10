@@ -1,6 +1,6 @@
 ---
 name: merged-pr-wrapup
-description: Shared post-merge steps and cleanup that /quick-change-close and /plan-close load after a pull request has merged. Runs `roborepo delivery update-main`, `roborepo delivery post-merge`, and `roborepo delivery wrap-up` in order, settles the checks that had to wait for the merge, explains each refusal with what to do, and says whether the session is safe to archive. Do not use on its own to choose between a quick change and a plan, for pull requests that are still open, or for merging a pull request.
+description: Shared post-merge cleanup and checks that /quick-change-close and /plan-close load after a pull request has merged. Runs `roborepo delivery update-main`, `roborepo delivery post-merge`, and `roborepo delivery wrap-up` in order, settles the checks that had to wait for the merge, explains each refusal with what to do, and says whether the session is safe to archive. Do not use on its own to choose between a quick change and a plan, for pull requests that are still open, or for merging a pull request.
 ---
 
 # Merged PR Wrap-up
