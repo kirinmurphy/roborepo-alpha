@@ -50,6 +50,7 @@ import {
 } from "./repositories.mjs";
 import { loadRegistry, updateRegistry, recordDiscoveryIfKnown, resolveRepositoryScope, listedRepositoryIds } from "../../modules/repositories/index.mjs";
 import { createRepositoryOverviewService } from "./repository-overview.mjs";
+import { createPullRequestStatuses } from "./repository-pull-requests.mjs";
 import { MOCK_FIRST_RUN_VIEWS_ENABLED, mockHomeOverview } from "./mock-home.mjs";
 import { buildTelemetryRepositoryProjection, fixtureTelemetryRepositories, homeTelemetryProjection } from "./telemetry-repository-overview.mjs";
 import { previewRepositoryWorktree, removeRepositoryWorktree, stopRepositoryWorktreeServers } from "./worktree-cleanup.mjs";
@@ -803,6 +804,7 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
     loadPlanCloseEnabled: () => packageStatusSummary("plan-suite").enabled,
     loadMockHomeOverview: mockHomeOverview,
     mockHomeEnabled: MOCK_FIRST_RUN_VIEWS_ENABLED,
+    pullRequestStatuses: createPullRequestStatuses(),
     loadTelemetry: () => homeTelemetryProjection({
       enabled: readTelemetryState().enabled === true,
       projection: loadTelemetryRepositoryProjection(),

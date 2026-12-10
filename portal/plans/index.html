@@ -9,7 +9,7 @@
          tabs, then Filters at the far right. On narrow screens the title goes, the tabs collapse into a
          menu on the left, and Refresh moves to the right of Filters. -->
     <div id="plans-header" hidden>
-      <div class="inner">
+      <div class="inner inner-narrow">
         <div class="lifecycle-bar" id="lifecycle-bar">
           <h2 class="lifecycle-title" id="lifecycle-title"></h2>
           <button type="button" class="icon-action" id="refresh" aria-label="Refresh" title="Refresh">
@@ -124,7 +124,7 @@
       <p class="blockers-popover-title" data-slot="title"></p>
       <div class="blockers-popover-list" data-slot="list"></div>
     </div>
-    <main class="inner">
+    <main class="inner inner-narrow">
       {{LOADING}}
       <!-- Shown when Plans has nothing to list yet: the shared repository empty state, or the
            scanning and no-plans steps (app.js chooses; one call to action at a time). -->

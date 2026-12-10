@@ -40,11 +40,16 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // "deleted", "already-gone" when the host has no such branch, or "moved" when `expectedOid` is
   // given and the branch no longer points at it. With `expectedOid` the check and the delete are one
   // atomic step on the host, so a push after the caller's check is never deleted.
+  // branchStatuses(cwd, repo, branches, { env, timeoutMs }) -> a Map from each branch that has a pull
+  // request to the one that describes it (the open one, else the newest): { number, title, url,
+  // checksUrl, state: "draft" | "open" | "closed" | "merged", checks: "pending" | "success" |
+  // "failure" | null }, where null means no check has reported.
   "pull-requests": {
     group: "pullRequests",
     methods: [
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
       "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
+      "branchStatuses",
     ],
   },
 });

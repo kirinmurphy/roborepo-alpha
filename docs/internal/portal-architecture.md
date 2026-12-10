@@ -356,6 +356,11 @@ The aggregate request path reads bounded in-memory projections only:
   authoritative zero. Recently changed plans prefer Git last-change time and fall back to mtime.
 - Tokens supplies a compact repository/session warning projection retained beside the default
   telemetry analysis cache. The Home request never parses or returns the full Tokens report.
+- Pull requests come from `scripts/cli/repository-pull-requests.mjs`, which keeps each repo's last
+  answer in memory. A Home request attaches what is cached to each linked worktree as `pullRequest`
+  and, when that is over a minute old or lacks a branch, starts one background read through the
+  repo's forge provider. `pullRequestsRefreshing` then tells Home to ask again shortly. A failed read
+  keeps the last answer.
 - Agents is explicitly `unavailable` until repository-scoped configuration has a data owner.
 
 A source failure changes only that source's envelope. The repository still renders, and a failed
