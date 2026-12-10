@@ -142,18 +142,21 @@ nothing to wait for.
 request ready, handle the reviewers' comments by the shared rule in
 [pr-feedback.md](pr-feedback.md), pushing each fix through Push and a fresh Watch CI. Those pushes
 are not a Hand off, so they request no second review; `/plan-review` reviews the fixes. This step
-runs whether or not the pull request is then marked ready, so a Validator that stopped at its cap
-still hands over handled feedback. A review that has not arrived (see that reference) is reported
-and does not hold up this step.
+runs whether or not the pull request is then marked ready, so a Validator that stopped at a pass
+limit still hands over handled feedback. A held requirement keeps an active plan in `active/`, which
+skips the handoff, so reviewer feedback waits for the run that resumes after the user answers; a
+Review Findings run always reaches the handoff and handles it. A review that has not arrived (see
+that reference) is reported and does not hold up this step.
 
 Run `roborepo delivery pr-ready` only when all of these hold; otherwise the pull request stays a
 draft and the report names which one did not:
 
-- the Validator ended clean: a pass reported no `blocking` or `actionable` `fix` findings, not the
-  eight-pass cap;
+- the Validator ended clean: a pass reported no `blocking` or `actionable` `fix` findings, not a
+  pass limit (the soft limit or the hard ceiling);
 - CI is green at the head commit, by Watch CI's table;
 - no `escalate` finding is open.
 
-A Validator that stopped at its cap leaves the pull request a draft; `/plan-review` readies it after
-its own pass. `gh pr ready` and `gh pr edit` are not used directly: the `roborepo delivery` commands
+A Validator that stopped at a pass limit leaves the pull request a draft; `/plan-review` readies it
+after its own pass. A held requirement leaves it a draft too, with its `escalate` finding open until
+the user answers. `gh pr ready` and `gh pr edit` are not used directly: the `roborepo delivery` commands
 refuse a pull request whose repository, branch, or head does not match the pushed work.

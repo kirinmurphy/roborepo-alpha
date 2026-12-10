@@ -105,19 +105,20 @@ export function repositoryIdForUrlKey(registry, urlKey, { includeHidden = false 
 // Append or refresh a discovery-provenance entry for one source. Idempotent per source kind plus
 // sourceId: repeated discoveries from the same source only bump lastSeenAt (debounced), while two
 // configured sources that both find a repository each keep their own entry. Returns true if
-// anything changed (so updateRegistry can skip a pure-debounce write).
-export function recordDiscovery(registry, id, { source, sourceId = null, evidence, confidence, now = new Date().toISOString() }) {
+// anything changed (so updateRegistry can skip a pure-debounce write). `seenAt` is when the
+// repository was observed, for evidence read some time after it happened.
+export function recordDiscovery(registry, id, { source, sourceId = null, evidence, confidence, now = new Date().toISOString(), seenAt = now }) {
   const record = requireRecord(registry, id, "record discovery");
   const existing = record.discoveries.find((d) => sameDiscoverySource(d, { source, sourceId }));
   if (!existing) {
-    record.discoveries.push({ source, ...(sourceId != null ? { sourceId } : {}), firstSeenAt: now, lastSeenAt: now, evidence, confidence });
+    record.discoveries.push({ source, ...(sourceId != null ? { sourceId } : {}), firstSeenAt: seenAt, lastSeenAt: seenAt, evidence, confidence });
     record.updatedAt = now;
     return true;
   }
   let changed = false;
   if (existing.evidence !== evidence) { existing.evidence = evidence; changed = true; }
   if (existing.confidence !== confidence) { existing.confidence = confidence; changed = true; }
-  if (Date.parse(now) - Date.parse(existing.lastSeenAt) >= LAST_SEEN_DEBOUNCE_MS) { existing.lastSeenAt = now; changed = true; }
+  if (Date.parse(seenAt) - Date.parse(existing.lastSeenAt) >= LAST_SEEN_DEBOUNCE_MS) { existing.lastSeenAt = seenAt; changed = true; }
   if (changed) record.updatedAt = now;
   return changed;
 }

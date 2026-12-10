@@ -58,8 +58,8 @@ in plain words; the reader has not seen the plan's wording.
 
 ## Exceptions
 
-Report only what did not pass. A clean run says nothing here: reaching `review/` without a cap entry
-below means the Validation Loop ended clean and the completion preflight passed.
+Report only what did not pass. A clean run says nothing here: reaching `review/` without a pass-limit
+entry below means the Validation Loop ended clean and the completion preflight passed.
 
 | Check | Result | What it means |
 | --- | --- | --- |
@@ -68,7 +68,11 @@ below means the Validation Loop ended clean and the completion preflight passed.
 Include, when they apply:
 
 - failed, skipped, or not-run checks, with the exact command not run and why;
-- a Validation Loop that reached the cap, with the last pass's fixes, which were not revalidated;
+- a Validation Loop that ended at a pass limit, naming which (the soft limit of 8 or the hard
+  ceiling of 12), with the last pass's fixes, which were not revalidated;
+- a requirement the Validation Loop held, naming the passes that flagged it; its question goes under
+  Needs you. When it kept the plan in `active/`, also say that reviewer feedback on the pull request
+  was not handled and waits for the run that resumes after the answer;
 - checks that fail on the base branch as well;
 - issues outside this plan, from the Validator or the run, each proposed as separate work when it
   is worth doing;

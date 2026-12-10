@@ -42,9 +42,10 @@ try {
   const spoolDir = path.join(stateRoot, "telemetry", "spool");
   fs.mkdirSync(spoolDir, { recursive: true });
   fs.writeFileSync(path.join(spoolDir, "codex.jsonl"), [
-    { repo: { repository_id: sourceIdentity.repositoryId } },
-    { repo: { repository_id: laterKnownId } },
-    { repo: { repository_id: neverKnownId } },
+    { ts: "2026-11-02T10:00:00.000Z", repo: { repository_id: sourceIdentity.repositoryId } },
+    { ts: "2026-11-01T10:00:00.000Z", repo: { repository_id: sourceIdentity.repositoryId } },
+    { ts: "2026-11-01T10:00:00.000Z", repo: { repository_id: laterKnownId } },
+    { ts: "2026-11-01T10:00:00.000Z", repo: { repository_id: neverKnownId } },
   ].map((row) => JSON.stringify(row)).join("\n") + "\n");
 
   process.env.ROBOREPO_STATE_ROOT = stateRoot;
@@ -52,7 +53,11 @@ try {
   reconcileTelemetryRepositories();
 
   let after = loadRegistry({ stateRoot });
-  assert.ok(after.repositories[sourceIdentity.repositoryId].discoveries.some((entry) => entry.source === "telemetry"));
+  assert.equal(
+    after.repositories[sourceIdentity.repositoryId].discoveries.find((entry) => entry.source === "telemetry")?.lastSeenAt,
+    "2026-11-02T10:00:00.000Z",
+    "evidence is dated by the newest session, not by when it was read",
+  );
   assert.equal(after.repositories[laterKnownId], undefined, "an agent-only repository is not created");
   assert.equal(after.repositories[neverKnownId], undefined, "unmatched agent activity stays outside the registry");
 
