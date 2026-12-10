@@ -1,6 +1,6 @@
 ---
 id: b0i6t311
-next_action: Wait for CI on pull request 151 to pass, then run /plan-execute on this plan to submit it for review
+next_action: Run /plan-review on this plan to review the finished work; the live Codex check under Not tested has to be settled before approval
 blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
@@ -349,3 +349,4 @@ changed since the read.
 - Validation: clean on pass 6 at ac1b99a8 (fresh-context subagent). Only a known-limits line in the internals document was added after it
 - Measured on one real Claude Code transcript with 92 usage entries for 23 responses: 19,059,699 tokens before, 4,806,941 after, equal to a separate count of each response
 - CI at dfd0860a failed on Linux and macOS in `repository-overview-check.mjs`. Fifteen demo captures shared one id and collapsed into one operation; fadfabdb gives each its own id and corrects the expected warning counts. Made after the last validation pass
+- CI: passed at fadfabdb on Linux, macOS and Windows
