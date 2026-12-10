@@ -862,19 +862,19 @@ assert.equal(decide("git push origin feat"), "allow", "with the keys unset the p
   assert.equal(outcome("npm test && git push $TMPDIR/fx.git HEAD:feat"), "refuse", "a chained local push is refused too");
   assert.equal(outcome("node $TMPDIR/fixture.mjs"), "defer", "the script it names runs");
   // The steps the refusal names work under the agents' own git hooks, which an empty receiver fails.
-  assert.match(named.reason, /git clone --bare <work> <remote>/, "the refusal says how to make the receiver");
+  assert.match(named.reason, /commit on main in <work>, run `git clone --bare <work> <remote>`, then push a feature branch/, "the refusal says how to make the receiver");
   const scripted = path.join(tmp, "scripted");
   const scriptedWork = path.join(scripted, "work");
   fs.mkdirSync(scripted);
   gitOk(scripted, "init", "-q", "-b", "main", scriptedWork);
   gitOk(scriptedWork, "commit", "-q", "--allow-empty", "-m", "init");
-  const scriptedPush = (receiver, refspec) => git(scriptedWork, ["push", "-q", path.join(scripted, receiver), refspec], agentEnv).status;
+  const scriptedPush = (receiver, refspec) => git(scriptedWork, ["push", "-q", path.join(scripted, receiver), refspec], agentEnv);
   gitOk(scripted, "clone", "-q", "--bare", scriptedWork, "cloned.git");
   gitOk(scripted, "init", "-q", "--bare", "empty.git");
   gitOk(scriptedWork, "commit", "-q", "--allow-empty", "-m", "more");
-  assert.equal(scriptedPush("cloned.git", "HEAD:refs/heads/feat"), 0, "a feature push into a cloned receiver lands");
-  assert.notEqual(scriptedPush("cloned.git", "HEAD:refs/heads/main"), 0, "main stays refused in a script");
-  assert.notEqual(scriptedPush("empty.git", "HEAD:refs/heads/feat"), 0, "an empty receiver has no default branch to check against");
+  assert.equal(scriptedPush("cloned.git", "HEAD:refs/heads/feat").status, 0, "a feature push into a cloned receiver lands");
+  assert.match(scriptedPush("cloned.git", "HEAD:refs/heads/main").stderr, /protected branch\(es\): main is blocked/, "main stays refused in a script");
+  assert.match(scriptedPush("empty.git", "HEAD:refs/heads/feat").stderr, /cannot tell the default branch/, "an empty receiver has no default branch to check against");
 
   // A bare push goes to remote.pushDefault before branch.<b>.remote, as Git sends it. The checkout
   // is on tracks-main, whose branch.<b>.remote is the hosted origin.

@@ -1581,8 +1581,9 @@ function ask(detail) {
 
 // Where a push into a repository on this machine runs without approval: the guard does not read script
 // files, and the sandbox confines whatever that repository's hooks do. The pre-push hook still runs there
-// and refuses a remote whose default branch it cannot tell, such as an empty `git init --bare`.
-const SCRIPT_ROUTE = 'put the Git steps in a script file in your scratch folder and run it by path, inside the sandbox (make a new receiving repository with `git clone --bare <work> <remote>`, not an empty `git init --bare`, and push a branch other than main)'
+// and refuses the remote's default branch, and a remote where it cannot tell which that is (an empty
+// `git init --bare`), so the receiver is cloned while the work repository is on main.
+const SCRIPT_ROUTE = 'put the Git steps in a script file in your scratch folder and run it by path, inside the sandbox (for a new receiving repository: commit on main in <work>, run `git clone --bare <work> <remote>`, then push a feature branch)'
 
 // A refusal, not an ask, for a push that has a form needing no approval: the agent restates it.
 function refusePush(detail) {

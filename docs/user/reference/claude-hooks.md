@@ -94,7 +94,7 @@ These denials replace prompts, so an agent restates the push instead of waiting 
 | The push goes to | What the denial tells the agent to run |
 | --- | --- |
 | A hosted remote | A plain `git push <remote> <branch>` in a command of its own, after any setup. The hook checks it and a feature branch goes through |
-| A throwaway repo on this machine | A script file in its scratch folder, run by path. The script stays inside the sandbox, so a hook in the receiving repo can do no more than the agent already could. A new receiving repo is made with `git clone --bare`: the `pre-push` hook refuses an empty one, whose default branch it cannot tell |
+| A throwaway repo on this machine | A script file in its scratch folder, run by path. The script stays inside the sandbox, so a hook in the receiving repo can do no more than the agent already could. For a new receiving repo, the script commits on `main`, runs `git clone --bare <work> <remote>`, then pushes a feature branch: the `pre-push` hook refuses the remote's default branch, and an empty remote, which has none to read |
 
 The hook does not read script files. Inside one, the `pre-push` hook below still refuses protected
 branches and force pushes.
