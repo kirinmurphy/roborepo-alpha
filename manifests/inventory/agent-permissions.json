@@ -1311,8 +1311,7 @@
       "label": "System temp folders",
       "paths": [
         "/tmp",
-        "/private/tmp",
-        "/private/var/folders/*/*/T"
+        "/private/tmp"
       ],
       "harnesses": [
         "claude",
@@ -1320,7 +1319,21 @@
       ],
       "cleanup": {
         "by": "os",
-        "description": "The operating system: macOS removes stale files daily (tmp_cleaner for /tmp, dirhelper for the per-user temp folders /private/var/folders/<xx>/<id>/T, files older than 3 days); Linux distributions clear /tmp at boot or through tmpfiles rules. Only T is listed: its siblings C (caches), 0, and X are not temporary and dirhelper does not age them out. Claude's session scratchpad and its sandbox's TMPDIR live under /private/tmp. A `*` stands for exactly one folder name."
+        "description": "The operating system: macOS removes stale files daily (tmp_cleaner); Linux distributions clear /tmp at boot or through tmpfiles rules. Claude's session scratchpad and its sandbox's TMPDIR live under /private/tmp."
+      }
+    },
+    {
+      "id": "macos-user-temp",
+      "label": "macOS per-user temp folders",
+      "paths": [
+        "/private/var/folders/*/*/T"
+      ],
+      "harnesses": [
+        "codex"
+      ],
+      "cleanup": {
+        "by": "os",
+        "description": "macOS: dirhelper removes files older than 3 days from the per-user temp folders /private/var/folders/<xx>/<id>/T. Only T is listed: its siblings C (caches), 0, and X are not temporary and dirhelper does not age them out. A `*` stands for exactly one folder name. Not for Claude: every app the user runs keeps files here, Claude's shell sandbox refuses writes to it, and that sandbox points TMPDIR under /tmp instead. Codex's workspace profile grants $TMPDIR, which is this folder on macOS."
       }
     },
     {

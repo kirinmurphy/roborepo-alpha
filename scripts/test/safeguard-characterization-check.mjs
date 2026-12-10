@@ -177,7 +177,9 @@ const rawFileCases = [
   { id: "file-not-json", stdin: "not json" },
   { id: "file-no-path", stdin: JSON.stringify({ cwd: "{work}", tool_name: "Write", tool_input: {} }) },
 ];
-places.tmpdir = fs.realpathSync(os.tmpdir());
+// A folder listed as temporary for Claude on every platform. os.tmpdir() is not: on macOS it is the
+// per-user folder, which is listed for Codex only.
+places.tmpdir = fs.realpathSync("/tmp");
 
 // --report-allow: Codex's entry prints nothing for a verified push (Codex rejects a bare PreToolUse
 // allow) unless asked, as permission-check.mjs asks. The set records the guard's decision, so it asks
