@@ -46,7 +46,9 @@ Node built-ins, because it runs as installed files with no repository modules be
 command, filePath, cwd, sandboxBypassRequested }`. The entry supplies the context only its side
 knows: `gitHooksDir` (the pre-push backstop), `backstopWired` (whether the harness's shells route
 git through it), `shellsActAsBot(entry, botDir)`, `harnessHomes` (no temporary location may hold
-or sit inside one), and for the write-scope check `temporaryLocationsFor` and `guardedProjectFiles`
+or sit inside one), `temporaryLocationsFor` (the harness whose `temporaryLocations` count; the push
+guard counts every entry when it is absent, as Codex's is; `TMPDIR` counts too unless the list gives
+it to other harnesses only), and for the write-scope check `guardedProjectFiles`
 (files in a checkout, such as Claude's project settings and `.mcp.json`, whose writes it never
 approves). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason }`; `defer` is no
 answer, which leaves the call to the harness's own rules. The core never knows which harness called
