@@ -392,6 +392,9 @@ The skill files that state these rules are listed under Implementation plan.
 ### Findings
 - [x] `roborepo update` chained after `delivery wrap-up` skipped the permission ask — fixed, with
       `plans sync-base` covered too (139d8588)
+- [x] A redirect glued to a command word (`roborepo update>log`) hid it from the shared-call rule —
+      fixed, with here-strings covered too (45e9138c)
 
 ### Verification
 - Validation: pass 1 at ca659122 reported one actionable finding (fresh-context subagent)
+- Validation: pass 2 at 139d8588 reported one actionable finding (fresh-context subagent)
