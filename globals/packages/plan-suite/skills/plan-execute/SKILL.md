@@ -283,7 +283,7 @@ A plan in `review/` returns here only to fix what review recorded.
 1. Read `## Review` in the plan. The unchecked items under `### Findings` are the work; nothing else
    is in scope. `/plan-review` fixes clear findings itself, so what reaches here is what the user sent
    to a separate session. Do not fix an escalated finding, such as a held requirement, that the user
-   has not answered: leave it unchecked with its Open Questions entry, and ask in the final batch.
+   has not answered: leave it unchecked, with an Open Questions entry, and ask in the final batch.
    A finding marked `fixed in review` is already resolved; leave it as it is.
 2. Fix each finding within the plan's existing requirements, with the same verification discipline
    as the Implementation Workflow, including its environment step (reuse a server running from the worktree only while it runs the current code; restart a stale one) and the behavioral evidence handoff, then run the Validation Loop over the result.

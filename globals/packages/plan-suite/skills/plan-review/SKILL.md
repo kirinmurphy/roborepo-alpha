@@ -301,9 +301,9 @@ After code fixes, run another Validator pass over the result, as in step 3. Stop
 - **Held requirement:** one that drew a `blocking` finding on three consecutive passes (your judgment:
   the reports name the same criterion or behavior), or that an earlier `/plan-execute` or
   `/plan-review` run left held and unanswered. Record it once as **escalate**, with an Open Questions
-  entry naming the passes and what each fix tried. Do not fix it, or any finding that depends on its
-  answer, even when a pass reports it as **fix**. Neither earns another pass; the loop continues on
-  the rest. Present it as a decision in the review packet, with that history.
+  entry naming the passes and what each fix tried. Until the human answers, do not fix it or any
+  finding that depends on it, even when a pass reports it as **fix**. Neither earns another pass; the
+  loop continues on the rest. Present it as a decision in the review packet, with that history.
 - **Hard ceiling:** stop after pass 12. A fix made later, in step 6, starts a new count.
 - **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
   pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
@@ -436,7 +436,8 @@ procedure in `references/resume-review.md`; do not restart steps 1–5.
 
 #### 6b. The human asks for changes or decides an escalation
 
-Record each request or decision as a finding, with the decision in the Decision Log.
+Record each request or decision as a finding, with the decision in the Decision Log. An answer to a
+held requirement ends the hold: update its existing finding and remove its Open Questions entry.
 
 - Within the requirements: fix it in this session as in step 5, counting Validator passes from 1,
   then present again from step 6.

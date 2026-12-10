@@ -419,6 +419,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "`roborepo delivery fetch <remote>`",
     "ended at a clean pass, not at a pass limit. Otherwise leave it a draft",
     "counting Validator passes from 1",
+    "An answer to a held requirement ends the hold: update its existing finding and remove its Open Questions entry",
     "never the base branch or any other protected branch",
     "Never force-push",
   ]);
@@ -474,7 +475,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "or that an earlier `/plan-execute` or `/plan-review` run left held and unanswered",
     "with an Open Questions entry naming the passes and what each fix tried",
     "except a held one (below)",
-    "even when a pass reports it as **fix**",
+    "Until the human answers, do not fix it or any finding that depends on it, even when a pass reports it as **fix**",
     "Neither earns another pass; the loop continues on the rest",
     "Present it as a decision in the review packet",
     "**Hard ceiling:** stop after pass 12. A fix made later, in step 6, starts a new count",
