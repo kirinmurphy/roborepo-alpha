@@ -268,8 +268,9 @@ changed since the read.
 
 - [ ] A live Codex session that starts a subagent records two `counter` values and keeps each
       agent's tool-call count. Steps, before merge: in a terminal, run
-      `PATH="<this plan's worktree>/bin:$PATH" codex`, so the hooks' `roborepo` command is this build,
-      and ask for a task that starts a subagent. The agent then reads that session's lines in
+      `PATH="<this plan's worktree>/bin:$PATH" codex --no-daemon`, so the hooks' `roborepo` command is this
+      build, and ask for a task that starts a subagent. Without `--no-daemon`, Codex runs the hooks from
+      its shared background server, which does not see this `PATH`. The agent then reads that session's lines in
       `~/.roborepo/telemetry/spool/codex.jsonl`. Expected: two or more `counter` values, a tool-call
       count that never drops within one of them, and no `delta_tokens` near the parent's whole total.
       Captures with no `counter` mean the hooks ran the installed build instead.
