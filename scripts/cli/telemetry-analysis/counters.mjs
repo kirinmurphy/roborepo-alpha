@@ -7,15 +7,17 @@ import { hasTokens, sessionKeyOf } from "./captures.mjs";
 
 // Returns the rows in their original order. Token-bearing rows are copies whose delta_tokens is
 // recomputed and whose `counter_slot` numbers the counter within the session, in order of first
-// appearance; `counter_count` is how many the session has, also once a filter drops some. Each copy also carries the same delta split by usage kind (`delta_usage`) and as
-// re-read context, new context and output (`delta_parts`), and `delta_calls`, the model calls behind
-// it when the capture counts them. Input rows are never modified: the spool store hands the same
+// capture in the evidence (or, when some capture names no counter, of first appearance among the
+// rows); `counter_count` is how many the session has, also once a filter drops some. Each copy
+// also carries the same delta split by usage kind (`delta_usage`) and as re-read context, new
+// context and output (`delta_parts`), and `delta_calls`, the model calls behind it when the
+// capture counts them. Input rows are never modified: the spool store hands the same
 // objects to every report.
 //
 // `captures` is the evidence the rows were picked from. The rows hold one capture per operation, so
 // the capture that first saw a counter's usage, often the one before a tool ran, may not be a row.
 export function withCounterDeltas(rows, captures) {
-  const startingTotals = labelledStartingTotals(captures);
+  const { startingTotals, labelOrder } = labelledEvidence(captures);
   const bySession = new Map();
   rows.forEach((row, index) => {
     if (!hasTokens(row)) return;
@@ -24,9 +26,11 @@ export function withCounterDeltas(rows, captures) {
     bySession.get(key).push(index);
   });
   const result = rows.slice();
-  for (const indexes of bySession.values()) {
+  for (const [key, indexes] of bySession) {
     indexes.sort((a, b) => spoolOrder(rows[a], rows[b]) || a - b);
-    const counters = [];
+    // The rows keep one capture per operation, usually the one after the tool ran, so a subagent
+    // that finishes inside its parent's first tool call would otherwise take the first slot.
+    const counters = (labelOrder.get(key) ?? []).map((label) => ({ label, last: null }));
     indexes.forEach((index, position) => {
       const row = rows[index];
       const total = row.tokens.total;
@@ -66,15 +70,32 @@ function totalBefore(capture) {
   return Number.isFinite(capture.delta_tokens) ? Math.max(0, capture.tokens.total - Math.max(0, capture.delta_tokens)) : 0;
 }
 
-// Per labelled counter, the total that stood before its earliest capture.
-function labelledStartingTotals(captures) {
+// Per labelled counter, the total that stood before its earliest capture; and per session whose
+// every capture names its counter, those counters in order of earliest capture. A session with an
+// unlabelled capture gets no order, so a label can still adopt the unlabelled counter it continues.
+// Only captures normalization accepts (schema 3) count as evidence.
+function labelledEvidence(captures) {
   const earliest = new Map();
+  const unlabelledSessions = new Set();
   for (const capture of captures) {
-    if (!hasTokens(capture) || capture.counter == null) continue;
+    if (capture?.schema !== 3 || !hasTokens(capture)) continue;
+    if (capture.counter == null) {
+      unlabelledSessions.add(sessionKeyOf(capture));
+      continue;
+    }
     const key = labelledKey(capture);
     if (!earliest.has(key) || spoolOrder(capture, earliest.get(key)) < 0) earliest.set(key, capture);
   }
-  return new Map([...earliest].map(([key, capture]) => [key, totalBefore(capture)]));
+  const startingTotals = new Map();
+  const labelOrder = new Map();
+  for (const [key, capture] of [...earliest].sort(([, a], [, b]) => spoolOrder(a, b))) {
+    startingTotals.set(key, totalBefore(capture));
+    const session = sessionKeyOf(capture);
+    if (unlabelledSessions.has(session)) continue;
+    if (!labelOrder.has(session)) labelOrder.set(session, []);
+    labelOrder.get(session).push(capture.counter);
+  }
+  return { startingTotals, labelOrder };
 }
 
 // Captures written before counters were labelled carry no `counter`, so their totals place them:

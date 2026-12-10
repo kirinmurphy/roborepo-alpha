@@ -25,6 +25,8 @@ testWeekCompositionCountsOnlyTheWeek();
 testCompositionLeavesOutDroppedCaptures();
 testConcentrationMatchesHandComputation();
 testStartupContextIsTheFirstCountersFirstMeasurement();
+testSubagentInsideParentsFirstToolKeepsParentStartup();
+testUnsupportedSchemaDoesNotMoveACountersStart();
 testFilteredSessionKeepsItsOwnStartupAndTrust();
 testStartupMedianExcludesUnmeasuredSessions();
 testMidSessionContextIsNotStartup();
@@ -108,6 +110,33 @@ function testStartupContextIsTheFirstCountersFirstMeasurement() {
     row("parent", 900, 26_000),
   ]);
   assert.equal(sessionOf(report, "with-subagent").startup_context, 21_000);
+}
+
+// The parent's first tool starts a subagent that finishes inside it. The report keeps one capture
+// per tool call, the one after it ran, so the child's row comes first; the parent's capture before
+// its tool still makes it the session's first counter.
+function testSubagentInsideParentsFirstToolKeepsParentStartup() {
+  const at = (seconds) => new Date(BASE + 500_000 + seconds * 1000).toISOString();
+  const row = (counter, event, callId, ts, total, context) => capture("nested", { input: total }, {
+    counter, event, call_id: callId, ts, session: { context_tokens: context, model_calls: 1 },
+  });
+  const report = analyzeTelemetry([
+    row("parent", "PreToolUse", "call-agent", at(1), 9000, 9000),
+    row("child", "PreToolUse", "call-child", at(2), 800, 800),
+    row("child", "PostToolUse", "call-child", at(3), 800, 800),
+    row("parent", "PostToolUse", "call-agent", at(4), 9000, 9000),
+  ]);
+  assert.equal(sessionOf(report, "nested").startup_context, 9000);
+}
+
+// Captures of an unsupported schema are not evidence of where a counter started.
+function testUnsupportedSchemaDoesNotMoveACountersStart() {
+  const row = (extra) => capture("old-and-new", { input: 0 }, { counter: "a", ...extra });
+  const old = row({ schema: 2, tokens: { input: 900, cache_creation: 0, cache_read: 0, output: 0, total: 900 }, delta_tokens: 0 });
+  const current = row({ tokens: { input: 1100, cache_creation: 0, cache_read: 0, output: 0, total: 1100 }, delta_tokens: 100 });
+  const report = analyzeTelemetry([old, current]);
+  assert.equal(sessionOf(report, "old-and-new").total_tokens, 1100);
+  assert.equal(report.composition.all.total, 100, "the delta is measured from the supported capture's own start");
 }
 
 // A model filter can leave only a subagent's counter. The session's startup is then unknown, not the
