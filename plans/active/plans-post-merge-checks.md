@@ -1,6 +1,6 @@
 ---
 id: gdmeoy8y
-next_action: Run /plan-execute to finish the validation loop and hand off the pull request; the code, skills, and docs are built and committed.
+next_action: Run /plan-review to check the finished work and approve it, then merge its pull request.
 blocked_by: []
 depends_on: []
 related: [1byrqfpb, qkbk9i19, ej2anntt, w4n8tq2d, h7c3pz5k, r39y8kgu, 5c9yallm, b0i6t311]
@@ -398,3 +398,4 @@ The skill files that state these rules are listed under Implementation plan.
 ### Verification
 - Validation: pass 1 at ca659122 reported one actionable finding (fresh-context subagent)
 - Validation: pass 2 at 139d8588 reported one actionable finding (fresh-context subagent)
+- Validation: clean on pass 3 at fd673f51 (fresh-context subagent)
