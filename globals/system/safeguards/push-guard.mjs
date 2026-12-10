@@ -18,8 +18,13 @@ import path from 'node:path'
 // Protected: main, master, the remote's default branch (refs/remotes/<remote>/HEAD), any names in
 // ROBOREPO_PROTECTED_BRANCHES (comma-separated), and repo-plans, the plans store branch, which only
 // `roborepo plans` commands push. A push that lands on one is denied, and so is any force push (a
-// force option or a `+` refspec). A push this parser cannot pin down (--all, --mirror, shell
-// expansion, globbed or configured refspecs, an unknown remote default branch) asks.
+// force option or a `+` refspec). A push this parser cannot pin down (--all, --mirror, a word the
+// shell fills in anywhere in it, globbed or configured refspecs, an unknown remote default branch)
+// asks. A shortened long option counts as the full one, as Git reads it.
+//
+// It reads branches through Git. A Git read that fails inside a repository stops the command rather
+// than passing it: a timeout denies and asks for a retry, any other failure asks (see git() and
+// gitReadFailed). Git saying it found nothing, or a folder outside any repository, is no failure.
 //
 // A push that has a safe form needing no approval is denied with that form instead of asking: one the
 // parser cannot read or that shares its command with Git setup (run it as a plain `git push`), and
@@ -77,13 +82,9 @@ const UNCLASSIFIABLE_OPTIONS = new Set(['--all', '--branches', '--mirror'])
 // Skips the pre-push backstop, so a push carrying it is never allowed without a prompt.
 const SKIPS_BACKSTOP = new Set(['--no-verify'])
 // Options that name the program Git runs to carry the push. A verified push says only that the
-// destination refs are safe, so it never covers one of these. Git accepts any unambiguous
-// abbreviation of a long option (`--receive`, `--exe`), with or without `=value`.
+// destination refs are safe, so it never covers one of these. classifyPush reads a shortened spelling
+// (`--receive`, `--exe`) as the full one.
 const TRANSPORT_PROGRAM_OPTIONS = ['--receive-pack', '--exec']
-function namesTransportProgram(arg) {
-  const name = arg.split('=')[0]
-  return name.length > 2 && TRANSPORT_PROGRAM_OPTIONS.some((option) => option.startsWith(name))
-}
 // `roborepo plans` pushes this branch with Git hooks off, so a push that reaches either guard is a
 // hand-made one.
 const PLANS_STORE_BRANCH = 'repo-plans'
@@ -444,22 +445,112 @@ function withoutComments(text) {
   return open.some((q) => q === "'" || q === "$'" || q === '"') ? text : out
 }
 
-function git(cwd, args) {
-  try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim()
-  } catch {
-    return ''
+// A Git read that failed where the guard needed its answer: inside a repository, Git timed out, was
+// killed, could not start, or exited with an error that does not mean "nothing found". `stalled` marks
+// a timeout or kill, which usually passes by itself. Callers do not catch it: it reaches the place a
+// simple command is judged (classifyCommand, judgeCommand), which turns it into that command's answer,
+// so a read whose failure is forgotten stops the command instead of passing it.
+class GitReadFailure extends Error {
+  constructor(args, detail, stalled) {
+    super(`\`git ${args.join(' ')}\` ${detail}`)
+    this.stalled = stalled
   }
+}
+
+// Set by the first timeout or kill in a decision, which then runs no more Git: one stall costs one
+// timeout, not one per read. decide() clears it. Error exits are not remembered, so a broken
+// repository does not hide the healthy one beside it.
+let stalledGit = null
+
+// Messages and exit statuses with which Git says it found nothing, rather than that it failed.
+const NOTHING_FOUND = /not a git repository|must be run in a work tree|cannot use bare repository|No such ref/
+
+// Git's output without its final line break (a remote address can end in a space that matters), or ''
+// when Git found nothing. `emptyStatus` is the exit with which this command says so: 1 for most, 2 for
+// `git remote get-url`, null for a command that has none. Any other failure throws GitReadFailure,
+// unless the folder lies in no repository, where nothing the guard protects can be.
+function git(cwd, args, { emptyStatus = 1 } = {}) {
+  if (stalledGit) {
+    if (!fs.existsSync(cwd) || !inRepository(cwd)) return ''
+    throw stalledGit
+  }
+  try {
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 3000,
+      maxBuffer: 64 * 1024 * 1024,
+      // Git's messages are matched in English.
+      env: { ...process.env, LC_ALL: 'C' },
+    }).replace(/\n$/, '')
+  } catch (error) {
+    if (emptyStatus !== null && error.status === emptyStatus) return ''
+    const message = String(error.stderr ?? '').trim()
+    if (typeof error.status === 'number' && NOTHING_FOUND.test(message)) return ''
+    // Node reports ENOENT both for a folder that does not exist yet and for a missing `git`.
+    if (!fs.existsSync(cwd) || !inRepository(cwd)) return ''
+    // Output past the buffer also arrives with a signal, but a retry gives the same overflow.
+    const stalled = error.code === 'ETIMEDOUT' || (Boolean(error.signal) && error.code !== 'ENOBUFS')
+    const detail = error.code === 'ETIMEDOUT' ? 'did not answer within 3 seconds'
+      : error.code === 'ENOBUFS' ? 'printed more than this hook reads'
+        : error.signal ? `was stopped by ${error.signal}`
+          : typeof error.status === 'number' ? `failed with exit ${error.status}${message ? `: ${message.split('\n')[0]}` : ''}`
+            : `could not run (${error.code ?? error.message})`
+    const failure = new GitReadFailure(args, detail, stalled)
+    if (stalled) stalledGit = failure
+    throw failure
+  }
+}
+
+// Whether `cwd` lies in a repository, read from the files alone so it needs no Git: a `.git` entry in it
+// or a folder above it, or a bare repository (HEAD, objects, and refs together). GIT_DIR names one
+// from anywhere.
+function inRepository(cwd) {
+  if (process.env.GIT_DIR) return true
+  let dir = realDirectory(cwd)
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.git'))) return true
+    if (['HEAD', 'objects', 'refs'].every((name) => fs.existsSync(path.join(dir, name)))) return true
+    const parent = path.dirname(dir)
+    if (parent === dir) return false
+    dir = parent
+  }
+}
+
+// The answer for `command` when a Git read it needed failed: a deny that asks for a retry after a
+// stall, which usually passes by itself and so prompts nobody; an ask quoting the error otherwise,
+// since a retry gives the same error and a deny would leave the agent unable to work there at all.
+// Anything but a GitReadFailure is rethrown.
+function gitReadFailed(command, error) {
+  if (!(error instanceof GitReadFailure)) throw error
+  const lead = `roborepo: this hook could not read Git to check \`${command}\` (${error.message}), so it cannot tell whether it reaches a protected branch`
+  if (error.stalled) {
+    return { decision: 'deny', reason: `${lead}. Run the same command again; if it is refused this way twice, stop and tell the person.` }
+  }
+  return {
+    decision: 'ask',
+    reason: `${lead}. Confirm it does not reach a protected branch.`,
+    refusal: { lead, scope: '', instead: 'Fix the Git error it quotes, or run the command yourself.' },
+  }
+}
+
+// The protected names that need no Git read: main, master, the plans store branch, and any in
+// ROBOREPO_PROTECTED_BRANCHES. Set by decide().
+let FIXED_PROTECTED = new Set()
+function fixedProtectedBranches() {
+  const names = new Set(['main', 'master', PLANS_STORE_BRANCH])
+  for (const name of (process.env.ROBOREPO_PROTECTED_BRANCHES || '').split(',')) {
+    if (name.trim()) names.add(name.trim())
+  }
+  return names
 }
 
 // `defaultKnown` is false when no refs/remotes/<remote>/HEAD is recorded (a remote added but never
 // fetched, or a push to a URL): the remote's default branch is then unknown, and this hook has no
 // network access to ask the remote.
 function protectedBranches(cwd, remote) {
-  const names = new Set(['main', 'master', PLANS_STORE_BRANCH])
-  for (const name of (process.env.ROBOREPO_PROTECTED_BRANCHES || '').split(',')) {
-    if (name.trim()) names.add(name.trim())
-  }
+  const names = new Set(FIXED_PROTECTED)
   const remoteHead = git(cwd, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`])
   const defaultKnown = remoteHead.startsWith(`${remote}/`)
   if (defaultKnown) names.add(remoteHead.slice(remote.length + 1))
@@ -497,34 +588,76 @@ function soleRemote(cwd) {
 // The branch a refspec writes to on the remote, or null when it writes no branch (a tag, a
 // non-branch ref). `deleting` marks the `:branch` form.
 function refspecDestination(cwd, refspec) {
+  const destination = writtenDestination(refspec)
+  if (destination?.branch === 'HEAD' || destination?.branch === '@') destination.branch = currentBranch(cwd)
+  return destination
+}
+
+// refspecDestination as far as the refspec itself says, with no Git read: `HEAD` and `@` stay as written.
+function writtenDestination(refspec) {
   const spec = refspec.replace(/^\+/, '')
   const colon = spec.indexOf(':')
   const src = colon === -1 ? spec : spec.slice(0, colon)
   let dst = colon === -1 || colon === spec.length - 1 ? src : spec.slice(colon + 1)
-  if (dst === 'HEAD' || dst === '@') dst = currentBranch(cwd)
   if (dst.startsWith('refs/heads/')) dst = dst.slice('refs/heads/'.length)
   else if (dst.startsWith('refs/')) return null
   return { branch: dst, deleting: colon === 0 }
 }
 
-// Where a bare `git push [remote]` writes: @{push} is git's own answer for the current branch.
+// Where a bare `git push [remote]` writes: the branch's push destination is git's own answer (what
+// @{push} names), and for-each-ref prints nothing when there is none instead of failing.
 function implicitDestination(cwd) {
-  const pushRef = git(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{push}'])
+  const branch = currentBranch(cwd)
+  if (!branch) return ''
+  const pushRef = git(cwd, ['for-each-ref', '--format=%(push:short)', `refs/heads/${branch}`])
   const slash = pushRef.indexOf('/')
-  return slash === -1 ? currentBranch(cwd) : pushRef.slice(slash + 1)
+  return slash === -1 ? branch : pushRef.slice(slash + 1)
+}
+
+// Whether a bundle of short options (`-qd`, `-uf`) holds `letter` as an option. Letters after an o
+// are -o's value, not options.
+function shortBundleHas(arg, letter) {
+  const cluster = /^-([A-Za-z]+)$/.exec(arg)?.[1]
+  return Boolean(cluster) && cluster.split('o')[0].includes(letter)
 }
 
 // A force option in any spelling: --force, --force-with-lease[=...], or a short cluster holding f
-// (-f, -uf). Letters after o are -o's value, not options.
+// (-f, -uf).
 function isForceOption(arg) {
   if (arg === '--force' || arg === '--force-with-lease' || arg.startsWith('--force-with-lease=')) return true
-  const cluster = /^-([A-Za-z]+)$/.exec(arg)?.[1]
-  return Boolean(cluster) && cluster.split('o')[0].includes('f')
+  return shortBundleHas(arg, 'f')
+}
+
+// The `git push` long options this guard acts on. Git accepts any unambiguous start of a long option
+// (`--al`, `--no-verif`, `--force-w`), so the guard reads such a start as the option it begins.
+const GUARDED_PUSH_OPTIONS = ['--all', '--branches', '--mirror', '--no-verify', '--force', '--force-with-lease', '--delete', '--repo', '--push-option', '--receive-pack', '--exec']
+
+// `args` with each long option before `--` that starts a guarded option spelled out in full, any
+// `=value` kept; or { ambiguous } for a start that fits several, such as `--re`. Git rejects an
+// ambiguous start, so asking about one stops nothing that would have run. Options that only share a
+// few letters with a guarded one (`--follow-tags`) are left alone.
+function spelledOutPushOptions(args) {
+  const end = args.indexOf('--')
+  const spelled = []
+  for (const [k, arg] of args.entries()) {
+    if ((end !== -1 && k >= end) || !arg.startsWith('--') || arg === '--') {
+      spelled.push(arg)
+      continue
+    }
+    const equals = arg.indexOf('=')
+    const name = equals === -1 ? arg : arg.slice(0, equals)
+    const fits = GUARDED_PUSH_OPTIONS.includes(name) ? [name] : GUARDED_PUSH_OPTIONS.filter((option) => option.startsWith(name))
+    if (fits.length > 1) return { ambiguous: name }
+    spelled.push(fits.length === 1 ? fits[0] + (equals === -1 ? '' : arg.slice(equals)) : arg)
+  }
+  return spelled
 }
 
 // Returns { decision, reason } for a `git push` word list (words after `push`): VERIFIED for a push
 // that lands only on non-protected branches, or null to stay out.
-function classifyPush(cwd, args) {
+function classifyPush(cwd, written) {
+  const args = spelledOutPushOptions(written)
+  if (args.ambiguous) return ask(`\`${args.ambiguous}\` can be the start of more than one push option this hook checks`)
   const end = args.indexOf('--')
   const options = end === -1 ? args : args.slice(0, end)
   const forceOption = options.find(isForceOption)
@@ -533,19 +666,15 @@ function classifyPush(cwd, args) {
   const words = []
   let remote = null
   let deleteFlag = false
+  // After `--` every word is a remote or refspec, never an option, and each is still checked.
+  let afterSeparator = false
+  const expanded = (word) => ask(`cannot tell where this push lands: \`${word}\` is expanded by the shell. To restart CI, run \`roborepo delivery retry-ci <run-id>\` instead of pushing again`)
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]
     if (/^[0-9]?>&[0-9]$/.test(arg)) continue // 2>&1 only merges output streams
     // A brace word expands to several: `{--receive-pack=./p.sh,feat}` is an option and a refspec.
     if (/^\$\{?TMPDIR\b/.test(arg)) return refuseLocalPush(`\`${arg}\` is a repository on this machine`)
-    if (/[$`{}]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell. To restart CI, run \`roborepo delivery retry-ci <run-id>\` instead of pushing again`)
-    if (arg === '--') {
-      words.push(...args.slice(i + 1))
-      break
-    }
-    if (UNCLASSIFIABLE_OPTIONS.has(arg)) return ask(`\`git push ${arg}\` can include a protected branch`)
-    if (SKIPS_BACKSTOP.has(arg)) return ask(`\`${arg}\` skips the pre-push check`)
-    if (namesTransportProgram(arg)) return ask(`\`${arg.split('=')[0]}\` names the program that carries this push`)
+    if (/[$`{}]/.test(arg)) return expanded(arg)
     // A redirect (`2>/dev/null`, `> out.log`) changes nothing about where the push lands.
     const redirect = /^(\d*|&)(>>?|<)(.*)$/.exec(arg)
     if (redirect) {
@@ -553,17 +682,44 @@ function classifyPush(cwd, args) {
       continue
     }
     if (/[<>]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\``)
-    if (arg === '--delete' || arg === '-d') deleteFlag = true
+    const option = !afterSeparator && arg.startsWith('-')
+    // The shell fills in a glob when a file matches it: `mai?` can become `main`, and `--no-verif?`
+    // `--no-verify`. A `*` in a refspec is a Git pattern, asked about below; text after an option's `=`
+    // is its value (`--push-option=title=[WIP]`).
+    if (option ? /[*?[]/.test(arg.split('=')[0]) : /[?[]/.test(arg)) return expanded(arg)
+    if (!option) words.push(arg)
+    else if (arg === '--') afterSeparator = true
+    else if (UNCLASSIFIABLE_OPTIONS.has(arg)) return ask(`\`git push ${arg}\` can include a protected branch`)
+    else if (SKIPS_BACKSTOP.has(arg)) return ask(`\`${arg}\` skips the pre-push check`)
+    else if (TRANSPORT_PROGRAM_OPTIONS.includes(arg.split('=')[0])) return ask(`\`${arg.split('=')[0]}\` names the program that carries this push`)
+    else if (arg === '--delete' || shortBundleHas(arg, 'd')) deleteFlag = true
     else if (arg.startsWith('--repo=')) remote = arg.slice('--repo='.length)
     else if (VALUE_OPTIONS.has(arg)) {
-      if (arg === '--repo') remote = args[i + 1]
+      // The value is a word of its own, which the shell can fill in too: `-o {a,--no-verify}`.
+      const value = args[i + 1]
+      if (value !== undefined && /[$`{}]/.test(value)) return expanded(value)
+      if (arg === '--repo') remote = value
       i += 1
-    } else if (!arg.startsWith('-')) words.push(arg)
+    }
   }
 
   remote ??= words.shift() ?? null
   const forcedRefspec = words.find((word) => word.startsWith('+'))
   if (forcedRefspec) return denyForce(`refspec \`${forcedRefspec}\``)
+  try {
+    return judgePushDestination(cwd, remote, words, deleteFlag)
+  } catch (error) {
+    // A refspec that names a protected branch outright is denied without any read, so a failed read
+    // never softens that deny into the failed read's answer.
+    const named = words.map((refspec) => (deleteFlag ? refspec.replace(/^refs\/heads\//, '') : writtenDestination(refspec)?.branch))
+      .find((name) => name && FIXED_PROTECTED.has(name))
+    if (error instanceof GitReadFailure && named) return deny(named, `\`${named}\` is always protected`)
+    throw error
+  }
+}
+
+// Where a push lands, read from Git: the second half of classifyPush, after its words are parsed.
+function judgePushDestination(cwd, remote, words, deleteFlag) {
   const branch = currentBranch(cwd)
   remote ??= defaultRemote(cwd, branch)
   const { names: protectedNames, defaultKnown } = protectedBranches(cwd, remote)
@@ -602,16 +758,14 @@ function classifyPush(cwd, args) {
 // settings do not count: only the local and worktree scopes, included files with them.
 const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand|askpass)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
 function localTransport(cwd, remote) {
-  const unread = ask('this hook could not read this repository\'s Git config in full, so it cannot tell where the push lands or what it runs')
-  // `git config` exits 1 when nothing matches, and `git remote get-url` exits 2 for a name that is no remote.
-  const listed = strictGit(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS], 1)
-  if (listed === null) return unread
+  // `git config` exits 1 when nothing matches, `git remote get-url` exits 2 for a name that is no
+  // remote, and `git ls-remote --get-url` has no such exit.
+  const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
   const local = listed.split('\n').map((line) => /^(?:local|worktree)\t(\S+)/.exec(line)?.[1]).find(Boolean)
   if (local) return ask(`this repository's own Git config sets \`${local}\`, which names a program this push would run`)
-  const pushUrls = strictGit(cwd, ['remote', 'get-url', '--push', '--all', remote], 2)
-  const fetchUrl = strictGit(cwd, ['ls-remote', '--get-url', remote])
-  const rewrites = strictGit(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'], 1)
-  if (pushUrls === null || fetchUrl === null || rewrites === null) return unread
+  const pushUrls = git(cwd, ['remote', 'get-url', '--push', '--all', remote], { emptyStatus: 2 })
+  const fetchUrl = git(cwd, ['ls-remote', '--get-url', remote], { emptyStatus: null })
+  const rewrites = git(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'])
   // A helper address (`ext::sh -c …`) is a command line of its own.
   const helper = pushUrls.split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
   if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
@@ -624,16 +778,6 @@ function localTransport(cwd, remote) {
   const localAddress = addresses.find((address) => isLocalAddress(cwd, remote, address))
   if (localAddress) return refuseLocalPush(`\`${remote}\` is the repository at \`${localAddress}\` on this machine`)
   return null
-}
-
-// Git's output without its final line break, or null when it fails, times out, or prints more than
-// the buffer holds. Exit status `emptyStatus` is the command's way to say "nothing found": ''.
-function strictGit(cwd, args, emptyStatus = null) {
-  try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, maxBuffer: 64 * 1024 * 1024 }).replace(/\n$/, '')
-  } catch (error) {
-    return emptyStatus !== null && error.status === emptyStatus ? '' : null
-  }
 }
 
 // Whether any value in a `git config -z` listing holds a line break. Each entry is
@@ -1507,23 +1651,32 @@ function classifyDeletes(text, startCwd) {
   return result
 }
 
-// The delete, merge, or branch-move decision for one simple command run in `cwd`.
+// The delete, merge, or branch-move decision for one simple command run in `cwd`. Each judgment that
+// reads Git answers for itself when that read fails, so a deny from another one survives.
 function judgeCommand(cwd, program, args) {
   let result = null
+  const command = [program, ...args].join(' ')
+  const judged = (judge) => {
+    try {
+      return judge()
+    } catch (error) {
+      return gitReadFailed(command, error)
+    }
+  }
   if (SHELLS.has(program)) {
     const flag = args.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w))
     if (flag !== -1 && args[flag + 1]) result = stricter(result, classifyDeletes(args[flag + 1], cwd))
   } else if (DELETE_PROGRAMS.has(program)) {
-    result = stricter(result, classifyDelete(cwd, program, deleteTargets(args)))
+    result = stricter(result, judged(() => classifyDelete(cwd, program, deleteTargets(args))))
   } else if (program === 'find') {
     const targets = findDeleteTargets(args)
-    if (targets) result = stricter(result, classifyDelete(cwd, 'find -delete', targets))
+    if (targets) result = stricter(result, judged(() => classifyDelete(cwd, 'find -delete', targets)))
   } else if (program === 'xargs') {
     // Most paths arrive on stdin, so the directory xargs runs in stands in for them; any written
     // after the program are checked too.
     const deleter = xargsProgram(args)
     if (deleter && DELETE_PROGRAMS.has(path.basename(deleter.program))) {
-      result = stricter(result, classifyDelete(cwd, `xargs ${deleter.program}`, ['.', ...deleteTargets(deleter.args)]))
+      result = stricter(result, judged(() => classifyDelete(cwd, `xargs ${deleter.program}`, ['.', ...deleteTargets(deleter.args)])))
     }
   } else if (program === 'git') {
     let gitCwd = cwd
@@ -1548,15 +1701,22 @@ function judgeCommand(cwd, program, args) {
       })
     }
     if (['switch', 'checkout'].includes(args[j])) {
-      const move = branchMove(gitCwd, args[j], args.slice(j + 1))
-      result = stricter(result, judgeBranchMove(gitCwd, `git ${args.slice(j).join(' ')}`, move))
-      recordBranchChange(gitCwd, move)
+      result = stricter(result, judged(() => {
+        const move = branchMove(gitCwd, args[j], args.slice(j + 1))
+        const moved = judgeBranchMove(gitCwd, `git ${args.slice(j).join(' ')}`, move)
+        recordBranchChange(gitCwd, move)
+        return moved
+      }))
     }
     const deletes = args[j] && gitDeletes(args[j], args.slice(j + 1))
-    if (deletes) result = stricter(result, classifyDelete(gitCwd, deletes, []))
-    const checkout = args[j] && INTEGRATING_SUBCOMMANDS.includes(args[j]) && checkoutAt(gitCwd)
-    const integrates = checkout && gitIntegrates(gitCwd, args[j], args.slice(j + 1), checkout.branch, configured)
-    if (integrates) result = stricter(result, denyIntegrate(integrates, checkout))
+    if (deletes) result = stricter(result, judged(() => classifyDelete(gitCwd, deletes, [])))
+    if (args[j] && INTEGRATING_SUBCOMMANDS.includes(args[j])) {
+      result = stricter(result, judged(() => {
+        const checkout = checkoutAt(gitCwd)
+        const integrates = checkout && gitIntegrates(gitCwd, args[j], args.slice(j + 1), checkout.branch, configured)
+        return integrates ? denyIntegrate(integrates, checkout) : null
+      }))
+    }
   }
   return result
 }
@@ -1679,7 +1839,12 @@ function classifyCommand(text, startCwd) {
       result = stricter(result, refusePush(`the shell fills in \`${unreadDirectory}\`, so this hook cannot tell which repository the push runs in`))
       continue
     }
-    const pushResult = classifyPush(gitCwd, words.slice(j + 1))
+    let pushResult
+    try {
+      pushResult = classifyPush(gitCwd, words.slice(j + 1))
+    } catch (error) {
+      pushResult = gitReadFailed(words.slice(i).join(' '), error)
+    }
     if (pushResult !== VERIFIED || !plain || configured) onlyVerifiedPushes = false
     result = stricter(result, withoutAllow(pushResult))
     if ((!plain || configured) && pushResult === VERIFIED) {
@@ -2302,6 +2467,8 @@ function decide(request, requestContext) {
   pushesRead = 0
   checkoutCache.clear()
   branchChanges.clear()
+  stalledGit = null
+  FIXED_PROTECTED = fixedProtectedBranches()
   TEMP_ROOTS = temporaryRoots()
   const { command, cwd } = request
   // Quotes, backslashes, backslash-newlines, and brace punctuation split a word without changing what

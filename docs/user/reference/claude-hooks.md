@@ -52,7 +52,7 @@ Two checks enforce this, for Claude and Codex alike:
 
 | Check | When it runs | What it does |
 | --- | --- | --- |
-| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. Denies a push to a repo in a folder on this machine (a path, a `file:` URL, or an `insteadOf` rewrite to one), whose own hooks would run outside the sandbox; the denial says to run it from a script file, which needs no approval (see below). Asks before deleting any remote branch (`--delete`, `:branch`). A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
+| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a word the shell fills in (a `$VARIABLE`, backticks, braces, or a glob such as `mai?` or `--no-verif?`, anywhere in the push, after `--` and in an option's value too; the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. A glob as an option's separate value (`-o *`) is not checked, since the hook cannot tell it from a quoted value. A shortened option counts as the full one, as Git reads it: `--al` is `--all`, `--no-verif` is `--no-verify`, `--force-w` is `--force-with-lease`, and `-d` in a bundle (`-qd`) is `--delete`; a start that fits more than one option the hook checks (`--re`) asks. Denies a push to a repo in a folder on this machine (a path, a `file:` URL, or an `insteadOf` rewrite to one), whose own hooks would run outside the sandbox; the denial says to run it from a script file, which needs no approval (see below). Asks before deleting any remote branch (`--delete`, `:branch`). A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
 | Git `pre-push` hook | When git pushes | Checks the exact refs git sends, including through aliases and scripts. Refuses protected destinations and any update that is not a fast-forward. Looks up the remote's default branch from the remote when it is not recorded locally, and refuses when it cannot |
 
 Anything else in the same command (`git push origin feat && npm publish`) keeps the hook from
@@ -141,6 +141,24 @@ Trust only repos where that is acceptable.
 
 A push from your own terminal is never blocked. Pair this with branch protection on the remote for
 a guard that does not depend on the local machine.
+
+### When Git is slow or fails
+
+The hook learns which branch a push, merge, branch move, or delete involves by running Git, with a
+3-second limit per read. When a read inside a repo fails, the hook stops the command instead of
+guessing that no protected branch is involved:
+
+| Git read | Result |
+| --- | --- |
+| Timed out or was killed | Denied, with a message to run the same command again, and to stop and tell you if it is refused twice. Nobody is prompted; a busy computer usually answers on the retry. After the first timeout the hook runs no more Git for that command |
+| Failed otherwise: an unexpected error, a repo Git refuses to read (a broken config, another user's repo), output too large, or no `git` on `PATH` | Asks, quoting Git's error (Codex: denied) |
+
+Git saying it found nothing is not a failure: a missing config key or branch, a detached `HEAD`, a
+folder outside any repo, an empty `.git`, a leftover worktree folder, a bare repo, or a folder that
+does not exist yet. Outside a repo a slow Git changes nothing, so a delete, merge, or branch move
+there stays unprompted. A deny that needs no Git read still wins: a push naming `main`, `master`,
+`repo-plans`, or a `ROBOREPO_PROTECTED_BRANCHES` name is denied, and so is anything else in the same
+command that is denied, such as `gh pr merge`.
 
 ### Merges into a protected branch
 

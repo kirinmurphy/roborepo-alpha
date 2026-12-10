@@ -58,6 +58,21 @@ executable the core defers, so the harness's static rules decide; when it is ins
 permission manifest only from the hook snapshot in `~/.roborepo/hook-snapshot/`
 (`scripts/cli/hook-snapshot.mjs`), never from the application folder, which agents may be editing.
 
+**Failed Git reads.** The push guard's one Git helper, `git()`, returns Git's output, or `''` when
+Git said it found nothing (exit 1 by default, 2 for `git remote get-url`, and the messages
+`not a git repository`, `must be run in a work tree`, `cannot use bare repository`, `No such ref`,
+read with `LC_ALL=C`), or when the folder is missing or lies in no repository (a walk up the real
+path for `.git` or a bare repository's `HEAD`, `objects`, and `refs`; `GIT_DIR` counts as one). Any
+other failure throws `GitReadFailure`, so a caller that forgets about failure stops the command. The
+throw is caught only where a simple command is judged: around `classifyPush` in `classifyCommand`,
+and around each Git-reading judgment in `judgeCommand`. There `gitReadFailed` turns it into that
+command's answer (deny with a retry for a timeout or kill, ask quoting the error otherwise), joined
+to the rest through `stricter()`, so a deny found elsewhere in the command survives. `classifyPush`
+keeps a deny that needs no read (a refspec naming a fixed protected name) before rethrowing. The
+first timeout or kill is remembered for the rest of the decision (`stalledGit`, cleared by
+`decide()`), and later reads inside a repository throw it without running Git; error exits are not
+remembered.
+
 **Entries keep their paths.** Each entry is installed at the same path, with the same hook command,
 label, and order as before the core existed, so Codex's hook review, keyed by command text, label,
 and position, still holds. An entry finds the core beside its harness home's `hooks/` folder, or, run

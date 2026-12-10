@@ -1,0 +1,297 @@
+#!/usr/bin/env node
+// Proves the push guard keeps protected branches guarded when the Git it reads is slow or failing,
+// and that it checks every word of a `git push` the shell fills in or Git expands:
+//   - a Git read that times out denies, naming the retry; one that fails otherwise asks (deny on
+//     Codex). Neither ever allows or defers a command the guard would stop with a working Git.
+//   - outside any repository a stalled Git changes nothing, and a deny that needs no read survives.
+//   - push words after `--`, option values, globs, and shortened long options are read the way the
+//     shell and Git will read them.
+// A fake `git` first on PATH stands in for the slow or failing one.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const hook = path.join(repoRoot, "globals/system/hooks/claude/protected-branch-push.mjs");
+const codexHook = path.join(repoRoot, "globals/harnesses/codex/hooks/protected-branch-push.mjs");
+const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-push-guard-git-failure-")));
+// Hermetic git, as in protected-branch-push-check.mjs: no user, system, or injected config.
+const gitEnv = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: path.join(tmp, "gitconfig"),
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com",
+};
+for (const key of Object.keys(gitEnv)) {
+  if (/^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(key) || key === "GIT_DIR") delete gitEnv[key];
+}
+delete gitEnv.ROBOREPO_PROTECTED_BRANCHES;
+for (const name of ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"]) delete gitEnv[name];
+fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
+gitEnv.ROBOREPO_STATE_ROOT = seedHookSnapshot(path.join(tmp, "state"));
+// The fixtures live under the system temp folder, which the delete guard treats as temp.
+const scratch = path.join(tmp, "scratch");
+fs.mkdirSync(scratch);
+gitEnv.ROBOREPO_TEMP_ROOTS = scratch;
+gitEnv.TMPDIR = scratch;
+
+function gitOk(cwd, ...args) {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv });
+  assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+const hosted = "https://example.invalid/remote.git";
+// A primary checkout on main whose origin is hosted and whose default branch is recorded.
+function repository(dir, branch, { defaultBranch = "main" } = {}) {
+  gitOk(tmp, "init", "-q", "-b", branch, dir);
+  fs.writeFileSync(path.join(dir, "f"), "f");
+  gitOk(dir, "add", "f");
+  gitOk(dir, "commit", "-q", "-m", "init");
+  gitOk(dir, "remote", "add", "origin", hosted);
+  for (const name of new Set(["main", defaultBranch])) gitOk(dir, "update-ref", `refs/remotes/origin/${name}`, "HEAD");
+  gitOk(dir, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${defaultBranch}`);
+  return dir;
+}
+const onMain = repository(path.join(tmp, "on-main"), "main");
+gitOk(onMain, "branch", "side");
+const onTopic = path.join(tmp, "on-topic");
+gitOk(onMain, "worktree", "add", "-q", "-b", "topic", onTopic);
+const onSide = path.join(tmp, "on-side");
+gitOk(onMain, "worktree", "add", "-q", onSide, "side");
+const onTrunk = repository(path.join(tmp, "on-trunk"), "trunk", { defaultBranch: "trunk" });
+gitOk(onTrunk, "branch", "side");
+const onFeature = repository(path.join(tmp, "on-feature"), "feature");
+// Not a repository at all, and the odd folders Git says are none.
+const plain = path.join(tmp, "plain");
+fs.mkdirSync(plain);
+const emptyGit = path.join(tmp, "empty-git");
+fs.mkdirSync(path.join(emptyGit, ".git"), { recursive: true });
+const leftover = path.join(tmp, "leftover-worktree");
+fs.mkdirSync(leftover);
+fs.writeFileSync(path.join(leftover, ".git"), `gitdir: ${path.join(tmp, "gone", ".git", "worktrees", "x")}\n`);
+const bare = path.join(tmp, "bare.git");
+gitOk(tmp, "init", "-q", "--bare", "-b", "main", bare);
+const missing = path.join(tmp, "not-made-yet");
+// A repository whose config Git refuses to read.
+const broken = repository(path.join(tmp, "broken"), "feature");
+fs.appendFileSync(path.join(broken, ".git", "config"), "[[[ not config\n");
+// Feature branches that track a local branch, and one whose remote is a URL.
+const tracksLocal = path.join(tmp, "tracks-local");
+gitOk(onMain, "worktree", "add", "-q", "-b", "tracks-local", tracksLocal);
+gitOk(onMain, "config", "branch.tracks-local.remote", ".");
+gitOk(onMain, "config", "branch.tracks-local.merge", "refs/heads/side");
+const tracksUrl = path.join(tmp, "tracks-url");
+gitOk(onMain, "worktree", "add", "-q", "-b", "tracks-url", tracksUrl);
+gitOk(onMain, "config", "branch.tracks-url.remote", hosted);
+gitOk(onMain, "config", "branch.tracks-url.merge", "refs/heads/main");
+
+// The fake git: GIT_FAKE picks how it fails, and any other call runs the real git.
+const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8", env: gitEnv }).stdout.trim();
+const fakeDir = path.join(tmp, "fake-bin");
+fs.mkdirSync(fakeDir);
+// More than the guard's 64 MiB buffer, written ahead so printing it never nears the timeout.
+const oversized = path.join(tmp, "oversized");
+fs.writeFileSync(oversized, Buffer.alloc(70 * 1024 * 1024, "a"));
+fs.writeFileSync(path.join(fakeDir, "git"), `#!/bin/sh
+case "$GIT_FAKE" in
+  sleep) exec sleep 6 ;;
+  fail) exit 128 ;;
+  nth)
+    n=$(($(cat "$GIT_FAKE_COUNTER") + 1))
+    echo "$n" > "$GIT_FAKE_COUNTER"
+    [ "$n" -eq "$GIT_FAKE_AT" ] && exit 128 ;;
+  overflow)
+    case " $* " in *" --show-scope "*) exec cat "${oversized}" ;; esac ;;
+esac
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+const noGitDir = path.join(tmp, "no-git-bin");
+fs.mkdirSync(noGitDir);
+const counter = path.join(tmp, "counter");
+const withFake = (mode, extra = {}) => ({ PATH: `${fakeDir}:${gitEnv.PATH}`, GIT_FAKE: mode, ...extra });
+
+const { decideHookInput } = await import(pathToFileURL(hook).href);
+
+function withEnvironment(env, fn) {
+  const saved = { ...process.env };
+  for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
+  Object.assign(process.env, env);
+  try {
+    return fn();
+  } finally {
+    for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+    Object.assign(process.env, saved);
+  }
+}
+const hookEnvironment = (env) => ({ ...gitEnv, ROBOREPO_GIT_HOOKS_DIR: gitHooks, ...env });
+const hookInput = (command, cwd, toolName = "Bash", key = "command") =>
+  ({ cwd, hook_event_name: "PreToolUse", tool_name: toolName, tool_input: { [key]: command } });
+
+// Claude's answer, decided in this process: { decision, reason }.
+function answer(command, { cwd = onMain, env = {} } = {}) {
+  const result = withEnvironment(hookEnvironment(env), () => decideHookInput(hookInput(command, cwd)));
+  return result ?? { decision: "defer", reason: "" };
+}
+const decide = (command, options) => answer(command, options).decision;
+// Codex's answer, from its hook run as Codex runs it.
+function decideCodex(command, { cwd = onMain, env = {} } = {}) {
+  const result = spawnSync(process.execPath, [codexHook], { input: JSON.stringify(hookInput(command, cwd, "exec_command", "cmd")), encoding: "utf8", env: hookEnvironment(env) });
+  assert.equal(result.status, 0, `codex hook exited ${result.status}: ${result.stderr}`);
+  return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "defer";
+}
+
+// ━━ A Git that does not answer in time ━━
+// Each case waits out the 3-second limit once, so these stay few.
+const sleeping = withFake("sleep");
+for (const [command, cwd] of [
+  ["git push", onMain],
+  ["git merge side", onMain],
+  ["git switch side", onMain],
+  ["git switch -c x", onMain],
+  ["rm f", onMain],
+  ["git reset --hard", onMain],
+]) {
+  const started = Date.now();
+  const { decision, reason } = answer(command, { cwd, env: sleeping });
+  assert.equal(decision, "deny", `stalled Git denies: ${command}`);
+  assert.match(reason, /again/, `the stalled-Git deny asks for a retry: ${command}`);
+  // After the first timeout the decision runs no more Git.
+  assert.ok(Date.now() - started < 6000, `one stalled read costs one timeout, not one per read: ${command}`);
+}
+// Outside any repository a stalled Git changes nothing.
+for (const command of ["rm f", "git merge side", "git checkout side"]) {
+  assert.equal(decide(command, { cwd: plain, env: sleeping }), "defer", `stalled Git outside a repository: ${command}`);
+}
+
+// ━━ A Git that fails ━━
+const failing = withFake("fail");
+for (const command of ["git push", "git push origin HEAD", "git merge side", "git switch side", "git checkout -d side", "git switch -c x", "rm f", "git reset --hard"]) {
+  const { decision, reason } = answer(command, { env: failing });
+  assert.equal(decision, "ask", `failing Git asks: ${command}`);
+  assert.match(reason, /could not read/, `the failing-Git ask says Git could not be read: ${command}`);
+  assert.equal(decideCodex(command, { env: failing }), "deny", `failing Git, Codex denies: ${command}`);
+}
+// A deny that needs no Git read survives a failing Git, and so does one elsewhere in the command.
+for (const command of ["git push origin main", "git push origin HEAD:master", "git push origin :repo-plans", "rm f; gh pr merge 5", "git push; git push -f origin feat"]) {
+  assert.equal(decide(command, { env: failing }), "deny", `failing Git keeps the deny: ${command}`);
+}
+assert.equal(decide("git push origin release", { env: { ...failing, ROBOREPO_PROTECTED_BRANCHES: "release" } }), "deny", "failing Git keeps the deny for a configured protected name");
+// A Git that is missing from PATH cannot read the branch either.
+assert.equal(decide("rm f", { env: { PATH: noGitDir } }), "ask", "missing Git asks");
+// Output past the buffer is no stall: a retry gives the same overflow.
+const overflow = answer("git push origin topic", { cwd: onTopic, env: withFake("overflow") });
+assert.equal(overflow.decision, "ask", `an overflowing Git read asks: ${overflow.reason}`);
+
+// ━━ One failing read, wherever it falls ━━
+// Each command fails only its Nth Git call, for every N it makes; none may then allow or defer.
+const configured = (...pairs) => ({ GIT_CONFIG_COUNT: String(pairs.length), ...Object.fromEntries(pairs.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${i}`, key], [`GIT_CONFIG_VALUE_${i}`, value]])) });
+const failedReads = [
+  ["git push", onMain],
+  ["git push origin HEAD", onMain],
+  ["git checkout -d side", onMain],
+  ["git switch side", onMain],
+  ["git merge side", onMain],
+  ["rm f", onMain],
+  ["git reset --hard", onMain],
+  ["git switch side", onTrunk],
+  ["git merge side", onTrunk],
+  ["rm f", onTrunk],
+  ["git push origin side", onMain, configured(["remote.origin.push", "refs/heads/side:refs/heads/side"])],
+  ["git push origin", onMain, configured(["push.default", "matching"])],
+  ["git push", onSide, configured(["branch.side.remote", "origin"], ["branch.side.merge", "refs/heads/main"], ["push.default", "upstream"])],
+  ["git checkout -b x", onFeature],
+];
+for (const [command, cwd, env = {}] of failedReads) {
+  fs.writeFileSync(counter, "0");
+  const working = decide(command, { cwd, env: withFake("nth", { ...env, GIT_FAKE_COUNTER: counter, GIT_FAKE_AT: "0" }) });
+  assert.ok(["deny", "ask"].includes(working), `with a working Git, ${command} is stopped (got ${working})`);
+  const reads = Number(fs.readFileSync(counter, "utf8"));
+  assert.ok(reads > 0, `${command} reads Git`);
+  for (let at = 1; at <= reads; at += 1) {
+    fs.writeFileSync(counter, "0");
+    const decision = decide(command, { cwd, env: withFake("nth", { ...env, GIT_FAKE_COUNTER: counter, GIT_FAKE_AT: String(at) }) });
+    assert.ok(["deny", "ask"].includes(decision), `${command} with read ${at} of ${reads} failing is stopped (got ${decision})`);
+  }
+}
+
+// ━━ A working Git with one broken repository ━━
+// An error exit is not remembered: the merge into a healthy main is still read and denied.
+for (const command of [`rm ${broken}/f; git merge side`, `rm ${broken}/f; git switch side`]) {
+  assert.equal(decide(command), "deny", `a broken repository elsewhere keeps the deny: ${command}`);
+}
+assert.equal(decide("rm f", { cwd: broken }), "ask", "a delete in a repository Git cannot read asks");
+
+// ━━ A working Git in folders Git says are no repository ━━
+const outside = [
+  [plain, { "rm f": "defer", "git merge side": "defer", "git switch side": "defer", "git push origin feat": "ask" }],
+  [emptyGit, { "rm f": "defer", "git merge side": "defer", "git switch side": "defer", "git push origin feat": "ask", [`git push ${onMain} feat`]: "deny" }],
+  [leftover, { "rm f": "defer", "git merge side": "defer", "git switch side": "defer", "git push origin feat": "ask" }],
+  [bare, { "rm f": "defer", "git merge side": "defer", "git switch side": "defer" }],
+];
+for (const [cwd, expected] of outside) {
+  for (const [command, decision] of Object.entries(expected)) {
+    assert.equal(decide(command, { cwd }), decision, `in ${path.basename(cwd)}: ${command}`);
+  }
+}
+for (const [command, decision] of [[`cd ${missing} && rm f`, "defer"], [`cd ${missing} && git merge side`, "defer"], [`cd ${missing} && git switch side`, "defer"]]) {
+  assert.equal(decide(command, { cwd: plain }), decision, `in a missing folder: ${command}`);
+}
+for (const cwd of [tracksLocal, tracksUrl]) {
+  for (const [command, decision] of [["rm f", "defer"], ["git merge side", "defer"], ["git switch side", "defer"]]) {
+    assert.equal(decide(command, { cwd }), decision, `in ${path.basename(cwd)}: ${command}`);
+  }
+}
+// Tracking a local branch, a bare push lands on it; tracking a URL, the remote's default is unknown.
+assert.equal(decide("git push", { cwd: tracksLocal }), "deny", "a bare push from a branch tracking local side");
+assert.equal(decide("git push", { cwd: tracksUrl }), "ask", "a bare push from a branch tracking a URL");
+assert.equal(decide(`git push ${hosted} main`, { cwd: onTopic }), "deny", "a push to a URL naming main is denied");
+
+// ━━ Push words the shell fills in ━━
+for (const command of [
+  "git push origin $B",
+  "git push origin -- $B",
+  "git push origin -- {main,x}",
+  "git push origin -- `echo main`",
+  "B=main; git push origin -- $B",
+  "git push origin mai?",
+  "git push origin mai[n]",
+  "git push -o $X origin topic",
+  "git push -o {a,--no-verify,origin,main}",
+  "git push origin topic --no-verif?",
+]) {
+  assert.equal(decide(command, { cwd: onTopic }), "ask", `shell-filled push word asks: ${command}`);
+}
+
+// ━━ Shortened push options ━━
+for (const [command, expected] of [
+  ["git push --al origin", "ask"],
+  ["git push --branche origin", "ask"],
+  ["git push --mirr origin", "ask"],
+  ["git push --no-verif origin topic", "ask"],
+  ["git push --no-verif --al origin", "ask"],
+  ["git push --force-w origin topic", "deny"],
+  ["git push --del origin topic", "ask"],
+  ["git push -qd origin topic", "ask"],
+  ["git push --re=./p origin topic", "ask"],
+  // Options that only share a few letters with a guarded one keep their answer.
+  ["git push --follow-tags origin topic", "allow"],
+  ["git push --set-up origin topic", "allow"],
+  // Words that only look expanded keep theirs too.
+  ["git push origin -- topic", "allow"],
+  ["git push origin -- topic 2>&1", "allow"],
+  ["git push -o 'title=[WIP]' origin topic", "allow"],
+  ["git push --push-option='title=a?' origin topic", "allow"],
+]) {
+  assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
+}
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log("protected-branch-push-git-failure-check passed");

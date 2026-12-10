@@ -44,6 +44,7 @@
     "worktree-discard-check.mjs",
     "core-hook-wiring-check.mjs",
     "protected-branch-push-check.mjs",
+    "protected-branch-push-git-failure-check.mjs",
     "agent-git-hook-trust-check.mjs",
     "safeguard-characterization-check.mjs",
     "safeguard-entries-check.mjs",
