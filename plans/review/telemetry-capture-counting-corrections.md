@@ -368,5 +368,5 @@ changed since the read.
 
 ### Approval
 - Decision: approved
-- Reviewed implementation commit: 2fb1abb94e12c7af9aa34eae8bcb6e70d8d3f283
-- Confirmed by: the user (plan-review approval question, 2026-12-10: "Approve 2fb1abb9")
+- Reviewed implementation commit: e73c89e912109f47e4c5064d49635e232ee6c253
+- Confirmed by: the user (plan-review approval question, 2026-12-10: "Approve e73c89e9")
