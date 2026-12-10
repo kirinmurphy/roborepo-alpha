@@ -285,3 +285,17 @@ Also:
 - 2026-12-10: A destination must be absolute or start with `~/`, over accepting relative paths. A relative path would resolve differently in each checkout.
 - 2026-12-10: The terminal command `save` prints runs from the primary checkout, over the folder `save` ran in. The plan's worktree is already removed when the user pastes it.
 - 2026-12-10: A malformed settings or ledger file is refused, over starting a fresh one, which would lose the user's folders or the record of saved plans.
+- 2026-12-10: `save` and `where` refuse a destination reached through a link below the account's home, over following it. The folder can sit in a checkout an agent may write, so a swapped link would aim the unprompted save at any folder. A user whose folder is really a link sets its real path.
+
+## Review
+
+### Findings
+
+- [x] A destination folder, or its parent, swapped for a link let `save` write an article into any folder — fixed (68214326)
+- [x] The `/plan-close` report dropped the draft's path when a save was refused — fixed (68214326)
+- [x] `case-study.mjs` had its own copy of the shared shell quoting — fixed (68214326)
+
+### Verification
+
+- Base failure: `package-catalog-check.mjs` fails on `main` too when run with this machine's real home ("tighten should be last in Code Conventions"), because the user's own local skills sort after it. It passes with a clean home.
+- Base failure: `cli-surface-integration-check.mjs` fails on some runs on `main` too, at the same assertion ("single-repo refresh should leave other cached ahead repos in the main list").
