@@ -279,7 +279,7 @@ Also:
 - 2026-12-09: `save` accepts only a Markdown file from scratch and refuses a moved state root. It runs unprompted outside Claude's sandbox, so without both checks an agent could use it to copy any file or write to any folder.
 - 2026-12-09: The helper does not read the destination repo, which keeps the promise that only the one new file is touched. The skill's tag and blacklist steps, which need files from that repo, are left to the owner.
 - 2026-12-10: Ledger entries match on repository id and plan id together, not plan id alone. Plan ids are unique only within one repo, so the plan id alone could report another repo's article as this plan's.
-- 2026-12-10: `save` refuses a title of fewer than two words, over accepting any title. A one-word title could produce `claude.md` or `agents.md`, which a harness loads as instructions, and macOS ignores case in filenames.
+- 2026-12-10: `save` refuses a missing or one-word ASCII title, over accepting any title. A one-word title could produce `claude.md` or `agents.md`, which a harness loads as instructions, and macOS ignores case in filenames.
 - 2026-12-10: A repo folder name that starts with `.` cannot fill `{repo}`, over passing it through. `..` or a hidden folder would move the destination somewhere the user did not set; an override covers the rare real case.
 - 2026-12-10: `where` also exits non-zero when the destination's parent folder is missing, over leaving that to `save`. The article is expensive to write, so the step stops before writing one that cannot be saved.
 - 2026-12-10: A destination must be absolute or start with `~/`, over accepting relative paths. A relative path would resolve differently in each checkout.
@@ -294,8 +294,9 @@ Also:
 - [x] A destination folder, or its parent, swapped for a link let `save` write an article into any folder — fixed (68214326)
 - [x] The `/plan-close` report dropped the draft's path when a save was refused — fixed (68214326)
 - [x] `case-study.mjs` had its own copy of the shared shell quoting — fixed (68214326)
+- [x] No test covered a folder swapped for a link while a save runs — fixed (209a37c6)
 
 ### Verification
 
 - Base failure: `package-catalog-check.mjs` fails on `main` too when run with this machine's real home ("tighten should be last in Code Conventions"), because the user's own local skills sort after it. It passes with a clean home.
-- Base failure: `cli-surface-integration-check.mjs` fails on some runs on `main` too, at the same assertion ("single-repo refresh should leave other cached ahead repos in the main list").
+- Base failure: `cli-surface-integration-check.mjs` fails on some runs on `main` too, at the same assertion ("single-repo refresh should leave other cached ahead repos in the main list"). Twelve alternating runs: `main` failed 1 of 6, this branch 2 of 6.
