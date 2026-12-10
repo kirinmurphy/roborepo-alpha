@@ -59,8 +59,8 @@ roborepo run <command> [args]
 
 ## Let agents act as a GitHub bot
 
-By default, Claude and Codex act on GitHub as you: pushes and pull requests carry your identity, and
-Codex's sandbox blocks GitHub, so it hands pushes back to you. The optional **GitHub Agent
+By default, agents act on GitHub as you: pushes and pull requests carry your identity. Codex's sandbox
+blocks GitHub, so it hands pushes back to you, and OpenCode refuses `gh` writes. The optional **GitHub Agent
 Identity** package gives agents their own bot account instead. The bot can push feature branches,
 open pull requests, and read and reply to review threads, but GitHub itself rejects its push to
 `main` and its merges without your approval. `/plan-suite-init` offers the setup when it is missing,
@@ -138,7 +138,7 @@ it replaces the saved one; if it belongs to another account or has the wrong sco
 stored and the saved token keeps working.
 
 Setup, status, and agent shells use the bot's saved token even if your shell exports `GH_TOKEN` or
-`GITHUB_TOKEN`: the package sets both to empty in Claude and Codex agent shells. One exception: in a
+`GITHUB_TOKEN`: the package sets both to empty in every harness's agent shells. One exception: in a
 session the Claude desktop app starts, a variable the app's own launch environment sets takes
 precedence over Claude's settings, so do not set either token in that environment.
 

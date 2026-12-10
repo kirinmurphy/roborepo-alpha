@@ -25,7 +25,9 @@ const ROBOREPO_KEY = "MANAGED_BY_ROBOREPO";
 //   original  the file's text before install, or null
 //   applied   what RoboRepo made of `original`; needed with it
 //   prepare   (parsed current) => the same without what the provider can identify itself
-export function withdrawJsonConfig(currentText, { ours, original = null, applied = "{}", prepare = (value) => value }) {
+//   ordered   top-level lists whose order has meaning and whose RoboRepo entries `prepare` removes
+//             exactly: what it leaves is the person's list, in the order they have it now
+export function withdrawJsonConfig(currentText, { ours, original = null, applied = "{}", prepare = (value) => value, ordered = [] }) {
   const current = parseObject(currentText);
   if (!current) return null;
   let kept = prepare(current);
@@ -37,6 +39,10 @@ export function withdrawJsonConfig(currentText, { ours, original = null, applied
   // they have in it now is theirs, and the old text is not.
   if (!before) return print(kept);
   const still = followEdits(withoutRoborepoEntries(before) ?? {}, parseObject(applied) ?? {}, current) ?? {};
+  for (const key of ordered) {
+    if (kept[key]) still[key] = kept[key];
+    else if (still[key]?.length) delete still[key];
+  }
   const result = combine(still, kept);
   if (!Object.keys(result).length && Object.keys(before).length) return "";
   return isDeepStrictEqual(result, before) ? original : print(result);

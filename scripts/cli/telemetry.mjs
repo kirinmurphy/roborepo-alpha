@@ -6,7 +6,7 @@ import net from "node:net";
 import { createHash } from "node:crypto";
 import { spawnSync, spawn } from "node:child_process";
 import { deselectTelemetryBundle } from "./presets.mjs";
-import { repoRoot, stateRoot, harnessHome, rootConfigActive } from "./paths.mjs";
+import { repoRoot, stateRoot, rootConfigActive } from "./paths.mjs";
 import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, telemetryMarkersPath, telemetryExperimentsDir, telemetrySnapshotsDir, repositoriesRegistryPath } from "./state-paths.mjs";
 import { conditionDemoEvidence } from "./telemetry-conditions-demo.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
@@ -72,6 +72,7 @@ import { isValidHeadlessPromptArgs } from "../harnesses/contract.mjs";
 import { setHarnessEnabled } from "../harnesses/service.mjs";
 import { loadSetupState } from "./portal-setup.mjs";
 import { ensureInitialized, finalizeInitialization, describeNewerSchemaRefusal } from "./initialization-bootstrap.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 
 export async function telemetryCommand(rest) {
   const [sub, ...args] = rest;
@@ -348,7 +349,7 @@ function telemetryInstall(args) {
   // Wire capture hooks into whichever registered providers are actually installed on this machine.
   for (const provider of listHarnessProviders()) {
     if (!provider.manifest.capabilities.includes("telemetry-capture")) continue;
-    if (!fs.existsSync(harnessHome[provider.id])) continue;
+    if (!harnessInstalled(provider.id)) continue;
     wireCaptureHooks(provider.id);
   }
   console.log("telemetry-only install complete.");

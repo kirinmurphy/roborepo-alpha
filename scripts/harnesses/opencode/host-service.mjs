@@ -58,7 +58,10 @@ export function installServiceSwitches(executable, { dryRun = false, alternateCo
 }
 
 function setSwitches(executable, { dryRun, record }) {
-  if (!executable) return ["skip: OpenCode service settings (no opencode executable found)"];
+  if (!executable) {
+    const commands = Object.entries(SERVICE_SWITCHES).map(([name, value]) => `opencode service set env ${name} ${value}`);
+    return [`skip: OpenCode service settings (no opencode executable found). Until they are set, a repo's own OpenCode config is loaded; run: ${commands.join("; ")}`];
+  }
   const before = { ...readJson(record) };
   const lines = Object.entries(SERVICE_SWITCHES).map(([name, value]) => {
     const have = serviceEnvValue(executable, name);

@@ -1,15 +1,14 @@
 // Applies, removes, or checks the settings harnesses keep in a background service (the optional
-// `hostService` provider adapter group), for the bash uninstall, withdraw, and doctor steps, which
-// cannot import the registry themselves.
+// `hostService` provider adapter group), for the bash uninstall, withdraw, and doctor steps and the
+// Windows installer, which cannot import the registry themselves.
 //
 //   node harness-host-service.mjs install|remove [--dry-run] [<harness id>]
 //   node harness-host-service.mjs supports <harness id>   exit 0 when that provider has the group
 //   node harness-host-service.mjs check   prints "<ok|warn|fail><TAB><message>" per finding, for
-//                                          each provider whose harness home exists
+//                                          each harness installed here
 
-import fs from "node:fs";
 import { listHarnessProviders } from "../harnesses/registry.mjs";
-import { resolveHarnessPath } from "../harnesses/paths.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 import { isMainModule } from "./roots.mjs";
 
 export function hostServiceProviders(id = null) {
@@ -24,7 +23,7 @@ export function runHostService(action, { dryRun = false, id = null, log = consol
 
 export function hostServiceFindings() {
   return hostServiceProviders()
-    .filter((provider) => fs.existsSync(resolveHarnessPath(provider.manifest, "home")))
+    .filter((provider) => harnessInstalled(provider.id))
     .flatMap((provider) => provider.adapters.hostService.check());
 }
 

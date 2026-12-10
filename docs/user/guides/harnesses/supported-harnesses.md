@@ -35,7 +35,7 @@ knows how to talk to one — see the interface guide for that distinction.
 | OpenCode 2 | `opencode` | `~/.config/opencode` | JSON (`opencode.json`) |
 
 You do not need all of them. RoboRepo manages whichever it finds and ignores the rest. OpenCode
-1.x is not supported: discovery reports its version and leaves it alone.
+1.x is not supported: RoboRepo reports its version and writes nothing to its config folder.
 
 ## What Each Harness Receives
 
@@ -88,7 +88,7 @@ evidence it finds becomes a confidence level:
 Each provider declares the minimum confidence it will accept. Meeting that bar makes the harness
 eligible; RoboRepo then manages it on the next `roborepo update`.
 
-Claude Code and Codex require `confirmed` — a validated runtime **plus** a home dir or config file.
+Every supported harness requires `confirmed` — a validated runtime **plus** a home dir or config file.
 A config directory left behind by another tool is only `possible` and does not enable a provider.
 If a runtime exists but its home does not, launch the coding agent once. With the portal open on a
 page that shows the setup banner, RoboRepo finishes setting it up within a few seconds and confirms
@@ -246,7 +246,7 @@ PowerShell installer covering every supported harness — see [Windows](../first
 ## Gemini CLI support was retired
 
 - **What changed:** RoboRepo no longer supports Gemini CLI. Google moved individual Gemini CLI access to the Antigravity CLI (`agy`) on 2026-06-18, and RoboRepo does not support Antigravity as a harness.
-- **Google models:** reached through OpenCode with a Gemini API key (planned) and a Claude Code helper (planned).
+- **Google models:** reached through OpenCode with a Gemini API key, and a Claude Code helper (planned).
 - **What RoboRepo did before:** linked skills into `~/.gemini/skills`, wrote `~/.gemini/MANAGED_BY_ROBOREPO.md` and `~/.gemini/policies/generated-permissions.toml`, possibly wrote `~/.gemini/GEMINI.md`, and merged `hooks` and `mcpServers` entries into `~/.gemini/settings.json`.
 - **After upgrading:** RoboRepo never reads or writes `~/.gemini`. Nothing is deleted automatically.
 - **Recommended order, before upgrading:** run `roborepo harness withdraw gemini --dry-run` to preview, then `roborepo harness withdraw gemini --yes`. The command no longer exists after the upgrade.

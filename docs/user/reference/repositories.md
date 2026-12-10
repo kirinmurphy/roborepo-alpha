@@ -204,7 +204,7 @@ Only that item says what to do, with one button; the others show their state and
 | --- | --- | --- |
 | 1. **Bot account** | its login | **Open setup**, after you sign it up on github.com |
 | 2. **Token** | scopes and expiry | **Open setup**, where you paste the new token (or it moves one out of the keychain) |
-| 3. **Agents use the bot** | the Settings switch, and whether your live Claude Code and Codex settings include the bot's Git settings (without them `gh` uses the bot but `git push` still goes out as you) | **Turn on**, or **Update now** |
+| 3. **Agents use the bot** | the Settings switch, and whether your live harness settings include the bot's Git settings (without them `gh` uses the bot but `git push` still goes out as you) | **Turn on**, or **Update now** |
 | 4. **Invited to this repo** | write, not admin, access | **Invite the bot** (or **Accept invitation**): invites it as you and accepts as the bot, from the portal |
 | 5. **Branch rules** | approval required to merge | **Protect branches**: the same rules as `roborepo protect`, from the portal |
 

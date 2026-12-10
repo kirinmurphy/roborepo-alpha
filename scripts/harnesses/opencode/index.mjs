@@ -30,6 +30,7 @@ import {
   withoutRoborepoRules,
   AGENT_SHELL_ENV_KEY,
 } from "./config.mjs";
+import { RULE_LISTS } from "./own-rules.mjs";
 import { opencodePermissionLists, opencodePluginOptions } from "./permissions.mjs";
 import { checkOpencodeSafeguards, installServiceSwitches, removePluginState, removeServiceSwitches } from "./host-service.mjs";
 import { locateOpencodeSession, opencodeDatabasePath, parseOpencodeSession } from "./transcripts.mjs";
@@ -95,6 +96,7 @@ function withdrawOpencodeConfig(current, { ours, ...options }) {
     ...options,
     ours: ours.map((text) => JSON.stringify({ ...JSON.parse(text), permissions: undefined, policies: undefined })),
     prepare: withoutRoborepoRules,
+    ordered: RULE_LISTS,
   });
 }
 

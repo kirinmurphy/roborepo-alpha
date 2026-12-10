@@ -21,7 +21,7 @@ process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 const STUB_VERSIONS = { claude: "2.1.330 (Claude Code)", codex: "codex-cli 0.174.0", opencode: "opencode v2.4.6" };
 const json = (value) => `${JSON.stringify(value)}\n`;
 
-function makeHome(name, files = {}) {
+function makeHome(name, files = {}, versions = STUB_VERSIONS) {
   const home = path.join(tmp, name);
   const bin = path.join(tmp, `${name}-bin`);
   const write = (file, text, mode) => {
@@ -31,7 +31,7 @@ function makeHome(name, files = {}) {
   };
   fs.mkdirSync(bin);
   for (const { manifest } of listHarnessProviders()) {
-    const version = STUB_VERSIONS[manifest.id];
+    const version = versions[manifest.id];
     assert.ok(version, `this check needs a stub version for ${manifest.id}`);
     fs.writeFileSync(path.join(bin, manifest.commandName), `#!/bin/sh\n[ "$1" = --version ] && echo "${version}"\nexit 0\n`, { mode: 0o755 });
     fs.mkdirSync(manifest.paths.home.path.replace("~", home), { recursive: true });
@@ -109,8 +109,11 @@ function installEverything(h) {
   edit(".config/opencode/opencode.json", (c) => {
     c.theme = "dark";
     delete c.username;
-    // A later rule, and the person's own copy of one RoboRepo also writes.
-    c.permissions = [...c.permissions.filter((rule) => rule.resource !== "old *"), { action: "shell", resource: "later *", effect: "ask" }, { action: "shell", resource: "git push *", effect: "ask" }];
+    // A broad rule put before the person's older deny, which must go on winning; a later rule; and the
+    // person's own copy of one RoboRepo also writes.
+    c.permissions = c.permissions.filter((rule) => rule.resource !== "old *");
+    c.permissions.splice(c.permissions.findIndex((rule) => rule.resource === "make *"), 0, { action: "shell", resource: "*", effect: "allow" });
+    c.permissions.push({ action: "shell", resource: "later *", effect: "ask" }, { action: "shell", resource: "git push *", effect: "ask" });
   });
   h.write(".roborepo/workspace/packages/mine/notes.md", "mine\n");
   h.write(".roborepo/scratch/topic/x.txt", "temporary\n");
@@ -144,8 +147,8 @@ function installEverything(h) {
   assert.deepEqual(JSON.parse(after[".codex/hooks.json"]), JSON.parse(own[".codex/hooks.json"]), "Codex's hooks");
   assert.deepEqual(JSON.parse(after[".config/opencode/opencode.json"]), {
     model: "openai/gpt", theme: "dark",
-    permissions: [{ action: "shell", resource: "make *", effect: "deny" }, { action: "shell", resource: "later *", effect: "ask" }, { action: "shell", resource: "git push *", effect: "ask" }],
-  }, "OpenCode's config, with rules from before and after the install");
+    permissions: [{ action: "shell", resource: "*", effect: "allow" }, { action: "shell", resource: "make *", effect: "deny" }, { action: "shell", resource: "later *", effect: "ask" }, { action: "shell", resource: "git push *", effect: "ask" }],
+  }, "OpenCode's config, with rules from before and after the install in the order the person has them");
   assert.equal(after[".roborepo/workspace/packages/mine/notes.md"], "mine\n", "the workspace inside the state folder");
   assert.ok(!fs.existsSync(hook), "the cleanup hook is gone from the repo");
   const kept = new Set([...Object.keys(before), ".roborepo", ".roborepo/workspace", ".roborepo/workspace/packages", ".roborepo/workspace/packages/mine", ".roborepo/workspace/packages/mine/notes.md"]);
@@ -180,6 +183,23 @@ function installEverything(h) {
   assert.deepEqual(JSON.parse(h.read(file)), { model: "second", theme: "dark" }, "uninstall keeps what the person has there now");
 }
 
+// --- a harness version RoboRepo does not support shares its home with one it does -------------------------------
+{
+  const h = makeHome("version-1", { ".config/opencode/opencode.json": json({ permission: { bash: "ask" } }), ".roborepo/workspace/skills/mine/SKILL.md": "---\nname: mine\ndescription: mine\n---\n" }, { ...STUB_VERSIONS, opencode: "1.19.6" });
+  const opencodeHome = () => contents(path.join(h.home, ".config", "opencode"));
+  const before = opencodeHome();
+  installEverything(h);
+  h.script("scripts/install/repair.sh");
+  h.run(process.execPath, path.join(repoRoot, "scripts/cli/workspace-resources.mjs"));
+  // Not `mcp add`, which also records the server in this checkout.
+  h.run(process.execPath, "--input-type=module", "-e", `
+    const { ensureConfigFileMcp } = await import(${JSON.stringify(new URL("../cli/mcp-config-file.mjs", import.meta.url).href)});
+    const { getHarnessProvider } = await import(${JSON.stringify(new URL("../harnesses/registry.mjs", import.meta.url).href)});
+    ensureConfigFileMcp(getHarnessProvider("opencode"), { name: "x", commandOrUrl: "https://example.com/mcp", args: [] });`);
+  assert.deepEqual(opencodeHome(), before, "install, packages, update, repair, and an MCP server leave OpenCode 1.x alone");
+  assert.ok(fs.existsSync(path.join(h.home, ".claude", "skills", "mine")), "while the other harnesses are set up");
+}
+
 // --- taking settings out of one config ---------------------------------------------------------------------
 {
   const ours = [json({ env: { A: "1" }, list: ["x", "y"], on: true, nested: { only: ["ours"] } })];
@@ -196,6 +216,10 @@ function installEverything(h) {
     hooks: { Stop: [{ hooks: [{ type: "command", command: "~/.roborepo/workspace/done.sh" }] }] },
   };
   assert.deepEqual(JSON.parse(withdraw({ ...workspace, allow: ["Read(~/.roborepo/workspace-old/**)"] })), workspace, "entries that point into the person's workspace stay, and no command loses a word");
+  const inOrder = (current, original) => withdrawJsonConfig(json(current), { ours, original: json(original), applied: json(original), ordered: ["rules"] });
+  assert.deepEqual(JSON.parse(inOrder({ rules: ["b", "a"] }, { rules: ["a", "b"] })), { rules: ["b", "a"] }, "an ordered list keeps the person's new order");
+  assert.equal(inOrder({}, { rules: ["a"] }), "", "one the person deleted stays deleted");
+  assert.equal(inOrder({ rules: [] }, { rules: [] }), json({ rules: [] }), "and one they left empty stays");
   assert.equal(withdrawJsonConfig("{ // mine\n}", { ours }), null, "a file that is not plain JSON is left to the person");
 
   const toml = ['model = "a"\n# ours\n[t]\nk = [\n  "x",\n]\n'];

@@ -23,6 +23,7 @@ import { loadPackageCatalog } from "./package-catalog.mjs";
 import { effectiveEnabledIds } from "./package-state.mjs";
 import { disabledRecommendations } from "./packages.mjs";
 import { SHARED_TARGET_KINDS, SharedTargetConflictAbort, applySharedTargetRow, removeSharedTargetRow, sharedTargetInstalled } from "./shared-target-rows.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 
 const PRESET_MANIFEST = path.join(repoRoot, "manifests", "platform", "presets.json");
 const INSTALL_MANIFEST = path.join(repoRoot, "manifests", "platform", "manifest.tsv");
@@ -104,7 +105,7 @@ export async function presetsOnboard(args) {
 // headless paths apply only the base bundle, which installs nothing that needs review.
 async function printOnboardingHookReviewHint() {
   const { printHookReviewHint } = await import("./hook-review-guidance.mjs");
-  await printHookReviewHint(listHarnessProviders().map((provider) => provider.id).filter(harnessAvailable).filter(readinessSupported));
+  await printHookReviewHint(listHarnessProviders().map((provider) => provider.id).filter(harnessInstalled).filter(readinessSupported));
 }
 
 function markOnboarded() {
@@ -617,7 +618,7 @@ function applySelection(selected, catalog, { reconcile }) {
 // `hostService` adapter group), applied with the base bundle whose config relies on them.
 function applyHostServiceSettings() {
   for (const provider of listHarnessProviders()) {
-    if (typeof provider.adapters.hostService?.install !== "function" || !harnessAvailable(provider.id)) continue;
+    if (typeof provider.adapters.hostService?.install !== "function" || !harnessInstalled(provider.id)) continue;
     for (const line of provider.adapters.hostService.install()) console.log(line);
   }
 }
@@ -644,7 +645,7 @@ function removeBundle(bundle, rows, retainedRows = new Set()) {
 }
 
 function applyRow(row, policy) {
-  if (!harnessAvailable(row.harness)) return;
+  if (!harnessInstalled(row.harness)) return;
   if (row.kind === "rendered_rules") return renderRulesItem(row);
   if (row.kind === "managed_copy" && rowHasFlag(row, "owned")) return copyOwnedItem(row);
   if (row.kind === "managed_copy" || row.kind === "link") return copyItem(row, policy);
@@ -930,7 +931,7 @@ async function printBundleHookReviewHint(args) {
   const harnesses = effectiveBundleIds(catalog.bundles, [...requestedBundles(args, catalog)])
     .flatMap((id) => catalog.byId.get(id)?.rows ?? [])
     .map((key) => rows.get(key))
-    .filter((row) => row?.kind === "hook_fragment" && harnessAvailable(row.harness))
+    .filter((row) => row?.kind === "hook_fragment" && harnessInstalled(row.harness))
     .map((row) => row.harness);
   if (harnesses.length === 0) return;
   const { printHookReviewHint } = await import("./hook-review-guidance.mjs");
@@ -943,7 +944,7 @@ function missingBundleRows(bundle, rows) {
 }
 
 function rowApplied(row) {
-  if (!row || !harnessAvailable(row.harness)) return true;
+  if (!row || !harnessInstalled(row.harness)) return true;
   if (row.kind === "managed_copy" || row.kind === "link" || row.kind === "root_config")
     return fs.existsSync(row.homeAbs) && !readlink(row.homeAbs);
   if (row.kind === "rendered_rules")
@@ -1101,11 +1102,6 @@ function readManifestRows() {
     });
   }
   return rows;
-}
-
-function harnessAvailable(harness) {
-  const homePath = MANIFEST_HOME[harness];
-  return typeof homePath === "string" && fs.existsSync(homePath);
 }
 
 function readlink(target) {

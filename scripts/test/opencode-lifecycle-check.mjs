@@ -50,7 +50,12 @@ const renderPermissions = `const { renderPermissionsToHome, readPermissionOverri
 // A home whose opencode.json RoboRepo created: uninstall removes it, whatever was enabled since.
 {
   const h = makeHome("created");
+  const ownSkill = path.join(h.home, ".roborepo", "workspace", "skills", "mine");
+  fs.mkdirSync(ownSkill, { recursive: true });
+  fs.writeFileSync(path.join(ownSkill, "SKILL.md"), "---\nname: mine\ndescription: mine\n---\n");
   h.roborepo("bundle", "apply", "base");
+  h.module(`const { applyWorkspaceAssets } = await import(${moduleUrl("scripts/cli/workspace-resources.mjs")}); applyWorkspaceAssets();`);
+  assert.ok(fs.existsSync(path.join(h.opencodeHome, "skills", "mine", "SKILL.md")), "a skill from the person's workspace reaches OpenCode");
   h.roborepo("package", "enable", "plan-suite");
   h.roborepo("package", "enable", "github-agent-identity");
   // A person's setting, and the render an update ends with.

@@ -650,6 +650,16 @@ $HarnessPresence = @{}
 foreach ($id in $KnownHarnessIds) {
   $HarnessPresence[$id] = Test-Path (Resolve-ManifestHomeRoot $id)
 }
+# A home can belong to a version RoboRepo does not support; the provider registry knows.
+if (Get-Command node -ErrorAction SilentlyContinue) {
+  foreach ($line in (& node (Join-Path $repoRoot "scripts\cli\main.mjs") harness detected)) {
+    $cols = $line -split "`t"
+    if ($cols.Count -ge 3 -and $cols[2] -eq "0" -and $HarnessPresence[$cols[0]]) {
+      Write-Warning "$($cols[3]): the installed version is not supported, so it is not managed."
+      $HarnessPresence[$cols[0]] = $false
+    }
+  }
+}
 
 if (-not ($HarnessPresence.Values -contains $true)) {
   Write-Warning "No supported harness found (Claude Code: ~AppData\Roaming\Claude, Codex: ~\.codex, OpenCode: ~\.config\opencode)."
@@ -677,6 +687,13 @@ foreach ($id in $KnownHarnessIds) {
       & node @migrateArgs
     }
     Render-HomeRules $id
+    # Settings a harness keeps in its background service; prints nothing for one that has none.
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+      $serviceArgs = @((Join-Path $repoRoot "scripts\cli\harness-host-service.mjs"), "install", $id)
+      if ($DryRun) { $serviceArgs += "--dry-run" }
+      & node @serviceArgs
+      if ($LASTEXITCODE -ne 0) { Write-Warning "could not apply $id service settings" }
+    }
     $harnessHome = Resolve-ManifestHomeRoot $id
     Copy-GlobalSkills $harnessHome @("roborepo-support")
   } else {

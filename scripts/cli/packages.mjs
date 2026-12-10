@@ -24,6 +24,7 @@ import { getHarnessProvider } from "../harnesses/registry.mjs";
 import { hasClaudeCli } from "../harnesses/claude/mcp-claude-cli.mjs";
 import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 import { confirmYesNo, makePrompter } from "./prompts.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 
 
 // Lazy: packages.mjs is imported by every CLI command (version, setup, rules, ...), not just ones
@@ -651,13 +652,6 @@ export function disabledRecommendations(pkg, catalog, effectiveIds) {
     .map((id) => catalog.find((p) => p.id === id))
     .filter((dep) => dep && dep.selectable && dep.presentation?.visibility !== "hidden" && !effective.has(dep.id))
     .map((dep) => ({ id: dep.id, label: dep.label, description: dep.description }));
-}
-
-// Whether a harness's home exists here. A package's hooks, settings, and command wrappers go only
-// to installed harnesses, as its skill links do (setSkillInstalled), so enabling a package never
-// creates the home of a harness this machine does not have.
-function harnessInstalled(harness) {
-  return typeof harnessHome[harness] === "string" && fs.existsSync(harnessHome[harness]);
 }
 
 // Apply one package's resources to every harness. Used by enable and by reconcile, which

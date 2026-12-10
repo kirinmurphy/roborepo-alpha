@@ -322,7 +322,7 @@ See [RoboRepo Skills Interface](roborepo-skills.md) for the managed/native bound
 
 | Command | What it does |
 | --- | --- |
-| `roborepo mcp add <name-or-url> [--harness <id>] [--dry-run] [--skip-claude-permission]` | Registers an MCP server with every managed harness that supports MCP (Claude, Codex). Repeat `--harness <id>` to target a subset. |
+| `roborepo mcp add <name-or-url> [--harness <id>] [--dry-run] [--skip-claude-permission]` | Registers an MCP server with every managed harness that supports MCP (Claude, Codex, OpenCode). Repeat `--harness <id>` to target a subset. |
 | `roborepo mcp apply [--dry-run]` | Applies registered MCP servers. |
 
 | You pass | Registered as |
@@ -483,8 +483,8 @@ check reads, so every repo stays untrusted. [Claude hooks](claude-hooks.md) desc
 
 ## GitHub agent identity
 
-The optional `github-agent-identity` package lets Claude and Codex act on GitHub as a separate bot
-account. See [Setup And Daily Use](../guides/setup-and-daily-use.md#let-agents-act-as-a-github-bot)
+The optional `github-agent-identity` package lets Claude, Codex, and OpenCode act on GitHub as a
+separate bot account. See [Setup And Daily Use](../guides/setup-and-daily-use.md#let-agents-act-as-a-github-bot)
 for the walkthrough and [Claude Hooks](claude-hooks.md#acting-as-a-github-bot) for what it changes.
 
 | Command | What it does |

@@ -92,6 +92,15 @@ foreach ($id in $manifestIds) {
     }
 }
 
+# --- 4. The installer asks the registry which harnesses to manage, and applies service settings. ---
+# Without the second, OpenCode on Windows loads a cloned repo's own config.
+foreach ($step in @(
+    @{ Name = "reads harness detected";     Pattern = 'main\.mjs"\) harness detected' },
+    @{ Name = "installs service settings";  Pattern = 'harness-host-service\.mjs"\), "install", \$id' }
+)) {
+    if ($installerText -notmatch $step.Pattern) { Add-Failure "install-windows.ps1 no longer $($step.Name)" }
+}
+
 if ($failures.Count -gt 0) {
     Write-Host ""
     Write-Host "FAIL"

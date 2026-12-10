@@ -7,6 +7,7 @@ import { compareHookReadiness, fragmentHooks } from "../harnesses/hook-readiness
 import { hookRecordsFromFile } from "../harnesses/root-config-hooks.mjs";
 import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
 import { hasHarnessPath, resolveHarnessPath } from "../harnesses/paths.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 import { LIVE_RULE_FILES } from "./config-live-rules.mjs";
 import { slashCommandLiveDir } from "./skill-command-config.mjs";
 import { stateSkillsDir, telemetryDir } from "./state-paths.mjs";
@@ -18,9 +19,6 @@ import { requiredClosure } from "./package-graph.mjs";
 
 const CLAUDE_SETTINGS = path.join(os.homedir(), ".claude", "settings.json");
 const CODEX_CONFIG = path.join(os.homedir(), ".codex", "config.toml");
-function harnessInstalled(harness) {
-  return typeof harnessHome[harness] === "string" && fs.existsSync(harnessHome[harness]);
-}
 
 function readJson(filePath, fallback = {}) {
   try {

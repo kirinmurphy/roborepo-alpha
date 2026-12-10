@@ -2,7 +2,7 @@
 
 ## Purpose
 
-RoboRepo installs shared Claude Code and Codex defaults without silently replacing user-authored config. This reference documents the exact collision behavior for copied files, rendered rules, and root config.
+RoboRepo installs shared Claude Code, Codex, and OpenCode defaults without silently replacing user-authored config. This reference documents the exact collision behavior for copied files, rendered rules, and root config.
 
 For the user-facing walkthrough, start with [../guides/install-workflows.md](../guides/install-workflows.md).
 
