@@ -86,6 +86,9 @@ else
   echo "unsupported: mcp.remove has no ${harness_id} adapter yet — MCP entries were not withdrawn" >&2
 fi
 remove_host_service_settings "${harness_id}"
+command_args=(--commands-of "${harness_id}")
+[[ "${dry_run}" -eq 1 ]] && command_args+=(--dry-run)
+node "${repo_root}/scripts/cli/package-projection-cleanup.mjs" "${command_args[@]}"
 
 while IFS=$'\t' read -r id home_path _present _display_name _root_config_path _confidence; do
   [[ "${id}" == "${harness_id}" ]] || continue

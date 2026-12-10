@@ -167,7 +167,8 @@ What is different about OpenCode:
   reaches them.
 - **Deletes and GitHub comments must be plain commands.** The plugin refuses `sudo rm`, `find -exec rm`,
   `xargs rm`, or a `gh` comment behind a wrapper, because it cannot tell what they reach or which account
-  they use. A script file that deletes is not seen.
+  they use. It does not see a delete inside a script file, in Python or other code, or in text another
+  program decodes or downloads into a shell.
 - **Secret files are hidden from agents.** `.env` files, private keys, and credential folders such as
   `~/.ssh` and `~/.aws` are blocked for OpenCode's file and search tools and for every program an agent's
   shell starts. See [Secret files in OpenCode](#secret-files-in-opencode).

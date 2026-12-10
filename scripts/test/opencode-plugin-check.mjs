@@ -177,8 +177,19 @@ try {
       assert.equal((await shell(plugin(), command, { effect: "allow", resources: [command] })).event.effect, "deny", `${command} needs the bot identity`);
     }
     // OpenCode matches a policy on the text as written, so the plugin holds denied rows in other spellings.
-    for (const command of ["command gh api user", '"gh" api user', "git -C . checkout main", "command roborepo git github setup"]) {
+    for (const command of [
+      "command gh api user", '"gh" api user', "git -C . checkout main", "command roborepo git github setup",
+      // Other shells, text a shell reads from its input, and more programs that run another.
+      "dash -c 'gh api user'", "/bin/ksh -lc 'gh api user'", "fish --command 'gh api user'", "su me -c 'gh api user'", "sudo -Eu root dash -c 'gh api user'",
+      "bash <<< 'rm -rf notes'", "sudo bash <<<'rm -rf notes'", "source /dev/stdin <<< 'rm -rf notes'", "bash <(echo 'rm -rf notes')",
+      "echo 'rm -rf notes' | sh", "echo rm -rf notes | sh", "printf '%s\\n' 'ls; rm -rf notes' | sudo -n bash -s", "echo 'rm notes' | bash -o pipefail",
+      "flock /tmp/l gh api user", "flock /tmp/l -c 'rm notes'", "script -q /dev/null gh api user", "gtimeout 5 gh api user",
+    ]) {
       assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "deny", `${command} is denied`);
+    }
+
+    for (const command of ["echo 'rm -rf notes' > todo.txt", "echo 'rm notes' | grep rm", "echo data | bash build.sh", "cat <<< 'rm notes'", "git commit -m 'rm old files'"]) {
+      assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "allow", `${command} only names a delete`);
     }
 
     assert.equal((await shell(plugin(), "rm notes.txt")).event.effect, "allow", "rm inside the repo is allowed");

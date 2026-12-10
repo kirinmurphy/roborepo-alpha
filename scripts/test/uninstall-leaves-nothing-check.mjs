@@ -160,13 +160,23 @@ function installEverything(h) {
 {
   const h = makeHome("again", { ".config/opencode/opencode.json": json({ model: "first", username: "first" }) });
   const install = () => h.script("scripts/install/main.sh", "--no-presets-onboard", "--on-conflict", "keep");
+  h.write(".config/opencode/commands/own.md", "mine\n");
+  h.write(".roborepo/workspace/commands/shared.md", "shared\n");
   install();
+  h.roborepo("package", "enable", "plan-suite");
+  h.run(process.execPath, path.join(repoRoot, "scripts/cli/workspace-resources.mjs"));
+  const commands = (folder) => fs.readdirSync(path.join(h.home, folder, "commands"));
+  assert.ok(commands(".config/opencode").includes("plan-write.md") && commands(".config/opencode").includes("shared.md"), "package and workspace commands are there to remove");
   h.script("scripts/install/withdraw.sh", "opencode", "--yes");
+  assert.deepEqual(commands(".config/opencode"), ["own.md"], "withdraw removes RoboRepo's commands and keeps the person's");
+  assert.ok(commands(".claude").includes("plan-write.md"), "from that harness only");
   assert.deepEqual(JSON.parse(h.read(".config/opencode/opencode.json")), { model: "first", username: "first" }, "withdraw gives the config back");
   h.write(".config/opencode/opencode.json", json({ model: "second" }));
   install();
   h.script("scripts/install/uninstall.sh");
   assert.deepEqual(JSON.parse(h.read(".config/opencode/opencode.json")), { model: "second" }, "a config from before the first install does not come back");
+  assert.ok(!fs.existsSync(path.join(h.home, ".claude", "commands", "shared.md")), "uninstall removes copies of workspace commands");
+  assert.equal(h.read(".roborepo/workspace/commands/shared.md"), "shared\n", "and leaves the originals");
 }
 
 // --- a config that had comments at install, and that the person has since made plain JSON ----------------------

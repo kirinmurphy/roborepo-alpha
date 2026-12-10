@@ -38,7 +38,7 @@ function providersWith(capability, pathKey) {
 
 // Read where it is used: the workspace can move while a process runs (roots.mjs useWorkspaceRoot).
 const overridesFile = () => path.join(workspaceOverridesDir, "resources.json");
-const WORKSPACE_COMMAND_MARKER = "<!-- managed-workspace-command -->";
+export const WORKSPACE_COMMAND_MARKER = "<!-- managed-workspace-command -->";
 const MANAGED_MARKER = ".builtin-managed";
 const SUPPORTED_REPLACE_TYPES = new Set(["package", "mcp-server"]);
 

@@ -67,9 +67,10 @@ function setSwitches(executable, { dryRun, record }) {
     const have = serviceEnvValue(executable, name);
     if (have === value) return `ok: OpenCode service ${name}=${value}`;
     if (dryRun) return `would set: OpenCode service ${name}=${value}`;
+    // Recorded even when the set fails: the person may then run the command the warning gives.
+    before[name] ??= have ?? "";
     try {
       run(executable, ["service", "set", "env", name, value]);
-      before[name] ??= have ?? "";
       return `set: OpenCode service ${name}=${value}`;
     } catch (error) {
       return `warn: could not set OpenCode service ${name} (${firstLine(error)}); run: opencode service set env ${name} ${value}`;

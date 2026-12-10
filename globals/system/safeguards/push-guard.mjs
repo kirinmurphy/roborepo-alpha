@@ -1784,8 +1784,14 @@ function classifyLaunches(text) {
 // `find . -exec rm`). Their options are not all known, so any later word may be that program.
 const RUNS_NAMED_PROGRAM = new Set([
   'sudo', 'doas', 'env', 'nice', 'ionice', 'nohup', 'setsid', 'stdbuf', 'time', 'exec', 'command', 'builtin', 'timeout', 'caffeinate', 'arch',
-  'busybox', 'xargs', 'parallel', 'find', 'npx', 'function', 'coproc',
+  'busybox', 'xargs', 'parallel', 'find', 'fd', 'npx', 'bunx', 'function', 'coproc', 'flock', 'script', 'unbuffer', 'su', 'runuser', 'pkexec',
+  'systemd-run', 'setpriv', 'unshare', 'chroot', 'taskset', 'chrt', 'strace', 'entr',
+  // GNU tools under their Homebrew names.
+  'gtimeout', 'genv', 'gnice', 'gnohup', 'gstdbuf', 'gxargs', 'gfind', 'gchroot',
 ])
+// Shells whose scripts readShellCommand reads, and the other programs that take one with `-c`.
+const READ_SHELLS = new Set([...SHELLS, 'dash', 'ash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh'])
+const TAKES_SCRIPT = new Set([...READ_SHELLS, 'su', 'runuser', 'flock', 'script'])
 
 // What a shell command runs, for a harness that matches its own command rules by their first words
 // and would miss another spelling of them:
@@ -1794,25 +1800,76 @@ const RUNS_NAMED_PROGRAM = new Set([
 //                        gone, and so are the options between `git` or a host's CLI and its
 //                        subcommand. One command gives several when it may run a later word.
 //   changesHostIdentity  whether it could make a host's CLI act as another account
-// It reads text only: a script file, an alias, or a program name held in a variable passes.
+// It reads text only. These pass: a script file, an alias, a program name held in a variable, code for
+// another interpreter (`python3 -c`), and text a shell reads from any program but `echo` or `printf`.
 export function readShellCommand(command) {
   const commands = []
   const visit = (script) => {
+    const printed = []
+    let shellReadsInput = false
     for (const parsed of splitCommands(exposeNestedCommands(withoutComments(script)))) {
       if (parsed[0] === SCOPE_OPEN || parsed[0] === SCOPE_CLOSE) continue
+      const { rest, strings } = takeHereStrings(parsed)
       // `{rm,-rf,x}` is three words to the shell.
-      const words = withoutRedirects(parsed).flatMap((word, i) => (i === 0 && /^\{.*,.*\}$/.test(word) ? word.slice(1, -1).split(',') : [word]))
+      const words = withoutRedirects(rest).flatMap((word, i) => (i === 0 && /^\{.*,.*\}$/.test(word) ? word.slice(1, -1).split(',') : [word]))
       const at = launchedProgram(words)
       const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
       const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
-      for (const start of starts) if (start < words.length) commands.push(ruleWords(words.slice(start)))
+      for (const start of starts) {
+        if (start >= words.length) continue
+        commands.push(ruleWords(words.slice(start)))
+        const name = programName(words[start])
+        const args = words.slice(start + 1)
+        if (TAKES_SCRIPT.has(name)) for (const nested of optionScripts(args)) visit(nested)
+        if (readsInputAsScript(name, args)) {
+          shellReadsInput = true
+          printed.push(...strings)
+        }
+        if (name === 'echo' || name === 'printf') printed.push(args.join(' '), ...args)
+      }
       for (const nested of launchScripts(words, at)) visit(nested)
       if (words[at] === 'trap' && words[at + 1]) visit(words[at + 1])
     }
+    // Which command feeds which is not followed: with such a shell, all printed text counts as its script.
+    if (shellReadsInput) for (const text of printed) visit(text)
   }
   const text = withoutHeredocBodies(command)
   visit(text)
   return { commands, changesHostIdentity: changesHostIdentity(text) }
+}
+
+// The script a program is given with `-c` or `--command`.
+function optionScripts(args) {
+  return args.flatMap((arg, i) => {
+    if (arg.startsWith('--command=')) return [arg.slice('--command='.length)]
+    return (arg === '--command' || /^-[a-z]*c$/.test(arg)) && args[i + 1] ? [args[i + 1]] : []
+  })
+}
+
+// Whether a shell takes its script from its input (`… | sh`, `bash -s`, `bash <<< …`, `bash <(…)`)
+// rather than from a file or `-c`.
+function readsInputAsScript(name, args) {
+  const input = (arg) => arg === '-' || arg === '/dev/stdin' || arg === '/dev/fd/0' || arg.startsWith('<(')
+  if (name === 'source' || name === '.') return args.length === 0 || args.some(input)
+  if (!READ_SHELLS.has(name)) return false
+  const operands = args.filter((arg, i) => !/^[-+]/.test(arg) && !/^[-+][a-z]*[oO]$/.test(args[i - 1] ?? ''))
+  return operands.length === 0 || args.some((arg) => input(arg) || /^-[a-z]*s[a-z]*$/.test(arg))
+}
+
+// A command's words without its here-strings (`<<< text`, `<<<text`), and their texts.
+function takeHereStrings(words) {
+  const rest = []
+  const strings = []
+  for (let i = 0; i < words.length; i += 1) {
+    const at = words[i].indexOf('<<<')
+    if (at === -1) {
+      rest.push(words[i])
+      continue
+    }
+    if (at > 0) rest.push(words[i].slice(0, at))
+    strings.push(words[i].slice(at + 3) || words[(i += 1)] || '')
+  }
+  return { rest, strings }
 }
 
 // In any letter case, as macOS and Windows find programs. What a `$` adds to the name is unknown
