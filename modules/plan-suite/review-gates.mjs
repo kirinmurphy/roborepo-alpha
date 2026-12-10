@@ -18,6 +18,7 @@ import { implementationSince, reviewFreshness } from "./review-freshness.mjs";
 // make. One with no reason an agent cannot clear it, or cleared with no evidence, may not: that
 // finding stays out of this set.
 const PREFLIGHT_TOLERATED = new Set(["UNCONFIRMED_NOT_TESTED"]);
+const ENTRY_FINDINGS = new Set(["NOT_TESTED_UNEXPLAINED", "POST_MERGE_CHECK_UNEXPLAINED"]);
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 // `primary` is the code repository's main checkout; `record` is the plan's record from the store.
@@ -39,7 +40,7 @@ export function completionPreflight({ primary, record, base }) {
 
   const { findings, parsed } = lifecycleFindings(markdown, { lifecycle: "review" });
   const open = openTasks(parsed);
-  check(2, "no unchecked task outside Not tested", open.length === 0,
+  check(2, "no unchecked task outside Not tested and Post-merge checks", open.length === 0,
     open.length ? open.slice(0, 5).map((task) => `line ${task.line + frontmatterLines(markdown)}: ${task.text}`).join("; ") : "all tasks checked",
     "finish the remaining tasks, or record why each is deferred and remove it from the checklist");
 
@@ -118,17 +119,18 @@ export function readApproval(markdown) {
   return approval ? { present: true, ...approval } : { present: false };
 }
 
-// Unchecked tasks outside `## Not tested`. Open review findings are tasks too, so an unresolved
-// finding keeps implementation incomplete.
+// Unchecked tasks outside `## Not tested` and `## Post-merge checks`, whose entries are settled at
+// review and at close. Open review findings are tasks too, so an unresolved finding keeps
+// implementation incomplete.
 function openTasks(parsed) {
-  const notTested = new Set(parsed.notTested.entries.map((task) => task.line));
-  return parsed.tasks.filter((task) => !task.done && !notTested.has(task.line));
+  const settledLater = new Set([...parsed.notTested.entries, ...parsed.postMerge.entries].map((task) => task.line));
+  return parsed.tasks.filter((task) => !task.done && !settledLater.has(task.line));
 }
 
-// A finding as the validator check reports it. Most codes say what to fix on their own; the Not
-// tested one does not until it names its entries, which its message quotes.
+// A finding as the validator check reports it. Most codes say what to fix on their own; the ones
+// about unexplained entries do not until they name the entries, which their messages quote.
 function observedFinding(item) {
-  return item.code === "NOT_TESTED_UNEXPLAINED" ? `${item.code}: ${item.message}` : item.code;
+  return ENTRY_FINDINGS.has(item.code) ? `${item.code}: ${item.message}` : item.code;
 }
 
 // Parsed task lines count from the start of the body, so a line shown to a reader needs the lines

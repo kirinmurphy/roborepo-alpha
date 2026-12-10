@@ -53,6 +53,7 @@ try {
     "plans/backlog/test-pushed.md": planDoc({ id: "push0001" }),
     "plans/backlog/test-merges.md": planDoc({ id: "merge001" }),
     "plans/backlog/test-unexplained.md": planDoc({ id: "unexpl01", extra: "\n## Not tested\n\n- [ ] The portal lists plans in a browser.\n" }),
+    "plans/backlog/test-postmerge.md": planDoc({ id: "postm001", extra: "\n## Post-merge checks\n\n- [ ] The live prompt is gone.\n" }),
     "src/app.txt": "v1\n",
   });
   const store = storePath(root);
@@ -616,6 +617,40 @@ try {
     assert.deepEqual([landed.landed, landed.absorbingCommit], [true, tip], "the branch's tip is on the base");
     closeEdits("plans/review/test-ffwd.md", tip);
     assert.equal(approved(plans(root, "close", "ffwd0001"), "close after a fast-forward").landing.landed, true);
+  }
+
+  // ── Post-merge checks: explained before review, settled with evidence before close ─────────────
+  {
+    const entry = "- [ ] The live prompt is gone.";
+    const reason = `${entry} Needs the merge: the rule installs from main.`;
+    approved(plans(root, "promote", "postm001"), "promote with a post-merge check");
+    const wt = worktree(root, "feat/postmerge");
+    approved(plans(root, "start", "postm001", "--worktree", wt.name), "start with an unexplained post-merge check");
+    commit(wt.path, "Implement postm001", { "src/postm001.txt": "done\n" });
+    edit("plans/active/test-postmerge.md", (text) => text.replace("- [ ] Build the thing.", "- [x] Build the thing."));
+
+    const error = refused(plans(root, "submit", "postm001"), "submit with an unexplained post-merge check", /Implementation is not complete/);
+    assert.match(error.details.join("\n"), /POST_MERGE_CHECK_UNEXPLAINED: .*"The live prompt is gone\."/, "the refusal names the entry");
+    assert.match(error.resolution, /Needs the merge: <why it cannot run before landing>/, "and says what the entry must give");
+    edit("plans/active/test-postmerge.md", (text) => text.replace(entry, reason));
+    approved(plans(root, "submit", "postm001"), "submit with an open, explained post-merge check");
+
+    approve(wt, "postm001");
+    git(root, "merge", "--quiet", "--no-ff", "--no-edit", "feat/postmerge");
+    const reviewPath = "plans/review/test-postmerge.md";
+    closeEdits(reviewPath);
+    const before = head(store);
+    const open = refused(plans(root, "close", "postm001"), "close with an open post-merge check", /does not meet the completed requirements/);
+    assert.deepEqual(open.findings.map((item) => item.code), ["UNCONFIRMED_POST_MERGE_CHECK"]);
+    assert.equal(head(store), before, "a refused close commits nothing");
+
+    edit(reviewPath, (text) => text.replace(reason, reason.replace("- [ ]", "- [x]")));
+    const bare = refused(plans(root, "close", "postm001"), "close with no evidence", /does not meet the completed requirements/);
+    assert.deepEqual(bare.findings.map((item) => item.code), ["POST_MERGE_CHECK_UNEXPLAINED"]);
+
+    edit(reviewPath, (text) => text.replace("installs from main.", "installs from main. — Verified by agent 2026-12-10 at 6f5e4d3c2b1a: ran it → no prompt."));
+    approved(plans(root, "close", "postm001"), "close once the check has evidence");
+    assert.ok(exists("plans/completed/test-postmerge.md"));
   }
 
   // ── close after the worktree is removed: unavailable, never compared against the base branch ──
