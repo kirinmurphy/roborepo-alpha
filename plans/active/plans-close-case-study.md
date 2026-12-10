@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: Resume /plan-execute on this plan. The case-study command and the last step of /plan-close are built and in draft pull request 154; the validation loop, CI, and the move to review are left.
+next_action: Run /plan-review on this plan. The case-study command and the last step of /plan-close are built and validated in pull request 154; two checks under Not tested need a person.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -298,5 +298,6 @@ Also:
 
 ### Verification
 
+- Validation: clean on pass 3 at 209a37c6 (fresh-context subagent)
 - Base failure: `package-catalog-check.mjs` fails on `main` too when run with this machine's real home ("tighten should be last in Code Conventions"), because the user's own local skills sort after it. It passes with a clean home.
 - Base failure: `cli-surface-integration-check.mjs` fails on some runs on `main` too, at the same assertion ("single-repo refresh should leave other cached ahead repos in the main list"). Twelve alternating runs: `main` failed 1 of 6, this branch 2 of 6.
