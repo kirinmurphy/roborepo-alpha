@@ -262,10 +262,13 @@ function applyCodexEntry(counters, entry) {
     if (total !== null) {
       counters.tokenSchemaSeen = true;
       // A model call always raises the cumulative total, so an event that repeats it is not a call.
-      if (total !== (counters.totalTokensOverride ?? 0)) counters.modelCalls += 1;
+      // Such an event (Codex writes one after compacting, with last input 0) leaves the context
+      // size of the last real call in place.
+      const isCall = total !== (counters.totalTokensOverride ?? 0);
+      if (isCall) counters.modelCalls += 1;
       // The last call's input already includes cached input.
       const lastInput = numberOrNull(info.last_token_usage?.input_tokens);
-      if (lastInput !== null) counters.contextTokens = lastInput;
+      if (isCall && lastInput !== null) counters.contextTokens = lastInput;
       counters.totalTokensOverride = total;
       const input = numberOrNull(usage.input_tokens) || 0;
       const cached = numberOrNull(usage.cached_input_tokens) || 0;

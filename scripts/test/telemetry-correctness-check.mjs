@@ -92,6 +92,11 @@ function testRepeatedCodexUsageIsNotAModelCall() {
   const stats = transcriptStats(transcript, options);
   assert.equal(stats.model_calls, 2, "a repeat is recognized across captures too");
   assert.equal(stats.context_tokens, 1490);
+  // After compacting, Codex repeats the total with a last input of 0: no call, and no new context size.
+  fs.appendFileSync(transcript, usage(2500, 0));
+  const compacted = transcriptStats(transcript, options);
+  assert.equal(compacted.model_calls, 2);
+  assert.equal(compacted.context_tokens, 1490, "a repeated total keeps the last call's context size");
 }
 
 function testClaudeTranscriptFailureText() {
