@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Fix review pass 5's findings listed under Review, push, and run pass 6; then watch CI and submit
+next_action: Run review pass 6 and fix what it finds; then watch CI and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -272,9 +272,10 @@ A row the person set to `deny` renders as a policy or a `permissions` deny, whic
 before the plugin runs.
 
 OpenCode matches those rules by the command's text, so the plugin also reads each command with the
-core's own reader (`readShellCommand`). A command from a denied row is refused in any spelling. A
+core's own reader (`readShellCommand`). A command from a denied row is refused in any spelling that reader can see. A
 `gh` write or a delete must be written plainly: `\rm`, `sudo rm`, `xargs rm`, and
-`command gh …` are refused.
+`command gh …` are refused. Not seen: a script file, an alias, a program name held in a variable, code
+for another interpreter, and text a shell reads from a program other than `echo` or `printf`.
 
 | Core answers | Plugin answers |
 | --- | --- |
@@ -605,9 +606,9 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] README, setup guides, CLI reference, and `repositories.md` named only Claude and Codex — fixed (5d32640a)
 - [x] `claude-hooks.md` said OpenCode runs deletes under `$TMPDIR`, which the plugin refuses — fixed (5d32640a)
 
-- [ ] Denied and guarded commands passed through other shells, here-strings, text piped to a shell, and `flock` or `script`
-- [ ] `harness withdraw` left RoboRepo's slash commands in the harness's commands folder
-- [ ] The `roborepo-support` skill named only Claude and Codex
+- [x] Denied and guarded commands passed through other shells, here-strings, text piped to a shell, and `flock` or `script` — fixed (79d3e944)
+- [x] `harness withdraw` left RoboRepo's slash commands in the harness's commands folder — fixed (79d3e944)
+- [x] The `roborepo-support` skill named only Claude and Codex — fixed (79d3e944)
 
 ### Verification
 
@@ -624,6 +625,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Decision Log
 
+- 2026-12-10 (agent): With a shell that reads its input in a command, all text `echo` or `printf` prints there counts as its
+  script. Alternative: follow which command feeds which. Reason: it errs toward refusing, and needs no pipe tracking.
 - 2026-12-10 (agent): One check (`harnessInstalled`) decides whether RoboRepo may write to a harness: its home exists and its
   program is not below the manifest's minimum version. Uninstall does not ask it. Alternative: require a detected program,
   which would stop managing a home whose program is not on the `PATH`.
