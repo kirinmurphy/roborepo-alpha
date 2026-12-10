@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Run review pass 7 and fix what it finds; then watch CI and submit
+next_action: Run review pass 8, the last; then watch CI and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -615,8 +615,13 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] `harness withdraw codex` said hooks and permissions stayed when it had removed them — fixed (b671c614)
 - [x] The telemetry, CLI, and Claude hooks references left OpenCode out — fixed (b671c614)
 
+- [x] A global option before a package manager's `exec` (`pnpm -C . exec`, `npm exec -p pkg`) hid the command it starts — fixed (438c11de)
+- [x] `watch`, `tmux`, and `screen` hid the command they start (note) — fixed (438c11de)
+
 ### Verification
 
+- Validation: pass 7 at b671c614 reported no blocking, 1 actionable finding and 1 note (fresh-context subagent)
+- CI at 79d3e944: success on Linux, macOS, and the Windows installer
 - Validation: pass 6 at 79d3e944 reported no blocking and 4 actionable findings (fresh-context subagent)
 - Validation: pass 5 at 5d32640a reported no blocking and 3 actionable findings (fresh-context subagent)
 - Base failure: `package-catalog-check.mjs` fails on this machine on `main` too ("tighten should be last"); it passes in CI
