@@ -118,6 +118,8 @@ for (const reviewer of ["user", "auto_review"]) {
   git(work, "remote", "add", "mirror", remote);
   git(work, "update-ref", "refs/remotes/mirror/main", "HEAD");
   git(work, "symbolic-ref", "refs/remotes/mirror/HEAD", "refs/remotes/mirror/main");
+  // A repository with no receiving hook runs nothing of its own, so give it one.
+  fs.writeFileSync(path.join(remote, "hooks", "pre-receive"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const gitHooks = path.join(repoRoot, "globals/system/git-hooks");
   for (const identity of [false, true]) {
     const state = seedHookSnapshot(path.join(home, identity ? "push-identity-state" : "push-state"));

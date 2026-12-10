@@ -21,6 +21,11 @@ import path from 'node:path'
 // force option or a `+` refspec). A push this parser cannot pin down (--all, --mirror, shell
 // expansion, globbed or configured refspecs, an unknown remote default branch) asks.
 //
+// A push that has a safe form needing no approval is denied with that form instead of asking: one the
+// parser cannot read or that shares its command with Git setup (run it as a plain `git push`), and
+// one into a repository on this machine (run it from a script file, inside the sandbox, which confines
+// the hooks that repository runs).
+//
 // A push it has verified is allowed, which is what lets agents push without a prompt. It allows only
 // when the whole command is pushes (and `cd`), so the approval never covers anything chained on, only
 // when the git pre-push backstop is installed (context.gitHooksDir), and only when the harness routes
@@ -532,7 +537,8 @@ function classifyPush(cwd, args) {
     const arg = args[i]
     if (/^[0-9]?>&[0-9]$/.test(arg)) continue // 2>&1 only merges output streams
     // A brace word expands to several: `{--receive-pack=./p.sh,feat}` is an option and a refspec.
-    if (/[$`{}]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell`)
+    if (/^\$\{?TMPDIR\b/.test(arg)) return refuseLocalPush(`\`${arg}\` is a repository on this machine`)
+    if (/[$`{}]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell. To restart CI, run \`roborepo delivery retry-ci <run-id>\` instead of pushing again`)
     if (arg === '--') {
       words.push(...args.slice(i + 1))
       break
@@ -589,37 +595,50 @@ function classifyPush(cwd, args) {
   return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
 }
 
-// An ask when this repository's own config names a program the push would run, or when the push
+// An ask when this repository's own config names a program the push would run, a refusal when the push
 // lands in a repository on this machine, else null. A verified push says the destination refs are
-// safe; it says nothing about a program an agent wrote into `.git/config`, which Git runs outside
-// the sandbox when the push does. Keys from the developer's global config and from RoboRepo's own
-// agent settings do not count: only the local and worktree scopes, included files with them.
+// safe; it says nothing about a program an agent wrote into `.git/config`, which Git runs outside the
+// sandbox when the push does. Keys from the developer's global config and from RoboRepo's own agent
+// settings do not count: only the local and worktree scopes, included files with them.
 const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand|askpass)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
 function localTransport(cwd, remote) {
-  const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
+  const unread = ask('this hook could not read this repository\'s Git config in full, so it cannot tell where the push lands or what it runs')
+  // `git config` exits 1 when nothing matches, and `git remote get-url` exits 2 for a name that is no remote.
+  const listed = strictGit(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS], 1)
+  if (listed === null) return unread
   const local = listed.split('\n').map((line) => /^(?:local|worktree)\t(\S+)/.exec(line)?.[1]).find(Boolean)
   if (local) return ask(`this repository's own Git config sets \`${local}\`, which names a program this push would run`)
+  const pushUrls = strictGit(cwd, ['remote', 'get-url', '--push', '--all', remote], 2)
+  const fetchUrl = strictGit(cwd, ['ls-remote', '--get-url', remote])
+  const rewrites = strictGit(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'], 1)
+  if (pushUrls === null || fetchUrl === null || rewrites === null) return unread
   // A helper address (`ext::sh -c …`) is a command line of its own.
-  const helper = git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
+  const helper = pushUrls.split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
   if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
   // A push into a repository on this machine runs that repository's own receiving hooks, outside
   // the sandbox. `ls-remote --get-url` applies insteadOf and legacy remote files; the push URLs
   // apply pushInsteadOf. Git prints each address on its own line, so an address that holds a line
   // break would be read as two; such an address is never judged.
-  if (addressHoldsLineBreak(cwd)) return ask('a remote address or URL rewrite in this repository\'s Git config holds a line break, so this hook cannot tell where the push lands')
-  const addresses = [
-    ...git(cwd, ['ls-remote', '--get-url', remote]).split('\n'),
-    ...git(cwd, ['remote', 'get-url', '--push', '--all', remote]).split('\n'),
-  ].filter(Boolean)
+  if (holdsLineBreak(rewrites)) return ask('a remote address or URL rewrite in this repository\'s Git config holds a line break, so this hook cannot tell where the push lands')
+  const addresses = [...fetchUrl.split('\n'), ...pushUrls.split('\n')].filter(Boolean)
   const localAddress = addresses.find((address) => isLocalAddress(cwd, remote, address))
-  if (localAddress) return ask(`\`${remote}\` is the repository at \`${localAddress}\` on this machine, whose own hooks would run outside the sandbox`)
+  if (localAddress) return refuseLocalPush(`\`${remote}\` is the repository at \`${localAddress}\` on this machine`)
   return null
 }
 
-// Whether any remote URL, push URL, or insteadOf rewrite value holds a line break. With -z, each
-// entry is `<key>\n<value>\0`, so a second newline is one inside the value.
-function addressHoldsLineBreak(cwd) {
-  const listed = git(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'])
+// Git's output without its final line break, or null when it fails, times out, or prints more than
+// the buffer holds. Exit status `emptyStatus` is the command's way to say "nothing found": ''.
+function strictGit(cwd, args, emptyStatus = null) {
+  try {
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, maxBuffer: 64 * 1024 * 1024 }).replace(/\n$/, '')
+  } catch (error) {
+    return emptyStatus !== null && error.status === emptyStatus ? '' : null
+  }
+}
+
+// Whether any value in a `git config -z` listing holds a line break. Each entry is
+// `<key>\n<value>\0`, so a second newline is one inside the value.
+function holdsLineBreak(listed) {
   return listed.split('\0').some((entry) => entry.indexOf('\n') !== entry.lastIndexOf('\n'))
 }
 
@@ -912,6 +931,29 @@ const MOVE_VALUE_OPTIONS = new Set(['--conflict'])
 // A target the hook cannot read: the previous branch (`-`, `@{-1}`) or a word the shell fills in.
 const UNREADABLE_TARGET = /^-$|[$`]|@\{/
 
+// The `git restore` command that does what a file-restoring `git checkout` does, or null for any
+// other checkout. Covered: `-- <paths>` (from the index), `<ref> -- <paths>` (index and files from
+// the ref), and `--ours` or `--theirs` with paths. `--overlay` keeps files the ref or that side
+// of the conflict does not have, as checkout does. A path or ref the shell fills in (a variable, a
+// glob, `~`), `--patch`, and any other option leave the checkout to the usual rules.
+function restoreForCheckout(args) {
+  args = withoutRedirects(args)
+  const separator = args.indexOf('--')
+  const before = separator === -1 ? args : args.slice(0, separator)
+  const side = before.find((arg) => arg === '--ours' || arg === '--theirs')
+  const operands = before.filter((arg) => !arg.startsWith('-'))
+  const options = before.filter((arg) => arg.startsWith('-') && arg !== side && arg !== '-q' && arg !== '--quiet')
+  const paths = separator === -1 ? (side ? operands : []) : args.slice(separator + 1)
+  const source = separator === -1 ? null : operands[0] ?? null
+  // Git refuses a conflict side together with a ref, so that has no equivalent.
+  if (paths.length === 0 || options.length > 0 || (separator !== -1 && operands.length > 1) || (side && source)) return null
+  if ([...paths, source ?? ''].some((word) => /[$`*?[{<>]|^~/.test(word))) return null
+  // `~` and `^` spell revisions (`HEAD~1`).
+  const quote = (word) => (/^[\w@%+=:,./-][\w@%+=:,./~^-]*$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
+  const from = source ? ` --source=${quote(source)} --staged --worktree --overlay` : side ? ` ${side} --overlay` : ''
+  return `git restore${from} -- ${paths.map(quote).join(' ')}`
+}
+
 // Where `git switch` or `git checkout` moves the checkout at `dir`, or null when it moves nothing:
 //   { kind: 'create', name }  a new branch (`-c`, `-b`, their force forms, `--orphan`), or a
 //                             missing local branch that `--track origin/topic` or a name only a
@@ -1040,13 +1082,56 @@ function containedCheckout(dir, depth) {
   return null
 }
 
+// Whether the command being decided may set TMPDIR, so `$TMPDIR` in it is not trusted.
+let tmpdirRewritten = false
+
+// Builtins that set the variable an argument names.
+const VARIABLE_SETTERS = new Set(['read', 'mapfile', 'readarray', 'declare', 'typeset', 'export', 'local', 'readonly', 'getopts', 'let'])
+
+// Whether `text` names TMPDIR anywhere other than as `$TMPDIR` or `${TMPDIR}` (`TMPDIR=.`,
+// `export TMPDIR`, `read TMPDIR`, `${TMPDIR:=.}`), read with line continuations, backslashes, and quotes
+// dropped so `T''MPDIR=.` counts. A `$'…'` string can spell `TMPDIR=` too, so it counts as a mention. A
+// mention that only reads it (`echo TMPDIR`, `${TMPDIR:-x}`) counts too, which only asks more. So does
+// running a command that can set it unnamed: `eval`, `source`, `.`, or a builtin given a variable name
+// the shell builds (`printf -v "$(…)"`, `export $X`).
+function mayWriteTmpdir(text) {
+  if (opensAnsiString(withoutComments(text))) return true
+  const unquoted = text.replace(/\\\n/g, '').replace(/\\(.)/gs, '$1').replace(/['"]/g, '')
+  if (/(?<![$\w{])TMPDIR\b|\$\{TMPDIR(?!\})/.test(unquoted)) return true
+  // simpleCommands reaches inside subshells and substitutions; splitCommands keeps a quoted `$(…)` whole.
+  const commands = splitCommands(withoutComments(text), { parens: true }).map((words) => words.filter((word) => word !== '(' && word !== ')'))
+  return [...simpleCommands(text), ...commands].some((words) => {
+    const p = programIndex(words)
+    if (['eval', 'source', '.'].includes(words[p])) return true
+    const args = words.slice(p + 1)
+    const setsVariable = VARIABLE_SETTERS.has(words[p]) || (['printf', 'print'].includes(words[p]) && args.some((arg) => arg.startsWith('-v')))
+    return setsVariable && args.some((arg) => /[$`{*?[]/.test(arg.split('=')[0]))
+  })
+}
+
+// Whether `text` opens a `$'…'` string. A quoted string that only ends in `$` (`grep 'x$'`) does not; a
+// double-quoted one counts when a substitution in it could.
+function opensAnsiString(text) {
+  return (text.match(/\\.|\$'|'[^']*'|"(?:\\.|[^"\\])*"/gs) ?? [])
+    .some((part) => part === "$'" || (part[0] === '"' && part.includes("$'") && /\$\(|`/.test(part)))
+}
+
+// `word` with a leading `$TMPDIR` or `${TMPDIR}` replaced by the temp folder the hook runs with, unless
+// the command may set TMPDIR itself: then the word keeps its `$` and is not trusted. The command's shell
+// may have another temp folder (a sandbox sets its own), so this answers only whether a path is
+// temporary, never which repository a push runs in.
+function expandTmpdir(word) {
+  if (tmpdirRewritten) return word
+  const tmpdir = /^\$\{?TMPDIR\}?(\/|$)/.exec(word)
+  return tmpdir ? `${process.env.TMPDIR || os.tmpdir()}/${word.slice(tmpdir[0].length)}` : word
+}
+
 // Where a delete operand points. The shell rewrites `$VAR`, globs, and `~` before rm sees them, so
 // the literal part before the first expansion decides: `$TMPDIR/x` is temp, `/repo/src/*` is
 // /repo/src, and a word that starts with an expansion (`"$f"`, `*.log`) is judged by the folder the
 // command runs in.
 function operandPath(cwd, word) {
-  const tmpdir = /^\$\{?TMPDIR\}?(\/|$)/.exec(word)
-  if (tmpdir) word = `${process.env.TMPDIR || os.tmpdir()}/${word.slice(tmpdir[0].length)}`
+  word = expandTmpdir(word)
   const home = /^~(\/|$)/.test(word) ? os.homedir() + word.slice(1) : word
   const absolute = (written) => (written.startsWith('/') ? written : `${cwd}/${written}`)
   const literal = home.split(/[$`*?[{]/)[0]
@@ -1159,7 +1244,7 @@ function gitIntegrates(dir, subcommand, args, branch, configured = false) {
 function denyIntegrate(command, { top, branch }) {
   return {
     decision: 'deny',
-    reason: `roborepo: \`${command}\` would bring other commits into protected branch "${branch}", checked out at ${top}. Agents never merge into ${branch}: merge it into a feature branch instead (\`roborepo plans sync-base\` from that branch's worktree), and update ${branch} itself only with \`git pull --ff-only\`.`,
+    reason: `roborepo: \`${command}\` would bring other commits into protected branch "${branch}", checked out at ${top}. Agents never merge into ${branch}: merge it into a feature branch instead (\`roborepo plans sync-base\` from that branch's worktree), and bring ${branch} itself up to date with \`roborepo delivery update-main${branch === 'main' ? '' : ` --base ${branch}`}\`, which only fast-forwards.`,
   }
 }
 
@@ -1434,12 +1519,21 @@ function judgeCommand(cwd, program, args) {
     let j = 0
     while (j < args.length && args[j].startsWith('-')) {
       if (args[j] === '-C') {
-        gitCwd = path.resolve(gitCwd, args[j + 1] ?? '')
+        gitCwd = path.resolve(gitCwd, expandTmpdir(args[j + 1] ?? ''))
         j += 2
       } else {
         if (args[j] === '-c' || args[j].startsWith('--config-env')) configured = true
         j += ['-c', '--git-dir', '--work-tree', '--namespace', '--config-env'].includes(args[j]) ? 2 : 1
       }
+    }
+    // Only a plain `git checkout` matches the approval rule; with `git -C <dir>` in front no rule asks,
+    // and a suggestion without the folder would restore files in another checkout.
+    const restore = args[0] === 'checkout' && restoreForCheckout(args.slice(1))
+    if (restore) {
+      result = stricter(result, {
+        decision: 'deny',
+        reason: `roborepo: \`git ${args.slice(j).join(' ')}\` restores files, but the approval rule for \`git checkout\` cannot tell that from a branch move and would ask. Run \`${restore}\` instead: it does the same, and no rule mistakes it for a branch move.`,
+      })
     }
     if (['switch', 'checkout'].includes(args[j])) {
       const move = branchMove(gitCwd, args[j], args.slice(j + 1))
@@ -1485,6 +1579,27 @@ function ask(detail) {
   }
 }
 
+// Where a push into a repository on this machine runs without approval: the guard does not read script
+// files, and the sandbox confines whatever that repository's hooks do. The pre-push hook still runs there
+// and refuses the remote's default branch, and a remote where it cannot tell which that is (an empty
+// `git init --bare`), so the receiver is cloned while the work repository is on main.
+const SCRIPT_ROUTE = 'put the Git steps in a script file in your scratch folder and run it by path, inside the sandbox (for a new receiving repository: commit on main in <work>, run `git clone --bare <work> <remote>`, then push a feature branch)'
+
+// A refusal, not an ask, for a push that has a form needing no approval: the agent restates it.
+function refusePush(detail) {
+  return {
+    decision: 'deny',
+    reason: `roborepo: ${detail}. These need no approval: run a push to a hosted remote as a plain \`git push <remote> <branch>\` in a command of its own, after any setup; for a throwaway repository on this machine, ${SCRIPT_ROUTE}. Never put a push to a hosted remote in a script. If the command only mentions a push, put that text in a file first.`,
+  }
+}
+
+function refuseLocalPush(detail) {
+  return {
+    decision: 'deny',
+    reason: `roborepo: ${detail}, and a push there would run its hooks outside the sandbox. This needs no approval: ${SCRIPT_ROUTE}. The sandbox confines those hooks.`,
+  }
+}
+
 // How many `git push` commands classifyCommand read, at any depth. A push it never reached (behind a
 // wrapper, in a subshell or substitution, through an alias) is caught by `unreadPushes`.
 let pushesRead = 0
@@ -1525,6 +1640,7 @@ function classifyCommand(text, startCwd) {
     if (program !== 'git') continue
 
     let gitCwd = cwd
+    let unreadDirectory = null
     let configured = false
     let j = i + 1
     // `-C` only moves where Git runs. Every other global option can change what a push does or
@@ -1532,7 +1648,9 @@ function classifyCommand(text, startCwd) {
     // `--namespace`), so any of them takes the verified allow away.
     while (j < words.length && words[j].startsWith('-')) {
       if (words[j] === '-C') {
-        gitCwd = path.resolve(gitCwd, words[j + 1] ?? '')
+        const word = words[j + 1] ?? ''
+        if (words.expands[j + 1] || /^~|[*?[{]/.test(word)) unreadDirectory = word
+        gitCwd = path.resolve(gitCwd, word)
         j += 2
       } else {
         configured = true
@@ -1544,11 +1662,16 @@ function classifyCommand(text, startCwd) {
       continue
     }
     pushesRead += 1
+    if (unreadDirectory !== null) {
+      onlyVerifiedPushes = false
+      result = stricter(result, refusePush(`the shell fills in \`${unreadDirectory}\`, so this hook cannot tell which repository the push runs in`))
+      continue
+    }
     const pushResult = classifyPush(gitCwd, words.slice(j + 1))
     if (pushResult !== VERIFIED || !plain || configured) onlyVerifiedPushes = false
     result = stricter(result, withoutAllow(pushResult))
     if ((!plain || configured) && pushResult === VERIFIED) {
-      result = stricter(result, ask('a `git` option before `push` or an environment prefix can change where this push lands or skip the pre-push check'))
+      result = stricter(result, refusePush('a `git` option before `push` or an environment prefix can change where this push lands or skip the pre-push check'))
     }
   }
   if (result) return result
@@ -2111,6 +2234,48 @@ function stricter(a, b) {
 
 const KEYWORDS = new RegExp(`\\b(push|${HOST_CLI_ENTRIES.map((entry) => entry.cli).join('|')}|codex|rm|rmdir|unlink|delete|xargs|clean|reset|restore|stash|merge|pull|rebase|cherry-pick|am|switch|checkout|roborepo)\\b`)
 
+// The interpreter that runs the command's only heredoc as its script (`python3 - <<'EOF'`, `node <<EOF`,
+// `bash <<EOF`), or null. Reads the command with the heredoc bodies taken out. With a second heredoc
+// the hook cannot tell which body is at fault, and an interpreter given a script path or inline code
+// (`python3 tool.py <<EOF`, `python3 -c … <<EOF`) reads the body as input, so neither gets the
+// run-it-from-a-file refusal.
+function heredocInterpreter(skeleton) {
+  if ((skeleton.match(/(?<!<)<<(?!<)/g) ?? []).length !== 1) return null
+  for (const words of simpleCommands(skeleton)) {
+    const p = programIndex(words)
+    const name = path.basename(words[p] ?? '')
+    const runsScript = SHELLS.has(name) || INTERPRETERS.has(name) || /^python[\d.]*$/.test(name)
+    const args = words.slice(p + 1)
+    if (runsScript && args.some((word) => /^0?<<(?!<)/.test(word)) && readsScriptFromStdin(args)) return name
+  }
+  return null
+}
+
+// Whether an interpreter given `args` reads its script from stdin: no inline-code option (`-c`,
+// `-e`, `-m`, `--eval`, `-p`) and no operand but `-`. A shell's `-s` reads stdin whatever follows.
+// An option's value read as an operand only loses the run-it-from-a-file wording.
+function readsScriptFromStdin(args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i]
+    if (/^\d*[<>]/.test(word)) {
+      if (/^\d*[<>]+-?&?$/.test(word)) i += 1
+      continue
+    }
+    if (word === '-' || word === '-s') return true
+    if (word === '--') return args[i + 1] === undefined || args[i + 1] === '-'
+    if (/^--(eval|print)\b/.test(word) || /^-[A-Za-z]*[cemEp]/.test(word)) return false
+    if (!word.startsWith('-')) return false
+  }
+  return true
+}
+
+function refuseHeredocScript(interpreter, why) {
+  return {
+    decision: 'deny',
+    reason: `roborepo: this command feeds a script to \`${interpreter}\` through a heredoc, and ${why}. Write the script to a file in your scratch folder with your file-writing tool, not a shell heredoc, and run it by path (\`${interpreter} <file>\`); for a file edit, use the Edit tool. Keep any push out of the script, as a \`git push\` command of its own.`,
+  }
+}
+
 // Decides one shell request: { decision, reason }, where `defer` leaves the call to the harness's own
 // rules. Everything a decision reads from the environment or caches is reset here, so a caller can
 // decide many requests in one process.
@@ -2139,6 +2304,7 @@ function decide(request, requestContext) {
 
   // Every walk reads the command without the heredoc bodies that are plainly data.
   const text = withoutHeredocBodies(command)
+  tmpdirRewritten = mayWriteTmpdir(text)
   hostIdentityChanged = changesHostIdentity(text)
   // A delete's, merge's, or gh/codex launch's ask or deny outranks a verified push, so the push allow
   // never covers it.
@@ -2148,19 +2314,28 @@ function decide(request, requestContext) {
   // apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
   // the rest of the command could push, delete, or merge, ask.
   const skeleton = withoutHeredocBodies(command, true)
+  // When the body that blocks the reading is a script an interpreter runs (`python3 - <<'EOF'`), the
+  // hook refuses with the fix instead of asking: a script in a file, run by its path, is one the hook
+  // passes.
+  const interpreter = heredocInterpreter(skeleton)
   if (text !== skeleton && !quotesClose(withoutComments(text)) && quotesClose(withoutComments(skeleton))
     && KEYWORDS.test(skeleton)) {
-    result = stricter(result, ask('cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads'))
+    result = stricter(result, interpreter
+      ? refuseHeredocScript(interpreter, 'its body unbalances the quotes the hook reads')
+      : ask('cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads'))
   }
-  // A push the walk could not read (wrapped, nested, aliased, or spelled by the shell) asks: no
-  // permission rule would.
+  // A push the walk could not read (wrapped, nested, aliased, or spelled by the shell) is refused: no
+  // permission rule would stop it.
   const scanned = scanPushes(text)
   if (scanned.pushes > pushesRead) {
-    result = stricter(result, ask('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
+    const onlyInBodies = scanPushes(skeleton).pushes <= pushesRead
+    result = stricter(result, interpreter && onlyInBodies
+      ? refuseHeredocScript(interpreter, 'its body mentions a push the hook cannot check')
+      : refusePush('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
   }
   // The hook reads git's configuration and environment as they are before the command runs.
   if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
-    result = stricter(result, ask('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))
+    result = stricter(result, refusePush('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))
   }
   return result
 }

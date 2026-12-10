@@ -52,6 +52,7 @@
     "pre-push-gate-check.mjs",
     "minimize-bash-output-check.mjs",
     "codex-command-permission-check.mjs",
+    "count-permission-prompts-check.mjs",
     "codex-pretooluse-output-check.mjs",
     "hook-policy-snapshot-check.mjs",
     "agent-permission-defaults-check.mjs",

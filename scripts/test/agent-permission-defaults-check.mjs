@@ -49,7 +49,14 @@ assert.ok(!claude.allow.includes("Bash(roborepo plans:*)"));
 // an excluded entry overlap when either is a prefix of the other: `roborepo git` over
 // `git worktrees` let `git worktrees discard` run unprompted, and `plans` covers `plans sync-base`.
 const GUARDED_BEHAVIORS = new Set(["plan-store-commands", "plan-lifecycle", "guarded-delivery", "check-github-identity"]);
-const REVIEWED_READ_ONLY = new Set(["git worktrees archives"]);
+// The skill, config, workspace, package dev, and dev checks print a report and write nothing; each
+// writing form either has another verb or lacks the `--check` that follows the verb directly.
+const REVIEWED_READ_ONLY = new Set([
+  "git worktrees archives",
+  "skill audit --check", "skill triggers --check", "skill render-commands --check", "skill inspect",
+  "config status", "config rules --check", "config rules check-home", "config root inspect",
+  "workspace status", "workspace validate", "package dev validate", "dev status", "dev fixture status",
+]);
 const isPrefix = (short, long) => short.length <= long.length && short.every((token, i) => long[i] === token);
 const excluded = ROBOREPO_UNSANDBOXED_SUBCOMMANDS.map((entry) => entry.split(" "));
 // A behavior whose allow the push guard hook gates (`allowGuardedByHook`) is reviewed when every
@@ -78,8 +85,11 @@ for (const id of GUARDED_BEHAVIORS) {
 // snapshot) never run without a prompt unless the push guard hook gates them: with an agent edit
 // to the manifest or a hook in the application folder, an ungated allow would apply it with nobody
 // asked. This holds for every allowed behavior, the guarded ones above included.
-const POLICY_APPLYING = ["update", "init", "web", "setup", "config", "presets apply", "package enable", "package disable",
-  "package reconcile", "package adopt-live", "package manage", "package dev"].map((entry) => entry.split(" "));
+// In `config` and `package dev`, only the writing verbs apply it: `config status`, `config rules`
+// checks, `config root inspect`, and `package dev validate` only read.
+const POLICY_APPLYING = ["update", "init", "web", "setup", "config apply", "config permissions", "presets apply", "package enable",
+  "package disable", "package reconcile", "package adopt-live", "package manage", "package dev create", "package dev add-skill"]
+  .map((entry) => entry.split(" "));
 const ungated = [];
 for (const behavior of defaults.behaviors) {
   if (behavior.kind !== "commands" || behavior.bucket !== "allow") continue;
@@ -95,6 +105,25 @@ assert.equal(update?.bucket, "allow", "agents may run roborepo update without a 
 assert.equal(update?.allowGuardedByHook, true, "the push guard hook gates it");
 assert.ok(claude.allow.includes("Bash(roborepo update:*)"), "Claude allows it; the hook asks while the policy differs");
 assert.ok(codex.includes('pattern=["roborepo", "update"], decision="allow"'), "Codex allows it; the hook refuses while the policy differs");
+// Read-only roborepo checks run without a prompt: Claude's ask outranks its allow, so no ask rule may
+// be a prefix of them. The writing verbs beside them still ask.
+const askPrefixes = claude.ask.map((rule) => /^Bash\((.*):\*\)$/.exec(rule)?.[1]).filter(Boolean);
+for (const command of ["roborepo skill audit --check", "roborepo skill triggers --check", "roborepo config status",
+  "roborepo config rules --check", "roborepo workspace status", "roborepo package dev validate", "roborepo dev status",
+  "roborepo dev fixture status"]) {
+  assert.ok(claude.allow.includes(`Bash(${command}:*)`), `Claude allows ${command}`);
+  const covering = askPrefixes.filter((prefix) => command === prefix || command.startsWith(`${prefix} `));
+  assert.deepEqual(covering, [], `no ask rule covers ${command}`);
+  assert.ok(codex.includes(`pattern=${JSON.stringify(command.split(" ")).replaceAll(",", ", ")}, decision="allow"`), `Codex allows ${command}`);
+}
+for (const command of ["roborepo config apply", "roborepo skill sync-global", "roborepo workspace use", "roborepo package dev create", "roborepo dev fixture start",
+  "roborepo dev start", "roborepo dev stop"]) {
+  assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
+}
+// A writing form that shares a check's prefix is in no rule, so it prompts by default.
+for (const command of ["roborepo skill audit", "roborepo skill render-commands", "roborepo config rules"]) {
+  assert.ok(!claude.allow.includes(`Bash(${command}:*)`), `${command} without --check is not allowed`);
+}
 // Commands that erase data, remove a worktree, or let agents run a repository's hooks outside the
 // sandbox prompt, on every harness, and no allow rule is a prefix of them.
 for (const command of ["roborepo telemetry disable", "roborepo telemetry purge", "roborepo git worktrees discard", "roborepo git trust", "roborepo git untrust"]) {
