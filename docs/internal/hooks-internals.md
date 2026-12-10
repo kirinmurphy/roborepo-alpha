@@ -270,12 +270,17 @@ the push would run: `remote.<name>.receivepack` or `uploadpack`, `core.sshComman
 `core.alternateRefsCommand`, `core.askPass`, a credential helper, a `protocol.*.allow` entry, or a helper push
 address such as `ext::`. Claude then asks and Codex denies; the same keys in your global config
 change nothing. A repository that sets one of them locally on purpose (a per-repo deploy key through
-`core.sshCommand`) prompts on every agent push. It also withholds the allow when the push lands in a
+`core.sshCommand`) prompts on every agent push. It denies a push that lands in a
 repository on this machine, whose own receiving hooks would run outside the sandbox: any address of
 the remote (`git ls-remote --get-url`, which applies `insteadOf`, and every push URL from
 `git remote get-url --push --all`) that is a path, a `file:` URL, or a Windows drive path. A plain
 word Git only echoed back counts only when a folder `<word>` or `<word>.git` exists, the rule
-`localRemoteRefusal` in `modules/repositories/git-exec.mjs` uses for RoboRepo's own transfers. A bare
+`localRemoteRefusal` in `modules/repositories/git-exec.mjs` uses for RoboRepo's own transfers. The
+guard does not inspect the receiving repository: which one Git opens, what it runs, and where its refs
+land depend on too many settings to read for certain. The denial sends the agent to a script file
+instead (`refuseLocalPush`), which runs inside the sandbox with that repository's hooks. A push the
+guard cannot read, or that shares its command with Git setup, is denied the same way (`refusePush`),
+naming the plain `git push` it can check. A bare
 `git push` picks its remote in Git's order: `branch.<b>.pushRemote`, `remote.pushDefault`,
 `branch.<b>.remote`, the only remote when there is exactly one, then `origin`. Only explicit allow/deny results are accepted; missing, failed, timed-out,
 or inconclusive results deny that matched push. Chained non-push commands cannot inherit approval.
