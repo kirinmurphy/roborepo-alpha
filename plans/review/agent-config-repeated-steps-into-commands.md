@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Decide whether pushes into a repo on this machine always ask again, as on main, or keep the rule that skips the prompt and has open holes; then rerun /plan-review on this plan.
+next_action: The review's last fixes are being validated on pull request kirinmurphy/roborepo-alpha#145; run /plan-review on this plan to finish and give approval.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -172,7 +172,7 @@ definition of a prompt in Terms and the pattern groups. `--since` and `--until` 
 | Fix | Where | Behavior after |
 | --- | --- | --- |
 | Heredoc-fed interpreters | Push guard | When the guard would ask today about an interpreter (`python3 -`, `node -`, and the others it already lists) fed by a heredoc, because the body mentions a push or unbalances its quotes, it refuses instead with "write the script to a scratch file and run it by path", the redirect the Temporary Files rule already gives. A heredoc script the guard passes today still passes. A refusal with a fix replaces an ask the user approved almost every time |
-| Local fixture remotes | Push guard | A push into a repo on this machine that would run nothing of its own (no receiving hook, no program-naming key in its own config) is judged like a hosted one, so a fixture push to a feature branch goes through; protected names stay refused. `$TMPDIR` in `git -C` is expanded before judging, as `operandPath` already does for deletes. (Replaced the original temp-root trust after main's #143; see the Decision Log) |
+| Local and unreadable pushes | Push guard | A push into a repo on this machine is refused with "put the Git steps in a script file and run it by path, inside the sandbox", which confines that repo's hooks. A push the guard cannot read (a wrapper, a subshell, words or a `git -C` folder the shell fills in), or one beside Git setup, a `git` option, or an environment prefix, is refused with the plain `git push` that needs no approval. A refusal with a fix replaces each ask. (Replaced temp-root trust, then a check of the receiving repo; see the Decision Log) |
 | Variable delete targets | Delete guard | Dropped by the owner on 2026-12-08 (see Decision Log): a delete of `"$VAR"` keeps being judged by the folder the command runs in |
 | `git checkout -- <paths>` | Push guard | The file forms (`-- <paths>`, `<ref> -- <paths>`, `--ours`/`--theirs`) are refused with the matching `git restore [--source=<ref>] [--ours\|--theirs] -- <paths>` command, which no ask rule covers |
 | Read-only `roborepo` verbs | `agent-permissions.json` | `mutate-harness-config` lists the writing verbs of `skill`, `config`, `workspace`, `package dev`, and `dev`, not the whole namespaces. A new allow behavior lists the read-only verbs in Current code. Check forms are allowed as the prefix `roborepo skill audit --check`, so `--check` must follow the verb directly; `skill audit` without it still prompts |
@@ -213,7 +213,7 @@ repetition alone. Allow-listing or CI wiring is a separate decision from buildin
 ### Phase 1
 
 - [x] Push guard: refuse heredoc-fed interpreters with the scratch-file redirect (both hook copies)
-- [x] Push guard: a push into a local repo that runs nothing of its own is judged like a hosted one (first built as temp-root trust, replaced after main's #143)
+- [x] Push guard: refuse local pushes and pushes it cannot read, each with the form that needs no approval (first built as temp-root trust, then as a check of the receiving repo)
 - [x] Delete guard: resolve simple variable and `$(mktemp)` targets — built, then dropped by the owner (Decision Log, 2026-12-08)
 - [x] Push guard: refuse `git checkout` file forms with the matching `git restore` command
 - [x] Guard messages name `delivery update-main` and `delivery retry-ci`
@@ -254,7 +254,8 @@ effect, not a gate on approval.
 
 | Risk | Mitigation |
 | --- | --- |
-| Loosening the push guard lets a real push through unread | The local-push relaxation applies only where the receiving repo would run no hook or program, and protected names stay refused; heredoc-fed interpreters get stricter, not looser. The existing push-guard check keeps every current refusal case |
+| Loosening the push guard lets a real push through unread | No push is newly allowed: asks became refusals, and the allow still covers only a plain push to a hosted feature branch. The existing push-guard check keeps every current refusal case |
+| A script hides a push from the guard | True before this plan too. The `pre-push` hook still refuses protected branches and force pushes there, the sandbox confines the script, and the Temporary Files rule keeps hosted pushes out of scripts |
 | A broad ask left in place outranks the new allow | The split removes the namespace-wide asks; the permission check asserts a read-only verb renders no ask rule |
 | An allow prefix covers a writing form | Check forms are allowed only with `--check` directly after the verb; the writing forms stay in the ask behavior, and the permission check asserts both |
 | Transcript format changes break the counter | The fixture check fails first; telemetry capture (57sy12d1) can replace it |
@@ -384,15 +385,14 @@ Checks at 1a613633:
 - [x] The suggested `git restore --ours|--theirs` deleted a conflicted file that side had removed —
       `--overlay` added, and the check runs both commands; fixed in review (bfaccfc)
 - [x] A quoted regex ending in `$` made `$TMPDIR` untrusted and prompted — fixed in review (bfaccfc)
-- [ ] Keep or drop the rule that lets a push into a hook-free local repo skip the prompt? Its third
-      pass in a row with blocking findings — escalated to the human. Open under it: a symbolic ref, or
-      `feat:Main` on a case-insensitive disk, moves the local repo's `main`; a broken `core.worktree`
-      diverts the check to a decoy; a glob after `$TMPDIR/` picks another sender;
-      `extensions.refStorage`, hard-linked logs, and links in `objects/` write elsewhere; global
-      `hook.*` commands are not counted; a chained local push defers where main asks; and
-      `codex-hooks.md` says "only" where more is denied
+- [x] The rule that let a push into a hook-free local repo skip the prompt had blocking findings on
+      three passes in a row: a symbolic ref, or `feat:Main` on a case-insensitive disk, moved the local
+      repo's `main`, and several settings sent the check to another repo — the owner chose refusals
+      with a no-approval route; the receiver check is removed (bf59f20)
 
 ### Verification
+- Sandboxed route, tested at bfaccfc: a script's push into a local repo with a hook went through without a prompt; the hook's write to the home folder was blocked, and `main` and a force push were refused by `pre-push`
+- At bf59f20: `protected-branch-push-check` passed, 97 asks now refusals and no other decision in its table changed; `run-checks` over the safeguard, permission, hook, install, counter, and rules suites passed; `npm run check:prose` 5/5
 - Review: merged main at cf056c39 cleanly (324ad56). CI at e734964 failed only on the main-module check, which main passes
 - Review fixes (e5ae87f): `protected-branch-push-check` passed, with a real push proving where Git goes in each decoy case; `run-checks --filter safeguard,codex-command-permission,codex-pretooluse-output,hook-policy-snapshot,install-drift,agent-permission-defaults,repo-write-scope,orphan-test,count-permission-prompts,forge-provider-parity` 13/13; `npm run check:prose` 5/5
 - Second review pass (e5ae87f) was not clean; its findings are above. At bfaccfc `protected-branch-push-check` passed
@@ -413,7 +413,7 @@ Checks at 1a613633:
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: bfaccfce65c686a39c71b0f21cf096635723423f
+- Reviewed implementation commit: bf59f20f625f8baa84280d70ebfd17e387088ae2
 - Base commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
 
 ## Decision Log
@@ -480,7 +480,7 @@ Checks at 1a613633:
 - 2026-12-08: `07-decide-dont-ask.md` also drops "capture candidates", a flag no rule defines since
   the convention-capture package was deleted, and `10-temporary-files.md` now says the guard refuses
   a heredoc script rather than asking.
-- 2026-12-09: Main's #143 asks before any push into a repo on this machine, since that repo's own
+- 2026-12-09 (superseded below): Main's #143 asks before any push into a repo on this machine, since that repo's own
   hooks run outside the sandbox, and its hook trust distrusts temp folders, so the temp-root push
   trust contradicted it. The owner wants no prompt for procedural pushes, only protection of main.
   The guard now keeps #143's ask only when the receiving repo would run something: a receiving hook
@@ -492,15 +492,21 @@ Checks at 1a613633:
   under temp roots; rejected because #143 deliberately treats temp folders as agent-writable.
   The temp-root test settings (`ROBOREPO_TEMP_ROOTS` narrowing for pushes) were removed with it.
 
-- 2026-12-09 (review): Only an absolute path or plain `file:///` URL of a local repo can go through
+- 2026-12-09 (review, superseded below): Only an absolute path or plain `file:///` URL of a local repo can go through
   without asking. A relative address asks, as on main: its base depends on the sender's config.
   Alternative: reproduce Git's address rules in the guard; rejected because each review pass found
   another form it read differently.
+- 2026-12-09 (review): The guard refuses a local push, and a push it cannot read, with a form that needs
+  no approval, instead of asking. The owner asked to remove prompts without losing security, and chose
+  this ("Yes, do that"). A plain `git push` runs outside the sandbox, so a local repo's hooks would
+  too; a script stays inside it. Of 36 fixture prompts since 2026-11-29, the receiver check could have
+  removed 2, and the refusals cover about 26. Alternatives: keep asking as on main; keep patching the
+  receiver check, which failed three passes in a row.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | Heredoc-fed interpreters refused with a redirect; pushes into hook-free local repos judged like hosted ones; `$TMPDIR` untrusted in a command that names `TMPDIR`; `git checkout` file forms redirected to `git restore` |
+| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | Heredoc-fed interpreters refused with a redirect; local pushes and pushes the guard cannot read refused with the form that needs no approval; `$TMPDIR` untrusted in a command that names `TMPDIR`; `git checkout` file forms redirected to `git restore` |
 | `docs/internal/config-panel-internals.md` | The behavior-change table gains a row for the read-only allow behavior split from `mutate-harness-config` |
 | `local/skills/roborepo-development/SKILL.md` | "Letting agents run an action without approval" names the read-only allow behavior as a worked example of splitting a namespace |
