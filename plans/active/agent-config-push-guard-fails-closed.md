@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
 reviewed_commit: 4518a2cc
-worktree:
+worktree: push-guard-fails-closed
 ---
 
 # Protected Branches Stay Guarded When Git Is Slow or Failing
