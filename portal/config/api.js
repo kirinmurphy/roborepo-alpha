@@ -56,6 +56,11 @@ export function fetchSources() {
   return resultOf(portalGetJson("/api/packages/sources"));
 }
 
+// Suggested GitHub repos: [{ repo, url, display, description, addedAs }].
+export function fetchSuggestedSources() {
+  return resultOf(portalGetJson("/api/packages/suggested"));
+}
+
 // The id adding the repo at `location` would give the source; `{ id }`, null when none.
 export function fetchDefaultSourceId(location) {
   return resultOf(portalGetJson(`/api/packages/source-id?${new URLSearchParams({ location })}`));
