@@ -470,6 +470,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Stop at a clean pass",
     "apart from held ones) or at `/plan-execute`'s pass limits",
     "**Held requirement:**",
+    "or that `/plan-execute` left held and unanswered",
+    "even when a pass reports it as **fix**",
     "Neither earns another pass; the loop continues on the rest",
     "Present it as a decision in the review packet",
     "**Hard ceiling:** stop after pass 12",

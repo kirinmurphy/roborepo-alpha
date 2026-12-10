@@ -59,6 +59,7 @@ question for the user while the loop continues on everything else. A fixed cap c
 
 - Run a full pass first, then later passes only on what changed since.
 - Fix wording and comment findings once, without restarting the loop.
+- Grow behavior checks as churn shrinks.
 
 ## Status and handoff
 

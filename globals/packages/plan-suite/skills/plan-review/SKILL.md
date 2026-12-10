@@ -300,17 +300,17 @@ After code fixes, run another Validator pass over the result, as in step 3. Stop
 `blocking` or `actionable` **fix** findings apart from held ones) or at `/plan-execute`'s pass limits:
 
 - **Held requirement:** one that drew a `blocking` finding on three consecutive passes (your judgment:
-  the reports name the same criterion or behavior). Record the third as **escalate**; stop fixing it
-  and any finding that depends on its answer. Neither earns another pass; the loop continues on the
-  rest. Present it as a decision in the review packet, naming the passes and what each fix tried.
+  the reports name the same criterion or behavior), or that `/plan-execute` left held and unanswered.
+  Record it once as **escalate**; do not fix it or any finding that depends on its answer, even when
+  a pass reports it as **fix**. Neither earns another pass; the loop continues on the rest. Present
+  it as a decision in the review packet, naming the passes and what each fix tried.
 - **Hard ceiling:** stop after pass 12.
 - **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
   pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
 
 At either limit, the last pass's findings are fixed like any other pass's, then the review
 continues without another pass. Record under `### Verification` which limit ended the loop and that
-those fixes were not revalidated, and name them in the review packet. Commit the updated plan in the
-worktree.
+those fixes were not revalidated, and name them in the review packet. Save the updated plan.
 
 ### 6. Present the review and ask for approval
 

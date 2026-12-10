@@ -72,7 +72,7 @@ Examples:
   fresh-context validator applies the `implementation-review` rubric, rating
   each finding `blocking`, `actionable`, or `note` and classing it `fix`,
   `escalate`, or `base`, and the run fixes `fix` findings until a pass has no
-  `blocking` or `actionable` one. Besides acceptance criteria, tests, and docs,
+  `blocking` or `actionable` one, or a pass limit ends the loop. Besides acceptance criteria, tests, and docs,
   the rubric checks changed code for flow and cohesion, data and state, and
   comments and abstractions, plus risk checkpoints; length alone is never a
   finding. `plan-review` applies the same rubric once more after syncing base,
