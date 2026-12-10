@@ -560,7 +560,8 @@ the base branch and cleans nothing up. Its steps, in order:
 Agents run `post-merge` without a prompt, with one exception. When the merge changed agent permission
 rules or hooks, Claude asks you first, and Codex refuses so that you run the command yourself. The
 check compares files once, before a shell call starts, so `post-merge` is also stopped when it shares
-a call with any other command, and `roborepo update` when it shares one with `update-main`.
+a call with any other command, and `roborepo update` when it shares one with a command that updates
+the base branch: `update-main`, `wrap-up`, or `roborepo plans sync-base`.
 
 `wrap-up` cleans up after a merged pull request, in one command. It does not run the post-merge
 commands. `--branch` names a quick change's branch (the default is the current

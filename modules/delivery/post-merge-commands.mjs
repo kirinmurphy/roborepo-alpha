@@ -66,8 +66,9 @@ export async function postMerge({ cwd = process.cwd(), branch = null, plan = nul
   return report.finish();
 }
 
-// The commands are read from the fetched upstream base, and run only while the primary checkout holds
-// exactly those files: a local base with unpushed commits could otherwise run something nobody merged.
+// The commands are read from the fetched upstream base, and run only while the primary checkout has the
+// base checked out at that same commit: a local base with unpushed commits could otherwise run
+// something nobody merged. Uncommitted edits in the checkout are not checked.
 async function runDeclaredCommands({ primary, remote, base, upstreamRef, upstreamTip, localTip, onCommandStart }) {
   const declared = await readPostMergeCommands(primary, upstreamRef);
   const { commands } = declared;

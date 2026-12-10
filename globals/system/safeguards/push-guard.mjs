@@ -2031,8 +2031,9 @@ function quotesClose(text) {
 //
 // The comparison happens once, before the shell call starts, so it cannot see files a command earlier
 // in the same call brings in. `delivery post-merge` therefore runs only on its own, and `update` never
-// in one call with `delivery update-main`, which is how merged files arrive. This reads which commands
-// the call runs, not its text: a search pattern or branch name that mentions one does not count.
+// in one call with a command that fast-forwards the base (BASE_MOVING_COMMANDS), which is how merged
+// files arrive. This reads which commands the call runs, not its text: a search pattern or branch name
+// that mentions one does not count.
 //
 // These lists are scripts/cli/hook-snapshot.mjs's POLICY_ENTRIES and POLICY_GUARDED_COMMANDS;
 // hook-policy-snapshot-check.mjs keeps them in step.
@@ -2103,11 +2104,15 @@ function launchedCommands(text) {
   })
 }
 
+// The commands agents may run without a prompt that fast-forward the local base branch.
+const BASE_MOVING_COMMANDS = [['roborepo', 'delivery', 'update-main'], ['roborepo', 'delivery', 'wrap-up'], ['roborepo', 'plans', 'sync-base']]
+
 function classifySharedCall(text) {
   const commands = launchedCommands(text)
-  const runs = (...expected) => commands.some((words) => expected.every((word, i) => words[i] === word))
-  if (commands.length > 1 && runs('roborepo', 'delivery', 'post-merge')) return askSeparateCall('roborepo delivery post-merge', 'another command')
-  if (runs('roborepo', 'update') && runs('roborepo', 'delivery', 'update-main')) return askSeparateCall('roborepo update', '`roborepo delivery update-main`')
+  const runs = (expected) => commands.some((words) => expected.every((word, i) => words[i] === word))
+  if (commands.length > 1 && runs(['roborepo', 'delivery', 'post-merge'])) return askSeparateCall('roborepo delivery post-merge', 'another command')
+  const movesBase = BASE_MOVING_COMMANDS.find(runs)
+  if (movesBase && runs(['roborepo', 'update'])) return askSeparateCall('roborepo update', `\`${movesBase.join(' ')}\``)
   return null
 }
 

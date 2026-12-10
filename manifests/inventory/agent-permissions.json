@@ -725,7 +725,7 @@
     {
       "id": "apply-roborepo-update",
       "label": "Bring the install up to date",
-      "description": "roborepo update: re-applies generated config, hooks, and the permission policy from the application folder, so agents can bring a checkout's install up to date after a merge without a prompt. The push guard hook asks first when the permission policy or the hooks' source differs from what the last update applied: a merge that changed them, or an agent's own edit. Codex cannot ask, so there the agent is refused and the developer runs it.",
+      "description": "roborepo update: re-applies generated config, hooks, and the permission policy from the application folder, so agents can bring a checkout's install up to date after a merge without a prompt. The push guard hook asks first when the permission policy or the hooks' source differs from what the last update applied: a merge that changed them, or an agent's own edit. It also asks when the update shares a shell call with a command that fast-forwards the base branch. Codex cannot ask, so there the agent is refused: it reruns a shared call on its own, and the developer runs one that would apply changed permissions.",
       "kind": "commands",
       "commands": [
         [

@@ -281,6 +281,8 @@ try {
         ["git pull\nenv X=1 roborepo delivery 'post-merge' --branch x", "roborepo delivery post-merge"],
         ["sh -c 'roborepo delivery update-main; roborepo delivery post-merge --branch x'", "roborepo delivery post-merge"],
         ["roborepo delivery update-main && roborepo update", "roborepo update"],
+        ["roborepo delivery wrap-up --branch x && roborepo update", "roborepo update"],
+        ["roborepo plans sync-base --base main; roborepo update", "roborepo update"],
       ]) {
         const answer = guard(hook, command);
         assert.equal(answer.permissionDecision, hook === HOOKS.codexPush ? "deny" : "ask", `stops ${command}`);
