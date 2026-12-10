@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Merged and every after-merge check is settled; run /plan-close on this plan to move it to completed and clean up its worktree.
+next_action:
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
