@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Run review pass 4 and fix what it finds; then merge main, watch CI, and submit
+next_action: Fix review pass 4's findings listed under Review, push, and run pass 5; then watch CI and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -598,8 +598,17 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] `MANAGED_BY_ROBOREPO.md` claimed RoboRepo owns the whole `permissions` and `policies` lists — fixed (3220184c)
 - [x] `architecture.md` left OpenCode out of its diagram, map, and file lists — fixed (3220184c)
 
+- [ ] Install and package enable wrote into an OpenCode 1.x home, which only discovery refused
+- [ ] The Windows installer never turned off per-repo OpenCode config
+- [ ] Uninstall could change the order of a person's own permission rules, so a deny stopped winning
+- [ ] The supported-harness guide still called the Gemini route planned and left OpenCode out of the `confirmed` rule
+- [ ] README, setup guides, CLI reference, and `repositories.md` named only Claude and Codex
+- [ ] `claude-hooks.md` said OpenCode runs deletes under `$TMPDIR`, which the plugin refuses
+
 ### Verification
 
+- Validation: pass 4 at 97a20254 reported 3 blocking and 3 actionable findings (fresh-context subagent)
+- CI at 3220184c: doctor failed because `main` had split the temp-folder row; fixed in 97a20254
 - Validation: pass 3 at f68e8638 reported 4 blocking and 4 actionable findings (fresh-context subagent)
 - Validation: pass 2 at 8ef821e6 reported 3 blocking and 4 actionable findings (fresh-context subagent)
 - CI at 27aaa327: the Linux leg failed 10 checks of the `ci` group; fixed in 8ef821e6
