@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Run review pass 5 and fix what it finds; then watch CI and submit
+next_action: Fix review pass 5's findings listed under Review, push, and run pass 6; then watch CI and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -605,8 +605,15 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] README, setup guides, CLI reference, and `repositories.md` named only Claude and Codex — fixed (5d32640a)
 - [x] `claude-hooks.md` said OpenCode runs deletes under `$TMPDIR`, which the plugin refuses — fixed (5d32640a)
 
+- [ ] Denied and guarded commands passed through other shells, here-strings, text piped to a shell, and `flock` or `script`
+- [ ] `harness withdraw` left RoboRepo's slash commands in the harness's commands folder
+- [ ] The `roborepo-support` skill named only Claude and Codex
+
 ### Verification
 
+- Validation: pass 5 at 5d32640a reported no blocking and 3 actionable findings (fresh-context subagent)
+- Base failure: `package-catalog-check.mjs` fails on this machine on `main` too ("tighten should be last"); it passes in CI
+- CI at 97a20254: Linux and the Windows installer passed; the macOS job was cancelled
 - Validation: pass 4 at 97a20254 reported 3 blocking and 3 actionable findings (fresh-context subagent)
 - CI at 3220184c: doctor failed because `main` had split the temp-folder row; fixed in 97a20254
 - Validation: pass 3 at f68e8638 reported 4 blocking and 4 actionable findings (fresh-context subagent)
