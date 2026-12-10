@@ -179,7 +179,8 @@ Two changes to the guard's matching (`classifyPolicyApply`) make that hold:
   `roborepo delivery update-main && roborepo delivery post-merge` it would compare the old files, then
   let the new ones be installed. So it also asks (Codex: refuses) when `delivery post-merge` shares a
   shell call with any other command, and says to run it alone. The same goes for `roborepo update` in
-  one call with `delivery update-main`, which has this gap today. This rule applies only when the
+  one call with a command that fast-forwards the base (`delivery update-main`, `delivery wrap-up`,
+  `plans sync-base`), which has this gap today. This rule applies only when the
   guarded command is itself run in the call, with `post-merge` as a whole argument; text that merely
   mentions it, such as a `grep` pattern or a branch name, does not count. The file comparison keeps
   its looser match. The skill runs each step as its own call.
@@ -374,6 +375,9 @@ The skill files that state these rules are listed under Implementation plan.
 - 2026-12-09: The guard's "only on its own" rule reads which programs a shell call launches, including
   inside `sh -c` and substitutions. Instead of: matching text, which would stop a search for the
   command's name.
+- 2026-12-10: The shared-call rule for `roborepo update` covers all three allowed commands that
+  fast-forward the base. Instead of: `delivery update-main` alone, which left the same gap open through
+  `delivery wrap-up` and `plans sync-base`.
 
 ## Alternatives considered
 
@@ -382,3 +386,12 @@ The skill files that state these rules are listed under Implementation plan.
   settle-everything rule, and `/plan-close`'s rule that it never clears an entry.
 - **Running the whole wrap-up before closing the plan.** It removes the worktree and branch, so a
   refused close would have lost them.
+
+## Review
+
+### Findings
+- [x] `roborepo update` chained after `delivery wrap-up` skipped the permission ask — fixed, with
+      `plans sync-base` covered too (139d8588)
+
+### Verification
+- Validation: pass 1 at ca659122 reported one actionable finding (fresh-context subagent)
