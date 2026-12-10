@@ -21,7 +21,7 @@ This plan lets a plan carry those checks after it closes. A completed plan may k
 `## Follow-up checks` section of open entries. Each entry names the plan commands during which it can
 be observed. Those commands list the matching entries when they start, and record a sighting, pass
 or fail, when they end. An entry is confirmed after enough passes, or by the user for a judgment
-call. A read-only command and a Plans page filter show every open entry across the repo.
+call. A read-only command and a Plans page filter show the open entries on every completed plan in the repo.
 
 No new file or folder is added to the plan store. The checks stay in the plan that made the change.
 
@@ -72,7 +72,7 @@ These are on the branch of [[gdmeoy8y]], which is in review; the plan depends on
   recorded as passed.
 - Plan commands see the open checks that concern them, without the agent remembering they exist.
 - Recording a sighting is one command, not a hand edit of a completed plan.
-- Every open follow-up check in a repo can be listed in one place.
+- Every open follow-up check on a completed plan in a repo can be listed in one place.
 - A failing check leads to a fix and starts its count again.
 
 ## Non-goals
@@ -82,25 +82,10 @@ These are on the branch of [[gdmeoy8y]], which is in review; the plan depends on
 - Running checks on a schedule or from a hook. Sightings come from agents doing other plan work.
 - Changing what `## Not tested` or `## Post-merge checks` mean, beyond adding "moved to follow-up"
   as a way to settle an entry.
-- Moving entries out of already completed plans automatically. Seeding is a one-time task, with the
-  user's approval per entry.
+- Moving entries out of already completed plans automatically. Seeding is a one-time post-merge
+  step, with the user's approval per entry.
 
 ## Proposed design
-
-### Life of an entry
-
-```mermaid
-stateDiagram-v2
-  [*] --> Open: moved here at review or close, with the user's yes
-  Open --> Open: pass sighting
-  Open --> Failing: fail sighting
-  Failing --> Open: fix lands, then a pass sighting
-  Open --> Confirmed: enough passes, or the user confirms
-  Open --> Removed: the user drops it
-  Failing --> Removed: the user drops it
-  Confirmed --> [*]
-  Removed --> [*]
-```
 
 ### The section
 
@@ -114,10 +99,12 @@ An optional level-2 section headed exactly `## Follow-up checks`, allowed in any
       Confirm after: 3 passes. Needs regular use: one run cannot show the agent follows the
       procedure reliably.
   - 2026-12-14 · pass · ej2anntt · waited once for CI, fixed a lint failure
-  - 2026-12-16 · fail · txhlglk · polled `gh pr checks` six times → fix: [[k2m8q0zz]]
-  - 2026-12-20 · pass · k2m8q0zz · waited once for CI
-- [x] Reports lead with the outcome. Watch during: plan-close. Confirm after: 3 passes. Needs a
-      person: clarity is a human judgment. — Confirmed by the user 2027-01-05: "reads well now".
+  - 2026-12-16 · fail · txhlglk · polled `gh pr checks` six times
+  - 2026-12-20 · pass · r7tq2wnb · waited once for CI, after the fix in k2m8q0zz landed
+- [x] Reports lead with the outcome. Pass: the first line says what changed for the reader. Fail:
+      the report opens with process or file lists. Watch during: plan-close. Confirm after: 3
+      passes. Needs regular use: one report cannot show the habit. Needs a person: clarity is a
+      human judgment. — Confirmed by the user 2027-01-05: "reads well now".
 ```
 
 | Part | Required | Meaning |
@@ -127,10 +114,31 @@ An optional level-2 section headed exactly `## Follow-up checks`, allowed in any
 | `Confirm after: <n> passes` | Yes | Passes needed since the last fail |
 | `Needs regular use: <why>` | Yes | Why review or close cannot settle it |
 | `Needs a person: <why>` | No | Only the user can confirm. Sightings still count, but never tick the entry |
-| Nested sighting bullets | Added by the sighting command | `<date> · pass\|fail · <plan id of the work observed> · <evidence>`; a fail may end with `→ fix: [[<plan id>]]` |
+| Nested sighting bullets | Added by the sighting command | `<date> · pass\|fail · <plan id of the work observed> · <evidence>`; the first sighting after a fix names the fix work in its evidence |
 | ` — ` resolution on a ticked entry | When ticked | `— Confirmed after <n> passes <date>` or `— Confirmed by the user <date>: <answer>` |
 
-An entry is **failing** while its latest sighting is a fail. Passes count only after the last fail.
+An entry is **failing** while its latest sighting is a fail; any later pass clears that. Passes count
+only after the last fail. The sighting rules apply only to completed plans: an entry on a plan not yet
+completed describes behavior that has not landed, so later work cannot observe it.
+
+### Life of an entry
+
+```mermaid
+stateDiagram-v2
+  [*] --> Open: moved here at review or close, with the user's yes
+  [*] --> Open: written while planning or building
+  Open --> Open: passes, below its count
+  Open --> Failing: fails
+  Failing --> Failing: fails again
+  Failing --> Open: passes, below its count
+  Open --> Confirmed: reaches its count, or the user confirms it
+  Failing --> Confirmed: passes and reaches a count of 1
+  Open --> Removed: the user drops it
+  Failing --> Removed: the user drops it
+  Confirmed --> Removed: the user drops it
+  Confirmed --> [*]
+  Removed --> [*]
+```
 
 ### Getting entries in
 
@@ -152,38 +160,41 @@ flowchart LR
   S["Plan command starts"] -->|runs| L["plans follow-ups --during &lt;command&gt;"]
   L -->|lists entries to watch| W["Agent does the plan's work"]
   W -->|ends with| R["plans report"]
-  R -->|reminds of the entries| G["plans sighting, per entry observed"]
+  R -->|lists entries to record| G["plans sighting, per entry exercised"]
+  G -->|precedes| F["Final report"]
 ```
 
-**`roborepo plans follow-ups [--during <command>] [--plan <id>] [--json]`** (read-only) scans every
-plan and lists open follow-up entries: plan title and id, entry number, text, passes since the last
-fail out of the count needed, whether it is failing, the fix plan when one is named, and days since
-the plan closed. Failing entries come first, then the oldest. With `--during` it lists only entries
-whose `Watch during` names that command.
+**`roborepo plans follow-ups [--during <command>] [--plan <id>] [--json]`** (read-only) scans completed
+plans and lists their open follow-up entries: plan title and id, entry number, text, passes since the last
+fail out of the count needed, whether it is failing, and days since the plan moved to
+`completed/`, read from the plans-branch commit that moved it. Failing entries come first, then the
+oldest. With `--during` it lists only entries whose `Watch during` names that command; with `--plan`
+only that plan's entries. Plans not yet completed are left out.
 
-**`roborepo plans sighting <plan> --entry <n> (--pass | --fail) --evidence <text> --observed-in <plan id> [--fix <plan id>] [--json]`**
+**`roborepo plans sighting <plan> --entry <n> (--pass | --fail) --evidence <text> --observed-in <plan id> [--json]`**
 appends one sighting bullet under the entry and saves through the store. When the passes since the
 last fail reach the entry's count and the entry has no `Needs a person:`, it ticks the entry with
-`— Confirmed after <n> passes <date>`. It refuses an entry that is already ticked, a plan that has
-no such entry, and empty evidence. It joins `GATED_SUBCOMMANDS`, because it writes to the store.
+`— Confirmed after <n> passes <date>`. It refuses a plan that is not completed, an entry that
+is already ticked, a plan that has no such entry, and empty evidence. It joins `GATED_SUBCOMMANDS`, because it writes to the store.
 
-**`roborepo plans report`** adds a `followUps` field listing the open entries whose `Watch during`
-names the reporting command, and a text line `Follow-up checks to record: <n>`. The skill records a
-sighting for each entry the run actually exercised and skips the rest: a run that never reached the
-behavior records nothing.
+**`roborepo plans report`** adds a `followUps` field listing the open entries on completed plans
+whose `Watch during` names the reporting command. It is a checklist for the agent, not a report line: the skill records a
+sighting for each listed entry the run actually exercised, skips the rest, then writes its final
+report. A run that never reached the behavior records nothing.
 
 ### What each plan command does
 
 | Command | Follow-up checks |
 | --- | --- |
-| Every plan command | Runs `plans follow-ups --during <itself>` at the start, keeps the listed entries in mind, and records sightings before its final report |
+| `/plan-promote`, `/plan-execute`, `/plan-review`, `/plan-close` | Run `plans follow-ups --during <itself>` at the start, keep the listed entries in mind, and record sightings from `plans report`'s list before the final report. `/plan-write` and `/plan-archive` watch nothing: neither exercises behavior worth observing |
 | `/plan-write`, `/plan-execute` | May add an entry for a need known while planning or building |
 | `/plan-review` | May move a `## Not tested` entry, with the user's yes |
-| `/plan-close` | May move a `## Post-merge checks` entry, with the user's yes. A fail sighting it records names the fix work in its report |
-| Any command, when the user says so | Ticks an entry confirmed with the user's quoted answer, or removes it with a Decision Log line |
+| `/plan-close` | May move a `## Post-merge checks` entry, with the user's yes |
+| Any command, when the user says so | Ticks an open, non-failing entry confirmed with the user's quoted answer, or removes any entry with a Decision Log line |
 
 A fail sighting never fixes the problem in the observing plan's scope. The agent reports it, and the
-user decides whether to open a plan or a quick change; that plan's id goes in `--fix`.
+user decides whether to open a plan or a quick change; its id goes in the evidence of the first
+sighting after that fix lands.
 
 ### Validator rules
 
@@ -196,7 +207,7 @@ user decides whether to open a plan or a quick change; that plan's id goes in `-
 
 ### Plans page
 
-- A **Has follow-up checks** filter on the Plans page shows plans with open entries.
+- A **Has follow-up checks** filter on the Plans page shows completed plans with open entries.
 - The completion ring keeps counting open follow-up entries, so a completed plan with open checks
   reads below 100%. The drawer lists the entries under their heading, as it lists any section.
 
@@ -207,7 +218,7 @@ user decides whether to open a plan or a quick change; that plan's id goes in `-
 | Checks That Run After a Plan Merges ([[gdmeoy8y]]) | review | Prerequisite: its parser, settle step, and close order are extended here. Its own rule that a waiting check keeps the plan open stays; a check that needs regular use is moved here instead |
 | Closing a plan writes its case study to a folder you chose once ([[r39y8kgu]]) | review | Also edits `/plan-close`; rebase whichever lands second |
 | Plan-Store Commands for Lighter Plan Skills ([[h7c3pz5k]]) | backlog | Moves skill procedures into `plans` commands; `plans follow-ups` and `plans sighting` follow the same pattern |
-| [[o93hile]], [[i5mnkm7z]], [[3xh2sq32]] | completed | Hold the deferred checks the seeding task reviews |
+| [[o93hile]], [[i5mnkm7z]], [[3xh2sq32]] | completed | Hold the deferred checks the post-merge seeding step reviews |
 
 ## Implementation plan
 
@@ -228,7 +239,7 @@ user decides whether to open a plan or a quick change; that plan's id goes in `-
       `scripts/cli/plans-command.mjs`, listing in the plan-suite module.
 - [ ] `roborepo plans sighting`: definition, handler, the write through `mutateStore`, automatic
       confirmation, and an entry in `GATED_SUBCOMMANDS`.
-- [ ] `roborepo plans report`: the `followUps` field and text line in
+- [ ] `roborepo plans report`: the `followUps` field in
       `modules/plan-suite/report-lines.mjs`.
 
 ### Skills, page, and docs
@@ -242,12 +253,6 @@ user decides whether to open a plan or a quick change; that plan's id goes in `-
 - [ ] Plans page: the **Has follow-up checks** filter in `portal/plans/state.js` and its chip.
 - [ ] Update the docs under Documentation impact.
 
-### Seeding
-
-- [ ] Review the deferred checks in [[o93hile]], [[i5mnkm7z]], and [[3xh2sq32]]. Propose an entry
-      for each that later use can still settle; add only those the user approves, and record the
-      rest as left alone in this plan's Decision Log.
-
 Each task adds or updates its tests from Validation in the same commit.
 
 ## Validation
@@ -256,18 +261,22 @@ Each task adds or updates its tests from Validation in the same commit.
 | --- | --- |
 | A completed plan with explained open entries has no findings; a malformed one raises `FOLLOW_UP_CHECK_UNEXPLAINED` and quotes it; sightings are not counted as entries; a fenced example raises nothing; a plan without the section is unchanged | `node scripts/test/plan-suite-findings-check.mjs` |
 | `plans save` accepts a completed plan with explained open entries and refuses a malformed one; `submit` and `close` accept explained open entries | `node scripts/test/plan-lifecycle-transitions-check.mjs` |
-| `follow-ups` lists entries across plans, filters by `--during`, orders failing then oldest; `sighting` appends a bullet, refuses a ticked or missing entry and empty evidence, ticks after the count of passes since the last fail, and never ticks a `Needs a person:` entry; preflight and `merge-readiness` pass with open entries | `node scripts/test/plan-suite-commands-check.mjs` |
-| `plans report` lists only the entries that name the reporting command | `node scripts/test/plan-suite-report-check.mjs` |
-| `plans sighting` is gated and `plans follow-ups` is not | The skill-gate check that covers `GATED_SUBCOMMANDS`, found when the plan is promoted |
+| `follow-ups` lists entries on completed plans only, filters by `--during` and `--plan`, orders failing then oldest, and takes each age from the commit that moved the plan to `completed/`; `sighting` appends a bullet, refuses a plan not yet completed, a ticked or missing entry, empty evidence, and a malformed entry, ticks after the count of passes since the last fail, and never ticks a `Needs a person:` entry; preflight and `merge-readiness` pass with open entries | `node scripts/test/plan-suite-commands-check.mjs` |
+| `plans report` lists only the entries on completed plans that name the reporting command | `node scripts/test/plan-suite-report-check.mjs` |
+| `plans sighting` is gated and `plans follow-ups` is not | `node scripts/test/plans-skill-gate-check.mjs` |
 | The skills state the steps and rules | `node scripts/test/plan-suite-skills-check.mjs`, `npm run check:prose` |
-| The filter shows only plans with open entries | A spec in `scripts/test/portal-ui/` beside `plans-backlog.spec.mjs` |
+| The filter shows only completed plans with open entries | A spec in `scripts/test/portal-ui/` beside `plans-backlog.spec.mjs` |
 | Full gate | CI on the pull request |
 
 ## Post-merge checks
 
-- [ ] After the merge, update `main`, run `roborepo update`, and run `roborepo plans follow-ups`
-      against the real store. Expected: it lists the entries the seeding task added, failing first.
-      Needs the merge: the store's real plans and the installed CLI come from the merged base.
+- [ ] Seed the list. After the merge, update `main` and run `roborepo update`. Review the deferred
+      checks in [[o93hile]], [[i5mnkm7z]], and [[3xh2sq32]], propose an entry for each that later
+      use can still settle, add only those the user approves, and record the rest as left alone in
+      this plan's Decision Log. Then run `roborepo plans follow-ups`. Expected: it lists the added
+      entries, oldest first, each with no sightings. Needs the merge: before it, the installed CLI
+      refuses an open entry on a completed plan, and every other session would see those plans
+      fail validation.
 
 ## Follow-up checks
 
@@ -283,8 +292,9 @@ Each task adds or updates its tests from Validation in the same commit.
 | Doc | Update |
 | --- | --- |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | The new section beside Not tested and Post-merge checks; moving an entry at review or close; sightings |
-| `docs/user/reference/plans-portal.md` | The filter, the finding, and that open follow-up entries count in the ring |
-| `docs/user/reference/roborepo-cli.md` | `plans follow-ups`, `plans sighting`, and the `report` field |
+| `docs/user/reference/plans-portal.md` (page sections) | The filter, the finding, and that open follow-up entries count in the ring |
+| `docs/user/reference/plans-portal.md` (CLI table) | `plans follow-ups`, `plans sighting`, and the `report` field |
+| `docs/internal/skills-and-commands.md` | The two commands the plan skills now run |
 | `docs/internal/plans-portal-internals.md` | Which findings each move tolerates |
 
 ## Risks
@@ -292,10 +302,10 @@ Each task adds or updates its tests from Validation in the same commit.
 | Risk | Mitigation |
 | --- | --- |
 | Follow-ups become a parking place for checks that review could settle | `Needs regular use:` is required and judged by the Validators; every move needs the user's yes |
-| Agents never record sightings, so entries stay open forever | `plans report` names the entries at the end of every matching command; the Plans filter and `follow-ups` show the age of each |
+| Agents never record sightings, so entries stay open forever | `plans report` names the entries at the end of every matching command; `plans follow-ups` shows the age of each |
 | An agent records a pass for behavior its run never reached | The sighting names the observed plan and its evidence; the first follow-up check above watches for exactly this |
 | Two clones record sightings on one completed plan at once | The store refuses the second with a same-plan conflict; it rereads and retries |
-| This plan's own `## Follow-up checks` entry counts as an open task for preflight, `submit`, and `merge-readiness`, because `roborepo` on the PATH runs the primary checkout's code until the merge | Run those three for this plan with the worktree's `bin/roborepo`, as [[gdmeoy8y]] does for its own entry |
+| Until the merge, `roborepo` on the PATH runs the primary checkout's code, which counts this plan's own `## Follow-up checks` entry as an open task for preflight, `submit`, and `merge-readiness` | Run those three for this plan with the worktree's `bin/roborepo`, as [[gdmeoy8y]] does for its own entry. Seeding waits until after the merge for the same reason |
 | A completed plan's ring below 100% reads as unfinished work | Intended: the open check is unfinished. If it confuses, show follow-ups apart from the ring later |
 
 ## Open questions
@@ -314,3 +324,5 @@ None. Defaults chosen in this plan are listed under Decision Log.
 - 2026-12-10: The reminder rides on `plans report`, which every plan command already runs. Instead
   of: a hook, which would need a new trigger in every harness.
 - 2026-12-10: Stale entries are shown by age in the listing, with no review-by date field.
+- 2026-12-10: The first sighting after a fix names the fix work in its evidence text. Instead of: a `--fix` flag and
+  a fix-plan column, which the pass count does not need.
