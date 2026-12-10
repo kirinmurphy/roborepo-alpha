@@ -199,7 +199,8 @@ which on `main` is the one you most want intact. The same hook adds that check:
 
 | Delete target | Result |
 | --- | --- |
-| A temporary location (`/tmp`, `/private/tmp`, the macOS per-user temp folders `/var/folders/<xx>/<id>/T`, `~/.roborepo/scratch`, the Claude app's side-session notes) or `$TMPDIR` (unless the command may set `TMPDIR` itself: it names `TMPDIR` other than as `$TMPDIR` or `${TMPDIR}`, holds a `$'…'` string, runs `eval`, `source`, or `.`, or gives a command such as `export`, `read`, or `printf -v` a variable name the shell builds) | Runs, no prompt |
+| A temporary location (`/tmp`, `/private/tmp`, `~/.roborepo/scratch`, the Claude app's side-session notes) or `$TMPDIR` (unless the command may set `TMPDIR` itself: it names `TMPDIR` other than as `$TMPDIR` or `${TMPDIR}`, holds a `$'…'` string, runs `eval`, `source`, or `.`, or gives a command such as `export`, `read`, or `printf -v` a variable name the shell builds) | Runs, no prompt |
+| The macOS per-user temp folder `/var/folders/<xx>/<id>/T`, which every app shares, even as `$TMPDIR` | Codex: temporary, as above. Claude: not temporary; its sandbox refuses the delete, and outside the sandbox the hook asks |
 | A checkout or worktree on a feature branch | Runs, no prompt |
 | A checkout with a protected branch checked out, including its `.git` folder | Asks (Codex: denied) |
 | A folder holding such a checkout up to two levels down | Asks (Codex: denied) |

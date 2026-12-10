@@ -617,11 +617,16 @@ temporary files. Each entry names what cleans it up:
 
 | Location | For | Cleaned up by |
 | --- | --- | --- |
-| `/tmp`, `/private/tmp` (includes Claude's session scratchpad and sandbox `TMPDIR`), and the macOS per-user temp folders `/private/var/folders/<xx>/<id>/T` | Claude, Codex | The operating system. The cache folders beside `T` are not listed: macOS does not age them out |
+| `/tmp`, `/private/tmp` (includes Claude's session scratchpad and sandbox `TMPDIR`) | Claude, Codex | The operating system |
+| The macOS per-user temp folders `/private/var/folders/<xx>/<id>/T` | Codex | The operating system. The cache folders beside `T` are not listed: macOS does not age them out |
 | `~/.roborepo/scratch` | Claude, Codex | `roborepo scratch`: folders unchanged for 14 days, or past 500 MB |
 | `~/Library/Application Support/Claude/side-session-notes` (the Claude app's hand-over notes between side sessions) | Claude | A Claude session-start hook: folders unchanged for 14 days, or past 500 MB |
 
-Reading, writing, editing, and deleting in them never prompts, while `read-files`/`write-files` and
+The macOS per-user temp folder is not listed for Claude: every app you run keeps files there, and
+Claude's sandbox points `TMPDIR` under `/tmp` instead. Claude's file tools ask before using it, and
+its sandboxed shell commands cannot write to it.
+
+Reading, writing, editing, and deleting in a location listed for the harness never prompts, while `read-files`/`write-files` and
 `read-scope`/`write-scope` stay `allow`. The `read-secrets` denylist still applies inside them.
 Changes to the list take effect after the next render (`roborepo update`, or a
 permission change in the panel); the repository boundary is checked on every tool call, so it needs
