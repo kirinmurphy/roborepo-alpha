@@ -1,6 +1,6 @@
 ---
 id: gdmeoy8y
-next_action: Run /plan-review to check the finished work and approve it, then merge its pull request.
+next_action: Run /plan-execute to read CI and the automated review on pull request 153, fix what they find, and move the plan to review; everything else is done.
 blocked_by: []
 depends_on: []
 related: [1byrqfpb, qkbk9i19, ej2anntt, w4n8tq2d, h7c3pz5k, r39y8kgu, 5c9yallm, b0i6t311]
