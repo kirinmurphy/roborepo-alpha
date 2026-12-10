@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Read review pass 3 on the pull request (Phase 5 is built, pass 2's findings are fixed, main is merged), fix what it finds, then watch CI and submit
+next_action: Fix review pass 3's findings listed under Review, push, and run pass 4; then merge main, watch CI, and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -584,8 +584,18 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Uninstall brought back settings the person had deleted since the install — fixed (d067e12c)
 - [x] `harness withdraw` left a stale pre-install backup for the next uninstall — fixed (d067e12c)
 
+- [ ] A `gh` write that changes its own identity variables was allowed as the bot
+- [ ] Guarded and denied commands passed under another spelling (`\rm`, `sudo -n rm`, `git -C . rm`, `command gh api`)
+- [ ] An update could delete a person's own rule that equals a baseline rule RoboRepo had not rendered
+- [ ] Uninstall discarded later settings when the pre-install `opencode.json` had comments
+- [ ] On macOS a parent of a credential folder could be cloned and the copy read
+- [ ] Uninstall broke entries that point into the person's workspace
+- [ ] `MANAGED_BY_ROBOREPO.md` claimed RoboRepo owns the whole `permissions` and `policies` lists
+- [ ] `architecture.md` left OpenCode out of its diagram, map, and file lists
+
 ### Verification
 
+- Validation: pass 3 at f68e8638 reported 4 blocking and 4 actionable findings (fresh-context subagent)
 - Validation: pass 2 at 8ef821e6 reported 3 blocking and 4 actionable findings (fresh-context subagent)
 - CI at 27aaa327: the Linux leg failed 10 checks of the `ci` group; fixed in 8ef821e6
 - Validation: pass 2 at 27aaa327 was stopped before it reported, because the owner's decisions change the code; run it after Phase 5
