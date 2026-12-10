@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Review is clean on pull request kirinmurphy/roborepo-alpha#145; once its CI is green, give approval through /plan-review, and settle whether the live prompt check waits until after merge.
+next_action: Review is complete and waits for your approval in /plan-review; then merge pull request kirinmurphy/roborepo-alpha#145 and run /plan-close, which also covers the live prompt check.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -246,7 +246,12 @@ repetition alone. Allow-listing or CI wiring is a separate decision from buildin
 | 2 | The new fragment renders into both harness outputs | `node scripts/test/run-checks.mjs --filter rules-render`, `--filter agent-workflow-rules` |
 | All | Full gate (generated outputs and installed permissions change) | CI on the pull request |
 
-After merge, `/plan-close` records `node scripts/dev/count-permission-prompts.mjs --since <merge
+After merge, the owner runs `roborepo update`, which applies a changed permission policy and is
+reserved to them. Then, in a fresh Claude session, `roborepo skill audit --check` and `roborepo config
+status` must run without an approval prompt, and `roborepo config apply --help` must prompt.
+`/plan-close` records the result. Not done yet.
+
+After merge, `/plan-close` also records `node scripts/dev/count-permission-prompts.mjs --since <merge
 date>` under `## Verification`, once at least three working days have passed. It is evidence of
 effect, not a gate on approval.
 
@@ -295,11 +300,7 @@ Checks at 1a613633:
 
 ## Not tested
 
-- [ ] Claude stops prompting for the read-only checks once the new rules are installed. Steps: after
-      merge, run `roborepo update`; in a fresh Claude session run `roborepo skill audit --check` and
-      `roborepo config status` (expected: no approval prompt), then `roborepo config apply --help`
-      (expected: a prompt). Needs a person: `roborepo update` applies a changed permission policy to
-      the real harness setup, which the policy guard reserves to the user.
+Nothing open before merge. The live prompt check runs after it: see Validation.
 
 ## Review
 
@@ -395,7 +396,7 @@ Checks at 1a613633:
 
 ### Verification
 - Validation in review: the pass over the redesign (bf59f20) compared about 2,900 decisions with main and found no push less strict; the pass at 14eb379 was clean
-- At 14eb379: `protected-branch-push-check` passed; `run-checks --filter rules-render,agent-workflow-rules,context-cost,install-drift,hook-policy-snapshot` 5/5; `npm run check:prose` 5/5. CI was green at bfaccfc and was running at 14eb379 when this was written
+- At 14eb379: `protected-branch-push-check` passed; `run-checks --filter rules-render,agent-workflow-rules,context-cost,install-drift,hook-policy-snapshot` 5/5; `npm run check:prose` 5/5. CI green at 14eb37922bf027e52a10ce6eb3e7a54db4628cc3 (Linux, macOS, Windows installer)
 - Sandboxed route, tested at bfaccfc: a script's push into a local repo with a hook went through without a prompt; the hook's write to the home folder was blocked, and `main` and a force push were refused by `pre-push`
 - At bf59f20: `protected-branch-push-check` passed, 97 asks now refusals and no other decision in its table changed; `run-checks` over the safeguard, permission, hook, install, counter, and rules suites passed; `npm run check:prose` 5/5
 - Review: merged main at cf056c39 cleanly (324ad56). CI at e734964 failed only on the main-module check, which main passes
@@ -417,7 +418,7 @@ Checks at 1a613633:
 - `node scripts/test/run-checks.mjs --filter codex-command-permission,hook-policy-snapshot,install-drift,agent-permission-defaults` → 4/4 pass at de6f8ed
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: 14eb37922bf027e52a10ce6eb3e7a54db4628cc3
 - Base commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
 
@@ -507,6 +508,9 @@ Checks at 1a613633:
   too; a script stays inside it. Of 36 fixture prompts since 2026-11-29, the receiver check could have
   removed 2, and the refusals cover about 26. Alternatives: keep asking as on main; keep patching the
   receiver check, which failed three passes in a row.
+- 2026-12-10: The live prompt check waits until after merge, since the new rules are installed only then.
+  It moved from Not tested to the after-merge steps in Validation, still undone. Owner's answer: "Yes,
+  after merge".
 
 ## Documentation impact
 
