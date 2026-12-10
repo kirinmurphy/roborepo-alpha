@@ -284,6 +284,11 @@ Each card combines a compact view of several domains:
 
 - **Workspace and Git** — every known main checkout and worktree is named by its branch when
   available. Dirty state, ahead/behind counts, and base-branch drift appear on the same row.
+- **Pull request and CI** — a worktree row, including a plan's, links its branch's pull request, with
+  GitHub's icon and color for draft, open, closed, or merged. Beside it, a yellow dot, red ✕, or green
+  check links to the CI checks. Home shows the open pull request, or the newest when none is open, and
+  re-reads them about once a minute while it is open, using your own `gh` sign-in. A plan without a
+  worktree row shows none, since nothing records its branch.
 - **Running application** — a checkout's promoted primary application is a clickable port. A host
   development server and a Compose-backed application behave the same here. Secondary ports and
   hosting diagnostics remain on Runtime.
