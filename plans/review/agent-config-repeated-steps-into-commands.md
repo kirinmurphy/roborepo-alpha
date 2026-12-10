@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Review is complete and waits for your approval in /plan-review; then merge pull request kirinmurphy/roborepo-alpha#145 and run /plan-close, which also covers the live prompt check.
+next_action: Approved; merge pull request kirinmurphy/roborepo-alpha#145 yourself, run roborepo update, then run /plan-close on this plan, which also covers the live prompt check.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -395,6 +395,7 @@ Nothing open before merge. The live prompt check runs after it: see Validation.
 - [x] The `git restore` suggestion covered `--ours` with a ref, which Git refuses — fixed in review (e16c3cd)
 
 ### Verification
+- Approval: asked on 2026-12-10 to approve commit 14eb3792, the owner answered "Approve" in the review session
 - Validation in review: the pass over the redesign (bf59f20) compared about 2,900 decisions with main and found no push less strict; the pass at 14eb379 was clean
 - At 14eb379: `protected-branch-push-check` passed; `run-checks --filter rules-render,agent-workflow-rules,context-cost,install-drift,hook-policy-snapshot` 5/5; `npm run check:prose` 5/5. CI green at 14eb37922bf027e52a10ce6eb3e7a54db4628cc3 (Linux, macOS, Windows installer)
 - Sandboxed route, tested at bfaccfc: a script's push into a local repo with a hook went through without a prompt; the hook's write to the home folder was blocked, and `main` and a force push were refused by `pre-push`
