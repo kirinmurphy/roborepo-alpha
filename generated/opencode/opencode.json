@@ -154,20 +154,16 @@
           "443902bd23",
           "62d6d5d4dc",
           "d319a3f03c",
-          "3bce18e64c",
-          "d9b90fec07",
           "bcb6ea2662",
           "6c8ede0f8b",
           "2743761838",
           "dd72c0828e",
           "d56d058f6a",
-          "e96609fd42",
           "e67ea0b246",
           "b5c2cd1466",
           "2a7547dbb6",
           "9cf7937729",
           "014cc6cf79",
-          "f72d27436a",
           "ef5b20000b",
           "c460cd1ff2",
           "b2202ffb25",
@@ -229,14 +225,30 @@
           "c8120328a3",
           "408fadeea7",
           "eee0df5b09",
+          "7e86eb9576",
+          "6964564117",
+          "5d51e716e4",
+          "f706eba646",
+          "73c73904a0",
           "d6edbee281",
           "a176c2309d",
           "099465ddb3",
           "120d763125",
           "cd0db01b6f",
-          "29599aa82d",
+          "4a890bc6f0",
+          "ff01ecb25c",
+          "e9ecf2e0c7",
+          "58902df971",
+          "79703ef6aa",
+          "9891c7dad5",
+          "de081699bf",
+          "ccc85d515b",
+          "c7b95f3f92",
+          "8be7d2a84e",
           "f2316e6988",
           "e1633e2336",
+          "4ddecf50af",
+          "25b1803b82",
           "f0c1053e6c",
           "155f459cf9",
           "0c40031e09",
@@ -263,6 +275,19 @@
           "740b6b8286",
           "bc0eb5ffa7",
           "9304fe4c9c",
+          "ad53544d37",
+          "e54993bf03",
+          "5b9ec4a617",
+          "96b134ffe2",
+          "33337d6f62",
+          "3744185b54",
+          "a199735118",
+          "a9bba0721c",
+          "ffa26fb8e9",
+          "03e43fad9b",
+          "64ad0ec449",
+          "31bfbe6ee7",
+          "0cd7203cfc",
           "421268350a",
           "0eddda8ad3",
           "01e10a7655",
@@ -440,16 +465,6 @@
     },
     {
       "action": "shell",
-      "resource": "roborepo skill *",
-      "effect": "ask"
-    },
-    {
-      "action": "shell",
-      "resource": "roborepo config *",
-      "effect": "ask"
-    },
-    {
-      "action": "shell",
       "resource": "roborepo harness *",
       "effect": "ask"
     },
@@ -475,11 +490,6 @@
     },
     {
       "action": "shell",
-      "resource": "roborepo workspace *",
-      "effect": "ask"
-    },
-    {
-      "action": "shell",
       "resource": "roborepo presets *",
       "effect": "ask"
     },
@@ -501,11 +511,6 @@
     {
       "action": "shell",
       "resource": "roborepo init *",
-      "effect": "ask"
-    },
-    {
-      "action": "shell",
-      "resource": "roborepo dev *",
       "effect": "ask"
     },
     {
@@ -815,6 +820,31 @@
     },
     {
       "action": "shell",
+      "resource": "roborepo skill inspect *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo config status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo workspace status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo workspace validate *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "roborepo package enable *",
       "effect": "ask"
     },
@@ -840,7 +870,52 @@
     },
     {
       "action": "shell",
-      "resource": "roborepo package dev *",
+      "resource": "roborepo skill export-to-project *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo skill link-project *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo skill sync-global *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo skill prune-orphans *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo skill adopt *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo config apply *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo config permissions *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo workspace use *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo workspace move *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo workspace apply *",
       "effect": "ask"
     },
     {
@@ -851,6 +926,16 @@
     {
       "action": "shell",
       "resource": "roborepo git untrust *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev start *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev stop *",
       "effect": "ask"
     },
     {
@@ -982,6 +1067,71 @@
       "action": "shell",
       "resource": "roborepo git worktrees archives *",
       "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo skill audit --check *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo skill triggers --check *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo skill render-commands --check *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo config rules --check *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo config rules check-home *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo config root inspect *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package dev validate *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev fixture status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package dev create *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo package dev add-skill *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo config rules render *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev fixture start *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev fixture stop *",
+      "effect": "ask"
     },
     {
       "action": "shell",
