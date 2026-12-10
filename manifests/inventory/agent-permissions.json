@@ -1314,11 +1314,12 @@
         "/private/var/folders/*/*/T"
       ],
       "harnesses": [
-        "codex"
+        "codex",
+        "opencode"
       ],
       "cleanup": {
         "by": "os",
-        "description": "macOS: dirhelper removes files older than 3 days from the per-user temp folders /private/var/folders/<xx>/<id>/T. Only T is listed: its siblings C (caches), 0, and X are not temporary and dirhelper does not age them out. A `*` stands for exactly one folder name. Not for Claude: every app the user runs keeps files here, Claude's shell sandbox refuses writes to it, and that sandbox points TMPDIR under /tmp instead. Codex's workspace profile grants $TMPDIR, which is this folder on macOS."
+        "description": "macOS: dirhelper removes files older than 3 days from the per-user temp folders /private/var/folders/<xx>/<id>/T. Only T is listed: its siblings C (caches), 0, and X are not temporary and dirhelper does not age them out. A `*` stands for exactly one folder name. Not for Claude: every app the user runs keeps files here, Claude's shell sandbox refuses writes to it, and that sandbox points TMPDIR under /tmp instead. Codex's workspace profile grants $TMPDIR, which is this folder on macOS; OpenCode's shells keep the same $TMPDIR."
       }
     },
     {
