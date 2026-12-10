@@ -258,6 +258,7 @@ None: every check in Validation ran and passed.
 - [x] The held-requirement text says the plan stays in `active/` and skips the handoff, which is wrong when `/plan-execute` fixes a plan already in `review/` — fixed (a9830032)
 - [x] The user guide says a plan with a held requirement stays active, without the case of a plan already in review — fixed (c2b562bd)
 - [x] `validation-loop.md` says a held requirement needs "not a fourth fix", but only two fixes are tried — fixed (c2b562bd)
+- [ ] `/plan-review` does not recognize a requirement `/plan-execute` already held, so it can fix it again before the user answers (`plan-review/SKILL.md`, step 5)
 
 ### Verification
 - Validation: clean on pass 3 at c2b562bd (fresh-context subagents), after the user changed the rule to hold a failing requirement while the loop continues. The passes reviewed the whole diff, including the earlier commits. Two optional `note` items were left as they are.
