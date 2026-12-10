@@ -21,6 +21,34 @@ export function locateTranscriptIn(sessionId, { root, matches, maxDepth }) {
   return findFile(root, (name) => matches(name, sessionId), maxDepth);
 }
 
+// Every transcript file under a provider-owned root, for reports that read a date window rather
+// than one session. `matches(name)` tests a bare filename; `modifiedSince` (ms epoch) skips files
+// last written before it, since a transcript only grows. Unreadable folders are skipped.
+export function listTranscriptsIn({ root, matches, maxDepth, modifiedSince = 0 }) {
+  const found = [];
+  const walk = (dir, depth) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory() && depth > 1) walk(full, depth - 1);
+      else if (entry.isFile() && matches(entry.name)) {
+        try {
+          if (fs.statSync(full).mtimeMs >= modifiedSince) found.push(full);
+        } catch {
+          // Removed between the listing and the stat: nothing to read.
+        }
+      }
+    }
+  };
+  walk(root, maxDepth);
+  return found.sort();
+}
+
 // Depth-limited file search returning the first match's absolute path, or null. Symlinks are not
 // followed beyond the first level; errors (unreadable dirs) are swallowed so a partial tree never
 // breaks the lookup.

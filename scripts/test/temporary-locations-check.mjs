@@ -53,12 +53,15 @@ for (const location of locations) {
 }
 
 // --- System temp is the per-user T folders only, not the cache folders beside them. ---
-const systemTemp = locations.find((location) => location.id === "system-temp").paths;
-assert.ok(systemTemp.includes("/private/var/folders/*/*/T"), "macOS per-user temp folders are listed");
-assert.ok(!systemTemp.includes("/private/var/folders"), "the whole /private/var/folders tree (caches included) is not");
+const everyPath = locations.flatMap((location) => location.paths);
+assert.ok(everyPath.includes("/private/var/folders/*/*/T"), "macOS per-user temp folders are listed");
+assert.ok(!everyPath.includes("/private/var/folders"), "the whole /private/var/folders tree (caches included) is not");
 
 // --- Claude: the read and write scopes, the rendered rules, and the shell sandbox. ---
 const claudeGlobs = temporaryLocationGlobs(manifest, "claude");
+// Claude's shell sandbox does not honor a wildcard inside a writable path: the folder would be
+// approved for the file tools and the hooks while every shell write to it is refused.
+for (const glob of claudeGlobs) assert.ok(!glob.replace(/\/\*\*$/, "").includes("*"), `${glob}: a folder listed for Claude has no wildcard`);
 const behaviors = resolveBehaviors(manifest);
 for (const id of ["read-scope", "write-scope"]) {
   assert.deepEqual(behaviors.find((b) => b.id === id).paths, claudeGlobs, `${id} covers exactly the temporary locations`);
@@ -72,6 +75,10 @@ for (const glob of claudeGlobs) {
     assert.ok(settings.sandbox.filesystem.allowWrite.includes(glob.replace(/\/\*\*$/, "")), `the Claude sandbox writes ${glob}`);
   }
 }
+// A render over settings from an earlier install removes a folder no longer listed for Claude.
+const dropped = ["Read", "Write", "Edit"].map((tool) => `${tool}(//private/var/folders/*/*/T/**)`);
+const rerendered = JSON.parse(getHarnessProvider("claude").adapters.permissions.render(JSON.stringify({ permissions: { allow: dropped } }), manifest, {}, "settings.json", {}));
+for (const rule of dropped) assert.ok(!rerendered.permissions.allow.includes(rule), `a render removes ${rule}`);
 const generated = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/claude/settings.json"), "utf8"));
 assert.deepEqual(generated.sandbox.filesystem.allowWrite, settings.sandbox.filesystem.allowWrite, "generated Claude sandbox is current");
 

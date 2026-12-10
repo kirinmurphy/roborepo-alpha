@@ -1,6 +1,6 @@
 ---
 name: code-style
-description: "Use when establishing or applying general coding conventions that cross languages, including naming, file organization, helper placement, comments, exports, repetition, removing code a change leaves unused, readability, and consistency with existing project patterns."
+description: "Use when establishing or applying general coding conventions that cross languages, including naming, file organization, helper placement, comments, exports, repetition, turning a repeated manual procedure into a script or repeatable command, removing code a change leaves unused, readability, and consistency with existing project patterns."
 ---
 
 # Code Style
@@ -38,10 +38,38 @@ Extract a helper, introduce an abstraction, or cross a file boundary only when y
 - it gives one rule a single home that would otherwise drift across copies;
 - it makes its caller noticeably clearer.
 
-Similar-looking code that may evolve separately can stay inline; repetition alone is not the benefit. Place a helper next to its only consumer, and move it to a shared location when a second consumer actually needs it. Do not turn a straightforward operation into a deep call chain: every wrapper is one more hop for each reader.
+Similar-looking code that may evolve separately can stay inline; repetition alone is not the benefit. A repeated procedure with a checkable answer is a different case, and a named benefit: see Scripts and Repeatable Commands. Place a helper next to its only consumer, and move it to a shared location when a second consumer actually needs it. Do not turn a straightforward operation into a deep call chain: every wrapper is one more hop for each reader.
 
 - Put primary exports and the main workflow near the top; move ancillary helpers below when the language supports it cleanly.
 - Prefer named exports or explicit public APIs when a project has no stronger convention.
+
+## Scripts and Repeatable Commands
+
+A procedure that has been carried out by hand more than once, or clearly will be, with a fixed order or a checkable answer, is code waiting to be written. A script gives it one home that cannot drift, runs the same way for a person, an agent, and CI, and can run without a prompt because what it does is fixed.
+
+Where it goes:
+
+- The project's task runner (`package.json` scripts, a `Makefile`, `justfile`, or `taskfile`) or its existing `scripts/` or `bin/` folder, in the language its other scripts use.
+- A probe or one-off investigation stays in a temporary folder until a second use is real.
+
+What makes it safe to run unattended:
+
+- One stable entry point with a fixed name and arguments, so one allow rule or CI step can name it.
+- It validates its inputs and refuses an unsafe state (a dirty tree, the wrong branch, a missing target) with a message that says what to do instead.
+- Running it twice is safe: the second run finds the work done and says so.
+- A `--check` or `--dry-run` mode reports what it would change without changing it.
+- Its exit code carries the result. Its output is short, and a command the reader should run next is printed ready to copy.
+- It never pushes, deletes, or publishes unless that is its named purpose.
+- Anything more than glue between existing commands has a test.
+- It replaces the prose that described the manual steps: docs and instructions then name the command.
+
+When not to:
+
+- One-off work, exploration, or a sequence still changing as you learn it.
+- A step whose right answer needs judgment about the change at hand.
+- A wrapper that only renames one existing command.
+
+Building a script is a separate decision from wiring it in. Whether it gets an allow rule, a CI step, or a hook is decided on its own.
 
 ## Flow, Data, and State
 
@@ -137,3 +165,4 @@ Follow local conventions when they are clear and coherent; consistency is itself
 - File location matches existing ownership boundaries.
 - Configuration is separated from implementation where business rules would otherwise be scattered.
 - Multi-consumer code is placed by who consumes it, not by which folder holds the entry point.
+- A procedure carried out by hand more than once, with a fixed order or a checkable answer, is now a script with one entry point, or is flagged as one to build.
