@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Merged; run roborepo update yourself to install the new permission rules, then run /plan-close in a fresh Claude session to do the live prompt check and close.
+next_action: Merged and every after-merge check is settled; run /plan-close on this plan to move it to completed and clean up its worktree.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -33,6 +33,18 @@ and slims the plan-suite skills. Both depend on this plan's counter.
 
 It serves project goal 6 in `docs/internal/project-goals.md`: a step with a defined procedure or a
 checkable answer is a command or a hook, not instructions a model performs.
+
+## Completion summary
+
+Merged on 2026-12-10 in pull request 145. All three phases landed:
+
+- A script counts permission prompts from Claude transcripts, with the baseline recorded below.
+- Read-only `roborepo` checks run without a prompt. The push guard refuses a command it cannot read,
+  or a push into a local repo, and names a form that needs no approval.
+- A shared rule and a code-style section tell agents to turn a repeated procedure into a command.
+
+Resolving variable delete targets was dropped (Decision Log, 2026-12-08). The effect on daily prompt
+counts is not measured here; [[w4n8tq2d]] re-measures it.
 
 ## Terms
 
@@ -249,11 +261,11 @@ repetition alone. Allow-listing or CI wiring is a separate decision from buildin
 After merge, the owner runs `roborepo update`, which applies a changed permission policy and is
 reserved to them. Then, in a fresh Claude session, `roborepo skill audit --check` and `roborepo config
 status` must run without an approval prompt, and `roborepo config apply --help` must prompt.
-`/plan-close` records the result. Not done yet.
+`/plan-close` records the result. Done on 2026-12-10: see Verification.
 
-After merge, `/plan-close` also records `node scripts/dev/count-permission-prompts.mjs --since <merge
-date>` under `## Verification`, once at least three working days have passed. It is evidence of
-effect, not a gate on approval.
+The prompt count after merge (`node scripts/dev/count-permission-prompts.mjs --since <merge date>`,
+over at least three working days) is left to [[w4n8tq2d]], whose next step re-measures. It is
+evidence of effect, not a gate on approval or closure (Decision Log, 2026-12-10).
 
 ## Risks
 
@@ -304,15 +316,17 @@ After merge, at 514746c5 (2026-12-10), whose content is identical to the approve
 - `node scripts/test/run-checks.mjs --filter count-permission-prompts,protected-branch-push,forge-provider-parity,agent-permission,codex-command-permission,agent-run-coverage,rules-render,agent-workflow-rules` → 8/8 passed
 - `npm run check:prose` → 5/5 passed
 - Docs in Documentation impact read against the landed code: no drift found
-- Live prompt check not run: `~/.claude/settings.json` still holds the old `Bash(roborepo skill:*)` and
-  `Bash(roborepo config:*)` ask rules, so `roborepo update` has not installed the new ones
-
-## Open Questions
-
-- The live prompt check in Validation waits on the owner running `roborepo update`. It stops closure.
-- The prompt count in Validation needs three working days after the 2026-12-10 merge. Wait for it, or
-  close without it and leave the count to w4n8tq2d, whose next step already re-measures? It stops
-  closure until the owner answers or the days pass.
+- Review evidence reused: the clean review pass at 14eb379 covers the merged content, which has the
+  same Git tree
+- Live prompt check, after the owner ran `roborepo update`, in a fresh Claude session: the owner was
+  asked after each command and reported no prompt for `roborepo skill audit --check`, no prompt for
+  `roborepo config status`, and an approval prompt for `roborepo config apply --help`
+- CI on main at 514746c5 (run 48561468842): Linux and the Windows installer passed. The macOS job never
+  finished: no runner was free, then a newer merge's run cancelled it
+- CI on main at 4518a2cc (run 48583073863), the next merge, which contains this work: macOS, Linux, and
+  the Windows installer passed. The owner chose to wait for this run
+- macOS also passed on the pull request at 14eb379 (run 48477296423), the same Git tree as the merge
+- Not measured: the prompt count over three working days after merge, left to [[w4n8tq2d]]
 
 ## Not tested
 
@@ -531,8 +545,11 @@ Nothing open before merge. The live prompt check runs after it: see Validation.
   removed 2, and the refusals cover about 26. Alternatives: keep asking as on main; keep patching the
   receiver check, which failed three passes in a row.
 - 2026-12-10: The live prompt check waits until after merge, since the new rules are installed only then.
-  It moved from Not tested to the after-merge steps in Validation, still undone. Owner's answer: "Yes,
+  It moved from Not tested to the after-merge steps in Validation. Owner's answer: "Yes,
   after merge".
+- 2026-12-10: Close without the three-working-day prompt count and leave it to w4n8tq2d, whose next
+  step already re-measures. Owner's answer: "Close without it". Alternative: close on or after
+  2026-12-15 with the count.
 
 ## Documentation impact
 
