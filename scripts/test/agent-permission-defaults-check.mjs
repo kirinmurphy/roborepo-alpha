@@ -79,7 +79,7 @@ for (const id of GUARDED_BEHAVIORS) {
 // to the manifest or a hook in the application folder, an ungated allow would apply it with nobody
 // asked. This holds for every allowed behavior, the guarded ones above included.
 const POLICY_APPLYING = ["update", "init", "web", "setup", "config", "presets apply", "package enable", "package disable",
-  "package reconcile", "package adopt-live", "package manage", "package dev"].map((entry) => entry.split(" "));
+  "package reconcile", "package adopt-live", "package manage", "package dev", "delivery post-merge"].map((entry) => entry.split(" "));
 const ungated = [];
 for (const behavior of defaults.behaviors) {
   if (behavior.kind !== "commands" || behavior.bucket !== "allow") continue;
@@ -95,6 +95,11 @@ assert.equal(update?.bucket, "allow", "agents may run roborepo update without a 
 assert.equal(update?.allowGuardedByHook, true, "the push guard hook gates it");
 assert.ok(claude.allow.includes("Bash(roborepo update:*)"), "Claude allows it; the hook asks while the policy differs");
 assert.ok(codex.includes('pattern=["roborepo", "update"], decision="allow"'), "Codex allows it; the hook refuses while the policy differs");
+// `delivery post-merge` runs the repo's own command list, which here includes `roborepo update`.
+const postMerge = defaults.behaviors.find((behavior) => behavior.commands?.some((command) => command.join(" ") === "roborepo delivery post-merge"));
+assert.equal(postMerge?.allowGuardedByHook, true, "the push guard hook gates roborepo delivery post-merge");
+assert.ok(claude.allow.includes("Bash(roborepo delivery post-merge:*)"), "Claude allows it; the hook asks while the policy differs");
+assert.ok(codex.includes('pattern=["roborepo", "delivery", "post-merge"], decision="allow"'), "Codex allows it; the hook refuses while the policy differs");
 // Commands that erase data, remove a worktree, or let agents run a repository's hooks outside the
 // sandbox prompt, on every harness, and no allow rule is a prefix of them.
 for (const command of ["roborepo telemetry disable", "roborepo telemetry purge", "roborepo git worktrees discard", "roborepo git trust", "roborepo git untrust"]) {

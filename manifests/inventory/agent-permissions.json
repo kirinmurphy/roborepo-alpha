@@ -738,6 +738,22 @@
       "category": "configuration"
     },
     {
+      "id": "run-post-merge-commands",
+      "label": "Run a repo's post-merge commands",
+      "description": "roborepo delivery post-merge: after a pull request merges, proves it landed and runs the commands the repo lists in its merged .roborepo/post-merge.json, such as roborepo update. The push guard hook asks first when the permission policy or the hooks' source differs from what the last update applied, and when the command shares a shell call with another one. Codex cannot ask, so there the agent is refused: it reruns a shared call on its own, and the developer runs one that would apply changed permissions.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "delivery",
+          "post-merge"
+        ]
+      ],
+      "bucket": "allow",
+      "allowGuardedByHook": true,
+      "category": "configuration"
+    },
+    {
       "id": "mutate-harness-config",
       "label": "Change harness configuration",
       "description": "roborepo namespaces that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage/dev, skill, config set, git trust/untrust). Prompts. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
@@ -892,7 +908,7 @@
     {
       "id": "guarded-delivery",
       "label": "Guarded feature delivery",
-      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, run the repo's post-merge commands, and remove its worktree and branches. Each command validates its target.",
+      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, then remove its worktree and branches. Each command validates its target.",
       "kind": "commands",
       "commands": [
         [

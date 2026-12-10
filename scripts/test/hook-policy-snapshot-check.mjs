@@ -261,6 +261,31 @@ try {
 
     for (const hook of [HOOKS.claudePush, HOOKS.codexPush]) {
       assert.equal(guard(hook, "roborepo update").permissionDecision, "defer", "an unchanged policy leaves update to its allow rule");
+      for (const command of [
+        "roborepo delivery post-merge --branch feature/x --json",
+        "roborepo delivery post-merge --plan abc12345 2>&1",
+        "roborepo delivery post-merge --plan abc12345 &> out.txt",
+        'grep -rn "roborepo delivery post-merge" docs | head',
+        "cd /repo && roborepo delivery wrap-up --branch plans-post-merge-checks",
+        "cd /repo && roborepo delivery wrap-up --branch post-merge",
+        "cd /repo && roborepo update",
+      ]) {
+        assert.equal(guard(hook, command).permissionDecision, "defer", `an unchanged policy leaves ${command} alone`);
+      }
+      // The files are compared once, before the call starts, so a call that could bring in merged files
+      // and then apply them is stopped whatever the files say now.
+      for (const [command, named] of [
+        ["roborepo delivery update-main && roborepo delivery post-merge --branch x", "roborepo delivery post-merge"],
+        ["roborepo delivery post-merge --branch x | tail -5", "roborepo delivery post-merge"],
+        ["roborepo delivery post-merge --branch $(git branch --show-current)", "roborepo delivery post-merge"],
+        ["git pull\nenv X=1 roborepo delivery 'post-merge' --branch x", "roborepo delivery post-merge"],
+        ["sh -c 'roborepo delivery update-main; roborepo delivery post-merge --branch x'", "roborepo delivery post-merge"],
+        ["roborepo delivery update-main && roborepo update", "roborepo update"],
+      ]) {
+        const answer = guard(hook, command);
+        assert.equal(answer.permissionDecision, hook === HOOKS.codexPush ? "deny" : "ask", `stops ${command}`);
+        assert.ok(answer.permissionDecisionReason.includes(`Run \`${named}\` as its own shell call`), `and says to run ${named} alone: ${answer.permissionDecisionReason}`);
+      }
     }
 
     const appManifest = path.join(app, "manifests/inventory/agent-permissions.json");
@@ -274,6 +299,15 @@ try {
     assert.match(refused.permissionDecisionReason, /run `roborepo update` yourself/);
     for (const command of ["cd /tmp && roborepo update", "roborepo update --dry-run", "ROBOREPO_X=1 roborepo  update", "ro\\borepo up''date"]) {
       assert.equal(guard(HOOKS.claudePush, command).permissionDecision, "ask", `asks for ${command}`);
+    }
+    const askedPostMerge = guard(HOOKS.claudePush, "roborepo delivery post-merge --branch x");
+    assert.equal(askedPostMerge.permissionDecision, "ask", "the post-merge commands can run update, so they ask too");
+    assert.match(askedPostMerge.permissionDecisionReason, /`roborepo delivery post-merge` would apply .*agent-permissions\.json/, "and the prompt names the command it matched");
+    const refusedPostMerge = guard(HOOKS.codexPush, "roborepo delivery post-merge --branch x");
+    assert.equal(refusedPostMerge.permissionDecision, "deny");
+    assert.match(refusedPostMerge.permissionDecisionReason, /run `roborepo delivery post-merge` yourself/);
+    for (const hook of [HOOKS.claudePush, HOOKS.codexPush]) {
+      assert.equal(guard(hook, "roborepo delivery update-main origin --base main --json").permissionDecision, "defer", "update-main applies nothing, so a retry never asks");
     }
     assert.equal(guard(HOOKS.claudePush, "roborepo plans show x").permissionDecision, "defer", "a command that applies nothing is left alone");
 

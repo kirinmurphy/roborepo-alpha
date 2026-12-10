@@ -7,10 +7,12 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertSteps, createMergedScenes, step, write } from "./lib/merged-scene.mjs";
 import { createPlanFixture, planDoc } from "./lib/plan-git-fixture.mjs";
 
 const fixture = createPlanFixture("roborepo-wrap-up-");
 const { tmp, git, tryGit } = fixture;
+const { mergedScene, hostFor } = createMergedScenes(fixture);
 const stateRoot = path.join(tmp, "home", ".roborepo");
 process.env.ROBOREPO_STATE_ROOT = stateRoot;
 const { wrapUp, formatWrapUp } = await import("../../modules/delivery/wrap-up.mjs");
@@ -21,11 +23,11 @@ try {
   // Branch mode, squash merge, clean worktree.
   let scene = mergedScene("squash");
   let report = await run(scene);
-  assertSteps(report, { target: "ok", "update-main": "ok", "merge-evidence": "ok", landing: "ok", ci: "ok", "post-merge": "skipped", servers: "skipped", "remote-branch": "ok", cleanup: "ok" });
+  assertSteps(report, { target: "ok", "update-main": "ok", "merge-evidence": "ok", landing: "ok", ci: "ok", servers: "skipped", "remote-branch": "ok", cleanup: "ok" });
   assert.equal(report.safeToArchive, true);
   assert.equal(git(scene.root, "rev-parse", "main"), scene.merge, "main was fast-forwarded to the squash commit");
   assertGone(scene);
-  assert.match(formatWrapUp(report), /→ Safe to archive this session$/);
+  assert.match(formatWrapUp(report), /→ Cleanup is done\. Safe to archive this session if its post-merge commands and checks are done too$/);
   console.log("✓ A squash-merged branch: main updated, worktree, local branch, and remote branch removed, safe to archive.");
 
   // A rerun reports the mutating steps skipped and changes nothing.
@@ -132,9 +134,9 @@ try {
 
   // The host refuses the deletion: that row fails, every earlier row stays in the report, and
   // cleanup still runs.
-  scene = mergedScene("host-refuses", { postMerge: { schemaVersion: 1, commands: [{ name: "Passes", argv: [process.execPath, "-e", ""] }] } });
+  scene = mergedScene("host-refuses");
   report = await run(scene, { deleteError: new Error("Cannot delete this protected branch") });
-  assertSteps(report, { "post-merge": "ok", "remote-branch": "failed", cleanup: "ok" });
+  assertSteps(report, { ci: "ok", "remote-branch": "failed", cleanup: "ok" });
   assert.match(step(report, "remote-branch").summary, /refused to delete .*Cannot delete this protected branch/);
   assert.equal(report.safeToArchive, false);
   assert.equal(fs.existsSync(scene.worktree.path), false, "the worktree was still removed");
@@ -228,26 +230,17 @@ try {
   assertKept(scene);
   console.log("✓ A failed CI run for the merge commit is refused before anything is removed.");
 
-  // A post-merge command that exits non-zero: reported, cleanup still runs, not safe to archive.
-  scene = mergedScene("post-merge-fails", { postMerge: { schemaVersion: 1, commands: [{ name: "Fails", argv: [process.execPath, "-e", "process.exit(4)"] }, { name: "Missing", argv: ["roborepo-no-such-program"] }, { name: "Passes", argv: [process.execPath, "-e", ""] }] } });
-  const started = [];
-  report = await run(scene, { onCommandStart: (command) => started.push(command.name) });
-  assertSteps(report, { "post-merge": "failed", cleanup: "ok" });
-  assert.deepEqual(started, ["Fails", "Missing", "Passes"]);
-  // A command with a stop reason is named by that reason, not by an exit code.
-  assert.match(step(report, "post-merge").summary, /2 of 3 commands failed: Fails \(exit 4\), Missing \(spawn roborepo-no-such-program ENOENT\)/);
-  assert.equal(report.safeToArchive, false);
+  // The repo lists a post-merge command: `delivery post-merge` runs it, never the wrap-up.
+  const unrun = path.join(tmp, "unrun-marker");
+  const marker = { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(unrun)}, '')`] }] };
+  scene = mergedScene("post-merge-listed", { postMerge: marker });
+  report = await run(scene);
+  assertSteps(report, { cleanup: "ok" });
+  assert.equal(step(report, "post-merge"), undefined, "the report has no post-merge row");
+  assert.equal(fs.existsSync(unrun), false, "the listed command did not run");
+  assert.equal(report.safeToArchive, true);
   assertGone(scene);
-  console.log("✓ A failing post-merge command is reported; cleanup still ran, and the session is not marked safe to archive.");
-
-  // An invalid post-merge file runs nothing.
-  scene = mergedScene("post-merge-invalid", { postMerge: { schemaVersion: 1, commands: [{ name: "Shell", argv: "echo hi" }] } });
-  started.length = 0;
-  report = await run(scene, { onCommandStart: (command) => started.push(command.name) });
-  assertSteps(report, { "post-merge": "failed" });
-  assert.match(step(report, "post-merge").summary, /invalid, so no command ran/);
-  assert.deepEqual(started, []);
-  console.log("✓ An invalid post-merge file is reported and no command runs.");
+  console.log("✓ The wrap-up cleans up without running the repo's post-merge commands.");
 
   // The worktree is removed before cleanup (as the post-merge cleanup hook can do).
   scene = mergedScene("hook-removed");
@@ -354,30 +347,23 @@ try {
   console.log("✓ A pending-retirement retry acts only on the record that was checked.");
 
   // The primary checkout has another branch checked out: main moves through fetch main:main.
-  scene = mergedScene("other-branch", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "other-branch-marker"))}, '')`] }] } });
+  scene = mergedScene("other-branch");
   git(scene.root, "switch", "--quiet", "-c", "topic");
   report = await run(scene);
-  assertSteps(report, { "update-main": "ok", "post-merge": "refused", cleanup: "ok" });
+  assertSteps(report, { "update-main": "ok", cleanup: "ok" });
   assert.equal(git(scene.root, "rev-parse", "main"), scene.merge);
   assert.equal(git(scene.root, "symbolic-ref", "--short", "HEAD"), "topic", "the checked-out branch is untouched");
-  assert.match(step(report, "post-merge").summary, /does not have main checked out/);
-  assert.equal(fs.existsSync(path.join(tmp, "other-branch-marker")), false, "no post-merge command ran against topic's files");
   assert.equal(report.primary, scene.root, "the report names the primary checkout for a rerun");
   assert.match(formatWrapUp(report), new RegExp(`Primary checkout: ${scene.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-  console.log("✓ With another branch checked out in the primary checkout, main is updated, that branch untouched, post-merge commands wait, and the report names the checkout.");
+  console.log("✓ With another branch checked out in the primary checkout, main is updated, that branch untouched, and the report names the checkout.");
 
-  // A refused update-main is reported, the run continues against origin/main, and the post-merge
-  // commands do not run against the primary checkout's old files.
-  scene = mergedScene("update-refused", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "refused-marker"))}, '')`] }] } });
+  // A refused update-main is reported, and the run continues against origin/main.
+  scene = mergedScene("update-refused");
   write(path.join(scene.root, "feature.txt"), "in the way\n");
-  started.length = 0;
-  report = await run(scene, { onCommandStart: (command) => started.push(command.name) });
-  assertSteps(report, { "update-main": "refused", landing: "ok", "post-merge": "refused", cleanup: "ok" });
-  assert.match(step(report, "post-merge").summary, /main was not updated/);
-  assert.deepEqual(started, []);
-  assert.equal(fs.existsSync(path.join(tmp, "refused-marker")), false);
+  report = await run(scene);
+  assertSteps(report, { "update-main": "refused", landing: "ok", cleanup: "ok" });
   assert.equal(report.safeToArchive, false);
-  console.log("✓ A refused update-main is reported, landing is checked against origin/main, and post-merge commands wait.");
+  console.log("✓ A refused update-main is reported, and landing is checked against origin/main.");
 
   // An untracked file in the primary checkout the fast-forward does not touch.
   scene = mergedScene("primary-untracked");
@@ -389,24 +375,23 @@ try {
   console.log("✓ An untracked file in the primary checkout is kept and main is updated.");
 
   // --dry-run changes nothing on disk or on the remote.
-  scene = mergedScene("dry-run", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "dry-marker"))}, '')`] }] } });
+  scene = mergedScene("dry-run");
   write(path.join(scene.worktree.path, "leftover.txt"), "x\n");
   const deletes = [];
   report = await run(scene, { dryRun: true, onDelete: (branch) => deletes.push(branch) });
   assert.equal(report.ok, true, JSON.stringify(report.steps, null, 2));
   assert.equal(report.safeToArchive, false);
-  for (const name of ["update-main", "post-merge", "remote-branch", "cleanup"]) assert.match(step(report, name).summary, /^would /, name);
+  for (const name of ["update-main", "remote-branch", "cleanup"]) assert.match(step(report, name).summary, /^would /, name);
   assert.notEqual(git(scene.root, "rev-parse", "main"), scene.merge);
-  assert.equal(fs.existsSync(path.join(tmp, "dry-marker")), false);
   assert.deepEqual(deletes, []);
   assert.ok(fs.existsSync(path.join(scene.worktree.path, "leftover.txt")));
   assertKept(scene);
   assert.match(formatWrapUp(report), /Dry run: nothing was changed\.$/);
   console.log("✓ --dry-run reports every mutating step and changes nothing.");
 
-  // Plan mode on a closed plan: the recorded absorbing commit is reused; a rerun skips the mutating
-  // steps and runs the post-merge commands again.
-  scene = mergedScene("plan-mode", { store: true, postMerge: { schemaVersion: 1, commands: [{ name: "Count", argv: [process.execPath, "-e", `require('fs').appendFileSync(${JSON.stringify(path.join(tmp, "plan-count"))}, 'x')`] }] } });
+  // Plan mode on a closed plan: the recorded absorbing commit is reused, and a rerun skips the mutating
+  // steps. The repo's post-merge command runs on neither.
+  scene = mergedScene("plan-mode", { store: true, postMerge: marker });
   git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
   const planStore = fixture.storePath(scene.root);
   write(path.join(planStore, "plans/completed/plan-mode.md"), planDoc({ id: "pln12345", worktree: scene.worktree.name, tasks: ["- [x] Build the thing."], extra: `\n## Verification\n\n- Absorbing commit: ${scene.merge}\n` }));
@@ -415,16 +400,16 @@ try {
   const planStops = [];
   const planDeps = { stopPlan: async ({ selector }) => { planStops.push(selector); return { ok: true, supported: true, warnings: [], servers: [] }; } };
   report = await run(scene, { plan: "pln12345", ...planDeps });
-  assertSteps(report, { target: "ok", "merge-evidence": "skipped", landing: "ok", ci: "ok", "post-merge": "ok", "remote-branch": "ok", cleanup: "ok" });
+  assertSteps(report, { target: "ok", "merge-evidence": "skipped", landing: "ok", ci: "ok", "remote-branch": "ok", cleanup: "ok" });
   assert.equal(step(report, "landing").evidence.reused, true, "the recorded absorbing commit was verified, not rescanned");
   assert.equal(step(report, "ci").evidence.commit, scene.merge);
   assert.deepEqual(planStops, ["pln12345"]);
   assert.equal(report.safeToArchive, true);
   assertGone(scene);
   report = await run(scene, { plan: "pln12345", ...planDeps });
-  assertSteps(report, { landing: "skipped", servers: "skipped", "remote-branch": "skipped", cleanup: "skipped", "post-merge": "ok" });
-  assert.equal(fs.readFileSync(path.join(tmp, "plan-count"), "utf8"), "xx", "the post-merge commands ran on both runs");
-  console.log("✓ Plan mode reused the recorded absorbing commit and cleaned up; a rerun skipped each mutating step and ran the post-merge commands again.");
+  assertSteps(report, { landing: "skipped", servers: "skipped", "remote-branch": "skipped", cleanup: "skipped" });
+  assert.equal(fs.existsSync(unrun), false, "neither run ran the listed command");
+  console.log("✓ Plan mode reused the recorded absorbing commit and cleaned up; a rerun skipped each mutating step.");
 
   // The plan-mode scene is reused by the refusals after these scenarios.
   const planModeScene = scene;
@@ -467,18 +452,19 @@ try {
   assert.equal(report.safeToArchive, false);
   console.log("✓ By plan, a remote branch with work pushed after the merge keeps the worktree and branch too.");
 
-  // A push to the remote branch after wrap-up checked it (here, while the post-merge commands run)
+  // A push to the remote branch after wrap-up checked it (here, while servers stop)
   // is kept: the host deletes the branch only at the checked commit. Cleanup still runs.
-  scene = mergedScene("pushed-during", { postMerge: { schemaVersion: 1, commands: [{ name: "Passes", argv: [process.execPath, "-e", ""] }] } });
+  scene = mergedScene("pushed-during");
   git(scene.root, "fetch", "--quiet", "origin");
   const deleted = [];
-  report = await run(scene, { onCommandStart: () => {
+  report = await run(scene, { stop: async () => {
     const pusher = path.join(tmp, "pusher-during");
     git(tmp, "clone", "--quiet", "--branch", scene.branch, scene.origin, pusher);
     scene.late = fixture.commit(pusher, "Pushed during wrap-up", { "during.txt": "late\n" });
     git(pusher, "push", "--quiet", "origin", `HEAD:${scene.branch}`);
+    return { ok: true, supported: true, warnings: [], servers: [] };
   }, onDelete: (branch, expectedOid) => deleted.push({ branch, expectedOid }) });
-  assertSteps(report, { "post-merge": "ok", "remote-branch": "refused", cleanup: "ok" });
+  assertSteps(report, { servers: "skipped", "remote-branch": "refused", cleanup: "ok" });
   assert.deepEqual(deleted, [{ branch: scene.branch, expectedOid: scene.head }], "the delete names the commit the guard checked");
   assert.match(step(report, "remote-branch").summary, /moved past .* after it was checked, so it was kept/);
   assert.equal(git(scene.origin, "rev-parse", `refs/heads/${scene.branch}`), scene.late, "the pushed commit survives");
@@ -495,19 +481,6 @@ try {
   assert.equal(report.safeToArchive, true);
   assertGone(scene);
   console.log("✓ A fast-forward merge is wrapped up: the worktree, local branch, and remote branch are removed.");
-
-  // Local main has a commit origin/main lacks: post-merge commands are read from origin/main and
-  // wait, since the primary checkout's files are not the merged base.
-  scene = mergedScene("local-ahead", { postMerge: { schemaVersion: 1, commands: [{ name: "Marker", argv: [process.execPath, "-e", `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, "local-ahead-marker"))}, '')`] }] } });
-  git(scene.root, "fetch", "--quiet", "origin");
-  git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
-  fixture.commit(scene.root, "Unpushed", { "unpushed.txt": "local\n" });
-  report = await run(scene);
-  assertSteps(report, { "update-main": "ok", "post-merge": "refused", cleanup: "ok" });
-  assert.match(step(report, "post-merge").summary, /local main is at .*, not origin\/main/);
-  assert.equal(fs.existsSync(path.join(tmp, "local-ahead-marker")), false, "no command ran from the unpushed commit");
-  assert.equal(report.safeToArchive, false);
-  console.log("✓ With unpushed commits on local main, post-merge commands wait and the session is not safe to archive.");
 
   // Plan mode after its worktree and branch are gone, while a remote branch by the worktree's name
   // remains: the deletion cannot be confirmed, so the session is not safe to archive.
@@ -532,8 +505,7 @@ try {
 
   // Plan mode with its worktree already gone and its branch left to a pending retirement: when the
   // base is reset mid-run, landing is proven again before the retirement runs, so the branch is kept.
-  // The repo's post-merge command resets the base, after landing was checked.
-  scene = mergedScene("plan-pending", { store: true, postMerge: { schemaVersion: 1, commands: [{ name: "Reset base", argv: ["git", "reset", "--quiet", "--hard", "HEAD~1"] }] } });
+  scene = mergedScene("plan-pending", { store: true });
   git(scene.root, "fetch", "--quiet", "origin");
   git(scene.root, "merge", "--quiet", "--ff-only", "origin/main");
   git(scene.origin, "branch", "-D", scene.branch);
@@ -551,8 +523,8 @@ try {
   git(pendingStore, "add", "plans/completed/plan-pending.md");
   git(pendingStore, "commit", "--quiet", "-m", "completed plan");
   try {
-    report = await run(scene, { plan: "pnd12345" });
-    assertSteps(report, { "post-merge": "ok", cleanup: "refused" });
+    report = await run(scene, { plan: "pnd12345", onRuns: () => git(scene.root, "reset", "--quiet", "--hard", "HEAD~1") });
+    assertSteps(report, { ci: "ok", cleanup: "refused" });
     assert.match(step(report, "cleanup").summary, /which an earlier removal left behind: its landing .* could not be proven again/);
     assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
     assert.equal(report.safeToArchive, false);
@@ -758,49 +730,7 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
   fixture.cleanup();
 }
 
-// A repository whose `feature/<name>` branch has its own commit, pushed, then squash-merged into
-// origin/main from a separate clone, as a host merge would. Returns the paths and commits.
-function mergedScene(name, { store = false, postMerge = null, beforeMerge = null, fastForward = false } = {}) {
-  const root = fixture.repository(`repo-${name}`, { "README.md": "fixture\n" }, { store });
-  const origin = git(root, "remote", "get-url", "origin");
-  const branch = `feature/${name}`;
-  const worktree = fixture.worktree(root, branch);
-  const files = { "feature.txt": `feature ${name}\n` };
-  if (postMerge) files[".roborepo/post-merge.json"] = JSON.stringify(postMerge);
-  const scene = { root, origin, branch, worktree, head: fixture.commit(worktree.path, "Feature", files) };
-  git(worktree.path, "push", "--quiet", "origin", `${branch}:${branch}`);
-  // A change the host makes to the pull request's branch before it merges, which the worktree never pulls.
-  if (beforeMerge) beforeMerge(scene);
-  const seed = path.join(tmp, `seed-${name}`);
-  git(tmp, "clone", "--quiet", origin, seed);
-  if (fastForward) {
-    git(seed, "merge", "--quiet", "--ff-only", `origin/${branch}`);
-  } else {
-    git(seed, "merge", "--quiet", "--squash", `origin/${branch}`);
-    git(seed, "commit", "--quiet", "-m", `Feature (#1)`);
-  }
-  git(seed, "push", "--quiet", "origin", "main");
-  return { ...scene, merge: git(seed, "rev-parse", "HEAD") };
-}
-
-// A fake pull-request adapter: one merged pull request for the scene's branch, check runs as given,
-// and branch deletion in the bare origin.
-async function run(scene, { plan = null, dryRun = false, runs = [{ id: 1, name: "check", status: "completed", conclusion: "success", url: "https://example.test/runs/1" }], stop = null, stopPlan = null, onCommandStart = () => {}, onDelete = () => {}, deleteError = null, findError = null, runsError = null, prHead = null } = {}) {
-  const pullRequests = {
-    findMergedPullRequests: async (_cwd, _repo, branch) => { if (findError) throw findError; return branch === scene.branch ? [{
-      number: 1, headRefName: scene.branch, headRefOid: prHead ?? scene.head, baseRefName: "main", isCrossRepository: false,
-      state: "MERGED", url: "https://example.test/pull/1", mergeCommit: { oid: scene.merge }, mergedAt: "2026-12-06T00:00:00Z",
-    }] : []; },
-    commitCheckRuns: async (_cwd, _repo, sha) => { if (runsError) throw runsError; return runs.map((item) => ({ ...item, headSha: sha })); },
-    deleteBranch: async (_cwd, _repo, branch, { expectedOid = null } = {}) => {
-      if (deleteError) throw deleteError;
-      onDelete(branch, expectedOid);
-      const current = tryGit(scene.origin, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`);
-      if (current.status !== 0) return "already-gone";
-      if (expectedOid && current.stdout.trim() !== expectedOid) return "moved";
-      return tryGit(scene.origin, "branch", "-D", branch).status === 0 ? "deleted" : "already-gone";
-    },
-  };
+async function run(scene, { plan = null, dryRun = false, stop = null, stopPlan = null, ...host } = {}) {
   const noServers = async () => ({ ok: true, supported: true, warnings: [], servers: [] });
   return wrapUp({
     cwd: fs.existsSync(scene.worktree.path) ? scene.worktree.path : scene.root,
@@ -808,24 +738,14 @@ async function run(scene, { plan = null, dryRun = false, runs = [{ id: 1, name: 
     plan,
     dryRun,
     deps: {
-      forge: async () => ({ pullRequests, repo: "example.test/example/project" }),
+      forge: async () => hostFor(scene, host),
       stop: stop ?? noServers,
       stopPlan: stopPlan ?? noServers,
       discover: async () => ({ instances: [] }),
       callerPids: [process.pid],
       stateRoot,
-      onCommandStart,
     },
   });
-}
-
-function step(report, name) {
-  return report.steps.find((row) => row.step === name);
-}
-
-function assertSteps(report, expected) {
-  const actual = Object.fromEntries(Object.keys(expected).map((name) => [name, step(report, name)?.status]));
-  assert.deepEqual(actual, expected, JSON.stringify(report.steps, null, 2));
 }
 
 function assertGone(scene) {
@@ -838,9 +758,4 @@ function assertKept(scene) {
   assert.ok(fs.existsSync(scene.worktree.path), "worktree kept");
   assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "local branch kept");
   assert.equal(tryGit(scene.origin, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "remote branch kept");
-}
-
-function write(file, content) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content);
 }

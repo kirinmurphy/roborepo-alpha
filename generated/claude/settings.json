@@ -66,6 +66,7 @@
       "Bash(roborepo plans validate:*)",
       "Bash(roborepo plans repair:*)",
       "Bash(roborepo update:*)",
+      "Bash(roborepo delivery post-merge:*)",
       "Bash(roborepo delivery fetch:*)",
       "Bash(roborepo delivery pr-body:*)",
       "Bash(roborepo delivery pr-ready:*)",
