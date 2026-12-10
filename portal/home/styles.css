@@ -92,6 +92,19 @@ main.home-main { padding-top: var(--space-xl); padding-bottom: var(--space-2xl);
   font-size: var(--text-xs);
   white-space: nowrap;
 }
+/* GitHub's own colors: green open, gray draft, red closed, purple merged; CI yellow, green, or red. */
+.pull-request-status { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.pull-request-link, .pull-request-checks { display: inline-flex; align-items: center; padding: var(--space-3xs) var(--space-2xs); border-radius: 5px; }
+.pull-request-checks[hidden] { display: none; }
+.pull-request-link:hover, .pull-request-link:focus-visible,
+.pull-request-checks:hover, .pull-request-checks:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pull-request-link[data-state="open"] portal-icon { color: var(--ok); }
+.pull-request-link[data-state="draft"] portal-icon { color: var(--dim); }
+.pull-request-link[data-state="closed"] portal-icon { color: var(--danger); }
+.pull-request-link[data-state="merged"] portal-icon { color: var(--merged); }
+.pull-request-checks[data-state="pending"] { color: var(--warn); }
+.pull-request-checks[data-state="success"] { color: var(--ok); }
+.pull-request-checks[data-state="failure"] { color: var(--danger); }
 /* The worktree dropdown: full identity values with their own copy actions. */
 /* Wider than the shared panel's cap: the worktree path is middle-truncated to 50 characters. */
 .menu-button-panel:has(> .worktree-details) { max-width: min(560px, 90vw); }

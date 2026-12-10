@@ -399,12 +399,12 @@ samp {
 
 /* Shared centering wrapper — keeps content readable-width on very wide screens while the parent
  * (header/footer background, page body) stays full-bleed. Owns side padding too, so every page's
- * content column lines up at the same 1200px+20px box instead of each page inventing its own
+ * content column lines up at the same box instead of each page inventing its own
  * max-width/padding pair. Elements that already sit inside a padded parent should not add another
  * .inner layer — use .inner directly on the padded parent instead. */
 .inner {
   width: 100%;
-  max-width: 1024px;
+  max-width: 1180px;
   margin: 0 auto;
   padding-left: var(--space-lg);
   padding-right: var(--space-lg);

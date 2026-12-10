@@ -2,7 +2,7 @@
 
 /* Tokens page-specific styles. Palette/reset/chrome from portal/shared/base.css. */
 
-/* ── Page body: 1024px column, grid rhythm (generous spacing between layers) ── */
+/* ── Page body: shared .inner column, grid rhythm (generous spacing between layers) ── */
 /* The approved /tokens composition uses a 1060px content column. Keep the shared portal
    wrapper's narrower default for other pages, while giving this report the same breathing room
    as its reference layout. */

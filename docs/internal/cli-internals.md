@@ -177,6 +177,10 @@ that request was rate-limited, refused, or unanswered for 60 seconds, so the com
 and `requestText` is the fixed comment posted. Adding a reviewer adds one module to the `PROVIDERS`
 list; adding a Git host gives it the two forge methods.
 
+`branchStatuses` serves the portal's Home rows: one query per repo returns each worktree branch's pull
+request, its state, and its CI result (see Repository Overview Aggregation in
+`docs/internal/portal-architecture.md`).
+
 Three more `pull-requests` methods serve `roborepo delivery wrap-up` after a merge:
 `findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
 commit), `commitCheckRuns` (the CI runs for one commit), and `deleteBranch` (returns `deleted`, or
