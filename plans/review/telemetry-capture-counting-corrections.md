@@ -1,6 +1,6 @@
 ---
 id: b0i6t311
-next_action: Approve the reviewed commit 2fb1abb9 in /plan-review, merge pull request 151, then run /plan-close (which runs the capture deletion)
+next_action: Approve the review fixes up to commit e73c89e9 in /plan-review, merge pull request 151, then run /plan-close (which runs the capture deletion)
 blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
@@ -342,6 +342,8 @@ changed since the read.
 - [x] A counter that opened with a tool call lost its first model call's usage in the report — fixed (656b8f1f)
 - [x] A transcript that moved to another folder mid-session was counted again from its start — fixed (0cdce946)
 - [x] Under a filter, a subagent's startup size could stand in for the session's — fixed (ac1b99a8)
+- [x] A comment in the loop detector still claimed each repeat got the same answer — fixed in review (e73c89e9)
+- [x] The internals document did not say how a session's counters are numbered, which decides its startup context — fixed in review (e73c89e9)
 
 ### Verification
 - Validation: clean on pass 6 at ac1b99a8 (fresh-context subagent). Only a known-limits line in the internals document was added after it
@@ -353,11 +355,16 @@ changed since the read.
 - Review: `bash scripts/doctor.sh --quiet` passed (104 checks) at 2fb1abb9
 - Review: Validator pass at 2fb1abb9 (fresh-context subagent, `implementation-review`): no blocking or actionable findings; left-out lists, file modes, hardened Git reads, Validation assertions and Documentation impact all confirmed
 - CI: passed at 2fb1abb94e12c7af9aa34eae8bcb6e70d8d3f283 on Linux, macOS and Windows
+- Review 2026-12-10: merged `main` at ef471d7c cleanly into fb8e329b (no conflicts, no overlap with this plan's paths); CI passed there on Linux, macOS and Windows
+- Review: pull request review feedback changed counters.mjs, loops.mjs, telemetry-session-findings.mjs and transcript-parse.mjs, with new tests (b1dd5ccc, 10fefdf5, 9fe96117); each new test failed on the code before its fix
+- Review: Validator pass at 9fe96117 (fresh-context subagent): no regressions, two actionable findings above; Validator pass at e73c89e9: clean
+- Review: `node scripts/test/run-checks.mjs --filter telemetry` passed 38/38 at 9fe96117; `bash scripts/doctor.sh --quiet` and the docs checks passed at e73c89e9
+- CI: passed at e73c89e912109f47e4c5064d49635e232ee6c253 on Linux, macOS and Windows (macOS rerun after a cancellation with no failing step)
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: 2fb1abb94e12c7af9aa34eae8bcb6e70d8d3f283
-- Base commit: 67a587a1cb5452d062116e40ecfd228224605901
+- Reviewed implementation commit: e73c89e912109f47e4c5064d49635e232ee6c253
+- Base commit: ef471d7c577768395b42f99cf8bf53ffc211adc6
 
 ### Approval
 - Decision: approved
