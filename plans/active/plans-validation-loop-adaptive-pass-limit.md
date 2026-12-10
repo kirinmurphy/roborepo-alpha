@@ -262,4 +262,5 @@ None: every check in Validation ran and passed.
 ### Verification
 - Validation: clean on pass 3 at c2b562bd (fresh-context subagents), after the user changed the rule to hold a failing requirement while the loop continues. The passes reviewed the whole diff, including the earlier commits. Two optional `note` items were left as they are.
 - Checks at c2b562bd: `node scripts/test/plan-suite-skills-check.mjs` → ok; `node scripts/cli/main.mjs skill render-commands --check` → 0 files changed; `node scripts/cli/main.mjs doctor` → 103 checks passed; `npm run check:prose` → 3/3 passed.
+- CI at c2b562bd: Ubuntu, macOS, and Windows jobs passed. Main was then merged in without conflicts as cca9ddfd, touching none of this plan's files; the checks above pass there too. CI at cca9ddfd had not finished when the plan was submitted, so review confirms it.
 - Superseded: the first version, which ended the loop at a failing requirement, validated clean on pass 1 at 9901802a and passed CI at 3f3fd915.
