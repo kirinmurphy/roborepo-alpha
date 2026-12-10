@@ -93,11 +93,11 @@ main.home-main { padding-top: var(--space-xl); padding-bottom: var(--space-2xl);
   white-space: nowrap;
 }
 /* GitHub's own colors: green open, gray draft, red closed, purple merged; CI yellow, green, or red. */
-.pull-request-status { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.pull-request-status { display: inline-flex; align-items: center; border: 1px solid var(--btn-secondary-line); border-radius: 6px; background: var(--btn-secondary-bg); }
 .pull-request-link, .pull-request-checks { display: inline-flex; align-items: center; padding: var(--space-3xs) var(--space-2xs); border-radius: 5px; }
 .pull-request-checks[hidden] { display: none; }
 .pull-request-link:hover, .pull-request-link:focus-visible,
-.pull-request-checks:hover, .pull-request-checks:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pull-request-checks:hover, .pull-request-checks:focus-visible { background: var(--btn-secondary-hover-bg); }
 .pull-request-link[data-state="open"] portal-icon { color: var(--ok); }
 .pull-request-link[data-state="draft"] portal-icon { color: var(--dim); }
 .pull-request-link[data-state="closed"] portal-icon { color: var(--danger); }
