@@ -1,6 +1,6 @@
 ---
 id: gdmeoy8y
-next_action: Run /plan-execute to read CI and the automated review on pull request 153, fix what they find, and move the plan to review; everything else is done.
+next_action: Run /plan-review to check the finished work, including the last commit made after validation, and approve it; then merge its pull request.
 blocked_by: []
 depends_on: []
 related: [1byrqfpb, qkbk9i19, ej2anntt, w4n8tq2d, h7c3pz5k, r39y8kgu, 5c9yallm, b0i6t311]
@@ -399,3 +399,5 @@ The skill files that state these rules are listed under Implementation plan.
 - Validation: pass 1 at ca659122 reported one actionable finding (fresh-context subagent)
 - Validation: pass 2 at 139d8588 reported one actionable finding (fresh-context subagent)
 - Validation: clean on pass 3 at fd673f51 (fresh-context subagent)
+- CI: passed on macOS, Ubuntu, and the Windows installer at fd673f51
+- Not revalidated: 95d2bd93, made after the clean pass; its affected checks passed locally
