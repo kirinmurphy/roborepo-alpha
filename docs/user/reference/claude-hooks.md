@@ -41,7 +41,7 @@ keeps the prompt.
 
 For Claude, that ask renders no permission rule. Claude applies an ask rule even when a hook
 approves the call, so with the rule in place every push prompted, verified or not. Without it, the
-hook decides: it allows a verified feature-branch push, asks about one it cannot check, and denies
+hook decides: it allows a verified feature-branch push, asks about or denies one it cannot check, and denies
 `main` and force pushes, which the `rewrite-history` deny rules also block. If the hook is missing,
 an unlisted `git push` still prompts in Claude's default permission mode. Setting `push-code` to
 `allow` or `deny` renders those rules as usual. The GitHub agent identity does not change this for
@@ -59,7 +59,7 @@ Anything else in the same command (`git push origin feat && npm publish`) keeps 
 approving it, so the other commands are left to the sandbox and the permission rules; a verified
 feature push in such a chain still lands only where the hook checked. A push the hook cannot read
 is denied, with the form that needs no approval: one with a `git -c` or environment prefix, one behind a wrapper (`env`, `command`), in
-a subshell or `$(…)`, through `xargs`, or through an alias. So does a push in a script handed to a
+a subshell or `$(…)`, through `xargs`, or through an alias. So is a push in a script handed to a
 shell (`bash -c`, `eval`, `watch`, `env -S`, a `<<<` here-string, or a heredoc piped into it), a push
 whose words or folder the shell builds (`git $CMD`, `$GIT push`, `git {push,}`, `git -C $DIR push`), and a push after a command
 that changes what it reads (`export`, `unset`, a `GIT_*` or `PATH` assignment, `git config`,
@@ -94,7 +94,7 @@ These denials replace prompts, so an agent restates the push instead of waiting 
 | The push goes to | What the denial tells the agent to run |
 | --- | --- |
 | A hosted remote | A plain `git push <remote> <branch>` in a command of its own, after any setup. The hook checks it and a feature branch goes through |
-| A throwaway repo on this machine | A script file in its scratch folder, run by path. The script stays inside the sandbox, so a hook in the receiving repo can do no more than the agent already could |
+| A throwaway repo on this machine | A script file in its scratch folder, run by path. The script stays inside the sandbox, so a hook in the receiving repo can do no more than the agent already could. A new receiving repo is made with `git clone --bare`: the `pre-push` hook refuses an empty one, whose default branch it cannot tell |
 
 The hook does not read script files. Inside one, the `pre-push` hook below still refuses protected
 branches and force pushes.

@@ -15,7 +15,8 @@ run by its path. Do not feed it to `python3 -` or `node -` through a heredoc: th
 read the heredoc's body, so it refuses one that mentions a push or unbalances its quotes. A script never
 pushes to a hosted remote: the guard does not read script files, so that push stays a plain `git push`
 command where it can check it. A push into a throwaway repo on this machine is the reverse: the guard
-refuses it as a command, and it runs without approval from a script file, inside the sandbox.
+refuses it as a command, and it runs without approval from a script file, inside the sandbox. Make
+that repo with `git clone --bare`, not an empty `git init --bare`, and push a branch other than `main`.
 
 When a skill writes its output to a default folder in the home directory (a security audit's
 `~/security-audit-skill/<repo>/run-<N>`, say), give it a `roborepo scratch <name>` folder instead,

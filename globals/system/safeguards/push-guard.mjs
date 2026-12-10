@@ -945,8 +945,9 @@ function restoreForCheckout(args) {
   const options = before.filter((arg) => arg.startsWith('-') && arg !== side && arg !== '-q' && arg !== '--quiet')
   const paths = separator === -1 ? (side ? operands : []) : args.slice(separator + 1)
   const source = separator === -1 ? null : operands[0] ?? null
-  if (paths.length === 0 || options.length > 0 || (separator !== -1 && operands.length > 1)) return null
-  if ([...paths, source ?? ''].some((word) => /[$`*?[{]|^~/.test(word))) return null
+  // Git refuses a conflict side together with a ref, so that has no equivalent.
+  if (paths.length === 0 || options.length > 0 || (separator !== -1 && operands.length > 1) || (side && source)) return null
+  if ([...paths, source ?? ''].some((word) => /[$`*?[{<>]|^~/.test(word))) return null
   // `~` and `^` spell revisions (`HEAD~1`).
   const quote = (word) => (/^[\w@%+=:,./-][\w@%+=:,./~^-]*$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
   const from = source ? ` --source=${quote(source)} --staged --worktree --overlay` : side ? ` ${side} --overlay` : ''
@@ -1579,8 +1580,9 @@ function ask(detail) {
 }
 
 // Where a push into a repository on this machine runs without approval: the guard does not read script
-// files, and the sandbox confines whatever that repository's hooks do.
-const SCRIPT_ROUTE = 'put the Git steps in a script file in your scratch folder and run it by path, inside the sandbox'
+// files, and the sandbox confines whatever that repository's hooks do. The pre-push hook still runs there
+// and refuses a remote whose default branch it cannot tell, such as an empty `git init --bare`.
+const SCRIPT_ROUTE = 'put the Git steps in a script file in your scratch folder and run it by path, inside the sandbox (make a new receiving repository with `git clone --bare <work> <remote>`, not an empty `git init --bare`, and push a branch other than main)'
 
 // A refusal, not an ask, for a push that has a form needing no approval: the agent restates it.
 function refusePush(detail) {
@@ -1593,7 +1595,7 @@ function refusePush(detail) {
 function refuseLocalPush(detail) {
   return {
     decision: 'deny',
-    reason: `roborepo: ${detail}, and a push there would run its hooks outside the sandbox. This needs no approval: ${SCRIPT_ROUTE}, which confines those hooks.`,
+    reason: `roborepo: ${detail}, and a push there would run its hooks outside the sandbox. This needs no approval: ${SCRIPT_ROUTE}. The sandbox confines those hooks.`,
   }
 }
 

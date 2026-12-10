@@ -57,7 +57,7 @@ for (const name of ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_
 gitEnv.ROBOREPO_STATE_ROOT = seedHookSnapshot(path.join(tmp, "default-state"));
 // An agent shell carries the core.hooksPath override itself; the "human" git here must not.
 for (const key of Object.keys(gitEnv)) if (/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(key)) delete gitEnv[key];
-// origin's address is hosted, as the guard sees it: a push into a folder on this machine asks,
+// origin's address is hosted, as the guard sees it: a push into a folder on this machine is refused,
 // because the receiving repository's hooks would run. This test's own transfers rewrite that
 // address to a local bare repository through the global config, which the guard does not read.
 const hostedOrigin = "https://example.invalid/remote.git";
@@ -861,6 +861,20 @@ assert.equal(decide("git push origin feat"), "allow", "with the keys unset the p
   assert.equal(outcome("git push $TMPDIR/fx.git HEAD:feat"), "refuse", "a folder under $TMPDIR");
   assert.equal(outcome("npm test && git push $TMPDIR/fx.git HEAD:feat"), "refuse", "a chained local push is refused too");
   assert.equal(outcome("node $TMPDIR/fixture.mjs"), "defer", "the script it names runs");
+  // The steps the refusal names work under the agents' own git hooks, which an empty receiver fails.
+  assert.match(named.reason, /git clone --bare <work> <remote>/, "the refusal says how to make the receiver");
+  const scripted = path.join(tmp, "scripted");
+  const scriptedWork = path.join(scripted, "work");
+  fs.mkdirSync(scripted);
+  gitOk(scripted, "init", "-q", "-b", "main", scriptedWork);
+  gitOk(scriptedWork, "commit", "-q", "--allow-empty", "-m", "init");
+  const scriptedPush = (receiver, refspec) => git(scriptedWork, ["push", "-q", path.join(scripted, receiver), refspec], agentEnv).status;
+  gitOk(scripted, "clone", "-q", "--bare", scriptedWork, "cloned.git");
+  gitOk(scripted, "init", "-q", "--bare", "empty.git");
+  gitOk(scriptedWork, "commit", "-q", "--allow-empty", "-m", "more");
+  assert.equal(scriptedPush("cloned.git", "HEAD:refs/heads/feat"), 0, "a feature push into a cloned receiver lands");
+  assert.notEqual(scriptedPush("cloned.git", "HEAD:refs/heads/main"), 0, "main stays refused in a script");
+  assert.notEqual(scriptedPush("empty.git", "HEAD:refs/heads/feat"), 0, "an empty receiver has no default branch to check against");
 
   // A bare push goes to remote.pushDefault before branch.<b>.remote, as Git sends it. The checkout
   // is on tracks-main, whose branch.<b>.remote is the hosted origin.
@@ -1585,7 +1599,7 @@ for (const [command, restore] of [
 }
 // Forms the redirect does not cover keep today's handling: no `--`, a patch, a path the shell fills in, or
 // `git -C`, which the approval rule does not match and whose folder a suggestion must not lose.
-for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git checkout -- "$FILE"', "git checkout -- ~/a.txt", "git checkout -- *.txt", `git -C ${linkedOnFeature} checkout -- a.txt`]) {
+for (const command of ["git checkout a.txt", "git checkout -p -- a.txt", 'git checkout -- "$FILE"', "git checkout -- ~/a.txt", "git checkout -- *.txt", "git checkout --ours HEAD -- a.txt", "git checkout -- a.txt>out", `git -C ${linkedOnFeature} checkout -- a.txt`]) {
   assert.equal(decide(command, { cwd: linkedOnFeature, env: temps }), "defer", command);
 }
 
