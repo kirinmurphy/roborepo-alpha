@@ -1,9 +1,9 @@
 ---
 id: gcd5050y
-next_action: Run /plan-promote on this plan to check it against current main and prepare it for implementation.
+next_action: Ready to build; run /plan-execute on this plan, which starts by adding the failing slow-Git and push-word tests.
 blocked_by: []
 depends_on: []
-related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation"]
+related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
 reviewed_commit: 4518a2cc
 worktree:
 ---
@@ -18,8 +18,9 @@ Git reads fails or takes longer than 3 seconds, the guard reads the silence as "
 here" and lets the command through. On a loaded computer, that happens at random.
 
 This plan makes a failed read stop the command instead, without adding prompts for ordinary commands.
-It also closes a gap in the same file: some `git push` words that the shell fills in are never checked,
-such as a variable after `--`.
+It also closes two gaps in how the same file reads a `git push`: some words that the shell fills in are
+never checked, such as a variable after `--`, and a shortened option, such as `--al` for `--all`, is not
+recognized.
 
 ## Context
 
@@ -38,8 +39,9 @@ delete, or a fast-forward: no Git hook can refuse a checkout, and none sees `rm`
 
 - With a slow or failing Git, every push, merge, branch move, and delete that the guard would stop is
   still stopped.
-- With a working Git, every answer stays the same, with two exceptions: a push with words the shell
-  fills in asks, and a push to a local path from outside any repository is denied instead of asked.
+- With a working Git, every answer stays the same, with three exceptions: a push with words the shell
+  fills in asks, a shortened push option gets the answer of the full one, and a push to a local path from
+  outside any repository is denied instead of asked.
 - A delete, merge, or branch move outside any repository stays unprompted, even when Git is slow.
 - A failed read never softens a deny that needed no Git read.
 - A momentary stall costs the agent a retry, not the person a prompt.
@@ -115,6 +117,22 @@ out globs other than a `*` in a refspec:
 The `pre-push` hook still refuses most of these when they reach a protected branch. **The last three rows
 can add `--no-verify`, which skips that hook, so such a push can reach `main` with no local check left.**
 In a throwaway repository whose `pre-push` hook always refuses, the brace form pushed `main`.
+
+### Shortened options
+
+Git accepts any unambiguous start of a long option. The guard does so only for `--receive-pack` and
+`--exec`; it compares the others with their full spelling:
+
+| Command, from a feature branch | Full spelling | Shortened, today |
+| --- | --- | --- |
+| `git push --al origin`, `--branche`, `--mirr` | ask | **allow** |
+| `git push --no-verif origin topic` | ask | **allow** |
+| `git push --no-verif --al origin` | ask | **allow** |
+| `git push --force-w origin topic` | deny | **allow** |
+| `git push --del origin topic`, `git push -qd origin topic` | ask | **allow** |
+
+**The third row needs no shell expansion and pushes every branch, `main` included, past the `pre-push`
+hook.** It moved `main` in a throwaway repository whose `pre-push` hook always refuses.
 
 ## Proposed design
 
@@ -199,6 +217,20 @@ record quotes around a glob, so it cannot tell that from a quoted title. It matt
 holds files named like a branch, which the `pre-push` hook still refuses when protected, or like a push
 option.
 
+### Read a shortened option as the full one
+
+Before `classifyPush` checks anything, turn each long option before `--` into its full name when it is
+the start of one the guard acts on: `--all`, `--branches`, `--mirror`, `--no-verify`, `--force`,
+`--force-with-lease`, `--delete`, `--repo`, `--push-option`, `--receive-pack`, and `--exec`. Keep any
+`=value`. Every later check then sees one spelling, and the separate prefix rule in
+`namesTransportProgram` is no longer needed. A start that fits several options, such as `--re`, still asks.
+
+Git rejects an ambiguous start, such as `--re`, so treating one as a guarded option blocks nothing that
+would have run. Options that only share a few letters, such as `--follow-tags`, are not affected.
+
+Count `-d` inside a bundle of short options (`-qd`) as a delete, up to an `o`, whose value is the rest of
+the bundle. `isForceOption` already reads `-f` that way.
+
 ### Alternatives considered
 
 | Alternative | Why not |
@@ -212,20 +244,21 @@ option.
 
 ## Implementation plan
 
-- [ ] Add the fake-`git` cases under Validation to `scripts/test/protected-branch-push-check.mjs` and
-      confirm they fail on the current guard
+- [ ] Add the cases under Validation to `scripts/test/protected-branch-push-check.mjs`, and confirm that
+      those whose answer changes fail on the current guard
 - [ ] Merge `git()` and `strictGit()` into one throwing helper, with the in-repository walk
 - [ ] Set the "nothing found" exits for the `get-url` and `ls-remote` calls, and replace the `@{push}` read
 - [ ] Catch `GitReadFailure` in `classifyCommand` and `judgeCommand`, and keep the denies that need no read
 - [ ] Remember a timeout or kill, but not an error exit, for the rest of the decision
 - [ ] Remove the failed-read branch from `localTransport`
 - [ ] Check push words after `--`, option values, and globs in the remote, refspec, and option words
+- [ ] Read shortened long options as the full ones, and `-d` inside a short bundle as a delete
 - [ ] Update the guard's header comment and the docs under Documentation impact
 
 ## Validation
 
-Every case runs in `scripts/test/protected-branch-push-check.mjs`, in throwaway repositories, with a
-fake `git` first on `PATH`.
+Every case runs in `scripts/test/protected-branch-push-check.mjs`, in throwaway repositories. Cases with
+a slow or failing Git put a fake `git` first on `PATH`.
 
 | Fake Git | Cases | Expected |
 | --- | --- | --- |
@@ -241,6 +274,8 @@ fake `git` first on `PATH`.
 | Working Git | `rm`, `git merge`, `git switch`, and `git push` on a feature branch that tracks a local branch, and on one whose remote is a URL | Same answer as before the change |
 | Working Git | `git push <URL> main` | deny, as today |
 | Working Git | Each command in the Words the shell fills in table | ask |
+| Working Git | Each command in the Shortened options table | The answer in its Full spelling column |
+| Working Git | `git push --follow-tags origin topic`, `git push --set-up origin topic` | allow, as today |
 | Working Git | `git push origin -- topic`, also with `2>&1`; a push option whose value holds `[` or `?` | allow |
 
 The sleeping fake makes each case cost the full 3 seconds. Keep those cases few, and use the
@@ -258,9 +293,22 @@ Done when these pass:
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/claude-hooks.md`, Protected Branches | What happens when Git is slow or fails, for pushes, merges, branch moves, and deletes; which push words are checked for shell expansion, and that a glob as a separate option value is not |
+| `docs/user/reference/claude-hooks.md`, Protected Branches | What happens when Git is slow or fails, for pushes, merges, branch moves, and deletes; which push words are checked for shell expansion, and that a glob as a separate option value is not; that a shortened option is read as the full one |
 | `docs/user/reference/codex-hooks.md`, Protected-branch push row | That a command whose Git read failed is denied |
 | `docs/internal/hooks-internals.md` | The rule that a failed Git read throws, and where it becomes an answer |
+
+## Related plans
+
+None blocks this one. Two open pull requests edit `push-guard.mjs`, in functions this plan does not
+change; whichever lands later merges the other.
+
+| Plan | State | Effect here |
+| --- | --- | --- |
+| OpenCode Joins the Supported Harnesses with Its Safeguards Intact (`8tmvbh4c`) | active, not merged | OpenCode will run the same guard through the bridge, with a 10-second limit, and turns every ask into a deny, as Codex does. Both answers for a failed read work there unchanged |
+| Checks That Run After a Plan Merges (`gdmeoy8y`) | in review, not merged | Changes only the check on `roborepo update` |
+| Move Repeated Agent Steps into Commands (`1byrqfpb`) | merged, not closed | Its guard changes are part of the current state above |
+| Safeguards Run on Every Harness (`cngtkkqx`) | completed | Moved the guard into the one shared file this plan edits |
+| Git Exec Consolidation (`git-exec-consolidation`) | backlog | Does not cover the guard; see Non-goals |
 
 ## Risks
 
@@ -281,3 +329,6 @@ None.
   prompts few without leaving an agent unable to work in a repository Git rejects.
 - 2026-12-10: Globs and option values joined the scope. They are the same gap as the
   words after `--`, in the same check.
+- 2026-12-10: Shortened options joined the scope while preparing the plan. `git push --no-verif --al origin`
+  runs without a prompt and reaches `main`, and the fix is in the same check. Only shortened spellings of
+  options that already ask or deny change, so ordinary pushes gain no prompt.
