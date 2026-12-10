@@ -273,9 +273,8 @@ save` leaves any prior approval intact as historical evidence.
 
 ### 5. Fix what has a clear fix
 
-Fix every finding classed **fix** in this session, code included, without asking the human. A separate
-session for a fix whose answer is obvious costs a round and a full re-review and buys nothing; what independence
-protects is the human's decision, and escalated findings still go to them.
+Fix every finding classed **fix** in this session, code included, except a held one (below), without
+asking the human. A separate session for an obvious fix costs a full re-review and buys nothing.
 
 Before a fix edits requirements, design, or explanatory prose, load `technical-writing`.
 
@@ -300,11 +299,12 @@ After code fixes, run another Validator pass over the result, as in step 3. Stop
 `blocking` or `actionable` **fix** findings apart from held ones) or at `/plan-execute`'s pass limits:
 
 - **Held requirement:** one that drew a `blocking` finding on three consecutive passes (your judgment:
-  the reports name the same criterion or behavior), or that `/plan-execute` left held and unanswered.
-  Record it once as **escalate**; do not fix it or any finding that depends on its answer, even when
-  a pass reports it as **fix**. Neither earns another pass; the loop continues on the rest. Present
-  it as a decision in the review packet, naming the passes and what each fix tried.
-- **Hard ceiling:** stop after pass 12.
+  the reports name the same criterion or behavior), or that an earlier `/plan-execute` or
+  `/plan-review` run left held and unanswered. Record it once as **escalate**, with an Open Questions
+  entry naming the passes and what each fix tried. Do not fix it, or any finding that depends on its
+  answer, even when a pass reports it as **fix**. Neither earns another pass; the loop continues on
+  the rest. Present it as a decision in the review packet, with that history.
+- **Hard ceiling:** stop after pass 12. A fix made later, in step 6, starts a new count.
 - **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
   pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
 

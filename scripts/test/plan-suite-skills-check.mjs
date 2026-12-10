@@ -308,6 +308,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   assert.ok(skill.slice(order[5]).includes("then run the Validation Loop over the result"), "plan-execute: fixes made in review mode are validated too");
   includesAll("plan-execute review findings", skill.slice(order[5]), [
     "nothing else is in scope",
+    "Do not fix an escalated finding, such as a held requirement, that the user has not answered",
     "A finding marked `fixed in review` is already resolved",
     "Never edit `### Approval`",
     "never run a lifecycle transition in this mode",
@@ -470,11 +471,13 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Stop at a clean pass",
     "apart from held ones) or at `/plan-execute`'s pass limits",
     "**Held requirement:**",
-    "or that `/plan-execute` left held and unanswered",
+    "or that an earlier `/plan-execute` or `/plan-review` run left held and unanswered",
+    "with an Open Questions entry naming the passes and what each fix tried",
+    "except a held one (below)",
     "even when a pass reports it as **fix**",
     "Neither earns another pass; the loop continues on the rest",
     "Present it as a decision in the review packet",
-    "**Hard ceiling:** stop after pass 12",
+    "**Hard ceiling:** stop after pass 12. A fix made later, in step 6, starts a new count",
     "after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding",
     "the last pass's findings are fixed like any other pass's",
     "that those fixes were not revalidated",
