@@ -73,17 +73,14 @@ while IFS=$'\t' read -r _h kind src_rel home_abs flags; do
   esac
 done < <(manifest_rows "${harness_id}")
 
-# hooks.write and mcp.remove are Claude-only real adapters as of this pass (Codex hooks/MCP live in
-# separate sidecars not yet migrated — see uninstall-lib.sh's strip_package_hooks/remove_mcp_servers
-# comments). Report that gap explicitly for a Codex withdraw rather than silently doing nothing.
+# Package hooks and MCP servers went with the registrations above, permissions with the root config.
+# Claude alone needs a second pass over its settings, and has an adapter for the servers a person
+# added with `roborepo mcp add`; elsewhere those stay.
 if [[ "${harness_id}" == "claude" ]]; then
   strip_package_hooks
   remove_mcp_servers
-elif node "${repo_root}/scripts/cli/harness-host-service.mjs" supports "${harness_id}" 2>/dev/null; then
-  : # Its hooks go with remove_host_service_settings below, its permissions and MCP servers with the root config.
 else
-  echo "unsupported: hooks.write has no ${harness_id} adapter yet — hooks/permissions were not withdrawn" >&2
-  echo "unsupported: mcp.remove has no ${harness_id} adapter yet — MCP entries were not withdrawn" >&2
+  echo "note: MCP servers you added with 'roborepo mcp add' stay in ${harness_id}'s config"
 fi
 remove_host_service_settings "${harness_id}"
 command_args=(--commands-of "${harness_id}")

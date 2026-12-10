@@ -167,8 +167,8 @@ What is different about OpenCode:
   reaches them.
 - **Deletes and GitHub comments must be plain commands.** The plugin refuses `sudo rm`, `find -exec rm`,
   `xargs rm`, or a `gh` comment behind a wrapper, because it cannot tell what they reach or which account
-  they use. It does not see a delete inside a script file, in Python or other code, or in text another
-  program decodes or downloads into a shell.
+  they use. This check reads the command's text and cannot catch everything: a delete inside a script
+  file, in Python or other code, or in downloaded text passes, for example.
 - **Secret files are hidden from agents.** `.env` files, private keys, and credential folders such as
   `~/.ssh` and `~/.aws` are blocked for OpenCode's file and search tools and for every program an agent's
   shell starts. See [Secret files in OpenCode](#secret-files-in-opencode).
@@ -228,7 +228,8 @@ roborepo harness withdraw <id>     # strip builtin-managed artifacts from that h
 shows their paths, versions, and any setup warnings.
 
 `disable` and `withdraw` differ: `disable` stops future delivery and leaves existing files alone;
-`withdraw` actively removes what RoboRepo put there. Run `withdraw --dry-run` first — it prints
+`withdraw` actively removes what RoboRepo put there, except, in Codex and OpenCode, MCP servers you
+added with `roborepo mcp add`. Run `withdraw --dry-run` first — it prints
 exactly what it would remove and touches nothing.
 
 An explicit `disable` survives `refresh`. Re-running discovery will not silently re-enable a harness

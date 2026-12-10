@@ -96,6 +96,7 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
     coreDir,
     gitHooksDir,
     hooksFile,
+    configFile: path.join(tmp, "opencode.json"),
     home,
     timeLimitMs,
     getSession: async () => ({ location: { directory: cwd }, ...(sessionTitle ? { title: sessionTitle } : {}) }),
@@ -184,11 +185,16 @@ try {
       "bash <<< 'rm -rf notes'", "sudo bash <<<'rm -rf notes'", "source /dev/stdin <<< 'rm -rf notes'", "bash <(echo 'rm -rf notes')",
       "echo 'rm -rf notes' | sh", "echo rm -rf notes | sh", "printf '%s\\n' 'ls; rm -rf notes' | sudo -n bash -s", "echo 'rm notes' | bash -o pipefail",
       "flock /tmp/l gh api user", "flock /tmp/l -c 'rm notes'", "script -q /dev/null gh api user", "gtimeout 5 gh api user",
+      // Option groups, escapes, redirects and braces against a word, and commands other tools start.
+      "dash -ce 'gh api user'", "bash -c -e 'gh api user'", "bash -c -- 'gh api user'", "bash -Ec 'gh api user'", "npx -c 'gh api user'",
+      "printf 'ls\\ngh api user\\n' | sh", "printf 'gh %s user' api | sh", "echo -e 'ls\\ngh api user' | sh", "cat <<< 'gh api user' | sh", "eval \"$(echo 'gh api user')\"",
+      "trap -- 'gh api user' EXIT", "rm>log -rf .git", "gh api>out user", "gh {api,user}",
+      "roborepo run gh api user", "npm exec -- gh api user", "pnpm exec gh api user", "git submodule foreach 'gh api user'", "git rebase --exec 'gh api user' main", "git bisect run gh api user",
     ]) {
       assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "deny", `${command} is denied`);
     }
 
-    for (const command of ["echo 'rm -rf notes' > todo.txt", "echo 'rm notes' | grep rm", "echo data | bash build.sh", "cat <<< 'rm notes'", "git commit -m 'rm old files'"]) {
+    for (const command of ["echo 'rm -rf notes' > todo.txt", "echo 'rm notes' | grep rm", "echo data | bash build.sh", "cat <<< 'rm notes'", "git commit -m 'rm old files'", "git commit -m 'a>b {rm,x}'", "roborepo run grep rm notes.txt", "npm exec -- eslint rm", "printf 'rm\\n' > list", "bash -c 'echo $1' _ rm"]) {
       assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "allow", `${command} only names a delete`);
     }
 
@@ -230,7 +236,7 @@ try {
     ]) assert.equal((await shell(plugin(), command, { resources: [command], effect: "allow" })).event.effect, "deny", `${command} is a delete too`);
     assert.equal((await shell(inTemporary, `rm -rf ${tmp}/other/.git`, { resources: [`rm -rf ${tmp}/other/.git`], cwd: nested })).event.effect, "allow", "another clone in a temporary location may go");
     assert.equal((await shell(plugin(), "rm notes.txt && env -C /other rm notes.txt", { effect: "allow" })).event.effect, "deny", "a plain delete does not cover a wrapped one with the same words");
-    assert.equal((await shell(plugin(), "rm notes.txt && rm sub/x")).event.effect, "allow", "two plain deletes in the repo run");
+    { const e = (await shell(plugin(), "rm notes.txt && rm sub/x")).event; assert.equal(e.effect, "allow", `two plain deletes in the repo run: ${e.message}`); }
     assert.equal((await shell(plugin(), "bash <<EOF\nrm -rf .git\nEOF", { effect: "allow", resources: ["bash"] })).event.effect, "deny", "a delete OpenCode does not list is found in the whole command");
     for (const command of ["echo rm -rf .git", "git commit -m 'rm the old file'", "grep -rn 'rm -rf' .", "npm run rm", "env CI=1 npm test", "git log --grep rm", "cat > notes.md <<'EOF'\nrm -rf .git\nEOF"]) {
       assert.equal((await shell(plugin(), command, { effect: "allow", resources: [command] })).event.effect, "allow", `${command} deletes nothing`);
@@ -376,9 +382,14 @@ try {
     await hooks["tool.execute.after"]({ tool: "shell", id: "t1", sessionID: "s2", input: { command: "ls" } });
     await hooks["session.experimental.idle"]({ sessionID: "s2" });
     await hooks["session.experimental.idle"]({ sessionID: "s2", background: true });
+    fs.writeFileSync(path.join(tmp, "opencode.json"), JSON.stringify({ mcp: { servers: { docs: {}, "docs.api": {} } } }));
+    await hooks["tool.execute.before"]({ tool: "edit", id: "t2", sessionID: "s2", input: { path: "a.js" } });
+    await hooks["tool.execute.before"]({ tool: "docs_api_find_page", id: "t3", sessionID: "s2", input: {} });
     const events = fs.readFileSync(recorded, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-    assert.deepEqual(events.map((e) => e.hook_event_name), ["SessionStart", "UserPromptSubmit", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"], "one SessionStart on the first prompt, tool events around the call, Stop on idle");
-    assert.equal(events[3].tool_name, "shell");
+    assert.deepEqual(events.map((e) => e.hook_event_name), ["SessionStart", "UserPromptSubmit", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PreToolUse", "PreToolUse"], "one SessionStart on the first prompt, tool events around the call, Stop on idle");
+    assert.equal(events[3].tool_name, "Bash", "hooks get Claude's tool names");
+    assert.deepEqual([events[6].tool_name, events[6].tool_input.file_path], ["Edit", "a.js"], "and its file key");
+    assert.equal(events[7].tool_name, "mcp__docs_api__find_page", "and its MCP names, by the longest server name that fits");
     assert.equal(events[3].session_id, "s2");
     assert.equal(events[3].cwd, path.join(work, "sub"));
   }

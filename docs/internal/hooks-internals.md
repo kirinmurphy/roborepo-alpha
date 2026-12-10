@@ -460,9 +460,10 @@ variables, so a core `ask` is a `deny` and the bot check reads the agent shell's
 through quotes, wrappers, options before the verb, substitutions, `sh -c`, here-strings, and text echoed into
 a shell. It is imported into
 OpenCode's process, unlike the decisions, because it only reads text. A denied command is refused in any
-spelling, and a guarded `gh` write or delete in any but a plain one, also inside `find -exec` or `xargs`.
-Still passing: a script file, an alias, a program name held in a variable, code for another interpreter
-(`python3 -c`), and text a shell reads from a program other than `echo` or `printf` (`base64 -d … | sh`).
+spelling it sees, and a guarded `gh` write or delete in any but a plain one, also inside `find -exec` or `xargs`.
+It reads text as well as text can be read, so some spelling always passes. Examples: a script file, an alias,
+a program name held in a variable, code for another interpreter (`python3 -c`), and text a program computes
+for a shell (`base64 -d … | sh`).
 
 **Secret files.** `secret-files.mjs` keeps the files of denied `Read` rows (`options.deniedFiles.read`,
 `secretFolders`) out of agent shells. OpenCode builds a shell's arguments from the shell's file name and

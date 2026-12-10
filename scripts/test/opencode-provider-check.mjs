@@ -359,19 +359,20 @@ if (!sqlite) {
     tokens_cache_read integer DEFAULT 0 NOT NULL, tokens_cache_write integer DEFAULT 0 NOT NULL);
     CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);`);
   db.prepare("INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("ses_1", "Fix the thing", JSON.stringify({ id: "big-pickle", providerID: "opencode" }), 0.25, 1000, 200, 50, 300, 40);
-  db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m1", "ses_1", "assistant", JSON.stringify({ tokens: { output: 120 }, content: [{ type: "tool", name: "shell" }, { type: "text", text: "x" }] }));
+  db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m1", "ses_1", "assistant", JSON.stringify({ tokens: { output: 120 }, content: [{ type: "tool", name: "shell" }, { type: "tool", name: "docs_find" }, { type: "text", text: "x" }] }));
   db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m2", "ses_1", "assistant", JSON.stringify({ tokens: { output: 80 }, content: [] }));
   db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m3", "ses_1", "user", JSON.stringify({ text: "hi" }));
   db.close();
   assert.equal(locateOpencodeSession("ses_1", { dbPath }), dbPath, "locate finds the session's database");
   assert.equal(locateOpencodeSession("ses_missing", { dbPath }), null);
-  const { stats, title } = parseOpencodeSession(dbPath, { sessionId: "ses_1" });
+  const { stats, title } = parseOpencodeSession(dbPath, { sessionId: "ses_1", mcpServers: ["docs"] });
   assert.deepEqual(stats.tokens, { input: 1000, output: 250, cache_creation: 40, cache_read: 300, total: 1590 }, "tokens come from session_v2, reasoning counted as output");
   assert.equal(stats.model, "opencode/big-pickle");
   assert.equal(stats.details.cost_usd, 0.25, "with the session's cost");
   assert.equal(stats.assistant_turns, 2);
   assert.equal(stats.max_output_tokens, 120);
-  assert.deepEqual(stats.tools, { shell: 1 });
+  assert.deepEqual(stats.tools, { Bash: 1, mcp__docs__find: 1 }, "tools are counted under the names captures use");
+  assert.deepEqual([stats.mcp_calls, stats.mcp_servers], [1, { docs: 1 }], "and MCP calls by server");
   assert.equal(title, "Fix the thing");
 
   // A schema without a column the reader needs gives empty stats, never a throw.
@@ -393,15 +394,25 @@ if (!sqlite) {
   fs.mkdirSync(telemetryDir, { recursive: true });
   fs.writeFileSync(path.join(telemetryDir, "state.json"), JSON.stringify({ enabled: true }));
   const { spawnSync } = await import("node:child_process");
-  const capture = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "telemetry", "capture", "--harness", "opencode", "--event", "PostToolUse"], {
-    input: JSON.stringify({ session_id: "ses_1", cwd: tmp, tool_name: "shell", tool_input: { command: "ls" }, tool_use_id: "t1" }),
-    encoding: "utf8",
-    env: { ...process.env, XDG_DATA_HOME: dataHome },
-  });
-  assert.equal(capture.status, 0, `telemetry capture ran: ${capture.stderr}`);
+  const { claudeToolEvent } = await import("../../globals/harnesses/opencode/plugin/tool-events.mjs");
+  const calls = [["edit", { path: "a.js" }], ["patch", { patchText: "x" }], ["read", { path: "b.js" }], ["shell", { command: "npm test" }]];
+  for (const [i, [tool, input]] of calls.entries()) {
+    const capture = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "telemetry", "capture", "--harness", "opencode", "--event", "PostToolUse"], {
+      input: JSON.stringify(claudeToolEvent({ sessionID: "ses_1", id: `t${i}`, tool, input }, { cwd: tmp })),
+      encoding: "utf8",
+      env: { ...process.env, XDG_DATA_HOME: dataHome },
+    });
+    assert.equal(capture.status, 0, `telemetry capture ran: ${capture.stderr}`);
+  }
   const records = fs.readFileSync(path.join(telemetryDir, "spool", "opencode.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(records.at(-1).tokens.total, 1590, "an OpenCode capture records the session's tokens");
   assert.equal(records.at(-1).details.cost_usd, 0.25, "and its cost");
+  assert.equal(records[0].tool.file_ext, "js", "an edit records its file type");
+  assert.equal(records.at(-1).operation.category, "test", "a test run is recognized");
+  assert.equal(records.at(-1).phase.name, "verification", "and gives the phase");
+  const activity = fs.readdirSync(path.join(telemetryDir, "collector")).find((name) => name.startsWith("activity-"));
+  const { editCount, readCount } = JSON.parse(fs.readFileSync(path.join(telemetryDir, "collector", activity), "utf8"));
+  assert.deepEqual([editCount, readCount], [2, 1], "edits, patches and reads are counted");
 }
 
 console.log("opencode provider: permissions and policies, schema-valid config, strict JSON merge, agent-shell env, MCP, command check, version gate, service switches, doctor findings, and token reader all hold");

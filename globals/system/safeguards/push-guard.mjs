@@ -1785,13 +1785,22 @@ function classifyLaunches(text) {
 const RUNS_NAMED_PROGRAM = new Set([
   'sudo', 'doas', 'env', 'nice', 'ionice', 'nohup', 'setsid', 'stdbuf', 'time', 'exec', 'command', 'builtin', 'timeout', 'caffeinate', 'arch',
   'busybox', 'xargs', 'parallel', 'find', 'fd', 'npx', 'bunx', 'function', 'coproc', 'flock', 'script', 'unbuffer', 'su', 'runuser', 'pkexec',
-  'systemd-run', 'setpriv', 'unshare', 'chroot', 'taskset', 'chrt', 'strace', 'entr',
+  'systemd-run', 'setpriv', 'unshare', 'chroot', 'taskset', 'chrt', 'strace', 'ltrace', 'nsenter', 'entr', 'sg', 'noglob', 'nocorrect', 'repeat',
   // GNU tools under their Homebrew names.
   'gtimeout', 'genv', 'gnice', 'gnohup', 'gstdbuf', 'gxargs', 'gfind', 'gchroot',
 ])
 // Shells whose scripts readShellCommand reads, and the other programs that take one with `-c`.
 const READ_SHELLS = new Set([...SHELLS, 'dash', 'ash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh'])
-const TAKES_SCRIPT = new Set([...READ_SHELLS, 'su', 'runuser', 'flock', 'script'])
+const TAKES_SCRIPT = new Set([...READ_SHELLS, 'su', 'runuser', 'sg', 'flock', 'script', 'npx', 'npm', 'pnpm'])
+// Subcommands that run the program named right after them.
+const RUNNER_SUBCOMMANDS = {
+  roborepo: [['run'], ['agent-run']],
+  npm: [['exec'], ['x']],
+  pnpm: [['exec'], ['dlx']],
+  yarn: [['exec'], ['dlx']],
+  bun: [['x'], ['exec']],
+  git: [['bisect', 'run']],
+}
 
 // What a shell command runs, for a harness that matches its own command rules by their first words
 // and would miss another spelling of them:
@@ -1800,50 +1809,133 @@ const TAKES_SCRIPT = new Set([...READ_SHELLS, 'su', 'runuser', 'flock', 'script'
 //                        gone, and so are the options between `git` or a host's CLI and its
 //                        subcommand. One command gives several when it may run a later word.
 //   changesHostIdentity  whether it could make a host's CLI act as another account
-// It reads text only. These pass: a script file, an alias, a program name held in a variable, code for
-// another interpreter (`python3 -c`), and text a shell reads from any program but `echo` or `printf`.
+// It reads text, as well as text can be read: a shell always has another spelling. Examples that pass are a
+// script file, an alias, a program name held in a variable, code for another interpreter
+// (`python3 -c`), and text a shell reads from a program that computes it (`base64 -d`).
 export function readShellCommand(command) {
   const commands = []
+  const visited = new Set()
   const visit = (script) => {
+    if (visited.has(script)) return
+    visited.add(script)
     const printed = []
-    let shellReadsInput = false
-    for (const parsed of splitCommands(exposeNestedCommands(withoutComments(script)))) {
-      if (parsed[0] === SCOPE_OPEN || parsed[0] === SCOPE_CLOSE) continue
-      const { rest, strings } = takeHereStrings(parsed)
-      // `{rm,-rf,x}` is three words to the shell.
-      const words = withoutRedirects(rest).flatMap((word, i) => (i === 0 && /^\{.*,.*\}$/.test(word) ? word.slice(1, -1).split(',') : [word]))
+    let runsPrinted = false
+    const visitWords = (words) => {
       const at = launchedProgram(words)
       const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
       const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
+      const scripts = launchScripts(words, at)
+      if (runner !== -1 && TAKES_SCRIPT.has(path.basename(words[runner]))) scripts.push(...optionScripts(words.slice(runner + 1)))
       for (const start of starts) {
         if (start >= words.length) continue
-        commands.push(ruleWords(words.slice(start)))
+        const named = ruleWords(words.slice(start))
+        commands.push(named)
         const name = programName(words[start])
         const args = words.slice(start + 1)
-        if (TAKES_SCRIPT.has(name)) for (const nested of optionScripts(args)) visit(nested)
-        if (readsInputAsScript(name, args)) {
-          shellReadsInput = true
-          printed.push(...strings)
-        }
-        if (name === 'echo' || name === 'printf') printed.push(args.join(' '), ...args)
+        if (TAKES_SCRIPT.has(name)) scripts.push(...optionScripts(args))
+        if (name === 'git') scripts.push(...gitScripts(args, named.slice(1)))
+        if (name === 'trap') scripts.push(args.find((arg) => !arg.startsWith('-')) ?? '')
+        if (readsInputAsScript(name, args) || (name === 'eval' && args.some((arg) => arg.includes('$')))) runsPrinted = true
+        if (PRINTERS.has(name)) printed.push(...printedTexts(name, args))
+        const launched = afterRunnerSubcommand(named)
+        if (launched.length) visitWords(launched)
       }
-      for (const nested of launchScripts(words, at)) visit(nested)
-      if (words[at] === 'trap' && words[at + 1]) visit(words[at + 1])
+      for (const nested of scripts) {
+        // A script made of another command's output, or of what `xargs` reads.
+        if (nested.includes(SUBSTITUTION_PLACEHOLDER) || nested.includes('{}')) runsPrinted = true
+        visit(nested)
+      }
     }
-    // Which command feeds which is not followed: with such a shell, all printed text counts as its script.
-    if (shellReadsInput) for (const text of printed) visit(text)
+    for (const parsed of splitCommands(exposeNestedCommands(withoutComments(script)))) {
+      if (parsed[0] === SCOPE_OPEN || parsed[0] === SCOPE_CLOSE) continue
+      const { rest, strings } = takeHereStrings(parsed)
+      printed.push(...strings)
+      // `{rm,-rf,x}` is three words to the shell.
+      const words = withoutRedirects(rest.flatMap(splitAttachedRedirect))
+        .flatMap((word) => (/^\{\S*,\S*\}$/.test(word) ? word.slice(1, -1).split(',') : [word]))
+      if (words.length) visitWords(words)
+    }
+    // Which command feeds which is not followed: with a shell that runs its input, all printed text
+    // counts as its script.
+    if (runsPrinted) for (const text of printed) visit(text)
   }
   const text = withoutHeredocBodies(command)
   visit(text)
   return { commands, changesHostIdentity: changesHostIdentity(text) }
 }
 
-// The script a program is given with `-c` or `--command`.
+const PRINTERS = new Set(['echo', 'printf', 'print'])
+
+// What a printing command may write: its words together and each alone, as written and with escapes
+// (`\n`) and `printf`'s placeholders filled in.
+function printedTexts(name, args) {
+  const first = args.findIndex((arg) => !arg.startsWith('-'))
+  if (first === -1) return []
+  const [format, ...values] = args.slice(first)
+  const texts = [[format, ...values].join(' '), format, ...values]
+  if (name === 'printf') {
+    let next = 0
+    texts.push(format.replace(/%[-+ #0-9.]*[a-zA-Z]/g, () => values[next++] ?? ''))
+  }
+  return [...new Set(texts.flatMap((text) => [text, decodeEscapes(text)]))]
+}
+
+function decodeEscapes(text) {
+  let out = ''
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== '\\') {
+      out += text[i]
+      continue
+    }
+    const [decoded, used] = ansiCEscape(text, i + 1)
+    out += decoded
+    i += used
+  }
+  return out
+}
+
+// The scripts a program is given with `-c`, alone or among other letters (`-ce`, `-Ec`, fish's `-C`),
+// or with a long option. Other options may stand between `-c` and its script (`bash -c -e '…'`).
 function optionScripts(args) {
+  const long = /^--(?:init-command|command|call)(?:=([^]*))?$/
   return args.flatMap((arg, i) => {
-    if (arg.startsWith('--command=')) return [arg.slice('--command='.length)]
-    return (arg === '--command' || /^-[a-z]*c$/.test(arg)) && args[i + 1] ? [args[i + 1]] : []
+    const option = long.exec(arg)
+    if (option) return [option[1] ?? args[i + 1] ?? '']
+    if (/^-c\S*\s/.test(arg)) return [arg.slice(2)]
+    if (!/^-[A-Za-z]*[cC][A-Za-z]*$/.test(arg)) return []
+    let at = i + 1
+    while (/^[-+]/.test(args[at] ?? '')) at += /^[-+][a-z]*[oO]$/.test(args[at]) ? 2 : 1
+    return args[at] ? [args[at]] : []
   })
+}
+
+// The commands git itself runs: an alias set for this call, `submodule foreach`, and `rebase --exec`.
+function gitScripts(args, [verb, ...rest]) {
+  const scripts = args.flatMap((arg) => /^alias\.[^=]*=!([^]*)$/.exec(arg)?.[1] ?? [])
+  if (verb === 'submodule' && rest.includes('foreach')) {
+    const words = rest.slice(rest.indexOf('foreach') + 1)
+    scripts.push(words.slice(Math.max(0, words.findIndex((word) => !word.startsWith('-')))).join(' '))
+  }
+  if (verb === 'rebase') {
+    rest.forEach((arg, i) => {
+      if (arg === '-x' || arg === '--exec') scripts.push(rest[i + 1] ?? '')
+      else if (arg.startsWith('--exec=')) scripts.push(arg.slice('--exec='.length))
+    })
+  }
+  return scripts
+}
+
+// The words of the command a runner's subcommand starts (`npm exec -- gh …`), or none.
+function afterRunnerSubcommand([name, ...args]) {
+  const prefixes = Object.hasOwn(RUNNER_SUBCOMMANDS, name) ? RUNNER_SUBCOMMANDS[name] : []
+  const words = args.slice(Math.max(0, args.findIndex((arg) => !arg.startsWith('-'))))
+  const prefix = prefixes.find((candidate) => candidate.every((word, i) => words[i] === word))
+  if (!prefix) return []
+  const rest = words.slice(prefix.length)
+  const program = rest.findIndex((word) => !word.startsWith('-'))
+  // Options before `--` may take values (`npm exec -p pkg -- gh`).
+  const start = rest[0]?.startsWith('-') && rest.includes('--') ? rest.indexOf('--') + 1 : program
+  return start === -1 ? [] : rest.slice(start)
 }
 
 // Whether a shell takes its script from its input (`… | sh`, `bash -s`, `bash <<< …`, `bash <(…)`)
@@ -1870,6 +1962,12 @@ function takeHereStrings(words) {
     strings.push(words[i].slice(at + 3) || words[(i += 1)] || '')
   }
   return { rest, strings }
+}
+
+// `rm>log` is `rm` and a redirect. A word with a blank was quoted, so its `>` is text.
+function splitAttachedRedirect(word) {
+  const attached = /^([^\s<>]*[^\s<>\d&][^\s<>]*)([<>]\S*)$/.exec(word)
+  return attached ? [attached[1], attached[2]] : [word]
 }
 
 // In any letter case, as macOS and Windows find programs. What a `$` adds to the name is unknown

@@ -218,7 +218,7 @@ See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md),
 
 The `roborepo plans` commands the plan suite runs are listed in the
 [Plans page reference](plans-portal.md#cli). Two of them are hooks rather than commands you type.
-With plan-suite on, Claude runs `roborepo plans session-title --harness <id>` on each prompt to
+With plan-suite on, Claude and OpenCode run `roborepo plans session-title --harness <id>` on each prompt to
 title the session after its plan stage, and Claude and Codex run `roborepo plans skill-gate
 --harness <id>` before a shell command that names `roborepo plans`, to hold a plan-store write
 until the running plan command's always-required skills are loaded.

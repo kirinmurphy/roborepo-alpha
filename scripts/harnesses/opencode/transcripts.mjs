@@ -11,6 +11,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { claudeToolName } from "../../../globals/harnesses/opencode/plugin/tool-events.mjs";
+import { mcpServerOf } from "../transcript-parse.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -75,8 +77,9 @@ export function emptyStats() {
 }
 
 // { stats, heavyTurns, title } in the shape the other providers' parse returns. Heavy turns are not
-// derived for OpenCode; the session's own title comes from session_v2.
-export function parseOpencodeSession(dbPath, { sessionId } = {}) {
+// derived for OpenCode; the session's own title comes from session_v2. Tools are counted under the
+// names captures use, which needs the configured MCP servers' names.
+export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}) {
   const stats = emptyStats();
   const db = openReadOnly(dbPath);
   if (!db || !sessionId) return { stats, heavyTurns: null, title: null };
@@ -95,7 +98,7 @@ export function parseOpencodeSession(dbPath, { sessionId } = {}) {
     stats.model = modelName(session.model);
     stats.details = { ...stats.details, token_schema_seen: true, reasoning_output_tokens: reasoning, cost_usd: Number(session.cost) || 0 };
     for (const row of db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant'").all(sessionId)) {
-      countAssistantMessage(stats, row.data);
+      countAssistantMessage(stats, row.data, mcpServers);
     }
     return { stats, heavyTurns: null, title: typeof session.title === "string" && session.title ? session.title : null };
   } catch {
@@ -116,7 +119,7 @@ function modelName(value) {
   }
 }
 
-function countAssistantMessage(stats, text) {
+function countAssistantMessage(stats, text, mcpServers) {
   let message;
   try {
     message = JSON.parse(text);
@@ -129,6 +132,11 @@ function countAssistantMessage(stats, text) {
   for (const part of Array.isArray(message?.content) ? message.content : []) {
     if (part?.type !== "tool" || typeof part.name !== "string") continue;
     stats.tool_calls += 1;
-    stats.tools[part.name] = (stats.tools[part.name] ?? 0) + 1;
+    const name = claudeToolName(part.name, mcpServers);
+    stats.tools[name] = (stats.tools[name] ?? 0) + 1;
+    const server = mcpServerOf(name);
+    if (!server) continue;
+    stats.mcp_calls += 1;
+    stats.mcp_servers[server] = (stats.mcp_servers[server] ?? 0) + 1;
   }
 }

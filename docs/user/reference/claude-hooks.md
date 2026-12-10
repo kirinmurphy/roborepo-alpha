@@ -48,7 +48,8 @@ an unlisted `git push` still prompts in Claude's default permission mode. Settin
 Claude: `push-code` keeps its ask there, so Claude gains no `git push` rule and the hook still
 decides. Only Codex's `git push` rule becomes allow under the identity.
 
-Two checks enforce this, for Claude and Codex alike:
+Two checks enforce this in Claude, Codex, and OpenCode. Where the table says the hook asks, Codex and
+OpenCode refuse:
 
 | Check | When it runs | What it does |
 | --- | --- | --- |
@@ -170,7 +171,7 @@ Your own terminal is unaffected.
 ### Branch moves in a protected checkout
 
 Agents leave the checkouts other sessions read and branch from where they are. The same hook denies
-(Claude and Codex alike) two kinds of `git switch` and `git checkout`, following `cd`, `git -C`,
+(in Claude, Codex, and OpenCode) two kinds of `git switch` and `git checkout`, following `cd`, `git -C`,
 subshells, and `sh -c` as for deletes:
 
 | Agent command | Where | Result |

@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { deleteTargets } from './delete-targets.mjs'
 import { physicalPath, realPath, repositoryRoot } from './paths.mjs'
 import { createSecretFiles, namedSecret, searchContent, withoutSecretMatches } from './secret-files.mjs'
+import { claudeToolEvent } from './tool-events.mjs'
 
 // RoboRepo's OpenCode plugin. OpenCode runs hooks only as in-process plugins, so this one module
 // carries every RoboRepo hook there:
@@ -57,6 +58,7 @@ const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG
 //                                      touch, matched here against the real absolute path
 //                  secretFolders       home folders among the read ones (`~/.ssh`)
 //                  publicFiles         files the read globs match that hold no secret
+//   configFile     opencode.json, read for the names of the MCP servers
 //   bridgeDecision the bridge's function, or null when the safeguards folder could not load
 //   readShellCommand  the core's reading of what a command runs
 //   nodePath       the Node executable the core runs in; null when none was found, which denies
@@ -168,6 +170,20 @@ export function createRoborepoPlugin(deps) {
     return outputs
   }
 
+  async function runToolHooks(name, event, cwd) {
+    const input = claudeToolEvent(event, { cwd, mcpServers: configuredMcpServers() })
+    await runSidecar(name, input, { matcher: input.tool_name ?? '', cwd })
+  }
+
+  // Read on each call, as the hooks file is: servers come and go while the service runs.
+  function configuredMcpServers() {
+    try {
+      return Object.keys(JSON.parse(fs.readFileSync(deps.configFile, 'utf8')).mcp?.servers ?? {})
+    } catch {
+      return []
+    }
+  }
+
   async function sessionInfo(sessionID) {
     if (!deps.getSession) return null
     try {
@@ -189,7 +205,7 @@ export function createRoborepoPlugin(deps) {
   async function toolBefore(event) {
     if (typeof event?.id === 'string' && typeof event.tool === 'string') callTools.set(event.id, { tool: event.tool, input: event.input, order: (sequence += 1) })
     const cwd = (await sessionDirectory(event?.sessionID)) ?? undefined
-    await runSidecar('PreToolUse', toolHookInput(event, cwd), { matcher: event?.tool ?? '', cwd })
+    await runToolHooks('PreToolUse', event, cwd)
   }
 
   async function toolAfter(event) {
@@ -202,7 +218,7 @@ export function createRoborepoPlugin(deps) {
         event.result = { output: [], content: searchContent(event.result?.content, text) }
       }
     }
-    await runSidecar('PostToolUse', toolHookInput(event, cwd), { matcher: event?.tool ?? '', cwd })
+    await runToolHooks('PostToolUse', event, cwd)
   }
 
   // --- shell.create.before --------------------------------------------------------------------
@@ -495,16 +511,6 @@ function guardedProjectFile(target) {
   const normalized = target.split(path.sep).join('/')
   if (normalized.toLowerCase().split('/').includes('.git')) return true
   return GUARDED_PROJECT_FILES.some((pattern) => new RegExp(`(?:^|/)${pattern}$`, 'i').test(normalized))
-}
-
-function toolHookInput(event, cwd) {
-  return {
-    session_id: event?.sessionID,
-    cwd,
-    tool_name: event?.tool,
-    tool_input: event?.input ?? {},
-    tool_use_id: event?.id,
-  }
 }
 
 // What a shell request holds that RoboRepo guards, read from the whole command and from each

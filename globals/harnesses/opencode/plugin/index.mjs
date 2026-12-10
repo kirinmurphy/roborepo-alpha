@@ -39,6 +39,7 @@ export default {
       coreDir,
       gitHooksDir: path.join(roborepoDir, 'git-hooks'),
       hooksFile: path.join(roborepoDir, 'hooks.json'),
+      configFile: path.join(path.dirname(roborepoDir), 'opencode.json'),
       shellsDir: path.join(roborepoDir, 'shells'),
       home: os.homedir(),
       log,

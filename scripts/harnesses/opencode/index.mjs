@@ -121,6 +121,15 @@ function mcpList({ configPath }) {
   return listOpencodeMcpServers(readText(configPath));
 }
 
+// For the session reader, which must work beside a config that does not parse.
+function configuredMcpServers() {
+  try {
+    return mcpList({ configPath: resolveHarnessPath(opencodeManifest, "rootConfig") });
+  } catch {
+    return [];
+  }
+}
+
 // --- slash commands ---------------------------------------------------------------------------
 
 // OpenCode runs a command line written as !`cmd` directly, outside its permission checks, so a
@@ -195,7 +204,7 @@ export const opencodeProvider = defineHarnessProvider({
     telemetry: { wireCaptureHooks },
     transcripts: {
       locate: (sessionId) => locateOpencodeSession(sessionId, { dbPath: opencodeDatabasePath() }),
-      parse: (dbPath, { sessionId } = {}) => parseOpencodeSession(dbPath, { sessionId }),
+      parse: (dbPath, { sessionId } = {}) => parseOpencodeSession(dbPath, { sessionId, mcpServers: configuredMcpServers() }),
     },
     permissions: { render: renderPermissions },
     mcp: {
