@@ -1,6 +1,6 @@
 ---
 id: ej2anntt
-next_action: Run /plan-review on this plan for the human review of the new validation pass limits and held-requirement rule in PR #147.
+next_action:
 blocked_by: []
 depends_on: []
 related: []
