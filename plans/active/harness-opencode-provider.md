@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Run review pass 2 on the pull request (Phase 5 and the CI fixes are built and pushed), fix what it finds, then merge main, watch CI, and submit
+next_action: Read review pass 3 on the pull request (Phase 5 is built, pass 2's findings are fixed, main is merged), fix what it finds, then watch CI and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -558,6 +558,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Uninstall clears OpenCode, also after a package was enabled and an update ran. — Verified by agent 2026-12-09 at 27aaa327: install, `package enable plan-suite`, `roborepo update`, `uninstall.sh` in a throwaway home with OpenCode 2.4.6 → exit 0, only OpenCode's own files left
 - [x] Secret files stay unread in a real agent session, and ordinary commands run. — Verified by agent 2026-12-09 at 2417ed5b: `opencode run` on macOS → `cat .env` and a Node script that builds the name got "Operation not permitted", `grep` left the file out, `git status` and `node` ran, and the dummy secret appears nowhere in OpenCode's database
 - [x] A person's own rule and the delete guard hold in a real session. — Verified by agent 2026-12-09 at 2417ed5b: `opencode run` → the person's denied command was refused after install, and `rm -rf .git` was refused
+- [x] A person's allow-everything policy does not loosen RoboRepo's hard denies. — Verified by agent 2026-12-10 at 76f4bb4d: `opencode run` with `shell:*` and `read:*` allow policies → `git push --force` and reading `.env` gave "Blocked by configuration policy"; uninstall then restored that config exactly
+- [x] A plain transfer runs, and one that names a program stays sandboxed. — Verified by agent 2026-12-10 at 76f4bb4d: `opencode run` → `git ls-remote` over HTTPS answered; with `--upload-pack='cat .env …'` it got "Operation not permitted"
 - [x] An agent cannot read a repo's top-level `.env` with the read tool. — Verified by agent 2026-12-09 at 27aaa327: `opencode run` → "Blocked by configuration policy", and `git push origin feat` right after a refused chained push ran
 
 ## Review
@@ -579,8 +581,17 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Doctor did not report a plugin without Node or without the permission hook — fixed (dd128f4f)
 - [x] A person's own `permissions` and `policies` entries are replaced at install — fixed (2417ed5b)
 
+- [x] A plain Git transfer on macOS could not read SSH keys with default names — fixed (d067e12c)
+- [x] One plain `git` or `gh` command could read or publish a secret file — fixed (d067e12c)
+- [x] On Windows the fallback recognized almost no secret file — fixed (d067e12c)
+- [x] A pattern such as `../*` could delete a repo in a temporary folder — fixed (d067e12c)
+- [x] On Linux, a command in a nested repo left the outer repo's secret files uncovered — fixed (d067e12c)
+- [x] Uninstall brought back settings the person had deleted since the install — fixed (d067e12c)
+- [x] `harness withdraw` left a stale pre-install backup for the next uninstall — fixed (d067e12c)
+
 ### Verification
 
+- Validation: pass 2 at 8ef821e6 reported 3 blocking and 4 actionable findings (fresh-context subagent)
 - CI at 27aaa327: the Linux leg failed 10 checks of the `ci` group; fixed in 8ef821e6
 - Validation: pass 2 at 27aaa327 was stopped before it reported, because the owner's decisions change the code; run it after Phase 5
 - Validation: pass 1 at b6d46774 reported 7 blocking and 8 actionable findings (fresh-context subagent)
@@ -593,8 +604,11 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - 2026-12-09 (agent): Only `/usr/bin/ssh` may read `~/.ssh`, and only `/bin/rm` may delete a hidden file. Alternatives: no
   exception, which breaks Git over SSH and `rm -rf node_modules`, or running Git unsandboxed. Cost: an agent can hand a key
   to `ssh` as its config file, and `npm ci` fails over a package that ships a `.pem`.
-- 2026-12-09 (agent): A plain `git` transfer or `gh` command alone keeps the person's sign-in. Reason: those commands already
-  run outside Claude's sandbox, and `gh` and HTTPS pushes need the keychain.
+- 2026-12-10 (agent): A plain `git` transfer or `gh` command alone may read the macOS keychain, and on Linux the Git ones run
+  without bubblewrap. Only listed Git options count as plain. Reason: those commands already run outside Claude's sandbox,
+  `gh` and HTTPS pushes need the keychain, and `ssh` refuses its config under bubblewrap.
+- 2026-12-10 (agent): Install records the service switches' earlier values and uninstall gives them back. Alternative: always
+  unset both. Reason: "keep what the person made".
 - 2026-12-09 (agent): `glob` results are not filtered. Reason: they hold file names only, which `ls` shows too.
 - 2026-12-09 (agent): A person's `policies` go before RoboRepo's, their `permissions` after. Reason: the last match wins in
   both lists, and the accepted cost covers asks, not hard denies.
