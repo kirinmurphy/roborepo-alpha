@@ -405,10 +405,15 @@ The skill files that state these rules are listed under Implementation plan.
 - Review: every script under Validation passed locally at 1b6a1264e6f76272f677507f49473bfa5779f355, with `npm run check:prose`,
   `protected-branch-push-check.mjs`, and `safeguard-characterization-check.mjs`
 - Review: clean on pass 1 at 1b6a1264e6f76272f677507f49473bfa5779f355, covering 95d2bd93 and the merged base (fresh-context subagent)
-- CI at 1b6a1264e6f76272f677507f49473bfa5779f355: Ubuntu and the Windows installer passed; the macOS job got no runner and was rerun,
-  result pending
+- CI at 1b6a1264e6f76272f677507f49473bfa5779f355: passed on macOS, Ubuntu, and the Windows installer
+- Review: 6cdd32fd and a072f723 changed the guard's redirect reading and when `/plan-close` saves its
+  landing proof; clean on pass 2 at a072f723be5cac5bf2ad12c398167e70781c7caa (fresh-context subagent)
+- Review: main at 67a587a1cb5452d062116e40ecfd228224605901 merged in without conflicts, giving f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc; it changes no file this plan changes
+- Review: every script under Validation passed locally at f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc, with `npm run check:prose`,
+  `protected-branch-push-check.mjs`, and `safeguard-characterization-check.mjs`
+- CI at f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc: pending
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: 1b6a1264e6f76272f677507f49473bfa5779f355
-- Base commit: 4518a2cc52fd5b7c653becc70ad2adff61ad892a
+- Reviewed implementation commit: f7d6386de8ad5b5f3ce4f2f63e47602ae4fdc0bc
+- Base commit: 67a587a1cb5452d062116e40ecfd228224605901
