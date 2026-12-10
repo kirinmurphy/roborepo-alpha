@@ -199,8 +199,7 @@ of it. The human's review is the independent check; this step makes sure they re
 
 - Read the plan's requirements, acceptance criteria, `## Documentation impact`, Decision Log, Open
   Questions, and the `## Review` record the Validation Loop left. A plan whose record shows neither
-  a clean pass nor a loop that reached its cap was submitted without validation; say so in the
-  record.
+  a clean pass nor a loop that ended at a pass limit was submitted without validation; record that.
 - Read the repository's CI result for the reviewed commit, from its forge when available. Run the
   canonical completion gate locally, once, only when no CI result exists for that commit; a CI run
   still in progress is waited for, not reproduced locally. Run the
@@ -274,9 +273,8 @@ save` leaves any prior approval intact as historical evidence.
 
 ### 5. Fix what has a clear fix
 
-Fix every finding classed **fix** in this session, code included, without asking the human. A separate
-session for a fix whose answer is obvious costs a round and a full re-review and buys nothing; what independence
-protects is the human's decision, and escalated findings still go to them.
+Fix every finding classed **fix** in this session, code included, except a held one (below), without
+asking the human. A separate session for an obvious fix costs a full re-review and buys nothing.
 
 Before a fix edits requirements, design, or explanatory prose, load `technical-writing`.
 
@@ -301,11 +299,22 @@ A `## Post-merge checks` entry whose `Needs the merge:` reason does not hold is 
 to `## Not tested`, run the check here, and settle it there by the rules above. Leave one whose reason holds open; only `/plan-close`
 clears it.
 
-After code fixes, run another Validator pass over the result, as in step 3. Stop when a pass reports
-no **fix** findings, or after eight passes. The cap limits passes only: the eighth pass's findings are
-fixed like any other pass's, then the review continues without another pass. Record under
-`### Verification` that those fixes were not revalidated, and name them in the review packet. Commit
-the updated plan in the worktree.
+After code fixes, run another Validator pass over the result, as in step 3. Stop at a clean pass (no
+`blocking` or `actionable` **fix** findings apart from held ones) or at `/plan-execute`'s pass limits:
+
+- **Held requirement:** one that drew a `blocking` finding on three consecutive passes, or that an
+  earlier `/plan-execute` or `/plan-review` run left held and unanswered. Follow Held requirements in
+  [`../plan-execute/references/validation-loop.md`](../plan-execute/references/validation-loop.md): it
+  and every finding that depends on it become **escalate** under one Open Questions entry, get no fix
+  until the human answers, even when a pass reports them as **fix**, and earn no pass. The loop
+  continues on the rest. Present it as a decision in the review packet, with that entry's history.
+- **Hard ceiling:** stop after pass 12. A fix made later, in step 6, starts a new count.
+- **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
+  pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
+
+At either limit, the last pass's findings are fixed like any other pass's, then the review
+continues without another pass. Record under `### Verification` which limit ended the loop and that
+those fixes were not revalidated, and name them in the review packet. Save the updated plan.
 
 ### 6. Present the review and ask for approval
 
@@ -361,7 +370,8 @@ The first layer, always shown:
 - the review request's line from step 6, and whether its feedback was handled or has not arrived;
 - base failures, named as such, and issues outside this plan, each proposed as separate work when it
   is worth doing;
-- when the Validator reached its cap, the last pass's fixes, which were not revalidated;
+- when the Validator stopped at a pass limit, which limit, and the last pass's fixes, which were
+  not revalidated;
 - the checks only the human can make: each `## Not tested` entry the walkthrough left open, with
   its steps, the expected result, and the reason an agent could not make it; entries the
   walkthrough cleared appear as evidence, with who ran them;
@@ -419,7 +429,7 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    fails only because the base moved, follow When only the base moved in step 2 instead.
 4. Mark the pull request ready with `roborepo delivery pr-ready` when it is still a draft and all of
    these hold: merge readiness passed, CI is green at the reviewed commit, and step 5's Validator
-   loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at its cap. Otherwise leave it a draft and
+   loop ended at a clean pass, not at a pass limit. Otherwise leave it a draft and
    name the condition that failed. Approval is recorded on the plans branch, so this step pushes
    nothing to the feature branch and starts no CI run.
 5. Tell the user to merge the plan's pull request themselves, then run `/plan-close`. A pull
@@ -433,9 +443,11 @@ procedure in `references/resume-review.md`; do not restart steps 1–5.
 
 #### 6b. The human asks for changes or decides an escalation
 
-Record each request or decision as a finding, with the decision in the Decision Log.
+Record each request or decision as a finding, with the decision in the Decision Log. An answer to a
+held requirement ends the hold: update its existing finding and remove its Open Questions entry.
 
-- Within the requirements: fix it in this session as in step 5, then present again from step 6.
+- Within the requirements: fix it in this session as in step 5, counting Validator passes from 1,
+  then present again from step 6.
 - The human wants it done in a separate session: leave the plan in `review/` and tell them to run
   `/plan-execute` on it, then `/plan-review` again. Do not invoke either command yourself.
 

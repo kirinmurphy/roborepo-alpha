@@ -283,9 +283,21 @@ a `note` never holds up the loop) and one of three classes, by consequence rathe
 | `base` | The base branch fails the same check | It is recorded as verification, and blocks nothing |
 
 The run never asks before fixing a `fix` finding. The loop repeats until a pass finds no `blocking`
-or `actionable` finding to fix, for at most eight passes. The cap limits passes only: the last pass's findings are fixed like
-any other's, and the run records that those fixes were not revalidated. The findings and the passes are recorded in the plan's `## Review` section. Then it runs the completion preflight
-(`roborepo plans preflight`), which checks that:
+or `actionable` finding to fix, within these rules:
+
+| When | What the run does |
+| --- | --- |
+| Eight passes have run (the soft limit) | Runs another only while the previous pass still found a `blocking` finding to fix |
+| Twelve passes have run (the hard ceiling) | Runs no more |
+| A limit ends the loop | Fixes the last pass's findings like any other's, and records which limit it was and that those fixes were not revalidated |
+| One requirement draws a `blocking` finding on three passes in a row | Holds it as an open question and carries on with everything else |
+
+You are asked about a held requirement once the loop ends. Until you answer, an active plan stays
+active, and a plan already in review stays in review with the finding open. The fix that follows your
+answer is validated again.
+
+The findings and the passes are recorded in the plan's `## Review` section. Then the run does the
+completion preflight (`roborepo plans preflight`), which checks that:
 
 - no task outside `## Not tested` and `## Post-merge checks` is unchecked;
 - `blocked_by` is empty;
@@ -326,8 +338,8 @@ fixed and pushed again, up to three times per check; a check still failing after
 finished plan in `active/` instead of moving it to review, with the failure recorded as a blocker.
 When fixing review findings, the plan stays in `review/` and the blocker is reported. A failure the base branch has too, or a
 repository with no CI checks, is named in the report and never counted as passing. The pull request
-leaves draft only when CI passed at its head commit and the validator ended clean rather than at
-its pass limit. The report gives the pull request link, whether it is a draft or ready, whether it
+leaves draft only when CI passed at its head commit, the validator ended clean rather than at a pass
+limit, and no escalated question is open. The report gives the pull request link, whether it is a draft or ready, whether it
 merges cleanly, the CI result the wait reached, and how the reviewer answered the review request. An unfinished plan never waits for CI: it stays
 in `active/` and its branch is pushed. The merge
 only ever goes from the base into the plan's branch; merging the pull request stays yours. A
@@ -360,7 +372,9 @@ A new review runs these steps:
    records its findings in the plan's `## Review` section;
 5. fixes every `fix` finding in the same chat, code included, each in its own commit pushed as it
    lands, takes the full gate from CI's result at the fixed commit, and checks again until a pass
-   finds nothing to fix, for at most eight passes. A fixed finding reads
+   finds nothing to fix, under the same pass limits as `/plan-execute` (eight passes, extended to
+   twelve only while passes still find `blocking` defects; a requirement that keeps failing is
+   held as a decision for you while the rest is still checked). A fixed finding reads
    `- [x] … — fixed in review (<short commit>)`;
 6. records the Result as complete once findings and required manual checks are resolved, or pending
    while they remain open, confirms the pull request on GitHub shows the reviewed commit, asks its
