@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Build Phase 5 (block secret files in OpenCode's shell and search, keep a person's own permission rules, refuse deleting the repo or its .git folder, and leave nothing behind on uninstall), then run review pass 2 on the pull request, watch CI, and submit
+next_action: Run review pass 2 on the pull request (Phase 5 and the CI fixes are built and pushed), fix what it finds, then merge main, watch CI, and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -182,7 +182,8 @@ repository.
   Claude-style transcript of loaded skills, so it needs its own design; the provider declares no
   `pairedSkillGate` group and plan-suite renders no skill-gate hook for OpenCode.
 - Detecting the OpenCode desktop app.
-- An OS sandbox. OpenCode has none; the safeguard floor and the static rules below cover the gap.
+- A full OS sandbox. OpenCode has none; the safeguard floor and the static rules below cover the gap. Agent shells run
+  under one that only hides secret files (Phase 5).
 - Cloudroom's cloud threads, which run without RoboRepo config at all.
 
 ## Proposed Design
@@ -470,26 +471,17 @@ Phase 4: docs and live run
 
 Phase 5: owner decisions from the first review (2026-12-09)
 
-- [ ] Secret files are protected in OpenCode's shell and search tools, not only its read tool. The owner does not accept
-      `cat .env` working. Two layers to evaluate, neither tried yet:
-      1. The plugin refuses a shell command or a `grep`/`glob` call that names a `deniedFiles` path. Simple, but it reads text,
-         so a script or a built-up name passes.
-      2. The operating system refuses the read: `shell.create.before` can change `shell` and `command`, so the plugin may be
-         able to start agent shells under `sandbox-exec` (macOS) or `bwrap` (Linux) with those files unreadable. Prototype it
-         live first: whether the permission check still sees the original command, whether Git, Node, and package managers
-         still work, what happens where the tool is missing, and Windows.
-      Prefer the second if the prototype holds, with the first as the fallback and for the search tools. This narrows the "An OS
-      sandbox" non-goal: the aim is unreadable secret files, not a full write sandbox. Correct the guide, which now says
-      shell commands can reach these files, and say what remains uncovered.
-- [ ] A person's own `permissions` and `policies` entries in `opencode.json` survive install, update, and package changes. RoboRepo
-      records which entries it wrote and keeps the rest after its own rules; uninstall removes only RoboRepo's.
-- [ ] The plugin refuses a delete of the repo's root folder or its `.git` folder, or anything inside `.git`.
-- [ ] A complete uninstall leaves no RoboRepo artifact, for every harness. Known: `~/.roborepo/scratch` stays and makes uninstall
-      exit 1 (on `main` too: `renderPermissionsTo` creates it and nothing removes it). Also check package hooks left in
-      `~/.codex/hooks.json`, empty `commands/` and `skills/` folders RoboRepo created, `*_original_*` config backups, the service
-      switches, and shell wiring. Keep what the person made, including a workspace inside the state folder. Compare a
-      throwaway home before install with the same home after install, packages, update, and uninstall. Then drop the scratch
-      workaround in `scripts/test/opencode-lifecycle-check.mjs`.
+- [x] Secret files are protected in OpenCode's shell and search tools, not only its read tool. `shell.create.before` swaps
+      the shell for a wrapper that runs it under `sandbox-exec` (macOS) or `bwrap` (Linux) with those files unreadable.
+      Matches in them are dropped from `grep` results. Where neither tool runs, a command that names one is refused and
+      doctor warns. The guide lists what stays exposed.
+- [x] A person's own `permissions` and `policies` entries in `opencode.json` survive install, update, and package changes;
+      uninstall removes only RoboRepo's.
+- [x] The plugin refuses a delete of the repo's root folder or its `.git` folder, or anything inside `.git`.
+- [x] A complete uninstall leaves no RoboRepo artifact, for every harness, and keeps what the person made, also in configs
+      edited after the install. `scripts/test/uninstall-leaves-nothing-check.mjs` compares whole homes.
+- [x] The ten checks in CI's `ci` group that still assumed two harnesses, and the OpenCode files missing from the push guard's
+      list of policy files.
 
 ## Validation
 
@@ -558,6 +550,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] A slash command sets the stage title. — Verified by agent 2026-12-09 at b6d46774: `opencode api post /api/session/<id>/command` with `plan-write` → title "/plan-write: improve the login page"
 - [x] The minimizer and token capture run in OpenCode. — Verified by agent 2026-12-09 at b6d46774: `opencode run` of a 300-line `npm run lint` → 115 lines reached the model; the capture spool holds one SessionStart, the tool events, and Stop with 18298 tokens
 - [x] Uninstall clears OpenCode, also after a package was enabled and an update ran. — Verified by agent 2026-12-09 at 27aaa327: install, `package enable plan-suite`, `roborepo update`, `uninstall.sh` in a throwaway home with OpenCode 2.4.6 → exit 0, only OpenCode's own files left
+- [x] Secret files stay unread in a real agent session, and ordinary commands run. — Verified by agent 2026-12-09 at 2417ed5b: `opencode run` on macOS → `cat .env` and a Node script that builds the name got "Operation not permitted", `grep` left the file out, `git status` and `node` ran, and the dummy secret appears nowhere in OpenCode's database
+- [x] A person's own rule and the delete guard hold in a real session. — Verified by agent 2026-12-09 at 2417ed5b: `opencode run` → the person's denied command was refused after install, and `rm -rf .git` was refused
 - [x] An agent cannot read a repo's top-level `.env` with the read tool. — Verified by agent 2026-12-09 at 27aaa327: `opencode run` → "Blocked by configuration policy", and `git push origin feat` right after a refused chained push ran
 
 ## Review
@@ -577,14 +571,29 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] The Tokens page asked for a session's title without naming the session — fixed (dd128f4f)
 - [x] The portal's rules view and package status knew only Claude and Codex — fixed (dd128f4f)
 - [x] Doctor did not report a plugin without Node or without the permission hook — fixed (dd128f4f)
-- [ ] A person's own `permissions` and `policies` entries are replaced at install — the owner decided to keep them; see Phase 5
+- [x] A person's own `permissions` and `policies` entries are replaced at install — fixed (2417ed5b)
 
 ### Verification
 
+- CI at 27aaa327: the Linux leg failed 10 checks of the `ci` group; fixed in 6b30901c
 - Validation: pass 2 at 27aaa327 was stopped before it reported, because the owner's decisions change the code; run it after Phase 5
 - Validation: pass 1 at b6d46774 reported 7 blocking and 8 actionable findings (fresh-context subagent)
 
 ## Decision Log
+
+- 2026-12-09 (agent): Agent shells hide secret files through a wrapper set as `event.shell`. Alternative: rewriting the command.
+  Reason: OpenCode's permission check then still sees the command as written. A prototype on macOS held against links,
+  renames, scripts, and child processes, while Git, Node, npm, and curl worked.
+- 2026-12-09 (agent): Only `/usr/bin/ssh` may read `~/.ssh`, and only `/bin/rm` may delete a hidden file. Alternatives: no
+  exception, which breaks Git over SSH and `rm -rf node_modules`, or running Git unsandboxed. Cost: an agent can hand a key
+  to `ssh` as its config file, and `npm ci` fails over a package that ships a `.pem`.
+- 2026-12-09 (agent): A plain `git` transfer or `gh` command alone keeps the person's sign-in. Reason: those commands already
+  run outside Claude's sandbox, and `gh` and HTTPS pushes need the keychain.
+- 2026-12-09 (agent): `glob` results are not filtered. Reason: they hold file names only, which `ls` shows too.
+- 2026-12-09 (agent): A person's `policies` go before RoboRepo's, their `permissions` after. Reason: the last match wins in
+  both lists, and the accepted cost covers asks, not hard denies.
+- 2026-12-09 (agent): Uninstall takes RoboRepo's settings out of a config edited after install instead of leaving the whole
+  file. Reason: the owner's "no artifacts" decision; the old rule left rules and hook paths that point at deleted files.
 
 - 2026-12-09 (owner): Keep a person's own permission rules in `opencode.json`, after RoboRepo's, over replacing them with a
   warning. Accepted cost: a person's own allow can loosen one of RoboRepo's asks.
