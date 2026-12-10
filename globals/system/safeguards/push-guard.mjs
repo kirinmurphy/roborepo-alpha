@@ -203,15 +203,22 @@ function ansiCEscape(text, i) {
 // Expansion is not performed; a word that still holds $ or a backtick is reported so the caller can
 // decline to classify it. Each word list carries `expands`: per word, whether a $ or backtick in it
 // sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand).
-function splitCommands(text, { parens = false } = {}) {
+// With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
+// carries the text of its here-strings as `hereStrings`. A quoted or escaped `<` or `>` is text.
+function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   const commands = []
   let words = []
   let expands = []
   let word = null
   let expanding = false
   let quote = null
+  let redirect = null // the operator whose target is the next word
+  let hereStrings = []
   const endWord = () => {
-    if (word !== null) {
+    if (word !== null && redirect) {
+      if (redirect === '<<<') hereStrings.push(word)
+      redirect = null
+    } else if (word !== null) {
       words.push(word)
       expands.push(expanding)
     }
@@ -220,9 +227,11 @@ function splitCommands(text, { parens = false } = {}) {
   }
   const endCommand = () => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { expands }))
+    if (words.length) commands.push(Object.assign(words, { expands }, dropRedirects ? { hereStrings } : {}))
     words = []
     expands = []
+    redirect = null
+    hereStrings = []
   }
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
@@ -257,7 +266,13 @@ function splitCommands(text, { parens = false } = {}) {
       i += 1
     } else if (ch === '\\' && i + 1 < text.length) {
       word = (word ?? '') + text[++i]
-    } else if (ch === '&' && word !== null && /[<>]$/.test(word)) {
+    } else if (dropRedirects && (ch === '<' || ch === '>')) {
+      // `2>` and `{fd}>` name the descriptor, which is no argument.
+      if (/^(?:\d+|\{\w+\})$/.test(word ?? '')) word = null
+      endWord()
+      redirect = /^(?:<<<|<<-?|<>|>>|[<>])/.exec(text.slice(i, i + 3))[0]
+      i += redirect.length - 1
+    } else if (!dropRedirects && ch === '&' && word !== null && /[<>]$/.test(word)) {
       word += ch // `2>&1`: a redirection, not a separator
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
       endCommand()
@@ -2228,38 +2243,16 @@ function askSeparateCall(command, other) {
   return { decision: 'ask', reason: `roborepo: ${detail}. ${instead}`, refusal: { lead: `roborepo: ${detail}`, scope: '', instead } }
 }
 
-// `words` with a redirect glued to a word (`update>log`) cut into its own word.
-function withRedirectsSplit(words) {
-  return words.flatMap((word) => {
-    const at = word.search(/[<>]/)
-    return at > 0 && !/^\d+$/.test(word.slice(0, at)) ? [word.slice(0, at), word.slice(at)] : [word]
-  })
-}
-
-// `words` without redirects, for finding a script handed to a shell. A here-string (`bash <<< '…'`)
-// stays, because it is such a script, and so does a word with a blank in it: quotes are gone by now, and
-// `sh -c 'a >log; b'` must keep its script whole.
-function scriptWords(words) {
-  const split = words.flatMap((word) => (/^[^\s<>]+<<</.test(word) || !/\s/.test(word) ? withRedirectsSplit([word]) : [word]))
-  const out = []
-  for (let i = 0; i < split.length; i += 1) {
-    const redirect = /\s/.test(split[i]) ? null : /^\d*(?:>>?|<(?!<<))(.*)$/.exec(split[i])
-    if (!redirect) out.push(split[i])
-    else if (redirect[1] === '') i += 1
-  }
-  return out
-}
-
 // Every simple command `text` runs, as the launched program's name and its arguments without
-// redirects, including those in substitutions, subshells, and scripts handed to a shell. `&>` is read
-// as `>`, so its `&` does not end the command.
+// redirects, including those in substitutions, subshells, and scripts handed to a shell. `&>`, `>&`,
+// and `>|` are read as a plain redirect first, so their `&` or `|` does not end the command.
 function launchedCommands(text) {
-  return splitCommands(exposeNestedCommands(withoutComments(text).replace(/&>/g, ' >'))).flatMap((raw) => {
-    const words = withoutRedirects(withRedirectsSplit(raw))
-    if (!words.length || words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return []
+  const plain = withoutComments(text).replace(/&>/g, ' >').replace(/(?<!\\)([<>])&|(?<!\\)>\|/g, (_, operator = '>') => `${operator} `)
+  return splitCommands(exposeNestedCommands(plain), { dropRedirects: true }).flatMap((words) => {
+    if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return []
     const at = launchedProgram(words)
-    const scripted = scriptWords(raw)
-    return [[programName(words[at]), ...words.slice(at + 1)], ...launchScripts(scripted, launchedProgram(scripted)).flatMap(launchedCommands)]
+    const scripts = launchScripts([...words, ...words.hereStrings.map((script) => `<<<${script}`)], at)
+    return [[programName(words[at]), ...words.slice(at + 1)], ...scripts.flatMap(launchedCommands)]
   })
 }
 
