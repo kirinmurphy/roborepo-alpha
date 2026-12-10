@@ -46,6 +46,7 @@ Terms used below:
 | Local package | A package from the `local` source, the user's workspace `packages/` folder |
 | Replace override | An entry `{ "type": "package", "id": "<id>", "mode": "replace" }` in the workspace `overrides/resources.json`, read by `hasReplaceOverride` in `scripts/cli/workspace-resources.mjs` |
 | Lock record | The entry for a package ID in `~/.roborepo/packages/package-lock.json`, naming the source it was installed from |
+| Reconcile | `roborepo package reconcile`, which brings harness state in line with the selected packages |
 | Shadowed | A package left out of the catalog because another source's package with the same ID is used; reported so it is never ignored silently |
 
 ## Goals
@@ -177,7 +178,7 @@ for an ID that `builtin` offers, with no override. For each it:
   merged-pr-wrapup now uses the System copy (required by plan-suite, quick-change-close). Your copy in <workspace>/packages/merged-pr-wrapup is kept; to use it instead, run `roborepo package install local/merged-pr-wrapup`.
 ```
 
-Nothing under the workspace folder is read for writing, moved, or deleted.
+Nothing under the workspace folder is written, moved, or deleted.
 
 ### Removing a Local package whose folder is gone
 
@@ -193,12 +194,23 @@ skips them.
 ### Messages
 
 All messages name the dependents from `requiredBy`; a pair with no System dependents leaves that
-clause out.
+clause out. Exact text, using `merged-pr-wrapup`:
 
-| Surface | Shadowed Local copy | Replaced System copy |
-| --- | --- | --- |
-| CLI (`shadowedMessage`, a new `replacedMessage`) | "local/merged-pr-wrapup is not used: System packages use builtin/merged-pr-wrapup, including plan-suite and quick-change-close. To replace it everywhere with yours, run `roborepo package install local/merged-pr-wrapup`." | "local/merged-pr-wrapup replaces builtin/merged-pr-wrapup everywhere, including in plan-suite and quick-change-close. To go back, run `roborepo package install builtin/merged-pr-wrapup`." |
-| Agents page | Conflict card under Needs Attention on the Local tab: "Same name as a System package, used by plan-suite and quick-change-close. RoboRepo uses the System one." Buttons: **Use System**, **Replace with mine** | The System row stays on the System tab with a **Replaced by yours** badge (hover: "Your Local copy is used everywhere, including by plan-suite and quick-change-close") and an **Undo** button |
+```text
+CLI, Local copy shadowed (shadowedMessage):
+  local/merged-pr-wrapup is not used: System packages use builtin/merged-pr-wrapup, including plan-suite and quick-change-close. To replace it everywhere with yours, run `roborepo package install local/merged-pr-wrapup`.
+
+CLI, System copy replaced (new replacedMessage):
+  local/merged-pr-wrapup replaces builtin/merged-pr-wrapup everywhere, including in plan-suite and quick-change-close. To go back, run `roborepo package install builtin/merged-pr-wrapup`.
+
+Agents page, conflict card on the Local tab under Needs Attention:
+  Same name as a System package, used by plan-suite and quick-change-close. RoboRepo uses the System one.
+  [Use System] [Replace with mine]
+
+Agents page, System tab row:
+  merged-pr-wrapup  (Replaced by yours)  [Undo]
+  badge hover: Your Local copy is used everywhere, including by plan-suite and quick-change-close.
+```
 
 **Replace with mine** runs the same install as `package install local/<id>`, through the existing
 install preview dialog. **Undo** runs `package install builtin/<id>`. **Use System** records the
@@ -244,8 +256,8 @@ Agents page browser tests in `scripts/test/portal-ui/package-sources.spec.mjs`.
 | CLI messages name `plan-suite` and `quick-change-close` style dependents | Exact-text assertions on `shadowedMessage` and `replacedMessage` |
 | Conflict card shows both buttons; **Replace with mine** switches; the System row then shows **Replaced by yours**; **Undo** switches back | `package-sources.spec.mjs`, replacing the `stshadow` exact-text assertion PR 155 added |
 
-Run the touched checks, the portal browser tests, and the repo's health check; the change touches
-shared package resolution and a user-facing contract.
+The change touches shared package resolution and a user-facing contract, so run the touched checks
+above, then `npm run test:portal-ui` and `npm run test:unit`. CI runs the full gate (`npm run check`).
 
 ## Documentation impact
 
