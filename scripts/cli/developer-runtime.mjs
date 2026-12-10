@@ -1,3 +1,4 @@
+import path from "node:path";
 import { appRoot, STATE_ROOT as stateRoot } from "./paths.mjs";
 import { collectGitContext } from "../../modules/developer-runtime/git.mjs";
 import {
@@ -17,6 +18,7 @@ import {
 } from "../../modules/developer-runtime/index.mjs";
 import { recordRepositoryDiscovery } from "./repositories.mjs";
 import { autoDiscoveryEnabled } from "./repository-sources.mjs";
+import { isInTemporaryFolder } from "./temporary-folders.mjs";
 import { resolveProjectIdentity } from "../../modules/developer-runtime/identity.mjs";
 import { canonicalRepositoryId, rootId as computeRootId } from "../../modules/repositories/identity.mjs";
 import {
@@ -29,6 +31,7 @@ import {
   resolveGitDir,
   supersededBy,
   ageOutCandidates,
+  throwawayRepositoryIds,
   forgetRepository,
   hideRepository,
   pinRepository,
@@ -88,10 +91,12 @@ export function loadDeveloperRuntimeSnapshot() {
 }
 
 // Discovery and Git refresh can be held at the boundary in checks, so an opt-out can be interleaved
-// deterministically without depending on a real process or harness installation.
+// deterministically without depending on a real process or harness installation. `isTemporary` is
+// replaceable because checks keep their own checkouts in temp folders.
 export async function refreshDeveloperRuntimeSnapshot({
   discover = discoverInstances,
   refreshGit = refreshPortalGit,
+  isTemporary = isInTemporaryFolder,
 } = {}) {
   if (MOCK_FIRST_RUN_VIEWS_ENABLED && hasNoRegisteredRepositories()) {
     mockSnapshotActive = true;
@@ -135,7 +140,8 @@ export async function refreshDeveloperRuntimeSnapshot({
       }
       // Re-read rather than trusting `observing`: a scan takes seconds, and if the user turned
       // auto-discovery off meanwhile, recording now would restore the evidence that was just removed.
-      if (observing && autoDiscoveryEnabled({ stateRoot })) recordDiscoveredRepositories(discovery.instances, discovery.composeProjectGit);
+      if (observing && autoDiscoveryEnabled({ stateRoot })) recordDiscoveredRepositories(discovery.instances, discovery.composeProjectGit, { isTemporary });
+      forgetThrowawayRepositories({ isTemporary });
       // After recording, so a repository discovered on THIS scan is already in the registry and is
       // counted as running rather than appearing as idle on the poll that first found it.
       const runningIds = runningRepositoryIds(discovery);
@@ -412,7 +418,12 @@ export function printDeveloperRuntimeTable(snapshot) {
 // Register repositories owning running processes into the shared registry (localhost tracking only
 // — NEVER enables Plans, per the discovery/enrollment separation). Best-effort: a registry failure
 // must never break Runtime discovery, so each write is guarded and errors are swallowed.
-function recordDiscoveredRepositories(instances, composeProjectGit = null) {
+//
+// A checkout in a temporary folder never adds a repository. Agent sessions listen on local ports too,
+// so without this every test that starts one in a throwaway folder would leave a repository behind.
+// It still counts as a checkout of a repository that is already known.
+function recordDiscoveredRepositories(instances, composeProjectGit, { isTemporary }) {
+  const known = loadRegistrySafe()?.repositories || {};
   const seen = new Set();
   // A Compose stack resolves a repository and a checkout just as a listener does — from a manual
   // repoPath, from working_dir, or from bind mounts — but its containers are not host processes, so
@@ -442,9 +453,19 @@ function recordDiscoveredRepositories(instances, composeProjectGit = null) {
   for (const project of sources) {
     const repositoryId = project?.repositoryId;
     if (!repositoryId) continue;
+    if (!known[repositoryId] && !isFixtureRepository(repositoryId) && isTemporary(project.projectRoot)) continue;
     const rootKey = `${repositoryId}\0${project.rootId || project.projectRoot || ""}`;
     if (seen.has(rootKey)) continue;
     seen.add(rootKey);
+    // Read here, not taken from the scan: Git details collected after a checkout vanished report "not
+    // a worktree", and a deleted worktree recorded as the main checkout would look like a deleted
+    // repository. Every discovered root had a .git, so one that no longer resolves is being deleted and
+    // is not worth recording. Neither is one whose Git directory is `<common>/worktrees/<name>`, where
+    // Git keeps only linked worktrees, but which does not read as a worktree: Git's record of it is
+    // partly deleted. The path decides that, so it holds at every stage of the deletion.
+    const checkout = project.projectRoot ? resolveGitDir(project.projectRoot) : null;
+    if (project.projectRoot && !checkout) continue;
+    if (checkout && !checkout.isWorktree && path.basename(path.dirname(checkout.gitDir)) === "worktrees") continue;
     try {
       recordRepositoryDiscovery({
         repositoryId,
@@ -454,6 +475,7 @@ function recordDiscoveredRepositories(instances, composeProjectGit = null) {
         evidence: project.identityKind === "git" ? "git-remote" : "cwd-in-git-root",
         confidence: project.confidence || "medium",
         localRoot: project.rootId || null,
+        localRootKind: checkout?.isWorktree ? "worktree" : "clone",
         // The checkout this listener actually ran from. rootId is derived from exactly this path
         // (withRepositoryFields in modules/developer-runtime/discovery.mjs), so the two always agree —
         // recording the path alongside the id is what lets a repository be located when nothing is
@@ -465,6 +487,25 @@ function recordDiscoveredRepositories(instances, composeProjectGit = null) {
       // Registry unavailable/corrupt — Runtime keeps working; the failure surfaces elsewhere
       // (registry errors are reported as a structured health finding).
     }
+  }
+}
+
+// Drop repositories auto-discovery has no reason to remember (see throwawayRepositoryIds).
+// Best-effort like the recording above: a registry that cannot be written costs only this sweep.
+function forgetThrowawayRepositories({ isTemporary }) {
+  try {
+    if (!throwawayRepositoryIds(loadRegistry({ stateRoot }), { isTemporary }).length) return;
+    updateRegistry({
+      stateRoot,
+      // Judged again on the registry being written, which may have changed since the read above.
+      mutate: (registry) => {
+        const ids = throwawayRepositoryIds(registry, { isTemporary });
+        for (const id of ids) forgetRepository(registry, id);
+        return ids.length > 0;
+      },
+    });
+  } catch {
+    // The next refresh tries again.
   }
 }
 

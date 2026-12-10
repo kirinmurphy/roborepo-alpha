@@ -28,7 +28,7 @@ const probe = `
   const IDLE = "git:github.com/example/idle-checkout-fixture";
   const checkout = (name) => {
     const dir = stateRoot + "/" + name;
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir + "/.git", { recursive: true });
     return dir;
   };
   for (const [repositoryId, name] of [[REAL, "alpha"], [IDLE, "idle-checkout-fixture"]]) {
@@ -55,7 +55,7 @@ const probe = `
   };
   const refresh = async () => {
     runtime.clearDeveloperRuntimeSnapshotCache();
-    const snapshot = await runtime.refreshDeveloperRuntimeSnapshot({ discover, refreshGit: async () => {} });
+    const snapshot = await runtime.refreshDeveloperRuntimeSnapshot({ discover, refreshGit: async () => {}, isTemporary: () => false });
     return {
       repositories: snapshot.repositories.map((repository) => repository.repositoryId).sort(),
       projects: snapshot.projects.map((project) => project.repositoryId),

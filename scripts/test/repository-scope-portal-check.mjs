@@ -10,7 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   URL_KEY_PATTERN, defaultRegistry, hideRepository, updateRegistry, upsertRepository, writeRegistry,
-  registerLocalRoot, registerLocalRootPath, rootId,
+  recordDiscovery, registerLocalRoot, registerLocalRootPath, rootId,
 } from "../../modules/repositories/index.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -53,6 +53,8 @@ for (const harness of new Set(rows.map((row) => row.harness))) {
 const registry = defaultRegistry();
 for (const [id, displayName] of [[SHARED, "scope-shared"], [IDLE, "scope-idle"], [MULTI, "scope-ignored"]]) {
   upsertRepository(registry, { id, kind: "git", displayName, providerUrl: `https://github.com/acme/${displayName}` });
+  // Seen now: the spool's sessions are months old, and alone they would age the repository out.
+  recordDiscovery(registry, id, { source: "manual", evidence: "configured-source", confidence: "high" });
 }
 hideRepository(registry, MULTI, { hidden: true });
 
