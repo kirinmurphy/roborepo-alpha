@@ -283,3 +283,33 @@ None: every check in Validation ran and passed.
 - Decision: approved
 - Reviewed implementation commit: a7e9952cf5bff3834a6aa3ef85876fc296b09037
 - Confirmed by: human
+
+## Completion summary
+
+`/plan-execute` and `/plan-review` no longer stop their Validation Loops at a fixed eight passes. A
+loop runs up to 8 passes as before, continues past 8 only while the previous pass still found a
+`blocking` `fix` finding, and never runs past 12. A requirement that draws a `blocking` finding on
+three consecutive passes is held as a question for the user while the loop keeps validating
+everything else. Both skills, their references, the user guide, the internal deferred-topics note,
+the rendered `plan-execute` commands, and the skill checks say the same. Landed in main through
+kirinmurphy/roborepo-alpha#147.
+
+## Verification
+
+- Landed: main ef471d7c577768395b42f99cf8bf53ffc211adc6 (merge of kirinmurphy/roborepo-alpha#147);
+  `roborepo plans landed` found it absorbs the branch tip with no tree change.
+- Absorbing commit: ef471d7c577768395b42f99cf8bf53ffc211adc6
+- Approved commit: a7e9952cf5bff3834a6aa3ef85876fc296b09037 (human); approval fresh, branch tip
+  equals the approved commit, no authored commits after it.
+- Gate: CI push run 48637864366 on main at ef471d7c passed on all three legs (check ubuntu-latest,
+  check macos-latest, windows-installer).
+- Focused checks on main at ef471d7c, 2026-12-10: `node scripts/test/plan-suite-skills-check.mjs`
+  → ok; `node scripts/cli/main.mjs skill render-commands --check` → 0 files changed;
+  `npm run check:prose` → 5/5 passed. The plan's stale-wording search finds no remaining fixed-cap
+  wording; its remaining hits are the new limits and the three unrelated caps the plan names.
+- Docs of record checked against the landed code: `docs/user/guides/plan/lifecycle/plan-suite.md`
+  (both walkthroughs state the soft limit, ceiling, and held requirement) and
+  `docs/internal/plan-suite-deferred-topics.md` (Validator loop entry records the adaptive rule).
+- Implementation review at close: every acceptance criterion matches the landed skill and reference
+  text; no findings.
+- Not verified: nothing.
