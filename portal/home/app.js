@@ -165,8 +165,10 @@ async function refresh({ force = false } = {}) {
     nextPlanActions = await loadNextPlanActions(overview);
     homeAutoDiscoveryEnabled = overview.autoDiscovery?.enabled === true;
     setHomeSyncStatus(overview.sync?.state || "synced");
-    scheduleSyncRefresh(overview.sync?.state);
-    const version = JSON.stringify([overview, [...nextPlanActions]]);
+    // `pullRequestsRefreshing` only says when to ask again, so it never redraws the cards by itself.
+    const { pullRequestsRefreshing, ...shown } = overview;
+    scheduleSyncRefresh(overview.sync?.state === "syncing" || pullRequestsRefreshing === true);
+    const version = JSON.stringify([shown, [...nextPlanActions]]);
     const hasActiveControl = !force && (content.contains(document.activeElement) || content.querySelector("details[open], .menu-button-panel, [data-menu]:not([hidden]), [data-hover-panel]:not([hidden])") || document.querySelector("dialog[open]"));
     if (version !== renderedVersion && !hasActiveControl) {
       const known = overview.repositories.length > 0;
@@ -217,9 +219,9 @@ function setHomeSyncStatus(state) {
   homeSyncStatus.querySelector("[data-slot=text]").textContent = labels[state] || labels.syncing;
 }
 
-function scheduleSyncRefresh(state) {
+function scheduleSyncRefresh(stillReading) {
   clearSyncRefresh();
-  if (state !== "syncing") return;
+  if (!stillReading) return;
   syncRetryTimer = setTimeout(() => {
     syncRetryTimer = null;
     refresh();

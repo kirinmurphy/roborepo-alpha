@@ -95,6 +95,7 @@
     "portal-surface-layers-check.mjs",
     "repositories-sources-check.mjs",
     "repository-overview-check.mjs",
+    "repository-pull-requests-check.mjs",
     "repository-scope-check.mjs",
     "repository-scope-portal-check.mjs",
     "repository-agent-config-check.mjs",

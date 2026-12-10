@@ -42,10 +42,10 @@ try {
   assert.throws(() => makeFakeProvider({ manifest: { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "branch-protection"] } }), /requires adapters\.branchProtection to be an object/);
   const { setupOnlyWarnings: _setupOnly, ...withoutSetupOnly } = fakeAgentIdentity;
   assert.throws(() => makeFakeProvider({ adapters: { agentIdentity: withoutSetupOnly } }), /requires adapters\.agentIdentity\.setupOnlyWarnings to be a Set/);
-  // Review requests read a pull request's conversation and post to it, and a post-merge wrap-up
+  // Home reads every worktree branch's pull request. Review requests read a pull request's conversation and post to it, and a post-merge wrap-up
   // finds the merged pull request, reads its commit's CI, and deletes its branch.
   const pullRequestManifest = { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] };
-  for (const method of ["readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch"]) {
+  for (const method of ["readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch", "branchStatuses"]) {
     const { [method]: _missing, ...pullRequests } = githubProvider.adapters.pullRequests;
     assert.throws(() => makeFakeProvider({ manifest: pullRequestManifest, adapters: { pullRequests } }),
       new RegExp(`requires adapters\\.pullRequests\\.${method} to be a function`));
