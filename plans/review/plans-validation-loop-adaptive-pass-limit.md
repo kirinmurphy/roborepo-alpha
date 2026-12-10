@@ -259,8 +259,9 @@ None: every check in Validation ran and passed.
 - [x] The user guide says a plan with a held requirement stays active, without the case of a plan already in review — fixed (c2b562bd)
 - [x] `validation-loop.md` says a held requirement needs "not a fourth fix", but only two fixes are tried — fixed (c2b562bd)
 - [x] `/plan-review` does not recognize a requirement `/plan-execute` already held, so it can fix it again before the user answers (`plan-review/SKILL.md`, step 5) — fixed in review (359f4814)
-- [ ] `/plan-execute` on a plan in `review/` is told to fix every unchecked finding, including a held one the user has not answered (`plan-execute/SKILL.md`, Review Findings)
-- [ ] A hold made by `/plan-review` is not saved with its passes and attempted fixes, so a later run can lose it (`plan-review/SKILL.md`, step 5)
+- [x] `/plan-execute` on a plan in `review/` is told to fix every unchecked finding, including a held one the user has not answered (`plan-execute/SKILL.md`, Review Findings) — fixed in review (f38678f9)
+- [x] A hold made by `/plan-review` is not saved with its passes and attempted fixes, so a later run can lose it (`plan-review/SKILL.md`, step 5) — fixed in review (f38678f9)
+- [ ] `/plan-review` never says the user's answer ends a hold, so an answered requirement can stay held (`plan-review/SKILL.md`, steps 5 and 6b)
 
 ### Verification
 - Validation: clean on pass 3 at c2b562bd (fresh-context subagents), after the user changed the rule to hold a failing requirement while the loop continues. The passes reviewed the whole diff, including the earlier commits. Two optional `note` items were left as they are.
