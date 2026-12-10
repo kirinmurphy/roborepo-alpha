@@ -16,6 +16,7 @@
 // all read the same output, so the sentence can't drift between surfaces.
 
 import { clipText, formatCount } from "./telemetry-format.mjs";
+import { repeatedPhrase } from "./telemetry-analysis/loops.mjs";
 
 const SEVERITY_RANK = { high: 0, warn: 1, info: 2 };
 
@@ -48,7 +49,7 @@ export function deriveSessionFindings({ sessionId, spikes = [], loops = [], read
     out.push({
       kind: "session_loop",
       severity: "high",
-      summary: `${l.tool} ran the same call ${l.max_repeat}× in a row, re-spending tokens for the same answer.`,
+      summary: `${l.tool} ${repeatedPhrase(l.repeated)} ${l.max_repeat}× in a row, re-spending tokens on each repeat.`,
       detail: `${formatCount(l.wasted_tokens || 0)} tokens spent on repeat calls${l.context?.title ? ` · while working on "${clipText(l.context.title, 60)}"` : ""}`,
       hint: l.hint || null,
       section_key: "loops",

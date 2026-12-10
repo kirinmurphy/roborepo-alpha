@@ -20,6 +20,8 @@ export function detectLoops(captures, sessionsById, ledger) {
     const wasted = repeats.reduce((sum, event) => sum + (event.delta_tokens || 0), 0);
     for (const event of repeats) ledger.add(event, "loops", event.delta_tokens || 0);
     const tool = toolLabel(best.calls[0]);
+    // A file read is matched by its file only, so repeated reads may cover different parts of it.
+    const repeated = best.calls[0].tool.command_hash ? "command" : "file";
     loops.push({
       session_id: events[0].session_id || "unknown",
       repo: events[0].repo?.label ?? "unknown",
@@ -28,11 +30,16 @@ export function detectLoops(captures, sessionsById, ledger) {
       max_repeat: best.calls.length,
       ts: best.calls[0].ts,
       wasted_tokens: wasted,
-      hint: `${tool} ${best.calls[0].tool.command_hash ? "ran the same command" : "read the same file"} ${best.calls.length}× in a row — reuse the first result, or change the call before repeating it`,
+      repeated,
+      hint: `${tool} ${repeatedPhrase(repeated)} ${best.calls.length}× in a row — reuse the first result, or change the call before repeating it`,
       context: sessionContext(events[0], sessionsById),
     });
   }
   return loops.sort((a, b) => b.max_repeat - a.max_repeat);
+}
+
+export function repeatedPhrase(repeated) {
+  return repeated === "file" ? "was called on the same file" : "ran the same command";
 }
 
 function toolLabel(event) {
