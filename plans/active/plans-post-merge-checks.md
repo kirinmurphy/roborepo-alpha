@@ -1,6 +1,6 @@
 ---
 id: gdmeoy8y
-next_action: Run /plan-execute on this plan to build the shared post-merge step, the plan section for post-merge checks, and the close rules that use them.
+next_action: Run /plan-execute to finish the validation loop and hand off the pull request; the code, skills, and docs are built and committed.
 blocked_by: []
 depends_on: []
 related: [1byrqfpb, qkbk9i19, ej2anntt, w4n8tq2d, h7c3pz5k, r39y8kgu, 5c9yallm, b0i6t311]
@@ -262,39 +262,39 @@ completed plan has a `## Post-merge checks` section, so the new rule needs no su
 
 ### Delivery
 
-- [ ] Move the post-merge step out of `wrapUp()` into a function in
+- [x] Move the post-merge step out of `wrapUp()` into a function in
       `modules/delivery/post-merge-commands.mjs`, and share the target, merge, landing, and CI steps
       between the two commands.
-- [ ] Add `roborepo delivery post-merge`: handler in `scripts/cli/delivery.mjs` and definition
+- [x] Add `roborepo delivery post-merge`: handler in `scripts/cli/delivery.mjs` and definition
       `manifests/platform/cli/command-definitions/delivery/post-merge.command.json`.
-- [ ] Remove the `post-merge` step from `wrap-up`'s steps, report, and command description.
-- [ ] Guard the new command: both `POLICY_GUARDED_COMMANDS` lists, the two matching changes and the
+- [x] Remove the `post-merge` step from `wrap-up`'s steps, report, and command description.
+- [x] Guard the new command: both `POLICY_GUARDED_COMMANDS` lists, the two matching changes and the
       ask's wording in `classifyPolicyApply`, the new behavior in `agent-permissions.json`, and the `guarded-delivery` description. Re-render with
       `node scripts/build/render-agent-permissions.mjs`.
 
 ### Plan rules
 
-- [ ] Parser: turn `notTestedEntries` in `modules/plan-suite/index.mjs` into a reader for any exact
+- [x] Parser: turn `notTestedEntries` in `modules/plan-suite/index.mjs` into a reader for any exact
       level-2 checkbox section; add `postMerge` to the parsed plan, the empty-plan fallback, and
       `scripts/cli/mock-home.mjs`, and `postMergeOpen` to the plan record.
-- [ ] Findings: add both codes to `modules/plan-suite/findings.mjs`, quoting the entries.
-- [ ] Policy: apply the validator rules above in `modules/plan-suite/lifecycle-policy.mjs`.
-- [ ] Gates: update `openTasks`, the name of preflight check 2, and `observedFinding` in
+- [x] Findings: add both codes to `modules/plan-suite/findings.mjs`, quoting the entries.
+- [x] Policy: apply the validator rules above in `modules/plan-suite/lifecycle-policy.mjs`.
+- [x] Gates: update `openTasks`, the name of preflight check 2, and `observedFinding` in
       `modules/plan-suite/review-gates.mjs`; add the unexplained code to the `active` set of
       `TOLERATED` in `modules/plan-suite/transition.mjs`.
 
 ### Skills and docs
 
-- [ ] `merged-pr-wrapup`: the close order, the new command and its refusals, settling a check, and the
+- [x] `merged-pr-wrapup`: the close order, the new command and its refusals, settling a check, and the
       combined safe-to-archive rule.
-- [ ] `quick-change-close`: finding the session's checks, holding cleanup, and the skill description.
-- [ ] `plan-close`: load `merged-pr-wrapup` at the start instead of at step 9; add the two steps,
+- [x] `quick-change-close`: finding the session's checks, holding cleanup, and the skill description.
+- [x] `plan-close`: load `merged-pr-wrapup` at the start instead of at step 9; add the two steps,
       refusal reporting, boundaries, and the already-closed retry; update `references/verdict.md`.
-- [ ] `plan-write` (`references/plan-schema.md`, `workflow-validate.md`, `lifecycle.md`),
+- [x] `plan-write` (`references/plan-schema.md`, `workflow-validate.md`, `lifecycle.md`),
       `plan-promote`, `plan-execute`, and `plan-review`.
-- [ ] `implementation-review`: its rubric judges `Needs the merge:` reasons, and does not report an
+- [x] `implementation-review`: its rubric judges `Needs the merge:` reasons, and does not report an
       open, explained post-merge check as missing work.
-- [ ] Update the docs under Documentation impact.
+- [x] Update the docs under Documentation impact.
 
 Each task adds or updates its tests from Validation in the same commit.
 
@@ -365,6 +365,15 @@ The skill files that state these rules are listed under Implementation plan.
 - 2026-12-09: The guard asks when `delivery post-merge` is chained with another command, or
   `roborepo update` with `update-main`. Instead of:
   only a skill instruction to run it alone, which an agent could miss.
+- 2026-12-09: The steps both delivery commands share (target, merge, landing, CI, and the report) live
+  in their own module, `modules/delivery/merged-change.mjs`. Instead of: leaving them in
+  `wrap-up.mjs`, where the post-merge command would load the cleanup code it must never run.
+- 2026-12-09: `wrap-up`'s text report says the session is safe to archive only if the post-merge
+  commands and checks are done too. Instead of: the old unconditional line, which it can no longer
+  know to be true.
+- 2026-12-09: The guard's "only on its own" rule reads which programs a shell call launches, including
+  inside `sh -c` and substitutions. Instead of: matching text, which would stop a search for the
+  command's name.
 
 ## Alternatives considered
 
