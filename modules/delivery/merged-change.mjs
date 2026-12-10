@@ -1,6 +1,6 @@
 // What `roborepo delivery post-merge` and `roborepo delivery wrap-up` share: which merged branch or
 // plan a run is about, the proof that it merged and landed, CI for the merged commit, and the report
-// both print. Neither command acts on anything until these steps pass.
+// both print. Neither command runs a repo's commands or removes anything until these steps pass.
 import fs from "node:fs";
 import path from "node:path";
 import { forgeProviderById, providerForRemoteUrl } from "../forge/index.mjs";

@@ -2093,14 +2093,23 @@ function askSeparateCall(command, other) {
   return { decision: 'ask', reason: `roborepo: ${detail}. ${instead}`, refusal: { lead: `roborepo: ${detail}`, scope: '', instead } }
 }
 
-// Every simple command `text` runs, as the launched program's name and its arguments, including those
-// in substitutions, subshells, and scripts handed to a shell.
+// `words` with a redirect glued to a word (`update>log`) cut into its own word.
+function withRedirectsSplit(words) {
+  return words.flatMap((word) => {
+    const at = word.search(/[<>]/)
+    return at > 0 && !/^\d+$/.test(word.slice(0, at)) ? [word.slice(0, at), word.slice(at)] : [word]
+  })
+}
+
+// Every simple command `text` runs, as the launched program's name and its arguments without
+// redirects, including those in substitutions, subshells, and scripts handed to a shell. Scripts are
+// read from the words as written: a here-string (`bash <<< '…'`) is a redirect too.
 function launchedCommands(text) {
   return splitCommands(exposeNestedCommands(withoutComments(text))).flatMap((raw) => {
-    const words = withoutRedirects(raw)
+    const words = withoutRedirects(withRedirectsSplit(raw))
     if (!words.length || words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return []
     const at = launchedProgram(words)
-    return [[programName(words[at]), ...words.slice(at + 1)], ...launchScripts(words, at).flatMap(launchedCommands)]
+    return [[programName(words[at]), ...words.slice(at + 1)], ...launchScripts(raw, launchedProgram(raw)).flatMap(launchedCommands)]
   })
 }
 

@@ -265,6 +265,7 @@ try {
         "roborepo delivery post-merge --branch feature/x --json",
         "roborepo delivery post-merge --plan abc12345 2>&1",
         "roborepo delivery post-merge --plan abc12345 &> out.txt",
+        "roborepo delivery post-merge --plan abc12345>out.txt",
         'grep -rn "roborepo delivery post-merge" docs | head',
         "cd /repo && roborepo delivery wrap-up --branch plans-post-merge-checks",
         "cd /repo && roborepo delivery wrap-up --branch post-merge",
@@ -283,6 +284,11 @@ try {
         ["roborepo delivery update-main && roborepo update", "roborepo update"],
         ["roborepo delivery wrap-up --branch x && roborepo update", "roborepo update"],
         ["roborepo plans sync-base --base main; roborepo update", "roborepo update"],
+        ["roborepo delivery update-main>/dev/null; roborepo update", "roborepo update"],
+        ["roborepo delivery update-main && roborepo update>update.log 2>&1", "roborepo update"],
+        ["roborepo delivery> log.txt wrap-up --branch x; roborepo update</dev/null", "roborepo update"],
+        ["roborepo delivery update-main && roborepo delivery post-merge>/dev/null --branch x", "roborepo delivery post-merge"],
+        ["bash <<< 'roborepo delivery update-main; roborepo update'", "roborepo update"],
       ]) {
         const answer = guard(hook, command);
         assert.equal(answer.permissionDecision, hook === HOOKS.codexPush ? "deny" : "ask", `stops ${command}`);
