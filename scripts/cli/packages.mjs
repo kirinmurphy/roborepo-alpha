@@ -1103,6 +1103,41 @@ async function removePackageComponents(pkg, { dryRun = false, partial = false } 
   return leftInPlace;
 }
 
+// Take every applied package's hooks, hook scripts, config settings, and MCP servers out of the live
+// harness files, for uninstall, or for one harness when `harness` names it. Each package is undone
+// from the copy recorded when it was applied, so this also reaches one that has left the catalog.
+// Skills, commands, and rules are swept by their own uninstall steps.
+export function removeAppliedPackageRegistrations({ dryRun = false, harness = null } = {}) {
+  const catalog = loadPackageCatalog({ includeUnavailable: true });
+  const ids = [...new Set([...effectiveEnabledIds(catalog), ...readAppliedPackageIds()])].reverse();
+  for (const id of ids) {
+    const pkg = registrationsForRetiredPackage(id) ?? catalog.find((entry) => entry.id === id);
+    for (const component of pkg?.components ?? []) {
+      if (!REGISTERED_COMPONENT_TYPES.has(component.type)) continue;
+      if (harness && component.type !== "mcp" && component.harness !== harness) continue;
+      try {
+        removeRegistration(pkg, component, { dryRun, harness });
+      } catch (error) {
+        console.warn(`  warn: ${id} left a ${component.type} entry in place: ${error.message}`);
+      }
+    }
+  }
+}
+
+function removeRegistration(pkg, component, { dryRun, harness }) {
+  if (component.type === "config-patch") {
+    if (fs.existsSync(rootConfigActive[component.harness])) removeConfigPatches(pkg, component, { dryRun });
+  } else if (component.type === "mcp") {
+    if (!harness) removeMcpPreset(component.preset, dryRun);
+    else for (const provider of configFileMcpProviders()) if (provider.id === harness) removeConfigFileMcp(provider, component.preset, { dryRun });
+  } else {
+    const fragment = component.fragment || JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8"));
+    const target = hookFilePath(component.harness, { rootConfigPath: rootConfigActive[component.harness] });
+    if (target && fs.existsSync(target)) unmergeHooksFrom(component.harness, target, fragment, { dryRun });
+    if (component.scripts?.length) removeHookScripts(component.harness, component.scripts, repoRoot, { dryRun });
+  }
+}
+
 // --------------------------------------------------------------------------- service component
 //
 // A service component delegates to a registered async handler that owns the feature's bespoke

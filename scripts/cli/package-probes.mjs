@@ -326,7 +326,7 @@ function packageStatus({ desired, components }) {
 
 // `effectiveIds` is for callers probing a subset of the catalog: the subset cannot see a selected
 // root outside it, so a dependency that root requires would read as not desired.
-export function buildPackageLiveState(packages, { hookRecords = null, effectiveIds = effectiveEnabledIds(packages) } = {}) {
+export function buildPackageLiveState(packages, { hookRecords = null, isInstalled = harnessInstalled, effectiveIds = effectiveEnabledIds(packages) } = {}) {
   const enabledIds = new Set(effectiveIds);
   const settings = readJson(CLAUDE_SETTINGS, {});
   const telemetryState = readJson(path.join(telemetryDir, "state.json"), null);
@@ -339,7 +339,7 @@ export function buildPackageLiveState(packages, { hookRecords = null, effectiveI
     for (const component of pkg.components || []) {
       // A harness this machine does not have receives nothing (applyPackageComponents skips it),
       // so its components are not part of the package's state here.
-      if ((component.type === "hooks" || component.type === "config-patch") && !harnessInstalled(component.harness)) continue;
+      if ((component.type === "hooks" || component.type === "config-patch") && !isInstalled(component.harness)) continue;
       const componentDesired = baseDesired;
       if (component.type === "rules") components.push(probeRules(component, componentDesired));
       else if (component.type === "command") components.push(probeCommand(component, componentDesired));

@@ -2052,12 +2052,16 @@ const POLICY_ENTRIES = [
   'globals/system/safeguards',
   'globals/harnesses/claude/hooks',
   'globals/harnesses/codex/hooks',
+  'globals/harnesses/opencode/plugin',
   'globals/harnesses/claude/hooks-claude.json',
   'globals/harnesses/codex/hooks-codex.json',
+  'globals/harnesses/opencode/hooks-opencode.json',
   'generated/claude/settings.json',
   'generated/codex/config.toml',
   'generated/codex/hooks.json',
   'generated/codex/rules',
+  'generated/opencode/opencode.json',
+  'generated/opencode/hooks.json',
 ]
 const POLICY_GUARDED_COMMANDS = [['roborepo', 'update']]
 

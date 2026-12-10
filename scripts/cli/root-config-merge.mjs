@@ -296,6 +296,45 @@ function permissionBlockTables(localText) {
     .filter((header) => header && ownedTable(header.replace(/^\[+\s*|\s*\]+$|"/g, ""))));
 }
 
+// The reverse of mergeCodexConfig, for uninstall and `harness withdraw`: the config as it was before
+// install (`original`, or null) plus every line of the current file RoboRepo would not have written.
+// `ours` holds the texts RoboRepo renders for this file. "" when nothing is left.
+export function withdrawCodexConfig(currentText, { ours, original = null }) {
+  const owned = new Map();
+  const ownedComments = new Set();
+  for (const section of ours.flatMap((text) => splitTomlSections(text))) {
+    const statements = owned.get(section.header) ?? new Set();
+    for (const { key, lines } of tomlStatements(section.lines)) {
+      if (key) statements.add(lines.join("\n").trim());
+      else if (lines[0].trim().startsWith("#")) ownedComments.add(lines[0].trim());
+    }
+    owned.set(section.header, statements);
+  }
+  const kept = [];
+  for (const section of splitTomlSections(withoutPermissionBlock(currentText))) {
+    const body = tomlStatements(section.lines.slice(section.header ? 1 : 0))
+      .filter(({ key, lines }) => (key ? !owned.get(section.header)?.has(lines.join("\n").trim()) : !ownedComments.has(lines[0].trim())))
+      .flatMap(({ lines }) => lines);
+    while (body.length && !body.at(-1).trim()) body.pop();
+    while (body.length && !body[0].trim()) body.shift();
+    // A table the person left empty stays; one that held only RoboRepo's keys goes with them.
+    if (!body.length && (!section.header || owned.has(section.header))) continue;
+    kept.push([...(section.header ? [section.lines[0]] : []), ...body].join("\n"));
+  }
+  const rest = kept.length ? `${kept.join("\n\n")}\n` : "";
+  if (original === null) return rest;
+  if (!rest) return original;
+  const result = mergeCodexConfig(original, rest);
+  const squeeze = (text) => text.split(/\r?\n/).filter((line) => line.trim()).join("\n");
+  return squeeze(result) === squeeze(original) ? original : result;
+}
+
+function withoutPermissionBlock(text) {
+  const start = text.indexOf(PERMISSION_BLOCK_BEGIN);
+  const finish = text.indexOf(PERMISSION_BLOCK_END);
+  return start === -1 || finish < start ? text : `${text.slice(0, start)}${text.slice(finish + PERMISSION_BLOCK_END.length)}`;
+}
+
 // Split at value boundaries, not physical lines. Brackets and table-looking lines inside quoted
 // strings are data; comments cannot open or close an array. Refuse incomplete values before a
 // caller writes anything. This is a lexical boundary check, not a general TOML schema validator.

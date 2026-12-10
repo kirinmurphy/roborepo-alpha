@@ -421,11 +421,12 @@ the permission render fills the rest (`opencodePluginOptions`).
 | OpenCode event | What the plugin does |
 | --- | --- |
 | `tool.execute.before` | Records the call id and tool, for `external_directory`; runs sidecar `PreToolUse` hooks |
-| `shell.create.before` | Adds `options.env` to the shell; runs sidecar `ShellRewrite` hooks (the minimizer) with `Bash` input and applies `updatedInput.command`, or stops the command on a `deny`; records the command and folder for the permission check that follows |
+| `shell.create.before` | Adds `options.env` to the shell; runs sidecar `ShellRewrite` hooks (the minimizer) with `Bash` input and applies `updatedInput.command`, or stops the command on a `deny`; swaps `shell` for a wrapper that hides secret files (below); records the command and folder for the permission check that follows |
 | `permission.evaluate` `shell` | The core's push decision on the whole command, then the guarded-request conditions below |
-| `permission.evaluate` `read`, `edit` | Only refuses: a file a denied row names (by its real path, so a link does not pass), a core `deny` or `ask`, and a write the core leaves alone inside the repo (`opencode.json(c)`, `.opencode/`, `.git/`). A core `allow` means "inside the repo", not permission, so an ask OpenCode or the person set stands |
+| `permission.evaluate` `read`, `edit` | Only refuses: a file a denied row names (by its real path, so a link does not pass), a core `deny` or `ask`, and a write the core leaves alone inside the repo (`opencode.json(c)`, `.opencode/`, `.git/`), an edit of an existing secret file (an edit shows its text, a patch can move it), and a change to the repo folder itself. A core `allow` means "inside the repo", not permission, so an ask OpenCode or the person set stands |
 | `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
-| `tool.execute.after` | Sidecar `PostToolUse` hooks |
+| `permission.evaluate` `grep` | Refuses a search of one secret file or folder |
+| `tool.execute.after` | Drops matches in secret files from a `grep` result; sidecar `PostToolUse` hooks |
 | `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |
 | `session.experimental.idle` | Sidecar `Stop` (not for background sessions) |
 
@@ -443,8 +444,31 @@ variables, so a core `ask` is a `deny` and the bot check reads the agent shell's
 | --- | --- |
 | `git push` | The core allowed it (a verified push with `core.hooksPath` pointing at `roborepo/git-hooks` in the shell variables) |
 | `gh` writes (`post-to-github`) | The shell variables carry the identity package's full set: `GIT_CONFIG_KEY_1=include.path` and its value, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN` |
-| `rm`, `git rm` | Every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused |
+| `rm`, `git rm` | Every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused. So is the repo's own folder, a folder that holds it, and anything in its `.git` |
 | Any of these beside another command | Never, except `cd` beside a push or `gh`; a delete after a `cd` is refused, because its paths move |
+
+**Secret files.** `secret-files.mjs` keeps the files of denied `Read` rows (`options.deniedFiles.read`,
+`secretFolders`) out of agent shells. OpenCode builds a shell's arguments from the shell's file name and
+runs its permission check on the command text, so the plugin changes only `event.shell`, to a wrapper
+with the same file name in `roborepo/shells/<hash>/`, and the check still sees the command as written.
+
+| `method` | Wrapper | Notes |
+| --- | --- | --- |
+| `sandbox-exec` | A Seatbelt profile: allow everything, deny `file-read-data`, `file-write-unlink`, and `file-link` on these files | Seatbelt checks a rename as an unlink, so both are denied, except to `/bin/rm`. Parents of credential folders cannot be moved. `/usr/bin/ssh` alone may read `~/.ssh` |
+| `bwrap` | `--dev-bind / /`, `--tmpfs` over credential folders, `/dev/null` over each secret file in the repo, listed at each command | bubblewrap covers paths, not patterns |
+| `names` | None | The fallback: `namedSecret` refuses a command whose text names such a file |
+
+Setup tries the wrapper once and records the method as `secretFiles` in `status.json`; doctor warns on
+`names`. A plain `git` transfer or `gh` command alone (`usesSignIn`) keeps `~/.ssh` and the keychain
+readable on macOS and runs without bubblewrap on Linux, as those commands run outside Claude's sandbox.
+`publicFiles` re-allows certificate bundles the `*.pem` pattern hides. OpenCode runs ripgrep itself, outside
+any agent shell, so `grep` results are filtered afterwards, without saying that anything was dropped: a
+count would let an agent guess a secret piece by piece. A result of an unknown shape is withheld.
+`scripts/test/opencode-secret-files-check.mjs` runs real shells against dummy secrets where it can.
+
+**Own rules.** `own-rules.mjs` tells RoboRepo's `permissions` and `policies` entries from the person's by
+hashes in `options.renderedRules`. OpenCode applies the last match in both lists, so the person's
+`permissions` go last, and RoboRepo's `policies`, which are all denies, go last.
 
 **Failures.** A safeguards folder that cannot load, a core that crashes, runs past its limit, or
 prints no decision, and a throw inside `permission.evaluate` all deny. A sidecar hook that cannot

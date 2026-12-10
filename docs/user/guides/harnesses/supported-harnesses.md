@@ -160,14 +160,50 @@ What is different about OpenCode:
 - **Keep `opencode.json` plain JSON.** OpenCode accepts comments, but RoboRepo cannot rewrite them;
   it leaves a file with comments or trailing commas unchanged and says so. An `opencode.jsonc`
   beside it gets a warning, since OpenCode reads both.
-- **Credential files are refused to file tools, not to every command.** OpenCode has no shell sandbox,
-  so the denied files (`.env`, SSH keys, and the rest) are blocked for its read tool, while a shell
-  command such as `cat .env`, or its search tool, can still reach them.
+- **Your own permission rules stay.** `permissions` and `policies` you write in `opencode.json` survive
+  every install and update. Your `permissions` win over RoboRepo's, so an `allow` of yours can turn off
+  one of its prompts. RoboRepo's hard denies hold whatever you allow.
+- **Agents may not delete the repo folder or anything in `.git`.** The plugin refuses an `rm` that
+  reaches them.
+- **Secret files are hidden from agents.** `.env` files, private keys, and credential folders such as
+  `~/.ssh` and `~/.aws` are blocked for OpenCode's file and search tools and for every program an agent's
+  shell starts. See [Secret files in OpenCode](#secret-files-in-opencode).
 - **Session titles** follow the plan stage on the first plan command in a session. Once OpenCode has
   titled a session itself, RoboRepo leaves that title alone.
 - **The Claude Agent route is not yet verified live.** OpenCode's source gives Claude Code only
   OpenCode's own tools, so every call passes through OpenCode's permissions and the plugin; a live
   session through `claude-agent` has not been run yet.
+
+### Secret files in OpenCode
+
+OpenCode has no shell sandbox of its own, so RoboRepo starts each agent shell under one that only hides
+secret files. Nothing else is restricted.
+
+| System | How files are hidden | What is hidden |
+| --- | --- | --- |
+| macOS | `sandbox-exec`, built in | Every file the rule names, anywhere on the disk |
+| Linux with bubblewrap (`bwrap`) | Covered by empty files | The current repo (except `node_modules`) and the credential folders |
+| Linux without it, Windows | Not hidden: a command that names one is refused | A script that opens the file itself can still read it. `roborepo doctor --installed` warns |
+
+What you may notice:
+
+- A program that loads `.env` (a dev server, `docker compose`) fails in an agent's shell with "Operation
+  not permitted". Run it yourself.
+- On macOS only `rm` can delete a hidden file. `npm ci` fails when an installed package ships a `.pem`
+  file; run `rm -rf node_modules` first.
+- On macOS, programs that start a sandbox of their own (`swift build`, Codex) fail inside an agent's shell.
+- A plain `git push`, `pull`, `fetch`, `clone`, or `gh` command, alone on its line, can use your saved
+  sign-in. In a longer command only Git over SSH can, on macOS.
+
+What is still exposed:
+
+- Secrets that are not in those files: environment variables, or a `.env` committed to Git.
+- A copy or hard link of a secret file that already has another name.
+- An agent that sets out to get around this: by handing a key to `ssh` as its config file, changing
+  Git's settings before a plain `git fetch`, or asking a program outside its shell (Docker, OpenCode's own
+  service) to read the file.
+
+To turn this off, set "Read credential files" to allow in RoboRepo's permissions.
 
 ## Commands
 

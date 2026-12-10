@@ -18,6 +18,7 @@ import { stubAdapterGroups } from "../stub-adapter.mjs";
 import { hookRecordsFromFile, mergeRootConfigHooks, unmergeRootConfigHooks } from "../root-config-hooks.mjs";
 import { resolveHarnessPath } from "../paths.mjs";
 import { mergeHooksMap } from "../hooks-merge.mjs";
+import { withdrawJsonConfig } from "../config-withdraw.mjs";
 import { mergeClaudeSettings, normalizeRootConfigContent } from "../../cli/root-config-merge.mjs";
 import { claudeManagedRules, renderClaudeSettings, resolveBehaviors } from "../permissions-render.mjs";
 import { claudeSandboxSettings } from "./sandbox-settings.mjs";
@@ -119,6 +120,7 @@ export const claudeProvider = defineHarnessProvider({
     rootConfig: {
       merge: (repoText, localText) => mergeClaudeSettings(repoText, localText),
       render: (content) => normalizeRootConfigContent("claude", content),
+      withdraw: withdrawJsonConfig,
     },
     configEdit: jsonConfigEdit,
     // Agent shells read settings.json's `env`.

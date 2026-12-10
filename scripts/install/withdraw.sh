@@ -61,6 +61,7 @@ if [[ "${dry_run}" -eq 0 && "${assume_yes}" -eq 0 ]]; then
 fi
 
 echo "withdraw: ${harness_id}"
+remove_package_registrations "${harness_id}"
 
 while IFS=$'\t' read -r _h kind src_rel home_abs flags; do
   case "${kind}" in
@@ -91,6 +92,7 @@ while IFS=$'\t' read -r id home_path _present _display_name _root_config_path _c
   [[ -z "${home_path}" ]] && continue
   remove_skill_links "${home_path}/skills"
   remove_trusted_git_hooks "${home_path}"
+  remove_empty_harness_dirs "${home_path}"
 done < <(harness_detected_rows)
 
 echo "withdraw complete: ${harness_id}"

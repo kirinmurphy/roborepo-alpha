@@ -17,6 +17,7 @@ import { resolveHarnessPath } from "../paths.mjs";
 import { stubAdapterGroups } from "../stub-adapter.mjs";
 import { isHooksMap, mergeHooksMap, unmergeHooksMap } from "../hooks-merge.mjs";
 import { hookRecordsFromFile } from "../root-config-hooks.mjs";
+import { withdrawJsonConfig } from "../config-withdraw.mjs";
 import {
   addOpencodeMcpServer,
   listOpencodeMcpServers,
@@ -26,6 +27,7 @@ import {
   removeOpencodeMcpServer,
   renderOpencodeRules,
   roborepoPluginIndex,
+  withoutRoborepoRules,
   AGENT_SHELL_ENV_KEY,
 } from "./config.mjs";
 import { opencodePermissionLists, opencodePluginOptions } from "./permissions.mjs";
@@ -150,6 +152,7 @@ export const opencodeProvider = defineHarnessProvider({
     rootConfig: {
       merge: (repoText, localText) => mergeOpencodeConfig(repoText, localText),
       render: (content) => content,
+      withdraw: (current, options) => withdrawJsonConfig(current, { ...options, prepare: withoutRoborepoRules }),
     },
     configEdit: opencodeConfigEdit,
     // Agent shells get the environment the RoboRepo plugin adds from its own options.

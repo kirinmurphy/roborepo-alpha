@@ -34,6 +34,8 @@ if [[ "${check_clean}" -eq 1 ]]; then
 fi
 
 stop_cli_processes
+remove_package_registrations
+remove_repo_hooks
 
 while IFS=$'\t' read -r _h kind src_rel home_abs flags; do
   case "${kind}" in
@@ -58,9 +60,12 @@ while IFS=$'\t' read -r _id home_path _present _display_name _root_config_path _
   [[ -z "${home_path}" ]] && continue
   remove_skill_links "${home_path}/skills"
   remove_trusted_git_hooks "${home_path}"
+  remove_empty_harness_dirs "${home_path}"
 done < <(harness_detected_rows)
 
 remove_file_if_repo_symlink "${HOME}/.local/bin/roborepo" "${repo_root}/bin/roborepo"
+remove_empty_dir "${HOME}/.local/bin"
+remove_empty_dir "${HOME}/.local"
 remove_shell_wiring
 
 state_file="$(cli_state_file)"

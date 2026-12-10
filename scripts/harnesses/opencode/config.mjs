@@ -81,6 +81,17 @@ export function renderOpencodeRules(text, lists, options, { warn = (message) => 
   return render(config);
 }
 
+// The config without RoboRepo's plugin entry and the rules it recorded there.
+export function withoutRoborepoRules(value) {
+  const index = roborepoPluginIndex(value);
+  if (index === -1) return value;
+  const config = { ...value, plugins: value.plugins.toSpliced(index, 1) };
+  const record = renderedRules(value);
+  for (const list of RULE_LISTS) config[list] = personRules(value, list, record);
+  for (const list of ["plugins", ...RULE_LISTS]) if (!config[list].length) delete config[list];
+  return config;
+}
+
 // Git reads exactly GIT_CONFIG_COUNT of the GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n pairs.
 function reconcileGitConfigCount(env) {
   let count = 0;

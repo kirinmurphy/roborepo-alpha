@@ -68,10 +68,10 @@ harness config never overrides the harness default or your per-session model cho
 The installer records the merged active file after it writes it, so later drift reports are based on
 the current state of the file.
 
-**Uninstall.** The same drift signal governs removal. Uninstall deletes a root config only when it
-still matches RoboRepo's last write, or when RoboRepo never recorded a write and the file's contents
-show it is RoboRepo's. A drifted file — one you edited after RoboRepo's last write — is left in place
-and its path is reported, never deleted.
+**Uninstall.** Uninstall takes RoboRepo's settings out of each root config and keeps yours, whether you
+added them before or after the install. A value RoboRepo replaced goes back to what it was. A file that
+held only RoboRepo's settings is deleted. An `opencode.json` with comments is left as it is, with a
+warning, because RoboRepo cannot rewrite it.
 
 **Seeing drift.** `roborepo config root inspect` and the drift chip on the `/agents` page report one
 state per harness: `not-installed`, `unwritten`, `in-sync`, or `drifted`. A drifted file needs nothing

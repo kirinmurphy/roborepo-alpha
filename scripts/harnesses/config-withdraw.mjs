@@ -1,0 +1,98 @@
+// Takes RoboRepo's settings out of a JSON root config and leaves the person's, for uninstall and
+// `harness withdraw`. A root config is shared: RoboRepo, the person, and the harness itself all write
+// to it, so neither deleting the file nor putting an old copy back keeps what the others wrote.
+//
+// What stays is:
+//   the config as it was before install (`original`), plus
+//   everything in the current file that RoboRepo would not have written (`ours`).
+//
+// Text in, text out: "" when nothing is left, null when the file cannot be read as plain JSON.
+
+import { isDeepStrictEqual } from "node:util";
+
+// Entries only RoboRepo writes, whatever release wrote them: its own commands as permission rules or
+// hooks, files under its state folder, and its marker key.
+const ROBOREPO_ENTRY = /^(?:\w+\()?(?:\.\/bin\/)?roborepo[ :*)]|\.roborepo\//;
+const ROBOREPO_KEY = "MANAGED_BY_ROBOREPO";
+
+//   ours      texts RoboRepo renders for this file, each from an empty config
+//   original  the file's text before install, or null
+//   prepare   (parsed current) => the same without what the provider can identify itself
+export function withdrawJsonConfig(currentText, { ours, original = null, prepare = (value) => value }) {
+  const current = parseObject(currentText);
+  if (!current) return null;
+  let kept = prepare(current);
+  for (const text of ours) kept = subtract(kept, parseObject(text) ?? {}) ?? {};
+  kept = withoutRoborepoEntries(kept) ?? {};
+  if (original === null) return Object.keys(kept).length ? print(kept) : "";
+  const before = parseObject(original);
+  // The person's own file was not plain JSON before install either, so it goes back as it was.
+  if (!before) return original;
+  const result = combine(withoutRoborepoEntries(before) ?? {}, kept);
+  return isDeepStrictEqual(result, before) ? original : print(result);
+}
+
+function parseObject(text) {
+  try {
+    const value = JSON.parse(text);
+    return isObject(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function print(value) {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+function isObject(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+// `value` without what `ours` also holds; undefined when that leaves nothing.
+function subtract(value, ours) {
+  if (Array.isArray(value) && Array.isArray(ours)) {
+    const owned = new Set(ours.map((item) => JSON.stringify(item)));
+    return unlessEmptied(value, value.filter((item) => !owned.has(JSON.stringify(item))));
+  }
+  if (isObject(value) && isObject(ours)) {
+    return unlessEmptied(value, mapObject(value, (child, key) => (Object.hasOwn(ours, key) ? subtract(child, ours[key]) : child)));
+  }
+  return isDeepStrictEqual(value, ours) ? undefined : value;
+}
+
+function withoutRoborepoEntries(value) {
+  if (Array.isArray(value)) {
+    return unlessEmptied(value, value.flatMap((item) => {
+      const text = typeof item === "string" ? item : item?.command;
+      if (typeof text === "string" && ROBOREPO_ENTRY.test(text)) return [];
+      const rest = withoutRoborepoEntries(item);
+      // A hook entry ({ matcher, hooks: [...] }) whose commands were all RoboRepo's.
+      return rest === undefined || (item?.hooks && !rest.hooks) ? [] : [rest];
+    }));
+  }
+  if (!isObject(value)) return value;
+  return unlessEmptied(value, mapObject(value, (child, key) => (key === ROBOREPO_KEY ? undefined : withoutRoborepoEntries(child))));
+}
+
+// A container RoboRepo's entries filled goes with them; one the person left empty stays.
+function unlessEmptied(before, after) {
+  const size = (value) => (Array.isArray(value) ? value.length : Object.keys(value).length);
+  return size(after) === 0 && size(before) > 0 ? undefined : after;
+}
+
+function mapObject(value, change) {
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, change(child, key)]).filter(([, child]) => child !== undefined));
+}
+
+// `before` with `kept` laid over it: lists joined, a changed value taken from `kept`.
+function combine(before, kept) {
+  if (Array.isArray(before) && Array.isArray(kept)) {
+    const have = new Set(before.map((item) => JSON.stringify(item)));
+    return [...before, ...kept.filter((item) => !have.has(JSON.stringify(item)))];
+  }
+  if (!isObject(before) || !isObject(kept)) return kept;
+  const result = { ...before };
+  for (const [key, value] of Object.entries(kept)) result[key] = Object.hasOwn(before, key) ? combine(before[key], value) : value;
+  return result;
+}

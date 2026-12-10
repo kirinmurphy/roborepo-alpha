@@ -53,6 +53,7 @@
     "opencode-plugin-check.mjs",
     "opencode-secret-files-check.mjs",
     "opencode-lifecycle-check.mjs",
+    "uninstall-leaves-nothing-check.mjs",
     "pre-push-gate-check.mjs",
     "minimize-bash-output-check.mjs",
     "codex-command-permission-check.mjs",

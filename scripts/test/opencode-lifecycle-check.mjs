@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { withIsolatedUninstallSweep } from "./lib/uninstall-process-sweep.mjs";
 import { hostHarnessIsolationEnv } from "./portal-ui/host-harness-isolation.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -25,12 +26,10 @@ function makeHome(name, config) {
   fs.writeFileSync(path.join(bin, "opencode"), "#!/bin/sh\n[ \"$1\" = --version ] && echo 'opencode v2.4.6'\nexit 0\n", { mode: 0o755 });
   // Codex creates its home when asked for its version, so a host Codex must not be reachable.
   const isolation = hostHarnessIsolationEnv(home);
-  const env = {
+  const env = withIsolatedUninstallSweep({
     ...process.env, ...isolation, HOME: home, PATH: `${bin}${path.delimiter}${isolation.PATH}`,
     ROBOREPO_STATE_ROOT: path.join(home, ".roborepo"), ROBOREPO_ON_CONFLICT: "keep",
-    // Uninstall stops RoboRepo processes by path: point it at none.
-    ROBOREPO_UNINSTALL_PROCESS_ROOT: path.join(home, "no-processes"),
-  };
+  });
   const run = (command, args) => {
     const result = spawnSync(command, args, { cwd: home, env, encoding: "utf8", input: "" });
     assert.equal(result.status, 0, `${args.join(" ")} failed:\n${result.stdout}\n${result.stderr}`);
@@ -42,11 +41,7 @@ function makeHome(name, config) {
     readConfig: () => JSON.parse(fs.readFileSync(path.join(opencodeHome, "opencode.json"), "utf8")),
     roborepo: (...args) => run(process.execPath, [cli, ...args]),
     module: (code) => run(process.execPath, ["--input-type=module", "-e", code]),
-    uninstall: () => {
-      // Uninstall keeps the agent scratch folder and then reports it as left over, for any harness.
-      fs.rmSync(path.join(home, ".roborepo", "scratch"), { recursive: true, force: true });
-      return run("bash", [path.join(repoRoot, "scripts/install/uninstall.sh")]);
-    },
+    uninstall: () => run("bash", [path.join(repoRoot, "scripts/install/uninstall.sh")]),
   };
 }
 const moduleUrl = (relative) => JSON.stringify(new URL(`../../${relative}`, import.meta.url).href);

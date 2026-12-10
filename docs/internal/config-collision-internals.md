@@ -19,12 +19,20 @@ staged so the two passes do not stage twice.
 
 ## Uninstall
 
-The same drift signal governs removal: `uninstall.sh`'s `remove_root_config` deletes a
-root config only when it still matches the recorded hash (`clean`), or when there is no recorded write
-(`unwritten`/`missing`) and the content-based checks say it is roborepo's. A `drifted` file — one the
-user edited after roborepo's last write — is left in place with its path reported, never deleted, even
-though its roborepo markers would otherwise match. `--check-clean` treats a deliberately-kept drifted
-file as expected, not a remnant.
+Uninstall takes RoboRepo's settings out of a root config and keeps the rest, drifted or not, through
+`scripts/cli/uninstall-harness-config.mjs`:
+
+1. `packages` undoes each applied package from its recorded registrations: hooks and their scripts,
+   config patches, MCP servers. It runs first, while that state still exists.
+2. `root-config` calls the provider's `rootConfig.withdraw(current, { ours, original })`. `ours` is what
+   RoboRepo renders into an empty config; `original` is the pre-install backup. The result is the
+   original plus everything in the current file that is not RoboRepo's. An empty result deletes the file.
+3. `repo-hooks` removes the `post-merge` cleanup hook, by its marker, from each checkout in the registry.
+
+A file the provider cannot read (an `opencode.json` with comments) is left with a warning. A provider
+without `withdraw`, or a machine without Node, falls back to the hash: `remove_root_config` then deletes
+only a file that is `clean`, or never written and recognizably RoboRepo's. `harness withdraw <id>` uses
+steps 1 and 2 for one harness.
 
 ## Drift View
 
@@ -58,8 +66,9 @@ drift regression coverage:
 - `test_root_config_keep_policy_does_not_record_false_clean` — `keep` policy must not record a write
   for a file it left untouched.
 - `test_uninstall_preserves_drifted_root_config` /
-  `test_uninstall_check_clean_tolerates_drifted_root_config` — uninstall leaves a drifted root config
-  in place (reporting its path) and `--check-clean` does not flag it as a remnant.
+  `test_uninstall_check_clean_tolerates_drifted_root_config` — uninstall cleans a drifted root config
+  and keeps the user's settings, and `--check-clean` passes afterwards.
+  `uninstall-leaves-nothing-check.mjs` compares whole homes before install and after uninstall.
 - `test_windows_installer_root_collision_dedup_and_drift` — the Windows installer's collision menu is
   a single shared helper, and its preflight is drift-aware (structural assertions; no PowerShell on
   the host).
