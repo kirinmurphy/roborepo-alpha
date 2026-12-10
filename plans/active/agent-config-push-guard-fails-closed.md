@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: Implementation and validation are done; hand off the pull request (merge main, watch CI), then submit for review.
+next_action: Run /plan-review on this plan; macOS CI never got a runner, so rerun the CI run there when GitHub has macOS capacity.
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -366,3 +366,10 @@ None.
 - `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard` → 6/6 passed, no existing
   expectation changed
 - `npm run check:prose` → 5/5 passed; `roborepo doctor` → passed
+- CI fix after validation, not revalidated: 8dc859b9 treats a `.git` file whose `gitdir:` target is gone
+  as no repository. CI's Git on Linux worded that error differently, so `rm f` in a leftover worktree
+  folder asked instead of deferring. Covered by a new failing-Git case in the leftover folder.
+- CI at 8dc859b9: ubuntu and windows-installer passed; macOS was cancelled twice because GitHub never
+  assigned a macOS runner (capacity), so the full gate ran locally on macOS instead: `npm run check` →
+  134/135 passed; `package-catalog-check.mjs` failed locally ("tighten should be last in Code
+  Conventions"), which reads this machine's workspace packages and passed on ubuntu CI at the same commit
