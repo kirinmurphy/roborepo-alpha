@@ -36,8 +36,10 @@ import {
   normalizeGitUrl,
   pruneGitCache,
   readGitCatalog,
+  readSuggestedSources,
   readTrustedCatalog,
   refreshGitSource,
+  sameGitRepo,
   trustedEntryFor,
 } from "./package-source-git.mjs";
 import { effectiveEnabledIds, readAppliedPackageIds, readEnabledPackagesRegistry, selectedRootIds } from "./package-state.mjs";
@@ -333,6 +335,19 @@ export function trustedCatalog() {
   return readTrustedCatalog().map((entry) => ({
     ...entry,
     addedAs: sources.find((record) => record.type === "git" && record.url === entry.url)?.id || null,
+  }));
+}
+
+// Each suggested repo, with `addedAs`: the id of the git source already added from it, or null.
+// Stored git URLs are normalized, so a repo the user added by hand matches its suggestion.
+export function suggestedSources() {
+  const sources = readSourceConfig().sources;
+  return readSuggestedSources().map(({ repo, url, display, description }) => ({
+    repo,
+    url,
+    display,
+    description,
+    addedAs: sources.find((record) => record.type === "git" && sameGitRepo(record.url, url))?.id || null,
   }));
 }
 

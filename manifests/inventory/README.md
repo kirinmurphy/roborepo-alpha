@@ -14,6 +14,7 @@ the installer wires `~/.claude` / `~/.codex`.
 | `package-categories.json` | Valid package presentation categories for onboarding and Config UI | **Hand-edit.** Package configs reference these stable IDs. |
 | `retired-packages.json` | Built-in packages removed from the catalog, each with the hooks, MCP servers, and config patches it registered, so `roborepo update` can take them out of installs that applied it | **Hand-edit, when removing a package** that has `hooks`, `mcp`, or `config-patch` resources. `{ id, label, components }`; a hooks component carries its fragment inline as `fragment` and its script basenames as `scripts`. |
 | `trusted-package-sources.json` | Vetted third-party GitHub repos, each pinned to a reviewed commit, offered as **trusted** package sources | **Hand-edit, after review.** `{ repo, commit, description }`; `commit` is a full SHA. See [Package Sources](../../docs/internal/package-sources.md#git-sources). |
+| `suggested-package-sources.json` | GitHub repos suggested on the Agents page's Remote tab and by `roborepo package source suggested`, which the user can add in one step | **Hand-edit.** Append `{ repo, description }`: `repo` is a `https://github.com/<owner>/<repo>` URL not already listed; `description` is one line saying what it offers. No commit: an added suggestion follows the repo's default branch. `scripts/test/package-source-git-check.mjs` checks the shipped list. |
 
 ## Package-owned resources
 
