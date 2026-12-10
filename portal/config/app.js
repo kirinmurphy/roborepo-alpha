@@ -520,7 +520,7 @@ function attentionSection() {
     }));
   const shadowed = (packageData.shadowed || []).flatMap((entry) => entry.hidden
     .filter((name) => onThisTab(name.split("/")[0]))
-    .map((name) => ({ id: entry.id, label: name, active: false, toggle: null, packageNote: `Hidden by ${entry.chosen}` })));
+    .map((name) => ({ id: entry.id, label: name, active: false, toggle: null, packageNote: nameConflictNote(name, entry.chosen) })));
   const collisions = (packageData.collisions || []).flatMap((entry) => entry.candidates
     .filter((name) => onThisTab(name.split("/")[0]))
     .map((name) => ({
@@ -535,6 +535,15 @@ function attentionSection() {
   const items = [...unresolved, ...shadowed, ...collisions];
   if (items.length === 0) return null;
   return { categoryId: "attention", category: "Needs Attention", items };
+}
+
+// Both arguments are `<source>/<id>`. The tab names say where each package comes from in the page's
+// own words, since a source id such as "builtin" is not what the page calls that source.
+function nameConflictNote(ignored, inUse) {
+  const tabLabel = (name) => packageData.tabs.find((tab) => tab.id === sourceTabOf(name.split("/")[0]))?.label;
+  const [ignoredTab, inUseTab] = [tabLabel(ignored), tabLabel(inUse)];
+  const other = [ignoredTab === inUseTab ? "another" : "a", inUseTab, "package"].filter(Boolean).join(" ");
+  return `Name conflict: ${["this", ignoredTab, "package"].filter(Boolean).join(" ")} has the same name as ${other}. RoboRepo is using ${inUse} and ignoring this one. To switch, run: roborepo package install ${ignored}`;
 }
 
 function handlePackageAction(kind, item) {
