@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Fix review pass 3's findings listed under Review, push, and run pass 4; then merge main, watch CI, and submit
+next_action: Run review pass 4 and fix what it finds; then merge main, watch CI, and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -271,6 +271,11 @@ the plugin always answers `allow` or `deny`, so no static `ask` survives to be a
 A row the person set to `deny` renders as a policy or a `permissions` deny, which ends the request
 before the plugin runs.
 
+OpenCode matches those rules by the command's text, so the plugin also reads each command with the
+core's own reader (`readShellCommand`). A command from a denied row is refused in any spelling. A
+`gh` write or a delete must be written plainly: `\rm`, `sudo rm`, `xargs rm`, and
+`command gh …` are refused.
+
 | Core answers | Plugin answers |
 | --- | --- |
 | `deny` | `deny`, on any request (a branch move or a merge on a protected checkout, say) |
@@ -280,7 +285,7 @@ before the plugin runs.
 | Guarded request | Condition for `allow` |
 | --- | --- |
 | `git push` | The core answered `allow`. With `backstopWired` false the core answers `ask`, the plugin denies, and the person pushes. As on Claude, the push runs as the bot only when the identity package is on |
-| `gh` writes (`post-to-github`) | The core did not object, and the plugin's shell variables carry the identity package's full set (`GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN`), so `gh` cannot fall back to the person's token |
+| `gh` writes (`post-to-github`) | The core did not object, and the plugin's shell variables carry the identity package's full set (`GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN`), so `gh` cannot fall back to the person's token. The command itself changes none of those variables |
 | `rm`, `git rm` | The core did not object (it asks before deletes in a checkout on a protected branch), and every path argument resolves inside the current repo or a `temporaryLocations` path |
 | `external_directory` (row `repo-write-boundary`, default `ask`) | A core `allow` for every resource: under the default the core allows reads of the repo family (current checkout, primary checkout, sibling worktrees), writes to the current checkout only, and the temporary locations, and asks for other outside paths, which the plugin then denies. The core defers when `repo-write-boundary` is `allow`, for paths under harness homes, for a working directory in no repo, and for a temporary location whose read or write gate is off; the plugin then allows only when `repo-write-boundary` resolves to `allow`, so under the default those are denied, where Claude leaves them to its static rules |
 
@@ -584,14 +589,14 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Uninstall brought back settings the person had deleted since the install — fixed (d067e12c)
 - [x] `harness withdraw` left a stale pre-install backup for the next uninstall — fixed (d067e12c)
 
-- [ ] A `gh` write that changes its own identity variables was allowed as the bot
-- [ ] Guarded and denied commands passed under another spelling (`\rm`, `sudo -n rm`, `git -C . rm`, `command gh api`)
-- [ ] An update could delete a person's own rule that equals a baseline rule RoboRepo had not rendered
-- [ ] Uninstall discarded later settings when the pre-install `opencode.json` had comments
-- [ ] On macOS a parent of a credential folder could be cloned and the copy read
-- [ ] Uninstall broke entries that point into the person's workspace
-- [ ] `MANAGED_BY_ROBOREPO.md` claimed RoboRepo owns the whole `permissions` and `policies` lists
-- [ ] `architecture.md` left OpenCode out of its diagram, map, and file lists
+- [x] A `gh` write that changes its own identity variables was allowed as the bot — fixed (3220184c)
+- [x] Guarded and denied commands passed under another spelling (`\rm`, `sudo -n rm`, `git -C . rm`, `command gh api`) — fixed (3220184c)
+- [x] An update could delete a person's own rule that equals a baseline rule RoboRepo had not rendered — fixed (3220184c)
+- [x] Uninstall discarded later settings when the pre-install `opencode.json` had comments — fixed (3220184c)
+- [x] On macOS a parent of a credential folder could be cloned and the copy read — fixed (3220184c)
+- [x] Uninstall broke entries that point into the person's workspace — fixed (3220184c)
+- [x] `MANAGED_BY_ROBOREPO.md` claimed RoboRepo owns the whole `permissions` and `policies` lists — fixed (3220184c)
+- [x] `architecture.md` left OpenCode out of its diagram, map, and file lists — fixed (3220184c)
 
 ### Verification
 
@@ -602,6 +607,13 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - Validation: pass 1 at b6d46774 reported 7 blocking and 8 actionable findings (fresh-context subagent)
 
 ## Decision Log
+
+- 2026-12-10 (agent): A guarded delete or `gh` write must be a plain command. Alternative: work out what each wrapper runs.
+  Reason: a wrapper can change the folder, account, or arguments. Cost: `find -exec rm` and `xargs rm` are refused.
+- 2026-12-10 (agent): The plugin imports the core's command reader into OpenCode's process. Alternative: a child process per
+  command. Reason: it only reads text, and one reader keeps both sides agreeing on what a command runs.
+- 2026-12-10 (agent): Uninstall keeps the person's current settings when the pre-install `opencode.json` is not plain JSON.
+  Alternative: restore that file. Reason: restoring it discards what they changed since.
 
 - 2026-12-09 (agent): Agent shells hide secret files through a wrapper set as `event.shell`. Alternative: rewriting the command.
   Reason: OpenCode's permission check then still sees the command as written. A prototype on macOS held against links,
