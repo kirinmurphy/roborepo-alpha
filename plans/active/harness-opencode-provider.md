@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Run review pass 8, the last; then watch CI and submit
+next_action: Watch CI at 440f4eb1, then submit; /plan-review runs a Validator pass over the pass 8 fixes
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -618,8 +618,15 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] A global option before a package manager's `exec` (`pnpm -C . exec`, `npm exec -p pkg`) hid the command it starts — fixed (438c11de)
 - [x] `watch`, `tmux`, and `screen` hid the command they start (note) — fixed (438c11de)
 
+- [x] Runners nested inside runners made the plugin's command reading grow exponentially, which could stall the OpenCode service — fixed (440f4eb1)
+- [x] `corepack`, `tmux send-keys`, and git settings that run commands (`core.editor`, `core.sshCommand`) hid the command they start (note) — fixed (440f4eb1)
+- [x] One plugin-check assertion was written as a one-line block, unlike its neighbors (note) — fixed (440f4eb1)
+
 ### Verification
 
+- Validation: pass 8 at 438c11de reported no blocking, 1 actionable finding and 2 notes (fresh-context subagent). The loop stopped at its eight-pass cap; the pass 8 fixes in 440f4eb1 have no Validator pass of their own
+- Base merge: `main` merged at 80816518; OpenCode's `plan-execute` command regenerated (178940ab), which CI's doctor had reported stale at 438c11de
+- At 440f4eb1: opencode-plugin, safeguard-characterization, protected-branch-push, safeguard-bridge, safeguard-floor pass; for the merge, plan-suite-skills, repositories-throwaway, repository-overview, telemetry-repository-reconcile, developer-runtime-dev-fixtures, opencode-provider, opencode-lifecycle, uninstall-leaves-nothing, harness-cli, package-lifecycle, docs-reference, `skill render-commands --check`, `npm run check:prose` (5/5), and `bash scripts/doctor.sh --quiet` (103 checks) pass. repository-scope-portal needs a port the sandbox refuses, left to CI
 - Validation: pass 7 at b671c614 reported no blocking, 1 actionable finding and 1 note (fresh-context subagent)
 - CI at 79d3e944: success on Linux, macOS, and the Windows installer
 - Validation: pass 6 at 79d3e944 reported no blocking and 4 actionable findings (fresh-context subagent)
