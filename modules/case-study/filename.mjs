@@ -10,8 +10,9 @@ export function caseStudyFilename(markdown) {
   const declared = typeof frontmatter.title === "string" ? frontmatter.title : "";
   const stem = shortStem(kebab(declared) ? declared : heading);
   // Agents load some one-word Markdown files as instructions (CLAUDE.md, AGENTS.md), and macOS
-  // ignores case in names. No real title is one word, so a one-word name is refused.
-  if (!stem.includes("-")) throw new Error("The draft needs a title of at least two words, in its frontmatter or as its H1");
+  // ignores case in names. No real title is one word, so a one-word name is refused. Only an ASCII
+  // name can be one of those files, and some scripts write a whole title without a space.
+  if (/^[a-z0-9]*$/.test(stem)) throw new Error("The draft needs a title of at least two words, in its frontmatter or as its H1");
   return `${stem}.md`;
 }
 

@@ -400,10 +400,11 @@ file it writes. Agents run it without a prompt, so it refuses:
 - a plan that already has a saved case study, or a malformed plan id;
 - a draft outside the scratch folder, one that links out of it, or a file that is not `.md`;
 - a filename already taken, by a file or a link: it never overwrites;
-- a destination whose parent folder does not exist;
+- a destination whose parent folder does not exist, or that is a file;
+- a repo whose folder name starts with `.`, when the destination uses `{repo}`;
 - a destination that is a link or sits under one, unless the link is your home folder itself or above
   it: set the folder by its real path instead;
-- a title of fewer than two words, because agents read some one-word files, such as `claude.md`, as
+- a missing or one-word English title, because agents read some one-word files, such as `claude.md`, as
   instructions;
 - a `ROBOREPO_STATE_ROOT` or `HOME` that points anywhere but your account's own `~/.roborepo`.
 

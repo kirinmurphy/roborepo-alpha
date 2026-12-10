@@ -146,6 +146,26 @@ try {
   setFolder(path.join(swapped, "deep"));
   refuses(["save", "other001", second], /a link that leads to/, "an existing folder under a linked parent");
   assert.deepEqual(files(guarded), ["deep"], "nothing is written through a link");
+  // Swapped after the first check, just before the file is created.
+  const racing = path.join(home, "notes", "racing");
+  fs.mkdirSync(racing);
+  setFolder(racing);
+  const openSync = fs.openSync;
+  const ledgerBefore = ledger();
+  fs.openSync = (file, ...rest) => {
+    if (path.dirname(String(file)) === racing) {
+      fs.rmdirSync(racing);
+      fs.symlinkSync(guarded, racing);
+    }
+    return openSync(file, ...rest);
+  };
+  try {
+    assert.match(run("save", "other001", second).reason, /a link that leads to/, "a folder swapped for a link during the save");
+  } finally {
+    fs.openSync = openSync;
+  }
+  assert.ok(fs.lstatSync(racing).isSymbolicLink(), "the swap happened");
+  assert.deepEqual([files(guarded), ledger()], [["deep"], ledgerBefore], "the article is not left behind the link");
   fs.symlinkSync(path.join(home, "absent"), path.join(home, "notes", "dangling"));
   setFolder(path.join(home, "notes", "dangling"));
   refuses(["save", "other001", second], /is not a folder/, "a link that leads nowhere");
@@ -220,6 +240,7 @@ try {
     ["# Promoting Data Through an Immutable Release Artifact Today\n", "promoting-data-through-an-immutable-release.md"],
     ["---\r\ntitle: Windows Line Endings\r\n---\r\n", "windows-line-endings.md"],
     ["# Café Orders at Scale\n", "cafe-orders-at-scale.md"],
+    ["# 中文标题\n", "中文标题.md"],
   ]) assert.equal(caseStudyFilename(markdown), expected);
   assert.ok(caseStudyFilename(`# ${"word ".repeat(40)}`).length <= 53, "a long title is cut to 50 characters plus .md");
 } finally {
