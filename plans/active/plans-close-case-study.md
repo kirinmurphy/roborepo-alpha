@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
 reviewed_commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
-worktree:
+worktree: plans-close-case-study
 ---
 
 # Closing a plan writes its case study to a folder you chose once
