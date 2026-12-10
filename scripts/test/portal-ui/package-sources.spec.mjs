@@ -601,7 +601,7 @@ test("adding a repo with one package installs it and turns it on", async ({ page
   }
 });
 
-// Remote's Suggested section lists each suggested repo not added yet. Add runs the add dialog's add:
+// Remote's Suggested Skills section lists each suggested repo not added yet. Add runs the add dialog's add:
 // a one-package repo installs after its confirmation and turns on, and leaves the section. A failed
 // add keeps the suggestion and shows the error. The list is routed to fixtures, so nothing reaches
 // the network.
@@ -632,7 +632,7 @@ test("a suggested repo is added, installed, and turned on in one step", async ({
   try {
     await page.goto("/agents");
     await page.getByRole("tab", { name: /Remote/ }).click();
-    const suggested = page.getByRole("region", { name: "Suggested" });
+    const suggested = page.getByRole("region", { name: "Suggested Skills" });
     await expect(suggested.getByText("A suggested fixture repo.")).toBeVisible();
     await expect(suggested.getByText("A suggestion whose add fails.")).toBeVisible();
 
@@ -662,8 +662,8 @@ test("a suggested list that cannot be read shows its error, leaves the Remote ta
     : route.fulfill({ status: 500, json: { ok: false, error: { code: "invalid", message: "suggested list unreadable (test)", details: null } } })));
   await page.goto("/agents");
   await page.getByRole("tab", { name: /Remote/ }).click();
-  const suggested = page.getByRole("region", { name: "Suggested" });
-  await expect(suggested).toContainText("Suggested repos could not be read: suggested list unreadable (test)");
+  const suggested = page.getByRole("region", { name: "Suggested Skills" });
+  await expect(suggested).toContainText("Suggested skills could not be read: suggested list unreadable (test)");
   await expect(page.getByRole("button", { name: "Add Skills from GitHub" })).toBeEnabled();
   // Nothing else on the page changes, so the page's own 10 s poll must redraw for this alone.
   readable = true;

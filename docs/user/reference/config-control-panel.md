@@ -183,8 +183,9 @@ deleted, and a Local folder's files are never touched.
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
 GitHub**.
 
-Below the Remote tab's repos (or its note, on an unused tab), a **Suggested** section lists GitHub
-repos RoboRepo suggests that you have not added, each with what it offers and an **Add** button.
+Below the Remote tab's repos (or its note, on an unused tab), a **Suggested Skills** section lists
+GitHub repos RoboRepo suggests that you have not added, each with what it offers and an **Add**
+button.
 Add does what **Add Skills from GitHub** does with that repo's URL: the repo is fetched at its
 latest commit, and a repo with one package shows its install preview, then installs and turns on.
 Nothing is downloaded until you select Add. A failed add shows its error and keeps the

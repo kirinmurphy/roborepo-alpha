@@ -337,7 +337,7 @@ const TAB_STORAGE_KEY = "roborepo.agents.packageTab";
 let packageData = null; // packageView()
 let sourcesData = null; // listSources()
 let workspaceData = null; // GET /api/workspace: where the user's own skills live
-// GET /api/packages/suggested, read on its own so a failure only affects the Suggested section:
+// GET /api/packages/suggested, read on its own so a failure only affects the Suggested Skills section:
 // { entries } or { error: message }, null before the first read.
 let suggestedData = null;
 let packageLoadError = null;
@@ -481,7 +481,7 @@ function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
   ];
 }
 
-// Remote's Suggested section: each suggested repo not added yet, with an Add that runs the same add
+// Remote's Suggested Skills section: each suggested repo not added yet, with an Add that runs the same add
 // as the add dialog. Gone once every suggestion is added; a failed read shows its error here alone.
 // A suggestion whose add is under way keeps its place with Add disabled, so it is not added twice.
 function suggestedSection() {

@@ -1353,10 +1353,7 @@ dialog#config-modal .modal-path {
   font-size: var(--text-xs);
 }
 
-/* Remote's Suggested section: one row per repo, its name and description beside its Add. */
-.suggested-sources .panel-desc {
-  margin: 0;
-}
+/* Remote's Suggested Skills section: one row per repo, its name and description beside its Add. */
 .suggested-error {
   margin: var(--space-xs) 0 0;
   font-size: var(--text-xs);

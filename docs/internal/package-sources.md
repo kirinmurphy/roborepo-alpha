@@ -278,7 +278,7 @@ callbacks (`reapplyPackage` for update; `disablePackage` and `retireStrandedPack
 | --- | --- | --- |
 | `GET /api/packages` | `packageView()` | server |
 | `GET /api/packages/sources`, `GET /api/packages/sources/:id` | `listSources()`, `sourceInfo(id)` | server |
-| `GET /api/packages/suggested` | `suggestedSources()`: the Remote tab's Suggested section. Its Add calls `addRepo()` in `portal/config/app.js`, the same add the add dialog runs, so a one-package suggestion installs after its preview and turns on | server |
+| `GET /api/packages/suggested` | `suggestedSources()`: the Remote tab's Suggested Skills section. Its Add calls `addRepo()` in `portal/config/app.js`, the same add the add dialog runs, so a one-package suggestion installs after its preview and turns on | server |
 | `GET /api/packages/source-id?location=` | `defaultSourceId()`: the id an add would derive for a repo URL, for the add dialog | server |
 | `POST /api/packages/sources` `{ location, id? }` | `addSource()`; a folder is refused | child for a git URL, server for the refusal of a folder (`isFolderLocation`) |
 | `POST /api/packages/sources/:id/refresh` | `refreshSources(id)` | child |

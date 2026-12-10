@@ -915,14 +915,14 @@ export function sourcesStatus(status) {
   return node;
 }
 
-// Remote's Suggested section: one row per suggested repo, its name, what it is, and Add. `entries`:
+// Remote's Suggested Skills section: one row per suggested repo, its name, what it is, and Add. `entries`:
 // [{ repo, display, description, adding }]; `error`: why the list could not be read.
 // Callbacks: onAddSuggested(entry).
 export function suggestedSources(entries, { onAddSuggested }, { error = null } = {}) {
   const node = tpl("tpl-suggested-sources");
   const status = node.querySelector('[data-slot="error"]');
   status.hidden = !error;
-  status.textContent = error ? `Suggested repos could not be read: ${error}` : "";
+  status.textContent = error ? `Suggested skills could not be read: ${error}` : "";
   node.querySelector('[data-slot="list"]').replaceChildren(...entries.map((entry) => {
     const row = tpl("tpl-suggested-source");
     fill(row, { name: entry.display, description: entry.description });
