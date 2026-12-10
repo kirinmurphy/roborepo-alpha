@@ -13,8 +13,8 @@ The test is consequence, not size. Ask: **what breaks if this is wrong, and how 
   with real alternatives, changes a public interface or contract, lands well outside the current
   task, or turns on a genuine preference. State the tradeoff and recommend one option.
 
-This governs every flag format defined elsewhere in these rules — capture candidates, determinism
-opportunities, impact notes. A flag is for a decision the user actually has to make. If the answer
+This governs every flag format defined elsewhere in these rules — determinism opportunities (Script
+Repeated Work) and impact notes. A flag is for a decision the user actually has to make. If the answer
 is obvious and the work is in scope, the flag is a worse version of just doing it.
 
 ### Do not narrate settled decisions

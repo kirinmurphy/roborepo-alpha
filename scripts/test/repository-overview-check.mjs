@@ -56,6 +56,7 @@ const runtime = {
     { repositoryId: IDLE_RECENT, name: "Recent Idle", lifecycle: { state: "idle", reason: null }, lastSeenAt: "2026-09-28T10:00:00.000Z", roots: [] },
     { repositoryId: IDLE_OLD, name: "Old Idle", lifecycle: { state: "idle", reason: null }, lastSeenAt: "2026-09-20T10:00:00.000Z", roots: [] },
     { repositoryId: null, name: "Unresolved listener", lifecycle: { state: "active", reason: null }, roots: [{ projectRoot: "/private/unresolved" }] },
+    { repositoryId: "local:eeeeeeeeeeeeeeee", name: "Throwaway test", lifecycle: { state: "active", reason: null }, roots: [{ projectRoot: "/private/tmp/throwaway" }] },
   ],
 };
 
@@ -135,7 +136,7 @@ assert.deepEqual(home.repositories.map((repository) => repository.repositoryId),
   const inProgress = Object.fromEntries(progressHome.repositories.map((repository) => [repository.repositoryId, repository.inProgress]));
   assert.deepEqual([inProgress[WORKTREE], inProgress[PLAN], inProgress[LANDED], inProgress[QUIET], inProgress[ACTIVE]], [true, true, true, false, false]);
 }
-assert.equal(home.unresolvedActivity.length, 1);
+assert.equal(home.unresolvedActivity.length, 1, "activity in a temporary folder is not reported");
 assert.equal(home.unresolvedActivity[0].name, "Unresolved listener");
 assert.equal(home.repositories.some((repository) => repository.repositoryId === HIDDEN), false, "hidden repositories stay out of Home");
 

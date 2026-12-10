@@ -90,7 +90,7 @@ const cases = [
   ["repository living under a scratch path", repoA, path.join(repoA, "index.js"), "allow"],
   ["sibling clone under a scratch path", repoA, path.join(repoB, "x.js"), "ask"],
   // A temporary location outside any checkout: correct to write whichever repository is in use.
-  ["temp file outside any repository", repoA, path.join(os.tmpdir(), "roborepo-scratch-probe.log"), "allow"],
+  ["temp file outside any repository", repoA, "/tmp/roborepo-scratch-probe.log", "allow"],
   // No repository to be inside of: the hook has no basis for an opinion and must not invent one.
   ["session not in any repository", os.homedir(), path.join(os.homedir(), "notes.md"), "defer"],
 ];
@@ -144,6 +144,15 @@ try {
       assert.equal(decide(repoA, path.join(folder, "s", "x.md"), homeEnv, tool), "allow", `${tool} in ${folder} should be allowed`);
     }
   }
+  // The macOS per-user temp folder is listed for Codex only, so it asks here even when it is this
+  // process's own TMPDIR, as it is for a hook Claude starts on macOS. An unlisted TMPDIR is temporary.
+  const macTemp = "/private/var/folders/zz/roborepo-probe/T";
+  for (const tool of ["Write", "Edit", "Read"]) {
+    for (const env of [homeEnv, { ...homeEnv, TMPDIR: macTemp }]) {
+      assert.equal(decide(repoA, path.join(macTemp, "x.md"), env, tool), "ask", `${tool} in the macOS per-user temp folder asks`);
+    }
+  }
+  assert.equal(decide(repoA, "/roborepo-no-such-tmpdir/x.md", { ...homeEnv, TMPDIR: "/roborepo-no-such-tmpdir" }), "allow", "an unlisted TMPDIR is temporary");
   const appSupport = path.join(fakeHome, "Library", "Application Support", "Claude");
   for (const [name, target] of [
     ["a macOS per-user cache folder", "/private/var/folders/zz/roborepo-probe/C/x.md"],

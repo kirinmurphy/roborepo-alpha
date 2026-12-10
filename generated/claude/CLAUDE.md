@@ -86,8 +86,8 @@ The test is consequence, not size. Ask: **what breaks if this is wrong, and how 
   with real alternatives, changes a public interface or contract, lands well outside the current
   task, or turns on a genuine preference. State the tradeoff and recommend one option.
 
-This governs every flag format defined elsewhere in these rules — capture candidates, determinism
-opportunities, impact notes. A flag is for a decision the user actually has to make. If the answer
+This governs every flag format defined elsewhere in these rules — determinism opportunities (Script
+Repeated Work) and impact notes. A flag is for a decision the user actually has to make. If the answer
 is obvious and the work is in scope, the flag is a worse version of just doing it.
 
 ### Do not narrate settled decisions
@@ -195,14 +195,34 @@ Reach the scratch folder through the shell, where the sandbox allows it. Screens
 
 A script longer than a line or two (an edit script, a probe) goes in a file in one of these places,
 run by its path. Do not feed it to `python3 -` or `node -` through a heredoc: the push guard cannot
-read the heredoc's body, so it asks the user to confirm a command that never pushes. A script never
-pushes: the guard does not read script files, so every push stays a plain `git push` command where
-it can check it.
+read the heredoc's body, so it refuses one that mentions a push or unbalances its quotes. A script never
+pushes to a hosted remote: the guard does not read script files, so that push stays a plain `git push`
+command where it can check it. A push into a throwaway repo on this machine is the reverse: the guard
+refuses it as a command, and it runs without approval from a script file, inside the sandbox. For
+a new one: commit on `main` in the work repo, run `git clone --bare <work> <remote>`, then push a
+feature branch.
 
 When a skill writes its output to a default folder in the home directory (a security audit's
 `~/security-audit-skill/<repo>/run-<N>`, say), give it a `roborepo scratch <name>` folder instead,
 unless the user names one. A folder outside the repo and the temporary locations prompts on every
 read and write, and subagents that skill starts prompt too.
+
+
+## Script Repeated Work
+
+A step with a defined procedure or a checkable answer belongs in a command or script the repo keeps,
+not in instructions an agent carries out by hand each time. Build one when the same sequence ran
+twice or clearly will recur, its answer can be checked, order or flags matter across several
+commands, or a compound command prompts each time it runs. Look for an existing command first and
+use it. Not for one-off work, exploration, or steps that need judgment about intent.
+
+Decide, Don't Ask applies: a command that is additive and in scope is the work, so build it and
+report it in one line. When one would help but building it lands outside the current task, flag it
+once, on its own line at the end of the response:
+
+`> ⚙️ **Determinism opportunity:** <step> → <proposed command>`
+
+The code-style skill covers where a script goes and what makes it safe to run unattended.
 
 
 ## Claude Specifics

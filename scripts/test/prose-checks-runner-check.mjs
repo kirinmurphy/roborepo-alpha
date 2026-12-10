@@ -44,4 +44,13 @@ assert.ok(
   "no real step passes --write",
 );
 
+// The skill trigger fixtures and the rendered slash commands are checked too, in check mode and
+// without the roborepo binary, which cannot run in Claude's sandbox.
+const triggers = PROSE_STEPS.find((step) => step.name === "skill triggers");
+assert.match(triggers?.args.join(" ") ?? "", /skillTriggerCheck\(\["--check"\]\)/, "the trigger step runs in check mode");
+const slashCommands = PROSE_STEPS.find((step) => step.name === "rendered slash commands");
+assert.ok(slashCommands?.args.at(-2).endsWith(path.join("scripts", "build", "render-slash-commands.mjs")), "the slash command step runs the render script");
+assert.equal(slashCommands.args.at(-1), "--check", "the slash command step runs in check mode");
+assert.ok(PROSE_STEPS.every((step) => step.command !== "roborepo" && !step.args.includes("roborepo")), "no step calls the roborepo binary");
+
 console.log("ok: prose checks runner");

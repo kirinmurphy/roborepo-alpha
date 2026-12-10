@@ -1,5 +1,6 @@
 import { resolveRegistryAlias } from "../../modules/repositories/index.mjs";
 import { LIFECYCLE_MODEL } from "../../modules/plan-suite/lifecycle-manifest.mjs";
+import { isInTemporaryFolder } from "./temporary-folders.mjs";
 
 const RECENT_PLAN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -60,10 +61,14 @@ export function telemetryByRepository(projection, registry) {
   return repositories;
 }
 
+// Activity in a temporary folder is left out on purpose rather than unresolved, so Home does not
+// mention it; Runtime still lists what is running there.
 export function unresolvedRuntimeActivity(runtimeState, registry) {
   if (!runtimeState.data) return [];
   return (runtimeState.data.repositories || [])
     .filter((repository) => {
+      const roots = repository.roots || [];
+      if (roots.length && roots.every((root) => isInTemporaryFolder(root.projectRoot))) return false;
       const repositoryId = repository.repositoryId && resolveRegistryAlias(registry, repository.repositoryId);
       return !repositoryId || !registry.repositories?.[repositoryId];
     })

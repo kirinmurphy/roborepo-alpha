@@ -38,6 +38,8 @@ export function decideHookInput(input) {
       // Claude's agent shells carry core.hooksPath through the agent-shell environment.
       backstopWired: true,
       shellsActAsBot: core.push.environmentShellsActAsBot,
+      // Deletes skip the prompt only in the temporary locations listed for Claude.
+      temporaryLocationsFor: 'claude',
       // The harness homes: no temporary location may hold or sit inside one.
       harnessHomes: [path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.codex')],
     }), SETTINGS)
