@@ -1,6 +1,6 @@
 ---
 id: b0i6t311
-next_action: Approve the review fixes up to commit e73c89e9 in /plan-review, merge pull request 151, then run /plan-close (which runs the capture deletion)
+next_action: Merge pull request 151, then run /plan-close on this plan, which also deletes the miscounted captures after you confirm the counts
 blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
@@ -360,6 +360,7 @@ changed since the read.
 - Review: Validator pass at 9fe96117 (fresh-context subagent): no regressions, two actionable findings above; Validator pass at e73c89e9: clean
 - Review: `node scripts/test/run-checks.mjs --filter telemetry` passed 38/38 at 9fe96117; `bash scripts/doctor.sh --quiet` and the docs checks passed at e73c89e9
 - CI: passed at e73c89e912109f47e4c5064d49635e232ee6c253 on Linux, macOS and Windows (macOS rerun after a cancellation with no failing step)
+- Review 2026-12-10, after approval of e73c89e9: merged `main` cleanly into 27f0b33c684f4e8c84f819f5ebfdd7ef22a3fa81 (no conflicts, no hand edits). Overlap Validator pass on scripts/cli/telemetry.mjs, scripts/test/check-groups.json and docs/internal/cli-internals.md: clean. `node scripts/test/run-checks.mjs --filter telemetry` passed 38/38 at 27f0b33c; CI passed at 27f0b33c684f4e8c84f819f5ebfdd7ef22a3fa81 on Linux, macOS and Windows
 
 ### Result
 - Status: complete
