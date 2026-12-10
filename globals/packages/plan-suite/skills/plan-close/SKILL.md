@@ -266,9 +266,12 @@ The full scan, which the canonical check performs and which a repository without
 
 ### 8. Settle the post-merge checks
 
-Skip this step when the plan has no `## Post-merge checks` section. Otherwise settle every entry by
-`merged-pr-wrapup`'s rules, and record each result in the entry, in the form `/plan-write`'s
-`references/plan-schema.md` gives under Post-merge checks:
+Skip this step when the plan has no `## Post-merge checks` section. Otherwise first save step 7's
+proof in the plan's `## Verification`, as `- Absorbing commit: <full commit id>`, so a close that is
+interrupted or has to wait verifies that commit later instead of rescanning a longer history.
+
+Then settle every entry by `merged-pr-wrapup`'s rules, and record each result in the entry, in the
+form `/plan-write`'s `references/plan-schema.md` gives under Post-merge checks:
 
 | Result | Entry |
 | --- | --- |
@@ -283,9 +286,7 @@ plan's branch. Save after each result with `roborepo plans save`, so an interrup
 the first open entry.
 
 While any entry is open, refuse: name each one, what it waits for, and what settles it. The plan
-stays in `review/`, and cleanup does not run. First save step 7's proof in the plan's
-`## Verification`, as `- Absorbing commit: <full commit id>`, so a close resumed days later verifies
-that commit instead of rescanning a longer history.
+stays in `review/`, and cleanup does not run.
 
 ### 9. Close
 
