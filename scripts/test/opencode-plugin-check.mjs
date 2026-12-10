@@ -192,10 +192,18 @@ try {
       "roborepo run gh api user", "npm exec -- gh api user", "pnpm exec gh api user", "git submodule foreach 'gh api user'", "git rebase --exec 'gh api user' main", "git bisect run gh api user",
       "pnpm -C . exec rm -rf .git", "npm --prefix . exec rm -rf .git", "npm exec -p cowsay gh api user", "pnpm --dir . dlx gh api user", "yarn --cwd . exec gh api user",
       "watch -n1 'gh api user'", "tmux new-session -d 'gh api user'", "screen -dm gh api user",
+      "corepack pnpm exec gh api user", "tmux send-keys -t s 'gh api user' Enter", "git -c core.editor='gh api user' commit",
     ]) {
       assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "deny", `${command} is denied`);
     }
 
+    {
+      // Runners inside runners are read once each, not once per path to them.
+      const started = Date.now();
+      const { commands } = readShellCommand(`xargs ${Array(32).fill("pnpm exec a").join(" ")} gh api user`);
+      assert.ok(Date.now() - started < 2000 && commands.length < 20000, "nested runners are read in bounded time");
+      assert.ok(commands.some((words) => words.join(" ") === "gh api user"), "and still find the command at the end");
+    }
     for (const command of ["echo 'rm -rf notes' > todo.txt", "echo 'rm notes' | grep rm", "echo data | bash build.sh", "cat <<< 'rm notes'", "git commit -m 'rm old files'", "git commit -m 'a>b {rm,x}'", "roborepo run grep rm notes.txt", "npm exec -- eslint rm", "printf 'rm\\n' > list", "bash -c 'echo $1' _ rm"]) {
       assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "allow", `${command} only names a delete`);
     }
@@ -238,7 +246,7 @@ try {
     ]) assert.equal((await shell(plugin(), command, { resources: [command], effect: "allow" })).event.effect, "deny", `${command} is a delete too`);
     assert.equal((await shell(inTemporary, `rm -rf ${tmp}/other/.git`, { resources: [`rm -rf ${tmp}/other/.git`], cwd: nested })).event.effect, "allow", "another clone in a temporary location may go");
     assert.equal((await shell(plugin(), "rm notes.txt && env -C /other rm notes.txt", { effect: "allow" })).event.effect, "deny", "a plain delete does not cover a wrapped one with the same words");
-    { const e = (await shell(plugin(), "rm notes.txt && rm sub/x")).event; assert.equal(e.effect, "allow", `two plain deletes in the repo run: ${e.message}`); }
+    assert.equal((await shell(plugin(), "rm notes.txt && rm sub/x")).event.effect, "allow", "two plain deletes in the repo run");
     assert.equal((await shell(plugin(), "bash <<EOF\nrm -rf .git\nEOF", { effect: "allow", resources: ["bash"] })).event.effect, "deny", "a delete OpenCode does not list is found in the whole command");
     for (const command of ["echo rm -rf .git", "git commit -m 'rm the old file'", "grep -rn 'rm -rf' .", "npm run rm", "env CI=1 npm test", "git log --grep rm", "cat > notes.md <<'EOF'\nrm -rf .git\nEOF"]) {
       assert.equal((await shell(plugin(), command, { effect: "allow", resources: [command] })).event.effect, "allow", `${command} deletes nothing`);

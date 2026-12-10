@@ -1801,9 +1801,10 @@ const RUNNER_SUBCOMMANDS = {
   pnpm: [['exec'], ['dlx']],
   yarn: [['exec'], ['dlx']],
   bun: [['x'], ['exec']],
+  corepack: [['npm'], ['pnpm'], ['yarn']],
   git: [['bisect', 'run']],
 }
-const EXACT_RUNNERS = new Set(['roborepo', 'git'])
+const EXACT_RUNNERS = new Set(['roborepo', 'git', 'corepack'])
 
 // What a shell command runs, for a harness that matches its own command rules by their first words
 // and would miss another spelling of them:
@@ -1818,12 +1819,17 @@ const EXACT_RUNNERS = new Set(['roborepo', 'git'])
 export function readShellCommand(command) {
   const commands = []
   const visited = new Set()
+  const visitedWords = new Set()
   const visit = (script) => {
     if (visited.has(script)) return
     visited.add(script)
     const printed = []
     let runsPrinted = false
+    // Each word list once: runners inside runners would otherwise read the same tails again and again.
     const visitWords = (words) => {
+      const key = JSON.stringify(words)
+      if (visitedWords.has(key)) return
+      visitedWords.add(key)
       const at = launchedProgram(words)
       const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
       const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
@@ -1915,6 +1921,8 @@ function optionScripts(args) {
 // The commands git itself runs: an alias set for this call, `submodule foreach`, and `rebase --exec`.
 function gitScripts(args, [verb, ...rest]) {
   const scripts = args.flatMap((arg) => /^alias\.[^=]*=!([^]*)$/.exec(arg)?.[1] ?? [])
+  // Settings git runs as a command.
+  scripts.push(...args.flatMap((arg) => /^(?:core\.(?:editor|sshCommand|fsmonitor|pager|hooksPath)|diff\.external|sequence\.editor|gpg\.program|credential\.helper)=!?([^]*)$/i.exec(arg)?.[1] ?? []))
   if (verb === 'submodule' && rest.includes('foreach')) {
     const words = rest.slice(rest.indexOf('foreach') + 1)
     scripts.push(words.slice(Math.max(0, words.findIndex((word) => !word.startsWith('-')))).join(' '))
@@ -1954,7 +1962,7 @@ function sessionScripts(name, args) {
   }
   if (name === 'watch' || name === 'screen') return operands.length ? [operands.join(' ')] : []
   if (name !== 'tmux') return []
-  const command = operands.findIndex((word) => ['new-session', 'new', 'new-window', 'neww', 'split-window', 'splitw', 'run-shell', 'run', 'respawn-pane'].includes(word))
+  const command = operands.findIndex((word) => ['new-session', 'new', 'new-window', 'neww', 'split-window', 'splitw', 'run-shell', 'run', 'respawn-pane', 'send-keys', 'send'].includes(word))
   return command === -1 ? [] : operands.slice(command + 1)
 }
 
