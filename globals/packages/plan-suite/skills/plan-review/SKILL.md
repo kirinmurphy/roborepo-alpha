@@ -148,7 +148,7 @@ when the branch has none, so CI starts on the merged result while the review che
 
 When the base branch gained commits after review, including after the human approved, follow
 [references/base-moved.md](references/base-moved.md). It brings the base in and renews the evidence
-without asking first, and asks the human only to approve changes someone resolved by hand.
+without asking first, and asks the human only to approve what they have not yet seen.
 
 ### 3. Check the work
 

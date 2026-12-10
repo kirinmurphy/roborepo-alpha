@@ -12,9 +12,9 @@ interrupted after the push, or a `/plan-close` refusal for that line). Step 1 th
 run the rest. Bring the base in and renew the evidence without asking first:
 
 1. Run `roborepo plans sync-base --base <base> --json` from the plan's worktree, and resolve any
-   conflict as the skill's step 2 describes. When it reports `landed`, the pull request already merged: stop this path and
-   follow the resume reference's landed route instead, which also records the missing
-   `### Verification` line.
+   conflict as the skill's step 2 describes. When it reports `landed`, the pull request already
+   merged: stop this path and follow the landed route in [resume-review.md](resume-review.md)
+   instead, which also records the missing `### Verification` line.
 2. Rerun the plan's own tests and the tests that cover the files the branch changes
    (`git diff <base>...HEAD --name-only`).
 3. Run `roborepo plans approval <plan> --json` and follow the row for what the merge was:
