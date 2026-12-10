@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: Run /plan-execute on this plan to build the roborepo case-study command and the last step of /plan-close that uses it.
+next_action: Resume /plan-execute on this plan. The case-study command and the last step of /plan-close are built and in draft pull request 154; the validation loop, CI, and the move to review are left.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -204,14 +204,14 @@ None of these is a dependency. Whichever lands second rebases.
 
 ## Implementation plan
 
-- [ ] Move the guarded file reader out of `scripts/cli/delivery.mjs` into a shared file, with no change to what `delivery pr-body` accepts or prints. Update the imports of `readBodyFile`, `scratchBodyRoots`, and `isBodyLocation` in `scripts/cli/scratch.mjs`, `scripts/test/delivery-operations-check.mjs`, and `scripts/test/scratch-command-check.mjs`.
-- [ ] Add `modules/case-study/` (settings, resolve, filename, save, ledger), `scripts/cli/case-study.mjs`, and the `case-study/` namespace and three command definitions.
-- [ ] Add `scripts/test/case-study-command-check.mjs` and register it in `scripts/test/test-cli.sh`.
-- [ ] Add `case-study save` and `case-study config` to `ROBOREPO_UNSANDBOXED_SUBCOMMANDS`, each with its reason; add the three permission rules to `manifests/inventory/agent-permissions.json`; in `scripts/test/agent-permission-defaults-check.mjs`, add `save-case-study` to the guarded behaviors and assert each of the three rules in the Claude and Codex renderings; re-render with `node scripts/build/render-agent-permissions.mjs`.
-- [ ] Add the last step, the `recommends` row, the retry continuation, and the Final Report placement to plan-close `SKILL.md`, and reword its sentence about unlisted `recommends` skills; add `case-study-pack` to `recommends` in `globals/packages/plan-suite/package.config.json`; update the step order and "recommends nothing" assertions in `scripts/test/plan-suite-skills-check.mjs`, and make `scripts/test/package-relationships-check.mjs` expect `case-study-pack` as the plan suite's one recommendation.
-- [ ] Add the "Called from `/plan-close`" section to the case-study skill.
-- [ ] Document `case_study: skip` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
-- [ ] Update the docs listed under Documentation impact.
+- [x] Move the guarded file reader out of `scripts/cli/delivery.mjs` into a shared file, with no change to what `delivery pr-body` accepts or prints. Update the imports of `readBodyFile`, `scratchBodyRoots`, and `isBodyLocation` in `scripts/cli/scratch.mjs`, `scripts/test/delivery-operations-check.mjs`, and `scripts/test/scratch-command-check.mjs`.
+- [x] Add `modules/case-study/` (settings, resolve, filename, save, ledger), `scripts/cli/case-study.mjs`, and the `case-study/` namespace and three command definitions.
+- [x] Add `scripts/test/case-study-command-check.mjs` and register it in `scripts/test/test-cli.sh`.
+- [x] Add `case-study save` and `case-study config` to `ROBOREPO_UNSANDBOXED_SUBCOMMANDS`, each with its reason; add the three permission rules to `manifests/inventory/agent-permissions.json`; in `scripts/test/agent-permission-defaults-check.mjs`, add `save-case-study` to the guarded behaviors and assert each of the three rules in the Claude and Codex renderings; re-render with `node scripts/build/render-agent-permissions.mjs`.
+- [x] Add the last step, the `recommends` row, the retry continuation, and the Final Report placement to plan-close `SKILL.md`, and reword its sentence about unlisted `recommends` skills; add `case-study-pack` to `recommends` in `globals/packages/plan-suite/package.config.json`; update the step order and "recommends nothing" assertions in `scripts/test/plan-suite-skills-check.mjs`, and make `scripts/test/package-relationships-check.mjs` expect `case-study-pack` as the plan suite's one recommendation.
+- [x] Add the "Called from `/plan-close`" section to the case-study skill.
+- [x] Document `case_study: skip` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
+- [x] Update the docs listed under Documentation impact.
 
 ## Validation
 
@@ -278,3 +278,10 @@ Also:
 - 2026-12-09: The silent skip comes from the row's own `Load when` condition instead of a new sentence in the shared skill-loading rule. The behavior is the same, and no rule every session loads has to grow.
 - 2026-12-09: `save` accepts only a Markdown file from scratch and refuses a moved state root. It runs unprompted outside Claude's sandbox, so without both checks an agent could use it to copy any file or write to any folder.
 - 2026-12-09: The helper does not read the destination repo, which keeps the promise that only the one new file is touched. The skill's tag and blacklist steps, which need files from that repo, are left to the owner.
+- 2026-12-10: Ledger entries match on repository id and plan id together, not plan id alone. Plan ids are unique only within one repo, so the plan id alone could report another repo's article as this plan's.
+- 2026-12-10: `save` refuses a title of fewer than two words, over accepting any title. A one-word title could produce `claude.md` or `agents.md`, which a harness loads as instructions, and macOS ignores case in filenames.
+- 2026-12-10: A repo folder name that starts with `.` cannot fill `{repo}`, over passing it through. `..` or a hidden folder would move the destination somewhere the user did not set; an override covers the rare real case.
+- 2026-12-10: `where` also exits non-zero when the destination's parent folder is missing, over leaving that to `save`. The article is expensive to write, so the step stops before writing one that cannot be saved.
+- 2026-12-10: A destination must be absolute or start with `~/`, over accepting relative paths. A relative path would resolve differently in each checkout.
+- 2026-12-10: The terminal command `save` prints runs from the primary checkout, over the folder `save` ran in. The plan's worktree is already removed when the user pastes it.
+- 2026-12-10: A malformed settings or ledger file is refused, over starting a fresh one, which would lose the user's folders or the record of saved plans.
