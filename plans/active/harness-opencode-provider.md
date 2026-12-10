@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Fix review pass 4's findings listed under Review, push, and run pass 5; then watch CI and submit
+next_action: Run review pass 5 and fix what it finds; then watch CI and submit
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -598,12 +598,12 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] `MANAGED_BY_ROBOREPO.md` claimed RoboRepo owns the whole `permissions` and `policies` lists — fixed (3220184c)
 - [x] `architecture.md` left OpenCode out of its diagram, map, and file lists — fixed (3220184c)
 
-- [ ] Install and package enable wrote into an OpenCode 1.x home, which only discovery refused
-- [ ] The Windows installer never turned off per-repo OpenCode config
-- [ ] Uninstall could change the order of a person's own permission rules, so a deny stopped winning
-- [ ] The supported-harness guide still called the Gemini route planned and left OpenCode out of the `confirmed` rule
-- [ ] README, setup guides, CLI reference, and `repositories.md` named only Claude and Codex
-- [ ] `claude-hooks.md` said OpenCode runs deletes under `$TMPDIR`, which the plugin refuses
+- [x] Install and package enable wrote into an OpenCode 1.x home, which only discovery refused — fixed (5d32640a)
+- [x] The Windows installer never turned off per-repo OpenCode config — fixed (5d32640a)
+- [x] Uninstall could change the order of a person's own permission rules, so a deny stopped winning — fixed (5d32640a)
+- [x] The supported-harness guide still called the Gemini route planned and left OpenCode out of the `confirmed` rule — fixed (5d32640a)
+- [x] README, setup guides, CLI reference, and `repositories.md` named only Claude and Codex — fixed (5d32640a)
+- [x] `claude-hooks.md` said OpenCode runs deletes under `$TMPDIR`, which the plugin refuses — fixed (5d32640a)
 
 ### Verification
 
@@ -617,6 +617,11 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Decision Log
 
+- 2026-12-10 (agent): One check (`harnessInstalled`) decides whether RoboRepo may write to a harness: its home exists and its
+  program is not below the manifest's minimum version. Uninstall does not ask it. Alternative: require a detected program,
+  which would stop managing a home whose program is not on the `PATH`.
+- 2026-12-10 (agent): The Windows change is covered by text checks only. Reason: CI has no Windows install run, and adding one
+  is outside this plan.
 - 2026-12-10 (agent): A guarded delete or `gh` write must be a plain command. Alternative: work out what each wrapper runs.
   Reason: a wrapper can change the folder, account, or arguments. Cost: `find -exec rm` and `xargs rm` are refused.
 - 2026-12-10 (agent): The plugin imports the core's command reader into OpenCode's process. Alternative: a child process per
