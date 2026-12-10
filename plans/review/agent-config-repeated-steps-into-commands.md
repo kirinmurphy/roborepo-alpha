@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: The review's last fixes are being validated on pull request kirinmurphy/roborepo-alpha#145; run /plan-review on this plan to finish and give approval.
+next_action: Review is clean on pull request kirinmurphy/roborepo-alpha#145; once its CI is green, give approval through /plan-review, and settle whether the live prompt check waits until after merge.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -389,8 +389,13 @@ Checks at 1a613633:
       three passes in a row: a symbolic ref, or `feat:Main` on a case-insensitive disk, moved the local
       repo's `main`, and several settings sent the check to another repo — the owner chose refusals
       with a no-approval route; the receiver check is removed (bf59f20)
+- [x] The script route a refusal names failed for a new empty repo, and for one cloned from a feature
+      branch — the message gives exact steps, and the check follows them; fixed in review (e16c3cd, 14eb379)
+- [x] The `git restore` suggestion covered `--ours` with a ref, which Git refuses — fixed in review (e16c3cd)
 
 ### Verification
+- Validation in review: the pass over the redesign (bf59f20) compared about 2,900 decisions with main and found no push less strict; the pass at 14eb379 was clean
+- At 14eb379: `protected-branch-push-check` passed; `run-checks --filter rules-render,agent-workflow-rules,context-cost,install-drift,hook-policy-snapshot` 5/5; `npm run check:prose` 5/5. CI was green at bfaccfc and was running at 14eb379 when this was written
 - Sandboxed route, tested at bfaccfc: a script's push into a local repo with a hook went through without a prompt; the hook's write to the home folder was blocked, and `main` and a force push were refused by `pre-push`
 - At bf59f20: `protected-branch-push-check` passed, 97 asks now refusals and no other decision in its table changed; `run-checks` over the safeguard, permission, hook, install, counter, and rules suites passed; `npm run check:prose` 5/5
 - Review: merged main at cf056c39 cleanly (324ad56). CI at e734964 failed only on the main-module check, which main passes
@@ -413,7 +418,7 @@ Checks at 1a613633:
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: bf59f20f625f8baa84280d70ebfd17e387088ae2
+- Reviewed implementation commit: 14eb37922bf027e52a10ce6eb3e7a54db4628cc3
 - Base commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
 
 ## Decision Log
