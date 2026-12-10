@@ -85,6 +85,7 @@
     "config-bulk-toggle-check.mjs",
     "developer-runtime-auto-discovery-check.mjs",
     "developer-runtime-dev-fixtures-check.mjs",
+    "repositories-throwaway-check.mjs",
     "developer-runtime-member-role-check.mjs",
     "harness-refresh-simulation-check.mjs",
     "portal-dev-fixtures-startup-check.mjs",

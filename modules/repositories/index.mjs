@@ -106,6 +106,7 @@ export {
   deriveLifecycle,
   lastSeenAtFor,
   ageOutCandidates,
+  throwawayRepositoryIds,
   supersededBy,
   renamedInto,
 } from "./lifecycle.mjs";
