@@ -15,7 +15,7 @@ export function detectLoops(captures, sessionsById, ledger) {
     events.sort((a, b) => a.ts.localeCompare(b.ts));
     const best = longestRun(events);
     if (best.calls.length < LOOP_REPEAT_THRESHOLD) continue;
-    // The first call did the work; each repeat after it re-spent tokens for the same answer.
+    // The first call did the work; each repeat after it re-spent tokens.
     const repeats = best.calls.slice(1);
     const wasted = repeats.reduce((sum, event) => sum + (event.delta_tokens || 0), 0);
     for (const event of repeats) ledger.add(event, "loops", event.delta_tokens || 0);

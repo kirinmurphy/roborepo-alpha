@@ -83,6 +83,12 @@ A row's delta is its total minus its counter's previous total. The first row on 
 equal to its total, less the starting total described under Known limits. The second table row keeps one
 transcript captured before and after labelling as one counter.
 
+Counters are numbered within the session, and the first is the session's own: its startup context is the
+session's. When every capture in the session names its counter, they are numbered by each one's earliest
+capture, including captures that are not kept as rows, so a subagent that finishes inside its parent's first
+tool call does not come first. Otherwise they are numbered in the order the rows reach them. Only schema 3
+captures count as evidence for either.
+
 Known limits:
 
 - Placing an unlabelled row by its total can pick the wrong counter once a subagent's total passes
