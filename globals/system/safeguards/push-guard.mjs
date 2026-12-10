@@ -2101,15 +2101,30 @@ function withRedirectsSplit(words) {
   })
 }
 
+// `words` without redirects, for finding a script handed to a shell. A here-string (`bash <<< '…'`)
+// stays, because it is such a script, and so does a word with a blank in it: quotes are gone by now, and
+// `sh -c 'a >log; b'` must keep its script whole.
+function scriptWords(words) {
+  const split = words.flatMap((word) => (/^[^\s<>]+<<</.test(word) || !/\s/.test(word) ? withRedirectsSplit([word]) : [word]))
+  const out = []
+  for (let i = 0; i < split.length; i += 1) {
+    const redirect = /\s/.test(split[i]) ? null : /^\d*(?:>>?|<(?!<<))(.*)$/.exec(split[i])
+    if (!redirect) out.push(split[i])
+    else if (redirect[1] === '') i += 1
+  }
+  return out
+}
+
 // Every simple command `text` runs, as the launched program's name and its arguments without
-// redirects, including those in substitutions, subshells, and scripts handed to a shell. Scripts are
-// read from the words as written: a here-string (`bash <<< '…'`) is a redirect too.
+// redirects, including those in substitutions, subshells, and scripts handed to a shell. `&>` is read
+// as `>`, so its `&` does not end the command.
 function launchedCommands(text) {
-  return splitCommands(exposeNestedCommands(withoutComments(text))).flatMap((raw) => {
+  return splitCommands(exposeNestedCommands(withoutComments(text).replace(/&>/g, ' >'))).flatMap((raw) => {
     const words = withoutRedirects(withRedirectsSplit(raw))
     if (!words.length || words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return []
     const at = launchedProgram(words)
-    return [[programName(words[at]), ...words.slice(at + 1)], ...launchScripts(raw, launchedProgram(raw)).flatMap(launchedCommands)]
+    const scripted = scriptWords(raw)
+    return [[programName(words[at]), ...words.slice(at + 1)], ...launchScripts(scripted, launchedProgram(scripted)).flatMap(launchedCommands)]
   })
 }
 

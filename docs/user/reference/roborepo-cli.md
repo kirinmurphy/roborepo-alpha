@@ -599,7 +599,8 @@ fetched `<remote>/<base>`, never from a working tree:
 ```
 
 Each `argv` runs without a shell, in order, from the primary checkout. `post-merge` prints each one
-before it runs and reports each with its exit code, or why it stopped, and its last lines of output. A failed command does
+before it runs. The text report then names the commands that ran, and each failed one with its exit code
+or why it stopped; `--json` adds every command's exit code and last lines of output. A failed command does
 not stop the ones after it, but the session is then not safe to archive. A missing file runs
 nothing; an invalid one is reported and runs nothing. Commands run on every `post-merge`, so list only
 commands that are safe to repeat.

@@ -438,7 +438,8 @@ A run is complete when:
 - targeted verification has passed or failures are explained;
 - required broader verification has been run when practical;
 - autonomous decisions are in the Decision Log;
-- every known untested gap is a `## Not tested` entry, cleared with evidence or open with its reason;
+- every known untested gap is a `## Not tested` entry, cleared with evidence or open with its reason,
+  or, when it needs the landed base branch, an open `## Post-merge checks` entry with its reason;
 - every blocked decision and external blocker is in Open Questions, with the tasks it blocks;
 - no unblocked task remains;
 - blockers and deferred scope are explicit;

@@ -297,8 +297,8 @@ since this session may run with different permissions; clear it when the check p
 open with its reason when the tool still refuses. Never check off a person-only entry on your own
 judgment.
 
-A `## Post-merge checks` entry whose `Needs the merge:` reason does not hold is a **fix** too: run the
-check here, or move it to `## Not tested`. Leave one whose reason holds open; only `/plan-close`
+A `## Post-merge checks` entry whose `Needs the merge:` reason does not hold is a **fix** too: move it
+to `## Not tested`, run the check here, and settle it there by the rules above. Leave one whose reason holds open; only `/plan-close`
 clears it.
 
 After code fixes, run another Validator pass over the result, as in step 3. Stop when a pass reports

@@ -41,6 +41,16 @@ try {
   }
   console.log("✓ An invalid file is reported and runs nothing.");
 
+  // A file the commit lists but Git cannot read is an error, never a repo without the file.
+  const blob = git(repo, "rev-parse", `main:${POST_MERGE_FILE}`);
+  const object = path.join(repo, ".git", "objects", blob.slice(0, 2), blob.slice(2));
+  fs.renameSync(object, `${object}.away`);
+  const unreadable = await readPostMergeCommands(repo, "main");
+  fs.renameSync(`${object}.away`, object);
+  assert.equal(unreadable.found, true);
+  assert.equal(unreadable.errors.length, 1);
+  console.log("✓ A listed file that Git cannot read is reported, not treated as missing.");
+
   // The file is read from the commit, not the working tree.
   const marker = path.join(root, "marker.txt");
   const commands = [
@@ -156,6 +166,21 @@ async function checkPostMergeCommand() {
   assert.match(step(report, "post-merge").summary, /local main is at .*, not origin\/main/);
   assert.deepEqual([count("ahead"), report.safeToArchive], [0, false]);
 
+  // Another session moves the local base, or the remote's tracking ref, while the merge is being proven.
+  scene = sceneFor("moved-local");
+  report = await run(scene, { onRuns: () => fixture.commit(scene.root, "Late local", { "late.txt": "local\n" }) });
+  assertSteps(report, { ci: "ok", "post-merge": "refused" });
+  scene = sceneFor("moved-remote");
+  report = await run(scene, { onRuns: () => fixture.git(scene.root, "update-ref", "refs/remotes/origin/main", scene.head) });
+  assertSteps(report, { ci: "ok", "post-merge": "refused" });
+  assert.match(step(report, "post-merge").summary, /origin\/main moved from .* during this run/);
+  assert.deepEqual([count("moved-local"), count("moved-remote")], [0, 0]);
+
+  // A tag named like the base does not hide that the base is checked out.
+  scene = sceneFor("tagged");
+  fixture.git(scene.root, "tag", "main");
+  assertSteps(await run(scene), { "post-merge": "ok" });
+
   // The primary checkout has another branch out, so its files are not the merged base's.
   scene = sceneFor("other-branch");
   fixture.git(scene.root, "switch", "--quiet", "-c", "topic");
@@ -188,7 +213,7 @@ async function checkPostMergeCommand() {
   scene = sceneFor("invalid", { commands: [append("invalid"), { name: "Shell", argv: "echo hi" }] });
   report = await run(scene);
   assertSteps(report, { "post-merge": "failed" });
-  assert.match(step(report, "post-merge").summary, /invalid, so no command ran/);
+  assert.match(step(report, "post-merge").summary, /invalid or unreadable, so no command ran/);
   assert.equal(count("invalid"), 0);
   scene = mergedScene("no-file");
   fixture.git(scene.root, "pull", "--quiet", "--ff-only", "origin", "main");

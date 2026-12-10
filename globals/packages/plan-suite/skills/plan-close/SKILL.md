@@ -283,7 +283,9 @@ plan's branch. Save after each result with `roborepo plans save`, so an interrup
 the first open entry.
 
 While any entry is open, refuse: name each one, what it waits for, and what settles it. The plan
-stays in `review/`, and cleanup does not run.
+stays in `review/`, and cleanup does not run. First save step 7's proof in the plan's
+`## Verification`, as `- Absorbing commit: <full commit id>`, so a close resumed days later verifies
+that commit instead of rescanning a longer history.
 
 ### 9. Close
 

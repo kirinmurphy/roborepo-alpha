@@ -61,25 +61,31 @@ export async function postMerge({ cwd = process.cwd(), branch = null, plan = nul
   const { proven } = await proveMerge({ report, primary, forge, target, base, baseRef: upstreamRef, tip });
   if (!proven) return report.finish();
 
-  const ran = await runDeclaredCommands({ primary, remote, base, upstreamRef, upstreamTip, localTip, onCommandStart });
+  const ran = await runDeclaredCommands({ primary, remote, base, upstreamRef, upstreamTip, onCommandStart });
   report.add("post-merge", ran.status, ran.summary, ran.evidence);
   return report.finish();
 }
 
-// The commands are read from the fetched upstream base, and run only while the primary checkout has the
-// base checked out at that same commit: a local base with unpushed commits could otherwise run
-// something nobody merged. Uncommitted edits in the checkout are not checked.
-async function runDeclaredCommands({ primary, remote, base, upstreamRef, upstreamTip, localTip, onCommandStart }) {
-  const declared = await readPostMergeCommands(primary, upstreamRef);
+// The commands are read from the upstream base commit the merge was proven against, and run only while
+// the primary checkout has the base checked out at that same commit: a local base with unpushed commits
+// could otherwise run something nobody merged. Uncommitted edits in the checkout are not checked.
+async function runDeclaredCommands({ primary, remote, base, upstreamRef, upstreamTip, onCommandStart }) {
+  const declared = await readPostMergeCommands(primary, upstreamTip);
   const { commands } = declared;
-  if (declared.errors.length) return { status: "failed", summary: `${POST_MERGE_FILE} is invalid, so no command ran: ${declared.errors.join("; ")}`, evidence: { errors: declared.errors } };
+  if (declared.errors.length) return { status: "failed", summary: `${POST_MERGE_FILE} is invalid or unreadable, so no command ran: ${declared.errors.join("; ")}`, evidence: { errors: declared.errors } };
   if (!commands.length) return { status: "skipped", summary: declared.found ? `${POST_MERGE_FILE} lists no commands` : `the repo has no ${POST_MERGE_FILE}`, evidence: {} };
+  // Read again here: another session can move either branch while the Git host is asked for the proof.
+  const upstreamNow = await revParse(primary, upstreamRef);
+  if (upstreamNow !== upstreamTip) {
+    return { status: "refused", summary: `not run: ${remote}/${base} moved from ${short(upstreamTip)} to ${short(upstreamNow)} during this run; run roborepo delivery update-main ${remote} --base ${base}, then rerun`, evidence: { commands } };
+  }
+  const localTip = await revParse(primary, `refs/heads/${base}`);
   if (localTip !== upstreamTip) {
     return { status: "refused", summary: `not run: local ${base} is at ${short(localTip)}, not ${remote}/${base} at ${short(upstreamTip)}, so the primary checkout's files are not the merged ${base}; push or reset the extra commits, then rerun`, evidence: { commands } };
   }
   // update-main moves the base without touching files when the primary checkout has another branch
   // out, so its files are that branch's, not the merged base's.
-  if ((await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout?.trim() !== base) {
+  if ((await git(primary, ["symbolic-ref", "--quiet", "HEAD"])).stdout?.trim() !== `refs/heads/${base}`) {
     return { status: "refused", summary: `not run: the primary checkout ${primary} does not have ${base} checked out, so its files are not the merged ${base}; switch it to ${base}, then rerun`, evidence: { commands } };
   }
   const results = await runPostMergeCommands(primary, commands, { onStart: onCommandStart });
@@ -114,13 +120,13 @@ export function validatePostMergeFile(data) {
   return errors;
 }
 
-// `{ found, commands, errors }` for the file at `ref`. A missing file is `found: false` with no
-// commands; an invalid one has `errors` and no commands.
+// `{ found, commands, errors }` for the file at `ref`. A file the commit does not list is `found: false`
+// with no commands; an invalid or unreadable one has `errors` and no commands.
 export async function readPostMergeCommands(cwd, ref) {
   const shown = await runGitProcess(cwd, ["show", `${ref}:${POST_MERGE_FILE}`]);
   if (!shown.ok) {
-    const missing = await runGitProcess(cwd, ["cat-file", "-e", `${ref}:${POST_MERGE_FILE}`]);
-    if (!missing.ok) return { found: false, commands: [], errors: [] };
+    const listed = await runGitProcess(cwd, ["ls-tree", "--full-tree", "--name-only", ref, "--", POST_MERGE_FILE]);
+    if (listed.ok && !listed.stdout.trim()) return { found: false, commands: [], errors: [] };
     return { found: true, commands: [], errors: [shown.stderr.trim() || "the file could not be read"] };
   }
   let data;

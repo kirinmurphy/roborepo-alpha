@@ -289,6 +289,10 @@ try {
         ["roborepo delivery> log.txt wrap-up --branch x; roborepo update</dev/null", "roborepo update"],
         ["roborepo delivery update-main && roborepo delivery post-merge>/dev/null --branch x", "roborepo delivery post-merge"],
         ["bash <<< 'roborepo delivery update-main; roborepo update'", "roborepo update"],
+        ["bash<<<'roborepo delivery update-main; roborepo update'", "roborepo update"],
+        ["roborepo delivery update-main && roborepo delivery &>/dev/null post-merge --branch x", "roborepo delivery post-merge"],
+        [">/tmp/log bash -c 'roborepo delivery update-main; roborepo delivery post-merge --branch x'", "roborepo delivery post-merge"],
+        ["> /tmp/log nohup 2>err bash -c 'roborepo delivery update-main >log; roborepo update'", "roborepo update"],
       ]) {
         const answer = guard(hook, command);
         assert.equal(answer.permissionDecision, hook === HOOKS.codexPush ? "deny" : "ask", `stops ${command}`);
