@@ -12,7 +12,8 @@
 //
 //   node scripts/test/run-checks.mjs                  # run every *-check.mjs, aggregate
 //   node scripts/test/run-checks.mjs --list           # print discovered names, run nothing
-//   node scripts/test/run-checks.mjs --filter <sub>   # run only files whose name contains <sub>
+//   node scripts/test/run-checks.mjs --filter <sub>   # run only files whose name contains <sub>;
+//                                                     #   a comma list (a,b,c) runs files matching any part
 //   node scripts/test/run-checks.mjs --group <name>   # run the exact files listed for <name> in
 //                                                     #   check-groups.json (used by ci.sh)
 //
@@ -82,7 +83,8 @@ function selectSuites(mode) {
     return names;
   }
   if (mode.filter) {
-    return all.filter((f) => f.includes(mode.filter));
+    const parts = mode.filter.split(",").map((part) => part.trim()).filter(Boolean);
+    return all.filter((f) => parts.some((part) => f.includes(part)));
   }
   return all;
 }
@@ -90,7 +92,9 @@ function selectSuites(mode) {
 function main() {
   const mode = parseArgs();
   if (mode.list) {
-    for (const f of discoveredSuites()) console.log(f);
+    // With --filter or --group, list what that selection would run.
+    const listed = mode.filter || mode.group ? selectSuites(mode) : discoveredSuites();
+    for (const f of listed) console.log(f);
     return;
   }
 

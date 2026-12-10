@@ -288,6 +288,13 @@ pattern; `roborepo delivery worktree` and `roborepo delivery update-main` are wo
 5. Run `roborepo update`, then run the command from a fresh session in default mode and confirm it
    shows no prompt.
 
+When the action is a read-only verb inside a namespace that an `ask` behavior covers, an allow entry
+beside it changes nothing: Claude's ask rule outranks its allow rule. Split the namespace instead, as
+`check-harness-config` does for `mutate-harness-config`: list the namespace's writing verbs in the ask
+behavior, the read-only ones (check forms as `<command> --check`) in an allow behavior, and add each
+read-only one to `REVIEWED_READ_ONLY` in `agent-permission-defaults-check.mjs`. A writing form that
+shares a check's prefix stays in neither and prompts by default.
+
 ## The `roborepo` CLI (the single consumer front door)
 
 `roborepo` is the ONE command a consumer runs. `scripts/cli/main.mjs` is a thin composition root:
