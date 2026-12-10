@@ -779,23 +779,24 @@ function classifyHostCli(entry, args, expands) {
 
 const DELETE_PROGRAMS = new Set(['rm', 'rmdir', 'unlink'])
 // Temp folders, where deletes never ask: the manifest's temporaryLocations, the one list agents'
-// temporary files go to, each with a cleanup. TMPDIR covers a sandbox's per-session temp folder.
+// temporary files go to, each with a cleanup. TMPDIR covers a sandbox's per-session temp folder,
+// unless the list gives that folder to other harnesses only.
 // ROBOREPO_TEMP_ROOTS (comma-separated) replaces the list.
 let TEMP_ROOTS = []
 function temporaryRoots() {
   return [...new Set((process.env.ROBOREPO_TEMP_ROOTS
   ? process.env.ROBOREPO_TEMP_ROOTS.split(',')
-  : [...manifestTemporaryLocations(), os.tmpdir(), process.env.TMPDIR])
+  : manifestTemporaryLocations())
   .map((root) => (root ?? '').trim().replace(/\/+$/, ''))
   .filter(Boolean)
   .flatMap((root) => [root, realDirectory(root)]))]
 }
 
-// Every folder in temporaryLocations, whichever harness it is for: a folder is temporary or not
-// regardless of who deletes in it. The manifest is read from the hook snapshot under the state
-// root, as the write-scope check reads it, and from nowhere else: the application folder can be a
-// checkout agents edit. When it is not readable the list is empty, so deletes outside TMPDIR are
-// judged like any other path.
+// The temporaryLocations folders for the harness the context names (context.temporaryLocationsFor),
+// or every one when it names none, plus the process's own temp folder. The manifest is read from the
+// hook snapshot under the state root, as the write-scope check reads it, and from nowhere else: the
+// application folder can be a checkout agents edit. When it is not readable only TMPDIR counts, so
+// deletes outside it are judged like any other path.
 function manifestTemporaryLocations() {
   const readJson = (file) => {
     try {
@@ -807,8 +808,15 @@ function manifestTemporaryLocations() {
   const home = os.homedir()
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(home, '.roborepo')
   const locations = readJson(path.join(stateDir, 'hook-snapshot', 'manifests', 'inventory', 'agent-permissions.json'))?.temporaryLocations
-  if (!Array.isArray(locations)) return []
-  return usableTemporaryLocations(locations.flatMap((location) => location.paths ?? []), home)
+  const tmpdirs = [os.tmpdir(), process.env.TMPDIR].filter(Boolean)
+  if (!Array.isArray(locations)) return tmpdirs
+  const harness = context.temporaryLocationsFor
+  const isOwn = (location) => !harness || (location.harnesses ?? []).includes(harness)
+  const foldersOf = (list) => usableTemporaryLocations(list.flatMap((location) => location.paths ?? []), home)
+    .flatMap((folder) => [folder, realDirectory(folder)])
+  const own = foldersOf(locations.filter(isOwn))
+  const others = foldersOf(locations.filter((location) => !isOwn(location)))
+  return [...own, ...tmpdirs.filter((dir) => inFolders(own, realDirectory(dir)) || !inFolders(others, realDirectory(dir)))]
 }
 
 // The listed folders with `~` expanded, without any entry that is not a temporary folder at all:
@@ -891,8 +899,12 @@ const UNKNOWN_BRANCH = '(a branch this hook cannot read)'
 // `*` in a temp root stands for exactly one folder name: macOS keeps a temp folder per user at
 // /private/var/folders/<xx>/<id>/T, beside cache folders that are not temporary.
 function inTemp(target) {
+  return inFolders(TEMP_ROOTS, target)
+}
+
+function inFolders(folders, target) {
   const have = target.split('/')
-  return TEMP_ROOTS.some((root) => {
+  return folders.some((root) => {
     const want = root.split('/')
     return have.length >= want.length && want.every((part, i) => (part === '*' ? have[i] !== '' : part === have[i]))
   })
