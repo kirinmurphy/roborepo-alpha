@@ -1,6 +1,6 @@
 ---
 id: 1byrqfpb
-next_action: Approved; merge pull request kirinmurphy/roborepo-alpha#145 yourself, run roborepo update, then run /plan-close on this plan, which also covers the live prompt check.
+next_action: Merged; run roborepo update yourself to install the new permission rules, then run /plan-close in a fresh Claude session to do the live prompt check and close.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, h7c3pz5k, qkbk9i19, kw3zm7a0, kqgr1d65, 57sy12d1]
@@ -297,6 +297,22 @@ Checks at 1a613633:
 - Environment: this worktree's portal on a throwaway home (`HOME` and `ROBOREPO_STATE_ROOT` under
   the plan's scratch folder), `roborepo web --no-open --port 4519`; Agents → Permissions shows
   "Check harness configuration" under Observability, set to Allow (observed, not asserted)
+
+After merge, at 514746c5 (2026-12-10), whose content is identical to the approved commit:
+
+- Absorbing commit: 514746c5321fe3d12cddfde8cfc9ecc09fed7d68
+- `node scripts/test/run-checks.mjs --filter count-permission-prompts,protected-branch-push,forge-provider-parity,agent-permission,codex-command-permission,agent-run-coverage,rules-render,agent-workflow-rules` → 8/8 passed
+- `npm run check:prose` → 5/5 passed
+- Docs in Documentation impact read against the landed code: no drift found
+- Live prompt check not run: `~/.claude/settings.json` still holds the old `Bash(roborepo skill:*)` and
+  `Bash(roborepo config:*)` ask rules, so `roborepo update` has not installed the new ones
+
+## Open Questions
+
+- The live prompt check in Validation waits on the owner running `roborepo update`. It stops closure.
+- The prompt count in Validation needs three working days after the 2026-12-10 merge. Wait for it, or
+  close without it and leave the count to w4n8tq2d, whose next step already re-measures? It stops
+  closure until the owner answers or the days pass.
 
 ## Not tested
 
