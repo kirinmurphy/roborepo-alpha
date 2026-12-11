@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { runCaseStudy } from "../cli/case-study.mjs";
+import { shellQuote } from "../harnesses/shell-quote.mjs";
 import { ledgerPathFor, settingsPathFor } from "../../modules/case-study/index.mjs";
 import { caseStudyFilename } from "../../modules/case-study/filename.mjs";
 import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
@@ -197,7 +198,7 @@ try {
         fs.chmodSync(target, original);
       }
     };
-    const terminalCommand = `cd ${repo} && roborepo case-study save other001 ${second}`;
+    const terminalCommand = `cd ${shellQuote(repo)} && roborepo case-study save other001 ${shellQuote(second)}`;
     withMode(stateFolder, 0o500, () => {
       const report = refuses(["save", "other001", second], /may not write the case study/, "an unwritable ledger");
       assert.equal(report.command, terminalCommand);
