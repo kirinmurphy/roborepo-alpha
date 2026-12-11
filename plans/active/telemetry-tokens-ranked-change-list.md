@@ -1,6 +1,6 @@
 ---
 id: j5rvawzh
-next_action: Run /plan-execute to start building. The first step merges what remains of the Tokens page experiment onto a new branch from main, file by file, as the Starting point section lists
+next_action: Run the validation loop over the finished implementation on branch telemetry-tokens-ranked-change-list, fix what it finds, then run the completion preflight and submit the plan for review
 blocked_by: []
 depends_on: ["b0i6t311"]
 related: ["5c9yallm", "nl40n9vr", "f0j4j8y2", "k8mngttv", "57sy12d1"]
@@ -432,40 +432,40 @@ titles, evidence and hints name no harness command; the "context-accumulation" h
 
 Phase 1: starting point
 
-- [ ] Bring over what remains of the experiment, each file merged three ways from `c10d508b`, as
+- [x] Bring over what remains of the experiment, each file merged three ways from `c10d508b`, as
   listed under Starting point; `main`'s counting code is unchanged by the merge
-- [ ] Confirm nothing brought over imports a module `main` lacks, and no file `main` changed after
+- [x] Confirm nothing brought over imports a module `main` lacks, and no file `main` changed after
   `c10d508b` lost that change; `node scripts/test/run-checks.mjs --filter telemetry`,
   `tokens-page.spec.mjs` and `telemetry-documentation.spec.mjs` pass
 
 Phase 2: sizing and verdicts
 
-- [ ] Checks written first for the new `long_sessions` sizing, then the rule; remove
+- [x] Checks written first for the new `long_sessions` sizing, then the rule; remove
   `excess_over_median`, `LONG_SESSION_SHARE` and `MAX_ACTIONS`
-- [ ] Checks written first for `repeated_failing_runs`, then the rule
-- [ ] Register the tokens-per-tool-call and startup-context metrics on the session rollup
-- [ ] `action_kind` on the marker schema and the marker route
-- [ ] Each active marker with a metric carries its metric verdict in the report, with the
+- [x] Checks written first for `repeated_failing_runs`, then the rule
+- [x] Register the tokens-per-tool-call and startup-context metrics on the session rollup
+- [x] `action_kind` on the marker schema and the marker route
+- [x] Each active marker with a metric carries its metric verdict in the report, with the
   eligible session count on each side before trimming
-- [ ] Zero-after rule in `compareObservationBoundary` and in the oracle's `changeRows`
-- [ ] Each action carries its status; every change comparison carries a status from the one
+- [x] Zero-after rule in `compareObservationBoundary` and in the oracle's `changeRows`
+- [x] Each action carries its status; every change comparison carries a status from the one
   vocabulary, and `changePresentation` is removed with its consumers and the oracle's
   independence guard updated, as listed under One status vocabulary
-- [ ] The command-line report prints each action with its status
-- [ ] Harness-neutral hints
+- [x] The command-line report prints each action with its status
+- [x] Harness-neutral hints
 
 Phase 3: page
 
-- [ ] List page: headline, groups that render only when filled, one-line rows, row detail
-- [ ] "Mark as tried" writes `action_kind` and the metric; statuses and notes render
-- [ ] "Not for me" and the Hidden line
-- [ ] Rows are `<details>` elements the existing view-state keeps open
-- [ ] All data holds the tables, comparison cards, change cards and "+ Mark a change"
-- [ ] "Copy agent prompt" lists To do and Trying, and leaves out hidden actions
-- [ ] Remove the modules listed under Starting point and everything only they use
-- [ ] Demo data shows an action in each status (To do, Trying, Done, Checked, Not measured), one
+- [x] List page: headline, groups that render only when filled, one-line rows, row detail
+- [x] "Mark as tried" writes `action_kind` and the metric; statuses and notes render
+- [x] "Not for me" and the Hidden line
+- [x] Rows are `<details>` elements the existing view-state keeps open
+- [x] All data holds the tables, comparison cards, change cards and "+ Mark a change"
+- [x] "Copy agent prompt" lists To do and Trying, and leaves out hidden actions
+- [x] Remove the modules listed under Starting point and everything only they use
+- [x] Demo data shows an action in each status (To do, Trying, Done, Checked, Not measured), one
   returned to To do with a note, and each verdict word
-- [ ] Documentation updated per Documentation impact
+- [x] Documentation updated per Documentation impact
 
 ## Validation
 
@@ -556,6 +556,23 @@ Phase 3: page
 - **A verdict can credit the wrong change.** Two changes recorded close together share their
   after-sessions. Mitigation: the association-only wording stays on every verdict.
 
+## Not tested
+
+- [x] The page renders the list on the owner's real report, not only on demo data. — Verified by
+      agent 2026-12-11 at db4e92c9: opened http://127.0.0.1:4891/tokens in the browser pane on live
+      captures → headline, two To do rows, Checked and Not measured lines, a row's evidence and
+      five sessions, and All data with the rate limit, recorded changes and comparison cards; no
+      console errors.
+- [x] "Mark as tried" through the real marker route keeps `action_kind` and the metric. — Verified
+      by agent 2026-12-11 at db4e92c9: a portal on a throwaway home took the page's request body
+      (`/private/tmp/claude-501/s/838923742759/marker-route-probe.mjs`) → 200 with `long_sessions`
+      and `tokens.per_tool_call` read back from `/api/telemetry/markers`; `action_kind: "bogus"` →
+      400 "unknown marker action_kind: bogus".
+- [ ] The list reads well on the owner's real report. Open `roborepo web`, choose **Tokens**, and
+      read the headline, the To do rows and the one-line groups. Expected: the headline names the
+      largest saving in plain words, each row fits one line, and opening a row explains it without
+      needing All data. Needs a person: judging look and wording is a human judgment.
+
 ## Related plans
 
 | Plan | State | Relationship |
@@ -599,3 +616,34 @@ Phase 3: page
   from that plan's left-out list, the deleted `telemetry-audit-tier1-check.mjs` replaced by
   `telemetry-comparison-integrity-check.mjs`, the oracle's independence guard added, and the
   removal of `excess_over_median` extended to its documented report field. No scope changed.
+- 2026-12-11: Two browser tests that existed only for `main`'s page ("Investigate section stays
+  open" and "unknown spike cause") were dropped when the experiment's page came over, since that
+  page has neither section. The rest of `telemetry-conditions.spec.mjs` kept `main`'s polling helper.
+- 2026-12-11: A metric verdict checks the before side (enough sessions, a value) before it reports
+  "collecting", and the after side's value only once enough sessions arrived. The alternative,
+  collecting first, would keep an action in Trying forever when the before side can never be judged.
+- 2026-12-11: The seven action kinds live in the marker schema (`ACTION_KINDS`), so the CLI and the
+  portal route refuse an unknown kind in one place. The alternative, checking in the route only,
+  would let the CLI write markers the report cannot tie to an action.
+- 2026-12-11: Whether a rule "has data" is read from `report.action_evidence`, counts taken from the
+  captures, rather than from the rule's own result. A rule whose result is zero then reads Checked
+  only when it had something to measure.
+- 2026-12-11: `repeated_failing_runs` counts as measured once a session reruns a failing full suite.
+  The capture always writes `failure_signature_changed` as a boolean, so "a compared failing run"
+  was true for any failing run, including the first, which cannot repeat a failure.
+- 2026-12-11: The demo's change markers live in `telemetry-conditions-demo.mjs` beside its other
+  demo data, one per status and verdict word.
+- 2026-12-11: A verdict's detail shows inline under its label, not on hover, so the counts behind
+  "Can't judge" are readable on touch screens and in the copied text.
+- 2026-12-11: Each action lists the sessions behind it (`insights[].sessions`), and the waste
+  ledger records per-category sessions to supply them. The row detail needed them and the report
+  had no per-action session list.
+- 2026-12-11: The report names the harness behind a provider rate limit (`rate_limits_harness`), so
+  All data labels it from the report instead of a literal name.
+- 2026-12-11: The "Do problems follow a condition?" rows and their "Expected" marks were removed with
+  their module, and the copied prompt no longer lists them; the comparison cards under All data
+  remain. Hiding moved to "Not for me" on actions.
+- 2026-12-11: The reference doc held two copies of "Report fields" and "Rules behind the figures",
+  left by the Phase 1 merge; they were merged into one while adding this plan's fields.
+- 2026-12-11: The guide's anchors changed with the page: `the-tokens-page`, `recorded-changes` and
+  `findings` replace `where-your-tokens-go`, `do-next`, `did-your-change-work` and `explore`.
