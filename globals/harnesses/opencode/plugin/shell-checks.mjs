@@ -50,11 +50,15 @@ const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
 // the file read must be the repo's own, and no secret: an agent can make AGENTS.md a link to `.env`,
 // hard link a secret, or swap links and folders, the repo folder itself included, while it is read.
 // A check on a path name before or after the open can be raced, so names are not trusted:
-//   - the process enters the repo folder once, which holds that folder however names change around it;
+//   - the process enters the repo folder once, which holds that folder however names change around it,
+//     then asks the system where the folder it entered is: it must be the repo's location, hold `.git`,
+//     and it is the location the secret globs test (a swap before entering lands somewhere else, which
+//     is refused);
 //   - links in each file's path are followed by hand, and one that leads out of the repo is refused;
 //   - the result is opened relative to that folder, and the system confirms nothing was swapped in
 //     (openInside).
-// The path as written and as opened must match no secret glob, and the file must have exactly one
+// The path as written and the entered folder's location plus the opened path must match no secret
+// glob, and the file must have exactly one
 // name on disk (a hard link to a secret is the secret), be a regular file, and be at most 1 MB. The
 // open does not wait for a writer, so a pipe in its place is skipped rather than read.
 function readInstructions(cwd, secretGlobs) {
@@ -66,6 +70,15 @@ function readInstructions(cwd, secretGlobs) {
   const matchers = secretGlobs.map(globMatcher)
   const isSecret = (file) => matchers.some((match) => match(file.split(path.sep).join('/')))
   const rootReal = realPath(root)
+  // The system's own spelling of the repo's location (letter case included), to compare with its answer
+  // after entering; Windows spells drive letters either way.
+  const spelled = (p) => (process.platform === 'win32' ? p.toLowerCase() : p)
+  let expected
+  try {
+    expected = spelled(fs.realpathSync.native(root))
+  } catch (error) {
+    return { files, skipped: [`${root} (${error?.message ?? error})`] }
+  }
   const before = process.cwd()
   try {
     process.chdir(root)
@@ -73,12 +86,16 @@ function readInstructions(cwd, secretGlobs) {
     return { files, skipped: [`${root} (${error?.message ?? error})`] }
   }
   try {
+    // process.cwd() asks the system for the entered folder's location now (Node drops its cached value
+    // on chdir).
+    const pinned = process.cwd()
+    if (spelled(pinned) !== expected || !fs.existsSync('.git')) return { files, skipped: [`${root} (changed while it was read)`] }
     for (const file of list) {
       let fd
       try {
         const written = path.relative(root, file.path)
         const inside = resolveInside(written, [root, rootReal])
-        if ([file.path, path.join(root, inside), path.join(rootReal, inside)].some(isSecret)) { skipped.push(`${file.path} (a secret file)`); continue }
+        if ([file.path, path.join(pinned, inside)].some(isSecret)) { skipped.push(`${file.path} (a secret file)`); continue }
         fd = openInside(inside)
         const stat = fs.fstatSync(fd)
         if (!stat.isFile()) { skipped.push(`${file.path} (not a file)`); continue }
@@ -102,7 +119,9 @@ function readInstructions(cwd, secretGlobs) {
 
 // `relative`, a path inside the current folder, with its links followed by hand: the same path with no
 // links in it, relative to the current folder. A link that leads above the folder is refused; one with
-// an absolute target counts only when the target is under one of `roots`, the folder's own names.
+// an absolute target counts only when it is under one of `roots`, the folder's own names, or resolves
+// under the last of them (another spelling of the same place, such as /tmp for /private/tmp). Which
+// path is chosen matters only for what is opened, and openInside refuses any link swapped into it.
 function resolveInside(relative, roots) {
   let rest = relative.split(path.sep).filter(Boolean)
   const done = []
@@ -121,8 +140,9 @@ function resolveInside(relative, roots) {
     let target = fs.readlinkSync(here)
     if (path.isAbsolute(target)) {
       const base = roots.find((r) => inLocation(r, target))
-      if (!base) throw new Error('links out of the repo')
-      target = path.relative(base, target)
+      const real = base ? null : realPath(target)
+      if (!base && !inLocation(roots.at(-1), real)) throw new Error('links out of the repo')
+      target = base ? path.relative(base, target) : path.relative(roots.at(-1), real)
       done.length = 0
     }
     rest = [...target.split(path.sep).filter(Boolean), ...rest]

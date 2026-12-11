@@ -472,10 +472,12 @@ OpenCode's process, where synchronous code cannot be stopped and would stall eve
   more than 10,000 of them starts no shell);
 - reading the repo instruction files. An agent can link one to `.env`, hard link a secret, swap links or folders
   (the repo folder included) while it is read, or swap it for a pipe, which would block a read. So no path name is
-  trusted: the child enters the repo folder once, which holds that folder however names change; follows links in
-  each path by hand, refusing one that leads out of the repo; and opens the result relative to that folder with
-  the system confirming no link was swapped in (`O_NOFOLLOW_ANY` on macOS, the open file's path from `/proc` on
-  Linux). The path as written and as opened must match no secret glob, and the file must have exactly one name
+  trusted: the child enters the repo folder once, which holds that folder however names change, and asks the
+  system where the entered folder is, which must be the repo's location and hold `.git` (a swap before entering
+  lands elsewhere and is refused); follows links in each path by hand, refusing one that leads out of the repo;
+  and opens the result relative to that folder with the system confirming no link was swapped in
+  (`O_NOFOLLOW_ANY` on macOS, the open file's path from `/proc` on Linux). The path as written, and the entered
+  folder's location plus the opened path, must match no secret glob, and the file must have exactly one name
   on disk and be a regular file of at most 1 MB. Windows has no such confirmation from Node, so there the opened
   path must still lead to the open file after the open; a folder swapped between those steps is not caught,
   though making the links it needs takes rights an agent seldom has.
