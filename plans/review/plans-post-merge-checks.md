@@ -392,6 +392,30 @@ The skill files that state these rules are listed under Implementation plan.
 - **Running the whole wrap-up before closing the plan.** It removes the worktree and branch, so a
   refused close would have lost them.
 
+## Completion summary
+
+Closed 2026-12-11. Both close commands now run one order: `delivery update-main`, then the new
+`delivery post-merge` (which runs the repo's post-merge commands under the push guard's ask), then
+the plan's checks, `plans close`, and `delivery wrap-up`, which no longer runs the commands. Plans
+record checks that need the landed base under `## Post-merge checks`, and `plans close` refuses
+while one is open or checked off without evidence. This plan's own entry was the first one settled
+that way.
+
+## Verification
+
+- CI at 4ddb19c10154accce22dd0d1a55e1b97273d3dba (the merge on `main`): passed on macOS, Ubuntu, and
+  the Windows installer (run 48719625932)
+- Tests at 4ddb19c10154accce22dd0d1a55e1b97273d3dba: all 11 scripts under Validation and
+  `npm run check:prose` passed locally
+- `roborepo plans validate gdmeoy8y`: no findings
+- Docs of record: each doc under Documentation impact describes `delivery post-merge`, the
+  post-merge checks section, or the new guarded behavior on `main`
+- Approval: fresh; approved 38df629dfa80ff11f810ecb3027cac5ebffc1f49, branch tip
+  a5b70dcdf20272c29c7108681e2fc353c1622480 differs only by a clean base merge, with CI passing there
+- Absorbing commit: 4ddb19c10154accce22dd0d1a55e1b97273d3dba
+- Post-merge checks: one, verified by agent (see the entry)
+- Not verified: nothing
+
 ## Review
 
 ### Findings
@@ -432,7 +456,6 @@ The skill files that state these rules are listed under Implementation plan.
 - Tests at a5b70dcdf20272c29c7108681e2fc353c1622480: the plan's 11 test scripts and `npm run check:prose` passed
 - Validator at a5b70dcdf20272c29c7108681e2fc353c1622480, scoped to the paths both sides changed (cli-internals.md, config-control-panel.md, roborepo-cli.md): clean
 - CI at a5b70dcdf20272c29c7108681e2fc353c1622480: passed on macOS, Ubuntu, and the Windows installer
-- Absorbing commit: 4ddb19c10154accce22dd0d1a55e1b97273d3dba
 
 ### Result
 - Status: complete
