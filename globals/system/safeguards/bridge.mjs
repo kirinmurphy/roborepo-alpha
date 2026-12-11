@@ -42,21 +42,36 @@ const DEFAULT_TIME_LIMIT_MS = 10000
 //   nodePath    the Node executable that runs the core (default: this process's). A host whose own
 //               runtime is not Node (OpenCode is a compiled Bun binary, so its process.execPath is
 //               opencode itself) passes one.
-export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here, env = {}, nodePath = process.execPath }) {
+//   read        shell texts the core also reads, under the same time limit: what each one runs. With
+//               it, the answer is { answer, readings }: readings holds the core's reading of each text
+//               in order ({ commands, changesHostIdentity, unreadable }), or is null when the core
+//               gave none. A host reads commands here rather than in its own process because some
+//               commands take the reader far longer than they look, and synchronous code in the
+//               host's process cannot be stopped: it would stall every session the host runs.
+export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here, env = {}, nodePath = process.execPath, read }) {
+  const withReadings = (answer, readings = null) => read ? { answer, readings } : answer
   let request
   try {
     request = toRequest(event)
   } catch (error) {
-    return refuse(`could not read this ${harness} event (${describeError(error)})`)
+    return withReadings(refuse(`could not read this ${harness} event (${describeError(error)})`))
   }
-  if (!request) return null
-  const decision = await runCore({ request, context }, { coreDir, timeLimitMs, env, nodePath })
-  if (decision.error) return refuse(decision.error)
-  return harnessAnswer(decision, { harness, acceptsAsk })
+  if (!request) return withReadings(null)
+  const decision = await runCore({ request, context, ...(read ? { read } : {}) }, { coreDir, timeLimitMs, env, nodePath })
+  if (decision.error) return withReadings(refuse(decision.error, decision.advice))
+  return withReadings(harnessAnswer(decision, { harness, acceptsAsk }), read ? validReadings(decision.readings, read.length) : null)
 }
 
-function refuse(why) {
-  return { decision: 'deny', reason: `roborepo: ${why}, so this call cannot be checked and is blocked. Run \`roborepo update\` if it persists.` }
+function refuse(why, advice = 'Run `roborepo update` if it persists.') {
+  return { decision: 'deny', reason: `roborepo: ${why}, so this call cannot be checked and is blocked. ${advice}` }
+}
+
+// The child's readings when they are one well-formed reading per text, else null.
+function validReadings(readings, count) {
+  if (!Array.isArray(readings) || readings.length !== count) return null
+  const valid = readings.every((reading) => Array.isArray(reading?.commands)
+    && reading.commands.every((words) => Array.isArray(words) && words.every((word) => typeof word === 'string')))
+  return valid ? readings : null
 }
 
 // Text for a thrown value. A host can throw anything, and some values (a Symbol, an object whose
@@ -99,7 +114,7 @@ function runCore(input, { coreDir, timeLimitMs, env, nodePath }) {
     }
     timer = setTimeout(() => {
       stopCore(child)
-      finish({ error: `the safeguards core ran past its ${timeLimitMs} ms limit` })
+      finish({ error: `the safeguards core ran past its ${timeLimitMs} ms limit`, advice: 'A very long or deeply nested command can take that long: split it into simpler commands, or run it yourself.' })
     }, timeLimitMs)
     let stdout = ''
     child.stdout.setEncoding('utf8')

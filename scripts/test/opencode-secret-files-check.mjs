@@ -34,9 +34,12 @@ write(path.join(home, ".config", "gcloud", "token"), "walrus\n");
 write(path.join(repo, "server.secret"), "walrus\n");
 write(path.join(repo, "notes.txt"), "plain\n");
 
+// A core that judges nothing but still reads each command, as the real one does in its child process.
+const readingOnly = async (_event, { read }) => (read ? { answer: null, readings: read.map(readShellCommand) } : null);
+
 function plugin(platform, extra = {}) {
   return createRoborepoPlugin({
-    options, bridgeDecision: async () => null, readShellCommand, coreDir: tmp, gitHooksDir: tmp, hooksFile: path.join(tmp, "none.json"), home,
+    options, bridgeDecision: readingOnly, coreDir: tmp, gitHooksDir: tmp, hooksFile: path.join(tmp, "none.json"), home,
     shellsDir: path.join(tmp, "shells"), platform, getSession: async () => ({ location: { directory: repo } }), ...extra,
   });
 }
@@ -101,7 +104,7 @@ registerHooks({ resolve: (name, context, next) => next(name === "node:path" ? "n
 const { createRoborepoPlugin } = await import(${JSON.stringify(pathToFileURL(path.join(pluginDir, "roborepo-plugin.mjs")).href)});
 const { readShellCommand } = await import(${JSON.stringify(pushGuard)});
 const cwd = "C:\\\\work\\\\repo";
-const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async () => null, readShellCommand, coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
+const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async (_event, { read }) => (read ? { answer: null, readings: read.map(readShellCommand) } : null), coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
 const answers = {};
 for (const command of ["cat .env", "type sub\\\\.env.local", "type C:\\\\work\\\\repo\\\\.env", "cat ~/.ssh/id_x", "type %USERPROFILE%\\\\.aws\\\\credentials", "cat notes.txt"]) {
   await hooks["shell.create.before"]({ command, cwd, shell: "bash.exe", env: {} });

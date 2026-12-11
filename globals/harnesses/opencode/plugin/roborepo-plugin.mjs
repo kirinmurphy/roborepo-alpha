@@ -44,6 +44,8 @@ const DEFAULT_GUARDED_COMMANDS = { push: [['git', 'push']], github: [['gh']], de
 // it uses. A push needs none of this: the core reads all of it.
 const PLAIN_SPELLING = { github: /^gh\s/, delete: /^(?:(?:(?:\/usr)?\/bin\/)?rm|git\s+rm)(?:\s|$)/ }
 const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG_DIR']
+// Words in a command's deletes the plugin places on disk: under half a second of lookups.
+const DELETE_WORDS_LIMIT = 1000
 
 // deps:
 //   options        the plugin entry's options from opencode.json, written by the permission render:
@@ -59,8 +61,9 @@ const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG
 //                  secretFolders       home folders among the read ones (`~/.ssh`)
 //                  publicFiles         files the read globs match that hold no secret
 //   configFile     opencode.json, read for the names of the MCP servers
-//   bridgeDecision the bridge's function, or null when the safeguards folder could not load
-//   readShellCommand  the core's reading of what a command runs
+//   bridgeDecision the bridge's function, or null when the safeguards folder could not load. It also
+//                  reads what each shell command runs, in the core's child process: never in
+//                  OpenCode's, where a slow reading would stall every session
 //   nodePath       the Node executable the core runs in; null when none was found, which denies
 //                  every guarded call; omitted, the bridge's default (this process)
 //   coreDir        the safeguards folder
@@ -116,6 +119,20 @@ export function createRoborepoPlugin(deps) {
   const sessions = new Map()
 
   async function decide(request) {
+    const refusal = cannotDecide()
+    return refusal ?? deps.bridgeDecision({ request }, bridgeOptions())
+  }
+
+  // The core's answer for a shell command, and its reading of what each of `texts` runs (null when
+  // there is none).
+  async function decideShell(request, texts) {
+    const refusal = cannotDecide()
+    if (refusal) return { answer: refusal, readings: null }
+    const result = await deps.bridgeDecision({ request }, { ...bridgeOptions(), read: texts })
+    return { answer: result?.answer ?? null, readings: result?.readings ?? null }
+  }
+
+  function cannotDecide() {
     if (!deps.bridgeDecision) {
       return { decision: 'deny', reason: `roborepo: the safeguards folder ${deps.coreDir} could not load, so this call cannot be checked and is blocked. Run \`roborepo update\`.` }
     }
@@ -123,7 +140,11 @@ export function createRoborepoPlugin(deps) {
     if (deps.nodePath === null) {
       return { decision: 'deny', reason: 'roborepo: no `node` on the PATH OpenCode runs with, so the safeguards core cannot run and this call is blocked. Put Node on that PATH (for the background service: opencode service set env PATH ...), then restart OpenCode.' }
     }
-    return deps.bridgeDecision({ request }, {
+    return null
+  }
+
+  function bridgeOptions() {
+    return {
       toRequest: (event) => event.request,
       context,
       harness: 'OpenCode',
@@ -132,7 +153,7 @@ export function createRoborepoPlugin(deps) {
       env: shellEnv,
       ...(deps.nodePath ? { nodePath: deps.nodePath } : {}),
       ...(deps.timeLimitMs ? { timeLimitMs: deps.timeLimitMs } : {}),
-    })
+    }
   }
 
   function readHooks(event) {
@@ -305,13 +326,16 @@ export function createRoborepoPlugin(deps) {
   async function evaluateShellCall(event, { command, cwd }) {
     if (secretFiles.method === 'names') {
       const named = namedSecret(command, { cwd, home, isSecretAt })
-      if (named) return deny(`roborepo: ${named} is a secret file, and this system cannot hide it from a shell, so a command that names it is refused. Run it yourself.`)
+      if (named?.tooMany) return deny('roborepo: this system cannot hide secret files from a shell, and this command has too many distinct words to check each against them in time, so it is refused. Split it into smaller commands, or run it yourself.')
+      if (named) return deny(`roborepo: ${named.word} is a secret file, and this system cannot hide it from a shell, so a command that names it is refused. Run it yourself.`)
     }
-    const core = await decide({ kind: 'shell', command, cwd, sandboxBypassRequested: false })
+    const resources = (event.resources ?? []).filter((text) => typeof text === 'string')
+    const { answer: core, readings } = await decideShell({ kind: 'shell', command, cwd, sandboxBypassRequested: false }, [command, ...resources])
     if (core && core.decision !== 'allow') return core
+    if (!readings) return deny('roborepo: the safeguards core did not say what this command runs, so it cannot be checked and is blocked. Run `roborepo update` if it persists.')
     // Judged whatever OpenCode's own answer is: a saved "always allow" or an agent's permissions can
     // have turned the rendered ask into an allow.
-    const guarded = guardedIn(command, event.resources ?? [], { read: deps.readShellCommand, guardedCommands, deniedCommands })
+    const guarded = guardedIn([command, ...resources], readings, { guardedCommands, deniedCommands })
     if (guarded.unreadable) return deny('roborepo: this command is too long or too deeply nested to read in time, so what it runs cannot be checked. Split it into simpler commands, or run it yourself.')
     if (guarded.denied) return deny(`roborepo: this runs \`${guarded.denied.slice(0, 4).join(' ')}\`, which RoboRepo's permissions deny to agents. Run it yourself.`)
     if (guarded.kinds.size === 0) return core
@@ -334,6 +358,10 @@ export function createRoborepoPlugin(deps) {
     }
     if (guarded.kinds.has('delete')) {
       if (guarded.movesFolder) return deny('roborepo: this delete follows a `cd`, so its paths cannot be placed. Run it on its own, with paths from the current folder.')
+      // Each path is looked up on disk, in OpenCode's own process, where nothing else runs meanwhile.
+      if (guarded.deletes.reduce((sum, text) => sum + text.split(/\s+/).length, 0) > DELETE_WORDS_LIMIT) {
+        return deny(`roborepo: this delete names more than ${DELETE_WORDS_LIMIT} paths, too many to check in time. Delete them in smaller batches, or yourself.`)
+      }
       const read = guarded.deletes.map((text) => deleteTargets(text, { cwd, home }))
       const unreadable = read.find((result) => result.unreadable)
       if (unreadable) return deny(`roborepo: cannot tell what \`${unreadable.unreadable}\` deletes: the shell still has to expand it. Write each path out in full, or delete it yourself.`)
@@ -514,22 +542,20 @@ function guardedProjectFile(target) {
   return GUARDED_PROJECT_FILES.some((pattern) => new RegExp(`(?:^|/)${pattern}$`, 'i').test(normalized))
 }
 
-// What a shell request holds that RoboRepo guards, read from the whole command and from each
-// sub-command OpenCode lists (`resources`), so neither reader's miss hides one:
+// What a shell request holds that RoboRepo guards, from the core's readings of the whole command and
+// of each sub-command OpenCode lists (`texts` after the first, in order), so neither reader's miss
+// hides one:
 //   denied       the words of a command a denied row names, or undefined
 //   kinds        the guarded kinds present
 //   unplain      the words of a guarded command that is not a listed sub-command in a plain spelling
 //   deletes      the delete sub-commands, as written
 //   other        sub-commands that are neither guarded nor a `cd`
 //   unreadable   whether a reading gave up before it was complete, so the rest says too little
-function guardedIn(command, resources, { read, guardedCommands, deniedCommands }) {
+function guardedIn(texts, readings, { guardedCommands, deniedCommands }) {
   const startsWith = (words, prefix) => prefix.every((word, i) => words[i] === word)
   const kindOf = (words) => Object.keys(guardedCommands).find((kind) => guardedCommands[kind].some((prefix) => startsWith(words, prefix)))
-  const whole = read(command)
-  const parts = resources.filter((text) => typeof text === 'string').map((text) => {
-    const { commands, unreadable } = read(text)
-    return { text: text.trim(), commands, unreadable, kind: commands.map(kindOf).find(Boolean) }
-  })
+  const [whole, ...partReadings] = readings
+  const parts = partReadings.map(({ commands, unreadable }, i) => ({ text: texts[i + 1].trim(), commands, unreadable, kind: commands.map(kindOf).find(Boolean) }))
   const all = [...whole.commands, ...parts.flatMap((part) => part.commands)]
   const needsPlain = (words) => Object.hasOwn(PLAIN_SPELLING, kindOf(words) ?? '')
   const isPlain = ({ text, commands, kind }) => commands.length === 1 && PLAIN_SPELLING[kind]?.test(text)

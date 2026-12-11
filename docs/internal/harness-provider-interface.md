@@ -191,7 +191,9 @@ supplying a hook protocol, never by forking the decision logic:
   `globals/system/safeguards/bridge.mjs`. Its `env` option lays variables over the child's
   environment: a host that adds shell variables per call (OpenCode's plugin, in
   `shell.create.before`) passes them, so the core reads the bot identity and runs `git` with exactly
-  what the agent shell will see. An empty string reads as unset. The bridge runs the core in a child process with a time
+  what the agent shell will see. An empty string reads as unset. Its `read` option has the child
+  also read what each given shell text runs, returned beside the answer: a host must not run the
+  core's reader in its own process, where a slow reading cannot be stopped and stalls the host. The bridge runs the core in a child process with a time
   limit, and denies, naming RoboRepo, on an event it cannot read, a child that exits non-zero, runs
   past the limit, or prints no decision. On macOS and Linux a child past the limit is stopped with
   its whole process group, so a `git` it was waiting on stops too. The bridge is RoboRepo code installed from RoboRepo files;

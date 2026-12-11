@@ -142,6 +142,19 @@ try {
   assert.equal(unspawnable.decision, "deny", "a core that cannot be started is denied");
   assert.match(unspawnable.reason, /could not start/, "the reason says the core could not start");
 
+  // `read`: the child also reads what each shell text runs, under the same limit.
+  const withReadings = await bridgeDecision(bash("ls"), options({ read: ["gh api user", "ls; rm x"] }));
+  assert.equal(withReadings.answer, null, "the answer comes back beside the readings");
+  assert.deepEqual(withReadings.readings.map((reading) => reading.commands), [[["gh", "api", "user"]], [["ls"], ["rm", "x"]]], "each text is read in order");
+  const failedReading = await bridgeDecision(bash("git push origin feat"), options({ read: ["ls"], coreDir: brokenCore("crash-read", "export function decideShellRequest() { process.exit(3) }\nexport function environmentShellsActAsBot() { return false }\n") }));
+  assert.equal(failedReading.answer.decision, "deny", "a core that fails while reading denies");
+  assert.equal(failedReading.readings, null, "and gives no readings");
+  const noReader = await bridgeDecision(bash("git push origin feat"), options({ read: ["ls"], coreDir: brokenCore("no-reader", "export function decideShellRequest() { return { decision: 'defer' } }\nexport function environmentShellsActAsBot() { return false }\n") }));
+  assert.equal(noReader.readings, null, "a core without a reader gives no readings");
+  const slowRead = await bridgeDecision(bash("ls"), options({ read: ["cat <<EOF\n".repeat(16384)], timeLimitMs: 1000 }));
+  assert.equal(slowRead.answer.decision, "deny", "a reading that runs past the limit denies");
+  assert.match(slowRead.answer.reason, /split it into simpler commands/, "and says to split the command");
+
   // `env` reaches the child: the core reads the bot identity from the agent shell's variables the
   // host passes, not from the host's own environment.
   const stateRoot = process.env.ROBOREPO_STATE_ROOT;

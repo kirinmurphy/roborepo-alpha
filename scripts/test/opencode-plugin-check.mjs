@@ -92,7 +92,6 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
-    readShellCommand,
     coreDir,
     gitHooksDir,
     hooksFile,
@@ -236,6 +235,42 @@ try {
         assert.ok(!unreadable && ms < 1000, `${label}: read in full in ${ms} ms`);
       }
       assert.deepEqual(readShellCommand("gh api>out user").commands, [["gh", "api", "user"]], "a redirect attached to a word still comes off");
+    }
+    {
+      // Reading runs in the core's child process, under its time limit: a command that takes the reader
+      // minutes is refused at the limit, and OpenCode's own process keeps running meanwhile.
+      const slow = "cat <<EOF\n".repeat(16384);
+      // Only the permission check is timed: the sidecar's minimizer, a separate process, reads it slowly too.
+      const limited = plugin({ env: identity, timeLimitMs: 1500 });
+      await limited["tool.execute.before"]({ tool: "shell", id: "slow", sessionID: "s1", input: { command: slow } });
+      let ticks = 0;
+      const ticker = setInterval(() => { ticks += 1; }, 20);
+      const started = Date.now();
+      const event = { sessionID: "s1", action: "shell", resources: [slow], source: { type: "tool", id: "slow" }, effect: "allow" };
+      await limited["permission.evaluate"](event);
+      clearInterval(ticker);
+      const ms = Date.now() - started;
+      assert.equal(event.effect, "deny", "a command too slow to read is refused");
+      assert.ok(ms < 5000, `and refused at the limit, in ${ms} ms`);
+      assert.ok(ticks >= 20, `while this process kept running (${ticks} timer ticks in ${ms} ms)`);
+    }
+    {
+      // What the plugin itself looks up on disk, in OpenCode's process, is bounded by a word count.
+      const names = (n) => Array.from({ length: n }, (_, i) => `f${i}`).join(" ");
+      const timedEffect = async (hooks, command) => {
+        const started = Date.now();
+        const { event } = await shell(hooks, command, { effect: "allow", resources: [command] });
+        return { event, ms: Date.now() - started };
+      };
+      // This plugin has no shells folder, so it checks names on every system.
+      const many = await timedEffect(asBot, `ls ${names(1500)}`);
+      assert.equal(many.event.effect, "deny", "a command with too many words to check for secret files is refused");
+      assert.match(many.event.message, /too many distinct words/, "and says why");
+      const noSecrets = plugin({ env: identity, options: { deniedFiles: { read: [], edit: [] }, secretFolders: [] } });
+      const bigDelete = await timedEffect(noSecrets, `rm ${names(1500)}`);
+      assert.equal(bigDelete.event.effect, "deny", "a delete of more paths than can be placed in time is refused");
+      assert.match(bigDelete.event.message, /more than 1000 paths/, "and says why");
+      assert.equal((await shell(asBot, "ls notes.txt notes.txt notes.txt", { effect: "allow", resources: ["ls notes.txt notes.txt notes.txt"] })).event.effect, "allow", "a repeated word is checked once and passes");
     }
     // The core asks before a post-merge run that shares its shell call, and OpenCode cannot ask.
     assert.equal((await shell(asBot, "roborepo delivery post-merge && echo x", { effect: "allow" })).event.effect, "deny", "a shared post-merge run is refused over its static allow");
