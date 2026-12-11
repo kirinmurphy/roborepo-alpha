@@ -1,10 +1,21 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
+import { deriveInsights, rankActions, actionLine } from "../cli/telemetry-insights.mjs";
+import { MAX_ACTIONS, ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
+import { tokenSeries, autoStep, availableSteps, rangeWindow, chartEvents, MAX_BUCKETS } from "../../portal/tokens/token-series.js";
+import { setupRows, problemConditions, buildAgentPrompt, conditionKey, MAX_PROBLEM_CONDITIONS, MIN_PROBLEM_SESSIONS } from "../../portal/tokens/report-model.js";
 
-// What the report says about where tokens go: the token split, how concentrated usage is, tokens
-// per tool call, and startup context.
+// What the report says about where tokens go and which changes to make first: the token split,
+// how concentrated usage is, tokens per tool call, startup context, and the ranked action list
+// shared with the command line.
 
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BASE = Date.parse("2026-11-20T00:00:00.000Z");
 let clock = 0;
 function capture(session, tokens, extra = {}) {
@@ -32,6 +43,19 @@ testStartupMedianExcludesUnmeasuredSessions();
 testMidSessionContextIsNotStartup();
 testEachCaptureSplitsItsDeltaAndCountsItsCalls();
 testSplitOfABoundedDeltaAddsUp();
+testTrimActionMultipliesStartupByModelCalls();
+testActionsAreRankedCappedAndFloored();
+testRetiredInsightsAreNotActions();
+testCommandLineReportPrintsTheSameActions();
+testSetupRowsCompareEachHarness();
+testProblemConditionsLeadWithClearDifferences();
+testProblemConditionsNameAChangeOnlyFromAMeasuredCause();
+testProblemConditionsWaitForEnoughProblemSessions();
+testExpectedRowsLeaveThePageAndThePrompt();
+testProblemConditionsSayWhatIsStillNeeded();
+testScopedPromptComparesTheRepoWithAllRepos();
+testTokenSeriesBucketsByAnyStep();
+testChartFlagsMarkedAndSetupChanges();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -171,6 +195,8 @@ function testMidSessionContextIsNotStartup() {
   ]);
   assert.equal(sessionOf(report, "in-flight").startup_context, null);
   assert.deepEqual(report.startup_context, { median: 12_000, measured_sessions: 1, unknown_sessions: 1 });
+  const trim = report.insights.find((action) => action.kind === "startup_context");
+  assert.equal(trim.tokens_at_stake, 12_000 * 2, "only the session with a real startup figure counts");
 }
 
 // Each capture's delta splits into re-read, new and output within its own counter, and the model
@@ -194,4 +220,278 @@ function testSplitOfABoundedDeltaAddsUp() {
   const [row] = analyzeTelemetry([capture("cut", { input: 100, cache_read: 100, output: 100 }, { counter: "a", delta_tokens: 2 })]).timeline;
   assert.equal(row.delta, 2);
   assert.equal(row.parts.reread + row.parts.new + row.parts.output, 2);
+}
+
+function testTrimActionMultipliesStartupByModelCalls() {
+  // Each session is captured at its first model call and again later, with a larger context.
+  const measured = (session, startup, modelCalls) => [
+    capture(session, { input: 20_000 }, { session: { context_tokens: startup, model_calls: 1 } }),
+    capture(session, { input: 500_000 }, { session: { context_tokens: startup * 9, model_calls: modelCalls } }),
+  ];
+  const report = analyzeTelemetry([...measured("a", 10_000, 12), ...measured("b", 4000, 30), capture("unmeasured", { input: 500_000 })]);
+  const trim = report.insights.find((action) => action.kind === "startup_context");
+  assert.equal(trim.tokens_at_stake, 10_000 * 12 + 4000 * 30);
+  assert.equal(trim.lever, "What loads on every model call");
+  assert.equal(trim.title, "Trim what loads every call");
+}
+
+function testActionsAreRankedCappedAndFloored() {
+  const period = 1_000_000;
+  const candidate = (kind, tokens) => ({ kind, lever: "lever", title: kind, tokens_at_stake: tokens, evidence: "", change: "", watching_kinds: [] });
+  const ranked = rankActions([
+    candidate("second", 300_000), candidate("fourth", 50_000), candidate("first", 400_000),
+    candidate("third", 200_000), candidate("too-small", period * ACTION_MIN_SHARE - 1), candidate("fifth", 20_000),
+  ], period);
+  assert.equal(MAX_ACTIONS, 3);
+  assert.deepEqual(ranked.map((action) => action.kind), ["first", "second", "third"], "the three with the most tokens at stake, in order");
+  assert.equal(ranked[0].share, 0.4);
+  const alone = rankActions([candidate("too-small", period * ACTION_MIN_SHARE - 1), candidate("at-floor", period * ACTION_MIN_SHARE)], period);
+  assert.deepEqual(alone.map((action) => action.kind), ["at-floor"], "an action below the floor is absent");
+}
+
+function testRetiredInsightsAreNotActions() {
+  const report = analyzeTelemetry(heavyReadSession());
+  const kinds = new Set(report.insights.map((action) => action.kind));
+  for (const retired of ["heaviest_tool", "dominant_cost", "midpoint_regression"]) assert.ok(!kinds.has(retired), `${retired} is no longer an action`);
+  assert.ok(report.tool_cost.length && report.group_cost.length && report.regression, "their data stays in the report");
+  assert.deepEqual(deriveInsights(report), report.insights);
+}
+
+function heavyReadSession() {
+  let total = 0;
+  return Array.from({ length: 30 }, (_, index) => {
+    total += 20_000;
+    return capture("reader", { input: total }, { tool: { name: "Read", is_mcp: false, file_ext: "js" }, last_result: { tool: "Read", chars: 60_000, is_error: false } });
+  });
+}
+
+// The command-line report reads the same list, so it names the same actions in the same order.
+function testCommandLineReportPrintsTheSameActions() {
+  const events = [];
+  for (let index = 0; index < 30; index++) {
+    events.push(capture(`session-${index}`, { input: index < 20 ? 900_000 : 20_000 }, { session: { context_tokens: 9000, model_calls: 3 } }));
+  }
+  let total = 0;
+  for (let call = 0; call < 12; call++) {
+    total += 150_000;
+    events.push(capture("stuck", { input: total }, { tool: { name: "Bash", is_mcp: false, command_hash: "same" } }));
+  }
+  const expected = analyzeTelemetry(events).insights;
+  assert.deepEqual(expected.map((action) => action.kind).sort(), ["long_sessions", "repeated_commands", "startup_context"], "the fixture produces three actions");
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-token-report-"));
+  try {
+    const stateRoot = path.join(tmp, ".roborepo");
+    fs.mkdirSync(path.join(stateRoot, "telemetry/spool"), { recursive: true });
+    fs.writeFileSync(path.join(stateRoot, "telemetry/spool/claude.jsonl"), events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+    const result = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "telemetry", "report"], {
+      env: { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: stateRoot }, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const positions = expected.map((action) => result.stdout.indexOf(actionLine(action)));
+    assert.ok(positions.every((position) => position !== -1), `every action is printed:\n${result.stdout.slice(0, 1200)}`);
+    assert.deepEqual(positions, [...positions].sort((a, b) => a - b), "in the same order");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// One row per harness the conditions report names, each with its own sessions' median.
+function testSetupRowsCompareEachHarness() {
+  const report = analyzeTelemetry([
+    capture("claude-a", { input: 1000 }), capture("claude-b", { input: 2000 }),
+    capture("codex-a", { input: 3000 }, { harness: "codex" }),
+  ]);
+  const withSetups = { ...report, conditions: { policy: { minimum_cohort: 1 }, comparisons: [{ dimension: "harness", value: "claude" }, { dimension: "harness", value: "codex" }] } };
+  const rows = Object.fromEntries(setupRows(withSetups).map((row) => [row.value, row]));
+  assert.equal(rows.claude.sessions, 2);
+  assert.equal(rows.claude.median_tokens, 1500);
+  assert.equal(rows.codex.sessions, 1);
+  assert.equal(setupRows({ ...withSetups, conditions: { ...withSetups.conditions, policy: { minimum_cohort: 3 } } })[0].median_tokens, null, "below the minimum cohort no figure is shown");
+}
+
+// One comparison row as the conditions report returns it: `with`/`without` are [affected, total].
+function comparison(dimension, value, event_kind, [withAffected, withTotal], [withoutAffected, withoutTotal]) {
+  const withRate = withAffected / withTotal;
+  const withoutRate = withoutAffected / withoutTotal;
+  return {
+    dimension, value, event_kind, comparison_available: true, percent_available: true,
+    with_affected: withAffected, with_condition: withTotal, without_affected: withoutAffected, without_condition: withoutTotal,
+    with_rate: withRate, without_rate: withoutRate, relative_delta: (withRate - withoutRate) / withoutRate,
+    policy: { minimum_cohort: 10, minimum_events: 3, display_band: 0.2 },
+  };
+}
+
+function testProblemConditionsLeadWithClearDifferences() {
+  const report = {
+    harness_display_names: { alpha: "Alpha Agent" },
+    conditions: { comparisons: [
+      comparison("skills", "heavy-rules", "spike", [6, 20], [3, 30]),
+      comparison("packages", "heavy-rules", "spike", [6, 20], [3, 30]),
+      comparison("harness", "alpha", "loop", [9, 30], [3, 30]),
+      comparison("repo", "github.com/me/api", "read-warning", [8, 20], [4, 40]),
+      comparison("model", "big-model", "spike", [5, 20], [3, 30]),
+      comparison("packages", "other-pack", "spike", [5, 25], [4, 25]),
+      comparison("skills", "lean", "loop", [3, 30], [9, 30]),
+      comparison("packages", "within-band", "spike", [5, 50], [5, 55]),
+      { ...comparison("repo", "github.com/me/web", "spike", [1, 4], [2, 40]), percent_available: false, relative_delta: null },
+    ] },
+  };
+  const { more, fewer, waiting } = problemConditions(report);
+  assert.deepEqual(more.map((row) => [row.kind, row.name]), [["Repo", "api"], ["Harness", "Alpha Agent"], ["Package", "heavy-rules"]],
+    "largest difference first, capped; a package and its same-named skill show once, as the package; harnesses by display name");
+  assert.ok(more.every((row) => row.change === null && row.sessions.length === 0), "with no problem sessions on record there is no cause, so no change is named");
+  assert.equal(more[0].evidence, "8 of 20 sessions with it · 4 of 40 without");
+  assert.equal(more[0].counts, "8 vs 4 sessions");
+  assert.deepEqual(fewer.map((row) => [row.name, row.change]), [["lean", null]], "a condition with fewer problems carries no change");
+  assert.equal(waiting, 1);
+  assert.ok(more.every((row) => row.name !== "within-band"), "a difference inside the display band is not shown");
+
+  const many = { conditions: { comparisons: Array.from({ length: 8 }, (_, index) => comparison("packages", `pack-${index}`, "spike", [6 + index, 20], [3, 30])) } };
+  assert.equal(problemConditions(many).more.length, MAX_PROBLEM_CONDITIONS);
+
+  const prompt = buildAgentPrompt({ ...report, composition: {} });
+  assert.match(prompt, /=== DO PROBLEMS FOLLOW A CONDITION\?/);
+  assert.ok(prompt.indexOf("repo api") < prompt.indexOf("harness Alpha Agent"), "the prompt lists section 3's rows in its order");
+  assert.match(prompt, /No shared measured cause \(no sessions recorded\)\. Do not change this condition on this evidence alone/);
+  assert.doesNotMatch(prompt, /Turn off/, "a condition alone never becomes an instruction to turn it off");
+  assert.doesNotMatch(prompt, /=== SETUPS/, "the harness and model table is no longer in the prompt");
+}
+
+// A problem ledger entry for one session: the condition it had and, for a spike, its measured cause.
+function ledgerEntry(sessionId, condition, cause, detail = null) {
+  return { kind: "spike", session_id: sessionId, harness: "alpha", ts: `2026-06-0${sessionId.length}T00:00:00.000Z`, cause, detail,
+    repository_label: "api", context: { conditions: [{ ...condition, present: true }] } };
+}
+
+function testProblemConditionsNameAChangeOnlyFromAMeasuredCause() {
+  const row = comparison("packages", "audit", "spike", [6, 20], [3, 30]);
+  const audit = { dimension: "packages", value: "audit" };
+  const withLedger = (ledger) => problemConditions({ sessions: [{ harness: "alpha", session_id: "s1", title: "Audit the app" }], conditions: { comparisons: [row], ledger } }).more[0];
+
+  const shared = withLedger([
+    ledgerEntry("s1", audit, "large-file-read", "read a line range, not the whole file"),
+    ledgerEntry("s22", audit, "large-file-read", "read a line range, not the whole file"),
+    ledgerEntry("s333", audit, "unknown"),
+    ledgerEntry("s4444", { dimension: "packages", value: "other" }, "large-file-read"),
+  ]);
+  assert.deepEqual(shared.sessions.map((session) => [session.session_id, session.cause_label]),
+    [["s333", "cause not recorded"], ["s22", "large file read"], ["s1", "large file read"]],
+    "only sessions that had the condition, newest first, one entry each");
+  assert.equal(shared.sessions.at(-1).title, "Audit the app");
+  assert.equal(shared.change, "Read a line range, not the whole file", "most sessions share a measured cause, so its fix is the change");
+  assert.deepEqual([shared.cause.count, shared.cause.of], [2, 3]);
+
+  const split = withLedger([
+    ledgerEntry("s1", audit, "large-file-read", "read a line range"),
+    ledgerEntry("s22", audit, "unknown"),
+    ledgerEntry("s333", audit, "unknown"),
+  ]);
+  assert.equal(split.change, null, "unknown causes outnumber the measured one, so nothing specific is named");
+
+  const repeat = withLedger([ledgerEntry("s1", audit, "unknown"), ledgerEntry("s1", audit, "context-accumulation", "start a fresh session")]);
+  assert.equal(repeat.sessions.length, 1, "a session with several spikes is one entry");
+  assert.equal(repeat.sessions[0].cause, "context-accumulation", "a measured cause wins over an unknown one for the same session");
+
+  const prompt = buildAgentPrompt({ composition: {}, conditions: { comparisons: [row], ledger: [ledgerEntry("s1", audit, "unknown"), ledgerEntry("s22", audit, "unknown")] } });
+  assert.match(prompt, /No shared measured cause \(2 cause not recorded\)/);
+}
+
+function testProblemConditionsWaitForEnoughProblemSessions() {
+  const below = comparison("packages", "small", "spike", [MIN_PROBLEM_SESSIONS - 1, 20], [3, 60]);
+  const report = { conditions: { comparisons: [below] } };
+  assert.equal(below.relative_delta > 0.2, true, "the fixture clears the shared policy and the display band");
+  assert.deepEqual([problemConditions(report).more.length, problemConditions(report).waiting], [0, 1], "below the section's bar a row waits");
+  const fewerBelow = comparison("skills", "lean", "loop", [3, 30], [MIN_PROBLEM_SESSIONS - 1, 30]);
+  assert.equal(problemConditions({ conditions: { comparisons: [fewerBelow] } }).fewer.length, 0, "a fewer row needs the bar on the side without it");
+}
+
+function testExpectedRowsLeaveThePageAndThePrompt() {
+  const heavy = comparison("packages", "audit", "spike", [9, 20], [3, 30]);
+  const next = comparison("repo", "github.com/me/api", "spike", [6, 20], [3, 30]);
+  const report = { composition: {}, conditions: { comparisons: [heavy, next] } };
+  const expected = new Set([conditionKey({ dimension: "packages", value: "audit", event_kind: "spike" })]);
+  const { more, expected: marked } = problemConditions(report, { expected });
+  assert.deepEqual(more.map((row) => row.name), ["api"]);
+  assert.deepEqual(marked.map((row) => row.name), ["audit"]);
+  const prompt = buildAgentPrompt(report, [], null, { expected });
+  assert.doesNotMatch(prompt, /- package audit:/);
+  assert.match(prompt, /I marked these as expected \(deliberate heavy work\), so do not recommend changing them: package audit\./);
+}
+
+function testProblemConditionsSayWhatIsStillNeeded() {
+  const thin = { ...comparison("repo", "github.com/me/web", "spike", [1, 4], [2, 40]), percent_available: false, relative_delta: null };
+  const report = { conditions: { comparisons: [thin, { ...thin, value: "github.com/me/api" }] } };
+  assert.deepEqual(problemConditions(report), { more: [], expected: [], fewer: [], waiting: 2 });
+  assert.match(buildAgentPrompt({ ...report, composition: {} }), /Nothing clearly goes with more or fewer problems yet; 2 comparisons need more sessions\./);
+  // A package and its same-named skill wait once, as they show once.
+  const shared = { conditions: { comparisons: [{ ...thin, dimension: "packages", value: "rules" }, { ...thin, dimension: "skills", value: "rules" }] } };
+  assert.equal(problemConditions(shared).waiting, 1);
+  assert.match(buildAgentPrompt({ ...shared, composition: {} }), /1 comparison needs more sessions\./);
+}
+
+function testScopedPromptComparesTheRepoWithAllRepos() {
+  const repoReport = analyzeTelemetry([
+    capture("r1", { input: 100, cache_read: 900 }), capture("r2", { input: 300, cache_read: 700 }),
+  ]);
+  const overall = analyzeTelemetry([
+    capture("r1", { input: 100, cache_read: 900 }), capture("r2", { input: 300, cache_read: 700 }),
+    capture("o1", { input: 2000 }), capture("o2", { input: 6000 }),
+  ]);
+  const unscoped = buildAgentPrompt(repoReport);
+  assert.doesNotMatch(unscoped, /this repo/i, "the all-repos prompt names no repo");
+
+  const scoped = buildAgentPrompt(repoReport, [], { outside: false, name: "api", overall });
+  assert.match(scoped, /This report covers only my sessions in the repo api\./);
+  assert.match(scoped, /changes inside this repo \(its instruction\nfiles, project skills, scripts and tests\), and changes to my global setup/);
+  assert.match(scoped, /=== THIS REPO AGAINST ALL REPOS ===/);
+  assert.match(scoped, /Sessions: 2 in this repo, of 4 across all repos \(50%\)\./);
+  assert.match(scoped, /Tokens: 2k in this repo, of 10k across all repos \(20%\)\./);
+  assert.match(scoped, /Re-read context: 80% of tokens in this repo, 16% across all repos\./);
+
+  const offline = buildAgentPrompt(repoReport, [], { outside: false, name: "api", overall: null });
+  assert.match(offline, /The all-repos report could not be loaded, so there is no comparison\./);
+
+  const outside = buildAgentPrompt(repoReport, [], { outside: true, overall });
+  assert.match(outside, /This report covers only sessions outside my listed repos\./);
+  assert.match(outside, /=== OUTSIDE LISTED REPOS AGAINST ALL REPOS ===/);
+  assert.doesNotMatch(outside, /changes inside this repo/, "outside activity has no repo to change");
+}
+
+function testTokenSeriesBucketsByAnyStep() {
+  const at = (hour, minute = 0) => new Date(2026, 5, 10, hour, minute).toISOString();
+  const timeline = [
+    { ts: at(9, 5), session_id: "a", parts: { reread: 100, new: 10, output: 1 } },
+    { ts: at(9, 40), session_id: "b", parts: { reread: 200, new: 20, output: 2 } },
+    { ts: at(11, 0), session_id: "a", parts: { reread: 50, new: 5, output: 0 } },
+    { ts: at(12, 0), session_id: "a", parts: null },
+  ];
+  const window = rangeWindow(timeline, "all");
+  const hours = tokenSeries(timeline, { ...window, step: "hour" });
+  assert.deepEqual(hours.map((bucket) => [bucket.total, bucket.sessions]), [[333, 2], [0, 0], [55, 1], [0, 0]], "empty hours stay, a capture without a split adds nothing");
+  assert.equal(hours[0].reread, 300);
+  const days = tokenSeries(timeline, { ...window, step: "day" });
+  assert.deepEqual(days.map((bucket) => bucket.total), [388]);
+  assert.equal(autoStep(36 * 3_600_000), "hour");
+  assert.equal(autoStep(20 * 24 * 3_600_000), "day");
+  assert.equal(autoStep(90 * 24 * 3_600_000), "week");
+  assert.deepEqual(availableSteps(30 * 24 * 3_600_000), ["day", "week"], `an hour step over 30 days passes ${MAX_BUCKETS} buckets`);
+  const focus = rangeWindow(timeline, "24h", Date.parse(at(12)));
+  assert.equal(focus.to - focus.from, 24 * 3_600_000, "a flag's zoom covers the day around it");
+}
+
+function testChartFlagsMarkedAndSetupChanges() {
+  const events = chartEvents({ conditions: {
+    changes: [{ marker: { title: "Bound output", effective_at: "2026-06-12T10:00:00.000Z" } }],
+    ambient_changes: [
+      { ts: "2026-06-11T09:00:00.000Z", ambient_hash: "h2" },
+      { ts: "2026-06-11T08:00:00.000Z", ambient_hash: "h2" },
+      { ts: "2026-06-13T08:00:00.000Z", ambient_hash: "h3" },
+    ],
+  } });
+  assert.deepEqual(events.map((event) => [event.kind, event.ts, event.label]), [
+    ["setup", "2026-06-11T08:00:00.000Z", "Setup changed"],
+    ["marked", "2026-06-12T10:00:00.000Z", "Bound output"],
+    ["setup", "2026-06-13T08:00:00.000Z", "Setup changed"],
+  ], "sessions that saw the same setup change are one flag, at the first");
 }

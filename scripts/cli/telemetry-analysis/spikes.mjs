@@ -1,6 +1,8 @@
 import { sessionContext } from "./sessions.mjs";
 import { resultCaptures, toolGroup, approxTokens } from "./results.mjs";
 import { SPIKE_SIGMA, MIN_SPIKE_THRESHOLD, HEAVY_RESULT_CHARS } from "./policy.mjs";
+// Causes whose spike is explained by a measured oversized tool result.
+export const OVERSIZED_RESULT_CAUSES = new Set(["mcp-bundle", "unbounded-bash-output", "large-file-read", "large-tool-output"]);
 // Thresholds and result attribution explain spikes; unsupported attribution stays conservative.
 export function spikeCause(event) {
   const result = event.last_result ?? null;

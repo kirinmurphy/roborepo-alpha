@@ -1,5 +1,6 @@
 import { conditionTemplate, setText, shortDate } from "./conditions-dom.js";
 import { changePresentation, repositoryLabel, EVENT_NAMES } from "./conditions-format.js";
+import { focusChartOn } from "./where-tokens-go.js";
 
 export function renderConditionChanges(report, form, enabled) {
   const container = document.getElementById("condition-changes");
@@ -18,12 +19,26 @@ export function renderConditionChanges(report, form, enabled) {
       const item = conditionTemplate("condition-change-verdict-template");
       item.classList.add(view.state);
       setText(item, "strong", view.label);
-      setText(item, "span", view.detail);
+      // The counts behind the verdict are on hover, so each verdict stays one line.
+      item.title = view.detail;
+      // Two bars, the share of sessions with the problem before and after, scaled to the larger.
+      const { before, after } = comparison;
+      if (before?.observations && after?.observations) {
+        const bars = item.querySelector("[data-bars]");
+        const top = Math.max(before.rate, after.rate, 0.0001);
+        bars.querySelector("[data-before]").style.height = `${Math.max(2, Math.round((before.rate / top) * 100))}%`;
+        bars.querySelector("[data-after]").style.height = `${Math.max(2, Math.round((after.rate / top) * 100))}%`;
+        bars.hidden = false;
+      }
       setText(item, "p", view.next);
       card.querySelector("[data-change-verdicts]").appendChild(item);
     }
     if (!change.comparisons.length) setText(card, "[data-change-verdicts]", "Recorded · no watched problems selected.");
-    const edit = card.querySelector("button");
+    const effective = Date.parse(change.marker.effective_at ?? change.marker.ts);
+    const onChart = card.querySelector("[data-on-chart]");
+    onChart.hidden = !Number.isFinite(effective);
+    onChart.onclick = () => focusChartOn(effective, change.marker.title);
+    const edit = card.querySelector("button:not([data-on-chart])");
     edit.disabled = !enabled;
     edit.onclick = () => form.open(change.marker);
     container.appendChild(card);

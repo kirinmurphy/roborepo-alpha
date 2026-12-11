@@ -6,12 +6,13 @@ export function createChangeForm(getData, onSaved) {
   const dialog = document.getElementById("condition-change-dialog");
   const form = document.getElementById("condition-change-form");
   let editing = null;
-  const open = (marker = null) => {
+  // `draft` prefills a new change from a recommended action: { title, repository_id, watching_kinds }.
+  const open = (marker = null, draft = null) => {
     editing = marker;
     const data = getData();
     form.reset();
     setText(form, "h2", marker ? "Edit change" : "Mark a change");
-    form.elements.title.value = marker?.title ?? "";
+    form.elements.title.value = marker?.title ?? draft?.title ?? "";
     form.elements.supersedes.value = marker?.marker_id ?? "";
     form.elements.intent.value = marker ? "suspected" : "response";
     const localTime = (date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -22,12 +23,14 @@ export function createChangeForm(getData, onSaved) {
     repo.replaceChildren(new Option("All repos", "all"));
     for (const value of [...new Set((data.conditions?.comparisons ?? []).filter((row) => row.dimension === "repo").map((row) => row.value))]) repo.add(new Option(repositoryLabel(value), value));
     if (marker?.repository_id && ![...repo.options].some((option) => option.value === marker.repository_id)) repo.add(new Option(marker.repository_id, marker.repository_id));
-    repo.value = marker?.repository_id ?? "all";
+    const draftRepository = draft?.repository_id && [...repo.options].some((option) => option.value === draft.repository_id) ? draft.repository_id : null;
+    repo.value = marker?.repository_id ?? draftRepository ?? "all";
     const finding = form.elements.finding_id;
     finding.replaceChildren(new Option("None", ""));
     for (const row of data.conditions?.ledger ?? []) if (PROBLEM_KINDS.includes(row.kind)) finding.add(new Option(`${row.kind} · ${row.repository_label ?? repositoryLabel(row.context.repository_id)} · ${row.ts}`, row.id));
     finding.value = marker?.finding_id ?? "";
-    if (marker) for (const input of form.querySelectorAll('[name="watching"]')) input.checked = marker.watching_kinds?.includes(input.value) ?? false;
+    const watching = marker ? marker.watching_kinds ?? [] : draft?.watching_kinds;
+    if (watching) for (const input of form.querySelectorAll('[name="watching"]')) input.checked = watching.includes(input.value);
     form.querySelector("[data-change-error]").textContent = "";
     dialog.showModal();
   };

@@ -55,6 +55,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
 | A spike cause is named only from a measured size, of the tool result or of the prompt | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
 | A capture's split is taken within its own counter and never exceeds its delta | `splitDelta` in `telemetry-analysis/counters.mjs` | `telemetry-token-report-check` |
+| The page and the command-line report show one ranked action list | `deriveInsights` in `telemetry-insights.mjs` | `telemetry-token-report-check` |
 
 ### Counters and recomputed deltas
 
@@ -137,6 +138,14 @@ and token split are sums over its counters, and its startup context is the first
 size on the counter that appeared first, or unknown when a filter leaves that counter out. `tokenComposition` adds up each row's own growth instead,
 because a peak also holds the usage of rows that a filter or time window left out.
 
+### Action ranking
+
+`deriveInsights` builds one candidate per rule that has data, drops candidates below
+`ACTION_MIN_SHARE` of the report's tokens, sorts by `tokens_at_stake`, and keeps `MAX_ACTIONS`. Those
+constants, and the session count and share that fire the long-sessions action, live in
+`telemetry-analysis/policy.mjs`. The Tokens page, `printInsights` and the deeper-read prompt all read
+`report.insights`, so there is one ranking.
+
 ### Scenario matrix
 
 `telemetry-conditions-matrix-check.mjs` enumerates 2,850 deterministic scenarios. It is exhaustive
@@ -155,10 +164,10 @@ for these small input spaces, not for all telemetry records or browser states:
 
 Known limits, so they are not mistaken for bugs:
 
-- The waste card counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess
+- The waste ledger counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess
   and testing each nominate turns with a token amount, and the largest nomination wins, so category
-  totals add up to the headline. The families still use different measurement bases (hook deltas vs.
-  characters/4 for reads), and over-testing counts only full-suite reruns with no edit since the previous test run.
+  totals add up. The families still use different measurement bases (hook deltas vs.
+  characters/4 for reads), and testing counts only full-suite reruns with no edit since the previous test run.
 - Token tables skip captures with no token data; the session count includes them.
 - A shell result is linked to its command by session order, because a PreToolUse row carries the
   previous call's result. Parallel calls can misattribute, and a Codex `exec` that ran several kinds
@@ -316,6 +325,17 @@ The `/tokens` page (`portal/tokens/`) is a frameworkless, dependency-free page p
 every 5 seconds. See `docs/internal/portal-architecture.md` for the shared portal architecture
 (loopback bind, mutation-token contract, route dispatch). Telemetry-specific pieces:
 
+- **Page modules** — `app.js` owns setup state, loading, polling and the session dialog. Each
+  section renders from its own module: `where-tokens-go.js`, `do-next.js`,
+  `problem-conditions.js` (section 3), the `conditions-*.js` files for change records, and
+  `explore.js` for the collapsed detail, which also holds `compare-setups.js`'s table.
+  `report-model.js` derives what those modules show (token split, section 3 rows, setup rows,
+  startup inventory, the copied agent prompt) with no DOM, so checks read the same values the page
+  does. On a repo-scoped page the prompt is a function the copy button awaits: it fetches the
+  unscoped `/api/data` only when copied, so report polling never doubles its requests.
+- **Startup inventory** — package sizes come from the `contextCost` estimate `/api/config` already
+  returns for the Agents page; no second estimator. MCP servers are the ones the report saw in use.
+
 - **Session detail** — model history, the session's configuration snapshot (id +
   packages/skills), a phase timeline, semantic operation totals, its explicit outcome/task category
   (marked `source: "explicit"`), markers within a 15-minute
@@ -332,7 +352,7 @@ every 5 seconds. See `docs/internal/portal-architecture.md` for the shared porta
   listed repository claims; an unresolvable value answers `404 REPOSITORY_SCOPE_UNAVAILABLE`.
   Response includes `available_harnesses`/`available_models`/`available_metrics`, window-scoped
   `markers`, `experiments`, `testing_efficiency`, `composition` and `startup_context` (where tokens
-  go), `cohort` (present when a model or repository scope
+  go), `insights` (the ranked actions), `cohort` (present when a model or repository scope
   is active), and `marker_comparison` (present when `marker_id` resolves).
 - `GET /api/session?id=&harness=&finding=` — bridges a flagged event to its transcript, plus
   `spool_context` (model history, config snapshot, phase timeline, operation totals, outcome, nearby
