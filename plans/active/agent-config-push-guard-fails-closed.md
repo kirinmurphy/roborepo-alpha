@@ -507,6 +507,8 @@ None.
   before the plain check, so zsh glob groups and qualifiers passed as plain (`ma(i)n`, `topic(N)`,
   and `f(e:./x:)`, which runs code) — fixed (1cf22424): only the `)` words ending the command are
   dropped; six new cases ask
+- [x] Plain-push pass 5 (actionable): the `splitCommands` header still listed `&` as a plain separator
+  and left `&>` out of `redirects` — fixed (f042c4cb)
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
