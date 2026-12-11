@@ -1319,34 +1319,42 @@ function exposeNestedCommands(text) {
   // Reads until `end` (`)` or a backtick; null for the whole text) and returns the rewritten text.
   const parse = (end) => {
     let out = ''
+    // How `out` ends, kept as it grows: reading the end of a string built by appending copies all of it.
+    let last = ''
+    let tail = TAIL_BOUNDARY
+    const add = (piece) => {
+      out += piece
+      for (const c of piece) tail = nextTail(tail, c)
+      if (piece) last = piece[piece.length - 1]
+    }
     let quote = null
     let depth = 0
     let pending = []
     const flush = () => {
       // The newline ends a comment inside the substitution (`` `#x` ``) where the substitution ends.
-      for (const inner of pending) out += ` ; ${SCOPE_OPEN} ; ${inner}\n ; ${SCOPE_CLOSE} ; `
+      for (const inner of pending) add(` ; ${SCOPE_OPEN} ; ${inner}\n ; ${SCOPE_CLOSE} ; `)
       pending = []
     }
     while (i < text.length) {
       const ch = text[i]
       if (quote === "'") {
         if (ch === "'") quote = null
-        out += ch
+        add(ch)
         i += 1
       } else if (quote === "$'") {
         // A `$'…'` string runs nothing either; its `\'` does not close it.
         if (ch === "'") quote = null
         const escaped = ch === '\\' && i + 1 < text.length
-        out += escaped ? ch + text[i + 1] : ch
+        add(escaped ? ch + text[i + 1] : ch)
         i += escaped ? 2 : 1
       } else if (ch === '\\' && text[i + 1] === '\n') {
         i += 2 // a backslash-newline joins the lines
       } else if (ch === '$' && text[i + 1] === "'" && quote === null) {
         quote = "$'"
-        out += "$'"
+        add("$'")
         i += 2
       } else if (ch === '\\' && i + 1 < text.length) {
-        out += ch + text[i + 1]
+        add(ch + text[i + 1])
         i += 2
       } else if (ch === '`' && end === '`') {
         i += 1
@@ -1357,32 +1365,31 @@ function exposeNestedCommands(text) {
         pending.push(parse(ch === '$' ? ')' : '`'))
         // The placeholder joins the word it is part of (`$TMPDIR/$(date)`), except after a bare
         // name or option, so `rm$(…)` and `-delete$(…)` still read as `rm` and `-delete`.
-        const word = /[^\s;&|]*$/.exec(out)[0]
-        out += quote === null && /^-*[A-Za-z]+$/.test(word) ? ` ${JOINED_SUBSTITUTION_PLACEHOLDER}` : SUBSTITUTION_PLACEHOLDER
+        add(quote === null && tail === TAIL_NAME ? ` ${JOINED_SUBSTITUTION_PLACEHOLDER}` : SUBSTITUTION_PLACEHOLDER)
       } else if (ch === '"' || (ch === "'" && quote === null)) {
         quote = quote === ch ? null : quote ?? ch
-        out += ch
+        add(ch)
         i += 1
       } else if (quote === '"') {
-        out += ch
+        add(ch)
         i += 1
       } else if (ch === '(') {
         depth += 1
         flush()
-        out += ` ; ${SCOPE_OPEN} ; `
+        add(` ; ${SCOPE_OPEN} ; `)
         i += 1
       } else if (ch === ')') {
         i += 1
         flush()
         if (depth === 0 && end === ')') return out
         if (depth > 0) depth -= 1
-        out += ` ; ${SCOPE_CLOSE} ; `
-      } else if (';|\n'.includes(ch) || (ch === '&' && !/[<>]$/.test(out))) {
-        out += ch
+        add(` ; ${SCOPE_CLOSE} ; `)
+      } else if (';|\n'.includes(ch) || (ch === '&' && last !== '<' && last !== '>')) {
+        add(ch)
         i += 1
         flush()
       } else {
-        out += ch
+        add(ch)
         i += 1
       }
     }
@@ -1754,7 +1761,7 @@ function programName(word) {
 // Text the launched program at `at` runs as a script: the string a shell gets with `-c` or `<<<`,
 // what `eval` or `watch` runs, and an `env -S` string before it. An argument that only spells one
 // of these (`printf '%s' sh -c '…'`) runs nothing.
-function launchScripts(words, at) {
+function launchScripts(words, at, spend = () => {}) {
   const name = programName(words[at])
   const scripts = []
   if (SHELLS.has(name)) {
@@ -1767,12 +1774,18 @@ function launchScripts(words, at) {
     })
   }
   if (name === 'eval' || name === 'watch') scripts.push(words.slice(at + 1).join(' '))
-  words.slice(0, at).forEach((word, k) => {
-    const rest = words.slice(k + 1, at + 1)
-    if (path.basename(word) === 'env' && rest.some((w) => /^(-S|--split-string)/.test(w))) {
-      scripts.push(words.slice(k + 1).map((w) => w.replace(/^(-S|--split-string=?)/, '')).join(' '))
-    }
-  })
+  // From the right, so whether an `env` has `-S` among its later words up to the program is one pass.
+  let splitLater = false
+  // Characters of the words after `k`, which each script below is built from.
+  let after = words.slice(at + 1).reduce((n, word) => n + word.length + 1, 0)
+  for (let k = Math.min(at, words.length) - 1; k >= 0; k -= 1) {
+    const next = words[k + 1] ?? ''
+    if (/^(-S|--split-string)/.test(next)) splitLater = true
+    after += next.length + 1
+    if (!splitLater || path.basename(words[k]) !== 'env') continue
+    spend(after)
+    scripts.push(words.slice(k + 1).map((w) => w.replace(/^(-S|--split-string=?)/, '')).join(' '))
+  }
   return scripts
 }
 
@@ -1840,9 +1853,14 @@ export function readShellCommand(command) {
   const commands = []
   const visited = new Set()
   const visitedWords = new Set()
+  // A command longer than this is not parsed at all: some steps before the budget is charged grow
+  // faster than its length.
+  if (command.length > READ_MAX_CHARS) return { commands: [], changesHostIdentity: true, unreadable: true }
   let budget = READ_BUDGET
-  const spend = (words) => {
-    for (const word of words) budget -= word.length + 1
+  // Characters of a word list, or a count already worked out.
+  const spend = (cost) => {
+    if (typeof cost === 'number') budget -= cost
+    else for (const word of cost) budget -= word.length + 1
     if (budget < 0) throw OVER_BUDGET
   }
   const visit = (script) => {
@@ -1852,13 +1870,15 @@ export function readShellCommand(command) {
     let runsPrinted = false
     // Each word list once: runners inside runners would otherwise read the same tails again and again.
     const visitWords = (words) => {
+      // Charged before the duplicate check, which costs as much as the list is long.
+      spend(words)
       const key = JSON.stringify(words)
       if (visitedWords.has(key)) return
       visitedWords.add(key)
       const at = launchedProgram(words)
       const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
       const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
-      const scripts = launchScripts(words, at)
+      const scripts = launchScripts(words, at, spend)
       if (runner !== -1 && TAKES_SCRIPT.has(path.basename(words[runner]))) scripts.push(...optionScripts(words.slice(runner + 1)))
       for (const start of starts) {
         if (start >= words.length) continue
@@ -1899,14 +1919,16 @@ export function readShellCommand(command) {
     visit(text)
   } catch (error) {
     if (error !== OVER_BUDGET) throw error
-    return { commands, changesHostIdentity: changesHostIdentity(text), unreadable: true }
+    // Not worked out: that reading is not budgeted, and a caller refuses an unreadable command anyway.
+    return { commands, changesHostIdentity: true, unreadable: true }
   }
   return { commands, changesHostIdentity: changesHostIdentity(text), unreadable: false }
 }
 
 // Characters of work readShellCommand does before it gives up on a command: an ordinary one, wrappers
-// and all, takes hundreds; a chain of 32 nested runners about a sixth of this.
+// and all, takes hundreds.
 const READ_BUDGET = 2_000_000
+const READ_MAX_CHARS = 256 * 1024
 const OVER_BUDGET = Symbol('over budget')
 
 const PRINTERS = new Set(['echo', 'printf', 'print'])
@@ -1973,20 +1995,40 @@ function gitScripts(args, [verb, ...rest]) {
 }
 
 // The word lists a runner's subcommand may start (`pnpm -C . exec gh …`), each from its program on.
-// Global options may come before the subcommand, with values that are not marked.
-function afterRunnerSubcommand([name, ...args]) {
+// Global options may come before the subcommand, with values that are not marked. Given one at a
+// time, so a reader that stops at its budget never builds the rest.
+function* afterRunnerSubcommand([name, ...args]) {
   const prefixes = Object.hasOwn(RUNNER_SUBCOMMANDS, name) ? RUNNER_SUBCOMMANDS[name] : []
   for (let at = 0; at < args.length; at += 1) {
     const prefix = prefixes.find((candidate) => candidate.every((word, i) => args[at + i] === word))
     if (!prefix) continue
     const rest = args.slice(at + prefix.length)
-    if (rest.includes('--')) return [rest.slice(rest.indexOf('--') + 1)]
+    if (rest.includes('--')) {
+      yield rest.slice(rest.indexOf('--') + 1)
+      return
+    }
     const program = rest.findIndex((word) => !word.startsWith('-'))
-    if (program === -1) return []
-    if (EXACT_RUNNERS.has(name)) return [rest.slice(program)]
-    return rest.map((_, i) => rest.slice(i)).filter((words) => !words[0].startsWith('-'))
+    if (program === -1) return
+    if (EXACT_RUNNERS.has(name)) {
+      yield rest.slice(program)
+      return
+    }
+    for (let i = 0; i < rest.length; i += 1) if (!rest[i].startsWith('-')) yield rest.slice(i)
+    return
   }
-  return []
+}
+
+// Whether text so far ends in a bare name or option (`rm`, `-delete`): letters, after any dashes, at
+// the start or after a blank, `;`, `&`, or `|`. One character at a time.
+const TAIL_BOUNDARY = 0
+const TAIL_DASHES = 1
+const TAIL_NAME = 2
+const TAIL_OTHER = 3
+function nextTail(tail, c) {
+  if (/[\s;&|]/.test(c)) return TAIL_BOUNDARY
+  if (c === '-') return tail === TAIL_BOUNDARY || tail === TAIL_DASHES ? TAIL_DASHES : TAIL_OTHER
+  if (/[A-Za-z]/.test(c)) return tail === TAIL_OTHER ? TAIL_OTHER : TAIL_NAME
+  return TAIL_OTHER
 }
 
 // The shell command `watch`, `tmux` or `screen` is given to run.

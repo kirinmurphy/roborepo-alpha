@@ -200,21 +200,38 @@ try {
     {
       // Runners inside runners are read once each, not once per path to them.
       const started = Date.now();
-      const { commands } = readShellCommand(`xargs ${Array(32).fill("pnpm exec a").join(" ")} gh api user`);
-      assert.ok(Date.now() - started < 2000 && commands.length < 20000, "nested runners are read in bounded time");
+      const { commands, unreadable } = readShellCommand(`xargs ${Array(16).fill("pnpm exec a").join(" ")} gh api user`);
+      assert.ok(Date.now() - started < 1000 && !unreadable, "sixteen nested runners are read in full, quickly");
       assert.ok(commands.some((words) => words.join(" ") === "gh api user"), "and still find the command at the end");
     }
     {
-      // A chain too long to read in time is refused, not read for minutes.
+      // A command too long or too nested to read in time is refused quickly, never read for minutes.
+      const timed = (command) => {
+        const started = Date.now();
+        const { unreadable } = readShellCommand(command);
+        return { unreadable, ms: Date.now() - started };
+      };
       const long = `sudo ${Array(300).fill("npm exec").join(" ")} gh pr create`;
-      const started = Date.now();
-      assert.equal(readShellCommand(long).unreadable, true, "a reading past its budget says so");
-      assert.equal((await shell(asBot, long, { effect: "allow", resources: [long] })).event.effect, "deny", "and the plugin refuses the command");
-      assert.ok(Date.now() - started < 5000, "quickly");
-      assert.equal(readShellCommand("sudo -E timeout 5 bash -c 'npm exec -- gh api user'").unreadable, false, "an ordinary command is read in full");
-      const bigWord = Date.now();
-      assert.equal(readShellCommand(`ls ${"a".repeat(1_000_000)}`).unreadable, false, "so is one with a 1 MB word");
-      assert.ok(Date.now() - bigWord < 1000, "in under a second");
+      assert.equal((await shell(asBot, long, { effect: "allow", resources: [long] })).event.effect, "deny", "the plugin refuses a command it cannot read in full");
+      for (const [label, command] of [
+        ["300 nested runners", long],
+        ["32 nested runners", `xargs ${Array(32).fill("pnpm exec a").join(" ")} gh api user`],
+        ["a wrapper's 250 KB of options", `env ${"-i ".repeat(85000)}gh api user`],
+        ["250 KB of words after a runner", `npm exec ${"ab ".repeat(85000)}`],
+        ["many `env` before `-S`", `${"env ".repeat(60000)}-S 'gh api user'`],
+        ["a 1 MB command", `ls ${"a".repeat(1_000_000)}`],
+      ]) {
+        const { unreadable, ms } = timed(command);
+        assert.ok(unreadable && ms < 1000, `${label}: refused in ${ms} ms`);
+      }
+      for (const [label, command] of [
+        ["an ordinary command", "sudo -E timeout 5 bash -c 'npm exec -- gh api user'"],
+        ["a 200 KB word", `ls ${"a".repeat(200_000)}`],
+        ["64 KB of backticks", "`".repeat(65536)],
+      ]) {
+        const { unreadable, ms } = timed(command);
+        assert.ok(!unreadable && ms < 1000, `${label}: read in full in ${ms} ms`);
+      }
       assert.deepEqual(readShellCommand("gh api>out user").commands, [["gh", "api", "user"]], "a redirect attached to a word still comes off");
     }
     // The core asks before a post-merge run that shares its shell call, and OpenCode cannot ask.
