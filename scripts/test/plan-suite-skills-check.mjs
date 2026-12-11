@@ -734,6 +734,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   includesAll("plan-close case study step", caseStudyStep, [
     "Only when the session lists `case-study`",
     "nothing here blocks or undoes that",
+    "has `case_study: skip` | The plan is marked for no case study",
     "does not have `case_study: write`",
     "`roborepo case-study where <plan-id> --json`",
     "`roborepo scratch <scratch>`, with the `scratch` name `where` printed",
