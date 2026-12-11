@@ -624,9 +624,19 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 - [x] After merging `main` (#151), telemetry capture crashed on every OpenCode capture: the token counter was keyed by a transcript file OpenCode does not have — fixed in review (40b8dbd0)
 - [x] After merging `main`, OpenCode's rendered permissions lacked the new `run-post-merge-commands` row and two close commands were stale — fixed in review (2cc46369)
+- [x] Review pass 1: nested runners still made the command reader's work grow without bound (n⁴; 4 KB took 97 s in OpenCode's process) — fixed in review (22173798): a work budget, and the plugin refuses an unreadable command
+- [x] Review pass 1: `apply-roborepo-update` and `run-post-merge-commands` said only Codex refuses their guarded runs — fixed in review (83bc1eb0), with a plugin test of a shared post-merge run
+- [ ] Review pass 1 (note): OpenCode captures record no context size or model-call count — left open: OpenCode 2's per-message cache-token fields are not confirmed
+- [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
+- [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
+- [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
+- [ ] With the plugin failed to load, `opencode run --auto` approves the static asks for push, delete, and outside-repo access — escalated to the owner (recorded under Risks)
 
 ### Verification
 
+- Review: Validator pass 1 at 40b8dbd0 reported no blocking, 2 actionable findings and 1 note (fresh-context subagent)
+- Review: at 16926d64, doctor (103 checks), opencode-plugin, opencode-provider, opencode-lifecycle, uninstall-leaves-nothing, protected-branch-push, safeguard-characterization, safeguard-bridge, opencode-secret-files, and hook-policy-snapshot pass; the new uninstall and switch assertions fail on the code before their fixes
+- Review: CI at 40b8dbd0 was cancelled by the next push, not passed
 - Review: `main` (4ddb19c1) merged cleanly at 08174feb. At 40b8dbd0: `bash scripts/doctor.sh --quiet` (103 checks), opencode-plugin, safeguard-characterization, protected-branch-push, safeguard-bridge, safeguard-floor, opencode-provider, telemetry-capture-v3, telemetry-synthetic-provider, telemetry-token-report, telemetry-capture-signals, and `skill render-commands --check` pass
 - Validation: pass 8 at 438c11de reported no blocking, 1 actionable finding and 2 notes (fresh-context subagent). The loop stopped at its eight-pass cap; the pass 8 fixes in 440f4eb1 have no Validator pass of their own
 - Base merge: `main` merged at 80816518; OpenCode's `plan-execute` command regenerated (178940ab), which CI's doctor had reported stale at 438c11de
