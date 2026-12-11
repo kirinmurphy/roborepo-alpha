@@ -297,6 +297,8 @@ Also:
 - [x] The `/plan-close` report dropped the draft's path when a save was refused — fixed (68214326)
 - [x] `case-study.mjs` had its own copy of the shared shell quoting — fixed (68214326)
 - [x] No test covered a folder swapped for a link while a save runs — fixed (209a37c6)
+- [x] The guide's /plan-close step list still promised an article for every plan — fixed (96dcc77d)
+- [x] No check covered /plan-promote setting `case_study`, the only way a plan gets a case study — fixed (96dcc77d)
 
 ### Verification
 
