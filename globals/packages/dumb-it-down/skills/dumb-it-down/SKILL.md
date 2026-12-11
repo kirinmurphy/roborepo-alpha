@@ -30,26 +30,61 @@ earlier answer assumed. Close that gap. Do not repeat the original in fewer word
 
 ## Shape of the answer
 
-1. **The point, in one or two sentences.** What is happening and why it matters to the reader,
-   with no unexplained terms.
-2. **The missing background.** Only what the reader needs to follow the rest: what each moving
-   part is, in plain words, and what job it does. Holistic first, details later.
-3. **An analogy** for each relationship that is hard to picture: what depends on what, what waits
-   for what, what owns what, why one change ripples elsewhere. Map the analogy back explicitly
-   ("the waiter is the API; the kitchen is the database") and say where it breaks down if the gap
-   would mislead.
-4. **The original point, restated** in the new terms, so the reader can connect it to what was
-   said before.
-5. **One line offering more depth** on a specific part, if a deeper layer exists.
+The answer uses the same layout as the plan commands' completion reports, so the reader can jump
+straight to the part they need. It starts with a headline line, and each section after it opens
+with a labelled rule: `━━ <Section> ━━━━`. Never use `===` or `---` as dividers: under a line of
+text, markdown turns them into headings. Skip a section that would be empty, but keep the order.
 
-Use a small diagram or a short step list when the relationships form a sequence or more than two
-connected parts. Use the inline visual tool where the harness has one.
+| Section | Holds |
+| --- | --- |
+| Headline (no rule) | 💡 and the point in one or two plain sentences: what is happening and why it matters to the reader |
+| The big picture | The goal the original detail served, and each moving part in plain words with the job it does. Holistic first, details later |
+| How it fits together | One analogy per hard-to-picture relationship (what depends on, waits for, or owns what; why one change ripples elsewhere), or a diagram |
+| Back to the original | The original point, restated in the new terms, so the reader can connect it to what was said before |
+| Terms (skip if familiar) | One line per term the reader may not know: `` `term`: plain meaning ``. Every name kept from the original appears here |
+| Needs you | Only when the original asked the reader to decide or do something: that same request, as an action |
+| Go deeper | One line offering more depth on a specific part, if a deeper layer exists |
+
+Format inside the sections:
+
+- **Analogies** are a two-column table when they map several parts (`Real thing | In the
+  analogy`), followed by one line on where the analogy breaks down, if the gap would mislead.
+- **Diagrams** go in How it fits together when the relationships form a sequence or have more than
+  two connected parts. Use the inline visual tool where the harness has one; otherwise a fenced
+  Mermaid block or a numbered step list.
+- **Bullets** hold one idea each, about twenty words at most. **Bold** only the one claim the
+  reader must not miss.
+
+A skeleton:
+
+```text
+💡 <The point, in plain words, and why it matters to you.>
+
+━━ The big picture ━━━━
+- <Goal the details served>
+- <Part>: <what it is and its job>
+
+━━ How it fits together ━━━━
+| Real thing | In the analogy |
+| --- | --- |
+| <part> | <everyday counterpart> |
+Where it breaks down: <one line>
+
+━━ Back to the original ━━━━
+<The original point in the new terms.>
+
+━━ Terms (skip if familiar) ━━━━
+- `<term>`: <plain meaning>
+
+━━ Go deeper ━━━━
+Want more on <specific part>?
+```
 
 ## Rules
 
-- **Define on first use.** Every technical term gets a plain-words gloss the first time it
-  appears, or is replaced by the plain words. Keep the real name in `code` only when the reader
-  will need it to act or search.
+- **Plain words in the body, real names in Terms.** Use the plain words in the sections. Keep a
+  real name in `code` only when the reader will need it to act or search, and give it a line
+  under Terms.
 - **Lead with why.** Purpose before mechanism: what the thing is for comes before how it works.
 - **One analogy per relationship.** Pick everyday systems (a restaurant, a post office, a
   library, plumbing). Do not stack several analogies on one idea; do not use an analogy for
@@ -61,12 +96,13 @@ connected parts. Use the inline visual tool where the harness has one.
   capable and missing context.
 - **Shorter than the original or not much longer.** Adding background is expected; repeating
   mechanism, rejected alternatives, or process narration is not.
-- **Keep decisions visible.** If the original asked the reader to decide or do something, the
-  rewrite ends with that same request, in plain words.
+- **Keep decisions visible.** If the original asked the reader to decide or do something, that
+  same request goes under Needs you, in plain words.
 
 ## Check before sending
 
 - Could someone who saw only this reply, not the earlier one, explain the point to a colleague?
-- Is every term either glossed or gone?
+- Does every section open with its `━━` rule, in the order above, with empty ones skipped?
+- Is every term either in Terms or gone?
 - Does each analogy map back to the real parts, by name?
 - Is anything stated that the original did not support? Remove it or verify it.
