@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: ["b0i6t311"]
 related: ["5c9yallm", "nl40n9vr", "f0j4j8y2", "k8mngttv", "57sy12d1"]
 reviewed_commit:
-worktree:
+worktree: telemetry-tokens-ranked-change-list
 ---
 
 # Make the Tokens Page a Todo List of Changes Worth Making
