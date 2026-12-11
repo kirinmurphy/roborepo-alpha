@@ -397,6 +397,9 @@ None.
   splitCommands now flags words with an unquoted `<` or `>`, and only those are dropped
 - [x] Review pass 5 (actionable): Goals and Decision Log did not cover redirect targets, which Git never
   receives — fixed in review (plan record)
+- [x] Review pass 6 (blocking): quoted or escaped descriptor digits (`'2'>x`, `\2>x`) still marked a word
+  as a redirect, so `git push -o '2'>/dev/null --no-verify -o '2'>/dev/null --all origin` was allowed —
+  fixed in review (95fcb6cf): only unquoted digits before the operator make a redirect
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
