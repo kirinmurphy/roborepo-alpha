@@ -813,9 +813,10 @@ function withoutPushRedirects(words, redirects) {
 const PLAIN_PUSH_OPTIONS = new Set(['-u', '--set-upstream', '-q', '--quiet', '-v', '--verbose', '-n', '--dry-run', '--progress', '--no-progress', '--follow-tags', '--no-follow-tags', '--atomic', '--no-atomic', '--porcelain'])
 // A remote or refspec, and a push option's value, in a plain push: characters the shell passes through
 // unchanged and Git reads as written.
-// A leading `~` is the shell's home folder, so neither starts with one.
-const PLAIN_PUSH_NAME = /^[A-Za-z0-9._/@^:][A-Za-z0-9._/@^~:-]*$/
-const PLAIN_PUSH_VALUE = /^[A-Za-z0-9._/@^:=,+][A-Za-z0-9._/@^~:=,+-]*$/
+// No `^` or `~`: a leading `~` is the home folder, and zsh with `extendedglob` reads both as glob
+// operators (`^x` can become `main`).
+const PLAIN_PUSH_NAME = /^[A-Za-z0-9._/@:][A-Za-z0-9._/@:-]*$/
+const PLAIN_PUSH_VALUE = /^[A-Za-z0-9._/@:=,+][A-Za-z0-9._/@:=,+-]*$/
 // A redirect target that is one literal file name, or a descriptor after `>&`.
 const PLAIN_REDIRECT = /^(?:\d*(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,=-]*))|&>>?([A-Za-z0-9._/@:+,=-]*))$/
 const PLAIN_REDIRECT_TARGET = /^[A-Za-z0-9._/@:+,=-]+$/
@@ -2059,8 +2060,7 @@ function classifyCommand(text, startCwd) {
       result = stricter(result, refusePush('a `git` option before `push` or an environment prefix can change where this push lands or skip the pre-push check'))
     }
     // The reading's denies and asks stand; anything it would allow, or leave to the harness, asks
-    // unless the push is plain. That also covers a push the reading reaches only in part, such as
-    // `git push -o &>/dev/null -o --all origin`, which the shell splits after `-o`.
+    // unless the push is plain, so a spelling the reading gets wrong costs a prompt, not a silent push.
     const flags = { expands: words.expands.slice(j + 1), redirects: words.redirects.slice(j + 1), quoted: words.quoted.slice(j + 1) }
     const notPlain = notPlainPushWord(words.slice(j + 1), flags)
     if (notPlain !== null && pushResult?.decision !== 'deny' && pushResult?.decision !== 'ask') {

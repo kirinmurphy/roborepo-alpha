@@ -456,6 +456,9 @@ for (const [command, word] of [
   ["git push --push-option='title=a?' origin topic", "--push-option=title=a?"],
   ["git push -o --force origin topic", "--force"],
   ["git push origin 'topic'", "topic"],
+  // zsh with `extendedglob` reads `^` and `~` as glob operators.
+  ["git push origin ^x", "^x"],
+  ["git push origin HEAD~1:topic", "HEAD~1:topic"],
   ["git push origin topic 2>'log'", "2>log"],
   ["git push origin topic > \"$LOG\"", "$LOG"],
 ]) {
