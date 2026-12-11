@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: Validator pass at 8c8c180a, CI, the claude-agent check, then approval
+next_action: /plan-review continues: Validator pass at 4e56c7e6, CI, the claude-agent check, then approval
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
@@ -651,6 +651,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Review pass 9 (555212ef): no stall remained; a repo instruction file linked to a secret file in the repo (`.aws/credentials`, `.env`) reached the session as instructions, and swapping the link mid-read reached a file outside the repo in about 0.2% of reads — fixed in review (5834c873): the open file must still be the one its path leads to, inside the repo, and matched by no secret glob
 - [x] Review pass 10 (5834c873): the opened-file check followed links, so swapping an inner link (AGENTS.md -> notes.md, notes.md flipping to a link to `.aws/credentials`) still returned the secret; a hard link to a secret was read — fixed in review (babef691): the re-check uses lstat, the path must resolve the same before and after it, and a file with another name on disk is refused
 - [x] Review pass 11 (babef691): an atomic swap of a parent folder for a link to `~/.aws` let the open reach the secret while the path checks saw the repo's file (about 0.14% of reads) — fixed in review (8c8c180a): every check runs on where the open file is, from the system (macOS `O_NOFOLLOW_ANY` on the resolved path, Linux `/proc/self/fd`); Windows keeps the narrower re-resolve guard, documented
+- [x] Review pass 12 (8c8c180a): the repo root's location was resolved from its name once, so swapping the repo folder with a link to another git repo widened "inside the repo" (3 leaks in 80,000 reads) — fixed in review (4e56c7e6): the child enters the repo folder once, follows links by hand refusing any that lead out, and opens relative to that folder with the system confirming no link was swapped in; a file must have exactly one name on disk
 - [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
@@ -658,6 +659,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: at 4e56c7e6, the eight OpenCode and safeguard checks, `npm run check:prose`, and doctor pass; a repo-folder swap probe that leaked 55 times in 20 s against the 8c8c180a reader leaked nothing in about 95,000 reads, the earlier four swap orders leaked nothing, and a probe confirmed linked, absolute-linked, `/tmp`, and worktree setups are read as before. The Linux branch is covered only by CI's ubuntu run of the link and hard-link tests
+- Review: Validator pass 12 at 8c8c180a reported 1 blocking finding and 2 notes (fresh-context subagent)
 - Review: at 8c8c180a, the eight OpenCode and safeguard checks, `npm run check:prose`, and doctor pass; an atomic parent-folder swap probe (`renamex_np` RENAME_SWAP) that leaked 23 times in 10 s against the babef691 reader leaked nothing in about 35,000 reads, and four other swap orders leaked nothing. The Linux `/proc/self/fd` branch is covered only by CI's ubuntu run of the link and hard-link tests, not by a race probe
 - Review: Validator pass 11 at babef691 reported 1 blocking, 1 actionable finding and 3 notes (fresh-context subagent)
 - Review: at babef691, opencode-plugin (an AGENTS.md hard linked to `.aws/credentials` is not added), opencode-lifecycle, opencode-provider, opencode-secret-files, safeguard-bridge, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and doctor pass; a swap probe that leaked 88 times in 3 s on the 5834c873 reader leaked nothing under three swap orders (outer link, inner link, parent folder)
