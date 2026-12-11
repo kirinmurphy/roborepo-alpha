@@ -23,7 +23,8 @@ const PLAIN_SPELLING = { github: /^gh\s/, delete: /^(?:(?:(?:\/usr)?\/bin\/)?rm|
 //   paths   { items: [{ resource, cwd }] } => each resource's filePaths, links followed
 //   cover   { args } for the Linux shell wrapper (coverArguments, with `globs` for the secret files),
 //           or { refusal } when the repo holds more secret files than one shell's rules can carry
-//   instructions   { files: [{ relative, text }], skipped } for the repo instructions around `cwd`
+//   instructions   { files: [{ relative, text }], skipped } for the repo instructions around `cwd`,
+//           leaving out any that `secretGlobs` match
 // deps as for shellChecks.
 export async function childAnswer({ op, ...input }, deps = {}) {
   if (op === 'shell') return shellChecks(input, deps)
@@ -37,7 +38,7 @@ export async function childAnswer({ op, ...input }, deps = {}) {
       ? { refusal: `roborepo: this repo holds ${files} secret files, more than the ${COVER_FILES_LIMIT} an agent shell can hide, so no shell starts here. Remove some, or work in a smaller repo.` }
       : { args }
   }
-  if (op === 'instructions') return readInstructions(input.cwd)
+  if (op === 'instructions') return readInstructions(input.cwd, input.secretGlobs ?? [])
   throw new Error(`unknown request ${op}`)
 }
 
@@ -45,17 +46,27 @@ const COVER_FILES_LIMIT = 10000
 // The largest repo instruction file (AGENTS.md, CLAUDE.md) added to a session.
 const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
 
-// The repo instructions around `cwd`, each read through one open file: a regular file no larger than
-// the limit, checked on what was opened, so a file swapped after the check is not what gets read.
+// The repo instructions around `cwd`, each read through one open file. Its text reaches the model, so
+// the file read must be the repo's own, and no secret: an agent can make AGENTS.md a link to `.env`,
+// or swap the link while it is read. So the file is opened first, and then the open file itself must
+// be the one its path leads to now, inside the repo, matched by no secret glob as written or as its
+// links lead, a regular file, and no larger than the limit. A swap at any point fails one of these.
 // The open does not wait for a writer, so a pipe in its place is skipped rather than read.
-function readInstructions(cwd) {
+function readInstructions(cwd, secretGlobs) {
   const files = []
   const skipped = []
+  const matchers = secretGlobs.map(globMatcher)
+  const isSecret = (file) => matchers.some((match) => match(file.split(path.sep).join('/')))
+  const root = repositoryRoot(cwd)
   for (const file of repoInstructionFiles(cwd)) {
     let fd
     try {
       fd = fs.openSync(file.path, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0))
       const stat = fs.fstatSync(fd)
+      const real = fs.realpathSync(file.path)
+      const now = fs.statSync(real)
+      if (now.dev !== stat.dev || now.ino !== stat.ino || !inLocation(realPath(root), real)) { skipped.push(`${file.path} (changed while it was read)`); continue }
+      if (isSecret(file.path) || isSecret(real)) { skipped.push(`${file.path} (a secret file)`); continue }
       if (!stat.isFile()) { skipped.push(`${file.path} (not a file)`); continue }
       if (stat.size > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
       const buffer = Buffer.alloc(INSTRUCTIONS_BYTES_LIMIT + 1)

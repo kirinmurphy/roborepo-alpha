@@ -520,6 +520,16 @@ try {
       const ms = Date.now() - started;
       assert.ok(ms < 5000 && ticks >= ms / 100, `a pipe and a huge file as instructions: answered in ${ms} ms, while this process kept running (${ticks} timer ticks)`);
       assert.equal(putCalls.length, 0, "neither is added to the session");
+      // A link to a secret file inside the repo is the repo's, but its text must not reach the model.
+      const leaky = path.join(tmp, "leaky-instructions");
+      fs.mkdirSync(path.join(leaky, ".git"), { recursive: true });
+      // `.aws/credentials`, not `.env`: a sandbox that guards `.env` files would keep this run from removing it.
+      fs.mkdirSync(path.join(leaky, ".aws"));
+      fs.writeFileSync(path.join(leaky, ".aws", "credentials"), "TOKEN=walrus\n");
+      fs.symlinkSync(path.join(".aws", "credentials"), path.join(leaky, "AGENTS.md"));
+      putCalls = [];
+      await plugin({ cwd: leaky })["session.prompt"]({ sessionID: "s-leaky", prompt: { text: "hi" } });
+      assert.ok(!putCalls.some((c) => c.value.includes("walrus")), "an instruction file that links to a secret file is not added");
     }
     {
       // A child that gives no answer denies a read and a search, and withholds a search's result.

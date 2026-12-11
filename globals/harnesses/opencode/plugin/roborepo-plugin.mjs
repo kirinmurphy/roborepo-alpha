@@ -539,7 +539,7 @@ export function createRoborepoPlugin(deps) {
     if (!deps.putInstruction || typeof cwd !== 'string') return
     let answer
     try {
-      answer = await runChild('instructions', { cwd }, 'the repo instructions read')
+      answer = await runChild('instructions', { cwd, secretGlobs: deniedGlobs.read }, 'the repo instructions read')
     } catch (error) {
       log(`roborepo: repo instructions were not added to the session (${error?.message ?? error})`)
       return
