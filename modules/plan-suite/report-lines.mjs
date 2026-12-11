@@ -40,7 +40,7 @@ export function reportLines({ primary, snapshot, record, repositoryName, command
     ? { steps: requestedSteps(record, next, repositoryName), waiting: [] }
     : nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome });
   const recordLines = [];
-  // A link to the plan doc on the Git host, when the repo has one; the link carries the path.
+  // A link to the plan's file on the Git host, when the repo has one; the link carries the path.
   // Without one, the path is shown only when no prompt already names it.
   const docUrl = planDocUrl(record);
   if (docUrl) recordLines.push(`Plan doc: ${docUrl}`);

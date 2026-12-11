@@ -199,7 +199,7 @@ try {
   }
   assert.equal(report("back0001", "plan-close", "--next", "plan-review").status, 2, "--next takes only plan-archive");
 
-  // ── Record: a link to the plan doc on a Git host, the branch only when its worktree exists ──────
+  // ── Record: a link to the plan's file on a Git host, the branch only when its worktree exists ──────
   const docUrl = (file) => `Plan doc: https://github.com/example/report-remote-name/blob/repo-plans/plans/${file}`;
   const records = {
     back0001: [docUrl("backlog/test-back.md")],
