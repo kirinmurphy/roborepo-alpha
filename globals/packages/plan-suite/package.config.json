@@ -17,6 +17,9 @@
     "response-output",
     "merged-pr-wrapup"
   ],
+  "recommends": [
+    "case-study-pack"
+  ],
   "resources": [
     {
       "type": "skill",

@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { isBodyLocation } from "../cli/delivery.mjs";
+import { isBodyLocation } from "../cli/guarded-file.mjs";
 import { bodyLocationNote } from "../cli/scratch.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");

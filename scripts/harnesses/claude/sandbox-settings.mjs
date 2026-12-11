@@ -42,6 +42,12 @@ export const ROBOREPO_UNSANDBOXED_SUBCOMMANDS = Object.freeze([
   // shared form and its alias.
   "git github status",
   "github status",
+  // Writes one new article into the folder the user configured, usually in another repo, and records
+  // it under ~/.roborepo. It takes no target path and reads its draft only from the scratch folder.
+  "case-study save",
+  // Writes the setting under ~/.roborepo that decides where `case-study save` may write, so it keeps
+  // its ask rule.
+  "case-study config",
   // Adds and removes linked worktrees, whose records under .git/worktrees the sandbox keeps read-only.
   "git worktrees",
   // Write the trust file in each harness home, which the sandbox refuses on purpose: an agent must

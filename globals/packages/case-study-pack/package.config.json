@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "case-study-pack",
   "label": "Case study skill",
-  "description": "Write a long-form architecture case study about a real design decision.",
+  "description": "Write a long-form architecture case study about a real design decision. With the planning lifecycle on, plans marked for one get it when they close.",
   "lifecycle": "optional",
   "presentation": {
     "category": "skills-writing",

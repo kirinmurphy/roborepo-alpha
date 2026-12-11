@@ -128,6 +128,31 @@ defaulting to a dense paragraph.
    should read as a shortened title, not a separate label. (The frontmatter `slug` is the
    public URL and may differ from the filename for SEO; the filename tracks the title.)
 
+## Called from `/plan-close`
+
+`/plan-close` has an article written about the plan it just closed. It passes the plan id, the commit
+that holds the landed work, the primary checkout, a scratch folder, and whether to anonymize. Every
+article rule in this skill applies. These steps replace the ones that ask the user or touch the
+destination project:
+
+- **Ask nothing.** The topic is the plan's main design decision, from its Decision Log and design:
+  one plan, one article, with no candidate list and no split. Anonymize as the passed value says.
+- **Read the plan** with `roborepo plans show <plan-id>`, and the code as it landed with
+  `git show <commit>:<path>` in the primary checkout, whichever branch that has checked out.
+- **Never read the destination project.** Skip its tags and blacklist; the owner applies them before
+  publishing.
+- **Draft in scratch.** Write and revise `draft.md` in the scratch folder through every validator
+  pass. Give it a plain one-line title of at least two words, as `title` frontmatter or the H1: the
+  save command names the file from it.
+- **Finish by renaming.** Only when a validator pass is clean, rename `draft.md` to `case-study.md`. At
+  the 10-pass cap, leave it as `draft.md` and do not save it.
+- **Save once,** from the primary checkout, as a command of its own with no pipe or chain:
+  `roborepo case-study save <plan-id> <scratch folder>/case-study.md --json`. Never write into the
+  destination by other means, and never retry a refused save outside the sandbox.
+- **Return only the outcome,** not each pass's report: the saved path; or the refusal's `reason`,
+  `status`, and `command` with the draft's path; or, at the cap, the draft's path and what remained. Add
+  any disagreement between the code and the plan's reasoning.
+
 ## Article tags
 
 When the destination project uses article tags, read its tag manifest before choosing any.

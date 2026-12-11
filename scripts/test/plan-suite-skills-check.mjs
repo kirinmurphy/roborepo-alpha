@@ -610,6 +610,12 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "refuses, with the findings and a repair prompt",
     "Never invoke `/plan-execute` yourself",
   ]);
+  // The only way a plan gets a case study: dropping this would end them all with no other check failing.
+  includesAll("plan-promote marks case studies", promote, [
+    "When the session lists `case-study`, set the plan's `case_study` frontmatter",
+    "unless the plan already has a `case_study` line",
+    "`Case study: write` or `Case study: skip`",
+  ]);
 }
 
 // --- suite-wide conventions: every plan-suite skill declares its paired skills with the package
@@ -685,7 +691,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     assert.ok(!readSkill("plan-execute").includes(phrase), `plan-execute: the next step comes from the report command ("${phrase}")`);
   }
   const closeSkill = readSkill("plan-close");
-  const handOff = closeSkill.slice(closeSkill.indexOf("### 11. Hand off to dependent follow-up plans"), closeSkill.indexOf("## Refusal and blocker reporting"));
+  const handOff = closeSkill.slice(closeSkill.indexOf("### 11. Hand off to dependent follow-up plans"), closeSkill.indexOf("### 12. Write the case study", closeSkill.indexOf("## Workflow")));
   assert.ok(!/`\/plan-(promote|execute|review) <path>`/.test(handOff), "plan-close: the follow-up prompt comes from the report command, not the skill");
   includesAll("plan-close hand-off uses the report command", handOff, ["`roborepo plans report`", "Check the other prerequisites"]);
   // A superseded or abandoned plan is still in review, so only the --next option gives it the archive prompt.
@@ -720,10 +726,29 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   }
 
   const close = readSkill("plan-close");
-  const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Settle the post-merge checks", "### 9. Close", "### 10. Wrap up the worktree and branches", "### 11. Hand off to dependent follow-up plans"]
+  const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Settle the post-merge checks", "### 9. Close", "### 10. Wrap up the worktree and branches", "### 11. Hand off to dependent follow-up plans", "### 12. Write the case study"]
     // Search from the workflow: the Paired Skills table above it quotes step headings as Load when anchors.
     .map((heading) => close.indexOf(heading, close.indexOf("## Workflow")));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-close: tests, verdict, Not tested, approval, landed, post-merge checks, close, wrap-up, then follow-ups, in that order");
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-close: tests, verdict, Not tested, approval, landed, post-merge checks, close, wrap-up, follow-ups, then the case study, in that order");
+  const caseStudyStep = close.slice(order.at(-1), close.indexOf("## Refusal and blocker reporting"));
+  includesAll("plan-close case study step", caseStudyStep, [
+    "Only when the session lists `case-study`",
+    "nothing here blocks or undoes that",
+    "has `case_study: skip` | The plan is marked for no case study",
+    "does not have `case_study: write`",
+    "`roborepo case-study where <plan-id> --json`",
+    "`roborepo scratch <scratch>`, with the `scratch` name `where` printed",
+    "`roborepo case-study save <plan-id> <folder>/case-study.md --json`",
+  ]);
+  includesAll("plan-close retry reaches the case study", close.slice(close.indexOf("### Idempotent retries"), close.indexOf("## Paired Skills")), ["continue to steps 11 and 12"]);
+  includesAll("plan-close reports the case study", close.slice(close.indexOf("## Final Report")), ["any refused save with its `reason` and the draft's path", "\"Save the case study\"", "None of these goes under Needs you"]);
+  includesAll("case-study skill, called from plan-close", readPackageFile("case-study-pack/skills/case-study/SKILL.md"), [
+    "## Called from `/plan-close`",
+    "**Ask nothing.**",
+    "**Never read the destination project.**",
+    "`roborepo case-study save <plan-id> <scratch folder>/case-study.md --json`",
+    "**Return only the outcome,**",
+  ]);
   for (const phrase of [
     "Close from the store's review/ folder",
     "### Idempotent retries",
@@ -935,7 +960,7 @@ validatePackageCatalog(catalog);
 const byId = new Map(catalog.map((pkg) => [pkg.id, pkg]));
 assert.ok(byId.has(PLAN_SUITE_PACKAGE), `catalog missing package: ${PLAN_SUITE_PACKAGE}`);
 assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).requires, ["technical-writing", "implementation-review", "test-harness", "code-style", "feature-verification", "response-output", "merged-pr-wrapup"], `${PLAN_SUITE_PACKAGE} requires`);
-assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).recommends || [], [], `${PLAN_SUITE_PACKAGE} recommends nothing`);
+assert.deepEqual(byId.get(PLAN_SUITE_PACKAGE).recommends, ["case-study-pack"], `${PLAN_SUITE_PACKAGE} recommends only the case-study skill`);
 assert.deepEqual(byId.get("technical-writing").recommends, ["code-style", "test-harness"], "technical-writing recommends");
 assert.deepEqual(byId.get("implementation-review").recommends, ["code-style"], "implementation-review recommends");
 assert.deepEqual(byId.get("javascript-typescript").requires, ["code-style"], "javascript-typescript requires");

@@ -2105,6 +2105,10 @@ assert "maintenance: stores listing, reset, and doctor --check" \
 assert "scratch: folder handout, pruning, and name validation" \
   node "${repo_root}/scripts/test/scratch-command-check.mjs"
 
+# `roborepo case-study` — the folder setting, and the guarded save into it.
+assert "case-study: folder resolution and guarded save" \
+  node "${repo_root}/scripts/test/case-study-command-check.mjs"
+
 # The shared retention engine: policy validation, append-log/file-set measurement, bounded-store
 # guarantee. Measurement only — no store writes here.
 assert "retention: shared engine measurement and policy validation" \

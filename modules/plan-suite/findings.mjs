@@ -239,6 +239,12 @@ const DEFS = {
     message: ({ meta }) => `${meta.key} must be an array.`,
     resolution: "Rewrite the value as a block list (`  - item` on following lines) or as `[]`.",
   },
+  INVALID_CASE_STUDY: {
+    kind: "schema",
+    severity: "advisory",
+    message: ({ meta }) => `case_study is ${JSON.stringify(meta.value)}; only write and skip have a meaning.`,
+    resolution: "Set `case_study: write` for a case study when the plan closes, or `case_study: skip` for none.",
+  },
   INVALID_ID: {
     kind: "parse",
     severity: "advisory",
