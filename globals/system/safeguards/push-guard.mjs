@@ -201,14 +201,16 @@ function ansiCEscape(text, i) {
 }
 
 // Splits a shell command into simple commands (word lists), honoring quotes, including `$'…'`
-// with its escapes. Separators are ; & | && || and newlines; a backslash-newline joins lines. With
+// with its escapes. Separators are ; & | && || and newlines, but a `&` followed by `>` starts a
+// redirect word (`&>`, `&>>`), as in bash; a backslash-newline joins lines. With
 // `parens`, an unquoted `(` or `)` is a word of its own, so `(true; git push origin main)` reads
 // `main` and not `main)`.
 // Expansion is not performed; a word that still holds $ or a backtick is reported so the caller can
 // decline to classify it. Each word list carries `expands`: per word, whether a $ or backtick in it
 // sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand),
 // `redirects`: per word, whether bash reads it as a redirect: an unquoted `<` or `>` with nothing but
-// unquoted digits before it (`2>`, `>out`; not `'<'` or `'2'>x`), and `quoted`: per word, whether a
+// unquoted digits before it, or an unquoted `&>`/`&>>` (`2>`, `>out`, `&>out`; not `'<'` or `'2'>x`),
+// and `quoted`: per word, whether a
 // quote or an escape appeared in it. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
 // splitter keeps `a>b` whole and unflagged, so the argument stays in place and a reader that sees
 // the `>` declines the word.
