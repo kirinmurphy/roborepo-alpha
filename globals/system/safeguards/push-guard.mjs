@@ -296,6 +296,14 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       i += redirect.length - 1
     } else if (!dropRedirects && ch === '&' && word !== null && /[<>]$/.test(word)) {
       word += ch // `2>&1`: a redirection, not a separator
+    } else if (ch === '&' && text[i + 1] === '>') {
+      // `&>` and `&>>` redirect both outputs and can sit mid-command: in `git push &>/dev/null --all
+      // origin`, Git still receives `--all origin`. They start a redirect word, not a new command.
+      endWord()
+      if (!dropRedirects) {
+        word = '&'
+        redirecting = true
+      }
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
       endCommand()
     } else if (ch === ' ' || ch === '\t') {
@@ -791,7 +799,7 @@ function withoutPushRedirects(words, redirects) {
   const kept = []
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i]
-    const redirect = !redirects[i] || /[$`{}]/.test(word) ? null : /^(\d*)(>>?|<)(.*)$/.exec(word)
+    const redirect = !redirects[i] || /[$`{}]/.test(word) ? null : /^(\d*|&)(>>?|<)(.*)$/.exec(word)
     if (redirect) {
       if (redirect[3] === '') i += 1
       continue
@@ -809,7 +817,7 @@ const PLAIN_PUSH_OPTIONS = new Set(['-u', '--set-upstream', '-q', '--quiet', '-v
 const PLAIN_PUSH_NAME = /^[A-Za-z0-9._/@^:][A-Za-z0-9._/@^~:-]*$/
 const PLAIN_PUSH_VALUE = /^[A-Za-z0-9._/@^:=,+][A-Za-z0-9._/@^~:=,+-]*$/
 // A redirect target that is one literal file name, or a descriptor after `>&`.
-const PLAIN_REDIRECT = /^\d*(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,=-]*))$/
+const PLAIN_REDIRECT = /^(?:\d*(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,=-]*))|&>>?([A-Za-z0-9._/@:+,=-]*))$/
 const PLAIN_REDIRECT_TARGET = /^[A-Za-z0-9._/@:+,=-]+$/
 
 // The first word of a `git push` word list (words after `push`, with splitCommands' per-word flags)
@@ -826,7 +834,8 @@ function notPlainPushWord(words, { expands, redirects, quoted }) {
     if (redirects[k]) {
       const redirect = PLAIN_REDIRECT.exec(word)
       if (!redirect) return word
-      if (redirect[1] === '') {
+      // An empty target is the next word; `>&1` has none.
+      if ((redirect[1] ?? redirect[2]) === '') {
         k += 1
         if (k >= words.length) return word
         if (!literal(k) || redirects[k] || !PLAIN_REDIRECT_TARGET.test(words[k])) return words[k]

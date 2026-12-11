@@ -82,8 +82,9 @@ misreads would be a silent push. So `classifyCommand` also runs `notPlainPushWor
 with `splitCommands`' per-word `expands`, `redirects`, and `quoted` flags. When the push is not plain
 and the reading would allow it or leave it to the harness (a redirect into a file), the push asks,
 naming the first word that is not plain. A deny or ask from the reading, a failed Git read, or the
-refusal for a `git -c` or environment prefix stands unchanged. Because the check runs on the words
-`classifyCommand` sees, it also covers a push the splitter cut short, as `&>` does after `-o`.
+refusal for a `git -c` or environment prefix stands unchanged. `splitCommands` reads `&>` and `&>>`
+as redirects that can sit mid-command, not as separators, so in `git push &>/dev/null --all origin`
+the words after the redirect stay part of the push, as bash passes them to Git.
 
 **Entries keep their paths.** Each entry is installed at the same path, with the same hook command,
 label, and order as before the core existed, so Codex's hook review, keyed by command text, label,

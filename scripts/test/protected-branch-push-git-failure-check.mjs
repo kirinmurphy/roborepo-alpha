@@ -463,9 +463,23 @@ for (const [command, word] of [
   assert.equal(decision, "ask", `a push that is not plain asks: ${command}`);
   assert.ok(reason.includes(`\`${word}\``), `the ask names \`${word}\`: ${reason}`);
 }
-// A push the shell splits after `-o` (`&>` is a separator to the splitter) is not plain either, though
-// the reading of the words it does see finds nothing to stop.
-assert.equal(decide("git push -o &>/dev/null -o --all origin", { cwd: onTopic }), "ask", "a push split at `&>` asks");
+// `&>` and `&>>` are redirects that can sit mid-command: Git still receives the words after them.
+for (const [command, expected] of [
+  ["git push -o &>/dev/null -o --all origin", "ask"],
+  ["git push &>/dev/null --no-verify --all origin", "ask"],
+  ["git push origin topic &>/dev/null --no-verify --all", "ask"],
+  ["git push origin topic &>>/dev/null --no-verify --all", "ask"],
+  ["git push origin topic &>log --mirror", "ask"],
+  ["git push origin topic &>/dev/null main", "deny"],
+  ["git push origin topic &>/dev/null +main", "deny"],
+  ["git push origin topic &>/dev/null --force", "deny"],
+  // Discarding output is still plain; writing a file is left to the harness, as `> log` is.
+  ["git push origin topic &>/dev/null", "allow"],
+  ["git push origin topic &> /dev/null", "allow"],
+  ["git push origin topic &>log", "defer"],
+]) {
+  assert.equal(decide(command, { cwd: onTopic }), expected, `\`&>\` mid-push: ${command}`);
+}
 // Every bypass review found asks or denies.
 for (const command of [
   "git push -o -- --no-verif --al origin",
