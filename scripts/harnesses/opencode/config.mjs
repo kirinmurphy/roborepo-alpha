@@ -31,7 +31,7 @@ export function readOpencodeConfig(text) {
 }
 
 export function refusalMessage(refusal, target = "opencode.json") {
-  return `roborepo: left ${target} unchanged: ${refusal}. RoboRepo writes plain JSON and would drop them. Until you remove them and run roborepo update, RoboRepo's permissions and safeguards are not active in OpenCode.`;
+  return `roborepo: left ${target} unchanged: ${refusal}. RoboRepo writes plain JSON and would drop them. Until you remove them and run roborepo update, RoboRepo's permissions and safeguards are missing or out of date in OpenCode.`;
 }
 
 function render(value) {

@@ -114,7 +114,7 @@ assert.ok(validateJsonSchema(schema, { permissions: [{ action: "shell", resource
   const commented = '{\n  // mine\n  "model": "x",\n}\n';
   assert.equal(mergeOpencodeConfig(generated, commented, { warn: (m) => messages.push(m) }), commented, "a file with comments is left unchanged");
   assert.match(messages[0], /left opencode\.json unchanged: it has comments, trailing commas/, "with a message saying why");
-  assert.match(messages[0], /permissions and safeguards are not active in OpenCode/, "and that the safeguards are off until it is fixed");
+  assert.match(messages[0], /permissions and safeguards are missing or out of date in OpenCode/, "and that the safeguards are not current until it is fixed");
   const warned = [];
   const renderedFromCommented = (() => {
     const original = console.error;
