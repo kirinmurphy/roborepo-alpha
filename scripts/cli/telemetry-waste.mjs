@@ -22,12 +22,19 @@ export function createWasteLedger() {
     },
     // { all, week } — each { total, categories: { loops, reads, spikes, testing, failing_reruns } } in tokens.
     // The week window is the trailing 7 days ending at latestTs, matching the week usage card.
+    // `all.sessions` lists, per category, the sessions its tokens came from as
+    // { harness, session_id, tokens }, largest first.
     summarize(latestTs) {
       const cutoff = latestTs ? new Date(Date.parse(latestTs) - WEEK_MS).toISOString() : null;
       const blank = () => ({ total: 0, categories: Object.fromEntries(WASTE_CATEGORIES.map((key) => [key, 0])) });
       const all = blank();
       const week = blank();
+      const bySession = Object.fromEntries(WASTE_CATEGORIES.map((key) => [key, new Map()]));
       for (const [event, { category, tokens }] of turns) {
+        const key = JSON.stringify([event.harness ?? null, event.session_id || "unknown"]);
+        const row = bySession[category].get(key) ?? { harness: event.harness ?? null, session_id: event.session_id || "unknown", tokens: 0 };
+        row.tokens += tokens;
+        bySession[category].set(key, row);
         all.categories[category] += tokens;
         all.total += tokens;
         if (cutoff && event.ts >= cutoff) {
@@ -35,6 +42,8 @@ export function createWasteLedger() {
           week.total += tokens;
         }
       }
+      all.sessions = Object.fromEntries(Object.entries(bySession)
+        .map(([key, rows]) => [key, [...rows.values()].sort((a, b) => b.tokens - a.tokens)]));
       return { all, week };
     },
   };

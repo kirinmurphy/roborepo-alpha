@@ -8,7 +8,7 @@ import { spawnSync, spawn } from "node:child_process";
 import { deselectTelemetryBundle } from "./presets.mjs";
 import { repoRoot, stateRoot, harnessHome, rootConfigActive } from "./paths.mjs";
 import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, telemetryMarkersPath, telemetryExperimentsDir, telemetrySnapshotsDir, repositoriesRegistryPath } from "./state-paths.mjs";
-import { conditionDemoEvidence } from "./telemetry-conditions-demo.mjs";
+import { conditionDemoEvidence, DEMO_MARKERS } from "./telemetry-conditions-demo.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
 import { readMarkers, readSnapshot, readSnapshots, readExperiments } from "./telemetry-schemas/persistence.mjs";
 import { readSourceFile } from "./config-source-lookup.mjs";
@@ -1416,18 +1416,6 @@ export function loadTelemetryRepositoryProjection() {
 // repeated requests don't re-parse the file.
 let _mockAnalysisJson = null;
 const MOCK_SPOOL_PATH = path.join(repoRoot, "portal", "tokens", "mock-spool.jsonl");
-// Demo marker for the mock report: the mock spool is seeded with sessions on both sides of
-// this timestamp so the "Before vs after your change" section has real pipeline output.
-const MOCK_MARKER = {
-  schema: 2,
-  marker_id: "mark_0000000000000001",
-  effective_at: "2026-06-13T12:00:00.000Z",
-  scope: "all",
-  watching_kinds: ["spike", "loop", "read-warning"],
-  type: "change",
-  title: "Prefer section-level document reads (demo)",
-  ts: "2026-06-13T12:00:00.000Z",
-};
 // Rows of a committed .jsonl file. A missing file reads as no rows and a corrupt line is skipped,
 // so a bad fixture file degrades to an empty view instead of failing the page.
 function readJsonlFile(file) {
@@ -1455,9 +1443,7 @@ function loadMockAnalysisJson() {
   if (_mockAnalysisJson) return _mockAnalysisJson;
   const events = readJsonlFile(MOCK_SPOOL_PATH);
   const evidence = conditionDemoEvidence(events);
-  const collectingMarker = { ...MOCK_MARKER, marker_id: "mark_0000000000000002", title: "Limit retry loops (demo)",
-    ts: "2026-06-15T11:59:00.000Z", effective_at: "2026-06-15T11:59:00.000Z", watching_kinds: ["loop"] };
-  const report = analyzeTelemetry(evidence.events, { markers: [MOCK_MARKER, collectingMarker], markerId: MOCK_MARKER.marker_id, snapshots: evidence.snapshots });
+  const report = analyzeTelemetry(evidence.events, { markers: DEMO_MARKERS, markerId: DEMO_MARKERS[0].marker_id, snapshots: evidence.snapshots });
   report.available_harnesses = [...new Set(evidence.events.map((e) => e.harness).filter(Boolean))].sort();
   report.harness_display_names = Object.fromEntries(
     (report.available_harnesses || []).map((id) => [id, hasHarnessProvider(id) ? getHarnessProvider(id).manifest.displayName : id]),

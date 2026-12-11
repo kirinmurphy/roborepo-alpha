@@ -1,11 +1,11 @@
 // Tokens page shell: setup state, loading and polling the /api/data report, and the session
-// dialog. The report renders in four sections (where tokens go, what to do next, setups compared,
-// whether a change worked) and a collapsed Explore; each section has its own module. All prose is
-// deterministic: action text comes from report.insights and section framing is static UI copy.
+// dialog. The report renders as a list of changes worth making (change-list.js) and a collapsed
+// "All data" holding the tables, comparisons and recorded changes behind it. All prose is
+// deterministic: action text and statuses come from report.insights; framing is static UI copy.
 
 import { portalGetJson, portalPostJson, portalHideLoading, portalHideLoadingNow, portalSetUpdatedAt, portalWireBackdropClose } from "/portal/shared/api.js";
 import { pageState } from "./page-state.js";
-import { activePresentedHarnesses, formatHarnessList } from "/portal/shared/harness-cohort.js";
+import { activePresentedHarnesses, presentedHarnesses, formatHarnessList } from "/portal/shared/harness-cohort.js";
 import { renderHookReadiness } from "/portal/shared/hook-readiness.js";
 import { offerHookReview } from "/portal/shared/hook-review-offer.js";
 import { harnessWarningElement } from "/portal/shared/harness-warning.js";
@@ -15,10 +15,8 @@ import { sessionConditionLine, capturedSessionFindings } from "./conditions-cont
 import { createDocGuideModal } from "/portal/shared/doc-guide-modal.js";
 import { createTokensRepositoryScope, isRepositoryScopeUnavailable } from "./repository-scope.js";
 import { preserveViewState } from "./view-state.js";
-import { renderWhereTokensGo } from "./where-tokens-go.js";
-import { renderDoNext } from "./do-next.js";
+import { renderChangeList, readHidden } from "./change-list.js";
 import { renderCompareSetups } from "./compare-setups.js";
-import { renderProblemConditions, readExpected } from "./problem-conditions.js";
 import { createExplore, revealExplorePanel } from "./explore.js";
 import { buildAgentPrompt } from "./report-model.js";
 import { fmt, tokShort, esc } from "./token-format.js";
@@ -247,46 +245,51 @@ async function load(force) {
   // New report content must not undo what the user opened: expanded sections stay expanded.
   preserveViewState(document.getElementById("tokenscontent"), () => {
     renderMeta(data);
+    renderRateLimit(data);
     renderAgentPrompt(data, force);
-    renderWhereTokensGo(data);
-    renderDoNext(data, { config, canRecord: setupReady, markTried: (action) => conditionsView.markTried(changeDraft(action, data)) });
-    renderProblemConditions(data, { canRecord: setupReady, openSession: openSessionModal, markTried: (row) => conditionsView.markTried(conditionDraft(row, data)) });
+    renderList(data);
     renderCompareSetups(data);
     conditionsView.render(data, setupReady);
     explore.render(data);
   });
 }
 
-// "Mark as tried" starts a change record from the action: its title, the repo the page is scoped
-// to (a scoped report compares exactly one repo), and the problem kinds the action should move.
+// "Not for me" and "Show" repaint only the list, from the report already on the page.
+function renderList(data) {
+  renderChangeList(data, {
+    config,
+    canRecord: setupReady,
+    markTried: (action) => conditionsView.markTried(changeDraft(action, data)),
+    rerender: () => preserveViewState(document.getElementById("tokenscontent"), () => renderList(lastSessionData)),
+  });
+}
+
+// "Mark as tried" starts a change record from the action: its title, the action it tries, the
+// metric that judges it, the repo the page is scoped to (a scoped report compares exactly one
+// repo), and the problem kinds the action should move.
 function changeDraft(action, data) {
   const repositories = [...new Set((data.conditions?.comparisons ?? []).filter((row) => row.dimension === "repo").map((row) => row.value))];
   return {
     title: action.title,
+    action_kind: action.kind,
+    metric: action.metric ?? null,
     repository_id: repositoryScope.isScoped() && repositories.length === 1 ? repositories[0] : null,
     watching_kinds: action.watching_kinds ?? [],
   };
 }
 
-// "Mark as tried" on a section 3 row: its change to try, watching the problem it went with. A repo
-// row records against that repo; otherwise the page's scope decides, as for an action.
-function conditionDraft(row, data) {
-  const draft = changeDraft({ title: row.change, watching_kinds: [row.event_kind] }, data);
-  return row.dimension === "repo" ? { ...draft, repository_id: row.value } : draft;
-}
-
-// "Copy agent prompt", under Do next: built from the same report fields as the first three
-// sections. On a scoped page it is built when copied, beside the all-repos report fetched then, so
-// a poll never fetches that second report. The demo report ignores the scope, so its prompt does too.
+// "Copy agent prompt", under the list: built from the same report fields as the list. On a scoped
+// page it is built when copied, beside the all-repos report fetched then, so a poll never fetches
+// that second report. The demo report ignores the scope, so its prompt does too.
 function renderAgentPrompt(data, mock) {
   const installed = activePresentedHarnesses(config || {}).map((harness) => harness.displayName || harness.id);
   const names = installed.length ? installed : [...new Set((data.harnesses || []).filter(Boolean))];
   const harnessNames = names.length ? [formatHarnessList(names)] : [];
-  // The scope and the Expected marks are read at copy time: the selector may learn the repo's name
-  // after this render, and a row may be marked after it.
+  // The scope and the hidden actions are read at copy time: the selector may learn the repo's name
+  // after this render, and a row may be hidden after it.
   document.getElementById("agent-prompt-copy").copySource = async () => {
     const scope = mock ? null : repositoryScope.promptScope(data);
-    const options = { expected: readExpected() };
+    const options = { hidden: readHidden() };
     if (!scope) return buildAgentPrompt(data, harnessNames, null, options);
     return buildAgentPrompt(data, harnessNames, { ...scope, overall: await portalGetJson("/api/data").catch(() => null) }, options);
   };
@@ -313,10 +316,9 @@ function showScopeUnavailable() {
 }
 
 // ── Frame-of-reference meta line ──
-// Period first and large (the headline: "what window is this?"), then the counts it is drawn from
-// as a dim detail line, with the Codex provider rate limit (when reported) as a trailing clause.
-// Sessions are distinct agent sessions; "with token data" are those whose usage was captured;
-// events are the individual records inside them (data.event_count — see the tooltip).
+// The token total and period beside the headline, then the counts they are drawn from as a dim
+// detail line. Sessions are distinct agent sessions; "with token data" are those whose usage was
+// captured; events are the individual records inside them (data.event_count — see the tooltip).
 function renderMeta(data) {
   const el = document.getElementById("tokensmeta");
   if (!el) return;
@@ -326,9 +328,6 @@ function renderMeta(data) {
     fmt(total) + " sessions" + (sessions.length < total ? ` (${fmt(sessions.length)} with token data)` : ""),
     fmt(data.event_count ?? data.capture_count ?? 0) + " events recorded",
   ];
-  if (data.codex_provider_rate_limits) {
-    parts.push("Codex limit " + codexRateLimitLabel(data.codex_provider_rate_limits));
-  }
   // Period: first session start → last session end (no precomputed field; derived here).
   const firstTs = sessions.length ? sessions.reduce((m, s) => (s.first_ts < m ? s.first_ts : m), sessions[0].first_ts) : null;
   const lastTs = sessions.length ? sessions.reduce((m, s) => (s.last_ts > m ? s.last_ts : m), sessions[0].last_ts) : null;
@@ -337,7 +336,7 @@ function renderMeta(data) {
   if (firstTs && lastTs) {
     const period = document.createElement("div");
     period.className = "t2-meta-period";
-    period.textContent = day(firstTs) + " – " + day(lastTs);
+    period.textContent = tokShort(data.composition?.all?.total ?? 0) + " tokens · " + day(firstTs) + " – " + day(lastTs);
     el.appendChild(period);
   }
   const detail = document.createElement("div");
@@ -347,7 +346,18 @@ function renderMeta(data) {
   el.appendChild(detail);
 }
 
-function codexRateLimitLabel(rateLimits) {
+// A provider rate limit, when the report carries one, labelled with the harness that reported it.
+function renderRateLimit(data) {
+  const line = document.getElementById("rate-limit-line");
+  const rateLimits = data.codex_provider_rate_limits;
+  line.hidden = !rateLimits;
+  if (!rateLimits) return;
+  const harness = presentedHarnesses(config || {}).find((entry) => entry.id === data.rate_limits_harness);
+  const provider = harness?.displayName || data.rate_limits_harness || "Provider";
+  line.textContent = `${provider} rate limit: ${rateLimitLabel(rateLimits)}`;
+}
+
+function rateLimitLabel(rateLimits) {
   const rows = Array.isArray(rateLimits) ? rateLimits : [rateLimits];
   const row = rows.find((limit) => typeof limit?.used_percent === "number") || rows[0];
   if (!row) return "reported";

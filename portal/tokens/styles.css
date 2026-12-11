@@ -4,26 +4,11 @@
 
 /* ── Page body: shared .inner column, grid rhythm (generous spacing between layers) ── */
 main.inner { padding: var(--space-xl) var(--space-lg) 64px; display: grid; gap: var(--space-2xl); }
-/* Sections own their header + content; the section container carries ONE consistent
-   bottom margin. The head strip gets only a small padding — hierarchy comes from the
-   head-to-body contrast, not from inflating the header's own spacing. */
-#tokenscontent { display: grid; }
+#tokenscontent { display: grid; gap: var(--space-lg); }
 #tokenscontent[hidden] { display: none; }
-.t2-section { margin-bottom: var(--space-lg); }
-.t2-section:last-child { margin-bottom: 0; }
-.t2-sec-head { padding-bottom: var(--space-xs); }
-/* Section heads stay pinned under the portal header while their section scrolls — except the
-   first section. */
-#tokenscontent > .t2-section:not(:first-of-type) > .t2-sec-head {
-  position: sticky; top: var(--portal-header-h, 0px); z-index: 5;
-  background: var(--bg); padding-top: var(--space-xs); margin-top: calc(-1 * var(--space-xs)); }
-/* A section's info icon sits beside its heading, one step under the base icon size so it annotates
-   the heading rather than competing with it. */
-.t2-sec-head:has(portal-info-icon) { display: flex; align-items: center; gap: var(--space-xs); }
-.t2-sec-head portal-info-icon .info-icon,
+/* Info icons sit one step under the base icon size so they annotate rather than compete. */
 .invest-title portal-info-icon .info-icon,
 #tokenssession-modal .modal-head portal-info-icon .info-icon { width: var(--icon-sm); height: var(--icon-sm); }
-.t2-sec-body { display: grid; gap: var(--space-md); }
 
 /* ── Banner stack: multiple banners sit closer together than page sections ── */
 .banner-stack { display: grid; gap: var(--space-sm); }
@@ -172,10 +157,6 @@ hr.banner-break { border: none; border-top: 1px solid var(--line); margin: var(-
   border-radius: 8px; padding: var(--space-sm) var(--space-md); }
 .dq-notice .dq-icon { flex-shrink: 0; font-weight: 700; }
 
-/* ── Tier heading: a real section header, not a chip label ── */
-.tier-head { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-lg);
-  letter-spacing: -.01em; color: var(--ink); margin: 0; font-weight: 700; }
-
 /* ── Empty state ── */
 .empty-msg { color: var(--dim); font-size: var(--text-xs); padding: var(--space-xs) 0; }
 
@@ -249,83 +230,7 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .tl-day-label { font-size: var(--text-2xs); color: var(--dim); }
 .timeline-legend { margin: var(--space-xs) 0 0; font-size: var(--text-2xs); color: var(--dim); }
 
-/* ── Top row: period and counts on the left, the agent prompt control on the right ── */
-.t2-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-xs) var(--space-md); flex-wrap: wrap; }
-
-/* ── Where your tokens go: one bar, its legend, three figures ── */
-.composition-panel { display: grid; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); }
-.series-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm) var(--space-md); font-size: var(--text-xs); color: var(--dim); }
-.series-ranges { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.series-ranges button { font: inherit; font-size: var(--text-xs); color: var(--dim); background: none; border: none; padding: var(--space-3xs) var(--space-sm); cursor: pointer; }
-.series-ranges button + button { border-left: 1px solid var(--line); }
-.series-ranges button[aria-pressed="true"] { background: var(--raised); color: var(--ink); font-weight: 600; }
-.series-step-label select { font: inherit; font-size: var(--text-xs); }
-.series-flags-legend { margin-left: auto; white-space: nowrap; display: inline-flex; align-items: center; gap: var(--space-xs); }
-.series-flag-key { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-.series-flag-key-marked { background: var(--accent); }
-.series-flag-key-setup { background: var(--dim); }
-.series-focus { margin: 0; font-size: var(--text-xs); color: var(--ink); }
-.series-focus button { font: inherit; font-size: var(--text-xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
-.series-chart { width: 100%; height: 130px; display: block; overflow: visible; }
-.series-grid { stroke: var(--line); stroke-width: 1; }
-.series-axis { font-size: var(--text-2xs); fill: var(--dim); font-variant-numeric: tabular-nums; }
-.series-reread { fill: var(--accent); }
-.series-new { fill: var(--warn); }
-.series-output { fill: var(--ok); }
-.series-hit { fill: transparent; }
-.series-bar:hover rect:not(.series-hit) { opacity: .8; }
-.series-flag { cursor: pointer; }
-.series-flag line { stroke-width: 1.5; stroke-dasharray: 3 3; }
-.series-flag-marked line { stroke: var(--accent); }
-.series-flag-marked path { fill: var(--accent); }
-.series-flag-setup line { stroke: var(--dim); }
-.series-flag-setup path { fill: var(--dim); }
-.series-flag:focus-visible { outline: 2px solid var(--accent); }
-.composition-reread { background: var(--accent); }
-.composition-new { background: var(--warn); }
-.composition-output { background: var(--ok); }
-.composition-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg);
-  font-size: var(--text-xs); color: var(--dim); }
-.composition-legend-item { display: flex; align-items: baseline; gap: var(--space-xs); }
-.composition-legend-item strong { color: var(--ink); font-variant-numeric: tabular-nums; }
-.composition-legend-tokens { font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
-.composition-swatch { width: 10px; height: 10px; border-radius: 2px; align-self: center; flex: none; }
-.composition-figures { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-sm) var(--space-lg);
-  border-top: 1px solid var(--line); padding-top: var(--space-sm); }
-.composition-figure { display: grid; gap: var(--space-3xs); }
-.composition-figure dt { font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
-.composition-figure dd { margin: 0; font-size: var(--text-lg); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.2; }
-.composition-figure dd.composition-figure-note { font-size: var(--text-2xs); font-weight: 400; color: var(--dim); }
-
-/* ── Do next: up to three ranked actions ── */
-/* Compact on purpose: this section and the one above it share the first screen. */
-.actions { display: grid; gap: var(--space-xs); }
-.action-card { padding: var(--space-xs) var(--space-md); display: grid; gap: var(--space-3xs); }
-/* One row: icon, title, stake bar and figure, button. */
-.action-head { display: flex; align-items: baseline; gap: var(--space-sm); }
-.action-head > * { flex: none; }
-.action-head h3 { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--ink); }
-@media (max-width: 760px) {
-  .action-head { flex-wrap: wrap; }
-  .action-head h3 { flex: 1 1 60%; }
-}
-.action-icon { flex: none; width: 16px; height: 16px; color: var(--accent); align-self: center; }
-.action-stake-bar { margin-left: auto; width: 96px; height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; align-self: center; }
-.action-stake-bar > span { display: block; height: 100%; background: var(--accent); }
-.action-why-toggle { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
-.action-why { display: grid; gap: var(--space-3xs); }
-.action-why[hidden] { display: none; }
-.action-stake { font-size: var(--text-xs); color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.action-card p { margin: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--dim); }
-.action-card p.action-change { color: var(--ink); }
-.action-inventory > summary { cursor: pointer; font-size: var(--text-xs); color: var(--accent); width: fit-content; }
-.action-inventory[open] > summary { margin-bottom: var(--space-xs); }
-.action-head button { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none;
-  border: 1px solid var(--line); border-radius: 6px; padding: var(--space-3xs) var(--space-sm); cursor: pointer; white-space: nowrap; }
-.action-head button:hover:not(:disabled) { border-color: var(--accent); }
-.action-head button:disabled { color: var(--dim); cursor: not-allowed; }
-
-/* ── Startup inventory (under its action and in Explore) ── */
+/* ── Startup inventory (in its row and in All data) ── */
 .startup-inventory { display: grid; gap: var(--space-xs); }
 .startup-inventory p { margin: 0; font-size: var(--text-xs); color: var(--dim); line-height: 1.45; }
 .startup-inventory-rows { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -336,42 +241,6 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .startup-inventory-rows a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .startup-inventory-rows .num { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* ── Copy agent prompt, at the foot of Do next ── */
-.agent-prompt-row { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
-.agent-prompt-help { margin: 0; font-size: var(--text-2xs); color: var(--dim); flex: 1 1 280px; }
-
-/* ── Do problems follow a condition? ── */
-.problem-conditions-panel { display: grid; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); }
-.problem-conditions { list-style: none; margin: 0; padding: 0; display: grid; }
-.problem-conditions[hidden] { display: none; }
-.problem-condition { display: grid; gap: var(--space-3xs); padding: var(--space-xs) 0; border-top: 1px solid var(--line); }
-.problem-condition:first-child { border-top: none; padding-top: 0; }
-.problem-condition-head { display: flex; align-items: baseline; gap: var(--space-sm); flex-wrap: wrap; }
-.problem-condition-head strong { color: var(--ink); font-size: var(--text-md); overflow-wrap: anywhere; }
-.problem-condition-kind { text-transform: uppercase; letter-spacing: .06em; font-size: var(--text-2xs); font-weight: 600; color: var(--dim); }
-.problem-condition-outcome { font-size: var(--text-xs); font-weight: 600; }
-.problem-condition-evidence { font-size: var(--text-2xs); color: var(--dim); white-space: nowrap; cursor: help; }
-.problem-condition-buttons { margin-left: auto; display: flex; gap: var(--space-2xs); }
-.problem-condition button { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none;
-  border: 1px solid var(--line); border-radius: 6px; padding: var(--space-3xs) var(--space-sm); cursor: pointer; white-space: nowrap; }
-.problem-condition button:hover:not(:disabled) { border-color: var(--accent); }
-.problem-condition button:disabled { color: var(--dim); cursor: not-allowed; }
-.problem-condition button[hidden] { display: none; }
-.problem-condition [data-expected] { color: var(--dim); }
-.problem-condition .problem-condition-change { margin: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--dim); }
-.problem-condition-sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3xs); }
-.problem-condition-sessions[hidden] { display: none; }
-.problem-condition-sessions button { width: 100%; text-align: left; color: var(--ink); border-color: transparent; overflow-wrap: anywhere; white-space: normal; }
-.problem-condition-cause { color: var(--dim); }
-.problem-condition-date { color: var(--dim); font-variant-numeric: tabular-nums; }
-.problem-condition-cause::before { content: "· "; }
-.problem-condition-marked button { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
-.problem-conditions-empty { margin: 0; font-size: var(--text-xs); color: var(--dim); }
-.problem-conditions-fewer { margin: 0; font-size: var(--text-xs); color: var(--dim); }
-.problem-conditions-fewer[hidden] { display: none; }
-.problem-conditions-fewer strong { color: var(--ink); }
-.problem-conditions-sub { font-weight: 600; }
-.problem-conditions-panel .condition-ledger-note { margin: 0; }
 
 /* ── Compare setups ── */
 .setups-panel { padding: var(--space-xs) var(--space-md) var(--space-md); overflow-x: auto; }
@@ -385,7 +254,7 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .setups-table tr.is-thin td:last-child { color: var(--warn); }
 .setups-panel .condition-ledger-note { margin: var(--space-xs) 0 0; padding: var(--space-2xs) var(--space-sm); }
 
-/* ── Explore: everything else, closed until asked for ── */
+/* ── All data: everything behind the list, closed until asked for ── */
 .explore { border-top: 1px solid var(--line); padding-top: var(--space-xs); }
 .explore-summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: var(--space-sm); padding: var(--space-sm) 0; }
 .explore-summary::-webkit-details-marker { display: none; }
@@ -401,9 +270,8 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .explore-head portal-info-icon .info-icon { width: var(--icon-sm); height: var(--icon-sm); }
 .explore-head .token-share-line { margin: 0; font-size: var(--text-2xs); color: var(--dim); }
 
-/* ── Did your change work: change cards, tightened so the four sections fit two screens ── */
-#condition-changes-section .changes-head .condition-help { margin: 0; flex: 1; }
-#condition-changes-section .changes-head #condition-mark-change { margin-left: auto; white-space: nowrap; }
+/* ── Recorded changes, inside All data ── */
+#condition-changes-section .explore-head #condition-mark-change { margin-left: auto; white-space: nowrap; }
 #condition-changes-section .condition-change-card { padding: var(--space-sm) var(--space-md); position: relative; }
 #condition-changes-section .condition-change-card > header { padding-right: 110px; }
 #condition-changes-section .condition-change-card > p { margin: var(--space-3xs) 0 var(--space-xs); }
@@ -416,7 +284,7 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
   border: 1px solid var(--line); border-radius: 6px; padding: var(--space-3xs) var(--space-sm); cursor: pointer; }
 #condition-changes-section .condition-change-card > button:disabled { color: var(--dim); cursor: not-allowed; }
 
-/* ── Explore findings: the recommendation is the title, the evidence is inside ── */
+/* ── Findings: the recommendation is the title, the evidence is inside ── */
 .finding-icon { flex: none; width: 16px; height: 16px; align-self: center; }
 .finding-alert .finding-icon { color: var(--danger); }
 .finding-warn .finding-icon { color: var(--warn); }
@@ -427,10 +295,8 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .spike-split { display: flex; height: 6px; border-radius: 3px; overflow: hidden; max-width: 320px; background: var(--raised); }
 .spike-makeup { margin: 0; font-size: var(--text-xs); color: var(--ink); line-height: 1.4; }
 .spike-open { justify-self: start; font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
-.problem-conditions-all > summary { cursor: pointer; font-size: var(--text-xs); color: var(--accent); }
-.problem-conditions-all[open] > summary { margin-bottom: var(--space-xs); }
 
-/* ── Did your change work: before and after, as two bars ── */
+/* ── Recorded changes: before and after, as two bars ── */
 .change-bars { display: inline-flex; align-items: flex-end; gap: var(--space-3xs); height: 22px; flex: none; }
 .change-bars[hidden] { display: none; }
 .change-bars > span { width: 8px; border-radius: 2px 2px 0 0; }
@@ -438,15 +304,49 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .condition-change-verdict.worked .change-bars [data-after] { background: var(--ok); }
 .condition-change-verdict.worse .change-bars [data-after] { background: var(--danger); }
 .condition-change-verdict:not(.worked):not(.worse) .change-bars [data-after] { background: var(--accent); }
-.change-on-chart { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
-.change-on-chart[hidden] { display: none; }
 
-/* ── Do problems follow a condition: more or fewer, as a pill ── */
-.outcome-pill { display: inline-flex; align-items: center; gap: var(--space-3xs); padding: 1px var(--space-xs); border-radius: 999px; font-size: var(--text-2xs); font-weight: 600; white-space: nowrap; }
-.outcome-pill portal-icon { width: 12px; height: 12px; }
-.outcome-more { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
-.outcome-fewer { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-.series-controls .composition-legend { gap: var(--space-xs) var(--space-md); }
-.series-controls .composition-legend-tokens { display: none; }
-.series-range-controls { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); font-size: var(--text-xs); color: var(--dim); }
-#where-tokens-go > .t2-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+/* ── The list of changes: headline, To do and Trying rows, one line per other status ── */
+.changes-top { display: grid; gap: var(--space-2xs); }
+.changes-headline { margin: 0; font-size: var(--text-lg); font-weight: 700; color: var(--ink); letter-spacing: -.01em; line-height: 1.35; }
+.change-list { min-width: 0; display: grid; gap: var(--space-md); }
+.change-group { display: grid; gap: var(--space-2xs); }
+.change-group-title { margin: 0; font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+.change-row { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.change-row > summary { list-style: none; display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-md); cursor: pointer; }
+.change-row > summary::-webkit-details-marker { display: none; }
+.change-row > summary .chev { color: var(--dim); transition: transform .12s; flex: none; }
+.change-row[open] > summary .chev { transform: rotate(90deg); }
+.change-title { font-size: var(--text-md); font-weight: 600; color: var(--ink); flex: 1 1 auto; min-width: 0; }
+.change-stake { font-size: var(--text-xs); color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.change-status { font-size: var(--text-xs); color: var(--dim); white-space: nowrap; }
+.change-status[hidden] { display: none; }
+.change-row button { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none;
+  border: 1px solid var(--line); border-radius: 6px; padding: var(--space-3xs) var(--space-sm); cursor: pointer; white-space: nowrap; }
+.change-row button:hover:not(:disabled) { border-color: var(--accent); }
+.change-row button:disabled { color: var(--dim); cursor: not-allowed; }
+@media (max-width: 760px) {
+  .change-row > summary { flex-wrap: wrap; }
+  .change-title { flex-basis: 70%; }
+}
+.change-detail { min-width: 0; display: grid; gap: var(--space-xs); padding: 0 var(--space-md) var(--space-sm) calc(var(--space-md) + 1.25em); }
+/* Grid children default to their content's width; a long session title must not set it. */
+.change-detail > * { min-width: 0; }
+.change-detail p { margin: 0; font-size: var(--text-xs); line-height: 1.45; color: var(--dim); }
+.change-detail .change-instruction { color: var(--ink); }
+.change-sessions[hidden], .change-inventory[hidden], .change-verdict[hidden] { display: none; }
+.change-sessions h3 { margin: 0 0 var(--space-3xs); font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+.change-sessions ol { min-width: 0; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs); }
+/* One line per session: a long first prompt is cut, never widening the page. */
+.change-row .change-session { display: flex; gap: var(--space-xs); width: 100%; min-width: 0; text-align: left; color: var(--ink); border-color: transparent; }
+.change-session [data-session-title] { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.change-session-date, .change-session-tokens { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+.change-verdict { font-size: var(--text-xs); border-left: 3px solid var(--line); padding-left: var(--space-xs); }
+.change-verdict.worked { border-left-color: var(--ok); }
+.change-verdict.worse { border-left-color: var(--danger); }
+.change-row .change-hide { justify-self: start; color: var(--dim); }
+.change-line { margin: 0; font-size: var(--text-xs); color: var(--dim); line-height: 1.5; }
+.change-line strong { color: var(--ink); font-weight: 600; }
+.change-line button { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
+.change-list-foot { display: flex; align-items: center; gap: var(--space-xs); }
+.rate-limit-line { margin: 0; font-size: var(--text-xs); color: var(--dim); }
+.rate-limit-line[hidden] { display: none; }

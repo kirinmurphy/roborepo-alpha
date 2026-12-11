@@ -1,4 +1,4 @@
-// Labels for the Explore panels, kept free of the DOM so they can be checked directly.
+// Labels for the All data panels, kept free of the DOM so they can be checked directly.
 import { tokShort, shareLabel } from "./token-format.js";
 
 // The tool tables are built from tool results whose size was recorded. This says how much of all

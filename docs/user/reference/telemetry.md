@@ -93,6 +93,16 @@ markers only), `--status` (outcome markers only — `successful`/`partial`/`fail
 deduplicated configuration snapshot are always resolved automatically — a caller cannot override
 machine-derived identity fields.
 
+A `change` marker may carry `action_kind`, the action it tries: `long_sessions`, `startup_context`,
+`oversized_tool_output`, `document_reads`, `repeated_commands`, `redundant_test_runs` or
+`repeated_failing_runs`. The Tokens page's **Mark as tried** sets it, with the action's metric when it
+has one; an unknown kind is refused. A marker without it stays valid and is not tied to an action.
+
+Two metrics judge actions marked as tried. `tokens.per_tool_call` pools the cohort: its total tokens
+divided by its total tool calls, over sessions whose tool-call count can be trusted, so a few large
+sessions getting cheaper moves it. `context.startup` is the median startup context of sessions that
+measured one.
+
 An outcome marker is the only place `Stop` alone is never treated as success: outcome must be set
 explicitly. Task category and scale on an outcome marker are recorded as `explicit` when set via the
 CLI; they are never inferred.
@@ -133,8 +143,8 @@ than guessed.
 
 **Metrics registry** is the single source of truth for every
 metric formula, unit, and directionality used by the CLI report, the portal, alerts, and experiments
-— UI components never define their own formulas. 26 metrics across six groups: tokens, time, calls,
-testing, outcome, reliability. Each metric declares `direction_good` (`lower`/`higher`/`neutral`) and
+— UI components never define their own formulas. 30 metrics across seven groups: tokens, context, time,
+calls, testing, outcome, reliability. Each metric declares `direction_good` (`lower`/`higher`/`neutral`) and
 a `minimum_sample` below which a value is technically computable but should be treated as
 low-confidence. Robust summaries (trimmed mean, median, percentile) are used for heavy-tailed
 token/duration distributions rather than plain averages.
@@ -196,35 +206,10 @@ policies yet.
 
 ## CLI report
 
-`roborepo telemetry report` prints, in order: the ranked actions (each with its tokens at stake,
-evidence and suggested change), data-quality warnings, read warnings, recent markers, experiment
+`roborepo telemetry report` prints, in order: the actions (each with its tokens at stake and status,
+and for a To do action its suggested change), data-quality warnings, read warnings, recent markers, experiment
 readiness, usage windows, testing efficiency, cost breakdowns, the exploratory midpoint regression,
 loops, sessions, spikes, and raw contributor tables.
-
-### Report fields
-
-The report object behind the command and `/api/data` carries these fields for where tokens go and
-what to change:
-
-| Field | Contents |
-| --- | --- |
-| `composition.all`, `composition.week` | `input`, `cache_creation`, `cache_read`, `output` and their sum `total`, for the whole report and for the seven days before the latest capture |
-| `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`: how much of all tokens the 20 largest sessions hold |
-| `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
-| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
-| `insights[]` | The ranked actions: `kind`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change`, `watching_kinds`. At most three, each at least 1% of the report's tokens |
-
-### Rules behind the figures
-
-| Finding | Rule |
-| --- | --- |
-| Delta | A capture's token total minus the previous total on the same counter. The report, marker comparisons and cohort comparisons all recompute deltas from the stored totals. The delta stored on a capture is used only to bound the first capture on a counter, whose earlier captures the spool may have trimmed: for the first capture of a session, and for any capture that carries a `counter`. |
-| Session total | The sum of each counter's highest total |
-| Model response | Counted once, however many transcript entries repeat its usage. Entries of one response share a message id; a later entry replaces the usage an earlier one added |
-| Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |
-| Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise unknown |
-| Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |
-| Spike cause | Named from the measured size of the tool result. When no size was recorded: `big-prompt` if the prompt itself was 8,000 characters or more, otherwise `unknown` |
 
 `--deep` adds an LLM summary of those findings. It selects the first enabled provider in registry order that declares a valid headless argument
 template and has an available runtime, preferring its validated PATH executable over a desktop
@@ -238,7 +223,8 @@ same cohort.
 
 ### Report fields
 
-The report object behind the command and `/api/data` carries these fields for where tokens go:
+The report object behind the command and `/api/data` carries these fields for where tokens go and
+what to change:
 
 | Field | Contents |
 | --- | --- |
@@ -246,6 +232,13 @@ The report object behind the command and `/api/data` carries these fields for wh
 | `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`: how much of all tokens the 20 largest sessions hold. Uses session totals, which under a filter or time window also include usage from before it, so do not divide these by `composition.all` |
 | `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
 | `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
+| `insights[]` | Every action, largest `tokens_at_stake` first: `kind`, `name`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change`, `metric` (the registered metric that judges it, or null), `watching_kinds`, `sessions` (up to five `{ harness, session_id, tokens }`, largest first), `status`, `note`, `attempt`, and, for a `not_measured` action, `unmeasured_reason` |
+| `insights[].status` | `todo`, `trying`, `done`, `checked` or `not_measured`; see the rules below |
+| `insights[].attempt` | The latest change marker with this action's `action_kind`: `marker_id`, `title`, `effective_at`, and its verdict `status`. Null when the action was never marked as tried |
+| `action_evidence` | Counts that decide whether each rule has data: `tool_calls`, `sized_results`, `full_suite_runs`, `failing_full_suite_reruns`, `unchanged_failing_full_suite_runs` |
+| `waste.all.categories` | Flagged tokens per category: `loops`, `reads`, `spikes`, `testing`, `failing_reruns`. A turn counts once, under its largest category. `waste.all.sessions` lists, per category, the sessions those tokens came from |
+| `conditions.changes[]` | One entry per change marker: `marker`, `comparisons` (one per watched problem kind) and `metric_comparison` (when the marker names a metric). Each comparison carries `status`: `{ state, label, detail }`, where `state` is `collecting`, `worked`, `no_change`, `worse` or `cant_judge` |
+| `rate_limits_harness` | The harness whose captures reported the latest provider rate limit, so the page can name the provider |
 
 ### Rules behind the figures
 
@@ -258,12 +251,15 @@ The report object behind the command and `/api/data` carries these fields for wh
 | Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise, or when a filter leaves that counter out, unknown |
 | Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |
 | Spike cause | Named from the measured size of the tool result. When no size was recorded: `big-prompt` if the prompt itself was 8,000 characters or more, otherwise `unknown` |
+| Action status | First match wins: `trying` when the latest marker with the action's `action_kind` is still collecting sessions; `not_measured` when the rule lacks data; `todo` when `share` is at least 1%; `done` when below 1% and the latest marker's verdict is "worked"; otherwise `checked`. Any other verdict, "can't judge" included, ends the attempt and leaves a `note` |
+| Change verdict | Collecting until 10 sessions follow the change; "can't judge" with fewer than 10 before it, an empty or unknown scope, a metric with no value on one side, or fewer than 3 sessions with the watched problem before it. Then "worked" or "got worse" when the value moved by 20% or more, otherwise "no clear change" |
+| Zero after the change | A problem rate that falls to zero after a change is a result once at least 3 sessions had the problem before it; with fewer, the change cannot be judged |
 
 ## Portal
 
-The `/tokens` page uses the same analysis data as `roborepo telemetry report`. It leads with where
-tokens go, the ranked actions, a comparison of harnesses and models, and change records; condition
-comparisons, event history and tool detail sit in a collapsed Explore section. It refreshes every 5 seconds. See the
+The `/tokens` page uses the same analysis data as `roborepo telemetry report`. It is a list of the
+actions grouped by status; change records, condition comparisons, a comparison of harnesses and
+models, event history and tool detail sit in a collapsed All data section. It refreshes every 5 seconds. See the
 [Telemetry Walkthrough](../guides/telemetry.md) for how to read it.
 
 ## Privacy

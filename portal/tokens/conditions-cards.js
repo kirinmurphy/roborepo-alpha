@@ -1,12 +1,11 @@
 import { portalWireBackdropClose } from "/portal/shared/api.js";
 import { conditionTemplate, setText } from "./conditions-dom.js";
 import { DIMENSION_NAMES, EVENT_NAMES, comparisonPresentation, conditionName, percent } from "./conditions-format.js";
-import { changeVerdicts } from "./conditions-changes.js";
+import { changeVerdicts, verdictLabel } from "./conditions-changes.js";
 
 const MAX_PREVIEW_OUTCOMES = 3;
-// Which card a comparison dimension renders in. Harness and model are compared in Explore's
-// "Compare setups" table instead, so they have no card here; section 3 lists every dimension's
-// clear differences.
+// Which card a comparison dimension renders in. Harness and model are compared in All data's
+// "Compare setups" table instead, so they have no card here.
 const CARD_OF_DIMENSION = { repo: "repo", packages: "resources", skills: "resources" };
 
 export function renderConditionCards(report, inspect) {
@@ -161,7 +160,7 @@ function markedChanges(changes) {
     const item = conditionTemplate("condition-marked-change-entry-template");
     setText(item, "a", change.marker.title);
     item.querySelector("a").href = `#change-${encodeURIComponent(change.marker.marker_id)}`;
-    const labels = changeVerdicts(change).map((comparison) => comparison.status.label);
+    const labels = changeVerdicts(change).map(verdictLabel);
     setText(item, "span", labels.join(" · ") || "Recorded; nothing watched");
     card.querySelector("[data-changes]").appendChild(item);
   }

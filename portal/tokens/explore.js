@@ -1,7 +1,7 @@
-// Explore: what else the report shows, collapsed by default. Every block is a finding whose title
-// is the recommendation, with the evidence behind it inside; a pattern that recommends nothing is
-// not shown. The tables behind the findings sit under "Full data", where problem sessions,
-// condition ledger and the timeline of flagged events also render from the conditions modules.
+// The findings and tables inside "All data", collapsed by default. Every finding's title is the
+// recommendation, with the evidence behind it inside; a pattern that recommends nothing is not
+// shown. The tables behind the findings sit under "Full data", where problem sessions, condition
+// ledger and the timeline of flagged events also render from the conditions modules.
 import { fmt, tokShort, pct, esc } from "./token-format.js";
 import { measuredResultShareLine, causeLabel, readWarningLabel, WASTE_CATEGORIES, spikeExplanation } from "./explore-format.js";
 import { renderStartupInventory } from "./startup-inventory.js";
@@ -18,9 +18,9 @@ export function createExplore({ openSession, getConfig }) {
   };
 }
 
-// Open Explore and the finding inside it, then scroll there. Used by "see the evidence" links.
+// Open All data and the finding inside it, then scroll there. Used by "see the evidence" links.
 export function revealExplorePanel(key, stickyOffset = 16) {
-  const explore = document.getElementById("explore");
+  const explore = document.getElementById("all-data");
   const panel = document.querySelector(`#invest-sections details[data-sec-key="${CSS.escape(key)}"]`);
   if (!explore || !panel) return;
   explore.open = true;
@@ -198,10 +198,10 @@ function toolGroupFinding(data) {
   };
 }
 
-// Startup context, when Do next does not already carry it: the largest package that loads on
-// every call.
+// Startup context, when no startup row carries it: the largest package that loads on every call.
 function startupFinding(data, config) {
-  if ((data.insights ?? []).some((action) => action.kind === "startup_context")) return null;
+  // The startup row already shows the inventory while it is in To do or Trying.
+  if ((data.insights ?? []).some((action) => action.kind === "startup_context" && (action.status === "todo" || action.status === "trying"))) return null;
   const inventory = startupInventory(config, data);
   const largest = inventory.rows[0];
   if (!largest) return null;

@@ -1,6 +1,6 @@
 // What the user has opened on the Tokens report survives a re-render. Polls and scope changes
-// rebuild most panels from scratch when a new report version lands; without this, Explore and
-// every panel opened inside it would snap shut mid-read.
+// rebuild most panels from scratch when a new report version lands; without this, an opened row,
+// All data and every panel opened inside it would snap shut mid-read.
 //
 //   preserveViewState(root, () => renderEverything(data));
 //

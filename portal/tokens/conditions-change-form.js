@@ -6,9 +6,15 @@ export function createChangeForm(getData, onSaved) {
   const dialog = document.getElementById("condition-change-dialog");
   const form = document.getElementById("condition-change-form");
   let editing = null;
-  // `draft` prefills a new change from a recommended action: { title, repository_id, watching_kinds }.
+  // The action a change tries and the metric that judges it: from the draft for a new change, kept
+  // from the marker when one is corrected.
+  let tried = { action_kind: null, metric: null };
+  // `draft` prefills a new change from an action:
+  // { title, action_kind, metric, repository_id, watching_kinds }.
   const open = (marker = null, draft = null) => {
     editing = marker;
+    const source = marker ?? draft;
+    tried = { action_kind: source?.action_kind ?? null, metric: source?.metric ?? null };
     const data = getData();
     form.reset();
     setText(form, "h2", marker ? "Edit change" : "Mark a change");
@@ -54,7 +60,8 @@ export function createChangeForm(getData, onSaved) {
         scope: form.elements.repository.value === "all" ? "all" : "repository",
         repository_id: form.elements.repository.value === "all" ? null : form.elements.repository.value,
         watching_kinds: [...form.querySelectorAll('[name="watching"]:checked')].map((input) => input.value),
-        finding_id: form.elements.finding_id.value || null, supersedes: form.elements.supersedes.value || null });
+        finding_id: form.elements.finding_id.value || null, supersedes: form.elements.supersedes.value || null,
+        ...(tried.action_kind ? { action_kind: tried.action_kind } : {}), ...(tried.metric ? { metric: tried.metric } : {}) });
       if (result.ok === false) throw new Error(result.error);
       dialog.close();
       await onSaved();

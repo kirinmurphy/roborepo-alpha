@@ -1,5 +1,5 @@
-// The startup inventory: what loads before any work, largest first. Shown under the "Trim what
-// loads every call" action and always in Explore.
+// The startup inventory: what loads before any work, largest first. Shown in the "Trim what loads
+// every call" row and always in All data.
 import { conditionTemplate, setText } from "./conditions-dom.js";
 import { startupInventory } from "./report-model.js";
 import { fmt, tokShort } from "./token-format.js";

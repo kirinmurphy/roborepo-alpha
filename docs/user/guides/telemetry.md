@@ -1,9 +1,9 @@
 # Tokens page user guide
 
-The **Tokens** page (`/tokens`) answers four questions in order: where your tokens go, what to
-change first, which part of your setup goes with problems, and whether a change you made helped. Everything else sits in one collapsed
-**Explore** section. This guide explains what each number means and how far it can be trusted. Each
-section below matches a section of the page, and the page's info icons open the matching section.
+The **Tokens** page (`/tokens`) is a list of changes worth making to how you use your agents, each
+sized by the tokens it could save and marked with where it stands. Everything behind the list sits
+in one collapsed **All data** section. This guide explains what each number means and how far it can
+be trusted. The page's info icons open the matching section.
 
 ## Before you start
 
@@ -17,78 +17,70 @@ If the page asks you to turn on telemetry, enable it and run a session in an ins
 harness. Until the first capture arrives, the page may show a **simulated tracking report** built
 from sample data. Recording changes requires live telemetry.
 
-A typical visit: read **Where your tokens go**, pick a change under **Do next**, or open the sessions
-behind a row under **Do problems follow a condition?**, make the change, and select **Mark as tried**. Later sessions show under
-**Did your change work** whether problems became less frequent. **Copy agent prompt**, under the
-**Do next** actions, copies the first three sections as text you can paste into an agent session.
+A typical visit: read the headline, open the first row under **To do**, make the change, and select
+**Mark as tried**. The row moves to **Trying** while sessions after the change are collected, then
+to **Done** when it worked, or back to **To do** with a note saying how the attempt went.
 
-## Where your tokens go
+## The Tokens page
 
-A chart of your tokens over time, each bar split three ways:
+The headline names the largest change in **To do** and the share of your tokens at stake in it, or
+says that nothing stands out. Beside it are the report's token total, its dates, and how many
+sessions and events it is drawn from.
 
-| Part | What it is | What changes it |
+Every change the page knows is in exactly one group, and a group shows only when it has something
+in it:
+
+| Group | An action is here when | Shown as |
 | --- | --- | --- |
-| **Re-read context** | The conversation so far, read again from the provider's cache on each model call | Shorter sessions, and less loaded at startup |
-| **New context** | Input the model had not seen before: your prompts, tool results, and anything written to the cache | Smaller tool output and narrower reads |
-| **Output** | What the model wrote | Usually the smallest part |
+| **Trying** | You marked it as tried and the change is still collecting sessions | A row with how many sessions it has, such as "Collecting: 4 of 10 sessions since the change" |
+| **Not measured yet** | Its rule lacks the data it needs, such as a measurement added after your older sessions | One line, with the reason |
+| **To do** | Its tokens at stake are 1% or more of the report's tokens | A row, largest first |
+| **Done** | It is below 1% and the last change you marked for it worked | One line, with the date of that change |
+| **Checked, nothing to do** | It is below 1% | One line |
+| **Hidden** | You chose **Not for me** on it in this browser | One line, each with **Show** |
 
-Loop and spike figures seen before these rules changed were computed differently: a loop was any one
-tool used 8 times in a row, and a session with subagents could show false spikes. Expect both counts
-to drop; that is the correction, not lost data.
+The groups are tested in that order, first match wins: an action still collecting sessions stays in
+**Trying** whatever its size. Every status is worked out again from your sessions and marked changes
+each time the report refreshes, so an action that grows back to 1% returns to **To do**.
 
-A model call is one request from the harness to the model. A session makes one for each step of
-work, and every call re-reads the whole conversation, which is why re-read context usually
-dominates.
+**Tokens at stake** is the tokens a change could plausibly remove. It is an upper estimate of what
+the pattern cost, not a promised saving.
 
-| Control | What it does |
-| --- | --- |
-| **24h**, **7d**, **30d**, **All** | The time range, ending at the latest capture. |
-| **Step** | One bar per hour, day or week. **Auto** picks hours for a day or two, days up to two months, then weeks. A step that would draw more than 120 bars is not offered. |
-| A blue flag | A change you marked under [Did your change work](#did-your-change-work). |
-| A gray flag | A day the report saw your configured packages change. Several sessions that saw the same change share one flag. |
-
-Select a flag to zoom to the 24 hours around it, one bar per hour, so a change made in the
-afternoon is judged by the hours around it rather than its whole week. **Show the whole range**
-goes back. Hover a bar for its total, its split and how many sessions it covers. The shares under
-the chart are for the range shown.
-
-| Figure | Meaning |
-| --- | --- |
-| **Tokens this week** | Tokens spent in the seven days before the latest capture, with the report's total under it. |
-| **Held by the 20 largest sessions** | The share of all tokens spent in the 20 largest sessions, with the median session's total. A high share means a few long sessions account for most of your use. With 20 sessions or fewer the figure shows the median session alone. |
-| **Median startup context** | The size of a session's first model call: rules, skill listings and tool definitions, before any work. A session is left out when its start was not captured with this measurement (it began before the measurement existed, or its early records are gone), and the figure says how many. |
-
-The page reports tokens, not money: prices differ by provider and plan.
-
-## Do next
-
-Up to three changes, ranked by **tokens at stake**: the tokens each change could plausibly remove.
-It is an upper estimate of what the pattern cost, not a promised saving. A change that could remove
-less than 1% of the report's tokens is not shown, so a quiet report can list fewer than three.
-
-| Action | Shown when | Tokens at stake |
+| Action | Tokens at stake | Judged by |
 | --- | --- | --- |
-| **Split or compact long sessions** | The 20 largest sessions hold more than half of all tokens, and the report has more than 20 sessions | What those sessions spent beyond the median session's total |
-| **Trim what loads every call** | Startup context has been measured | Each session's startup context multiplied by its model calls |
-| **Bound large tool output** | A spike followed a tool result measured as oversized | The size of those spikes |
-| **Narrow large or repeated reads** | Large or repeated document reads were flagged | The tokens flagged for those reads |
-| **Stop repeated commands** | A session ran the same shell command, or read the same file, 8 or more times in a row | The tokens spent on every repeat after the first |
-| **Avoid redundant full-suite runs** | The full test suite ran again with no edit since the run before | The tokens spent on those runs |
+| **Compact or hand off before each step gets expensive** | For each session that costs more per tool call than your typical (median) session: its tool calls times the amount above typical | Tokens per tool call |
+| **Trim what loads every call** | Each session's startup context multiplied by its model calls | Startup context |
+| **Bound large tool output** | The size of the spikes that followed a tool result measured as oversized | Spikes |
+| **Narrow large or repeated reads** | The tokens flagged for large or repeated document reads | Read warnings |
+| **Stop repeated commands** | The tokens spent on every repeat after the first, when a session ran the same command or read the same file 8 or more times in a row | Loops |
+| **Avoid redundant full-suite runs** | The tokens spent on full test-suite runs with no edit since the run before | Full-suite reruns without an edit |
+| **Reproduce a failure with a targeted test before rerunning the suite** | The tokens spent rerunning a full suite that failed again with the same failure | Full-suite reruns on an unchanged failure |
 
-Each action shows an icon for its kind, the change to make, and a bar comparing its tokens at stake
-with the other actions'. **Why this** opens the evidence behind it and the lever it pulls. **Trim
-what loads every call** also opens to show [what loads at startup](#what-loads-at-startup).
+A session whose tool-call count cannot be trusted is left out of the first action. One turn counts
+toward one action only: a failing rerun that is also a spike counts once, as a failing rerun.
+
+### A row
+
+A row is one line: the change to make, its tokens at stake and share, and **Mark as tried**, or in
+**Trying**, how many sessions the change has collected. Open a row for:
+
+- one sentence of evidence;
+- the sessions behind it, largest first, at most five, each opening [Session details](#session-details);
+- for **Trim what loads every call**, [what loads at startup](#what-loads-at-startup);
+- how the last attempt went, when you tried it before;
+- **Not for me**, which moves the action to **Hidden**. The mark is kept in this browser only.
 
 **Mark as tried** opens the change form with the action's title, the repo the page is showing, and
-the problem to watch already filled in. Saving it starts a comparison under
-[Did your change work](#did-your-change-work). **Trim what loads every call** has no problem to
-watch: the change is recorded, and its effect shows in **Median startup context** instead.
+what to watch already filled in. Saving it records which action you tried, so the report can judge
+it: by the action's measure where it has one, otherwise by the problems it watches. A row returned to
+**To do** keeps a note such as "Tried Dec 3: no clear change" and offers **Mark as tried** again.
+How each verdict is reached is under [Recorded changes](#recorded-changes).
 
 ### Copy agent prompt
 
-**Copy agent prompt**, under the actions, copies where your tokens go, these actions, and
-[the conditions problems follow](#do-problems-follow-a-condition) as text, and asks the agent what exactly to
-edit and how to check that it helped.
+**Copy agent prompt**, under the list, copies where your tokens go and the **To do** and **Trying**
+actions as text, and asks the agent what exactly to edit and how to check that it helped. Hidden
+actions are left out.
 
 With a repo selected in **Viewing**, the prompt covers that repo only. It names the repo, sets the
 repo's sessions, tokens, median session and re-read share beside the figures for all repos, and
@@ -98,43 +90,51 @@ copying can take a moment; if they cannot be loaded, the prompt says so and leav
 comparison. With **Activity outside listed repos** selected, the prompt says so and has no repo to
 change.
 
+## All data
+
+Closed until you open it. It holds a provider's rate limit when your captures report one,
+[Recorded changes](#recorded-changes), the [comparison cards](#do-problems-follow-a-condition),
+[Findings](#findings), and **Full data** with every table behind them.
+
+## Recorded changes
+
+Every change you marked, newest first, with **+ Mark a change** to record one by hand: a change you
+are making now, or one you made earlier. The change's effective time splits sessions into before and
+after. Sessions that were running at that time are left out, and the verdict names how many. **Edit
+change** corrects a record and keeps its history.
+
+A change is judged one of two ways:
+
+- **By a measure**, when it was marked from an action that has one: the measure's typical value in
+  the sessions before the change against the sessions after it.
+- **By problems**, for each problem it watches (spikes, loops or read warnings): the share of
+  sessions with the problem before against after. Two small bars show the two shares.
+
+Each verdict reads:
+
+| Verdict | Meaning |
+| --- | --- |
+| **Collecting: N of 10 sessions since the change** | Fewer than 10 sessions after the change. Waiting resolves it. |
+| **Worked** | The measure or problem share fell by 20% or more. |
+| **No clear change** | It moved by less than 20%. The 20% line is a display threshold, not a significance test. |
+| **Got worse** | It rose by 20% or more. |
+| **Can't judge**, with a reason | More sessions after the change will not settle it: fewer than 10 sessions before it, no session in the change's scope, or too few sessions with the problem before it. |
+
+A problem that disappears completely after the change still reads **Worked** once at least 3
+sessions had it before: zero afterward is a result, not missing evidence. Every verdict is an
+association: tasks differ before and after, so it is a reason to keep a change, not proof that it
+caused the difference.
+
+Loops and spikes are counted by the rules under [Findings](#findings) on both sides of every
+comparison. A result you saw before those rules were corrected was computed under the older ones and
+may read differently now.
+
 ## Do problems follow a condition?
 
-The packages, skills, repos, harnesses and models whose sessions had clearly more or fewer problems
-(spikes, loops or read warnings) than sessions without them. Each row is one line: the condition, a
-pill saying how much more (amber, rising arrow) or less (green, falling arrow) often the problem came
-with it, and the session counts, such as "6 vs 3 sessions".
-Hover the counts for the full comparison: "6 of 68 sessions with it · 3 of 142 without".
-
-A row appears only when the comparison has at least 10 sessions on each side, rates more than 20%
-apart, and at least 5 sessions with the problem on the side that has more of it. Fewer than that is
-a handful of sessions, often one stretch of deliberate work, so the section says nothing stands out
-yet. Up to three rows that go with more problems lead, largest difference first.
-
-A condition goes with problems; it does not cause them. So a row does not tell you to turn
-something off. Instead:
-
-- **N sessions** lists the sessions behind the row, each with its measured cause. Select one to
-  open it.
-- When most of those sessions share a measured cause, such as a large file read, the row names the
-  fix for that cause, and **Mark as tried** opens the change form with it, the problem to watch and,
-  for a repo, the repo, so [Did your change work](#did-your-change-work) can judge it.
-- When the causes are unknown or split, the row says to open the sessions before changing anything.
-- **Expected** hides a row whose problems came from work you meant to do, such as running an audit
-  across a whole app. The section lists hidden rows with **Undo**. The marks are kept in this
-  browser, and the copied agent prompt tells the agent not to recommend changing them.
-
-Up to three conditions that go with fewer problems follow on one line; hover one for its counts.
-A package and a skill with the same name show once, as the package.
-
-### All comparisons
-
-**All comparisons**, at the foot of the section, opens one card per kind of condition: repos, and
-packages and skills. Harnesses and models are compared only in the rows above. A package and a skill
-it ships usually cover the same sessions, so they share one **Packages and skills** card and each
-name appears once. Each card
-compares the share of sessions with a problem when the condition is present against the share when
-it is absent:
+One card per kind of condition: repos, and packages and skills. A package and a skill it ships
+usually cover the same sessions, so they share one **Packages and skills** card and each name
+appears once. Each card compares the share of sessions with a problem (spikes, loops or read
+warnings) when the condition is present against the share when it is absent:
 
 | Sessions | Affected | Rate |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ unknown belong to neither side.
 | --- | --- |
 | **Cheaper** or **More expensive** | Fewer or more problem sessions with the condition than without. Shown only when both sides have at least 10 sessions and 3 affected sessions, and the rates differ by 20% or more of the rate without the condition. |
 | **More evidence needed** | Too small to tell. It does not mean "no difference." |
-| **No clear difference** | The rates are within 20% of each other. The 20% line is a display threshold, not a significance test. |
+| **No clear difference** | The rates are within 20% of each other. |
 | **A comparison group is missing** | One side has no sessions with known context. Collect sessions with and without the condition. |
 | **Full outcomes** | The raw rates and counts behind every card. |
 
@@ -157,51 +157,15 @@ Keep in mind when reading cards:
 - **Cards overlap.** One session counts toward its repo and every package it had, so do not add
   cards together.
 - **It is an association.** Tasks differ between the two sides, so a card cannot show that the
-  condition caused the difference.
+  condition caused the difference. A card never tells you to turn something off.
 - **Missing history stays missing.** If a condition is unknown for past sessions, more sessions
   will not fill it in; only new captures can.
 
-## Did your change work
+## Findings
 
-Select **+ Mark a change** when you change your setup, record a change you made earlier, or use
-**Mark as tried** on an action. The change's effective time splits sessions into before and after.
-Sessions that span that time are left out. Redundant full-suite runs can be watched but never
-compared, because their evidence covers the whole report. **Edit change** corrects a record and
-keeps its history.
-
-Each watched problem moves through these states:
-
-| State | Meaning |
-| --- | --- |
-| **Recorded** | Saved; no sessions in its scope yet. |
-| **Collecting** | Needs more sessions before or after the change. |
-| **Comparison available** | Both sides have enough sessions to compare. |
-| **Can't compare fairly** | The scope or timing evidence is not enough for a fair split. |
-
-Each watched problem shows two small bars, the share of sessions with the problem before the change
-(gray) and after it (green when fewer, red when more). **Show on chart** zooms
-[Where your tokens go](#where-your-tokens-go) to the day around the change.
-
-Once a comparison is available, the card reads:
-
-| Result | Meaning |
-| --- | --- |
-| **Early signal** | The rates moved, but the evidence is still too small for a percentage. |
-| **No clear change** | The after rate is within 20% of the before rate. |
-| **Fewer** or **More** … after | The rate moved by 20% or more. This is an association: a reason to look closer, not proof that the change caused it. |
-
-Loops and spikes are counted by the rules under
-[Findings](#findings) on both sides of every comparison. A result you
-saw before those rules were corrected was computed under the older ones and may read differently
-now.
-
-## Explore
-
-Closed until you open it. Every block in it is a finding whose title is the recommendation, such as
-"Large command output is behind 4 of 6 spikes: limit what it prints"; open it for the evidence. A
-pattern that recommends nothing is not shown, and **Full data** at the bottom keeps every table.
-
-### Findings
+Every finding's title is the recommendation, such as "Large command output is behind 4 of 6
+spikes: limit what it prints"; open it for the evidence. A pattern that recommends nothing is not
+shown.
 
 | Finding | Shown when | Inside |
 | --- | --- | --- |
@@ -209,10 +173,10 @@ pattern that recommends nothing is not shown, and **Full data** at the bottom ke
 | **Tool loops** | A command or file read repeated 8 or more times in a row | Each loop and its session |
 | **Document reads** | Large or repeated document reads were flagged | The reads, grouped by kind |
 | **A dominant tool group** | One tool group takes 40% or more of measured tool tokens | Each group's share, and its heaviest tools |
-| **Startup** | A package loads at startup and **Do next** does not already list **Trim what loads every call** | [What loads at startup](#what-loads-at-startup) |
+| **Startup** | A package loads at startup and the **Trim what loads every call** row is not in **To do** or **Trying**, where it already shows the list | [What loads at startup](#what-loads-at-startup) |
 
 The spikes finding names a fix when most spikes share a measured cause; otherwise it says to open
-the largest. Three rules decide what the findings count:
+the largest. Three rules decide what the findings, and the actions built on them, count:
 
 - **A spike** is a turn that added far more tokens than your turns usually do. Its cause is named
   only when the tool result's size was recorded; otherwise the page does not guess from which tool
@@ -241,9 +205,11 @@ calls, each re-reading about 130k tokens of context, plus 110k new and 20k outpu
 Bash returned 38,000 characters." A thin bar shows the same split. Captures from before calls were
 counted show the split alone.
 
-### Full data
+Loop and spike figures seen before these rules changed were computed differently: a loop was any one
+tool used 8 times in a row, and a session with subagents could show false spikes. Expect both counts
+to drop; that is the correction, not lost data.
 
-Every table behind the findings, closed until you open it: [Compare setups](#compare-setups),
+**Full data**, at the bottom of All data, keeps every table: [Compare setups](#compare-setups),
 [Flagged tokens](#flagged-tokens), recent problem sessions,
 [What happened, in order](#what-happened-in-order), when problems happened, and the top lists,
 sessions and data quality.
@@ -288,6 +254,7 @@ largest, so the categories add up. Avoidable tokens outside these patterns are n
 | **Large or repeated reads** | Large or repeated document reads |
 | **Spike excess** | Tokens above the spike threshold in a single turn |
 | **Redundant full-suite runs** | Full-suite runs with no edit since the run before |
+| **Failing reruns** | Full-suite runs that failed again with the same failure as the failing run before |
 
 ## Session details
 
@@ -306,7 +273,7 @@ The ledger lists observed problems and changes, newest first.
 | Icon | Row | Dated at | Select it to |
 | --- | --- | --- | --- |
 | ↗ ↻ ! | A spike, loop, or read warning | When the problem was observed | Open the session |
-| ✎ | A change you marked | The change's effective time | Jump to its comparison under **Did your change work** |
+| ✎ | A change you marked | The change's effective time | Jump to its verdict under **Recorded changes** |
 | ⇣ | A package configuration change | When a session first saw it, not when the file was edited | Open the first session that saw it |
 
 Skills-only changes and edits to a resource's content without a configuration change are not
@@ -315,8 +282,8 @@ which came first; an event tied with a change's time is left out of that change'
 
 ## Terminal view
 
-`roborepo telemetry report` prints the **Do next** list first, in the same order and wording as
-the page. The condition evidence is also available as structured output:
+`roborepo telemetry report` prints the list of changes first, each with its status, in the same
+order and wording as the page. The condition evidence is also available as structured output:
 
 ```sh
 roborepo telemetry report --conditions

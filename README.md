@@ -158,7 +158,7 @@ flowchart LR
   Portal -->|shows| Compare["Before / After"]
 ```
 
-![The Tokens page: where tokens go, split into re-read context, new context and output, above up to three ranked changes to make next](docs/images/tokens.png)
+![The Tokens page: a headline naming the largest saving, then the changes worth making grouped as To do, Trying, Done, Checked and Not measured, each with its tokens at stake](docs/images/tokens.png)
 
 [Tokens page user guide →](docs/user/guides/telemetry.md)
 

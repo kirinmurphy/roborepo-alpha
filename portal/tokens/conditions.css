@@ -53,7 +53,6 @@
   --dim: #9aa0ad;
   --warn: #e0a84e;
 }
-#condition-ledger-section .condition-help { margin: var(--space-2xs) 0; font-size: var(--text-2xs); }
 #condition-ledger { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; row-gap: var(--space-sm); }
 .condition-ledger-row { display: contents; }
 .condition-ledger-row > * { padding: var(--space-sm) var(--space-xs); border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
@@ -139,7 +138,6 @@
 #condition-change-form { display: grid; gap: var(--space-sm); }
 #condition-change-form > label { display: grid; gap: var(--space-2xs); }
 
-.condition-help { color: var(--dim); font-size: var(--text-xs); line-height: 1.5; }
 #condition-investigate-events { scroll-margin-top: 100px; }
 .condition-investigate-row { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) auto; gap: var(--space-2xs) var(--space-sm); align-items: start; }
 .condition-investigate-row > time { grid-column: 1; grid-row: 1; color: var(--dim); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; padding-top: var(--space-3xs); }

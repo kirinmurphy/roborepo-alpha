@@ -9,6 +9,12 @@ async function routeReadySetup(page) {
   });
 }
 
+// The comparison cards, recorded changes and problem sessions all sit inside the collapsed All data.
+async function openAllData(page) {
+  const allData = page.locator("#all-data");
+  if (await allData.getAttribute("open") === null) await allData.locator("> summary").click();
+}
+
 for (const theme of ["light", "dark"]) {
   test(`tokens conditions and coverage render in ${theme}`, async ({ page }) => {
     const errors = [];
@@ -18,10 +24,8 @@ for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto("/tokens");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    // The comparison cards sit under section 3's "All comparisons"; problem sessions under Explore's Full data.
-    await page.locator("#condition-report > summary").click();
-    await page.locator("#explore > summary").click();
-    await page.locator("#explore .fulldata > summary").click();
+    await openAllData(page);
+    await page.locator("#all-data .fulldata > summary").click();
     await expect(page.locator("#condition-report")).toBeVisible();
     await expect(page.locator("#condition-cards h3").first()).toBeVisible();
     const recent = page.getByText("Recent problem sessions", { exact: true });
@@ -75,6 +79,7 @@ test("mark change records backdated scope and keeps editing history", async ({ p
     await route.fulfill({ json: { ok: true, marker: posted.at(-1) } });
   });
   await page.goto("/tokens");
+  await openAllData(page);
   await page.locator("#condition-mark-change").click();
   await page.locator('#condition-change-form [name="title"]').fill("Reduce repeated reads");
   await page.locator('#condition-change-form [name="intent"]').selectOption("suspected");
@@ -106,12 +111,13 @@ test("mark change records backdated scope and keeps editing history", async ({ p
 
 test("condition signals lead to compact session evidence", async ({ page }) => {
   await page.goto("/tokens");
-  await page.locator("#condition-report > summary").click();
+  await openAllData(page);
   const conditions = page.locator("#condition-cards");
   await expect(conditions).toContainText("fewer read warnings");
   await expect(conditions).toContainText("more read warnings");
   await expect(conditions).toContainText("More evidence needed");
-  await expect(conditions).toContainText("loops: collecting");
+  await expect(conditions).toContainText("loops: Can't judge");
+  await expect(conditions).toContainText("spikes: Worked");
   await expect(conditions).toContainText("demo-context-rules");
   // Harness and model are compared in the rows above the cards, so they have no card here.
   await expect(conditions).not.toContainText("claude-opus-4-8");
@@ -127,8 +133,8 @@ test("condition signals lead to compact session evidence", async ({ page }) => {
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   // The full list is one scroll layer (the panel body), not a nested scroller.
-  await page.locator("#explore > summary").click();
-  await page.locator("#explore .fulldata > summary").click();
+  await openAllData(page);
+  await page.locator("#all-data .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const list = page.getByRole("region", { name: "Problem sessions" });
   expect(await list.evaluate((element) => getComputedStyle(element).overflowY)).toBe("visible");
@@ -158,7 +164,7 @@ test("polling preserves an open comparison and a change draft", async ({ page, r
   let version = 0;
   await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, version: String(++version) } }));
   await page.goto("/tokens");
-  await page.locator("#condition-report > summary").click();
+  await openAllData(page);
   await page.getByRole("button", { name: "Full outcomes →", exact: true }).first().click();
   await pollUntil(page, () => version > 1);
   await expect(page.getByRole("dialog", { name: "Repos full outcomes", exact: true })).toBeVisible();
@@ -178,8 +184,8 @@ test("a delayed session response cannot overwrite the next session", async ({ pa
     await route.fulfill({ json: { found: false, findings: [{ summary: "Second session evidence", hint: "Second session next step" }], analysis_prompt: "Second session", heavy_turns: [] } });
   });
   await page.goto("/tokens");
-  await page.locator("#explore > summary").click();
-  await page.locator("#explore .fulldata > summary").click();
+  await openAllData(page);
+  await page.locator("#all-data .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const actions = page.getByRole("region", { name: "Problem sessions" }).getByRole("button", { name: "Session details", exact: true });
   await actions.nth(0).click();

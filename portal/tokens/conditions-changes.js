@@ -1,6 +1,5 @@
 import { conditionTemplate, setText, shortDate } from "./conditions-dom.js";
 import { repositoryLabel, EVENT_NAMES } from "./conditions-format.js";
-import { focusChartOn } from "./where-tokens-go.js";
 
 export function renderConditionChanges(report, form, enabled) {
   const container = document.getElementById("condition-changes");
@@ -19,7 +18,7 @@ export function renderConditionChanges(report, form, enabled) {
       const view = comparison.status;
       const item = conditionTemplate("condition-change-verdict-template");
       item.classList.add(view.state);
-      setText(item, "strong", comparison.metric ? `${comparison.metric_label}: ${view.label}` : `${EVENT_NAMES[comparison.event_kind] ?? comparison.event_kind}: ${view.label}`);
+      setText(item, "strong", verdictLabel(comparison));
       // Two bars, the share of sessions with the problem before and after, scaled to the larger.
       const { before, after } = comparison;
       if (!comparison.metric && before?.observations && after?.observations) {
@@ -33,11 +32,7 @@ export function renderConditionChanges(report, form, enabled) {
       card.querySelector("[data-change-verdicts]").appendChild(item);
     }
     if (!changeVerdicts(change).length) setText(card, "[data-change-verdicts]", "Recorded · no watched problems selected.");
-    const effective = Date.parse(change.marker.effective_at ?? change.marker.ts);
-    const onChart = card.querySelector("[data-on-chart]");
-    onChart.hidden = !Number.isFinite(effective);
-    onChart.onclick = () => focusChartOn(effective, change.marker.title);
-    const edit = card.querySelector("button:not([data-on-chart])");
+    const edit = card.querySelector("button");
     edit.disabled = !enabled;
     edit.onclick = () => form.open(change.marker);
     container.appendChild(card);
@@ -48,4 +43,10 @@ export function renderConditionChanges(report, form, enabled) {
 // The metric verdict, when the change names a metric, then one verdict per watched problem kind.
 export function changeVerdicts(change) {
   return [change.metric_comparison, ...change.comparisons].filter(Boolean);
+}
+
+// A verdict named by what it judged: "Tokens per tool call: Worked", "loops: Can't judge: …".
+export function verdictLabel(comparison) {
+  const subject = comparison.metric ? comparison.metric_label : EVENT_NAMES[comparison.event_kind] ?? comparison.event_kind;
+  return `${subject}: ${comparison.status.label}`;
 }

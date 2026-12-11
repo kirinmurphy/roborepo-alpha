@@ -65,6 +65,8 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
     spike_causes: rollupCauses(spikeCaptures),
     usage_windows: usageWindows(captures, captureIndex.latestTs),
     codex_provider_rate_limits: captureIndex.latestCodexRateLimits,
+    // The harness whose captures reported the rate limit, so the page can name its provider.
+    rate_limits_harness: captureIndex.latestRateLimitsHarness,
     timeline: captureIndex.timeline,
     tool_cost: toolCost(captures, groupOf),
     group_cost: groupCost(captures, groupOf),
@@ -96,11 +98,26 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
 
 // What the action rules need to know they had data, beyond the report's own rows: a rule with
 // nothing to read is "not measured", never a zero.
+// A failing full-suite run that follows an earlier failing one in the same session: the only
+// kind of run that can repeat an unchanged failure.
+function failingFullSuiteReruns(captures) {
+  const failedBefore = new Set();
+  let reruns = 0;
+  for (const event of [...captures].sort((a, b) => String(a.ts).localeCompare(String(b.ts)))) {
+    if (!isFullSuite(event) || event.operation?.exit_status !== "fail") continue;
+    const key = sessionKeyOf(event);
+    if (failedBefore.has(key)) reruns += 1;
+    failedBefore.add(key);
+  }
+  return reruns;
+}
+
 function actionEvidence(captures) {
   return {
     tool_calls: captures.filter((event) => event.tool?.name).length,
     sized_results: captures.filter((event) => typeof event.last_result?.chars === "number").length,
     full_suite_runs: captures.filter(isFullSuite).length,
+    failing_full_suite_reruns: failingFullSuiteReruns(captures),
     unchanged_failing_full_suite_runs: captures.filter(isUnchangedFailingFullSuite).length,
   };
 }

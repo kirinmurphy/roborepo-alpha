@@ -68,8 +68,26 @@ function candidateActions(report) {
 }
 
 function action(fields) {
-  return { metric: null, watching_kinds: [], measured: true, unmeasured_reason: null, ...fields };
+  return { metric: null, watching_kinds: [], measured: true, unmeasured_reason: null, sessions: [], ...fields };
 }
+
+// The sessions behind an action, largest first, at most five: rows of { harness, session_id, tokens },
+// merged when one session appears more than once.
+const ACTION_SESSION_LIMIT = 5;
+function topSessions(rows) {
+  const merged = new Map();
+  for (const row of rows) {
+    if (!(row.tokens > 0)) continue;
+    const key = JSON.stringify([row.harness ?? null, row.session_id]);
+    const entry = merged.get(key) ?? { harness: row.harness ?? null, session_id: row.session_id, tokens: 0 };
+    entry.tokens += row.tokens;
+    merged.set(key, entry);
+  }
+  return [...merged.values()].sort((a, b) => b.tokens - a.tokens).slice(0, ACTION_SESSION_LIMIT)
+    .map((entry) => ({ ...entry, tokens: Math.round(entry.tokens) }));
+}
+
+const wasteSessions = (report, category) => topSessions(report.waste?.all?.sessions?.[category] ?? []);
 
 function unmeasured(fields, reason) {
   return action({ ...fields, tokens_at_stake: 0, measured: false, unmeasured_reason: reason, evidence: reason });
@@ -81,7 +99,7 @@ function unmeasured(fields, reason) {
 // the sum.
 function longSessions(report) {
   const base = {
-    kind: "long_sessions", lever: LEVERS.session, title: "Compact or hand off before each step gets expensive",
+    kind: "long_sessions", name: "expensive steps in long sessions", lever: LEVERS.session, title: "Compact or hand off before each step gets expensive",
     change: "Compact, or hand the task to a fresh session, once each step costs far more than in a typical session.",
     metric: "tokens.per_tool_call",
   };
@@ -94,6 +112,7 @@ function longSessions(report) {
   return action({
     ...base,
     tokens_at_stake: tokens,
+    sessions: topSessions(above.map((session) => ({ ...session, tokens: session.total_tokens - session.tool_calls * typical }))),
     evidence: above.length
       ? `${formatCount(above.length)} of ${formatCount(trusted.length)} sessions cost more per tool call than the typical ${formatCount(Math.round(typical))}; the most expensive cost ${formatCount(dearest)} per tool call.`
       : `Every session costs about the typical ${formatCount(Math.round(typical))} tokens per tool call.`,
@@ -102,7 +121,7 @@ function longSessions(report) {
 
 function startupContext(report) {
   const base = {
-    kind: "startup_context", lever: LEVERS.startup, title: "Trim what loads every call",
+    kind: "startup_context", name: "startup context", lever: LEVERS.startup, title: "Trim what loads every call",
     change: "Shorten rules and turn off packages, skills and MCP servers you do not use; the list under this action shows the largest.",
     metric: "context.startup",
   };
@@ -112,13 +131,14 @@ function startupContext(report) {
   return action({
     ...base,
     tokens_at_stake: measured.reduce((sum, session) => sum + session.startup_context * session.model_calls, 0),
+    sessions: topSessions(measured.map((session) => ({ ...session, tokens: session.startup_context * session.model_calls }))),
     evidence: `A session starts with a median of ${formatCount(median)} tokens of rules, skill listings and tool definitions, re-read on every model call (${formatCount(measured.length)} session${measured.length === 1 ? "" : "s"} measured).`,
   });
 }
 
 function oversizedToolOutput(report, evidence) {
   const base = {
-    kind: "oversized_tool_output", lever: LEVERS.output, title: "Bound large tool output",
+    kind: "oversized_tool_output", name: "large tool output", lever: LEVERS.output, title: "Bound large tool output",
     change: "Limit what a tool returns into context: page or filter its output instead of reading all of it.",
     watching_kinds: ["spike"],
   };
@@ -128,6 +148,8 @@ function oversizedToolOutput(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: causes.reduce((sum, row) => sum + row.total_delta, 0),
+    sessions: topSessions((report.spikes || []).filter((row) => OVERSIZED_RESULT_CAUSES.has(row.cause))
+      .map((row) => ({ ...row, tokens: row.delta_tokens }))),
     evidence: causes.length
       ? `${formatCount(spikes)} spike${spikes === 1 ? "" : "s"} followed a tool result measured as oversized (${causes.map((row) => `${row.cause} ×${row.spikes}`).join(", ")}).`
       : "No spike followed an oversized tool result.",
@@ -137,7 +159,7 @@ function oversizedToolOutput(report, evidence) {
 
 function documentReads(report, evidence) {
   const base = {
-    kind: "document_reads", lever: LEVERS.output, title: "Narrow large or repeated reads",
+    kind: "document_reads", name: "large or repeated reads", lever: LEVERS.output, title: "Narrow large or repeated reads",
     change: "Read the section you need instead of the whole document, and reuse a result already in context.",
     watching_kinds: ["read-warning"],
   };
@@ -146,13 +168,14 @@ function documentReads(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: report.waste?.all?.categories?.reads ?? 0,
+    sessions: wasteSessions(report, "reads"),
     evidence: `${formatCount(warnings)} large or repeated document read${warnings === 1 ? "" : "s"} entered context.`,
   });
 }
 
 function repeatedCommands(report, evidence) {
   const base = {
-    kind: "repeated_commands", lever: LEVERS.session, title: "Stop repeated commands",
+    kind: "repeated_commands", name: "repeated commands", lever: LEVERS.session, title: "Stop repeated commands",
     change: "Reuse the first result, or change the call before repeating it; a retry that returns the same answer only re-spends tokens.",
     watching_kinds: ["loop"],
   };
@@ -162,6 +185,7 @@ function repeatedCommands(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: loops.reduce((sum, loop) => sum + (loop.wasted_tokens || 0), 0),
+    sessions: topSessions(loops.map((loop) => ({ ...loop, tokens: loop.wasted_tokens || 0 }))),
     evidence: loops.length
       ? `${formatCount(loops.length)} session${loops.length === 1 ? "" : "s"} ran the same command or read the same file ${worst.max_repeat === loops.at(-1).max_repeat ? "" : "up to "}${worst.max_repeat}× in a row (longest: ${worst.tool} in ${worst.repo}).`
       : "No session repeated a command or file read 8 times in a row.",
@@ -170,7 +194,7 @@ function repeatedCommands(report, evidence) {
 
 function redundantTestRuns(report, evidence) {
   const base = {
-    kind: "redundant_test_runs", lever: LEVERS.testing, title: "Avoid redundant full-suite runs",
+    kind: "redundant_test_runs", name: "redundant test runs", lever: LEVERS.testing, title: "Avoid redundant full-suite runs",
     change: "Run targeted tests between edits and keep the full suite for the end.",
     metric: "test.full_suite_without_intervening_edit",
   };
@@ -178,21 +202,23 @@ function redundantTestRuns(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: report.waste?.all?.categories?.testing ?? 0,
+    sessions: wasteSessions(report, "testing"),
     evidence: `${formatCount(evidence.full_suite_runs)} full-suite run${evidence.full_suite_runs === 1 ? "" : "s"} captured; this counts the ones with no edit since the run before.`,
   });
 }
 
 function repeatedFailingRuns(report, evidence) {
   const base = {
-    kind: "repeated_failing_runs", lever: LEVERS.testing, title: "Reproduce a failure with a targeted test before rerunning the suite",
+    kind: "repeated_failing_runs", name: "repeated failing suite runs", lever: LEVERS.testing, title: "Reproduce a failure with a targeted test before rerunning the suite",
     change: "When the full suite fails, rerun only the failing test until it passes, then run the suite once.",
     metric: "test.full_suite_unchanged_failure_signature",
   };
-  if (!evidence.full_suite_runs) return unmeasured(base, "No full test-suite run has been captured.");
+  if (!evidence.failing_full_suite_reruns) return unmeasured(base, "No session has rerun a failing full test suite yet.");
   const runs = evidence.unchanged_failing_full_suite_runs ?? 0;
   return action({
     ...base,
     tokens_at_stake: report.waste?.all?.categories?.failing_reruns ?? 0,
+    sessions: wasteSessions(report, "failing_reruns"),
     evidence: `${formatCount(runs)} full-suite run${runs === 1 ? "" : "s"} failed again with the same failure as the failing run before it.`,
   });
 }
@@ -278,8 +304,13 @@ function collecting(count, minimum, detail) {
   return { state: "collecting", label: `Collecting: ${count} of ${minimum} sessions since the change`, detail };
 }
 
+// Per-session means such as reruns per session sit below 1, where rounding would print 0 for both sides.
+function formatMetricValue(value) {
+  return Math.abs(value) < 10 ? String(Number(value.toFixed(2))) : formatCount(Math.round(value));
+}
+
 function metricDetail(comparison, eligible) {
-  const value = (side) => (side.value == null ? "unknown" : formatCount(Math.round(side.value)));
+  const value = (side) => (side.value == null ? "unknown" : formatMetricValue(side.value));
   const spanning = (comparison.excluded_sessions ?? []).filter((row) => row.reason === "session spans the marker timestamp").length;
   const ambiguous = (comparison.excluded_sessions ?? []).length - spanning;
   const dominant = (comparison.data_quality_issues ?? []).filter((issue) => issue.includes("dominates"));

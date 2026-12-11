@@ -1,7 +1,6 @@
 // What the Tokens page shows, derived from the report and the config snapshot. Pure functions with
 // no DOM, so the page, the copied agent prompt and the checks all read the same values.
 import { tokShort, shareLabel } from "./token-format.js";
-import { comparisonPresentation, conditionName } from "./conditions-format.js";
 
 // The three things tokens are spent on, largest first is not assumed: the order is fixed so the
 // bar reads the same on every report. New context is fresh input plus what was written to cache.
@@ -67,151 +66,30 @@ export function startupInventory(config, report) {
   };
 }
 
-// Section 3, "Do problems follow a condition?": the condition comparisons that clear the evidence policy,
-// differ beyond the display band, and have enough problem sessions behind them, across every
-// dimension. A package and the skill it ships usually cover the same sessions, so a name and problem
-// kind appear once, as the package. Rows that go with more problems lead, largest difference first,
-// capped. Each lists the problem sessions behind it with their measured cause, and names a change
-// only when most of those sessions share a measured cause: the condition alone says nothing about
-// why, and heavy work done on purpose (a whole-app audit) goes with big sessions naturally.
-export const MAX_PROBLEM_CONDITIONS = 3;
-// The shared policy computes a percentage from 3 problem sessions a side; that is enough to compare,
-// not enough to point at a condition, so this section waits for more on the side with the problems.
-export const MIN_PROBLEM_SESSIONS = 5;
-const KIND_LABELS = { packages: "Package", skills: "Skill", repo: "Repo", harness: "Harness", model: "Model" };
-const DIMENSION_ORDER = ["packages", "skills", "repo", "harness", "model"];
-const CAUSE_LABELS = {
-  "context-accumulation": "context grew over many turns",
-  "unbounded-bash-output": "large command output",
-  "large-file-read": "large file read",
-  "large-tool-output": "large tool output",
-  "mcp-bundle": "large MCP result",
-  "big-prompt": "large prompt",
-  unknown: "cause not recorded",
-};
+// The page's groups, in the order they render. Hidden actions leave their status group for the
+// Hidden line, whatever their status; the report does not know about hiding.
+export const ACTION_GROUPS = ["todo", "trying", "done", "checked", "not_measured"];
 
-// The key a row is marked "Expected" under: stable across reports for the same condition and problem.
-export function conditionKey(row) {
-  return `${row.dimension}\0${row.value}\0${row.event_kind}`;
+export function groupActions(actions = [], hidden = new Set()) {
+  const groups = Object.fromEntries([...ACTION_GROUPS, "hidden"].map((key) => [key, []]));
+  for (const action of actions) groups[hidden.has(action.kind) ? "hidden" : action.status ?? "checked"]?.push(action);
+  return groups;
 }
 
-// `expected` holds the conditionKey of rows the viewer marked as expected; those leave `more` for
-// `expected`, so they no longer take a place among the rows shown.
-export function problemConditions(report, { expected = new Set() } = {}) {
-  const displayNames = report?.harness_display_names ?? {};
-  const seen = new Set();
-  const waitingKeys = new Set();
-  const more = [];
-  const fewer = [];
-  const marked = [];
-  const rows = [...(report?.conditions?.comparisons ?? [])]
-    .filter((row) => KIND_LABELS[row.dimension])
-    .sort((a, b) => DIMENSION_ORDER.indexOf(a.dimension) - DIMENSION_ORDER.indexOf(b.dimension));
-  for (const row of rows) {
-    const view = comparisonPresentation(row);
-    const merged = row.dimension === "packages" || row.dimension === "skills" ? "resource" : row.dimension;
-    const key = `${merged}\0${row.value}\0${row.event_kind}`;
-    if (view.state === "thin") waitingKeys.add(key);
-    if (view.state !== "more" && view.state !== "fewer") continue;
-    if (seen.has(key)) continue;
-    const problemSide = view.state === "more" ? row.with_affected : row.without_affected;
-    if (problemSide < MIN_PROBLEM_SESSIONS) {
-      waitingKeys.add(key);
-      continue;
-    }
-    seen.add(key);
-    const name = row.dimension === "harness" ? displayNames[row.value] ?? row.value : conditionName(row);
-    const sessions = view.state === "more" ? problemSessions(report, row) : [];
-    const cause = view.state === "more" ? sharedCause(sessions) : null;
-    const entry = {
-      dimension: row.dimension,
-      value: row.value,
-      kind: KIND_LABELS[row.dimension],
-      name,
-      event_kind: row.event_kind,
-      outcome: view.label,
-      counts: `${row.with_affected} vs ${row.without_affected} sessions`,
-      evidence: `${row.with_affected} of ${row.with_condition} sessions with it · ${row.without_affected} of ${row.without_condition} without`,
-      relative_delta: row.relative_delta,
-      sessions,
-      cause,
-      change: cause?.hint ? sentence(cause.hint) : null,
-    };
-    if (view.state === "fewer") fewer.push(entry);
-    else if (expected.has(conditionKey(entry))) marked.push(entry);
-    else more.push(entry);
-  }
-  const bySize = (a, b) => Math.abs(b.relative_delta) - Math.abs(a.relative_delta) || a.name.localeCompare(b.name);
-  return {
-    more: more.sort(bySize).slice(0, MAX_PROBLEM_CONDITIONS),
-    expected: marked.sort(bySize),
-    fewer: fewer.sort(bySize).slice(0, MAX_PROBLEM_CONDITIONS),
-    waiting: waitingKeys.size,
-  };
+// One sentence from the largest action in To do, or one saying nothing stands out.
+export function listHeadline(groups) {
+  const top = groups.todo[0];
+  if (!top) return "Nothing stands out: no change in this report could remove a noticeable share of your tokens.";
+  return `About ${shareLabel(top.share)} of your tokens are at stake in one change: ${lowerFirst(top.title)}.`;
 }
 
-// The sessions with this condition that had this problem, one entry each, from the problem ledger.
-// A session's cause is its first measured one; "unknown" only when none of its problems has one.
-function problemSessions(report, row) {
-  const titles = new Map((report?.sessions ?? []).map((session) => [`${session.harness}\0${session.session_id}`, session.title ?? null]));
-  const bySession = new Map();
-  for (const item of report?.conditions?.ledger ?? []) {
-    if (item.kind !== row.event_kind) continue;
-    if (!item.context?.conditions?.some((condition) => condition.dimension === row.dimension && condition.value === row.value && condition.present)) continue;
-    const key = `${item.harness}\0${item.session_id}`;
-    const cause = problemCause(item);
-    const current = bySession.get(key);
-    if (current && (current.cause !== "unknown" || cause === "unknown")) continue;
-    bySession.set(key, {
-      session_id: item.session_id, harness: item.harness, title: titles.get(key) ?? null,
-      repo: item.repository_label ?? null, ts: item.ts, cause, cause_label: CAUSE_LABELS[cause] ?? cause.replaceAll("-", " "),
-      hint: cause === "unknown" ? null : item.detail ?? null,
-    });
-  }
-  return [...bySession.values()].sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
-}
+const lowerFirst = (text) => (text ? text.charAt(0).toLowerCase() + text.slice(1) : "");
 
-function problemCause(item) {
-  if (item.kind === "spike") return item.cause ?? "unknown";
-  if (item.kind === "loop") return item.tool ? `repeated ${item.tool} calls` : "repeated tool calls";
-  return item.warning_type ? item.warning_type.replaceAll("_", " ") : "unknown";
-}
-
-// The measured cause most of the row's sessions share, with the fix it points to; null when the
-// causes are unknown or split, because then there is nothing specific to change yet.
-function sharedCause(sessions) {
-  const counts = new Map();
-  for (const session of sessions) if (session.cause !== "unknown") counts.set(session.cause, (counts.get(session.cause) ?? 0) + 1);
-  const [cause, count] = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? [];
-  if (!cause || count * 2 < sessions.length) return null;
-  // A hint can open with its own cause ("Large document read — prefer a section-level lookup"); the
-  // row already names the cause, so only the fix after the dash is kept.
-  const hint = sessions.find((session) => session.cause === cause && session.hint)?.hint.split(" — ").at(-1) ?? null;
-  return { cause, label: CAUSE_LABELS[cause] ?? cause.replaceAll("-", " "), count, of: sessions.length, hint };
-}
-
-const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-
-// The line a section 3 row and its prompt entry share.
-export function problemConditionLine(row) {
-  return `${row.kind.toLowerCase()} ${row.name}: ${row.outcome} (${row.evidence})`;
-}
-
-// "2 cause not recorded, 1 large file read": the causes behind a row's sessions, most common first.
-function causeSummary(sessions) {
-  const counts = new Map();
-  for (const session of sessions) counts.set(session.cause_label, (counts.get(session.cause_label) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([label, count]) => `${count} ${label}`).join(", ") || "no sessions recorded";
-}
-
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
-// The text behind "Copy agent prompt": the same composition, actions and conditions the page shows
-// in its first three sections, so the prompt and the page never disagree. `scope` is set on a page
-// scoped to one repo, or to activity outside listed repos: { name, outside, overall }, where
-// `overall` is the all-repos report, or null when it could not be loaded. `expected` holds the
-// section 3 rows the viewer marked as expected, as the page hides them.
-export function buildAgentPrompt(report, harnessNames = [], scope = null, { expected = new Set() } = {}) {
+// The text behind "Copy agent prompt": the token split and the To do and Trying actions the page
+// lists, without the ones the viewer hid, so the prompt and the page never disagree. `scope` is set
+// on a page scoped to one repo, or to activity outside listed repos: { name, outside, overall },
+// where `overall` is the all-repos report, or null when it could not be loaded.
+export function buildAgentPrompt(report, harnessNames = [], scope = null, { hidden = new Set() } = {}) {
   const lines = [];
   const harnesses = harnessNames.length ? harnessNames.join(", ") : "my AI coding agent";
   lines.push(`I track token usage across my AI coding agent sessions (${harnesses}).`);
@@ -219,8 +97,8 @@ export function buildAgentPrompt(report, harnessNames = [], scope = null, { expe
     ? "This report covers only sessions outside my listed repos."
     : `This report covers only my sessions in the repo ${scope.name}.`);
   lines.push("Below is a deterministic report from my own captures. Help me use fewer tokens without");
-  lines.push("slowing my work down: for each recommended change, say exactly what to edit or do, and");
-  lines.push("how I can check afterward that it helped.");
+  lines.push("slowing my work down: for each change, say exactly what to edit or do, and how I can");
+  lines.push("check afterward that it helped.");
   if (scope && !scope.outside) {
     lines.push("Split your recommendations into two lists: changes inside this repo (its instruction");
     lines.push("files, project skills, scripts and tests), and changes to my global setup, which affect");
@@ -238,28 +116,21 @@ export function buildAgentPrompt(report, harnessNames = [], scope = null, { expe
   const startup = report.startup_context;
   if (startup?.median != null) lines.push(`Median startup context: ${tokShort(startup.median)} tokens (${startup.measured_sessions} sessions measured, ${startup.unknown_sessions} unknown).`);
   if (scope) lines.push(...scopeComparison(report, scope));
+  const groups = groupActions(report.insights ?? [], hidden);
   lines.push("");
-  lines.push("=== DO NEXT (ranked by tokens at stake) ===");
-  const actions = report.insights ?? [];
-  if (!actions.length) lines.push("No change clears the reporting floor yet.");
-  actions.forEach((action, index) => {
+  lines.push("=== TO DO (ranked by tokens at stake) ===");
+  if (!groups.todo.length) lines.push("No change clears the reporting floor yet.");
+  groups.todo.forEach((action, index) => {
     lines.push(`${index + 1}. ${action.title} — ~${tokShort(action.tokens_at_stake)} tokens at stake (${shareLabel(action.share)} of all tokens)`);
-    lines.push(`   Lever: ${action.lever}`);
     lines.push(`   Evidence: ${action.evidence}`);
     lines.push(`   Change: ${action.change}`);
+    if (action.note) lines.push(`   ${action.note}`);
   });
-  lines.push("");
-  lines.push("=== DO PROBLEMS FOLLOW A CONDITION? (association only; tasks differ between sessions) ===");
-  const conditions = problemConditions(report, { expected });
-  if (!conditions.more.length && !conditions.fewer.length) lines.push(`Nothing clearly goes with more or fewer problems yet; ${plural(conditions.waiting, "comparison")} ${conditions.waiting === 1 ? "needs" : "need"} more sessions.`);
-  for (const row of conditions.more) {
-    lines.push(`  - ${problemConditionLine(row)}.`);
-    lines.push(row.change
-      ? `    Most of these sessions share a cause (${row.cause.label}, ${row.cause.count} of ${row.cause.of}). To try: ${row.change}.`
-      : `    No shared measured cause (${causeSummary(row.sessions)}). Do not change this condition on this evidence alone; say what to look for in these sessions.`);
+  if (groups.trying.length) {
+    lines.push("");
+    lines.push("=== TRYING (a change is recorded; its sessions are still being collected) ===");
+    for (const action of groups.trying) lines.push(`  - ${action.title}: ${action.attempt?.status?.label ?? "collecting"}`);
   }
-  for (const row of conditions.fewer) lines.push(`  - ${problemConditionLine(row)}.`);
-  if (conditions.expected.length) lines.push(`I marked these as expected (deliberate heavy work), so do not recommend changing them: ${conditions.expected.map((row) => `${row.kind.toLowerCase()} ${row.name}`).join(", ")}.`);
   return lines.join("\n");
 }
 

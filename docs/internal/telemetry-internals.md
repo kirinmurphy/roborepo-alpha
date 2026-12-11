@@ -32,7 +32,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 
 | Invariant | Held by | Enforced by |
 | --- | --- | --- |
-| Correlation only, never causal wording | `buildFinding`, `comparisonPresentation`, `changePresentation` | `telemetry-compare-check`, `telemetry-conditions-presentation-check` |
+| Correlation only, never causal wording | `buildFinding`, `comparisonPresentation`, `changeStatus` | `telemetry-compare-check`, `telemetry-conditions-presentation-check` |
 | Unknown condition data is not absence; known presence is compared only with known absence | `aggregateCondition` cohorts; `unknown_condition` on change comparisons | `telemetry-conditions-matrix-check`, `telemetry-comparison-integrity-check` |
 | Thin evidence never yields a percentage or a direction (minimum cohort, minimum events, 20% display band) | `CONDITIONS_POLICY` in `telemetry-observations.mjs`; both presentation functions | matrix check, presentation check (equal, near-equal and below-floor cases) |
 | Mirrored rows never double-count | `canonicalFlowRows` | `telemetry-conditions-check` (duplicate flows) |
@@ -140,11 +140,41 @@ because a peak also holds the usage of rows that a filter or time window left ou
 
 ### Action ranking
 
-`deriveInsights` builds one candidate per rule that has data, drops candidates below
-`ACTION_MIN_SHARE` of the report's tokens, sorts by `tokens_at_stake`, and keeps `MAX_ACTIONS`. Those
-constants, and the session count and share that fire the long-sessions action, live in
-`telemetry-analysis/policy.mjs`. The Tokens page, `printInsights` and the deeper-read prompt all read
-`report.insights`, so there is one ranking.
+`deriveInsights` (`telemetry-insights.mjs`) builds one action per rule, every time: a rule without
+the data it needs returns its action as unmeasured, with a reason, instead of dropping it. Whether a
+rule has data is read from `report.action_evidence`, counts `analyzeRows` takes from the captures.
+`sizeActions` gives each action its `share` of the report's tokens and a first status: `todo` at or
+above `ACTION_MIN_SHARE` (`telemetry-analysis/policy.mjs`), otherwise `checked`, or `not_measured`.
+The list is sorted by `tokens_at_stake` and not capped.
+
+How each action is sized:
+
+| Action | Tokens at stake |
+| --- | --- |
+| `long_sessions` | Over sessions with a trusted `tokens_per_tool_call`: for each above the median per-call cost, `total_tokens - tool_calls × median` |
+| `startup_context` | `startup_context × model_calls`, summed over sessions that measured both |
+| `oversized_tool_output` | `total_delta` of the spike causes in `OVERSIZED_RESULT_CAUSES` |
+| `document_reads`, `redundant_test_runs`, `repeated_failing_runs` | The waste ledger's `reads`, `testing` and `failing_reruns` categories |
+| `repeated_commands` | `wasted_tokens` summed over the loops |
+
+Status needs the change verdicts, which the conditions report builds after `analyzeRows`, so
+`analyzeTelemetry` calls `attachActionStatus(report)` last. It takes the latest change marker whose
+`action_kind` is the action's kind, and reads that marker's verdict: the `metric_comparison` when the
+action has a `metric`, otherwise the comparison for one of its `watching_kinds`. A collecting
+verdict makes the action `trying`; any other verdict leaves a `note`, and "worked" turns `checked`
+into `done`. A `todo` action stays `todo`, with its note.
+
+`changeStatus` is the one status vocabulary for both kinds of verdict. The conditions report calls it
+for every change comparison and metric comparison it builds, so the page, `printInsights` and the
+copied prompt read `status.label` instead of mapping states themselves. For a metric it checks, in
+order: unknown scope, empty scope, fewer than `minimum_sessions` eligible before, no value before,
+fewer than the minimum after (collecting), no value after; then the relative change against the
+display band. A problem comparison follows the same order on observations, and is "can't judge"
+when `relative_delta` is null. The oracle's comparator never imports it, so the independent check
+stays independent (`telemetry-oracle-core-check`).
+
+The page groups actions by `status`; "Not for me" is a browser-local overlay (`change-list.js`) the
+report does not know about.
 
 ### Scenario matrix
 
@@ -164,10 +194,12 @@ for these small input spaces, not for all telemetry records or browser states:
 
 Known limits, so they are not mistaken for bugs:
 
-- The waste ledger counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess
-  and testing each nominate turns with a token amount, and the largest nomination wins, so category
-  totals add up. The families still use different measurement bases (hook deltas vs.
-  characters/4 for reads), and testing counts only full-suite reruns with no edit since the previous test run.
+- The waste ledger counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess,
+  testing and failing reruns each nominate turns with a token amount, and the largest nomination
+  wins (ties go to the earlier category), so category totals add up. The families still use
+  different measurement bases (hook deltas vs. characters/4 for reads); testing counts only
+  full-suite reruns with no edit since the previous test run, and failing reruns only full-suite runs
+  that failed with the same signature as the failing run before.
 - Token tables skip captures with no token data; the session count includes them.
 - A shell result is linked to its command by session order, because a PreToolUse row carries the
   previous call's result. Parallel calls can misattribute, and a Codex `exec` that ran several kinds
@@ -325,13 +357,13 @@ The `/tokens` page (`portal/tokens/`) is a frameworkless, dependency-free page p
 every 5 seconds. See `docs/internal/portal-architecture.md` for the shared portal architecture
 (loopback bind, mutation-token contract, route dispatch). Telemetry-specific pieces:
 
-- **Page modules** — `app.js` owns setup state, loading, polling and the session dialog. Each
-  section renders from its own module: `where-tokens-go.js`, `do-next.js`,
-  `problem-conditions.js` (section 3), the `conditions-*.js` files for change records, and
-  `explore.js` for the collapsed detail, which also holds `compare-setups.js`'s table.
-  `report-model.js` derives what those modules show (token split, section 3 rows, setup rows,
-  startup inventory, the copied agent prompt) with no DOM, so checks read the same values the page
-  does. On a repo-scoped page the prompt is a function the copy button awaits: it fetches the
+- **Page modules** — `app.js` owns setup state, loading, polling and the session dialog.
+  `change-list.js` renders the headline and the actions grouped by status, and keeps "Not for me" in
+  `localStorage`. Each row is a `<details data-sec-key="action-<kind>">`, so `preserveViewState`
+  keeps it open across refreshes. The collapsed All data holds the `conditions-*.js` change records
+  and comparison cards, and `explore.js`'s findings and tables, including `compare-setups.js`'s.
+  `report-model.js` derives what those modules show (groups, headline, setup rows, startup
+  inventory, the copied agent prompt) with no DOM, so checks read the same values the page does. On a repo-scoped page the prompt is a function the copy button awaits: it fetches the
   unscoped `/api/data` only when copied, so report polling never doubles its requests.
 - **Startup inventory** — package sizes come from the `contextCost` estimate `/api/config` already
   returns for the Agents page; no second estimator. MCP servers are the ones the report saw in use.
