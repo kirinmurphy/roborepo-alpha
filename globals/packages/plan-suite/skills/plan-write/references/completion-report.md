@@ -64,7 +64,7 @@ The response output rules' closing report, with these plan columns:
 | Needs you | Only what must be settled before the next step, each as an action. A decision names its options and a recommendation |
 | Confirm or update | Defaults the run chose that the reader may change, such as a priority or filename prefix |
 | Next step | Each of the command's `nextSteps`, whole and fenced, under its label |
-| Record | The command's `record` (its `Plan doc:` line links the plan), plus one line for each fact the reader needs that no other section shows: `Pull request:` its link, and `Server:` the URL where the project is running, when a server is up |
+| Record | The command's `record` (its `Plan doc:` line links the plan), plus one line for each fact the reader needs that no other section shows: `Pull request:` its link, and `Server:` the URL where the project is running. Leave out a `Plan doc:` or `Server:` line when there is no plan or no running server |
 
 Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.
 Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.
