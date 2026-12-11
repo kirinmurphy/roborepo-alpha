@@ -108,6 +108,18 @@ test("mark as tried records the action and moves its row to Trying", async ({ pa
   await expect(group(page, "To do").locator("[data-title]", { hasText: action.title })).toHaveCount(0);
 });
 
+test("a refused mark as tried says why and can be tried again", async ({ page }) => {
+  await clearHidden(page);
+  const demo = await routeReadyDemo(page);
+  const action = demo.insights.find((entry) => entry.status === "todo");
+  await page.route("**/api/telemetry/markers", (route) => route.fulfill({ status: 400, json: { ok: false, error: "unknown marker action_kind: x" } }));
+  await page.goto("/tokens");
+  const button = row(page, action.title).getByRole("button", { name: `Mark as tried: ${action.title}`, exact: true });
+  await button.click();
+  await expect(row(page, action.title)).toContainText("Could not record the change: unknown marker action_kind: x");
+  await expect(button).toBeEnabled();
+});
+
 test("an opened row stays open when a new report version arrives", async ({ page }) => {
   await clearHidden(page);
   const demo = await routeReadyDemo(page, { versioned: true });

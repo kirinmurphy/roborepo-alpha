@@ -26,8 +26,8 @@ function writeHidden(kinds) {
   }
 }
 
-// `markTried(action)` records a change for that action and resolves once the report is reloaded. `rerender()` paints the
-// list again after a "Not for me" or "Show" click.
+// `markTried(action)` records a change for that action and resolves once the report is reloaded.
+// `rerender()` paints the list again after a "Not for me" or "Show" click.
 export function renderChangeList(data, { config, canRecord, markTried, rerender }) {
   const groups = groupActions(data.insights ?? [], readHidden());
   setText(document, "#changes-headline", listHeadline(groups));
@@ -106,6 +106,8 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
   if (action.attempt) {
     setText(verdict, "[data-verdict-label]", `${action.attempt.title}, ${shortDate(action.attempt.effective_at)}: ${action.attempt.status.label}`);
     setText(verdict, "[data-verdict-detail]", action.attempt.status.detail ?? "");
+    // "worked" and "worse" color the verdict's edge.
+    verdict.classList.add(action.attempt.status.state);
   }
   const hide = row.querySelector("[data-hide]");
   hide.setAttribute("aria-label", `Not for me: ${action.title}`);
