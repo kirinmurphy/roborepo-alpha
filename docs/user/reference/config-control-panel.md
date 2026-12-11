@@ -303,8 +303,8 @@ A package may list `requires: [pkgId, ...]` and `recommends: [pkgId, ...]`:
 
 For example, `plan-suite` (Development Planning Lifecycle) includes `technical-writing`,
 `test-harness`, `implementation-review`, `code-style`, `feature-verification`,
-`response-output`, and `merged-pr-wrapup`, and has nothing
-left to recommend. `technical-writing` includes nothing and recommends `code-style` and
+`response-output`, and `merged-pr-wrapup`, and recommends
+`case-study-pack`. `technical-writing` includes nothing and recommends `code-style` and
 `test-harness`. `react` includes `javascript-typescript`, which includes `code-style`. Turning on
 `plan-suite` turns on its seven included packages; turning off `plan-suite` leaves `code-style` on
 while `javascript-typescript` is still on.
@@ -428,7 +428,7 @@ Personal changes are stored in `~/.roborepo/command-overrides.json` and layered 
 row to `default` removes the personal override and returns to the repo manifest default for that
 behavior or command.
 
-### Guarded delivery, plan, and scratch steps
+### Guarded delivery, plan, scratch, and case study steps
 
 These default-allow behaviors cover the named workflow operations.
 
@@ -438,6 +438,7 @@ These default-allow behaviors cover the named workflow operations.
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |
+| `save-case-study` | `case-study save`. Creates one new file in the folder you set, from a draft in the scratch folder |
 | `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update, or when it shares a shell call with a command that updates the base branch (`delivery update-main`, `delivery wrap-up`, `plans sync-base`) |
 | `run-post-merge-commands` | `delivery post-merge`. Claude asks, and Codex refuses, in the same case, and when it shares a shell call with any other command |
 
@@ -447,11 +448,12 @@ scratch folders past the store's bounds without a prompt. The guarded delivery c
 These commands run outside the shell sandbox, so each one is allowed only because it checks what it
 acts on. Other `roborepo` commands are allowed only when they are read-only and listed by name
 (`telemetry status`, `telemetry report`, `telemetry oracle`, `git inventory`,
-`git worktrees archives`, `git trusted`): a whole namespace such as `roborepo git` is never allowed. The
+`git worktrees archives`, `git trusted`, `case-study where`): a whole namespace such as `roborepo git` is never allowed. The
 `discard-local-data` behavior prompts for the three that erase data or remove a worktree:
 `telemetry disable`, `telemetry purge`, and `git worktrees discard`. `mutate-harness-config` prompts
 for `git trust` and `git untrust`, which run outside the sandbox and decide whether agent Git
-commands may run a repo's own hooks.
+commands may run a repo's own hooks, and for `case-study config`, which decides where `case-study save`
+may write.
 The lifecycle commands retain their transition, synchronization, and process guards. The plan-store
 allow covers shell invocation. The archive and close skills still require their workflow approvals. Raw fetch and GitHub commands follow their
 existing policies: the prompts for `gh pr edit` and `gh pr ready`, and the denials for `gh pr merge`,

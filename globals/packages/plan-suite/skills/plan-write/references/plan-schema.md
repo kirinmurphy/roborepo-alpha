@@ -59,6 +59,9 @@ Rules:
   checkouts have no administrative name and cannot be named here. `/plan-execute` records it with
   the start transition when implementation begins in a linked worktree; see "Worktree association"
   below.
+- `case_study`: optional, `write` or `skip`. Only `case_study: write` has `/plan-close` write a case
+  study about the plan; `skip` or no line means none. `/plan-promote` sets it when the session lists
+  `case-study`. Set it by hand only when the user asks.
 
 ## Worktree association
 

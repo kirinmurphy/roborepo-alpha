@@ -29,8 +29,9 @@ try {
   const out = run("package", "enable", "plan-suite");
   assert.deepEqual(roots(), ["plan-suite"], "only plan-suite is recorded as a selection");
   for (const id of REQUIRED) assert.equal(status(id).status, "enabled", `${id} is on through plan-suite`);
-  // Everything plan-suite and what it includes recommend, it already includes.
-  assert.doesNotMatch(out, /recommended \(not enabled\)/, "plan-suite has nothing left to recommend");
+  // Everything else plan-suite and what it includes recommend, it already includes.
+  assert.match(out, /recommended \(not enabled\): case-study-pack(?![\w,-])/, "case-study-pack is plan-suite's one recommendation");
+  assert.equal(status("case-study-pack").enabled, false, "a recommendation is offered, never turned on");
   assert.equal(status("javascript-typescript").enabled, false, "javascript-typescript is neither included nor turned on");
 
   // What plan-suite includes leaves with it.

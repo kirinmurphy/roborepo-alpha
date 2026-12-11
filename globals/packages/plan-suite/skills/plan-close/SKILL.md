@@ -85,7 +85,7 @@ closure commit. The assigned worktree may already be gone; that is normal after 
 For an already closed plan, run the post-merge commands again, then resume only step 10. Both are
 safe to rerun. Each wrap-up step whose work is already done reports `skipped`, including a worktree that is already gone and a
 branch retirement an earlier removal left pending. Do not remove a branch by hand. Report any guard
-that keeps the worktree or branch without undoing the closed result, then continue to step 11.
+that keeps the worktree or branch without undoing the closed result, then continue to steps 11 and 12.
 
 For a plan still in `review/`, resume verification of the remaining requirements. Reuse matching
 landing evidence as described in step 7; a previous refusal does not grant approval or make a
@@ -101,10 +101,12 @@ Load these as the Load when column says; do not wait to be asked for them by nam
 | `test-harness` | requires | **Always**: step 1 selects and runs the checks the verdict rests on | Test selection, and whether a failing or missing test is relevant to the plan |
 | `technical-writing` | requires | **Always**: every close writes the completion summary and `## Verification` | Section content and reader clarity |
 | `merged-pr-wrapup` | requires | **Always**: the first two sections, step 8, and step 10 follow it | The close order, how to read each refusal, the rules for settling a post-merge check, and the safe-to-archive line |
+| `case-study` | recommends | The session lists `case-study`, at `### 12. Write the case study` | The article's rules, and its "Called from `/plan-close`" section |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
-a `recommends` row whose skill the session does not list is skipped and named once in the final report.
-Never ask the user to enable a package.
+a row whose condition does not match is skipped without a mention. The `case-study` row's condition
+includes the session listing the skill, so a session without it says nothing about it. Never ask the
+user to enable a package.
 
 ## Workflow
 
@@ -349,6 +351,36 @@ plan's lifecycle or blocker fields, or message another chat. A refused closure d
 the dependency chain. Cleanup guards do not erase a committed closure; report them separately
 from follow-up readiness.
 
+### 12. Write the case study
+
+Only when the session lists `case-study`; otherwise the workflow ended at step 11, and the report says
+nothing about case studies. Run it after a successful closure, including an already-closed retry,
+never for a refused or archived plan. The plan is already closed: nothing here blocks or undoes that,
+and a failure is one line in the report. Ask the user nothing.
+
+Stop at the first row that matches, and report its line:
+
+| Check | Line to report |
+| --- | --- |
+| The plan's frontmatter has `case_study: skip` | The plan is marked for no case study |
+| The plan's frontmatter does not have `case_study: write` | The plan was not marked for a case study; to write one, add `case_study: write` with `roborepo plans save` and rerun `/plan-close` |
+| `roborepo case-study where <plan-id> --json` prints a `saved` entry | The path of the existing case study |
+| It prints `ok: false` | Its `reason`, and its `command` when it prints one |
+
+Then, from the primary checkout:
+
+1. Run `roborepo scratch <scratch>`, with the `scratch` name `where` printed: it is the same on every
+   retry for this repo and plan, and no other repo's. A `case-study.md` in the folder it prints is a finished
+   article that an earlier run could not save: skip step 2 and run
+   `roborepo case-study save <plan-id> <folder>/case-study.md --json` yourself.
+2. Otherwise start one helper, a subagent with a fresh context, because the article's validator loop
+   can run ten passes. Without a subagent interface, do its work in this session. Tell it to load
+   `case-study` and follow "Called from `/plan-close`", and give it the plan id, the absorbing commit
+   from the plan's `## Verification`, the primary checkout, the scratch folder, and the `anonymize`
+   value `where` printed. It saves the article and returns only the outcome.
+3. Report the outcome as Final Report describes. Never write into the case study folder by other
+   means, retry a refused save outside the sandbox, or commit the saved file.
+
 ## Refusal and blocker reporting
 
 When any remaining issue prevents closure, stop and report every issue explicitly. Do not report
@@ -394,6 +426,13 @@ the action that resolves it. For a closure that was already committed, say so an
 cleanup that still needs attention. Use the current dependency state when naming a follow-up.
 Describe reused evidence as historical when it matters.
 
+When step 12 ran, its result is one line under Record: the saved path, noting that the file is not
+committed, or why there is none. An article that never passed its validator is reported with the
+draft's path and what remained, and any refused save with its `reason` and the draft's path. When the
+save printed `status: write-refused`, as it does in Codex, add its `command`, fenced, as the last item
+under Next step, labelled "Save the case study", and say that the draft is deleted 14 days after its
+last change. None of these goes under Needs you.
+
 ## Boundaries
 
 Do not:
@@ -408,4 +447,5 @@ Do not:
 - expand implementation beyond the selected plan's scope or silently decide a material design tradeoff;
 - merge anything except the fast-forward of the local base branch in the first step, or push,
   delete branches, or remove worktrees by hand;
+- read, commit, or push in the repository a case study is saved into;
 - close more than the one named plan.

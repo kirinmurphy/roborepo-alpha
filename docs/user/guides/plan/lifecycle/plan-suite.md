@@ -492,7 +492,9 @@ closes only a plan in `review/`. In order, it:
    command `/quick-change-close` runs: it rechecks landing and CI, stops the dev servers still running
    in the worktree, deletes the plan's branch on the remote, and removes the worktree and local branch
    without a recovery copy when preservation is proven. Files Git never tracked move to a scratch folder deleted 14 days after its last change;
-   tracked edits that never reached the base keep the worktree.
+   tracked edits that never reached the base keep the worktree;
+10. with the case-study skill turned on, writes a case study about each plan marked
+    `case_study: write` and saves it in the folder you set. See [Case studies](#case-studies).
 
 Landing is scanned once. The first check walks the base branch's history for the commit that
 absorbed the branch; after that, `roborepo plans landed`, `roborepo plans close`, and the plan's
@@ -515,6 +517,38 @@ and the wrap-up without another closure commit; each wrap-up step whose work is 
 copies are named with `roborepo git worktrees legacy-recovery` for a separate review. See
 [worktree cleanup](../../../reference/repositories.md#worktree-states-and-cleanup) for the removal
 guards, and the [CLI reference](../../../reference/roborepo-cli.md) for each wrap-up step.
+
+### Case studies
+
+Turn on the `case-study-pack` package and set a folder once, where `{repo}` becomes the repo's name:
+
+```sh
+roborepo case-study config --destination "~/notes/content/posts/{repo}"
+```
+
+Not every plan deserves an article. When the skill is on, `/plan-promote` marks each plan it prepares
+with `case_study: write` when the plan centres on a design decision between real alternatives, and
+`case_study: skip` for fixes, renames, small features, and other local changes. Its report shows the
+choice under Confirm or update, so you can flip it. Quick changes never get one, because only
+`/plan-close` writes them.
+
+From then on, `/plan-close` on a plan marked `write` ends by writing the article in a scratch folder, checking it against the
+skill's rules, and copying the finished file into your folder. The close report names the file. It is
+not committed, so you read it before publishing. Articles hide the project's name unless you turn
+that off for the repo.
+
+| Situation | What happens |
+| --- | --- |
+| The skill is off | Nothing, and the report does not mention it |
+| No folder is set | No article; the report gives the command that sets one |
+| The plan is marked `case_study: skip` | No article; the report says so |
+| The plan has no `case_study` line, including plans prepared before the skill was on | No article; the report says how to mark it |
+| The plan already has a saved case study | No second one; the report gives its path |
+| Codex | Its sandbox cannot write your folder, so the report gives one command to paste into your terminal. The draft is deleted 14 days after its last change |
+
+The plan is already closed when this runs, so a failure here never undoes the close. See the
+[CLI reference](../../../reference/roborepo-cli.md#case-studies) for one repo's own folder and what
+the save refuses.
 
 ## `/plan-archive`
 
@@ -606,6 +640,7 @@ Suite commands load helper skills, each from its own package. The suite declares
 | Package | Relationship | What it means for you |
 | --- | --- | --- |
 | `technical-writing`, `test-harness`, `implementation-review`, `code-style`, `feature-verification`, `response-output`, `merged-pr-wrapup` | Included | Enabling `plan-suite` turns them on, and they stay on while it is on |
+| `case-study-pack` | Recommended | Enabling `plan-suite` offers it and never turns it on for you. With it on, `/plan-promote` marks which plans get [case studies](#case-studies), and `/plan-close` writes them |
 
 `implementation-review` holds the review rubric that `/plan-execute`, `/plan-review`, and
 `/plan-close` share. It has no toggle or command of its own: the Agents page lists it under
@@ -613,7 +648,7 @@ Suite commands load helper skills, each from its own package. The suite declares
 `merged-pr-wrapup` is the same kind of package: the post-merge steps and cleanup
 `/plan-close` and `/quick-change-close` share.
 
-The suite recommends nothing beyond what it includes. Each command loads its helper skills at fixed
+Each command loads its helper skills at fixed
 points: before its first step, or at a named step when that step's stated condition holds:
 
 | Command | Loads before its first step | Loads at a named step |
@@ -622,7 +657,7 @@ points: before its first step, or at a named step when that step's stated condit
 | `/plan-promote` | `technical-writing`, `test-harness`, `code-style` | — |
 | `/plan-execute` | `implementation-review`, `test-harness`, `code-style`, `feature-verification` | — |
 | `/plan-review` | `implementation-review`, `test-harness`, `code-style` | `technical-writing`, when a fix edits requirements, design, or explanatory prose |
-| `/plan-close` | `implementation-review`, `test-harness`, `technical-writing`, `merged-pr-wrapup` | — |
+| `/plan-close` | `implementation-review`, `test-harness`, `technical-writing`, `merged-pr-wrapup` | `case-study`, at the last step, when the session lists it |
 | `/plan-archive` | `technical-writing` | — |
 
 Each command's `SKILL.md` opens its workflow with a `Load first` line naming the first column, and
@@ -711,6 +746,9 @@ worktree:
 Leave `worktree:` empty. `/plan-execute` fills it with the linked worktree's Git administrative name
 when implementation begins, which lets Home show the plan as that worktree's row. See
 [Worktree association](../../../reference/plans-portal.md#worktree-association).
+
+`case_study: write` has `/plan-close` write a [case study](#case-studies) about the plan; `skip` or no
+line means none. `/plan-promote` sets it when the case-study skill is on.
 
 Use Markdown checkboxes for executable work:
 

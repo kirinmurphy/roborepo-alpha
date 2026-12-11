@@ -48,7 +48,7 @@ assert.ok(!claude.allow.includes("Bash(roborepo plans:*)"));
 // flag, so the sandbox exclusion list stands in for "runs outside the sandbox". An allow rule and
 // an excluded entry overlap when either is a prefix of the other: `roborepo git` over
 // `git worktrees` let `git worktrees discard` run unprompted, and `plans` covers `plans sync-base`.
-const GUARDED_BEHAVIORS = new Set(["plan-store-commands", "plan-lifecycle", "guarded-delivery", "check-github-identity"]);
+const GUARDED_BEHAVIORS = new Set(["plan-store-commands", "plan-lifecycle", "guarded-delivery", "check-github-identity", "save-case-study"]);
 // The skill, config, workspace, package dev, and dev checks print a report and write nothing; each
 // writing form either has another verb or lacks the `--check` that follows the verb directly.
 const REVIEWED_READ_ONLY = new Set([
@@ -153,6 +153,19 @@ assert.ok(codex.includes('pattern=["roborepo", "git", "trusted"], decision="allo
 for (const command of ["roborepo git trusted", "roborepo telemetry status", "roborepo telemetry report", "roborepo git inventory", "roborepo plans validate", "roborepo plans repair", "roborepo plans sync-base"]) {
   assert.ok(claude.allow.includes(`Bash(${command}:*)`), `${command} stays allowed`);
 }
+
+// Saving a case study runs without a prompt; choosing the folder it is saved in asks.
+for (const [command, bucket, decision] of [
+  ["roborepo case-study where", "allow", "allow"],
+  ["roborepo case-study save", "allow", "allow"],
+  ["roborepo case-study config", "ask", "prompt"],
+]) {
+  assert.ok(claude[bucket].includes(`Bash(${command}:*)`), `Claude: ${command} is ${bucket}`);
+  assert.ok(codex.includes(`pattern=${JSON.stringify(command.split(" ")).replaceAll(",", ", ")}, decision="${decision}"`), `Codex: ${command} is ${decision}`);
+}
+assert.ok(!claude.allow.includes("Bash(roborepo case-study:*)"), "the case-study namespace is not allowed as a whole");
+assert.deepEqual(ROBOREPO_UNSANDBOXED_SUBCOMMANDS.filter((entry) => entry.startsWith("case-study")), ["case-study save", "case-study config"],
+  "case-study where stays in the sandbox");
 
 // A personal command rule is written into each harness's own rule format, so a token that would
 // widen the rule (`*`) or end the string it is written into (a quote, a backslash, a control
