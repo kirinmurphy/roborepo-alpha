@@ -582,6 +582,7 @@ Phase 3: page
 - Validation pass 2 at 028c4e3e (fresh-context subagent): 1 blocking and 2 actionable findings
 - Validation pass 3 at f5869d7a (fresh-context subagent): 1 actionable finding
 - Validation: clean on pass 4 at a5715659 (fresh-context subagent)
+- After the clean pass, the base merge (512022dd) and review-comment fixes (bd0dc558) were not revalidated by the loop; CI passed at bd0dc558 (ubuntu, macos, windows-installer)
 
 ## Not tested
 
