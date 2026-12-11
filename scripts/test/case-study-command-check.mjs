@@ -6,6 +6,7 @@
 // its behavior is checked through runCaseStudy with a temporary home; the real CLI is used for what
 // the environment must not change.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { runCaseStudy } from "../cli/case-study.mjs";
@@ -185,6 +186,24 @@ try {
   fs.symlinkSync(home, linkedHome);
   setFolder("~/notes/posts/via-home");
   assert.equal(runCaseStudy(["where"], { stateRoot, home: linkedHome, cwd: repo }).ok, true, "a linked home is accepted");
+
+  // ---- saves in separate processes at once: one article per plan, and every entry kept
+  const concurrent = path.join(home, "notes", "concurrent");
+  setFolder(concurrent);
+  const saveModule = new URL("../cli/case-study.mjs", import.meta.url).href;
+  const saveInChild = (planId, file) => new Promise((resolve, reject) => {
+    const script = `import { runCaseStudy } from ${JSON.stringify(saveModule)};
+      process.stdout.write(JSON.stringify(runCaseStudy(["save", ${JSON.stringify(planId)}, ${JSON.stringify(file)}], { stateRoot: ${JSON.stringify(stateRoot)}, home: ${JSON.stringify(home)}, cwd: ${JSON.stringify(repo)} })));`;
+    execFile(process.execPath, ["--input-type=module", "-e", script], (error, stdout) => (error ? reject(error) : resolve(JSON.parse(stdout))));
+  });
+  const drafts = ["Race One", "Race Two", "Race Three", "Race Four"].map((title, i) => draft(`race-${i}.md`, `# ${title}\n`));
+  const results = await Promise.all([saveInChild("race001", drafts[0]), saveInChild("race001", drafts[1]), saveInChild("race002", drafts[2]), saveInChild("race003", drafts[3])]);
+  assert.equal(results.slice(0, 2).filter((report) => report.ok).length, 1, "two saves of one plan: exactly one succeeds");
+  assert.match(results.slice(0, 2).find((report) => !report.ok).reason, /already has a case study/);
+  assert.ok(results.slice(2).every((report) => report.ok), "saves of other plans succeed");
+  assert.deepEqual(ledger().map((entry) => entry.planId).filter((id) => id.startsWith("race")).sort(), ["race001", "race002", "race003"], "no entry is lost");
+  assert.equal(files(concurrent).length, 3, "one article per plan");
+  assert.ok(!fs.existsSync(path.join(stateRoot, "case-study", "save.lock")), "the lock is released");
 
   // ---- a failed ledger write leaves no article, and no folder it made
   const fresh = path.join(posts, "fresh");

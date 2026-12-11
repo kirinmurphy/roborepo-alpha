@@ -13,8 +13,8 @@
 //
 // This is not a dependency lockfile: it records provenance for reproducibility, nothing more.
 import { packageLockPath, writeJsonStateAtomic } from "./state-paths.mjs";
+import { acquireExclusiveLock, releaseExclusiveLock } from "./exclusive-lock.mjs";
 import fs from "node:fs";
-import path from "node:path";
 
 export const LOCK_SCHEMA_VERSION = 1;
 // The content-hash format hashPackageTree writes. The lock refuses an integrity value in any other
@@ -127,16 +127,17 @@ export function removeLockRecord(packageId) {
 // outer hold, and an async `fn` keeps the lock until its promise settles.
 let heldDepth = 0;
 const WAIT_MS = 10_000;
-const POLL_MS = 20;
 
 export function withPackageLock(fn, { lockPath = `${packageLockPath}.lock`, waitMs = WAIT_MS } = {}) {
   if (heldDepth > 0) return fn();
-  const handle = acquireLock(lockPath, waitMs);
+  const handle = acquireExclusiveLock(lockPath, waitMs);
+  if (handle == null) {
+    throw new PackageLockError(`the package lock is held by another RoboRepo process (${lockPath}); try again when it finishes`);
+  }
   heldDepth += 1;
   const release = () => {
     heldDepth -= 1;
-    fs.closeSync(handle);
-    fs.rmSync(lockPath, { force: true });
+    releaseExclusiveLock(handle, lockPath);
   };
   let result;
   try {
@@ -150,73 +151,3 @@ export function withPackageLock(fn, { lockPath = `${packageLockPath}.lock`, wait
   return result;
 }
 
-function acquireLock(lockPath, waitMs) {
-  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-  const deadline = Date.now() + waitMs;
-  while (true) {
-    let handle = openExclusive(lockPath);
-    if (handle == null && staleLock(lockPath)) handle = takeOverStaleLock(lockPath);
-    if (handle != null) {
-      fs.writeSync(handle, `${process.pid}\n`);
-      return handle;
-    }
-    if (Date.now() >= deadline) {
-      throw new PackageLockError(`the package lock is held by another RoboRepo process (${lockPath}); try again when it finishes`);
-    }
-    sleepSync(POLL_MS);
-  }
-}
-
-// Recheck under an exclusive marker so two contenders cannot both remove the stale file, one of
-// them deleting the lock the other has just created.
-function takeOverStaleLock(lockPath) {
-  const marker = `${lockPath}.recover`;
-  const claim = openExclusive(marker);
-  if (claim == null) return null;
-  try {
-    if (staleLock(lockPath)) fs.rmSync(lockPath, { force: true });
-  } finally {
-    fs.closeSync(claim);
-    fs.rmSync(marker, { force: true });
-  }
-  return openExclusive(lockPath);
-}
-
-function openExclusive(file) {
-  try {
-    return fs.openSync(file, "wx");
-  } catch (err) {
-    if (err?.code === "EEXIST") return null;
-    throw err;
-  }
-}
-
-// Only a recorded pid with no live process is stale: an empty file may belong to a process that
-// has created it and not yet written its pid.
-function staleLock(file) {
-  let handle;
-  try {
-    handle = fs.openSync(file, "r");
-    const pid = Number.parseInt(fs.readFileSync(handle, "utf8"), 10);
-    if (!Number.isInteger(pid) || pid <= 0) return false;
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch (err) {
-      if (err.code !== "ESRCH") return false;
-    }
-    // Compare with the inode still held open, so a lock recreated meanwhile is not removed.
-    const observed = fs.fstatSync(handle);
-    const current = fs.lstatSync(file);
-    return observed.dev === current.dev && observed.ino === current.ino;
-  } catch {
-    return false;
-  } finally {
-    if (handle != null) fs.closeSync(handle);
-  }
-}
-
-const sleepCell = new Int32Array(new SharedArrayBuffer(4));
-function sleepSync(ms) {
-  Atomics.wait(sleepCell, 0, 0, ms);
-}

@@ -13,8 +13,8 @@ export function findSavedCaseStudy(stateRoot, { repositoryId, planId }) {
     .find((entry) => entry.planId === planId && entry.repositoryId === repositoryId) ?? null;
 }
 
-// Not locked: two saves in the same instant can lose one entry, and the cost is one extra article if
-// that plan's close is ever run again.
+// Reads, adds, and rewrites the whole ledger: the caller holds the save lock, so no other save
+// rewrites it in between.
 export function recordSavedCaseStudy(stateRoot, entry) {
   const ledger = readLedger(stateRoot);
   writeStateFile(ledgerPathFor(stateRoot), { ...ledger, saved: [...ledger.saved, entry] });

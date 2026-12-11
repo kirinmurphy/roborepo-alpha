@@ -5,10 +5,29 @@ import fs from "node:fs";
 import path from "node:path";
 import { caseStudyFilename } from "./filename.mjs";
 import { findSavedCaseStudy, recordSavedCaseStudy } from "./ledger.mjs";
+import { caseStudyStatePath } from "./state-file.mjs";
+import { acquireExclusiveLock, releaseExclusiveLock } from "../../scripts/cli/exclusive-lock.mjs";
+
+const LOCK_WAIT_MS = 10_000;
 
 // Returns the ledger entry. When any step fails, it removes what it created and throws; an error
 // from the operating system keeps its `code`.
-export function saveCaseStudy({ stateRoot, home, repositoryId, planId, destination, markdown, now = new Date() }) {
+//
+// One save at a time, from the duplicate check through the ledger entry: two saves of the same
+// plan would otherwise both pass the check and each leave an article, and two saves of any plans
+// would each rewrite the ledger from the same snapshot and drop the other's entry.
+export function saveCaseStudy(options) {
+  const lockPath = caseStudyStatePath(options.stateRoot, "save.lock");
+  const handle = acquireExclusiveLock(lockPath, LOCK_WAIT_MS);
+  if (handle == null) throw new Error(`Another case study save is running (${lockPath}); try again when it finishes`);
+  try {
+    return saveLocked(options);
+  } finally {
+    releaseExclusiveLock(handle, lockPath);
+  }
+}
+
+function saveLocked({ stateRoot, home, repositoryId, planId, destination, markdown, now = new Date() }) {
   const existing = findSavedCaseStudy(stateRoot, { repositoryId, planId });
   if (existing) throw new Error(`Plan ${planId} already has a case study: ${existing.path}`);
   const target = path.join(destination, caseStudyFilename(markdown));
