@@ -24,7 +24,7 @@ export function spikeCause(event) {
   if ((event.prompt?.chars ?? 0) >= BIG_PROMPT_CHARS) return BIG_PROMPT_CAUSE;
   // Delta is large but no oversized result or prompt: context is accumulating across many turns.
   // Check the transcript to see which earlier turns are still inflating the window.
-  return { cause: "context-accumulation", hint: "context growing through many turns — use /compact or start a fresh session" };
+  return { cause: "context-accumulation", hint: "context growing through many turns — compact the conversation or start a fresh session" };
 }
 
 const BIG_PROMPT_CHARS = 8_000;

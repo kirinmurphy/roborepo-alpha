@@ -18,6 +18,7 @@ for (const source of [
   'import { normalizeObservations } from "./telemetry-observations.mjs";',
   'export { x } from "./telemetry-conditions.mjs";',
   'import "../../portal/tokens/conditions-format.js";',
+  'import { changeStatus } from "./telemetry-insights.mjs";',
   'import { x } from "./telemetry-oracle-compare.mjs";',
   'import { x } from "./shared-analysis.mjs";',
   'import { x } from /* explanation */ "./telemetry-metrics.mjs";',
@@ -30,7 +31,7 @@ for (const name of modules) {
 }
 for (const path of ["./telemetry-oracle-check.mjs", "../cli/telemetry-oracle-compare.mjs"]) {
   const comparator = fs.readFileSync(new URL(path, import.meta.url), "utf8");
-  assert.doesNotMatch(comparator, /conditions-format|comparisonPresentation|changePresentation/,
+  assert.doesNotMatch(comparator, /conditions-format|comparisonPresentation|telemetry-insights|changeStatus/,
     "Comparators check analytics directly; presentation has its own focused checks");
 }
 

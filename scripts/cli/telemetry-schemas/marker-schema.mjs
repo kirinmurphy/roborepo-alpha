@@ -11,12 +11,19 @@ export const TASK_CATEGORIES = new Set([
   "dependency-configuration", "investigation", "unknown",
 ]);
 export const TASK_CATEGORY_SOURCES = new Set(["explicit", "inferred"]);
+// The Tokens page's actions; a change marked as tried from one names it, so the action's status can
+// find the change. The rules that produce them live in telemetry-insights.mjs.
+export const ACTION_KINDS = new Set([
+  "long_sessions", "startup_context", "oversized_tool_output", "document_reads", "repeated_commands",
+  "redundant_test_runs", "repeated_failing_runs",
+]);
 
 const ALLOWED_FIELDS = [
   "schema", "marker_id", "ts", "type", "title", "description", "repo", "branch", "sha",
   "config_snapshot_id", "packages", "skills", "tags", "metric", "expected_direction",
   "supersedes", "session_id", "phase", "status",
   "task_category", "task_category_source", "task_scale", "effective_at", "repository_id", "scope", "watching_kinds", "finding_id",
+  "action_kind",
 ];
 
 const TASK_SCALE_FIELDS = ["files_touched", "directories_touched", "insertions", "deletions", "cross_cutting", "surface"];
@@ -85,6 +92,7 @@ export function validateMarker(marker) {
   validateStringArray(marker.watching_kinds, "marker watching_kinds");
   if (!Array.isArray(marker.watching_kinds) || marker.watching_kinds.some((kind) => !["spike", "loop", "read-warning", "over-testing"].includes(kind))) throw new Error("invalid watching_kinds");
   if (marker.finding_id != null && typeof marker.finding_id !== "string") throw new Error("finding_id must be a string");
+  if (marker.action_kind != null && !ACTION_KINDS.has(marker.action_kind)) throw new Error(`unknown marker action_kind: ${marker.action_kind}`);
   return marker;
 }
 

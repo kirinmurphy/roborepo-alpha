@@ -1,147 +1,315 @@
-// Turns the report's facts into the short list of changes worth making, ranked by how many tokens
-// each could plausibly remove. Pure function over the report object (no I/O), shared by the Tokens
-// page and the command-line report so both name the same actions in the same order.
+// Turns the report's facts into the changes worth making, each sized by how many tokens it could
+// plausibly remove and given a status. Pure functions over the report object (no I/O), shared by
+// the Tokens page and the command-line report so both name the same actions with the same status.
 //
 // Each action carries:
-//   kind             stable rule id
-//   lever            which thing the reader can change (what loads every call, session length,
-//                    or tool output)
-//   title            the change, as an instruction
-//   tokens_at_stake  tokens the change could plausibly remove; the ranking value
-//   share            tokens_at_stake as a share of the report's tokens
-//   evidence         the numbers behind it
-//   change           what to do
-//   watching_kinds   the problem kinds a recorded change should watch, for "Mark as tried"
+//   kind               stable rule id (ACTION_KINDS in the marker schema)
+//   lever              which thing the reader can change
+//   title              the change, as an instruction
+//   tokens_at_stake    tokens the change could plausibly remove; the ranking value
+//   share              tokens_at_stake as a share of the report's tokens
+//   measured           whether the rule had the data it needs; unmeasured_reason says what is missing
+//   evidence           the numbers behind it
+//   change             what to do
+//   metric             the registered metric a tried change is judged by, or null
+//   watching_kinds     the problem kinds a tried change is judged by when it has no metric
+//   status             todo | trying | done | checked | not_measured
+//   attempt            the latest change marked as tried for this action, with its verdict status
+//   note               a returned action's last verdict, such as "Tried Dec 3: no clear change"
 //
-// An action is a candidate only when its own rule has data; candidates below the floor are dropped
-// and the rest are capped, so a thin report shows fewer actions rather than weak ones.
+// The figures are not additive: the test and read actions size through the waste ledger, which
+// counts a capture once among them, but spikes and loops size from their own detectors.
 
 import { formatCount } from "./telemetry-format.mjs";
 import { OVERSIZED_RESULT_CAUSES } from "./telemetry-analysis/spikes.mjs";
-import { MAX_ACTIONS, ACTION_MIN_SHARE, LONG_SESSION_COUNT, LONG_SESSION_SHARE } from "./telemetry-analysis/policy.mjs";
+import { ACTION_MIN_SHARE } from "./telemetry-analysis/policy.mjs";
 
 export const LEVERS = Object.freeze({
   startup: "What loads on every model call",
   session: "How long a session runs",
   output: "What tool output enters context",
+  testing: "How tests are run",
+});
+
+export const STATUS_LABELS = Object.freeze({
+  todo: "To do", trying: "Trying", done: "Done", checked: "Checked, nothing to do", not_measured: "Not measured yet",
 });
 
 export function deriveInsights(report) {
   if (!report || !report.capture_count) return [];
   const periodTokens = report.composition?.all?.total ?? 0;
   if (!(periodTokens > 0)) return [];
-  return rankActions(candidateActions(report), periodTokens);
+  return sizeActions(candidateActions(report), periodTokens);
 }
 
-export function rankActions(candidates, periodTokens) {
+// Every action keeps its place in the list: the floor decides between To do and Checked, and a
+// rule without data reads Not measured. Largest first.
+export function sizeActions(candidates, periodTokens) {
   return candidates
-    .filter((action) => action.tokens_at_stake > 0 && action.tokens_at_stake / periodTokens >= ACTION_MIN_SHARE)
-    .sort((a, b) => b.tokens_at_stake - a.tokens_at_stake || a.kind.localeCompare(b.kind))
-    .slice(0, MAX_ACTIONS)
-    .map((action) => ({ ...action, share: action.tokens_at_stake / periodTokens }));
+    .map((action) => {
+      const share = action.tokens_at_stake / periodTokens;
+      const status = !action.measured ? "not_measured" : action.tokens_at_stake > 0 && share >= ACTION_MIN_SHARE ? "todo" : "checked";
+      return { ...action, share, status, attempt: null, note: null };
+    })
+    .sort((a, b) => b.tokens_at_stake - a.tokens_at_stake || a.kind.localeCompare(b.kind));
 }
 
 function candidateActions(report) {
+  const evidence = report.action_evidence ?? {};
   return [
     longSessions(report),
     startupContext(report),
-    oversizedToolOutput(report),
-    documentReads(report),
-    repeatedCommands(report),
-    redundantTestRuns(report),
-  ].filter(Boolean);
+    oversizedToolOutput(report, evidence),
+    documentReads(report, evidence),
+    repeatedCommands(report, evidence),
+    redundantTestRuns(report, evidence),
+    repeatedFailingRuns(report, evidence),
+  ];
 }
 
+function action(fields) {
+  return { metric: null, watching_kinds: [], measured: true, unmeasured_reason: null, ...fields };
+}
+
+function unmeasured(fields, reason) {
+  return action({ ...fields, tokens_at_stake: 0, measured: false, unmeasured_reason: reason, evidence: reason });
+}
+
+// The cost of each step above the typical session's: for each session whose tokens per tool call
+// is above the median across sessions, its tool calls times the amount above. A session whose
+// tool-call count cannot be trusted (tokens_per_tool_call is null) enters neither the median nor
+// the sum.
 function longSessions(report) {
-  const concentration = report.composition?.concentration;
-  // With no more sessions than the group size, "the largest sessions" is every session.
-  if (!concentration || concentration.sessions <= LONG_SESSION_COUNT || concentration.largest_share <= LONG_SESSION_SHARE) return null;
-  return {
-    kind: "long_sessions",
-    lever: LEVERS.session,
-    title: "Split or compact long sessions",
-    tokens_at_stake: concentration.excess_over_median,
-    evidence: `The ${concentration.largest_count} largest of ${formatCount(concentration.sessions)} sessions hold ${percent(concentration.largest_share)}% of all tokens; the median session used ${formatCount(concentration.median_session_tokens)}.`,
-    change: "Compact, or start a fresh session for each task, before a session grows far past the typical size.",
-    watching_kinds: ["spike"],
+  const base = {
+    kind: "long_sessions", lever: LEVERS.session, title: "Compact or hand off before each step gets expensive",
+    change: "Compact, or hand the task to a fresh session, once each step costs far more than in a typical session.",
+    metric: "tokens.per_tool_call",
   };
+  const trusted = (report.sessions || []).filter((session) => session.tokens_per_tool_call != null);
+  if (!trusted.length) return unmeasured(base, "No session has a tool-call count that can be trusted yet.");
+  const typical = median(trusted.map((session) => session.total_tokens / session.tool_calls));
+  const above = trusted.filter((session) => session.total_tokens / session.tool_calls > typical);
+  const tokens = Math.round(above.reduce((sum, session) => sum + session.total_tokens - session.tool_calls * typical, 0));
+  const dearest = Math.max(...trusted.map((session) => session.tokens_per_tool_call));
+  return action({
+    ...base,
+    tokens_at_stake: tokens,
+    evidence: above.length
+      ? `${formatCount(above.length)} of ${formatCount(trusted.length)} sessions cost more per tool call than the typical ${formatCount(Math.round(typical))}; the most expensive cost ${formatCount(dearest)} per tool call.`
+      : `Every session costs about the typical ${formatCount(Math.round(typical))} tokens per tool call.`,
+  });
 }
 
 function startupContext(report) {
+  const base = {
+    kind: "startup_context", lever: LEVERS.startup, title: "Trim what loads every call",
+    change: "Shorten rules and turn off packages, skills and MCP servers you do not use; the list under this action shows the largest.",
+    metric: "context.startup",
+  };
   const measured = (report.sessions || []).filter((session) => session.startup_context > 0 && session.model_calls > 0);
-  if (!measured.length) return null;
+  if (!measured.length) return unmeasured(base, "Startup context is recorded for new sessions from now on.");
   const median = report.startup_context?.median ?? 0;
-  return {
-    kind: "startup_context",
-    lever: LEVERS.startup,
-    title: "Trim what loads every call",
+  return action({
+    ...base,
     tokens_at_stake: measured.reduce((sum, session) => sum + session.startup_context * session.model_calls, 0),
     evidence: `A session starts with a median of ${formatCount(median)} tokens of rules, skill listings and tool definitions, re-read on every model call (${formatCount(measured.length)} session${measured.length === 1 ? "" : "s"} measured).`,
-    change: "Shorten rules and turn off packages, skills and MCP servers you do not use; the list under this action shows the largest.",
-    watching_kinds: [],
-  };
+  });
 }
 
-function oversizedToolOutput(report) {
-  const causes = (report.spike_causes || []).filter((row) => OVERSIZED_RESULT_CAUSES.has(row.cause));
-  if (!causes.length) return null;
-  const spikes = causes.reduce((sum, row) => sum + row.spikes, 0);
-  return {
-    kind: "oversized_tool_output",
-    lever: LEVERS.output,
-    title: "Bound large tool output",
-    tokens_at_stake: causes.reduce((sum, row) => sum + row.total_delta, 0),
-    evidence: `${formatCount(spikes)} spike${spikes === 1 ? "" : "s"} followed a tool result measured as oversized (${causes.map((row) => `${row.cause} ×${row.spikes}`).join(", ")}).`,
-    change: causes[0].hint,
+function oversizedToolOutput(report, evidence) {
+  const base = {
+    kind: "oversized_tool_output", lever: LEVERS.output, title: "Bound large tool output",
+    change: "Limit what a tool returns into context: page or filter its output instead of reading all of it.",
     watching_kinds: ["spike"],
   };
+  if (!evidence.sized_results) return unmeasured(base, "No tool result size has been recorded.");
+  const causes = (report.spike_causes || []).filter((row) => OVERSIZED_RESULT_CAUSES.has(row.cause));
+  const spikes = causes.reduce((sum, row) => sum + row.spikes, 0);
+  return action({
+    ...base,
+    tokens_at_stake: causes.reduce((sum, row) => sum + row.total_delta, 0),
+    evidence: causes.length
+      ? `${formatCount(spikes)} spike${spikes === 1 ? "" : "s"} followed a tool result measured as oversized (${causes.map((row) => `${row.cause} ×${row.spikes}`).join(", ")}).`
+      : "No spike followed an oversized tool result.",
+    change: causes[0]?.hint ?? base.change,
+  });
 }
 
-function documentReads(report) {
-  const tokens = report.waste?.all?.categories?.reads ?? 0;
-  if (!(tokens > 0)) return null;
-  const warnings = (report.read_warnings || []).length;
-  return {
-    kind: "document_reads",
-    lever: LEVERS.output,
-    title: "Narrow large or repeated reads",
-    tokens_at_stake: tokens,
-    evidence: `${formatCount(warnings)} large or repeated document read${warnings === 1 ? "" : "s"} entered context.`,
+function documentReads(report, evidence) {
+  const base = {
+    kind: "document_reads", lever: LEVERS.output, title: "Narrow large or repeated reads",
     change: "Read the section you need instead of the whole document, and reuse a result already in context.",
     watching_kinds: ["read-warning"],
   };
+  if (!evidence.sized_results) return unmeasured(base, "No tool result size has been recorded.");
+  const warnings = (report.read_warnings || []).length;
+  return action({
+    ...base,
+    tokens_at_stake: report.waste?.all?.categories?.reads ?? 0,
+    evidence: `${formatCount(warnings)} large or repeated document read${warnings === 1 ? "" : "s"} entered context.`,
+  });
 }
 
-function repeatedCommands(report) {
-  const loops = report.loops || [];
-  if (!loops.length) return null;
-  const worst = loops[0]; // sorted by max_repeat, longest first
-  return {
-    kind: "repeated_commands",
-    lever: LEVERS.session,
-    title: "Stop repeated commands",
-    tokens_at_stake: loops.reduce((sum, loop) => sum + (loop.wasted_tokens || 0), 0),
-    evidence: `${formatCount(loops.length)} session${loops.length === 1 ? "" : "s"} ran the same command or read the same file ${worst.max_repeat === loops.at(-1).max_repeat ? "" : "up to "}${worst.max_repeat}× in a row (longest: ${worst.tool} in ${worst.repo}).`,
+function repeatedCommands(report, evidence) {
+  const base = {
+    kind: "repeated_commands", lever: LEVERS.session, title: "Stop repeated commands",
     change: "Reuse the first result, or change the call before repeating it; a retry that returns the same answer only re-spends tokens.",
     watching_kinds: ["loop"],
   };
+  if (!evidence.tool_calls) return unmeasured(base, "No tool call has been captured.");
+  const loops = report.loops || [];
+  const worst = loops[0]; // sorted by max_repeat, longest first
+  return action({
+    ...base,
+    tokens_at_stake: loops.reduce((sum, loop) => sum + (loop.wasted_tokens || 0), 0),
+    evidence: loops.length
+      ? `${formatCount(loops.length)} session${loops.length === 1 ? "" : "s"} ran the same command or read the same file ${worst.max_repeat === loops.at(-1).max_repeat ? "" : "up to "}${worst.max_repeat}× in a row (longest: ${worst.tool} in ${worst.repo}).`
+      : "No session repeated a command or file read 8 times in a row.",
+  });
 }
 
-function redundantTestRuns(report) {
-  const tokens = report.waste?.all?.categories?.testing ?? 0;
-  if (!(tokens > 0)) return null;
-  return {
-    kind: "redundant_test_runs",
-    lever: LEVERS.output,
-    title: "Avoid redundant full-suite runs",
-    tokens_at_stake: tokens,
-    evidence: "The full test suite ran again with no edit since the run before it.",
+function redundantTestRuns(report, evidence) {
+  const base = {
+    kind: "redundant_test_runs", lever: LEVERS.testing, title: "Avoid redundant full-suite runs",
     change: "Run targeted tests between edits and keep the full suite for the end.",
-    watching_kinds: ["over-testing"],
+    metric: "test.full_suite_without_intervening_edit",
   };
+  if (!evidence.full_suite_runs) return unmeasured(base, "No full test-suite run has been captured.");
+  return action({
+    ...base,
+    tokens_at_stake: report.waste?.all?.categories?.testing ?? 0,
+    evidence: `${formatCount(evidence.full_suite_runs)} full-suite run${evidence.full_suite_runs === 1 ? "" : "s"} captured; this counts the ones with no edit since the run before.`,
+  });
 }
 
-// Compact text summary of the report's key facts and ranked actions, for the optional LLM
+function repeatedFailingRuns(report, evidence) {
+  const base = {
+    kind: "repeated_failing_runs", lever: LEVERS.testing, title: "Reproduce a failure with a targeted test before rerunning the suite",
+    change: "When the full suite fails, rerun only the failing test until it passes, then run the suite once.",
+    metric: "test.full_suite_unchanged_failure_signature",
+  };
+  if (!evidence.full_suite_runs) return unmeasured(base, "No full test-suite run has been captured.");
+  const runs = evidence.unchanged_failing_full_suite_runs ?? 0;
+  return action({
+    ...base,
+    tokens_at_stake: report.waste?.all?.categories?.failing_reruns ?? 0,
+    evidence: `${formatCount(runs)} full-suite run${runs === 1 ? "" : "s"} failed again with the same failure as the failing run before it.`,
+  });
+}
+
+// --- status ------------------------------------------------------------------------------------
+
+// Attach each action's status from the change markers' verdicts. Runs after the conditions report
+// exists, because the verdicts live in its `changes`. First match wins: a latest attempt that is
+// still collecting is Trying; then Not measured; then To do at the floor; then Done when the
+// attempt worked; otherwise Checked. Any other verdict, "can't judge" included, ends the attempt.
+export function attachActionStatus(report) {
+  const changes = report.conditions?.changes ?? [];
+  for (const item of report.insights ?? []) {
+    const latest = changes.filter((change) => change.marker.action_kind === item.kind)
+      .sort((a, b) => String(b.marker.effective_at ?? b.marker.ts).localeCompare(String(a.marker.effective_at ?? a.marker.ts)))[0];
+    const verdict = latest && actionVerdict(item, latest);
+    if (!verdict) continue;
+    item.attempt = { marker_id: latest.marker.marker_id, title: latest.marker.title, effective_at: latest.marker.effective_at ?? latest.marker.ts, status: verdict };
+    if (verdict.state === "collecting") {
+      item.status = "trying";
+      continue;
+    }
+    item.note = `Tried ${shortDate(item.attempt.effective_at)}: ${verdictPhrase(verdict)}`;
+    if (item.status === "checked" && verdict.state === "worked") item.status = "done";
+  }
+  return report.insights;
+}
+
+function actionVerdict(item, change) {
+  if (item.metric) return change.metric_comparison?.metric === item.metric ? change.metric_comparison.status : null;
+  return change.comparisons.find((comparison) => item.watching_kinds.includes(comparison.event_kind))?.status ?? null;
+}
+
+// One status vocabulary for both kinds of verdict: a registered metric compared across a change
+// marker (compareAcrossMarker), or the share of sessions with a problem kind before and after it
+// (compareObservationBoundary). Tested in order: can't judge, collecting, then the three verdicts.
+export function changeStatus(comparison, { displayBand = 0.2 } = {}) {
+  return comparison.metric ? metricStatus(comparison, displayBand) : problemStatus(comparison, displayBand);
+}
+
+function metricStatus(comparison, band) {
+  const minimum = comparison.minimum_sessions ?? 10;
+  const eligible = comparison.eligible ?? { before: comparison.before.sessions, after: comparison.after.sessions };
+  const detail = metricDetail(comparison, eligible);
+  if (comparison.confidence === "can't compare fairly") return cantJudge("the change's scope is unknown", detail);
+  if (!eligible.before && !eligible.after) return cantJudge("no session is in this change's scope", detail);
+  if (eligible.before < minimum) return cantJudge(`only ${sessions(eligible.before)} before the change`, detail);
+  if (comparison.before.value == null) return cantJudge(`${comparison.metric_label.toLowerCase()} could not be measured before the change`, detail);
+  if (eligible.after < minimum) return collecting(eligible.after, minimum, detail);
+  if (comparison.after.value == null) return cantJudge(`${comparison.metric_label.toLowerCase()} could not be measured after the change`, detail);
+  const { value: before } = comparison.before, { value: after } = comparison.after;
+  const relative = before ? (after - before) / before : after === before ? 0 : Math.sign(after - before) * Infinity;
+  const better = comparison.direction_good === "higher" ? -relative : relative;
+  return verdict(better, band, detail);
+}
+
+function problemStatus(comparison, band) {
+  const event = PROBLEM_NAMES[comparison.event_kind] ?? comparison.event_kind;
+  const minimum = comparison.policy?.minimum_cohort ?? 10;
+  const detail = problemDetail(comparison);
+  const { before, after } = comparison;
+  if (comparison.state === "can't compare fairly") return cantJudge(lowerFirst(comparison.reason ?? "sessions on one side span the change or its scope is unknown"), detail);
+  if (comparison.state === "recorded" || !before || !after) return cantJudge("no session is in this change's scope", detail);
+  if (before.observations < minimum) return cantJudge(`only ${sessions(before.observations)} before the change`, detail);
+  if (after.observations < minimum) return collecting(after.observations, minimum, detail);
+  if (comparison.relative_delta == null) return cantJudge(`only ${sessions(before.affected)} with ${event} before the change`, detail);
+  return verdict(comparison.relative_delta, band, detail);
+}
+
+const PROBLEM_NAMES = { spike: "spikes", loop: "loops", "read-warning": "read warnings", "over-testing": "over-testing" };
+
+function verdict(relative, band, detail) {
+  if (relative <= -band) return { state: "worked", label: "Worked", detail };
+  if (relative >= band) return { state: "worse", label: "Got worse", detail };
+  return { state: "no_change", label: "No clear change", detail };
+}
+
+function cantJudge(reason, detail) {
+  return { state: "cant_judge", label: `Can't judge: ${reason}`, detail };
+}
+
+function collecting(count, minimum, detail) {
+  return { state: "collecting", label: `Collecting: ${count} of ${minimum} sessions since the change`, detail };
+}
+
+function metricDetail(comparison, eligible) {
+  const value = (side) => (side.value == null ? "unknown" : formatCount(Math.round(side.value)));
+  const spanning = (comparison.excluded_sessions ?? []).filter((row) => row.reason === "session spans the marker timestamp").length;
+  const ambiguous = (comparison.excluded_sessions ?? []).length - spanning;
+  const dominant = (comparison.data_quality_issues ?? []).filter((issue) => issue.includes("dominates"));
+  return [
+    `${comparison.metric_label}: ${value(comparison.before)} before → ${value(comparison.after)} after`,
+    `${sessions(eligible.before)} before, ${eligible.after} after`,
+    spanning ? `${sessions(spanning)} running when the change was marked, left out` : "",
+    ambiguous ? `${sessions(ambiguous)} at the change's moment, left out` : "",
+    ...dominant,
+    "association only",
+  ].filter(Boolean).join(" · ");
+}
+
+// The counts on each side, the sessions left out, and sessions whose condition is unknown.
+function problemDetail(comparison) {
+  const { before, after } = comparison;
+  const confident = comparison.relative_delta != null;
+  const side = (cohort) => `${cohort.affected}/${cohort.observations} sessions${confident ? ` (${Math.round(cohort.rate * 100)}%)` : ""}`;
+  return [
+    before && after ? `${side(before)} before → ${side(after)} after` : "",
+    comparison.ambiguous_boundary ? `${comparison.ambiguous_boundary} ambiguous` : "",
+    comparison.spanning_boundary ? `${comparison.spanning_boundary} spanning the change` : "",
+    comparison.unknown_condition ? `${comparison.unknown_condition} unknown condition` : "",
+    "association only",
+  ].filter(Boolean).join(" · ");
+}
+
+// --- text renderings ---------------------------------------------------------------------------
+
+// Compact text summary of the report's key facts and the actions worth doing, for the optional LLM
 // deeper-read. Only computed facts go out — never raw spool lines, prompts, or tool results.
 export function insightsSummary(report) {
   const lines = [];
@@ -157,14 +325,48 @@ export function insightsSummary(report) {
     for (const g of report.spike_anatomy.groups.slice(0, 6)) lines.push(`  ${g.group}: lift ${g.lift ?? "only-in-spikes"}, ${percent(g.spike_share)}% of spikes`);
   }
   if (report.loops?.length) lines.push(`loops: ${report.loops.length} (longest ${report.loops[0].tool} x${report.loops[0].max_repeat} in ${report.loops[0].repo})`);
-  lines.push("recommended changes, ranked by tokens at stake:");
-  for (const action of report.insights ?? deriveInsights(report)) lines.push(`  ${actionLine(action)} — ${action.evidence}`);
+  lines.push("changes to make or being tried, ranked by tokens at stake:");
+  for (const item of (report.insights ?? deriveInsights(report)).filter((row) => row.status === "todo" || row.status === "trying")) {
+    lines.push(`  ${actionLine(item)} · ${actionStatusLabel(item)} — ${item.evidence}`);
+  }
   return lines.join("\n");
 }
 
 // One line naming an action and its size, shared by every text rendering of the list.
-export function actionLine(action) {
-  return `${action.title}: ~${formatCount(action.tokens_at_stake)} tokens at stake (${shareLabel(action.share)} of all tokens)`;
+export function actionLine(item) {
+  return `${item.title}: ~${formatCount(item.tokens_at_stake)} tokens at stake (${shareLabel(item.share)} of all tokens)`;
+}
+
+// The status as the page words it: the attempt's own label while it is collecting, the reason when
+// the action is not measured, and the last verdict's note otherwise.
+export function actionStatusLabel(item) {
+  if (item.status === "trying") return item.attempt?.status?.label ?? STATUS_LABELS.trying;
+  if (item.status === "not_measured") return `${STATUS_LABELS.not_measured}: ${item.unmeasured_reason}`;
+  return item.note ? `${STATUS_LABELS[item.status]} (${item.note})` : STATUS_LABELS[item.status];
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function shortDate(iso) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "earlier" : `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
+}
+
+function verdictPhrase(status) {
+  return lowerFirst(status.label.replace(": ", ", "));
+}
+
+function lowerFirst(text) {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+function sessions(count) {
+  return `${count} session${count === 1 ? "" : "s"}`;
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 function shareLabel(share) {

@@ -148,6 +148,8 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   const recomputedOf = new Map(operations.map((row, index) => [row, recomputed[index]]));
   const withDeltas = (rows) => rows.map((row) => recomputedOf.get(row)).filter(Boolean);
   const before = withDeltas(split.before), after = withDeltas(split.after), excluded = split.excluded;
+  // Trimming below hides how many sessions each side had; a status needs both counts.
+  const eligible = { before: sessionIdsOf(before).size, after: sessionIdsOf(after).size };
   const { before: eqBefore, after: eqAfter, window_mode, window_value } = equalizeCohorts(before, after, { mode: equalize });
 
   const beforeSessions = sessionIdsOf(eqBefore).size;
@@ -193,6 +195,8 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
     marker: { marker_id: marker.marker_id, ts: marker.ts, title: marker.title },
     window_mode,
     window_value,
+    minimum_sessions: minimumSessionsPerCohort,
+    eligible,
     before: { sessions: beforeSessions, value: beforeValue },
     after: { sessions: afterSessions, value: afterValue },
     effect_size: effectSize,

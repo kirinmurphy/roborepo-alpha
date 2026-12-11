@@ -1,6 +1,7 @@
 import { portalWireBackdropClose } from "/portal/shared/api.js";
 import { conditionTemplate, setText } from "./conditions-dom.js";
-import { DIMENSION_NAMES, EVENT_NAMES, comparisonPresentation, changePresentation, conditionName, percent } from "./conditions-format.js";
+import { DIMENSION_NAMES, EVENT_NAMES, comparisonPresentation, conditionName, percent } from "./conditions-format.js";
+import { changeVerdicts } from "./conditions-changes.js";
 
 const MAX_PREVIEW_OUTCOMES = 3;
 // Which card a comparison dimension renders in. Harness and model are compared in Explore's
@@ -160,8 +161,8 @@ function markedChanges(changes) {
     const item = conditionTemplate("condition-marked-change-entry-template");
     setText(item, "a", change.marker.title);
     item.querySelector("a").href = `#change-${encodeURIComponent(change.marker.marker_id)}`;
-    const views = change.comparisons.map(changePresentation);
-    setText(item, "span", views.map((view) => view.label).join(" · ") || "Recorded; no watched problems");
+    const labels = changeVerdicts(change).map((comparison) => comparison.status.label);
+    setText(item, "span", labels.join(" · ") || "Recorded; nothing watched");
     card.querySelector("[data-changes]").appendChild(item);
   }
   return card;

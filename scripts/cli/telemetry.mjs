@@ -61,7 +61,7 @@ import {
 } from "./repository-agent-identity.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
 import { buildAnalysisPrompt } from "../harnesses/transcript-locate.mjs";
-import { insightsSummary, actionLine } from "./telemetry-insights.mjs";
+import { insightsSummary, actionLine, actionStatusLabel } from "./telemetry-insights.mjs";
 import { formatCount } from "./telemetry-format.mjs";
 import { deriveSessionFindings } from "./telemetry-session-findings.mjs";
 import { hookFilePath, writeHooksFile } from "./hook-composition.mjs";
@@ -589,14 +589,14 @@ function printSpikeCauses(causes) {
   }
 }
 
-// The ranked actions, in the order and wording the Tokens page shows them.
+// Every action, largest first, with the status the Tokens page shows for it.
 function printInsights(insights) {
   if (!insights || insights.length === 0) return;
-  console.log("\n══ do next ══");
+  console.log("\n══ changes worth making ══");
   insights.forEach((action, index) => {
-    console.log(`  ${index + 1}. ${actionLine(action)}`);
+    console.log(`  ${index + 1}. ${actionLine(action)} · ${actionStatusLabel(action)}`);
     console.log(`      ${action.evidence}`);
-    console.log(`      change: ${action.change}`);
+    if (action.status === "todo") console.log(`      change: ${action.change}`);
   });
 }
 
@@ -1748,6 +1748,7 @@ function createMarkerFromPortalRequest(body) {
       scope: body.scope,
       watching_kinds: body.watching_kinds,
       finding_id: body.finding_id,
+      action_kind: typeof body.action_kind === "string" ? body.action_kind : null,
       type: body.type,
       title: body.title,
       description: typeof body.description === "string" ? body.description : null,

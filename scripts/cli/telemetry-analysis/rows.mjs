@@ -1,6 +1,6 @@
 import { resultGroupOf } from "./results.mjs";
 import { createWasteLedger } from "../telemetry-waste.mjs";
-import { isFullSuite } from "../telemetry-metrics.mjs";
+import { isFullSuite, isUnchangedFailingFullSuite } from "../telemetry-metrics.mjs";
 import { describeCohortFilter, activeFilterCount } from "../telemetry-cohort.mjs";
 import { compareAcrossMarker, describeMarkerComparison } from "../telemetry-compare.mjs";
 import { deriveInsights } from "../telemetry-insights.mjs";
@@ -29,6 +29,7 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
   for (const event of spikeCaptures) wasteLedger.add(event, "spikes", (event.delta_tokens || 0) - spikeThreshold);
   for (const event of captures) {
     if (isFullSuite(event) && event.intervening?.edit_since_last_test === false) wasteLedger.add(event, "testing", event.delta_tokens || 0);
+    if (isUnchangedFailingFullSuite(event)) wasteLedger.add(event, "failing_reruns", event.delta_tokens || 0);
   }
   const sessionsById = new Map(sessions.map((s) => [sessionKeyOf(s), s]));
   const spikeCountBySess = new Map();
@@ -74,6 +75,7 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
     data_quality_warnings: dataQualityWarnings(scopedEvents),
     read_warnings: readWarnings(rows, sessionsById, wasteLedger),
     testing_efficiency: testingEfficiencySummary(captures),
+    action_evidence: actionEvidence(captures),
     waste: null,
     cohort: normalizedFilter
       ? { filter: normalizedFilter, summary: describeCohortFilter(normalizedFilter), active_filter_count: activeFilterCount(normalizedFilter) }
@@ -90,4 +92,15 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
   }
   report.insights = deriveInsights(report);
   return report;
+}
+
+// What the action rules need to know they had data, beyond the report's own rows: a rule with
+// nothing to read is "not measured", never a zero.
+function actionEvidence(captures) {
+  return {
+    tool_calls: captures.filter((event) => event.tool?.name).length,
+    sized_results: captures.filter((event) => typeof event.last_result?.chars === "number").length,
+    full_suite_runs: captures.filter(isFullSuite).length,
+    unchanged_failing_full_suite_runs: captures.filter(isUnchangedFailingFullSuite).length,
+  };
 }

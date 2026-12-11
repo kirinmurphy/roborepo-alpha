@@ -6,8 +6,9 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
-import { deriveInsights, rankActions, actionLine } from "../cli/telemetry-insights.mjs";
-import { MAX_ACTIONS, ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
+import { deriveInsights, sizeActions, actionLine, actionStatusLabel } from "../cli/telemetry-insights.mjs";
+import { ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
+import { computeMetric } from "../cli/telemetry-metrics.mjs";
 import { tokenSeries, autoStep, availableSteps, rangeWindow, chartEvents, MAX_BUCKETS } from "../../portal/tokens/token-series.js";
 import { setupRows, problemConditions, buildAgentPrompt, conditionKey, MAX_PROBLEM_CONDITIONS, MIN_PROBLEM_SESSIONS } from "../../portal/tokens/report-model.js";
 
@@ -17,6 +18,10 @@ import { setupRows, problemConditions, buildAgentPrompt, conditionKey, MAX_PROBL
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BASE = Date.parse("2026-11-20T00:00:00.000Z");
+// Sessions before and after a change marked at MARK_AT.
+const BEFORE_MARK = "2026-12-01T00:00:00.000Z";
+const AFTER_MARK = "2026-12-05T00:00:00.000Z";
+const MARK_AT = "2026-12-03T00:00:00.000Z";
 let clock = 0;
 function capture(session, tokens, extra = {}) {
   const parts = { input: 0, cache_creation: 0, cache_read: 0, output: 0, ...tokens };
@@ -44,7 +49,18 @@ testMidSessionContextIsNotStartup();
 testEachCaptureSplitsItsDeltaAndCountsItsCalls();
 testSplitOfABoundedDeltaAddsUp();
 testTrimActionMultipliesStartupByModelCalls();
-testActionsAreRankedCappedAndFloored();
+testActionsAreSortedAndFloored();
+testLongSessionsSizesTheCostPerToolCallAboveTheMedian();
+testUntrustedToolCallCountsAreLeftOut();
+testRepeatedFailingRunsCountEachRerunOnce();
+testUnmeasuredActionsSayWhy();
+testMarkedActionCollectsSessions();
+testMetricVerdictsUseTheDisplayBand();
+testShortBeforeSideCannotBeJudged();
+testEmptyScopeCannotBeJudged();
+testPerToolCallMetricPoolsTheCohort();
+testSpanningSessionIsNamedAndTheVerdictStands();
+testWorkedActionIsDoneBelowTheFloor();
 testRetiredInsightsAreNotActions();
 testCommandLineReportPrintsTheSameActions();
 testSetupRowsCompareEachHarness();
@@ -114,7 +130,6 @@ function testConcentrationMatchesHandComputation() {
   assert.equal(concentration.median_session_tokens, 550, "the mean of the two middle totals, 600 and 500");
   assert.equal(concentration.largest_tokens, 5500, "with fewer sessions than the group size, the largest sessions are all of them");
   assert.equal(concentration.largest_share, 1);
-  assert.equal(concentration.excess_over_median, 450 + 350 + 250 + 150 + 50);
 
   const many = Array.from({ length: 40 }, (_, index) => capture(`m-${index}`, { input: index < 20 ? 1000 : 100 }));
   const wide = analyzeTelemetry(many).composition.concentration;
@@ -235,20 +250,6 @@ function testTrimActionMultipliesStartupByModelCalls() {
   assert.equal(trim.title, "Trim what loads every call");
 }
 
-function testActionsAreRankedCappedAndFloored() {
-  const period = 1_000_000;
-  const candidate = (kind, tokens) => ({ kind, lever: "lever", title: kind, tokens_at_stake: tokens, evidence: "", change: "", watching_kinds: [] });
-  const ranked = rankActions([
-    candidate("second", 300_000), candidate("fourth", 50_000), candidate("first", 400_000),
-    candidate("third", 200_000), candidate("too-small", period * ACTION_MIN_SHARE - 1), candidate("fifth", 20_000),
-  ], period);
-  assert.equal(MAX_ACTIONS, 3);
-  assert.deepEqual(ranked.map((action) => action.kind), ["first", "second", "third"], "the three with the most tokens at stake, in order");
-  assert.equal(ranked[0].share, 0.4);
-  const alone = rankActions([candidate("too-small", period * ACTION_MIN_SHARE - 1), candidate("at-floor", period * ACTION_MIN_SHARE)], period);
-  assert.deepEqual(alone.map((action) => action.kind), ["at-floor"], "an action below the floor is absent");
-}
-
 function testRetiredInsightsAreNotActions() {
   const report = analyzeTelemetry(heavyReadSession());
   const kinds = new Set(report.insights.map((action) => action.kind));
@@ -263,37 +264,6 @@ function heavyReadSession() {
     total += 20_000;
     return capture("reader", { input: total }, { tool: { name: "Read", is_mcp: false, file_ext: "js" }, last_result: { tool: "Read", chars: 60_000, is_error: false } });
   });
-}
-
-// The command-line report reads the same list, so it names the same actions in the same order.
-function testCommandLineReportPrintsTheSameActions() {
-  const events = [];
-  for (let index = 0; index < 30; index++) {
-    events.push(capture(`session-${index}`, { input: index < 20 ? 900_000 : 20_000 }, { session: { context_tokens: 9000, model_calls: 3 } }));
-  }
-  let total = 0;
-  for (let call = 0; call < 12; call++) {
-    total += 150_000;
-    events.push(capture("stuck", { input: total }, { tool: { name: "Bash", is_mcp: false, command_hash: "same" } }));
-  }
-  const expected = analyzeTelemetry(events).insights;
-  assert.deepEqual(expected.map((action) => action.kind).sort(), ["long_sessions", "repeated_commands", "startup_context"], "the fixture produces three actions");
-
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-token-report-"));
-  try {
-    const stateRoot = path.join(tmp, ".roborepo");
-    fs.mkdirSync(path.join(stateRoot, "telemetry/spool"), { recursive: true });
-    fs.writeFileSync(path.join(stateRoot, "telemetry/spool/claude.jsonl"), events.map((event) => JSON.stringify(event)).join("\n") + "\n");
-    const result = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "telemetry", "report"], {
-      env: { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: stateRoot }, encoding: "utf8",
-    });
-    assert.equal(result.status, 0, result.stderr);
-    const positions = expected.map((action) => result.stdout.indexOf(actionLine(action)));
-    assert.ok(positions.every((position) => position !== -1), `every action is printed:\n${result.stdout.slice(0, 1200)}`);
-    assert.deepEqual(positions, [...positions].sort((a, b) => a - b), "in the same order");
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
 }
 
 // One row per harness the conditions report names, each with its own sessions' median.
@@ -494,4 +464,232 @@ function testChartFlagsMarkedAndSetupChanges() {
     ["marked", "2026-06-12T10:00:00.000Z", "Bound output"],
     ["setup", "2026-06-13T08:00:00.000Z", "Setup changed"],
   ], "sessions that saw the same setup change are one flag, at the first");
+}
+
+// Every rule produces an action with a size and a status; the floor sorts them into To do and
+// Checked, and a rule without data reads Not measured instead of a zero.
+function testActionsAreSortedAndFloored() {
+  const period = 1_000_000;
+  const candidate = (kind, tokens, measured = true) => ({ kind, title: kind, tokens_at_stake: tokens, measured, unmeasured_reason: measured ? null : "no data", evidence: "", change: "", watching_kinds: [], metric: null });
+  const sized = sizeActions([
+    candidate("second", 300_000), candidate("first", 400_000), candidate("third", 200_000), candidate("fourth", 50_000),
+    candidate("too-small", period * ACTION_MIN_SHARE - 1), candidate("at-floor", period * ACTION_MIN_SHARE), candidate("no-data", 0, false),
+  ], period);
+  assert.deepEqual(sized.map((action) => action.kind), ["first", "second", "third", "fourth", "at-floor", "too-small", "no-data"], "largest first, with no cap");
+  assert.equal(sized[0].share, 0.4);
+  assert.deepEqual(sized.map((action) => action.status), ["todo", "todo", "todo", "todo", "todo", "checked", "not_measured"]);
+  assert.equal(sized.at(-1).unmeasured_reason, "no data");
+}
+
+// A session's cost per step above the typical session's is what the long-sessions action can save.
+function testLongSessionsSizesTheCostPerToolCallAboveTheMedian() {
+  const report = analyzeTelemetry([
+    ...["a", "b", "c"].map((id) => perCallSession(id, 100_000, 10)),
+    perCallSession("d", 300_000, 50),
+  ]);
+  const action = actionOf(report, "long_sessions");
+  assert.equal(action.tokens_at_stake, 10_000_000, "50 tool calls × 200K above the 100K median");
+  assert.equal(action.status, "todo");
+  assert.equal(action.metric, "tokens.per_tool_call");
+  assert.match(action.title, /step/i, "the title is an instruction about cost per step");
+  assert.ok(!("excess_over_median" in report.composition.concentration), "the old ceiling is gone");
+
+  const even = analyzeTelemetry(["a", "b", "c", "d"].map((id) => perCallSession(id, 100_000, 10)));
+  assert.equal(actionOf(even, "long_sessions").tokens_at_stake, 0);
+  assert.equal(actionOf(even, "long_sessions").status, "checked", "every session at the median has nothing to remove");
+}
+
+// A session whose tool-call count cannot be trusted changes neither the median nor the sum.
+function testUntrustedToolCallCountsAreLeftOut() {
+  const untrusted = [
+    capture("untrusted", { input: 30_000_000 }, { counter: null, session: { tool_calls: 2 } }),
+    capture("untrusted", { input: 9_000_000 }, { counter: null, session: { tool_calls: 2 } }),
+  ];
+  const report = analyzeTelemetry([...["a", "b", "c"].map((id) => perCallSession(id, 100_000, 10)), perCallSession("d", 300_000, 50), ...untrusted]);
+  assert.equal(sessionOf(report, "untrusted").tokens_per_tool_call, null);
+  assert.equal(actionOf(report, "long_sessions").tokens_at_stake, 10_000_000);
+}
+
+// Rerunning the full suite on an unchanged failure is its own action, sized through the waste ledger
+// so a run is never counted twice among the test and read actions.
+function testRepeatedFailingRunsCountEachRerunOnce() {
+  const run = (session, total, intervening) => capture(session, { input: total }, {
+    tool: { name: "Bash", is_mcp: false }, operation: { category: "test", scope: "full", exit_status: "fail" }, intervening,
+  });
+  const report = analyzeTelemetry([
+    run("tests", 100_000, { edit_since_last_test: true, failure_signature_changed: true }),
+    run("tests", 300_000, { edit_since_last_test: true, failure_signature_changed: false }),
+    run("tests", 600_000, { edit_since_last_test: true, failure_signature_changed: true }),
+    run("tests", 1_000_000, { edit_since_last_test: false, failure_signature_changed: false }),
+  ]);
+  assert.equal(report.waste.all.categories.failing_reruns, 200_000, "the second run's delta; a changed signature adds nothing");
+  assert.equal(report.waste.all.categories.testing, 400_000, "a rerun with no edit before it counts as a redundant run alone");
+  assert.equal(actionOf(report, "repeated_failing_runs").tokens_at_stake, 200_000);
+  assert.equal(actionOf(report, "repeated_failing_runs").metric, "test.full_suite_unchanged_failure_signature");
+  assert.equal(actionOf(report, "redundant_test_runs").tokens_at_stake, 400_000);
+
+  const quiet = Array.from({ length: 40 }, (_, index) => capture(`quiet-${index}`, { input: 1000 }));
+  const spiking = analyzeTelemetry([...quiet, run("spiking", 500_000, { edit_since_last_test: true, failure_signature_changed: false })]);
+  assert.equal(spiking.spikes.length, 1, "the rerun is also a spike");
+  assert.equal(spiking.waste.all.categories.failing_reruns, 500_000, "counted once, under the failing rerun");
+  assert.equal(spiking.waste.all.categories.spikes, 0);
+}
+
+// An action below the floor is Checked; one whose rule lacks data is Not measured with its reason,
+// even when its tokens at stake are zero.
+function testUnmeasuredActionsSayWhy() {
+  const report = analyzeTelemetry(["a", "b", "c", "d"].map((id) => perCallSession(id, 100_000, 10)));
+  const startup = actionOf(report, "startup_context");
+  assert.equal(startup.tokens_at_stake, 0);
+  assert.equal(startup.status, "not_measured");
+  assert.match(startup.unmeasured_reason, /startup/i);
+  assert.equal(actionOf(report, "redundant_test_runs").status, "not_measured");
+  assert.equal(actionOf(report, "long_sessions").status, "checked");
+}
+
+// A change marked as tried from an action is collecting until 10 sessions follow it.
+function testMarkedActionCollectsSessions() {
+  const marker = triedMarker("long_sessions");
+  const report = analyzeTelemetry([...cohort("before", 12, BEFORE_MARK, 100_000), ...cohort("after", 4, AFTER_MARK, 100_000)], { markers: [marker] });
+  const action = actionOf(report, "long_sessions");
+  assert.equal(action.status, "trying");
+  assert.equal(action.attempt.status.state, "collecting");
+  assert.match(action.attempt.status.label, /^Collecting: 4 of 10 sessions since the change$/);
+}
+
+// A metric verdict reads Worked, No clear change or Got worse by the display band.
+function testMetricVerdictsUseTheDisplayBand() {
+  for (const [after, label] of [[70_000, "Worked"], [95_000, "No clear change"], [130_000, "Got worse"]]) {
+    const report = analyzeTelemetry([...cohort("before", 10, BEFORE_MARK, 100_000), ...cohort("after", 10, AFTER_MARK, after)], { markers: [triedMarker("long_sessions")] });
+    const change = report.conditions.changes[0];
+    assert.equal(change.metric_comparison.status.label, label, `${after} per call after 100K before`);
+    assert.equal(change.metric_comparison.eligible.before, 10);
+    assert.equal(change.metric_comparison.eligible.after, 10);
+  }
+}
+
+// A short before side cannot be judged however many sessions follow; the action returns to To do
+// with a note naming why.
+function testShortBeforeSideCannotBeJudged() {
+  const events = [...cohort("before", 4, BEFORE_MARK, 100_000), ...cohort("after", 11, AFTER_MARK, 100_000), perCallSession("costly", 900_000, 20, AFTER_MARK)];
+  const report = analyzeTelemetry(events, { markers: [triedMarker("long_sessions")] });
+  const verdict = report.conditions.changes[0].metric_comparison;
+  assert.equal(verdict.eligible.before, 4);
+  assert.equal(verdict.eligible.after, 12, "counted before trimming to the shorter side");
+  assert.equal(verdict.status.state, "cant_judge");
+  assert.match(verdict.status.label, /Can't judge: only 4 sessions before the change/);
+  const action = actionOf(report, "long_sessions");
+  assert.equal(action.status, "todo");
+  assert.equal(action.note, "Tried Dec 3: can't judge, only 4 sessions before the change");
+}
+
+// A change scoped to a repo with no sessions cannot be judged, by either kind of verdict.
+function testEmptyScopeCannotBeJudged() {
+  const marker = { ...triedMarker("long_sessions"), scope: "repository", repository_id: "git:github.com/example/empty", watching_kinds: ["spike"] };
+  const report = analyzeTelemetry([...cohort("before", 10, BEFORE_MARK, 100_000), ...cohort("after", 10, AFTER_MARK, 100_000)], { markers: [marker] });
+  const change = report.conditions.changes[0];
+  assert.match(change.metric_comparison.status.label, /Can't judge: no session is in this change's scope/);
+  assert.match(change.comparisons[0].status.label, /Can't judge: no session is in this change's scope/);
+}
+
+// Pooled across the cohort, tokens per tool call falls when only the most expensive sessions get
+// cheaper; a median across sessions would not move.
+function testPerToolCallMetricPoolsTheCohort() {
+  const cohortOf = (expensive) => [...Array.from({ length: 8 }, (_, index) => perCallSession(`cheap-${expensive}-${index}`, 100_000, 10)),
+    perCallSession(`dear-${expensive}-1`, expensive, 10), perCallSession(`dear-${expensive}-2`, expensive, 10)];
+  const before = computeMetric("tokens.per_tool_call", cohortOf(500_000));
+  const after = computeMetric("tokens.per_tool_call", cohortOf(200_000));
+  assert.equal(before, 180_000);
+  assert.equal(after, 120_000);
+  const startup = computeMetric("context.startup", [
+    capture("s1", { input: 1000 }, { session: { context_tokens: 10_000, model_calls: 1 } }),
+    capture("s2", { input: 1000 }, { session: { context_tokens: 30_000, model_calls: 1 } }),
+    capture("s3", { input: 1000 }),
+  ]);
+  assert.equal(startup, 20_000, "the median across sessions that measured it");
+}
+
+// A session running when the change was marked is left out and named; the verdict is still given.
+function testSpanningSessionIsNamedAndTheVerdictStands() {
+  const spanning = [perCallSession("spanning", 100_000, 10, BEFORE_MARK), perCallSession("spanning", 100_000, 10, AFTER_MARK)];
+  const report = analyzeTelemetry([...cohort("before", 10, BEFORE_MARK, 100_000), ...cohort("after", 10, AFTER_MARK, 70_000), ...spanning], { markers: [triedMarker("long_sessions")] });
+  const status = report.conditions.changes[0].metric_comparison.status;
+  assert.equal(status.label, "Worked");
+  assert.match(status.detail, /1 session running when the change was marked/);
+}
+
+// A change that worked leaves the action Done once it falls below the floor, and To do with its note
+// while it is still at the floor.
+function testWorkedActionIsDoneBelowTheFloor() {
+  const sessionsWith = (prefix, ts, rerunTokens, reruns) => Array.from({ length: 10 }, (_, index) => {
+    const id = `${prefix}-${index}`;
+    const start = Date.parse(ts) + index * 60_000;
+    const work = capture(id, { input: 1_000_000 }, { ts: new Date(start).toISOString(), session: { tool_calls: 1 } });
+    if (!reruns) return [work];
+    const rerun = capture(id, { input: 1_000_000 + rerunTokens }, { ts: new Date(start + 1000).toISOString(), session: { tool_calls: 2 },
+      tool: { name: "Bash", is_mcp: false }, operation: { category: "test", scope: "full", exit_status: "pass" }, intervening: { edit_since_last_test: false } });
+    return [work, rerun];
+  }).flat();
+  const marker = { ...triedMarker("redundant_test_runs"), metric: "test.full_suite_without_intervening_edit" };
+  const small = analyzeTelemetry([...sessionsWith("before", BEFORE_MARK, 1000, true), ...sessionsWith("after", AFTER_MARK, 0, false)], { markers: [marker] });
+  assert.equal(small.conditions.changes[0].metric_comparison.status.state, "worked");
+  assert.equal(actionOf(small, "redundant_test_runs").status, "done");
+  const large = analyzeTelemetry([...sessionsWith("before", BEFORE_MARK, 900_000, true), ...sessionsWith("after", AFTER_MARK, 0, false)], { markers: [marker] });
+  const stillLarge = actionOf(large, "redundant_test_runs");
+  assert.equal(stillLarge.status, "todo");
+  assert.equal(stillLarge.note, "Tried Dec 3: worked");
+}
+
+// The command-line report reads the same list, so it names the same actions with the same statuses.
+function testCommandLineReportPrintsTheSameActions() {
+  const events = [];
+  for (let index = 0; index < 30; index++) {
+    events.push(index < 20 ? perCallSession(`session-${index}`, 10_000, 2) : perCallSession(`session-${index}`, 300_000, 3));
+    events.at(-1).session.context_tokens = 9000;
+    events.at(-1).session.model_calls = 3;
+  }
+  let total = 0;
+  for (let call = 0; call < 12; call++) {
+    total += 150_000;
+    events.push(capture("stuck", { input: total }, { tool: { name: "Bash", is_mcp: false, command_hash: "same" } }));
+  }
+  const expected = analyzeTelemetry(events).insights;
+  assert.deepEqual(expected.filter((action) => action.status === "todo").map((action) => action.kind).sort(), ["long_sessions", "repeated_commands", "startup_context"], "the fixture has three actions to do");
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-token-report-"));
+  try {
+    const stateRoot = path.join(tmp, ".roborepo");
+    fs.mkdirSync(path.join(stateRoot, "telemetry/spool"), { recursive: true });
+    fs.writeFileSync(path.join(stateRoot, "telemetry/spool/claude.jsonl"), events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+    const result = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "telemetry", "report"], {
+      env: { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: stateRoot }, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const positions = expected.map((action) => result.stdout.indexOf(`${actionLine(action)} · ${actionStatusLabel(action)}`));
+    assert.ok(positions.every((position) => position !== -1), `every action is printed with its status:\n${result.stdout.slice(0, 1600)}`);
+    assert.deepEqual(positions, [...positions].sort((a, b) => a - b), "in the same order");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+
+function perCallSession(id, perCall, toolCalls, ts = null) {
+  return capture(id, { input: perCall * toolCalls }, { session: { tool_calls: toolCalls }, ...(ts ? { ts } : {}) });
+}
+
+// `count` one-capture sessions, a minute apart from `ts`, each at `perCall` tokens per tool call.
+function cohort(prefix, count, ts, perCall) {
+  return Array.from({ length: count }, (_, index) => perCallSession(`${prefix}-${index}`, perCall, 10, new Date(Date.parse(ts) + index * 60_000).toISOString()));
+}
+
+function triedMarker(actionKind) {
+  return { schema: 2, marker_id: `mark_${actionKind}`, type: "change", title: "Tried it", ts: MARK_AT, effective_at: MARK_AT, scope: "all",
+    watching_kinds: [], action_kind: actionKind, metric: "tokens.per_tool_call" };
+}
+
+function actionOf(report, kind) {
+  const action = report.insights.find((row) => row.kind === kind);
+  assert.ok(action, `${kind} is listed`);
+  return action;
 }

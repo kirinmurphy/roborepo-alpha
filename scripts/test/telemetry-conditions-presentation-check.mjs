@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { comparisonPresentation, changePresentation } from "../../portal/tokens/conditions-format.js";
+import { comparisonPresentation } from "../../portal/tokens/conditions-format.js";
+import { changeStatus } from "../cli/telemetry-insights.mjs";
+import { CONDITIONS_POLICY } from "../cli/telemetry-observations.mjs";
 import { conditionDemoEvidence } from "../cli/telemetry-conditions-demo.mjs";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 
@@ -12,19 +14,20 @@ assert.doesNotMatch(comparisonPresentation(thin).label, /No.*difference/);
 assert.equal(comparisonPresentation({ ...thin, comparison_available: false }).state, "unavailable");
 assert.equal(comparisonPresentation({ ...thin, percent_available: true, relative_delta: 0.1 }).state, "neutral");
 assert.equal(comparisonPresentation({ ...thin, percent_available: true, relative_delta: -0.5 }).state, "fewer");
-const equal = { event_kind: "spike", state: "comparison available", relative_delta: 0, before: { affected: 3, observations: 12, rate: .25 }, after: { affected: 3, observations: 12, rate: .25 } };
-assert.equal(changePresentation(equal).state, "neutral");
-assert.match(changePresentation(equal).label, /No clear change/);
-assert.equal(changePresentation({ ...equal, relative_delta: 0.1 }).state, "neutral"); // inside the display band
-assert.equal(changePresentation({ ...equal, relative_delta: -0.5 }).state, "fewer");
-assert.equal(changePresentation({ ...equal, relative_delta: 0.5 }).state, "more");
-// Thin evidence: equal rates are not "no change", and no percentages are shown.
-const thinChange = changePresentation({ ...equal, relative_delta: null });
-assert.equal(thinChange.state, "collecting");
-assert.doesNotMatch(thinChange.label, /No .*change/);
+// A change's problem-kind verdict reads in the one status vocabulary the report attaches.
+const equal = { event_kind: "spike", state: "comparison available", relative_delta: 0, policy: CONDITIONS_POLICY,
+  before: { affected: 3, observations: 12, rate: .25 }, after: { affected: 3, observations: 12, rate: .25 } };
+assert.deepEqual([changeStatus(equal).state, changeStatus(equal).label], ["no_change", "No clear change"]);
+assert.equal(changeStatus({ ...equal, relative_delta: 0.1 }).state, "no_change"); // inside the display band
+assert.equal(changeStatus({ ...equal, relative_delta: -0.5 }).label, "Worked");
+assert.equal(changeStatus({ ...equal, relative_delta: 0.5 }).label, "Got worse");
+// Too few affected sessions before the change is never "no change", and no percentages are shown.
+const thinChange = changeStatus({ ...equal, relative_delta: null, before: { affected: 2, observations: 12, rate: 2 / 12 } });
+assert.equal(thinChange.label, "Can't judge: only 2 sessions with spikes before the change");
 assert.doesNotMatch(thinChange.detail, /%/);
-assert.equal(changePresentation({ ...equal, relative_delta: null, after: { affected: 0, observations: 12, rate: 0 } }).state, "collecting");
-assert.match(changePresentation({ ...equal, relative_delta: null, after: { affected: 0, observations: 12, rate: 0 } }).label, /Early signal: fewer/);
+// Removing the problem leaves none after the change; with enough before, that reads as worked.
+assert.equal(changeStatus({ ...equal, relative_delta: -1, after: { affected: 0, observations: 12, rate: 0 } }).label, "Worked");
+assert.equal(changeStatus({ ...equal, state: "collecting", after: { affected: 0, observations: 4, rate: 0 } }).label, "Collecting: 4 of 10 sessions since the change");
 const records = fs.readFileSync(new URL("../../portal/tokens/mock-spool.jsonl", import.meta.url), "utf8").trim().split("\n").map(JSON.parse);
 const evidence = conditionDemoEvidence(records);
 const report = analyzeTelemetry(evidence.events, { snapshots: evidence.snapshots });

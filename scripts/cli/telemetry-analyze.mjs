@@ -5,6 +5,7 @@ import { normalizeObservations, canonicalFlowRows } from "./telemetry-observatio
 import { applyCohortFilter, normalizeCohortFilter } from "./telemetry-cohort.mjs";
 import { analyzeRows } from "./telemetry-analysis/rows.mjs";
 import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
+import { attachActionStatus } from "./telemetry-insights.mjs";
 
 export { spikeCause } from "./telemetry-analysis/spikes.mjs";
 
@@ -20,7 +21,8 @@ export function analyzeTelemetry(events, options = {}) {
   const operations = withCounterDeltas(canonicalFlowRows(normalizedFilter ? normalizeObservations(events) : observations), events);
   const rows = normalizedFilter ? applyCohortFilter(operations, normalizedFilter, { markers }) : operations;
   const report = analyzeRows(rows, scopedEvents, events, normalizedFilter, options);
-  report.conditions = buildConditionsReport(scopedEvents, report, options, observations);
+  report.conditions = buildConditionsReport(scopedEvents, report, options, observations, events);
+  attachActionStatus(report);
   for (const [key, kind] of [["spikes", "spike"], ["loops", "loop"], ["read_warnings", "read-warning"]]) {
     for (const finding of report[key]) finding.condition_context = report.conditions.ledger.find((row) => row.kind === kind && row.session_id === finding.session_id && row.harness === finding.harness)?.context ?? null;
   }

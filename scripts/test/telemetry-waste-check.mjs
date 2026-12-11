@@ -17,7 +17,7 @@ import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
   ledger.add({ ts: "2026-06-10T00:00:02.000Z" }, "reads", 0);
   ledger.add({ ts: "2026-06-10T00:00:03.000Z" }, "reads", -5);
   const { all } = ledger.summarize("2026-06-10T00:00:03.000Z");
-  assert.deepEqual(all.categories, { loops: 1000, reads: 50, spikes: 0, testing: 0 });
+  assert.deepEqual(all.categories, { loops: 1000, reads: 50, spikes: 0, testing: 0, failing_reruns: 0 });
   assert.equal(all.total, 1050);
 }
 
@@ -30,7 +30,7 @@ import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
   const { all, week } = ledger.summarize("2026-06-15T00:00:00.000Z");
   assert.equal(all.total, 150);
   assert.equal(week.total, 50);
-  assert.deepEqual(week.categories, { loops: 10, reads: 0, spikes: 40, testing: 0 });
+  assert.deepEqual(week.categories, { loops: 10, reads: 0, spikes: 40, testing: 0, failing_reruns: 0 });
 }
 
 // End to end: a runaway loop whose repeat turns are also spikes is counted once, as a loop.

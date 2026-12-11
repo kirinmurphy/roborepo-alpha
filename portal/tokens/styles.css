@@ -435,9 +435,9 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .change-bars[hidden] { display: none; }
 .change-bars > span { width: 8px; border-radius: 2px 2px 0 0; }
 .change-bars [data-before] { background: var(--dim); }
-.condition-change-verdict.fewer .change-bars [data-after] { background: var(--ok); }
-.condition-change-verdict.more .change-bars [data-after] { background: var(--danger); }
-.condition-change-verdict:not(.fewer):not(.more) .change-bars [data-after] { background: var(--accent); }
+.condition-change-verdict.worked .change-bars [data-after] { background: var(--ok); }
+.condition-change-verdict.worse .change-bars [data-after] { background: var(--danger); }
+.condition-change-verdict:not(.worked):not(.worse) .change-bars [data-after] { background: var(--accent); }
 .change-on-chart { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
 .change-on-chart[hidden] { display: none; }
 
