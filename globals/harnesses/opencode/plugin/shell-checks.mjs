@@ -2,9 +2,9 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { deleteTargets } from './delete-targets.mjs'
 import { filePaths, globMatcher, holdsRepository, inLocation, repositoryRoot } from './paths.mjs'
-import { namedSecret } from './secret-files.mjs'
+import { coverArguments, namedSecret } from './secret-files.mjs'
 
-// The plugin's checks of one shell command's text, run in a child process (shell-checks-child.mjs)
+// The plugin's checks of one shell command's text, run in a child process (checks-child.mjs)
 // under the bridge's time limit, never in OpenCode's own process. Each grows with the command an
 // agent writes: reading what it runs, looking its words up on disk, matching them against secret
 // globs. In OpenCode's process nothing else runs until such work ends, and it cannot be stopped, so
@@ -15,6 +15,22 @@ import { namedSecret } from './secret-files.mjs'
 // A wrapper, an assignment, or an option before the verb can change whose account, folder, or program
 // it uses. A push needs none of this: the core reads all of it.
 const PLAIN_SPELLING = { github: /^gh\s/, delete: /^(?:(?:(?:\/usr)?\/bin\/)?rm|git\s+rm)(?:\s|$)/ }
+
+// The answer to one request the plugin sends its child process (checks-child.mjs), for work whose
+// time grows with what an agent sends and so may not run in OpenCode's process:
+//   shell   shellChecks(input)
+//   paths   { items: [{ resource, cwd }] } => each resource's filePaths, links followed
+//   cover   coverArguments for the Linux shell wrapper, with `globs` for the secret files
+// deps as for shellChecks.
+export async function childAnswer({ op, ...input }, deps = {}) {
+  if (op === 'shell') return shellChecks(input, deps)
+  if (op === 'paths') return input.items.map(({ resource, cwd }) => filePaths(resource, cwd))
+  if (op === 'cover') {
+    const matchers = input.globs.map(globMatcher)
+    return coverArguments({ ...input, isSecret: (file) => matchers.some((match) => match(file.split(path.sep).join('/'))) })
+  }
+  throw new Error(`unknown request ${op}`)
+}
 
 // input, plain data:
 //   command, resources   the shell command and the sub-commands OpenCode lists for it

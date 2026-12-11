@@ -45,10 +45,12 @@ const SKIPPED_FOLDERS = new Set(['.git', 'node_modules'])
 //   isSecret   (absolute path) => whether a glob matches it
 //   home       the home folder
 //   shellsDir  where the wrappers are written
+//   cover      (input) => bubblewrap's cover arguments; the plugin runs coverArguments in a child
+//              process, since it walks the whole repo (default: coverArguments, in this process)
 //   platform, bwrap, log
 // Returns { method, wrapShell }: `method` is "sandbox-exec", "bwrap", "names" (the fallback), or "off"
 // when no file is secret. wrapShell(shell) changes a shell.create.before event's `shell`.
-export function createSecretFiles({ globs = [], folders = [], readable = [], isSecret, home, shellsDir, platform = process.platform, bwrap = findBwrap(), log = () => {} }) {
+export function createSecretFiles({ globs = [], folders = [], readable = [], isSecret, home, shellsDir, platform = process.platform, bwrap = findBwrap(), cover, log = () => {} }) {
   if (!globs.length && !folders.length) return { method: 'off', wrapShell: async () => {} }
 
   const launchers = {
@@ -70,7 +72,7 @@ export function createSecretFiles({ globs = [], folders = [], readable = [], isS
         // ssh refuses its system config inside bubblewrap, where root's files seem to have no owner.
         if (signInProgram(command) === 'git') return null
         return {
-          data: (await coverArguments({ folders, readable, isSecret, home, cwd })).map((word) => `${word}\0`).join(''),
+          data: (await (cover ?? coverArguments)({ folders, readable, isSecret, home, cwd })).map((word) => `${word}\0`).join(''),
           script: (file) => `exec ${quote(bwrap)} --args 9 -- ${quote(shell)} "$@" 9<${quote(file)}`,
         }
       },
@@ -278,7 +280,7 @@ function findBwrap(env = process.env) {
 
 // The first word of a command that names a secret file, or null. It reads text only: a name the
 // command builds, or a program that opens the file by itself, passes. Each word costs lookups on
-// disk, so this runs in the plugin's shell-check child (shell-checks.mjs), under its time limit.
+// disk, so this runs in the plugin's child process (checks-child.mjs), under its time limit.
 //   isSecretAt  (path as written, cwd) => whether it is a secret file
 export function namedSecret(command, { cwd, home, isSecretAt }) {
   for (const raw of new Set(String(command ?? '').split(/[\s'"`;&|<>()=,:{}]+/))) {

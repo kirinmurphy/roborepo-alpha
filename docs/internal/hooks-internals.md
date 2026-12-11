@@ -460,14 +460,20 @@ variables, so a core `ask` is a `deny` and the bot check reads the agent shell's
 through quotes, wrappers, options before the verb, substitutions, `sh -c`, here-strings, and text echoed into
 a shell.
 
-**Where the checks run.** Everything the plugin does with a shell command's text runs in a child process,
-`shell-checks.mjs` started through the bridge's `runNodeScript`, beside the core's decision and under the
-same time limit: reading what it runs, the secret-name check, and placing delete paths on disk. None of it
-runs in OpenCode's process, because synchronous code there cannot be stopped, and work that grows with a
-command an agent writes (thousands of heredocs, a glob that backtracks, deep paths) would stall every session
-the service runs. A command the reader gives up on, or a child that does not finish in time, is refused. What
-stays in OpenCode's process is bounded by size: a file path longer than 4096 characters is refused unchecked,
-globs match without backtracking, and matching sub-commands to started shells has a fixed work limit. A denied command is refused in any
+**Where the checks run.** Work whose time grows with what an agent sends runs in a child process
+(`checks-child.mjs`, started through the bridge's `runNodeScript` under the same time limit), never in
+OpenCode's process, where synchronous code cannot be stopped and would stall every session the service runs:
+
+- for a shell command, beside the core's decision: reading what it runs, the secret-name check, and placing
+  delete paths (`shell-checks.mjs`);
+- following the links in the paths of read, edit, and search requests and of search results (a deep folder
+  with a link to itself repeats the walk for each part);
+- on Linux, the list of secret files bubblewrap covers, which walks the whole repo for each shell.
+
+A child that fails or does not finish in time denies (a shell it was wrapping does not start). What stays in
+OpenCode's process is bounded by size: a file path longer than 4096 characters is refused unchecked, globs
+match without backtracking, matching sub-commands to started shells has a fixed work limit, and a repo
+instruction file over 1 MB is left out of the session. A denied command is refused in any
 spelling it sees, and a guarded `gh` write or delete in any but a plain one, also inside `find -exec` or `xargs`.
 It reads text as well as text can be read, so some spelling always passes. Examples: a script file, an alias,
 a program name held in a variable, code for another interpreter (`python3 -c`), and text a program computes

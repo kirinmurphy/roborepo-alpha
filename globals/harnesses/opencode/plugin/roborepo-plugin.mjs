@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { filePaths, globMatcher, holdsRepository, inLocation, realPath, repositoryRoot } from './paths.mjs'
+import { globMatcher, holdsRepository, inLocation, realPath, repositoryRoot } from './paths.mjs'
 import { createSecretFiles, searchContent, withoutSecretMatches } from './secret-files.mjs'
 import { claudeToolEvent } from './tool-events.mjs'
 
@@ -42,9 +42,10 @@ const PENDING_SHELL_MS = 60000
 // nothing guarded slips through.
 const DEFAULT_GUARDED_COMMANDS = { push: [['git', 'push']], github: [['gh']], delete: [['rm'], ['git', 'rm']] }
 const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG_DIR']
-// The longest path the plugin looks at in OpenCode's process. Longer text names no file (systems stop
-// at 1024 or 4096), and each part of a path costs a lookup on disk.
+// The longest path the plugin looks at. Longer text names no file (systems stop at 1024 or 4096).
 const PATH_CHARS_LIMIT = 4096
+// The largest repo instruction file (AGENTS.md, CLAUDE.md) the plugin adds to a session.
+const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
 // Characters the plugin may compare to match OpenCode's sub-commands to the shells it started.
 const MATCH_WORK_LIMIT = 20_000_000
 
@@ -97,7 +98,21 @@ export function createRoborepoPlugin(deps) {
   // as denied: checking it would cost lookups for nothing.
   const isDenied = (action, file) => file.length > PATH_CHARS_LIMIT || deniedFiles[action].some((match) => match(file.split(path.sep).join('/')))
   const isSecret = (file) => isDenied('read', file)
-  const isSecretAt = (written, cwd) => written.length > PATH_CHARS_LIMIT || filePaths(written, cwd).some(isSecret)
+  // Each resource's paths with links followed, from the child process: following links costs a
+  // lookup per folder, repeated for each link, so a deep folder with a link to itself takes seconds.
+  // Throws when the child gives no answer, which denies.
+  async function resolvedPaths(items) {
+    const result = await runChild('paths', { items }, 'the path check')
+    if (!Array.isArray(result) || result.length !== items.length || !result.every((paths) => Array.isArray(paths) && paths.every((p) => typeof p === 'string'))) {
+      throw new Error('the path check printed no readable answer')
+    }
+    return result
+  }
+  // Whether any of `written` (paths as written, from cwd) is a secret file.
+  async function anySecretAt(written, cwd) {
+    if (written.some((file) => file.length > PATH_CHARS_LIMIT)) return true
+    return (await resolvedPaths(written.map((resource) => ({ resource, cwd })))).some((paths) => paths.some(isSecret))
+  }
   const secretFiles = createSecretFiles({
     globs: options.deniedFiles?.read,
     folders: options.secretFolders,
@@ -105,6 +120,11 @@ export function createRoborepoPlugin(deps) {
     isSecret,
     home,
     shellsDir: deps.shellsDir,
+    cover: async (input) => {
+      const args = await runChild('cover', { ...input, isSecret: undefined, globs: deniedGlobs.read }, 'the secret-file check')
+      if (!Array.isArray(args) || !args.every((word) => typeof word === 'string')) throw new Error('the secret-file check printed no readable answer')
+      return args
+    },
     ...(deps.platform ? { platform: deps.platform } : {}),
     log,
   })
@@ -132,17 +152,28 @@ export function createRoborepoPlugin(deps) {
   // What a shell command holds that the plugin guards, from shell-checks.mjs in a child process:
   // { named, guarded, deleteRefusal }, or { error } when the child gave no readable answer.
   async function shellChecks(input) {
-    if (!deps.runScript) return { error: 'the command check could not load' }
-    const result = await deps.runScript(path.join(here, 'shell-checks-child.mjs'), input, {
-      name: 'the command check',
+    let out
+    try {
+      out = await runChild('shell', input, 'the command check')
+    } catch (error) {
+      return { error: error.message, advice: error.advice }
+    }
+    const valid = out && typeof out === 'object' && out.guarded && Array.isArray(out.guarded.kinds)
+    return valid ? out : { error: 'the command check printed no readable answer' }
+  }
+
+  // The answer of one operation in checks-child.mjs, under the time limit. Throws (with `advice`
+  // when there is some) when the child gave none.
+  async function runChild(op, input, name) {
+    if (!deps.runScript) throw new Error(`${name} could not load`)
+    const result = await deps.runScript(path.join(here, 'checks-child.mjs'), { op, ...input }, {
+      name,
       env: shellEnv,
       ...(deps.nodePath ? { nodePath: deps.nodePath } : {}),
       ...(deps.timeLimitMs ? { timeLimitMs: deps.timeLimitMs } : {}),
     })
-    if (result.error) return result
-    const out = result.output
-    const valid = out && typeof out === 'object' && out.guarded && Array.isArray(out.guarded.kinds)
-    return valid ? out : { error: 'the command check printed no readable answer' }
+    if (result.error) throw Object.assign(new Error(result.error), { advice: result.advice })
+    return result.output
   }
 
   function cannotDecide() {
@@ -246,7 +277,12 @@ export function createRoborepoPlugin(deps) {
     const cwd = (await sessionDirectory(event?.sessionID)) ?? undefined
     if (event?.tool === 'grep' && event.status === 'completed' && deniedFiles.read.length) {
       try {
-        event.result = withoutSecretMatches(event.result, (file) => isSecretAt(file, cwd ?? process.cwd()))
+        const at = cwd ?? process.cwd()
+        const files = [...new Set((Array.isArray(event.result?.output) ? event.result.output : []).map((match) => match?.entry?.path).filter((file) => typeof file === 'string'))]
+        const checked = files.filter((file) => file.length <= PATH_CHARS_LIMIT)
+        const resolved = await resolvedPaths(checked.map((resource) => ({ resource, cwd: at })))
+        const secret = new Set([...files.filter((file) => file.length > PATH_CHARS_LIMIT), ...checked.filter((_, i) => resolved[i].some(isSecret))])
+        event.result = withoutSecretMatches(event.result, (file) => secret.has(file))
       } catch (error) {
         const text = `roborepo: this search result could not be checked for secret files (${error?.message ?? error}), so it is withheld. Search with the shell tool instead.`
         event.result = { output: [], content: searchContent(event.result?.content, text) }
@@ -396,7 +432,7 @@ export function createRoborepoPlugin(deps) {
     for (const resource of event.resources ?? []) {
       if (typeof resource !== 'string' || !resource || resource === '*') continue
       if (resource.length > PATH_CHARS_LIMIT) return deny(`roborepo: this path is longer than ${PATH_CHARS_LIMIT} characters, too long to name a file, so it is not checked. Do it yourself.`)
-      const paths = filePaths(resource, cwd)
+      const [paths] = await resolvedPaths([{ resource, cwd }])
       // OpenCode names a file inside the session's folder relative to it, and matches policies on that
       // text, so a link to a denied file, or a session started inside a denied folder, passes them.
       if (paths.some((file) => isDenied(event.action, file))) {
@@ -428,7 +464,7 @@ export function createRoborepoPlugin(deps) {
   async function evaluateSearch(event) {
     const target = event.metadata?.path
     const cwd = (await sessionDirectory(event.sessionID)) ?? process.cwd()
-    return typeof target === 'string' && target && (isSecretAt(target, cwd) || isSecretAt(`${target}/x`, cwd))
+    return typeof target === 'string' && target && (await anySecretAt([target, `${target}/x`], cwd))
       ? deny(`roborepo: ${target} is a secret file or folder, so agents may not search it. Do it yourself.`)
       : null
   }
@@ -500,6 +536,11 @@ export function createRoborepoPlugin(deps) {
     if (!deps.putInstruction || typeof cwd !== 'string') return
     for (const file of repoInstructionFiles(cwd)) {
       try {
+        // Read in OpenCode's process, so a file an agent made huge is left out rather than read.
+        if (fs.statSync(file.path).size > INSTRUCTIONS_BYTES_LIMIT) {
+          log(`roborepo: ${file.path} is over ${INSTRUCTIONS_BYTES_LIMIT} bytes, so it is not added to the session`)
+          continue
+        }
         const text = fs.readFileSync(file.path, 'utf8')
         await deps.putInstruction({ sessionID, key: instructionKey(file.relative), value: `Instructions from ${file.relative} in this repo:\n\n${text}` })
       } catch (error) {

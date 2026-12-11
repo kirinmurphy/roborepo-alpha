@@ -35,9 +35,9 @@ write(path.join(repo, "server.secret"), "walrus\n");
 write(path.join(repo, "notes.txt"), "plain\n");
 
 // A core that judges nothing but still reads each command, as the real one does in its child process.
-const { shellChecks } = await load("shell-checks.mjs");
-// The plugin's shell checks, run in this process rather than a child, with a core that judges nothing.
-const checksHere = async (_script, input) => ({ output: await shellChecks(input, { readShellCommand }) });
+const { childAnswer } = await load("shell-checks.mjs");
+// The plugin's child-process work, run in this process instead, with a core that judges nothing.
+const checksHere = async (_script, input) => ({ output: await childAnswer(input, { readShellCommand }) });
 
 function plugin(platform, extra = {}) {
   return createRoborepoPlugin({
@@ -76,6 +76,9 @@ for (const command of ["git push; cat x", "git fetch && cat x", "gh pr view $(ca
   assert.ok(!args.includes(path.join(home, ".aws")), "and one that does not exist left out");
   assert.ok(args.includes(path.join(repo, "server.secret")) && args.includes(path.join(repo, "sub", "key.secret")), "secret files anywhere in the repo are covered");
   assert.ok(!args.some((word) => word.includes("node_modules") || word.includes("bundle")), "packages are not searched, and public files stay");
+  // The plugin builds the list in its child process from the globs; the same list comes back.
+  const fromChild = await childAnswer({ op: "cover", folders: ["~/.ssh", "~/.aws"], readable: ["*/bundle.secret"], globs: ["*.secret"], home, cwd: path.join(repo, "sub") });
+  assert.deepEqual(fromChild, args, "the child's cover list, from globs, matches the one built in process");
   fs.mkdirSync(path.join(repo, "sub", ".git"));
   assert.ok((await coverArguments({ folders: [], isSecret, home, cwd: path.join(repo, "sub") })).includes(path.join(repo, "server.secret")), "from a nested repo, the outer repo's secret files are covered too");
   fs.rmdirSync(path.join(repo, "sub", ".git"));
@@ -105,9 +108,9 @@ import { registerHooks } from "node:module";
 registerHooks({ resolve: (name, context, next) => next(name === "node:path" ? "node:path/win32" : name, context) });
 const { createRoborepoPlugin } = await import(${JSON.stringify(pathToFileURL(path.join(pluginDir, "roborepo-plugin.mjs")).href)});
 const { readShellCommand } = await import(${JSON.stringify(pushGuard)});
-const { shellChecks } = await import(${JSON.stringify(pathToFileURL(path.join(pluginDir, "shell-checks.mjs")).href)});
+const { childAnswer } = await import(${JSON.stringify(pathToFileURL(path.join(pluginDir, "shell-checks.mjs")).href)});
 const cwd = "C:\\\\work\\\\repo";
-const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async () => null, runScript: async (_script, input) => ({ output: await shellChecks(input, { readShellCommand }) }), coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
+const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async () => null, runScript: async (_script, input) => ({ output: await childAnswer(input, { readShellCommand }) }), coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
 const answers = {};
 for (const command of ["cat .env", "type sub\\\\.env.local", "type C:\\\\work\\\\repo\\\\.env", "cat ~/.ssh/id_x", "type %USERPROFILE%\\\\.aws\\\\credentials", "cat notes.txt"]) {
   await hooks["shell.create.before"]({ command, cwd, shell: "bash.exe", env: {} });

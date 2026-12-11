@@ -283,6 +283,26 @@ try {
       }
       fs.rmSync(path.join(work, "a".repeat(200)));
       assert.equal((await shell(asBot, "ls notes.txt notes.txt notes.txt", { effect: "allow", resources: ["ls notes.txt notes.txt notes.txt"] })).event.effect, "allow", "a repeated word is checked and passes");
+      // Following a path's links happens in the child too: a deep folder with a link to itself makes
+      // each part repeat the walk, seconds of lookups.
+      {
+        const deepDir = path.join(work, "deep");
+        fs.mkdirSync(path.join(deepDir, ...Array(200).fill("a")), { recursive: true });
+        const tip = path.join(deepDir, ...Array(200).fill("a"));
+        fs.symlinkSync(".", path.join(tip, "y"));
+        const looping = path.join(tip, ...Array(Math.floor((4000 - tip.length) / 2)).fill("y"));
+        for (const action of ["read", "edit"]) {
+          const event = { sessionID: "s1", action, resources: [looping], effect: "allow" };
+          let ticks = 0;
+          const ticker = setInterval(() => { ticks += 1; }, 20);
+          const started = Date.now();
+          await limited["permission.evaluate"](event);
+          clearInterval(ticker);
+          const ms = Date.now() - started;
+          assert.ok(ms < 5000 && ticks >= ms / 100, `a ${action} through a looping link: answered in ${ms} ms, while this process kept running (${ticks} timer ticks)`);
+        }
+        fs.rmSync(deepDir, { recursive: true, force: true });
+      }
       // What still runs in this process is bounded by length: a path too long to name a file.
       const longRead = { sessionID: "s1", action: "read", resources: [`${"x/".repeat(5000)}f`], effect: "allow" };
       await asBot["permission.evaluate"](longRead);
