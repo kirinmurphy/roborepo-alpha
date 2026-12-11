@@ -515,7 +515,8 @@ main after it merges.
 | `roborepo delivery request-review` | Ask each automated reviewer installed on that PR (CodeRabbit today) for a review, once per head commit or again when the last request did not start one, and print how it answered |
 | `roborepo delivery update-main [<remote>] [--base <branch>] [--json]` | Fast-forward the local default branch, or the branch `--base` names, to `<remote>/<branch>` (remote `origin` by default), from any worktree of the repo |
 | `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path and Git worktree name. Refuses a branch that exists locally or on the remote, and a folder that exists |
-| `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, run the repo's post-merge commands, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
+| `roborepo delivery post-merge (--plan <id> \| --branch <name>) [--remote <name>] [--base <branch>] [--json]` | After a pull request merges and `update-main` ran: prove the merge landed, check CI, and run the repo's post-merge commands |
+| `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
 
 `request-review` applies a reviewer only when it has already commented on the PR, so a repo turns
 one on by installing it; on a PR opened under a minute ago it waits up to 20 seconds for that first
@@ -542,8 +543,29 @@ branch, and needs Git 2.36 or later. It reports the old and new commit, or the s
 `--json` (`status` is `updated`, `up-to-date`, `refused`, or `error`), and exits 1 for a refusal or
 error.
 
-`wrap-up` is everything that follows a merged pull request, in one command; `/quick-change-close`
-and `/plan-close` run it. `--branch` names a quick change's branch (the default is the current
+`/quick-change-close` and `/plan-close` run three commands after a merge, each as its own shell call:
+`update-main`, then `post-merge`, then, once the checks that had to wait for the merge are settled,
+`wrap-up`.
+
+`post-merge` runs the commands the repo lists in `.roborepo/post-merge.json` (below). `--branch`
+names a quick change's merged branch, and `--plan` a plan in `review/` or `completed/`. It never moves
+the base branch and cleans nothing up. Its steps, in order:
+
+| Step | What it does | Stops the run when |
+| --- | --- | --- |
+| Local base | Fetches the remote's tracking refs and compares the local base with `<remote>/<base>` | The local base does not hold it; run `update-main` first |
+| Target | Finds the branch or plan | An unfinished plan owns the branch, or the plan is in another folder |
+| Merge evidence, Landing, CI | The same proof as `wrap-up`, against `<remote>/<base>` | As in `wrap-up`; also when a plan in review has no readable branch and no recorded absorbing commit that is in the base |
+| Post-merge commands | Runs them from the primary checkout | The local base has commits the remote lacks, or the primary checkout has another branch out, since its files are not the merged base |
+
+Agents run `post-merge` without a prompt, with one exception. When the merge changed agent permission
+rules or hooks, Claude asks you first, and Codex refuses so that you run the command yourself. The
+check compares files once, before a shell call starts, so `post-merge` is also stopped when it shares
+a call with any other command, and `roborepo update` when it shares one with a command that updates
+the base branch: `update-main`, `wrap-up`, or `roborepo plans sync-base`.
+
+`wrap-up` cleans up after a merged pull request, in one command. It does not run the post-merge
+commands. `--branch` names a quick change's branch (the default is the current
 worktree's), and `--plan` a closed plan. Its steps, in order:
 
 | Step | What it does | Stops the run when |
@@ -553,7 +575,6 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, another base, local commits after its head, or the host could not be asked |
 | Landing | Proves the branch's work is in the base, after a squash or rebase too; plan mode verifies the plan's recorded absorbing commit | Not landed |
 | CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host |
-| Post-merge commands | Runs the repo's `.roborepo/post-merge.json` commands from the primary checkout | Never; the commands wait (reported `refused`) when update-main was refused, local `main` has commits the remote lacks, or the primary checkout has another branch out, since its files are not the merged base. The commands are read from the fetched `<remote>/<base>`. A failed command is reported |
 | Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
 | Remote branch | Deletes the branch on the Git host when it still exists, and only while it is at the commit wrap-up checked (one atomic step on the host) | Never: one holding commits that did not land is kept, and so is one pushed to after the check (`refused`) |
 | Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base. By plan, also when the remote branch was not deleted: a plan records only its worktree, so the worktree and local branch stay for a rerun to find the branch |
@@ -561,9 +582,10 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 A step whose work is already done reports `skipped`, so a rerun is safe. `--dry-run` runs every
 check and reports what each changing step would do; it refreshes the remote's tracking refs so its
 evidence is current, and changes no branch, worktree, file, or remote. The text report prints one line per step and
-ends with `Safe to archive this session` only when every step is `ok` or `skipped`; `--json` gives
+says the session is safe to archive only when every step is `ok` or `skipped`, and then only if the
+post-merge commands and checks are done too, which this command does not know; `--json` gives
 the same as `steps` rows (`ok`, `skipped`, `refused`, `failed`, or `not-run`) and `safeToArchive`.
-It exits 1 when a step refused or failed.
+It exits 1 when a step refused or failed. `post-merge` reports in the same shape.
 
 A repo lists its post-merge commands in the tracked file `.roborepo/post-merge.json`, read from the
 fetched `<remote>/<base>`, never from a working tree:
@@ -577,10 +599,11 @@ fetched `<remote>/<base>`, never from a working tree:
 }
 ```
 
-Each `argv` runs without a shell, in order, from the primary checkout. `wrap-up` prints each one
-before it runs and reports each with its exit code, or why it stopped, and its last lines of output. A failed command does
-not stop the wrap-up, but keeps it from reporting the session safe to archive. A missing file runs
-nothing; an invalid one is reported and runs nothing. Commands run on every wrap-up, so list only
+Each `argv` runs without a shell, in order, from the primary checkout. `post-merge` prints each one
+before it runs. The text report then names the commands that ran, and each failed one with its exit code
+or why it stopped; `--json` adds every command's exit code and last lines of output. A failed command does
+not stop the ones after it, but the session is then not safe to archive. A missing file runs
+nothing; an invalid one is reported and runs nothing. Commands run on every `post-merge`, so list only
 commands that are safe to repeat.
 
 A normal workflow refreshes the configured remote, pushes the feature branch with its upstream,

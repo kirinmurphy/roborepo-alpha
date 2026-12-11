@@ -460,9 +460,9 @@ accepts it. `--base` names the code branch the gates compare against:
 | `roborepo plans start <plan> --worktree <name> [--base <branch>] [--json]` | Records the worktree in the plan, moves a ready plan to `active/`, and validates the transition. On an active plan it records a replacement worktree in place. |
 | `roborepo plans submit <plan> [--base <branch>] [--json]` | Runs the completion preflight and, when it passes, moves an active plan to `review/`. |
 | `roborepo plans reopen <plan> [--base <branch>] [--json]` | Moves a review plan back to `active/` after a requirements change, and marks any approval `invalidated`. |
-| `roborepo plans close <plan> [--base <branch>] [--json]` | Checks that the approval is fresh and the branch landed (including squash, rebase, and fast-forward merges), clears `next_action`, and moves a review plan to `completed/`. |
+| `roborepo plans close <plan> [--base <branch>] [--json]` | Checks that the approval is fresh, the branch landed (including squash, rebase, and fast-forward merges), and every `## Post-merge checks` entry is settled with evidence, clears `next_action`, and moves a review plan to `completed/`. |
 | `roborepo plans archive <plan> --reason <text> [--base <branch>] [--json]` | Records the reason under `## Archived`, clears `next_action`, clears the plan from unfinished plans' `depends_on` and `blocked_by`, and moves the plan to `archived/`. Never removes a worktree or branch. |
-| `roborepo plans preflight <plan> [--base <branch>] [--json]` | Reports whether implementation is complete: no task outside `## Not tested` open, no blockers, a clean worktree, a branch with its own commits, and no Review findings apart from open Not tested entries that give a reason. An entry with no reason or evidence (`NOT_TESTED_UNEXPLAINED`) fails the check, which quotes it. Exits 1 when a check fails. |
+| `roborepo plans preflight <plan> [--base <branch>] [--json]` | Reports whether implementation is complete: no task outside `## Not tested` and `## Post-merge checks` open, no blockers, a clean worktree, a branch with its own commits, and no Review findings apart from open Not tested entries that give a reason. An entry with no reason or evidence (`NOT_TESTED_UNEXPLAINED`, `POST_MERGE_CHECK_UNEXPLAINED`) fails the check, which quotes it. Exits 1 when a check fails. |
 | `roborepo plans landed <plan> [--base <branch>] [--json]` | Reports whether the plan's branch landed on the base branch, including squash and rebase merges, and the commit that absorbed it. Verifies an absorbing commit recorded in the plan's `## Verification` (`- Absorbing commit: <full commit id>`) before scanning base history, and says whether it reused that evidence. Read-only. Exits 1 unless landed. |
 | `roborepo plans approval <plan> [--base <branch>] [--json]` | Reports the recorded approval as `fresh`, `stale` (with `authoredCommits` and the paths they changed; clean merges of base since approval do not count; when the approved commit left the branch, every path that differs from it), `missing`, `not-approved` (including one a reopen invalidated), `invalid` (including Git older than 2.38, which cannot replay a merge), or `unavailable` (the plan's worktree is gone or detached, so its branch cannot be resolved). `overlapPaths` lists files a clean base merge changed that the branch also changed. The text output names authored commits and counts base changes since the review; `--json` lists them. Exits 1 unless fresh. |
 | `roborepo plans report <plan> --command <plan-command> [--outcome done\|not-done] [--next plan-archive] [--base <branch>] [--json]` | Prints the lines a plan command's closing report copies: a status line (✅ only when the store shows the command's goal state, `Saved` under `plan-write` in any folder, `Already closed` for a completed plan under any other command, 🟡 under `plan-review` when the review is fresh and the approval is not, `⛔ Already archived` for an archived plan under any other command but `plan-archive`, and ⛔ otherwise, naming the folder the plan is in when the command's goal is a folder), the next-step prompts the Plans page would copy for the plan, and a record. For a completed plan the prompts are one per unfinished plan that depends on it and nothing else holds; a dependent still waiting on another unfinished plan or a `blocked_by` entry gets a `Waiting:` record line instead. The record also holds the plan's path when no prompt names it, and its worktree's branch. `--outcome not-done` lowers the status and never raises it; under `plan-promote` it also makes the next step another `/plan-promote`. `--next plan-archive` replaces the next steps with the plan's `/plan-archive` prompt (none for a completed or archived plan); `/plan-close` uses it for a superseded or abandoned plan. Prompts name the repo as the Plans page does, by its remote. Read-only. Exits 0 whenever the plan resolves, 1 when it does not, 2 on a usage error. |
@@ -503,6 +503,20 @@ evidence after a ` — ` dash, produce the `NOT_TESTED_UNEXPLAINED` finding, whi
 | Completed plans | Not computed |
 
 Headings and checkboxes inside fenced code blocks never count as plan structure.
+
+## Post-merge Check Entries
+
+A plan's optional `## Post-merge checks` section lists checks that need the landed base branch. An
+open entry that says why (`Needs the merge:`) is no finding until the plan closes. It counts as an
+open task in the plan's progress, as a `## Not tested` entry does.
+
+| Finding | Raised for | Where it is refused |
+| --- | --- | --- |
+| `POST_MERGE_CHECK_UNEXPLAINED` (advisory) | Active and review plans: an open entry with no `Needs the merge:` reason, or a checked one with no evidence after a ` — ` dash. Completed plans: only the checked one | `roborepo plans preflight`, the move into `review/`, and `roborepo plans close` |
+| `UNCONFIRMED_POST_MERGE_CHECK` (blocking) | Completed plans: any open entry | `roborepo plans close` |
+
+Both quote the entries. `/plan-close` settles them; see
+[Post-merge Checks](../guides/plan/lifecycle/plan-suite.md#post-merge-checks).
 
 The Plans page uses the normalized package catalog state. It does not inspect skill symlinks directly.
 

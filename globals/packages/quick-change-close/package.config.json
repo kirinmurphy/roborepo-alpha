@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "quick-change-close",
   "label": "Quick Change Close",
-  "description": "After a quick change's pull request merges: update main, prove the merge landed, run the repo's post-merge commands, and remove the worktree and branches.",
+  "description": "After a quick change's pull request merges: update main, prove the merge landed, run the repo's post-merge commands, settle the checks that had to wait for the merge, and remove the worktree and branches.",
   "lifecycle": "optional",
   "presentation": {
     "category": "skills-dev-lifecycle",
@@ -22,7 +22,7 @@
         {
           "type": "slash-command",
           "name": "quick-change-close",
-          "description": "Wrap up a merged quick change: update main, prove the merge, clean up.",
+          "description": "Wrap up a merged quick change: update main, prove the merge, settle its post-merge checks, clean up.",
           "harnesses": [
             "claude",
             "codex"

@@ -11,7 +11,8 @@
    it at creation; a backlog plan has no implementation worktree yet.
 8. Follow `writing-guidelines.md`. Add `## Documentation impact` with the affected docs of record
    and expected updates, or a reason no reader-facing doc is affected. Check the repository's
-   doc-of-record map when one exists.
+   doc-of-record map when one exists. When a check is already known to need the landed base branch,
+   add it under `## Post-merge checks`, as `plan-schema.md` describes; otherwise leave the section out.
 9. Run both validation layers. See below.
 10. Leave concrete `next_action`, and an initial `- [ ]` implementation checklist that
     `/plan-promote` will refine.

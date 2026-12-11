@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "post-merge"
+  ],
+  "kind": "command",
+  "title": "post-merge",
+  "description": "After a pull request merges and main is updated: prove the merge landed and run the repo's post-merge commands",
+  "order": 70,
+  "usage": "roborepo delivery post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "post-merge"
+    ]
+  }
+}
