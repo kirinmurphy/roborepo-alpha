@@ -464,6 +464,13 @@ for (const [command, word] of [
   // zsh with `extendedglob` reads `^` and `~` as glob operators.
   ["git push origin ^x", "^x"],
   ["git push origin HEAD~1:topic", "HEAD~1:topic"],
+  // zsh reads parentheses in a word as a glob group or qualifier, and `(e:…:)` runs code.
+  ["git push origin ma(i)n", "("],
+  ["git push origin topic(N)", "("],
+  ["git push origin f(e:./x:)", "("],
+  ["git push origin topic (x)", "("],
+  ["git push origin topic ( )", "("],
+  ["git push origin topic >out(e:./x:)", "("],
   // zsh reads a leading `=` as a program's path.
   ["git push -o =git origin topic", "=git"],
   ["git push origin topic 2>'log'", "2>log"],

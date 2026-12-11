@@ -2061,8 +2061,11 @@ function classifyCommand(text, startCwd) {
     }
     // The reading's denies and asks stand; anything it would allow, or leave to the harness, asks
     // unless the push is plain, so a spelling the reading gets wrong costs a prompt, not a silent push.
-    // The splitter's own `(` and `)` words close a subshell; Git never receives them.
-    const kept = words.map((_, k) => k).filter((k) => k > j && !(['(', ')'].includes(words[k]) && !words.quoted[k]))
+    // Only the `)` words that end the command close a subshell, and Git never receives them. Any other
+    // `(` or `)` stays and is not plain: in zsh `ma(i)n` and `topic(N)` are globs, and `f(e:./x:)` runs code.
+    let last = words.length
+    while (last > j + 1 && words[last - 1] === ')' && !words.quoted[last - 1]) last -= 1
+    const kept = words.map((_, k) => k).filter((k) => k > j && k < last)
     const pick = (list) => kept.map((k) => list[k])
     const notPlain = notPlainPushWord(pick(words), { expands: pick(words.expands), redirects: pick(words.redirects), quoted: pick(words.quoted) })
     if (notPlain !== null && pushResult?.decision !== 'deny' && pushResult?.decision !== 'ask') {
