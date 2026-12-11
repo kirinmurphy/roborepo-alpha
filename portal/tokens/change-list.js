@@ -9,7 +9,11 @@ import { tokShort, shareLabel } from "./token-format.js";
 
 const HIDDEN_KEY = "roborepo.tokens.hidden-actions";
 
+// Storage can be full or blocked; the marks then live in this copy until the page reloads.
+let unsaved = null;
+
 export function readHidden() {
+  if (unsaved) return new Set(unsaved);
   try {
     const value = JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]");
     return new Set(Array.isArray(value) ? value : []);
@@ -21,8 +25,9 @@ export function readHidden() {
 function writeHidden(kinds) {
   try {
     localStorage.setItem(HIDDEN_KEY, JSON.stringify([...kinds]));
+    unsaved = null;
   } catch {
-    // Storage can be full or blocked; the mark then lasts until the page reloads.
+    unsaved = new Set(kinds);
   }
 }
 

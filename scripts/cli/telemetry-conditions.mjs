@@ -10,6 +10,10 @@ export const FINDING_UNITS = Object.freeze({ spike: "session", loop: "session", 
 
 // `metricEvents` are the captures a marker's metric is compared over: every capture, because a
 // marker owns its cohort boundary whatever filter scopes the rest of the report.
+function withStatus(comparison, displayBand) {
+  return { ...comparison, status: changeStatus(comparison, { displayBand }) };
+}
+
 export function buildConditionsReport(events, report, options = {}, normalized = normalizeObservations(events), metricEvents = events) {
   const snapshots = options.snapshots ?? [];
   const snapshotIndex = new Map(snapshots.map((snapshot) => [snapshot.snapshot_id, snapshot]));
@@ -62,7 +66,7 @@ export function buildConditionsReport(events, report, options = {}, normalized =
     const metric = marker.metric && isKnownMetric(marker.metric) ? compareAcrossMarker(tokenEvents, marker, marker.metric, { markers }) : null;
     return { marker,
       comparisons: comparisons.map((comparison) => ({ ...comparison, status: changeStatus(comparison, { displayBand }) })),
-      metric_comparison: metric ? { ...metric, status: changeStatus(metric, { displayBand }) } : null };
+      metric_comparison: metric ? withStatus({ ...metric, expected_direction: marker.expected_direction ?? null }, displayBand) : null };
   });
   const ambient = ambientChanges(normalized.sessions, snapshots);
   const markerOrder = new Map(markers.map((marker, index) => [marker.marker_id, index]));

@@ -31,10 +31,19 @@ export function isFullSuite(event) {
   return isTestOperation(event) && event.operation.scope === "full";
 }
 
-// A full-suite run that failed with the same failure as the failing run before it. The repeated
-// failing runs action sizes these and its metric counts them, so both read this one test.
-export function isUnchangedFailingFullSuite(event) {
-  return isFullSuite(event) && event.intervening?.failure_signature_changed === false && event.operation?.exit_status === "fail";
+// Full-suite runs that failed with the same failure as before, after an earlier failing full-suite
+// run in the same session. The capture compares a failure with the last failing test of any scope,
+// so a session's first failing full suite never counts: it repeats no suite run. The repeated
+// failing runs action sizes these and its metric counts them, so both read this one rule.
+export function repeatedFailingFullSuiteRuns(captures) {
+  const failedBefore = new Set(), repeated = new Set();
+  for (const event of [...captures].sort((a, b) => String(a.ts).localeCompare(String(b.ts)))) {
+    if (!isFullSuite(event) || event.operation?.exit_status !== "fail") continue;
+    const session = JSON.stringify([event.harness ?? null, event.session_id || "unknown"]);
+    if (failedBefore.has(session) && event.intervening?.failure_signature_changed === false) repeated.add(event);
+    failedBefore.add(session);
+  }
+  return repeated;
 }
 
 function isTargetedOrAffected(event) {
@@ -182,6 +191,9 @@ register({
   direction_good: "lower",
   summary: "pooled",
   minimum_sample: 10,
+  measuredSessions(captures) {
+    return rollupSessions(captures).filter((session) => session.tokens_per_tool_call != null).length;
+  },
   compute(captures) {
     const trusted = rollupSessions(captures).filter((session) => session.tokens_per_tool_call != null);
     const toolCalls = trusted.reduce((sum, session) => sum + session.tool_calls, 0);
@@ -196,6 +208,9 @@ register({
   direction_good: "lower",
   summary: "median",
   minimum_sample: 10,
+  measuredSessions(captures) {
+    return rollupSessions(captures).filter((session) => session.startup_context > 0).length;
+  },
   compute(captures) {
     const measured = rollupSessions(captures).map((session) => session.startup_context).filter((value) => value > 0);
     return measured.length ? median(measured) : null;
@@ -369,7 +384,7 @@ register({
   summary: "mean",
   minimum_sample: 5,
   compute(captures) {
-    const perSession = [...bySession(captures).values()].map((events) => events.filter(isUnchangedFailingFullSuite).length);
+    const perSession = [...bySession(captures).values()].map((events) => repeatedFailingFullSuiteRuns(events).size);
     return perSession.length ? mean(perSession) : null;
   },
 });

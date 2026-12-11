@@ -37,6 +37,7 @@ export const WASTE_CATEGORIES = [
   { key: "reads", label: "Large or repeated reads" },
   { key: "spikes", label: "Spike excess", note: "turn size above the spike threshold" },
   { key: "testing", label: "Redundant full-suite runs", note: "no edit since the run before" },
+  { key: "failing_reruns", label: "Failing reruns", note: "the full suite failed again the same way" },
 ];
 
 // What a spike's cause means in plain words, and what it says about the session.

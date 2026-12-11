@@ -161,7 +161,9 @@ test("the copied prompt names the To do actions in order and leaves out a hidden
   await row(page, hiddenAction.title).locator("summary [data-title]").click();
   await page.getByRole("button", { name: `Not for me: ${hiddenAction.title}`, exact: true }).click();
   await page.getByRole("button", { name: "Copy agent prompt" }).click();
-  const prompt = await page.evaluate(() => navigator.clipboard.readText());
+  // The click returns before the copy finishes; wait until the clipboard holds the prompt.
+  let prompt = "";
+  await expect.poll(async () => (prompt = await page.evaluate(() => navigator.clipboard.readText()))).toContain("=== TO DO");
   const positions = shown.map((action) => prompt.indexOf(action.title));
   expect(positions.every((position) => position !== -1)).toBe(true);
   expect(positions).toEqual([...positions].sort((a, b) => a - b));

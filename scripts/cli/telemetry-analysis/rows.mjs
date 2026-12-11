@@ -1,6 +1,6 @@
 import { resultGroupOf } from "./results.mjs";
 import { createWasteLedger } from "../telemetry-waste.mjs";
-import { isFullSuite, isUnchangedFailingFullSuite } from "../telemetry-metrics.mjs";
+import { isFullSuite, repeatedFailingFullSuiteRuns } from "../telemetry-metrics.mjs";
 import { describeCohortFilter, activeFilterCount } from "../telemetry-cohort.mjs";
 import { compareAcrossMarker, describeMarkerComparison } from "../telemetry-compare.mjs";
 import { deriveInsights } from "../telemetry-insights.mjs";
@@ -26,10 +26,11 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
   const spikeCaptures = captures.filter((event) => (event.delta_tokens || 0) >= spikeThreshold && spikeThreshold > 0);
   // Findings nominate turns; summarize only after loops and reads have contributed.
   const wasteLedger = createWasteLedger();
+  const repeatedFailures = repeatedFailingFullSuiteRuns(captures);
   for (const event of spikeCaptures) wasteLedger.add(event, "spikes", (event.delta_tokens || 0) - spikeThreshold);
   for (const event of captures) {
     if (isFullSuite(event) && event.intervening?.edit_since_last_test === false) wasteLedger.add(event, "testing", event.delta_tokens || 0);
-    if (isUnchangedFailingFullSuite(event)) wasteLedger.add(event, "failing_reruns", event.delta_tokens || 0);
+    if (repeatedFailures.has(event)) wasteLedger.add(event, "failing_reruns", event.delta_tokens || 0);
   }
   const sessionsById = new Map(sessions.map((s) => [sessionKeyOf(s), s]));
   const spikeCountBySess = new Map();
@@ -77,7 +78,7 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
     data_quality_warnings: dataQualityWarnings(scopedEvents),
     read_warnings: readWarnings(rows, sessionsById, wasteLedger),
     testing_efficiency: testingEfficiencySummary(captures),
-    action_evidence: actionEvidence(captures),
+    action_evidence: actionEvidence(captures, repeatedFailures),
     waste: null,
     cohort: normalizedFilter
       ? { filter: normalizedFilter, summary: describeCohortFilter(normalizedFilter), active_filter_count: activeFilterCount(normalizedFilter) }
@@ -112,12 +113,12 @@ function failingFullSuiteReruns(captures) {
 
 // What the action rules need to know they had data, beyond the report's own rows: a rule with
 // nothing to read is "not measured", never a zero.
-function actionEvidence(captures) {
+function actionEvidence(captures, repeatedFailures) {
   return {
     tool_calls: captures.filter((event) => event.tool?.name).length,
     sized_results: captures.filter((event) => typeof event.last_result?.chars === "number").length,
     full_suite_runs: captures.filter(isFullSuite).length,
     failing_full_suite_reruns: failingFullSuiteReruns(captures),
-    unchanged_failing_full_suite_runs: captures.filter(isUnchangedFailingFullSuite).length,
+    unchanged_failing_full_suite_runs: repeatedFailures.size,
   };
 }

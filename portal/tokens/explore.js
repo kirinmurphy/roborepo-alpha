@@ -166,7 +166,10 @@ function readFinding(data, config) {
   const warnings = data.read_warnings ?? [];
   if (!warnings.length) return null;
   const byType = new Map();
-  for (const warning of warnings) byType.set(warning.type, [...(byType.get(warning.type) ?? []), warning]);
+  for (const warning of warnings) {
+    if (!byType.has(warning.type)) byType.set(warning.type, []);
+    byType.get(warning.type).push(warning);
+  }
   const [type, list] = [...byType].sort((a, b) => b[1].reduce((s, w) => s + (w.approx_tokens || 0), 0) - a[1].reduce((s, w) => s + (w.approx_tokens || 0), 0))[0];
   const tokens = list.reduce((sum, warning) => sum + (warning.approx_tokens || 0), 0);
   return {
@@ -180,18 +183,19 @@ function readFinding(data, config) {
   };
 }
 
-// Shown only when one tool group takes 40% or more of measured tool tokens: below that, no group
-// stands out enough to act on.
+// A warning only when one tool group takes 40% or more of measured tool tokens: below that, no group
+// stands out enough to act on, and the panel stays for its per-tool table.
 function toolGroupFinding(data) {
   if (!data.group_cost?.length) return null;
   const top = [...data.group_cost].sort((a, b) => (b.share_of_tokens || 0) - (a.share_of_tokens || 0))[0];
   const share = Math.round((top.share_of_tokens || 0) * 100);
-  if (share < 40) return null;
+  const dominant = share >= 40;
   return {
     key: "group-cost",
     icon: "tool",
-    tone: "warn",
-    title: `${top.group} tools take ${share}% of measured tool tokens: scope those calls more narrowly`,
+    tone: dominant ? "warn" : "ok",
+    title: dominant ? `${top.group} tools take ${share}% of measured tool tokens: scope those calls more narrowly`
+      : `No tool group stands out: the largest, ${top.group}, takes ${share}% of measured tool tokens`,
     framing: measuredResultShareLine(data),
     badge: `${share}%`,
     bodyEl: costComparisonBody(data.group_cost, data.tool_cost),

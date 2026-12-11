@@ -40,7 +40,8 @@ in it:
 | **Hidden** | You chose **Not for me** on it in this browser | One line, each with **Show** |
 
 The groups are tested in that order, first match wins: an action still collecting sessions stays in
-**Trying** whatever its size. Every status is worked out again from your sessions and marked changes
+**Trying** whatever its size. **Hidden** comes before all of them: a hidden action stays hidden
+whatever its status, and **Show** returns it to the group its status puts it in. Every status is worked out again from your sessions and marked changes
 each time the report refreshes, so an action that grows back to 1% returns to **To do**.
 
 **Tokens at stake** is the tokens a change could plausibly remove. It is an upper estimate of what
@@ -56,8 +57,10 @@ the pattern cost, not a promised saving.
 | **Avoid redundant full-suite runs** | The tokens spent on full test-suite runs with no edit since the run before | Full-suite reruns without an edit |
 | **Reproduce a failure with a targeted test before rerunning the suite** | The tokens spent rerunning a full suite that failed again with the same failure | Full-suite reruns on an unchanged failure |
 
-A session whose tool-call count cannot be trusted is left out of the first action. One turn counts
-toward one action only: a failing rerun that is also a spike counts once, as a failing rerun.
+A session whose tool-call count cannot be trusted is left out of the first action. The estimates can
+overlap, so do not add them together: the waste ledger counts a turn once among reads, repeated
+commands, test runs and failing reruns, but the first three actions are sized on their own. A
+failing rerun counts only after a full suite already failed earlier in the same session.
 
 ### A row
 
@@ -172,7 +175,7 @@ shown.
 | **Spikes** | The report has spikes | Each session's largest spike, explained (see [What a spike is](#what-a-spike-is)), with a link to open the session |
 | **Tool loops** | A command or file read repeated 8 or more times in a row | Each loop and its session |
 | **Document reads** | Large or repeated document reads were flagged | The reads, grouped by kind |
-| **A dominant tool group** | One tool group takes 40% or more of measured tool tokens | Each group's share, and its heaviest tools |
+| **A dominant tool group** | One tool group takes 40% or more of measured tool tokens. Below that the panel still shows, marked as nothing standing out | Each group's share, and its heaviest tools |
 | **Startup** | A package loads at startup and the **Trim what loads every call** row is not in **To do** or **Trying**, where it already shows the list | [What loads at startup](#what-loads-at-startup) |
 
 The spikes finding names a fix when most spikes share a measured cause; otherwise it says to open
@@ -223,7 +226,7 @@ per tool call.
 | --- | --- |
 | A figure | The setup has at least 10 sessions with token data. |
 | **More evidence needed** and a count | Fewer than 10 sessions. A median over so few would mislead, so only the count is shown. |
-| **Unknown** tokens per tool call | Every session in the row mixed several agents in captures recorded before agents were counted separately, so their tool-call counts cannot be trusted. |
+| **Unknown** tokens per tool call | No session in the row has a tool-call count to divide by: either it recorded no tool calls, or it mixed several agents in captures recorded before agents were counted separately, so its count cannot be trusted. |
 
 A session that used more than one model is counted under its harness but under no model, so the
 model rows can add up to fewer sessions than their harness row.
@@ -282,8 +285,9 @@ which came first; an event tied with a change's time is left out of that change'
 
 ## Terminal view
 
-`roborepo telemetry report` prints the list of changes first, each with its status, in the same
-order and wording as the page. The condition evidence is also available as structured output:
+`roborepo telemetry report` prints the list of changes first, each with its status and the page's
+wording. It ranks them all by tokens at stake instead of grouping them, so a Trying change can come
+before a To do one. The condition evidence is also available as structured output:
 
 ```sh
 roborepo telemetry report --conditions

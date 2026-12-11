@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
-import { deriveInsights, sizeActions, actionLine, actionStatusLabel, changeStatus } from "../cli/telemetry-insights.mjs";
+import { deriveInsights, sizeActions, actionLine, actionStatusLabel, changeStatus, attachActionStatus } from "../cli/telemetry-insights.mjs";
 import { ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
 import { ACTION_KINDS } from "../cli/telemetry-schemas/marker-schema.mjs";
 import { computeMetric } from "../cli/telemetry-metrics.mjs";
@@ -71,6 +71,9 @@ testPromptListsToDoAndTryingWithoutHiddenActions();
 testOneFailingRunLeavesFailingRerunsNotMeasured();
 testActionsListTheSessionsBehindThem();
 testSmallMetricValuesKeepTheirDecimals();
+testAttemptsComeFromThisReportsRepoAndTheLatestRecord();
+testNeutralMetricsNeedAnExpectedDirection();
+testStartupVerdictCountsMeasuredSessions();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -397,10 +400,58 @@ function testRepeatedFailingRunsCountEachRerunOnce() {
   assert.equal(actionOf(report, "redundant_test_runs").tokens_at_stake, 400_000);
 
   const quiet = Array.from({ length: 40 }, (_, index) => capture(`quiet-${index}`, { input: 1000 }));
-  const spiking = analyzeTelemetry([...quiet, run("spiking", 500_000, { edit_since_last_test: true, failure_signature_changed: false })]);
+  const spiking = analyzeTelemetry([...quiet, run("spiking", 1000, { edit_since_last_test: true, failure_signature_changed: true }),
+    run("spiking", 501_000, { edit_since_last_test: true, failure_signature_changed: false })]);
   assert.equal(spiking.spikes.length, 1, "the rerun is also a spike");
   assert.equal(spiking.waste.all.categories.failing_reruns, 500_000, "counted once, under the failing rerun");
   assert.equal(spiking.waste.all.categories.spikes, 0);
+
+  // The capture compares a failure with the last failing test of any scope, so a first full suite
+  // failing like an earlier targeted test repeats no suite run and is not counted.
+  const targeted = capture("first", { input: 1000 }, { tool: { name: "Bash", is_mcp: false }, operation: { category: "test", scope: "targeted", exit_status: "fail" } });
+  const first = analyzeTelemetry([targeted, run("first", 300_000, { edit_since_last_test: true, failure_signature_changed: false })]);
+  assert.equal(first.waste.all.categories.failing_reruns, 0);
+  assert.equal(first.action_evidence.unchanged_failing_full_suite_runs, 0);
+  assert.equal(computeMetric("test.full_suite_unchanged_failure_signature", [targeted, run("first", 300_000, { edit_since_last_test: true, failure_signature_changed: false })]), 0);
+}
+
+// A change made for another repo, or replaced at the same boundary, is not this report's attempt.
+function testAttemptsComeFromThisReportsRepoAndTheLatestRecord() {
+  const collecting = { state: "collecting", label: "Collecting: 2 of 10 sessions since the change" };
+  const change = (id, repository_id, ts) => ({ marker: { marker_id: id, title: id, action_kind: "long_sessions", scope: repository_id ? "repository" : "all",
+    repository_id, effective_at: MARK_AT, ts }, comparisons: [], metric_comparison: { metric: "tokens.per_tool_call", status: collecting } });
+  const statusFor = (changes, cohort) => {
+    const report = { cohort, conditions: { changes }, insights: [{ kind: "long_sessions", metric: "tokens.per_tool_call", watching_kinds: [], status: "todo" }] };
+    attachActionStatus(report);
+    return report.insights[0];
+  };
+  const inB = [change("mark_b", "git:example/b", MARK_AT)];
+  assert.equal(statusFor(inB, { repository_ids: ["git:example/a"], excluded_repository_ids: [] }).status, "todo", "repo B's change leaves repo A's action alone");
+  assert.equal(statusFor(inB, { repository_ids: ["git:example/b"], excluded_repository_ids: [] }).status, "trying");
+  assert.equal(statusFor(inB, null).status, "trying", "the all-repos report sees every change");
+  const later = new Date(Date.parse(MARK_AT) + 60_000).toISOString();
+  assert.equal(statusFor([change("older", null, MARK_AT), change("newer", null, later)], null).attempt.marker_id, "newer");
+  assert.equal(statusFor([change("newer", null, later), change("older", null, MARK_AT)], null).attempt.marker_id, "newer");
+}
+
+// A metric with no better direction is judged only by the direction the change expected.
+function testNeutralMetricsNeedAnExpectedDirection() {
+  const base = { metric: "calls.total_tools", metric_label: "Tool calls", direction_good: "neutral",
+    before: { value: 100, sessions: 12 }, after: { value: 50, sessions: 12 }, eligible: { before: 12, after: 12 }, minimum_sessions: 10,
+    excluded_sessions: [], data_quality_issues: [] };
+  assert.equal(changeStatus(base).label, "Can't judge: tool calls has no better direction");
+  assert.equal(changeStatus({ ...base, expected_direction: "decrease" }).label, "Worked");
+  assert.equal(changeStatus({ ...base, expected_direction: "increase" }).label, "Got worse");
+}
+
+// The sample gate counts sessions that measured the metric, not every session on a side.
+function testStartupVerdictCountsMeasuredSessions() {
+  const measured = capture("before-measured", { input: 50_000 }, { ts: BEFORE_MARK, session: { tool_calls: 10, context_tokens: 10_000, model_calls: 1 } });
+  const marker = { ...triedMarker("startup_context"), metric: "context.startup" };
+  const report = analyzeTelemetry([measured, ...cohort("before", 10, BEFORE_MARK, 100_000), ...cohort("after", 10, AFTER_MARK, 100_000)], { markers: [marker] });
+  const verdict = report.conditions.changes[0].metric_comparison;
+  assert.equal(verdict.eligible.before, 1);
+  assert.equal(verdict.status.label, "Can't judge: only 1 session before the change");
 }
 
 // An action below the floor is Checked; one whose rule lacks data is Not measured with its reason,

@@ -230,10 +230,12 @@ function repeatedFailingRuns(report, evidence) {
 // still collecting is Trying; then Not measured; then To do at the floor; then Done when the
 // attempt worked; otherwise Checked. Any other verdict, "can't judge" included, ends the attempt.
 export function attachActionStatus(report) {
-  const changes = report.conditions?.changes ?? [];
+  const changes = (report.conditions?.changes ?? []).filter((change) => appliesToReport(change.marker, report.cohort));
+  const boundary = (change) => String(change.marker.effective_at ?? change.marker.ts);
   for (const item of report.insights ?? []) {
+    // Latest boundary first; two changes at the same boundary go to the one recorded later.
     const latest = changes.filter((change) => change.marker.action_kind === item.kind)
-      .sort((a, b) => String(b.marker.effective_at ?? b.marker.ts).localeCompare(String(a.marker.effective_at ?? a.marker.ts)))[0];
+      .sort((a, b) => boundary(b).localeCompare(boundary(a)) || String(b.marker.ts).localeCompare(String(a.marker.ts)))[0];
     const verdict = latest && actionVerdict(item, latest);
     if (!verdict) continue;
     item.attempt = { marker_id: latest.marker.marker_id, title: latest.marker.title, effective_at: latest.marker.effective_at ?? latest.marker.ts, status: verdict };
@@ -245,6 +247,14 @@ export function attachActionStatus(report) {
     if (item.status === "checked" && verdict.state === "worked") item.status = "done";
   }
   return report.insights;
+}
+
+// A change made in one repo says nothing about another repo's sessions: a repo-scoped report reads
+// only changes made for all repos or for a repo it includes.
+function appliesToReport(marker, cohort) {
+  if (marker.scope === "all" || !marker.repository_id) return true;
+  if (cohort?.excluded_repository_ids?.includes(marker.repository_id)) return false;
+  return !cohort?.repository_ids?.length || cohort.repository_ids.includes(marker.repository_id);
 }
 
 function actionVerdict(item, change) {
@@ -269,11 +279,16 @@ function metricStatus(comparison, band) {
   if (comparison.before.value == null) return cantJudge(`${comparison.metric_label.toLowerCase()} could not be measured before the change`, detail);
   if (eligible.after < minimum) return collecting(eligible.after, minimum, detail);
   if (comparison.after.value == null) return cantJudge(`${comparison.metric_label.toLowerCase()} could not be measured after the change`, detail);
+  // A metric with no better direction is judged by the direction the change said to expect.
+  const goodDirection = comparison.direction_good === "neutral" ? EXPECTED_GOOD[comparison.expected_direction] : comparison.direction_good;
+  if (!goodDirection) return cantJudge(`${comparison.metric_label.toLowerCase()} has no better direction`, detail);
   const { value: before } = comparison.before, { value: after } = comparison.after;
   const relative = before ? (after - before) / before : after === before ? 0 : Math.sign(after - before) * Infinity;
-  const better = comparison.direction_good === "higher" ? -relative : relative;
+  const better = goodDirection === "higher" ? -relative : relative;
   return verdict(better, band, detail);
 }
+
+const EXPECTED_GOOD = { decrease: "lower", increase: "higher" };
 
 function problemStatus(comparison, band) {
   const event = PROBLEM_NAMES[comparison.event_kind] ?? comparison.event_kind;
