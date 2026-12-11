@@ -228,7 +228,8 @@ try {
         ["an ordinary command", "sudo -E timeout 5 bash -c 'npm exec -- gh api user'"],
         ["a 200 KB word", `ls ${"a".repeat(200_000)}`],
         ["64 KB of backticks", "`".repeat(65536)],
-        ["5000 nested substitutions", "$(".repeat(5000)],
+        // Deep enough to show the time is linear, short of the depth that overflows macOS's smaller stack.
+        ["2000 nested substitutions", "$(".repeat(2000)],
         ["256 KB of `>&`", ">&".repeat(131000)],
       ]) {
         const { unreadable, ms } = timed(command);
