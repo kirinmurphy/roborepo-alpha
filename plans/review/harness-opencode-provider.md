@@ -630,7 +630,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
-- [ ] With the plugin failed to load, `opencode run --auto` approves the static asks for push, delete, and outside-repo access — escalated to the owner (recorded under Risks)
+- [x] With the plugin failed to load, `opencode run --auto` approves the static asks for push, delete, and outside-repo access — owner kept it, documented (Decision Log, 2026-12-11)
 
 ### Verification
 
@@ -656,6 +656,10 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - Validation: pass 1 at b6d46774 reported 7 blocking and 8 actionable findings (fresh-context subagent)
 
 ## Decision Log
+
+- 2026-12-11 (owner): With the plugin failed to load, the static asks for push, delete, and outside-repo access stay asks,
+  which `opencode run --auto` approves; doctor and the supported-harness guide cover it. Chosen over marking them required,
+  which would stop agents from ever pushing or deleting in OpenCode. Raised by a second PR review.
 
 - 2026-12-10 (agent): The plugin gives hooks and telemetry Claude's tool names (`shell` is `Bash`, an MCP tool
   `<server>_<tool>` is `mcp__<server>__<tool>`, split by the configured server names). Alternative: teach capture OpenCode's names.
