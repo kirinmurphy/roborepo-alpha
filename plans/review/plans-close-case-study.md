@@ -300,6 +300,7 @@ Also:
 - [x] The guide's /plan-close step list still promised an article for every plan — fixed (96dcc77d)
 - [x] No check covered /plan-promote setting `case_study`, the only way a plan gets a case study — fixed (96dcc77d)
 - [x] No check covered `case_study: skip` validating cleanly, the value most plans carry — fixed (c2c26b4a)
+- [ ] Review: the ledger-failure test in `case-study-command-check.mjs` locks the state folder, so the save now stops at its lock and the undo after a failed ledger write is never exercised (actionable, fix)
 
 ### Verification
 
@@ -307,3 +308,11 @@ Also:
 - Validation: after the opt-in decision, clean on pass 6 at c2c26b4a (fresh-context subagent). The note it raised, reporting a plan marked `skip` as such, was fixed after that pass in f1e465f4 and not revalidated.
 - Base failure: `package-catalog-check.mjs` fails on `main` too when run with this machine's real home ("tighten should be last in Code Conventions"), because the user's own local skills sort after it. It passes with a clean home.
 - Base failure: `cli-surface-integration-check.mjs` fails on some runs on `main` too, at the same assertion ("single-repo refresh should leave other cached ahead repos in the main list"). Twelve alternating runs: `main` failed 1 of 6, this branch 2 of 6.
+- Review: CI green at 8c7a0120 (ubuntu, macOS, windows-installer); base `main` at 4ddb19c1, already merged in
+- Review: plan checks passed at 8c7a0120: case-study-command, delivery-operations, scratch-command, agent-permission-defaults, plan-suite-skills, package-relationships, plan-store, `roborepo skill audit --check`, `npm run check:prose`
+- Review: Validator pass 1 at 8c7a0120 (fresh-context subagent): 1 actionable finding
+
+### Result
+
+- Status: pending
+- Base commit: 4ddb19c10154accce22dd0d1a55e1b97273d3dba
