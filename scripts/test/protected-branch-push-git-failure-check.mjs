@@ -393,6 +393,17 @@ for (const [command, expected] of [
   ["git push -4d origin topic", "ask"],
   ["git push -d4 origin topic", "ask"],
   ["git push -4f origin topic", "deny"],
+  // A redirect's target is a file, never a push word: a file named `--` or `-o` ends or takes nothing.
+  ["git push 2> -- --no-verif --al origin", "ask"],
+  ["git push 2> -- --mirr origin", "ask"],
+  ["git push 2> -- --del origin topic", "ask"],
+  ["git push 2> -o --force origin topic", "deny"],
+  ["git push 2> -- --force origin topic", "deny"],
+  // A redirect into a file leaves the push to the harness's own rules, as before.
+  ["git push origin topic 2> log", "defer"],
+  ["git push origin topic 2>$LOG", "ask"],
+  // A bundle that deletes and takes a value: the value is no refspec.
+  ["git push -do x origin topic", "ask"],
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
 }

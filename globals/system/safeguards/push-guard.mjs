@@ -757,10 +757,29 @@ function spelledOutPushOptions(args) {
   return spelled
 }
 
+// The push words Git receives: `2>&1`, and a redirect with its target (`2>/dev/null`, `> out.log`),
+// change nothing about where the push lands and are left out, before any word is read as an option,
+// so a file named `--` or `-o` is never taken for one. Unlike withoutRedirects, a word the shell fills
+// in stays, to be asked about.
+function withoutPushRedirects(words) {
+  const kept = []
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]
+    if (/^[0-9]?>&[0-9]$/.test(word)) continue
+    const redirect = /[$`{}]/.test(word) ? null : /^(\d*|&)(>>?|<)(.*)$/.exec(word)
+    if (redirect) {
+      if (redirect[3] === '') i += 1
+      continue
+    }
+    kept.push(word)
+  }
+  return kept
+}
+
 // Returns { decision, reason } for a `git push` word list (words after `push`): VERIFIED for a push
 // that lands only on non-protected branches, or null to stay out.
 function classifyPush(cwd, written) {
-  const args = spelledOutPushOptions(written)
+  const args = spelledOutPushOptions(withoutPushRedirects(written))
   if (args.ambiguous) return ask(`\`${args.ambiguous}\` can be the start of more than one push option this hook checks`)
   const end = separatorIndex(args)
   const options = end === -1 ? args : args.slice(0, end)
@@ -776,28 +795,23 @@ function classifyPush(cwd, written) {
   const expanded = (word) => ask(`cannot tell where this push lands: \`${word}\` is expanded by the shell. To restart CI, run \`roborepo delivery retry-ci <run-id>\` instead of pushing again`)
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]
-    if (/^[0-9]?>&[0-9]$/.test(arg)) continue // 2>&1 only merges output streams
     // A brace word expands to several: `{--receive-pack=./p.sh,feat}` is an option and a refspec.
     if (/^\$\{?TMPDIR\b/.test(arg)) return refuseLocalPush(`\`${arg}\` is a repository on this machine`)
     if (/[$`{}]/.test(arg)) return expanded(arg)
-    // A redirect (`2>/dev/null`, `> out.log`) changes nothing about where the push lands.
-    const redirect = /^(\d*|&)(>>?|<)(.*)$/.exec(arg)
-    if (redirect) {
-      if (redirect[3] === '') i += 1
-      continue
-    }
     if (/[<>]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\``)
     const option = !afterSeparator && arg.startsWith('-')
     // The shell fills in a glob when a file matches it: `mai?` can become `main`, and `--no-verif?`
     // `--no-verify`. A `*` in a refspec is a Git pattern, asked about below; text after an option's `=`
     // is its value (`--push-option=title=[WIP]`).
     if (option ? /[*?[]/.test(arg.split('=')[0]) : /[?[]/.test(arg)) return expanded(arg)
+    // `-do x`: a bundle can delete and take a value, so its value is skipped below too.
+    if (option && shortBundleHas(arg, 'd')) deleteFlag = true
     if (!option) words.push(arg)
     else if (arg === '--') afterSeparator = true
     else if (UNCLASSIFIABLE_OPTIONS.has(arg)) return ask(`\`git push ${arg}\` can include a protected branch`)
     else if (SKIPS_BACKSTOP.has(arg)) return ask(`\`${arg}\` skips the pre-push check`)
     else if (TRANSPORT_PROGRAM_OPTIONS.includes(arg.split('=')[0])) return ask(`\`${arg.split('=')[0]}\` names the program that carries this push`)
-    else if (arg === '--delete' || shortBundleHas(arg, 'd')) deleteFlag = true
+    else if (arg === '--delete') deleteFlag = true
     else if (arg.startsWith('--repo=')) remote = arg.slice('--repo='.length)
     else if (takesValue(arg)) {
       // The value is a word of its own, which the shell can fill in too: `-o {a,--no-verify}`.
