@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Watch CI at 440f4eb1, then submit; /plan-review runs a Validator pass over the pass 8 fixes
+next_action: /plan-review continues: Validator pass at 40b8dbd0, CI, the claude-agent check, then approval
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -622,8 +622,12 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] `corepack`, `tmux send-keys`, and git settings that run commands (`core.editor`, `core.sshCommand`) hid the command they start (note) — fixed (440f4eb1)
 - [x] One plugin-check assertion was written as a one-line block, unlike its neighbors (note) — fixed (440f4eb1)
 
+- [x] After merging `main` (#151), telemetry capture crashed on every OpenCode capture: the token counter was keyed by a transcript file OpenCode does not have — fixed in review (40b8dbd0)
+- [x] After merging `main`, OpenCode's rendered permissions lacked the new `run-post-merge-commands` row and two close commands were stale — fixed in review (2cc46369)
+
 ### Verification
 
+- Review: `main` (4ddb19c1) merged cleanly at 08174feb. At 40b8dbd0: `bash scripts/doctor.sh --quiet` (103 checks), opencode-plugin, safeguard-characterization, protected-branch-push, safeguard-bridge, safeguard-floor, opencode-provider, telemetry-capture-v3, telemetry-synthetic-provider, telemetry-token-report, telemetry-capture-signals, and `skill render-commands --check` pass
 - Validation: pass 8 at 438c11de reported no blocking, 1 actionable finding and 2 notes (fresh-context subagent). The loop stopped at its eight-pass cap; the pass 8 fixes in 440f4eb1 have no Validator pass of their own
 - Base merge: `main` merged at 80816518; OpenCode's `plan-execute` command regenerated (178940ab), which CI's doctor had reported stale at 438c11de
 - At 440f4eb1: opencode-plugin, safeguard-characterization, protected-branch-push, safeguard-bridge, safeguard-floor pass; for the merge, plan-suite-skills, repositories-throwaway, repository-overview, telemetry-repository-reconcile, developer-runtime-dev-fixtures, opencode-provider, opencode-lifecycle, uninstall-leaves-nothing, harness-cli, package-lifecycle, docs-reference, `skill render-commands --check`, `npm run check:prose` (5/5), and `bash scripts/doctor.sh --quiet` (103 checks) pass. repository-scope-portal needs a port the sandbox refuses, left to CI
