@@ -39,11 +39,13 @@ delete, or a fast-forward: no Git hook can refuse a checkout, and none sees `rm`
 
 - With a slow or failing Git, every push, merge, branch move, and delete that the guard would stop is
   still stopped.
-- With a working Git, every answer stays the same, with four exceptions: a push with words the shell
+- With a working Git, every answer stays the same, with five exceptions: a push with words the shell
   fills in asks, a shortened push option gets the answer of the full one, a push to a local path from
-  outside any repository is denied instead of asked, and a word Git reads as an option's value is no
+  outside any repository is denied instead of asked, a word Git reads as an option's value is no
   longer judged as an option (`git push -o --force origin topic` sends the push option `--force`, so it
-  is allowed instead of denied).
+  is allowed instead of denied), and a redirect target, which Git never receives, is no longer judged
+  as a push word (`git push origin topic 2> -f` writes to a file named `-f` and forces nothing, so it
+  is left to the harness's rules instead of denied).
 - A delete, merge, or branch move outside any repository stays unprompted, even when Git is slow.
 - A failed read never softens a deny that needed no Git read.
 - A momentary stall costs the agent a retry, not the person a prompt.
@@ -352,9 +354,11 @@ None.
   Alternative: deny on the first timeout and rely on the agent rerunning the command, as first built.
 - 2026-12-11 (review): The guard reads push options as Git does, one word at a time: an option's value
   (`-o --force`, `-qo -f`, `--push-option --all`) is no option, a bundle's first `o` takes the rest of
-  the bundle, and redirect targets are dropped first. Some working-Git answers change from deny or ask
-  to allow, each where Git sends the word as a push option. Alternative: keep judging every word as an
-  option, which would leave the value tracking that shortened options need inconsistent with Git's.
+  the bundle, and unquoted redirects and their targets are dropped first (a quoted `'<'` is a word Git
+  receives). Some working-Git answers soften: to allow where Git sends the word as a push option, and
+  to defer where the word is a redirect target Git never receives. Alternative: keep judging every
+  word as an option, which would leave the value tracking that shortened options need inconsistent
+  with Git's.
 
 ## Not tested
 
@@ -388,6 +392,11 @@ None.
   (e9cc89a8); the five new cases defer on the previous guard
 - [x] Review pass 4 (actionable): Goals and Decision Log did not record that an option's value is no
   longer read as an option — fixed in review (plan record)
+- [x] Review pass 5 (blocking): the redirect drop read quoted `'<'` and `'2>&1'` as redirects, so
+  `git push -o '<' --no-verify -o '<' --all origin` was allowed — fixed in review (dc5298b7):
+  splitCommands now flags words with an unquoted `<` or `>`, and only those are dropped
+- [x] Review pass 5 (actionable): Goals and Decision Log did not cover redirect targets, which Git never
+  receives — fixed in review (plan record)
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
@@ -410,4 +419,4 @@ None.
   Validator pass 1 at dc7c5289 found the merged result coherent (main's new shared-call code makes no
   Git read) and raised the two findings above.
 - `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard` → 6/6 passed at
-  f8937167, 32ce813a, 2c4c4a65, and e9cc89a8 (local); `npm run check:prose` → 5/5 passed at 2c4c4a65
+  f8937167, 32ce813a, 2c4c4a65, e9cc89a8, and dc5298b7 (local; at dc5298b7 also every suite matching `hook`, 15/15, two of them outside the sandbox, which blocks their Git cache writes); `npm run check:prose` → 5/5 passed at 2c4c4a65
