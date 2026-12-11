@@ -542,6 +542,12 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "refuses, with the findings and a repair prompt",
     "Never invoke `/plan-execute` yourself",
   ]);
+  // The only way a plan gets a case study: dropping this would end them all with no other check failing.
+  includesAll("plan-promote marks case studies", promote, [
+    "When the session lists `case-study`, set the plan's `case_study` frontmatter",
+    "unless the plan already has a `case_study` line",
+    "`Case study: write` or `Case study: skip`",
+  ]);
 }
 
 // --- suite-wide conventions: every plan-suite skill declares its paired skills with the package

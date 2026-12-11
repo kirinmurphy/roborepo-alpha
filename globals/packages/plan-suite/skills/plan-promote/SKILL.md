@@ -98,8 +98,8 @@ Load first: `technical-writing`, `test-harness`, `code-style`.
     details that can safely be decided during development. `/plan-write` wrote the initial
     checklist; refine it here so `/plan-execute` can work it task by task.
 11. Ensure validation and acceptance criteria are concrete and testable.
-    When the session lists `case-study`, set the plan's `case_study` frontmatter unless the user
-    already set it. Use `write` when the plan's centre is a design decision between real
+    When the session lists `case-study`, set the plan's `case_study` frontmatter unless the plan
+    already has a `case_study` line. Use `write` when the plan's centre is a design decision between real
     alternatives that a reader outside the project could learn from: an architecture, a data model,
     or a mechanism other code relies on. Use `skip` for a fix, a rename, a small feature, a docs or
     copy change, or a plan whose choices are local to one place. This is not a question for the

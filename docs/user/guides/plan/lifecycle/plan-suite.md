@@ -476,8 +476,8 @@ accepts only a plan in `review/`. In order, it:
    proven. Files Git never tracked move to a scratch folder deleted 14 days after its last change;
    tracked edits that never reached the base keep the worktree;
 9. names the plans that depended on this one, with the prompt for each that can start;
-10. with the case-study skill turned on, writes a case study about the plan's main design decision and
-    saves it in the folder you set. See [Case studies](#case-studies).
+10. with the case-study skill turned on, writes a case study about each plan marked
+    `case_study: write` and saves it in the folder you set. See [Case studies](#case-studies).
 
 Landing is scanned once. The first check walks the base branch's history for the commit that
 absorbed the branch; after that, `roborepo plans landed`, `roborepo plans close`, and the plan's
