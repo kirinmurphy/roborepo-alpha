@@ -54,10 +54,11 @@ export function seededCase(seed) {
         event: "PostToolUse", ts: new Date(time).toISOString(), config_snapshot_id: snapshot,
         repo: { label: repositoryId?.split("/").at(-1) ?? "unknown", repository_id: repositoryId }, session: { model },
         tool: { name: toolName, mcp_tool: toolName.startsWith("mcp__") ? toolName : null,
-          file_ext: isDoc ? ".md" : toolName === "Read" ? ".mjs" : null, file_path_hash: isDoc ? `doc-${index}` : null,
+          file_ext: isDoc ? ".md" : toolName === "Read" ? ".mjs" : null, file_path_hash: isDoc ? `doc-${index}` : index === 2 ? "loop-file" : null,
           command_chars: toolName === "Bash" ? 10 : 0 },
         last_result: { tool: toolName, chars: isDoc ? 25_000 : 400 + Math.floor(next() * 4_000) },
-        tokens: tokenless ? null : { input: 1_000 + call * 100, output: 100, total: 1_100 + call * 100 },
+        // Totals are cumulative, so a spike is a jump in the running total.
+        tokens: tokenless ? null : { input: 1_000 + call * 100 + (spike ? 300_000 : 0), output: 100, total: 1_100 + call * 100 + (spike ? 300_000 : 0) },
         delta_tokens: spike ? 300_000 : 500 + Math.floor(next() * 4_000),
       };
       if (call === 0 && index % 5 === 0 && index !== 25) events.push({ ...base, capture_id: `mirror-pre-${index}`, event: "PreToolUse", ts: new Date(time - 500).toISOString() });

@@ -66,8 +66,9 @@ pass it to every command below.
    apply to the commit GitHub has, not to the local work.
    An existing open pull request whose base is not `<base>` is not edited or readied; report the
    mismatch under Needs you. The body is written for a person: the plan's title and what it
-   changes for them, the checks that ran, the open `## Not tested` entries, and the plan's store
-   path. Write the body to a file in the folder `roborepo scratch <plan-id>` prints, which
+   changes for them, the checks that ran, the open `## Not tested` and `## Post-merge checks`
+   entries, and the plan's store path. Write the body to a file in the folder
+   `roborepo scratch <plan-id>` prints, which
    `roborepo delivery pr-body` accepts; a session scratchpad can sit outside the locations it
    reads. When `roborepo scratch` notes that its folder is outside what `pr-body` reads (an
    overridden `ROBOREPO_STATE_ROOT` or `HOME` moved it), write the body to a `mktemp` file in the

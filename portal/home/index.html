@@ -175,6 +175,13 @@
     <template id="tpl-plan-match-badge">
       <span class="plan-match-badge" data-slot="badge"></span>
     </template>
+    <!-- pull-request-status.js: the branch's pull request and its CI result, on a worktree's row. -->
+    <template id="tpl-pull-request-status">
+      <span class="pull-request-status">
+        <a class="pull-request-link" data-slot="link" target="_blank" rel="noreferrer"><portal-icon data-slot="state-icon" size="sm" aria-hidden="true"></portal-icon></a>
+        <a class="pull-request-checks" data-slot="checks" target="_blank" rel="noreferrer" hidden><portal-icon data-slot="checks-icon" size="sm" aria-hidden="true"></portal-icon></a>
+      </span>
+    </template>
     <!-- worktree-details.js: the matched plan's worktree dropdown panel. -->
     <template id="tpl-worktree-details">
       <div class="worktree-details">

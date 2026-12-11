@@ -16,9 +16,8 @@ import {
   createMarker, startExperiment, endExperiment, experimentStatus,
   MARKER_TYPES, OUTCOME_STATUSES, EXPECTED_DIRECTIONS, TASK_CATEGORIES,
 } from "./telemetry-markers.mjs";
-import { isKnownMetric, listMetrics, computeMetric } from "./telemetry-metrics.mjs";
-import { normalizeCohortFilter, applyCohortFilter } from "./telemetry-cohort.mjs";
-import { compareAcrossMarker, describeMarkerComparison } from "./telemetry-compare.mjs";
+import { isKnownMetric, listMetrics } from "./telemetry-metrics.mjs";
+import { compareAcrossMarker, compareCohorts, describeMarkerComparison } from "./telemetry-compare.mjs";
 import { readAppendedLines } from "./jsonl-tail.mjs";
 import { startPortalServer } from "./portal-server.mjs";
 import { computePortalSourceHash } from "./portal-source-hash.mjs";
@@ -51,6 +50,7 @@ import {
 } from "./repositories.mjs";
 import { loadRegistry, updateRegistry, recordDiscoveryIfKnown, resolveRepositoryScope, listedRepositoryIds } from "../../modules/repositories/index.mjs";
 import { createRepositoryOverviewService } from "./repository-overview.mjs";
+import { createPullRequestStatuses } from "./repository-pull-requests.mjs";
 import { MOCK_FIRST_RUN_VIEWS_ENABLED, mockHomeOverview } from "./mock-home.mjs";
 import { buildTelemetryRepositoryProjection, fixtureTelemetryRepositories, homeTelemetryProjection } from "./telemetry-repository-overview.mjs";
 import { previewRepositoryWorktree, removeRepositoryWorktree, stopRepositoryWorktreeServers } from "./worktree-cleanup.mjs";
@@ -654,7 +654,7 @@ function printRegression(regression) {
 
 function printLoops(loops) {
   if (!loops || loops.length === 0) return;
-  console.log("\n⚠ loops detected (same tool fired repeatedly in one session):");
+  console.log("\n⚠ loops detected (same command or file read repeated in a row):");
   for (const l of loops.slice(0, 6)) {
     console.log(`  ${l.repo}/${shortId(l.session_id)}  ${l.tool} ×${l.max_repeat}  → ${l.hint}`);
   }
@@ -804,6 +804,7 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
     loadPlanCloseEnabled: () => packageStatusSummary("plan-suite").enabled,
     loadMockHomeOverview: mockHomeOverview,
     mockHomeEnabled: MOCK_FIRST_RUN_VIEWS_ENABLED,
+    pullRequestStatuses: createPullRequestStatuses(),
     loadTelemetry: () => homeTelemetryProjection({
       enabled: readTelemetryState().enabled === true,
       projection: loadTelemetryRepositoryProjection(),
@@ -1834,18 +1835,8 @@ function loadTelemetryAnalysisRequest(body) {
   // No marker: compare two independently-filtered cohorts directly (metric value + sample size for
   // each), without the before/after marker-relative machinery (there is no shared timestamp to split
   // sessions around). Still surfaces sample size so the explorer can flag thin cohorts the same way.
-  const cohortA = applyCohortFilter(allEvents.filter((e) => e.tokens), normalizeCohortFilter(body.cohort_a), { markers });
-  const cohortB = applyCohortFilter(allEvents.filter((e) => e.tokens), normalizeCohortFilter(body.cohort_b), { markers });
-  const sessionsOf = (captures) => new Set(captures.map((e) => e.session_id).filter(Boolean)).size;
-  return {
-    ok: true,
-    finding: {
-      metric: metricId,
-      cohort_a: { sessions: sessionsOf(cohortA), value: computeMetric(metricId, cohortA, { markers }) },
-      cohort_b: { sessions: sessionsOf(cohortB), value: computeMetric(metricId, cohortB, { markers }) },
-      correlation_only: true,
-    },
-  };
+  const finding = compareCohorts(allEvents.filter((e) => e.tokens), metricId, { cohortA: body.cohort_a, cohortB: body.cohort_b, markers });
+  return { ok: true, finding };
 }
 
 function countBy(events, keyFor) {

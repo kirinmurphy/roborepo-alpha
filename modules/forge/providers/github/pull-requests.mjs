@@ -53,6 +53,34 @@ async function deleteBranchAt(cwd, host, owner, name, branch, encoded, expectedO
   }
 }
 
+const PULL_REQUEST_STATUS_FIELDS = "number title url state isDraft isCrossRepository statusCheckRollup { state }";
+const STATUS_BRANCHES_PER_QUERY = 50;
+const CHECK_STATES = { SUCCESS: "success", FAILURE: "failure", ERROR: "failure", PENDING: "pending", EXPECTED: "pending" };
+
+// One query for many branches, each under its own alias. Branch names travel as variables, never
+// inside the query text.
+function branchStatusQuery(count) {
+  const indexes = Array.from({ length: count }, (_, index) => index);
+  const variables = indexes.map((index) => `$b${index}: String!`).join(", ");
+  const fields = indexes.map((index) => `b${index}: pullRequests(headRefName: $b${index}, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${PULL_REQUEST_STATUS_FIELDS} } }`).join(" ");
+  return `query($owner: String!, $name: String!, ${variables}) { repository(owner: $owner, name: $name) { ${fields} } }`;
+}
+
+// A fork's pull request can share a local branch's name, so only the repo's own branches count.
+function branchPullRequest(nodes) {
+  const own = (nodes || []).filter((node) => !node.isCrossRepository);
+  const found = own.find((node) => node.state === "OPEN") || own[0];
+  if (!found) return null;
+  return {
+    number: found.number,
+    title: found.title,
+    url: found.url,
+    checksUrl: `${found.url}/checks`,
+    state: found.state === "OPEN" && found.isDraft ? "draft" : found.state.toLowerCase(),
+    checks: CHECK_STATES[found.statusCheckRollup?.state] ?? null,
+  };
+}
+
 // `repo` is `github.com/<owner>/<name>`.
 export const githubPullRequests = {
   repositoryUrl: (repo) => `https://${repo}`,
@@ -97,6 +125,21 @@ export const githubPullRequests = {
     const runs = await json(cwd, ["run", "list", "--repo", repo, "--commit", sha, "--limit", "100",
       "--json", "databaseId,name,headBranch,headSha,status,conclusion,url"]);
     return runs.map((run) => ({ id: run.databaseId, name: run.name, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url }));
+  },
+  async branchStatuses(cwd, repo, branches, options = {}) {
+    const [host, owner, name] = repo.split("/");
+    const statuses = new Map();
+    for (let start = 0; start < branches.length; start += STATUS_BRANCHES_PER_QUERY) {
+      const batch = branches.slice(start, start + STATUS_BRANCHES_PER_QUERY);
+      const args = ["api", "graphql", "--hostname", host, "-f", `query=${branchStatusQuery(batch.length)}`, "-f", `owner=${owner}`, "-f", `name=${name}`,
+        ...batch.flatMap((branch, index) => ["-f", `b${index}=${branch}`])];
+      const found = JSON.parse(await runGh(cwd, args, "", options)).data.repository;
+      batch.forEach((branch, index) => {
+        const pullRequest = branchPullRequest(found[`b${index}`]?.nodes);
+        if (pullRequest) statuses.set(branch, pullRequest);
+      });
+    }
+    return statuses;
   },
   async deleteBranch(cwd, repo, branch, { expectedOid = null } = {}) {
     const [host, owner, name] = repo.split("/");

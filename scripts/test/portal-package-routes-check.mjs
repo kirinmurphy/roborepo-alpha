@@ -120,6 +120,14 @@ try {
   assert.deepEqual(await sourceIdFor("not a url"), { id: null });
   assert.deepEqual(await sourceIdFor(folder), { id: null });
 
+  // The suggested repos are the shipped list, read without Git, as the CLI prints them.
+  const suggested = await ok("GET", "/api/packages/suggested");
+  assert.ok(suggested.length > 0, "the shipped list suggests at least one repo");
+  assert.ok(suggested.every((entry) => entry.repo && entry.display && entry.description && entry.addedAs === null), JSON.stringify(suggested));
+  const suggestedCli = cli("package", "source", "suggested", "--json");
+  assert.equal(suggestedCli.status, 0, suggestedCli.output);
+  assert.deepEqual(suggested, JSON.parse(suggestedCli.stdout));
+
   // A folder is refused at once, without Git, with the message the CLI prints; a typed `~/` path
   // is the home folder, as in the shell.
   const homeFolder = path.join(roots.home, "tilde-packages", "routetilde");

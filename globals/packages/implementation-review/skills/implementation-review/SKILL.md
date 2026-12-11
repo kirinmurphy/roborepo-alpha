@@ -50,7 +50,9 @@ Each pass checks:
    check an agent can run is run, not listed. Each open entry's `Needs a person:` or `Blocked:`
    reason holds, and each cleared entry's evidence names a real command or method and its result. A
    reason that does not hold is a `fix` finding: the implementer runs the check. A cleared entry
-   without real evidence is a `fix` finding too.
+   without real evidence is a `fix` finding too. An open `## Post-merge checks` entry that explains
+   itself is not missing work. Judge only whether its `Needs the merge:` reason holds: a check that
+   could run before landing is a `fix` finding.
 5. Every gate failure, classified below.
 6. The constraints of every loaded paired skill, where the change falls under them.
 7. Functionality gaps: required behavior that is missing, half-wired, or unreachable.

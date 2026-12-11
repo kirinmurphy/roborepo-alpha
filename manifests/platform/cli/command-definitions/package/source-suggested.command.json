@@ -1,0 +1,20 @@
+{
+  "path": [
+    "package",
+    "source",
+    "suggested"
+  ],
+  "kind": "command",
+  "title": "Suggested repos",
+  "description": "List suggested GitHub repos and how to add each one",
+  "order": 85,
+  "usage": "roborepo package source suggested [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/package-source-command.mjs",
+    "export": "packageSourceCommand",
+    "prependArgs": [
+      "suggested"
+    ]
+  }
+}

@@ -64,6 +64,8 @@ testReadyAndReviewDestinationRules();
 testNotTestedEntriesNeedAReasonOrEvidence();
 testNotTestedEntryTextIncludesWrappedLines();
 testCompletedPlansSkipTheNotTestedReasonCheck();
+testPostMergeChecksNeedAReasonBeforeReview();
+testCompletedPlansSettleEveryPostMergeCheck();
 testReviewRecordParsing();
 console.log("ok: plan docs findings and lifecycle policy checks passed");
 
@@ -660,6 +662,72 @@ function testCompletedPlansSkipTheNotTestedReasonCheck() {
   for (const lifecycle of ["backlog", "ready", "archived"]) {
     assert.ok(!codesFor(open, lifecycle).includes("NOT_TESTED_UNEXPLAINED"), `${lifecycle} has no built work to explain`);
   }
+}
+
+// A plan with a `## Post-merge checks` section holding `entries`.
+function postMergePlan(entries) {
+  return doc({ frontmatter: "id: sample-plan\nnext_action: Go.\n", extra: `\n## Post-merge checks\n\n${entries.join("\n")}\n` });
+}
+
+// A post-merge check stays open until the work lands, so an open one is no finding while the plan is
+// worked; only an entry that does not say why it needs the merge, or that was checked off with no
+// evidence, is.
+function testPostMergeChecksNeedAReasonBeforeReview() {
+  const explained = postMergePlan([
+    "- [ ] A fresh session shows no prompt. Expected: none. Needs the",
+    "      merge: `roborepo update` installs the rule from the merged base.",
+    "- [ ] The page looks right. Needs the merge: it deploys from main. Needs a person: look is a human call.",
+    "- [x] Doctor reports the hook. — Verified by agent 2026-12-10 at 6f5e4d3c2b1a: `roborepo doctor` → no findings.",
+  ]);
+  assert.equal(explained.postMerge.unchecked, 2);
+  for (const lifecycle of ["active", "review"]) {
+    assert.deepEqual(codesFor(explained, lifecycle), [], `${lifecycle}: explained post-merge checks raise nothing`);
+  }
+
+  const unexplained = postMergePlan([
+    "- [ ] The live prompt count dropped.",
+    "- [ ] The job ran overnight. Needs the merge:",
+    "- [x] Doctor reports the hook.",
+  ]);
+  for (const lifecycle of ["active", "review"]) {
+    const found = validate(unexplained, lifecycle).findings;
+    assert.deepEqual(found.map((item) => item.code), ["POST_MERGE_CHECK_UNEXPLAINED"], lifecycle);
+    assert.equal(found[0].count, 3, "no reason, a bare marker, and a check with no evidence are each reported");
+    assert.equal(found[0].severity, "advisory", "`plans save` does not refuse it");
+    assert.match(found[0].message, /"The live prompt count dropped\."/, "the message quotes the entry");
+  }
+  for (const lifecycle of ["backlog", "ready", "archived"]) {
+    assert.ok(!codesFor(unexplained, lifecycle).some((code) => code.includes("POST_MERGE")), `${lifecycle} does not judge the entries`);
+  }
+
+  const fenced = doc({ frontmatter: "id: sample-plan\nnext_action: Go.\n", extra: "\n```markdown\n## Post-merge checks\n\n- [ ] An example.\n```\n" });
+  assert.equal(fenced.postMerge.present, false, "a fenced example is not the section");
+  assert.deepEqual(codesFor(fenced, "review"), []);
+  const deeper = doc({ frontmatter: "id: sample-plan\nnext_action: Go.\n", extra: "\n### Post-merge checks\n\n- [ ] A normal task.\n" });
+  assert.equal(deeper.postMerge.present, false, "only a level-2 heading opens the section");
+}
+
+// Completed says nothing is outstanding: each open entry is reported once, as an unsettled check and
+// not also as an unchecked task, and an entry checked off needs the evidence that settled it.
+function testCompletedPlansSettleEveryPostMergeCheck() {
+  const completed = (entries, tasks = "- [x] Build it.") => doc({
+    sections: ["Summary", "Goals", "Context", "Proposed Design", "Validation", "Verification"],
+    extra: `\n## Tasks\n\n${tasks}\n${entries.length ? `\n## Post-merge checks\n\n${entries.join("\n")}\n` : ""}`,
+  });
+  const open = "- [ ] The prompt is gone. Needs the merge: the rule installs from main.";
+  const [found, ...rest] = validate(completed([open]), "completed").findings;
+  assert.equal(found.code, "UNCONFIRMED_POST_MERGE_CHECK");
+  assert.equal(found.severity, "blocking");
+  assert.match(found.message, /^1 post-merge check is not settled: "The prompt is gone\./);
+  assert.deepEqual(rest, [], "the entry is reported once");
+
+  assert.deepEqual(codesFor(completed(["- [ ] No reason given."]), "completed"), ["UNCONFIRMED_POST_MERGE_CHECK"], "an open entry is open, with or without a reason");
+  assert.deepEqual(codesFor(completed(["- [x] The prompt is gone."]), "completed"), ["POST_MERGE_CHECK_UNEXPLAINED"], "a checked entry needs evidence");
+  assert.deepEqual(codesFor(completed(["- [x] The prompt is gone. — Confirmed by the user 2026-12-10: no prompt."]), "completed"), []);
+  assert.deepEqual(codesFor(completed([]), "completed"), [], "a plan without the section needs nothing new");
+
+  const both = validate(completed([open], "- [ ] Build it."), "completed").findings;
+  assert.deepEqual(both.map((item) => [item.code, item.count]), [["UNCHECKED_REQUIRED_TASKS", 1], ["UNCONFIRMED_POST_MERGE_CHECK", 1]], "an open task is still counted on its own");
 }
 
 // The review record: findings are the checkboxes under `### Findings` only, and the approval is read

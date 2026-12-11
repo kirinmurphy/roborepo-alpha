@@ -120,7 +120,7 @@ Everything else (the two symlink levels, the layer table) lives in
   `manifests/inventory/agent-permissions.json` and to a module a hook imports (`modules/retention/`, and `modules/repositories/`,
   `modules/plan-suite/` and `modules/forge/` for the EnterWorktree trust hook)
   reach the installed hooks only after `roborepo update`, which refreshes `~/.roborepo/hook-snapshot/`
-  (`scripts/cli/hook-snapshot.mjs`). Agents run `roborepo update` without a prompt unless those
+  (`scripts/cli/hook-snapshot.mjs`). Agents run `roborepo update` and `roborepo delivery post-merge` without a prompt unless those
   files, or the permission hooks' source (`POLICY_ENTRIES`), differ from what the last update
   applied: then the push guard asks (Codex: refuses), so expect one prompt after editing them. Hooks never read `REPO_ROOT`, `app-root.json`, or their own
   location, so an agent's edit here cannot change what they allow. A check that runs a hook seeds a

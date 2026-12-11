@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import {
-  splitCohortsByMarker, equalizeCohorts, compareAcrossMarker, buildFinding, describeMarkerComparison,
+  splitCohortsByMarker, equalizeCohorts, compareAcrossMarker, compareCohorts, buildFinding, describeMarkerComparison,
   CONFIDENCE_LABELS,
 } from "../cli/telemetry-compare.mjs";
 
@@ -15,6 +15,9 @@ testEqualizeCohortsBySessionCount();
 testCompareAcrossMarkerInsufficientEvidence();
 testCompareAcrossMarkerStrongSignal();
 testCompareAcrossMarkerDominantSessionFlag();
+testCompareRecomputesDeltasPerCounter();
+testCompareCountsGrowthSeenBeforeTheTool();
+testCohortFilterKeepsEachCallsOwnDelta();
 testUnknownMetricThrows();
 testBuildFindingShape();
 testDescribeMarkerComparisonCorrelationLanguage();
@@ -95,6 +98,52 @@ function testCompareAcrossMarkerStrongSignal() {
   assert.equal(result.before.value, 1000);
   assert.equal(result.after.value, 100);
   assert.equal(result.effect_size, -900);
+}
+
+// A session that reports through two transcripts stores a delta the size of the parent's total
+// every time it switches back to the parent. Comparisons recompute deltas within each counter, and
+// a session's total adds its counters together.
+function testCompareRecomputesDeltasPerCounter() {
+  const twoCounters = (id, start) => [
+    [1000, "parent", 1000], [200, "child", 200], [1100, "parent", 900], [260, "child", 0], [1200, "parent", 940],
+  ].map(([total, counter, storedDelta], step) => ({ ...event({ sessionId: id, minutesFromMarker: start + step, tokensTotal: total }), counter, delta_tokens: storedDelta }));
+  const before = manySessions("before", 12, -1000, (id, m) => twoCounters(id, m));
+  const after = manySessions("after", 12, 10, (id, m) => twoCounters(id, m));
+  const perCall = compareAcrossMarker([...before, ...after], marker(), "tokens.delta_per_call", { minimumSessionsPerCohort: 10 });
+  // Recomputed deltas per session: 1000, 200, 100, 60, 100; the stored 900 and 940 are not read.
+  // Over 12 sessions, the trimmed mean drops the 6 lowest (60) and the 6 highest (1000) of 60 values.
+  assert.equal(perCall.after.value, (6 * 60 + 24 * 100 + 12 * 200 + 6 * 1000) / 48);
+  assert.equal(perCall.after.value, perCall.before.value);
+  const total = compareAcrossMarker([...before, ...after], marker(), "tokens.total", { minimumSessionsPerCohort: 10 });
+  assert.equal(total.after.value, 1200 + 260, "a session total adds each counter's highest total");
+}
+
+// A tool call is captured before and after it runs, and the tokens of the model call that asked for
+// it first show in the earlier capture. The call's one row must still carry them.
+function testCompareCountsGrowthSeenBeforeTheTool() {
+  const calls = (id, start) => [1, 2, 3].flatMap((call) => ["PreToolUse", "PostToolUse"].map((name, half) => ({
+    ...event({ sessionId: id, minutesFromMarker: start + call + half / 2, tokensTotal: call * 1000 }), event: name, call_id: `${id}-${call}`, counter: "one" })));
+  const captures = [...manySessions("before", 12, -1000, calls), ...manySessions("after", 12, 10, calls)];
+  const perCall = compareAcrossMarker(captures, marker(), "tokens.delta_per_call", { minimumSessionsPerCohort: 10 });
+  assert.equal(perCall.before.value, 1000);
+  assert.equal(perCall.after.value, 1000);
+}
+
+// A session that switches models is cut in the middle by a model filter. Each kept call keeps its own
+// delta, and a call captured before and after it runs counts once.
+function testCohortFilterKeepsEachCallsOwnDelta() {
+  const models = ["model-a", "model-b", "model-b", "model-a"];
+  const totals = [1000, 51_000, 101_000, 102_000];
+  const switching = (id, start) => models.flatMap((model, call) => ["PreToolUse", "PostToolUse"].map((name, half) => ({
+    ...event({ sessionId: id, minutesFromMarker: start + call + half / 2, tokensTotal: totals[call] }),
+    event: name, call_id: `${id}-${call}`, counter: "one", session: { model } })));
+  const before = manySessions("before", 12, -1000, switching), after = manySessions("after", 12, 10, switching);
+  const across = compareAcrossMarker([...before, ...after], marker(), "tokens.delta_per_call", { cohortFilter: { models: ["model-a"] } });
+  assert.deepEqual([across.before.value, across.after.value], [1000, 1000]);
+
+  const cohorts = compareCohorts(after, "tokens.delta_per_call", { cohortA: { models: ["model-a"] }, cohortB: { models: ["model-b"] } });
+  assert.deepEqual(cohorts.cohort_a, { sessions: 12, value: 1000 });
+  assert.deepEqual(cohorts.cohort_b, { sessions: 12, value: 50_000 });
 }
 
 function testCompareAcrossMarkerDominantSessionFlag() {

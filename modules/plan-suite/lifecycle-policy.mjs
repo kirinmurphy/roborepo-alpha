@@ -22,6 +22,7 @@ export function describeDocument(parsed, { normalizeHeading }) {
     frontmatter: parsed.frontmatter,
     taskCounts: parsed.taskCounts,
     notTested: parsed.notTested || { present: false, entries: [], unchecked: 0 },
+    postMerge: parsed.postMerge || { present: false, entries: [], unchecked: 0 },
     has: (section) => SECTION_SYNONYMS[section].some((name) => headingNames.has(name)),
     // Presence alone isn't evidence — a bare heading with nothing under it (before the next
     // heading or EOF) doesn't count as having real content.
@@ -84,22 +85,45 @@ function notTestedFindings(doc) {
 // What an open entry must contain to say why an agent cannot clear it: one of the two markers as
 // its own word, with a reason after it. A bare marker explains no more than a missing one.
 const NOT_TESTED_REASON = /\b(?:needs a person|blocked):\s+\S/i;
-// A cleared entry's evidence: any text after a spaced em dash. The wording is the skills' to
-// prescribe; entries cleared before that wording existed stay valid.
-const NOT_TESTED_RESOLUTION = /\s—\s+\S/;
+// What an open `## Post-merge checks` entry must contain: why the check cannot run before landing.
+const POST_MERGE_REASON = /\bneeds the merge:\s+\S/i;
+// A cleared entry's evidence, in either section: any text after a spaced em dash. The wording is the
+// skills' to prescribe; entries cleared before that wording existed stay valid.
+const RESOLUTION = /\s—\s+\S/;
 
 // The `## Not tested` entries that explain nothing: open with no reason an agent cannot clear them,
 // or checked with no evidence. Whether a stated reason is true is a judgment this cannot make.
 export function unexplainedNotTested(entries) {
-  return entries.filter((entry) => !(entry.done ? NOT_TESTED_RESOLUTION : NOT_TESTED_REASON).test(entry.text));
+  return entries.filter((entry) => !(entry.done ? RESOLUTION : NOT_TESTED_REASON).test(entry.text));
 }
 
 // Kept apart from notTestedFindings because Completed reuses that one: a completed plan may hold
 // entries cleared before evidence was required, and close already refuses any open entry.
 function unexplainedNotTestedFindings(doc) {
-  const entries = unexplainedNotTested(doc.notTested.entries);
+  return entriesFinding("NOT_TESTED_UNEXPLAINED", unexplainedNotTested(doc.notTested.entries));
+}
+
+// Open post-merge checks are not a finding before the work lands, so only an entry that explains
+// nothing is reported: open with no reason it needs the merge, or checked with no evidence.
+function unexplainedPostMergeFindings(doc) {
+  return entriesFinding("POST_MERGE_CHECK_UNEXPLAINED",
+    doc.postMerge.entries.filter((entry) => !(entry.done ? RESOLUTION : POST_MERGE_REASON).test(entry.text)));
+}
+
+// On a completed plan every check must be settled with evidence. An open entry is reported once, as
+// open, whether or not it gives a reason.
+function unsettledPostMergeFindings(doc) {
+  const { entries } = doc.postMerge;
+  return [
+    ...entriesFinding("UNCONFIRMED_POST_MERGE_CHECK", entries.filter((entry) => !entry.done)),
+    ...entriesFinding("POST_MERGE_CHECK_UNEXPLAINED", entries.filter((entry) => entry.done && !RESOLUTION.test(entry.text))),
+  ];
+}
+
+// One finding that names `entries`, or none when there are none.
+function entriesFinding(code, entries) {
   if (!entries.length) return [];
-  return [finding("NOT_TESTED_UNEXPLAINED", {
+  return [finding(code, {
     count: entries.length,
     meta: { entries: entries.map(({ line, text, done }) => ({ line, text, done })) },
   })];
@@ -139,7 +163,7 @@ function validateReady(doc) {
 // Active means someone can pick this up and work it now. Built work no test covers may accumulate
 // here; it is reported, and each entry is run or explained before the plan moves to Review.
 function validateActive(doc) {
-  return [...workableFindings(doc), ...notTestedFindings(doc), ...unexplainedNotTestedFindings(doc)];
+  return [...workableFindings(doc), ...notTestedFindings(doc), ...unexplainedNotTestedFindings(doc), ...unexplainedPostMergeFindings(doc)];
 }
 
 // Review holds finished implementation awaiting QA and approval. It is still worked — findings get
@@ -149,10 +173,11 @@ function validateReview(doc) {
 }
 
 // Completed asserts the work is finished, so nothing may remain outstanding: no unchecked tasks,
-// no next action, no blockers, and some record of how it was verified.
+// no next action, no blockers, no unsettled post-merge check, and some record of how it was verified.
 function validateCompleted(doc) {
   const findings = [];
-  const { remaining, total } = doc.taskCounts;
+  const { total } = doc.taskCounts;
+  const remaining = doc.taskCounts.remaining - doc.postMerge.unchecked;
   if (remaining > 0) findings.push(finding("UNCHECKED_REQUIRED_TASKS", { count: remaining, meta: { remaining, total } }));
   if (doc.frontmatter.next_action) {
     findings.push(finding("NEXT_ACTION_REMAINS", { meta: { value: doc.frontmatter.next_action } }));
@@ -160,7 +185,7 @@ function validateCompleted(doc) {
   const blockers = doc.frontmatter.blocked_by || [];
   if (blockers.length) findings.push(finding("BLOCKERS_REMAIN", { count: blockers.length, meta: { blockers } }));
   if (!doc.hasContent("verification")) findings.push(finding("MISSING_VERIFICATION"));
-  findings.push(...notTestedFindings(doc));
+  findings.push(...notTestedFindings(doc), ...unsettledPostMergeFindings(doc));
   return findings;
 }
 

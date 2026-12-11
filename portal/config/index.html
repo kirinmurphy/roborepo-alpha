@@ -4,7 +4,7 @@
   <body>
     {{CHROME}}
     {{WIDGET_TEMPLATES}}
-    <main id="main" class="inner">
+    <main id="main" class="inner inner-narrow">
       {{LOADING}}
       <!-- Static shell shown until the first snapshot loads (see .page-loading in base.css). Mirrors
        tpl-config-files's column header so the loading scrim sits over real structure instead of a
@@ -282,6 +282,25 @@
         <p>Install skills from a GitHub repo, one at a time or all at once. Each is pinned to a commit.</p>
         <button type="button" data-btn="cta" data-slot="add">Add Skills from GitHub</button>
       </div>
+    </template>
+    <!-- Remote's Suggested Skills section: repos shipped with RoboRepo that are not added yet. -->
+    <template id="tpl-suggested-sources">
+      <section class="panel suggested-sources" aria-labelledby="suggested-sources-heading">
+        <div class="panel-head">
+          <h2 id="suggested-sources-heading">Suggested Skills</h2>
+        </div>
+        <p class="suggested-error" data-slot="error" role="status" hidden></p>
+        <ul class="suggested-list" data-slot="list"></ul>
+      </section>
+    </template>
+    <template id="tpl-suggested-source">
+      <li class="suggested-source">
+        <div class="suggested-source-text">
+          <strong data-slot="name"></strong>
+          <span data-slot="description"></span>
+        </div>
+        <button type="button" data-btn="secondary" data-slot="add">Add</button>
+      </li>
     </template>
     <template id="tpl-source-backup">
       <div class="source-backup"><span data-slot="label"></span></div>
