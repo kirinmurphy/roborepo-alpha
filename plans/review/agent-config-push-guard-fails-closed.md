@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: Run /plan-review on this plan; macOS CI never got a runner, so rerun the CI run there when GitHub has macOS capacity.
+next_action: Run /plan-review on this plan; CI is green on all three runners and the pull request is ready for review.
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -379,3 +379,4 @@ None.
   assigned a macOS runner (capacity), so the full gate ran locally on macOS instead: `npm run check` →
   134/135 passed; `package-catalog-check.mjs` failed locally ("tighten should be last in Code
   Conventions"), which reads this machine's workspace packages and passed on ubuntu CI at the same commit
+- CI at 8cf6665e: ubuntu, macOS and windows-installer all passed; the pull request is marked ready.
