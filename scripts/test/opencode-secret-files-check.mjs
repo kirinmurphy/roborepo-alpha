@@ -18,7 +18,7 @@ const load = (file) => import(pathToFileURL(path.join(pluginDir, file)).href);
 const { createRoborepoPlugin } = await load("roborepo-plugin.mjs");
 const pushGuard = pathToFileURL(path.join(repoRoot, "globals/system/safeguards/push-guard.mjs")).href;
 const { readShellCommand } = await import(pushGuard);
-const { coverArguments, seatbeltProfile, signInProgram } = await load("secret-files.mjs");
+const { coverArguments, createSecretFiles, seatbeltProfile, signInProgram } = await load("secret-files.mjs");
 const options = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-opencode-secrets-")));
@@ -78,7 +78,11 @@ for (const command of ["git push; cat x", "git fetch && cat x", "gh pr view $(ca
   assert.ok(!args.some((word) => word.includes("node_modules") || word.includes("bundle")), "packages are not searched, and public files stay");
   // The plugin builds the list in its child process from the globs; the same list comes back.
   const fromChild = await childAnswer({ op: "cover", folders: ["~/.ssh", "~/.aws"], readable: ["*/bundle.secret"], globs: ["*.secret"], home, cwd: path.join(repo, "sub") });
-  assert.deepEqual(fromChild, args, "the child's cover list, from globs, matches the one built in process");
+  assert.deepEqual(fromChild, { args }, "the child's cover list, from globs, matches the one built in process");
+  // When the list cannot be built, the shell does not start: wrapShell rejects, and so does the hook.
+  const failingCover = createSecretFiles({ globs: ["*.secret"], folders: [], isSecret, home, shellsDir: path.join(tmp, "shells-fail"), platform: "linux", bwrap: "/usr/bin/true", cover: async () => { throw new Error("the stub failed"); } });
+  assert.equal(failingCover.method, "bwrap", "a stand-in bubblewrap that runs counts as working");
+  await assert.rejects(failingCover.wrapShell({ command: "ls", shell: "/bin/bash", cwd: path.join(repo, "sub") }), /the stub failed/, "a cover list that fails stops the shell");
   fs.mkdirSync(path.join(repo, "sub", ".git"));
   assert.ok((await coverArguments({ folders: [], isSecret, home, cwd: path.join(repo, "sub") })).includes(path.join(repo, "server.secret")), "from a nested repo, the outer repo's secret files are covered too");
   fs.rmdirSync(path.join(repo, "sub", ".git"));

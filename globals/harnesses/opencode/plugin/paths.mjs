@@ -36,8 +36,9 @@ export function realPath(file) {
 }
 
 // The nearest folder at or above `start` that holds `.git`, or null.
+// A start longer than any real path is no folder, and each step up costs a lookup.
 export function repositoryRoot(start) {
-  if (typeof start !== 'string' || !start) return null
+  if (typeof start !== 'string' || !start || start.length > 4096) return null
   let dir = path.resolve(start)
   for (;;) {
     if (fs.existsSync(path.join(dir, '.git'))) return dir

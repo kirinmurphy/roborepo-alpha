@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { globMatcher, holdsRepository, inLocation, realPath, repositoryRoot } from './paths.mjs'
 import { createSecretFiles, searchContent, withoutSecretMatches } from './secret-files.mjs'
+export { repoInstructionFiles } from './shell-checks.mjs'
 import { claudeToolEvent } from './tool-events.mjs'
 
 // RoboRepo's OpenCode plugin. OpenCode runs hooks only as in-process plugins, so this one module
@@ -13,9 +14,10 @@ import { claudeToolEvent } from './tool-events.mjs'
 //   - Safeguards: push and write-scope decisions come from the harness-neutral core, run through
 //     the bridge (safeguards/bridge.mjs) in a child process. The plugin adds only the narrow checks
 //     below (identity variables present, delete paths inside the repo, which tool raised an
-//     outside-repo request). Its checks of a shell command's text run in a child process too
-//     (shell-checks.mjs): nothing whose time grows with what an agent writes runs in OpenCode's
-//     process, where it could not be stopped and would stall every session.
+//     outside-repo request). Its own work whose time grows with what an agent sends (a shell
+//     command's text, links in a path, the files it reads) runs in a child process too
+//     (checks-child.mjs): in OpenCode's process it could not be stopped and would stall every
+//     session.
 //   - Secret files: agent shells run where the system refuses to read them, and search results leave
 //     them out (secret-files.mjs).
 //   - Agent shells: the environment from this plugin's options (core.hooksPath for the git pre-push
@@ -44,8 +46,6 @@ const DEFAULT_GUARDED_COMMANDS = { push: [['git', 'push']], github: [['gh']], de
 const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG_DIR']
 // The longest path the plugin looks at. Longer text names no file (systems stop at 1024 or 4096).
 const PATH_CHARS_LIMIT = 4096
-// The largest repo instruction file (AGENTS.md, CLAUDE.md) the plugin adds to a session.
-const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
 // Characters the plugin may compare to match OpenCode's sub-commands to the shells it started.
 const MATCH_WORK_LIMIT = 20_000_000
 
@@ -66,9 +66,9 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 //                  publicFiles         files the read globs match that hold no secret
 //   configFile     opencode.json, read for the names of the MCP servers
 //   bridgeDecision the bridge's function, or null when the safeguards folder could not load
-//   runScript      the bridge's runNodeScript: runs the plugin's shell checks (shell-checks.mjs) in a
-//                  child process under the time limit. Never in OpenCode's process: work that grows
-//                  with a command an agent writes would stall every session the service runs
+//   runScript      the bridge's runNodeScript: runs the plugin's input-dependent work
+//                  (checks-child.mjs) in a child process under the time limit. Never in OpenCode's
+//                  process: work that grows with what an agent sends would stall every session
 //   nodePath       the Node executable the core runs in; null when none was found, which denies
 //                  every guarded call; omitted, the bridge's default (this process)
 //   coreDir        the safeguards folder
@@ -103,7 +103,7 @@ export function createRoborepoPlugin(deps) {
   // Throws when the child gives no answer, which denies.
   async function resolvedPaths(items) {
     const result = await runChild('paths', { items }, 'the path check')
-    if (!Array.isArray(result) || result.length !== items.length || !result.every((paths) => Array.isArray(paths) && paths.every((p) => typeof p === 'string'))) {
+    if (!Array.isArray(result) || result.length !== items.length || !result.every((paths) => Array.isArray(paths) && paths.length > 0 && paths.every((p) => typeof p === 'string'))) {
       throw new Error('the path check printed no readable answer')
     }
     return result
@@ -121,9 +121,10 @@ export function createRoborepoPlugin(deps) {
     home,
     shellsDir: deps.shellsDir,
     cover: async (input) => {
-      const args = await runChild('cover', { ...input, isSecret: undefined, globs: deniedGlobs.read }, 'the secret-file check')
-      if (!Array.isArray(args) || !args.every((word) => typeof word === 'string')) throw new Error('the secret-file check printed no readable answer')
-      return args
+      const answer = await runChild('cover', { ...input, isSecret: undefined, globs: deniedGlobs.read }, 'the secret-file check')
+      if (typeof answer?.refusal === 'string') throw new Error(answer.refusal)
+      if (!Array.isArray(answer?.args) || !answer.args.every((word) => typeof word === 'string')) throw new Error('the secret-file check printed no readable answer')
+      return answer.args
     },
     ...(deps.platform ? { platform: deps.platform } : {}),
     log,
@@ -532,19 +533,24 @@ export function createRoborepoPlugin(deps) {
 
   // Each folder from the repo root down to the session's folder: its AGENTS.md, or CLAUDE.md where
   // it has none, as OpenCode itself reads them with project config on. Nearest folder last.
+  // Read in the child process: an agent can make the file huge, or swap it for a pipe that blocks a
+  // read until something writes to it.
   async function addRepoInstructions(sessionID, cwd) {
     if (!deps.putInstruction || typeof cwd !== 'string') return
-    for (const file of repoInstructionFiles(cwd)) {
+    let answer
+    try {
+      answer = await runChild('instructions', { cwd }, 'the repo instructions read')
+    } catch (error) {
+      log(`roborepo: repo instructions were not added to the session (${error?.message ?? error})`)
+      return
+    }
+    for (const skipped of Array.isArray(answer?.skipped) ? answer.skipped : []) log(`roborepo: ${skipped} was not added to the session`)
+    for (const file of Array.isArray(answer?.files) ? answer.files : []) {
+      if (typeof file?.relative !== 'string' || typeof file.text !== 'string') continue
       try {
-        // Read in OpenCode's process, so a file an agent made huge is left out rather than read.
-        if (fs.statSync(file.path).size > INSTRUCTIONS_BYTES_LIMIT) {
-          log(`roborepo: ${file.path} is over ${INSTRUCTIONS_BYTES_LIMIT} bytes, so it is not added to the session`)
-          continue
-        }
-        const text = fs.readFileSync(file.path, 'utf8')
-        await deps.putInstruction({ sessionID, key: instructionKey(file.relative), value: `Instructions from ${file.relative} in this repo:\n\n${text}` })
+        await deps.putInstruction({ sessionID, key: instructionKey(file.relative), value: `Instructions from ${file.relative} in this repo:\n\n${file.text}` })
       } catch (error) {
-        log(`roborepo: could not add ${file.path} to the session (${error?.message ?? error})`)
+        log(`roborepo: could not add ${file.relative} to the session (${error?.message ?? error})`)
       }
     }
   }
@@ -561,23 +567,6 @@ export function createRoborepoPlugin(deps) {
       'session.experimental.idle': sessionIdle,
     },
   }
-}
-
-// The instruction files for a session folder: [{ path, relative }], repo root first.
-export function repoInstructionFiles(cwd) {
-  const root = repositoryRoot(cwd)
-  if (!root) return []
-  const folders = []
-  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
-    folders.unshift(dir)
-    if (dir === root || path.dirname(dir) === dir) break
-  }
-  if (folders[0] !== root) return []
-  return folders.flatMap((dir) => {
-    // A link out of the repo is not the repo's own text: it could name any file this process reads.
-    const name = ['AGENTS.md', 'CLAUDE.md'].find((file) => isFile(path.join(dir, file)) && inLocation(realPath(root), realPath(path.join(dir, file))))
-    return name ? [{ path: path.join(dir, name), relative: path.relative(root, path.join(dir, name)) || name }] : []
-  })
 }
 
 function deny(reason) {
@@ -599,14 +588,6 @@ function guardedProjectFile(target) {
 function expandHome(p, home) {
   if (p === '~') return home
   return p.startsWith('~/') ? path.join(home, p.slice(2)) : p
-}
-
-function isFile(p) {
-  try {
-    return fs.statSync(p).isFile()
-  } catch {
-    return false
-  }
 }
 
 function matches(matcher, value) {

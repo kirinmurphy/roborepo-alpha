@@ -192,7 +192,7 @@ supplying a hook protocol, never by forking the decision logic:
   environment: a host that adds shell variables per call (OpenCode's plugin, in
   `shell.create.before`) passes them, so the core reads the bot identity and runs `git` with exactly
   what the agent shell will see. An empty string reads as unset. `runNodeScript`, from the same file, runs any
-  other host work whose time grows with what an agent sends (OpenCode's plugin runs its shell checks there):
+  other host work whose time grows with what an agent sends (OpenCode's plugin runs its shell checks, path links, Linux cover list, and instruction reads there):
   synchronous code in the host's own process cannot be stopped, and would stall the host. The bridge runs the core in a child process with a time
   limit, and denies, naming RoboRepo, on an event it cannot read, a child that exits non-zero, runs
   past the limit, or prints no decision. On macOS and Linux a child past the limit is stopped with

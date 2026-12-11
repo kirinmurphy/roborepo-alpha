@@ -468,12 +468,15 @@ OpenCode's process, where synchronous code cannot be stopped and would stall eve
   delete paths (`shell-checks.mjs`);
 - following the links in the paths of read, edit, and search requests and of search results (a deep folder
   with a link to itself repeats the walk for each part);
-- on Linux, the list of secret files bubblewrap covers, which walks the whole repo for each shell.
+- on Linux, the list of secret files bubblewrap covers, which walks the whole repo for each shell (a repo with
+  more than 10,000 of them starts no shell);
+- reading the repo instruction files, each through one open file that must be a regular file of at most 1 MB
+  (an agent can swap one for a pipe, which would block a read).
 
-A child that fails or does not finish in time denies (a shell it was wrapping does not start). What stays in
-OpenCode's process is bounded by size: a file path longer than 4096 characters is refused unchecked, globs
-match without backtracking, matching sub-commands to started shells has a fixed work limit, and a repo
-instruction file over 1 MB is left out of the session. A denied command is refused in any
+When a child fails or does not finish in time, a request is denied, a search result is withheld, a shell it was
+wrapping does not start, and instruction files are left out. What stays in OpenCode's process is bounded by
+size: a file path longer than 4096 characters is refused unchecked, globs match without backtracking, and
+matching sub-commands to started shells has a fixed work limit. A denied command is refused in any
 spelling it sees, and a guarded `gh` write or delete in any but a plain one, also inside `find -exec` or `xargs`.
 It reads text as well as text can be read, so some spelling always passes. Examples: a script file, an alias,
 a program name held in a variable, code for another interpreter (`python3 -c`), and text a program computes

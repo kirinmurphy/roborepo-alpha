@@ -503,6 +503,40 @@ try {
     await hooks["tool.execute.before"]({ tool: "docs_api_find_page", id: "t3", sessionID: "s2", input: {} });
     const events = fs.readFileSync(recorded, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     assert.deepEqual(events.map((e) => e.hook_event_name), ["SessionStart", "UserPromptSubmit", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PreToolUse", "PreToolUse"], "one SessionStart on the first prompt, tool events around the call, Stop on idle");
+    if (process.platform !== "win32") {
+      // An instruction file swapped for a pipe would block a read until something writes to it, and a
+      // huge one takes long to read: both are read in the child, and left out.
+      const odd = path.join(tmp, "odd-instructions");
+      fs.mkdirSync(path.join(odd, ".git"), { recursive: true });
+      fs.mkdirSync(path.join(odd, "sub"));
+      spawnSync("mkfifo", [path.join(odd, "AGENTS.md")]);
+      fs.writeFileSync(path.join(odd, "sub", "AGENTS.md"), "x".repeat(2 * 1024 * 1024));
+      putCalls = [];
+      let ticks = 0;
+      const ticker = setInterval(() => { ticks += 1; }, 20);
+      const started = Date.now();
+      await plugin({ cwd: path.join(odd, "sub"), timeLimitMs: 1500 })["session.prompt"]({ sessionID: "s-odd", prompt: { text: "hi" } });
+      clearInterval(ticker);
+      const ms = Date.now() - started;
+      assert.ok(ms < 5000 && ticks >= ms / 100, `a pipe and a huge file as instructions: answered in ${ms} ms, while this process kept running (${ticks} timer ticks)`);
+      assert.equal(putCalls.length, 0, "neither is added to the session");
+    }
+    {
+      // A child that gives no answer denies a read and a search, and withholds a search's result.
+      const failing = createRoborepoPlugin({
+        options: { ...rendered, env: backstop }, bridgeDecision, runScript: async () => ({ error: "the stub failed" }), coreDir: safeguards, gitHooksDir, hooksFile, home,
+        getSession: async () => ({ location: { directory: work } }),
+      }).hooks;
+      const read = { sessionID: "s1", action: "read", resources: ["notes.txt"], effect: "allow" };
+      await failing["permission.evaluate"](read);
+      assert.equal(read.effect, "deny", "a read whose path cannot be resolved is refused");
+      const search = { sessionID: "s1", action: "grep", resources: ["*"], metadata: { path: "notes" }, effect: "allow" };
+      await failing["permission.evaluate"](search);
+      assert.equal(search.effect, "deny", "a search whose folder cannot be resolved is refused");
+      const result = { tool: "grep", sessionID: "s1", status: "completed", result: { output: [{ entry: { path: "notes.txt" } }], content: "notes.txt:1:x" } };
+      await failing["tool.execute.after"](result);
+      assert.deepEqual(result.result.output, [], "a search result whose paths cannot be resolved is withheld");
+    }
     assert.equal(events[3].tool_name, "Bash", "hooks get Claude's tool names");
     assert.deepEqual([events[6].tool_name, events[6].tool_input.file_path], ["Edit", "a.js"], "and its file key");
     assert.equal(events[7].tool_name, "mcp__docs_api__find_page", "and its MCP names, by the longest server name that fits");

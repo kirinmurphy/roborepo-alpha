@@ -1,7 +1,8 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { deleteTargets } from './delete-targets.mjs'
-import { filePaths, globMatcher, holdsRepository, inLocation, repositoryRoot } from './paths.mjs'
+import { filePaths, globMatcher, holdsRepository, inLocation, realPath, repositoryRoot } from './paths.mjs'
 import { coverArguments, namedSecret } from './secret-files.mjs'
 
 // The plugin's checks of one shell command's text, run in a child process (checks-child.mjs)
@@ -20,16 +21,79 @@ const PLAIN_SPELLING = { github: /^gh\s/, delete: /^(?:(?:(?:\/usr)?\/bin\/)?rm|
 // time grows with what an agent sends and so may not run in OpenCode's process:
 //   shell   shellChecks(input)
 //   paths   { items: [{ resource, cwd }] } => each resource's filePaths, links followed
-//   cover   coverArguments for the Linux shell wrapper, with `globs` for the secret files
+//   cover   { args } for the Linux shell wrapper (coverArguments, with `globs` for the secret files),
+//           or { refusal } when the repo holds more secret files than one shell's rules can carry
+//   instructions   { files: [{ relative, text }], skipped } for the repo instructions around `cwd`
 // deps as for shellChecks.
 export async function childAnswer({ op, ...input }, deps = {}) {
   if (op === 'shell') return shellChecks(input, deps)
   if (op === 'paths') return input.items.map(({ resource, cwd }) => filePaths(resource, cwd))
   if (op === 'cover') {
     const matchers = input.globs.map(globMatcher)
-    return coverArguments({ ...input, isSecret: (file) => matchers.some((match) => match(file.split(path.sep).join('/'))) })
+    const args = await coverArguments({ ...input, isSecret: (file) => matchers.some((match) => match(file.split(path.sep).join('/'))) })
+    const files = args.filter((word) => word === '/dev/null').length
+    // The rules are written and read in OpenCode's process for each shell, so their size is bounded.
+    return files > COVER_FILES_LIMIT
+      ? { refusal: `roborepo: this repo holds ${files} secret files, more than the ${COVER_FILES_LIMIT} an agent shell can hide, so no shell starts here. Remove some, or work in a smaller repo.` }
+      : { args }
   }
+  if (op === 'instructions') return readInstructions(input.cwd)
   throw new Error(`unknown request ${op}`)
+}
+
+const COVER_FILES_LIMIT = 10000
+// The largest repo instruction file (AGENTS.md, CLAUDE.md) added to a session.
+const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
+
+// The repo instructions around `cwd`, each read through one open file: a regular file no larger than
+// the limit, checked on what was opened, so a file swapped after the check is not what gets read.
+// The open does not wait for a writer, so a pipe in its place is skipped rather than read.
+function readInstructions(cwd) {
+  const files = []
+  const skipped = []
+  for (const file of repoInstructionFiles(cwd)) {
+    let fd
+    try {
+      fd = fs.openSync(file.path, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0))
+      const stat = fs.fstatSync(fd)
+      if (!stat.isFile()) { skipped.push(`${file.path} (not a file)`); continue }
+      if (stat.size > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
+      const buffer = Buffer.alloc(INSTRUCTIONS_BYTES_LIMIT + 1)
+      const length = fs.readSync(fd, buffer, 0, buffer.length, 0)
+      if (length > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
+      files.push({ relative: file.relative, text: buffer.subarray(0, length).toString('utf8') })
+    } catch (error) {
+      skipped.push(`${file.path} (${error?.message ?? error})`)
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd)
+    }
+  }
+  return { files, skipped }
+}
+
+// The instruction files for a session folder: [{ path, relative }], repo root first.
+export function repoInstructionFiles(cwd) {
+  const root = repositoryRoot(cwd)
+  if (!root) return []
+  const folders = []
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    folders.unshift(dir)
+    if (dir === root || path.dirname(dir) === dir) break
+  }
+  if (folders[0] !== root) return []
+  return folders.flatMap((dir) => {
+    // A link out of the repo is not the repo's own text: it could name any file this process reads.
+    const name = ['AGENTS.md', 'CLAUDE.md'].find((file) => isFile(path.join(dir, file)) && inLocation(realPath(root), realPath(path.join(dir, file))))
+    return name ? [{ path: path.join(dir, name), relative: path.relative(root, path.join(dir, name)) || name }] : []
+  })
+}
+
+function isFile(p) {
+  try {
+    return fs.statSync(p).isFile()
+  } catch {
+    return false
+  }
 }
 
 // input, plain data:
