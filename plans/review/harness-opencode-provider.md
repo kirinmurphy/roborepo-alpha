@@ -638,6 +638,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: CI at 9a074d41 passed on Linux, macOS, and the Windows installer; at cbae47f4 macOS failed because a 5000-deep test overflowed its smaller stack, lowered to 2000 in 9a074d41
 - Review: Validator passes 2–5 (16926d64, 86bc0959, cf372daf, cbae47f4) each reported a blocking stall in the plugin's in-process command reading; passes 4 and 5 fuzzed old against new reader code (300k commands, 0 differences)
 - Review: Validator pass 1 at 40b8dbd0 reported no blocking, 2 actionable findings and 1 note (fresh-context subagent)
 - Review: at 16926d64, doctor (103 checks), opencode-plugin, opencode-provider, opencode-lifecycle, uninstall-leaves-nothing, protected-branch-push, safeguard-characterization, safeguard-bridge, opencode-secret-files, and hook-policy-snapshot pass; the new uninstall and switch assertions fail on the code before their fixes
