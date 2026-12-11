@@ -228,6 +228,8 @@ try {
         ["an ordinary command", "sudo -E timeout 5 bash -c 'npm exec -- gh api user'"],
         ["a 200 KB word", `ls ${"a".repeat(200_000)}`],
         ["64 KB of backticks", "`".repeat(65536)],
+        ["5000 nested substitutions", "$(".repeat(5000)],
+        ["256 KB of `>&`", ">&".repeat(131000)],
       ]) {
         const { unreadable, ms } = timed(command);
         assert.ok(!unreadable && ms < 1000, `${label}: read in full in ${ms} ms`);

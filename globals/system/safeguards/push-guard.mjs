@@ -210,6 +210,12 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   let words = []
   let expands = []
   let word = null
+  // The last character of `word`: reading it back would copy a word built by appending each time.
+  let wordLast = ''
+  const append = (piece) => {
+    word = (word ?? '') + piece
+    if (piece) wordLast = piece[piece.length - 1]
+  }
   let expanding = false
   let quote = null
   let redirect = null // the operator whose target is the next word
@@ -223,6 +229,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       expands.push(expanding)
     }
     word = null
+    wordLast = ''
     expanding = false
   }
   const endCommand = () => {
@@ -239,21 +246,21 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     if ((ch === '$' || ch === '`') && quote !== "'" && quote !== "$'" && !opensQuote) expanding = true
     if (quote === "'") {
       if (ch === "'") quote = null
-      else word += ch
+      else append(ch)
     } else if (quote === "$'") {
       if (ch === "'") quote = null
       else if (ch === '\\') {
         const [decoded, used] = ansiCEscape(text, i + 1)
-        word += decoded
+        append(decoded)
         i += used
-      } else word += ch
+      } else append(ch)
     } else if (quote === '"') {
       if (ch === '"') quote = null
       else if (ch === '\\' && text[i + 1] === '\n') i += 1
       // Inside double quotes a backslash escapes only $, `, ", \, and newline; before anything else
       // it stays, so `sh -c "echo a\ #b; …"` hands the inner shell an escaped blank, not a comment.
-      else if (ch === '\\' && i + 1 < text.length && '$`"\\'.includes(text[i + 1])) word += text[++i]
-      else word += ch
+      else if (ch === '\\' && i + 1 < text.length && '$`"\\'.includes(text[i + 1])) append(text[++i])
+      else append(ch)
     } else if (ch === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) {
       // `$'…'` is a quoted string with escapes, and `$"…"` a double-quoted one.
       quote = text[i + 1] === "'" ? "$'" : '"'
@@ -265,15 +272,18 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     } else if (ch === '\\' && text[i + 1] === '\n') {
       i += 1
     } else if (ch === '\\' && i + 1 < text.length) {
-      word = (word ?? '') + text[++i]
+      append(text[++i])
     } else if (dropRedirects && (ch === '<' || ch === '>')) {
       // `2>` and `{fd}>` name the descriptor, which is no argument.
-      if (/^(?:\d+|\{\w+\})$/.test(word ?? '')) word = null
+      if (/^(?:\d+|\{\w+\})$/.test(word ?? '')) {
+        word = null
+        wordLast = ''
+      }
       endWord()
       redirect = /^(?:<<<|<<-?|<>|>>|[<>])/.exec(text.slice(i, i + 3))[0]
       i += redirect.length - 1
-    } else if (!dropRedirects && ch === '&' && word !== null && /[<>]$/.test(word)) {
-      word += ch // `2>&1`: a redirection, not a separator
+    } else if (!dropRedirects && ch === '&' && word !== null && (wordLast === '<' || wordLast === '>')) {
+      append(ch) // `2>&1`: a redirection, not a separator
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
       endCommand()
     } else if (ch === ' ' || ch === '\t') {
@@ -283,7 +293,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       words.push(ch)
       expands.push(false)
     } else {
-      word = (word ?? '') + ch
+      append(ch)
     }
   }
   endCommand()
@@ -1322,17 +1332,23 @@ function exposeNestedCommands(text) {
     // How `out` ends, kept as it grows: reading the end of a string built by appending copies all of it.
     let last = ''
     let tail = TAIL_BOUNDARY
-    const add = (piece) => {
+    // `ending` is the end of `piece` when it is long; only text after its last blank, `;`, `&`, or `|`
+    // can change how `out` ends.
+    const add = (piece, ending = piece) => {
       out += piece
-      for (const c of piece) tail = nextTail(tail, c)
-      if (piece) last = piece[piece.length - 1]
+      if (!ending) return
+      let from = ending.length
+      while (from > 0 && !/[\s;&|]/.test(ending[from - 1])) from -= 1
+      if (from > 0) tail = TAIL_BOUNDARY
+      for (const c of ending.slice(from)) tail = nextTail(tail, c)
+      last = ending[ending.length - 1]
     }
     let quote = null
     let depth = 0
     let pending = []
     const flush = () => {
       // The newline ends a comment inside the substitution (`` `#x` ``) where the substitution ends.
-      for (const inner of pending) add(` ; ${SCOPE_OPEN} ; ${inner}\n ; ${SCOPE_CLOSE} ; `)
+      for (const inner of pending) add(` ; ${SCOPE_OPEN} ; ${inner}\n ; ${SCOPE_CLOSE} ; `, ` ; ${SCOPE_CLOSE} ; `)
       pending = []
     }
     while (i < text.length) {
