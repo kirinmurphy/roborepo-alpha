@@ -491,9 +491,12 @@ function git(cwd, args, { emptyStatus = 1 } = {}) {
         env: { ...process.env, LC_ALL: 'C' },
       }).replace(/\n$/, '')
     } catch (error) {
-      if (emptyStatus !== null && error.status === emptyStatus) return ''
+      // A Git that exits 1 as it is stopped for the timeout found nothing only by accident: the
+      // timeout decides, before the exit status is read.
+      const interrupted = error.code === 'ETIMEDOUT' || Boolean(error.signal)
       const message = String(error.stderr ?? '').trim()
-      if (typeof error.status === 'number' && NOTHING_FOUND.test(message)) return ''
+      if (!interrupted && emptyStatus !== null && error.status === emptyStatus) return ''
+      if (!interrupted && typeof error.status === 'number' && NOTHING_FOUND.test(message)) return ''
       // Node reports ENOENT both for a folder that does not exist yet and for a missing `git`.
       if (!fs.existsSync(cwd) || !inRepository(cwd)) return ''
       if (error.code === 'ETIMEDOUT' && attempt < TIMEOUT_RETRIES) continue
@@ -617,29 +620,57 @@ function soleRemote(cwd) {
 // non-branch ref). `deleting` marks the `:branch` form.
 function refspecDestination(cwd, refspec) {
   const destination = writtenDestination(refspec)
-  if (destination?.branch === 'HEAD' || destination?.branch === '@') destination.branch = currentBranch(cwd)
+  if (destination?.currentBranch) destination.branch = currentBranch(cwd)
   return destination
 }
 
-// refspecDestination as far as the refspec itself says, with no Git read: `HEAD` and `@` stay as written.
+// refspecDestination as far as the refspec itself says, with no Git read. `currentBranch` marks a bare
+// `HEAD` or `@`, which Git reads as the branch checked out; `refs/heads/HEAD` and `refs/heads/@` are
+// literal branch names.
 function writtenDestination(refspec) {
   const spec = refspec.replace(/^\+/, '')
   const colon = spec.indexOf(':')
   const src = colon === -1 ? spec : spec.slice(0, colon)
   let dst = colon === -1 || colon === spec.length - 1 ? src : spec.slice(colon + 1)
+  const alias = dst === 'HEAD' || dst === '@'
   if (dst.startsWith('refs/heads/')) dst = dst.slice('refs/heads/'.length)
   else if (dst.startsWith('refs/')) return null
-  return { branch: dst, deleting: colon === 0 }
+  return { branch: dst, deleting: colon === 0, currentBranch: alias }
 }
 
-// Where a bare `git push [remote]` writes: the branch's push destination is git's own answer (what
-// @{push} names), and for-each-ref prints nothing when there is none instead of failing.
+// Where a bare `git push [remote]` writes, as the branch name on the remote, or null when the guard
+// cannot tell. Git's own answer for the branch's push destination (what @{push} names) is a local
+// tracking ref, which for-each-ref prints as nothing, rather than failing, when there is none. The
+// remote's fetch refspecs map it back to the remote's name: with a custom mapping,
+// `refs/remotes/origin/mirror/main` is `main` there, not `mirror/main`.
 function implicitDestination(cwd) {
   const branch = currentBranch(cwd)
   if (!branch) return ''
-  const pushRef = git(cwd, ['for-each-ref', '--format=%(push:short)', `refs/heads/${branch}`])
-  const slash = pushRef.indexOf('/')
-  return slash === -1 ? branch : pushRef.slice(slash + 1)
+  const [remote, tracking] = git(cwd, ['for-each-ref', '--format=%(push:remotename)%00%(push)', `refs/heads/${branch}`]).split('\0')
+  if (!tracking) return branch
+  // A branch that tracks a local branch (remote `.`) pushes to that branch itself.
+  const remoteRef = remote === '.' ? tracking : remoteRefFor(cwd, remote, tracking)
+  if (!remoteRef?.startsWith('refs/heads/')) return null
+  return remoteRef.slice('refs/heads/'.length)
+}
+
+// The ref on `remote` that its fetch refspecs store as the local `tracking` ref, or null when none does
+// or several disagree (`origin/*` and `origin/mirror/*` both match `origin/mirror/main`).
+function remoteRefFor(cwd, remote, tracking) {
+  const found = new Set()
+  for (const spec of git(cwd, ['config', '--get-all', `remote.${remote}.fetch`]).split('\n')) {
+    const [source, destination] = spec.replace(/^\+/, '').split(':')
+    if (!source || !destination) continue
+    if (!destination.includes('*')) {
+      if (destination === tracking) found.add(source)
+      continue
+    }
+    const [before, after] = destination.split('*')
+    if (tracking.length > before.length + after.length && tracking.startsWith(before) && tracking.endsWith(after)) {
+      found.add(source.replace('*', tracking.slice(before.length, tracking.length - after.length)))
+    }
+  }
+  return found.size === 1 ? [...found][0] : null
 }
 
 // Whether a bundle of short options (`-qd`, `-uf`) holds `letter` as an option. Letters after an o
@@ -668,7 +699,10 @@ function spelledOutPushOptions(args) {
   const end = args.indexOf('--')
   const spelled = []
   for (const [k, arg] of args.entries()) {
-    if ((end !== -1 && k >= end) || !arg.startsWith('--') || arg === '--') {
+    // The word after `-o` and the like is that option's value (`-o --force-w` sends a push option),
+    // never an option of its own.
+    const isValue = k > 0 && VALUE_OPTIONS.has(spelled[k - 1])
+    if ((end !== -1 && k >= end) || isValue || !arg.startsWith('--') || arg === '--') {
       spelled.push(arg)
       continue
     }
@@ -758,6 +792,7 @@ function judgePushDestination(cwd, remote, words, deleteFlag) {
     if (git(cwd, ['config', 'push.default']) === 'matching') return ask('push.default is "matching", which can include a protected branch')
     if (mapped) return ask(`remote.${remote}.push is configured; cannot tell where this push lands`)
     const target = implicitDestination(cwd)
+    if (target === null) return ask(`cannot tell which branch on ${remote} \`git push\` from ${branch || 'this branch'} writes to: its push destination maps to no branch through ${remote}'s fetch refspecs`)
     if (target && protectedNames.has(target)) return deny(target, `\`git push\` from ${branch || 'this branch'} writes to ${remote}/${target}`)
     return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
   }
@@ -1729,12 +1764,13 @@ function judgeCommand(cwd, program, args) {
       })
     }
     if (['switch', 'checkout'].includes(args[j])) {
+      let move = null
       result = stricter(result, judged(() => {
-        const move = branchMove(gitCwd, args[j], args.slice(j + 1))
-        const moved = judgeBranchMove(gitCwd, `git ${args.slice(j).join(' ')}`, move)
-        recordBranchChange(gitCwd, move)
-        return moved
+        move = branchMove(gitCwd, args[j], args.slice(j + 1))
+        return judgeBranchMove(gitCwd, `git ${args.slice(j).join(' ')}`, move)
       }))
+      // Recording reads Git too; its failure joins the move's answer instead of replacing a deny.
+      if (move) result = stricter(result, judged(() => recordBranchChange(gitCwd, move)))
     }
     const deletes = args[j] && gitDeletes(args[j], args.slice(j + 1))
     if (deletes) result = stricter(result, judged(() => classifyDelete(gitCwd, deletes, [])))

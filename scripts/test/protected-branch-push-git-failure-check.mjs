@@ -30,7 +30,12 @@ const gitEnv = {
   GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com",
 };
 for (const key of Object.keys(gitEnv)) {
-  if (/^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(key) || key === "GIT_DIR") delete gitEnv[key];
+  if (/^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(key)) delete gitEnv[key];
+}
+// Repository-location overrides from a caller (a hook, or Git running this check) would point fixture
+// Git at the caller's repository or index.
+for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"]) {
+  delete gitEnv[key];
 }
 delete gitEnv.ROBOREPO_PROTECTED_BRANCHES;
 for (const name of ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"]) delete gitEnv[name];
@@ -88,6 +93,17 @@ const tracksLocal = path.join(tmp, "tracks-local");
 gitOk(onMain, "worktree", "add", "-q", "-b", "tracks-local", tracksLocal);
 gitOk(onMain, "config", "branch.tracks-local.remote", ".");
 gitOk(onMain, "config", "branch.tracks-local.merge", "refs/heads/side");
+// Feature branches pushing upstream to main through a custom fetch mapping: one whose mapping alone
+// stores origin/mirror/main, and one that keeps the default mapping too.
+const mirrored = repository(path.join(tmp, "mirrored"), "feature");
+gitOk(mirrored, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/mirror/*");
+const twoMappings = repository(path.join(tmp, "two-mappings"), "feature");
+gitOk(twoMappings, "config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/mirror/*");
+for (const dir of [mirrored, twoMappings]) {
+  gitOk(dir, "config", "branch.feature.remote", "origin");
+  gitOk(dir, "config", "branch.feature.merge", "refs/heads/main");
+  gitOk(dir, "config", "push.default", "upstream");
+}
 const tracksUrl = path.join(tmp, "tracks-url");
 gitOk(onMain, "worktree", "add", "-q", "-b", "tracks-url", tracksUrl);
 gitOk(onMain, "config", "branch.tracks-url.remote", hosted);
@@ -103,6 +119,9 @@ fs.writeFileSync(oversized, Buffer.alloc(70 * 1024 * 1024, "a"));
 fs.writeFileSync(path.join(fakeDir, "git"), `#!/bin/sh
 case "$GIT_FAKE" in
   sleep) exec sleep 6 ;;
+  sleep-exit1)
+    # Stalls, then exits 1 when told to stop: the exit Git uses for "found nothing".
+    trap 'exit 1' TERM; sleep 6 & wait; exit 1 ;;
   sleep-once)
     # Only the first call stalls, as on a computer that is busy for a moment.
     if [ ! -e "$GIT_FAKE_COUNTER" ]; then : > "$GIT_FAKE_COUNTER"; exec sleep 6; fi ;;
@@ -178,6 +197,8 @@ for (const [command, cwd, expected] of [["git push origin topic", onTopic, "allo
   assert.equal(decision, expected, `Git that stalls once: ${command}`);
   assert.doesNotMatch(reason, /could not read Git/, `Git that stalls once is read again, not refused: ${command}`);
 }
+// A Git that exits 1 as the timeout stops it has stalled, not found nothing.
+assert.equal(decide("rm f", { cwd: onMain, env: withFake("sleep-exit1") }), "deny", "a stalled Git that exits 1 still denies");
 // Outside any repository a stalled Git changes nothing.
 for (const command of ["rm f", "git merge side", "git checkout side"]) {
   assert.equal(decide(command, { cwd: plain, env: sleeping }), "defer", `stalled Git outside a repository: ${command}`);
@@ -237,6 +258,13 @@ for (const [command, cwd, env = {}] of failedReads) {
     assert.ok(["deny", "ask"].includes(decision), `${command} with read ${at} of ${reads} failing is stopped (got ${decision})`);
   }
 }
+
+// A branch move denied before its recording read fails stays denied.
+fs.writeFileSync(counter, "0");
+decide("git switch side", { cwd: onMain, env: withFake("nth", { GIT_FAKE_COUNTER: counter, GIT_FAKE_AT: "0" }) });
+const switchReads = fs.readFileSync(counter, "utf8").trim();
+fs.writeFileSync(counter, "0");
+assert.equal(decide("git switch side", { cwd: onMain, env: withFake("nth", { GIT_FAKE_COUNTER: counter, GIT_FAKE_AT: switchReads }) }), "deny", "a failed recording read keeps the move's deny");
 
 // ━━ A working Git with one broken repository ━━
 // An error exit is not remembered: the merge into a healthy main is still read and denied.
@@ -305,8 +333,24 @@ for (const [command, expected] of [
   ["git push origin -- topic 2>&1", "allow"],
   ["git push -o 'title=[WIP]' origin topic", "allow"],
   ["git push --push-option='title=a?' origin topic", "allow"],
+  // The value of -o is sent as a push option, not read as one of push's own.
+  ["git push -o --force-w origin topic", "allow"],
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
+}
+
+// ━━ Where a push lands ━━
+for (const [command, cwd, expected] of [
+  // Qualified, HEAD and @ are branch names; bare, they are the branch checked out.
+  ["git push origin HEAD:refs/heads/@", onMain, "allow"],
+  ["git push origin HEAD:refs/heads/HEAD", onMain, "allow"],
+  ["git push origin HEAD", onMain, "deny"],
+  ["git push origin topic:@", onMain, "deny"],
+  // A bare push names the branch on the remote, mapped back through the fetch refspecs.
+  ["git push", mirrored, "deny"],
+  ["git push", twoMappings, "deny"],
+]) {
+  assert.equal(decide(command, { cwd }), expected, `push destination: ${command} in ${path.basename(cwd)}`);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

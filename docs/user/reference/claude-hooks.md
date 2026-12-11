@@ -144,13 +144,13 @@ a guard that does not depend on the local machine.
 
 ### When Git is slow or fails
 
-The hook learns which branch a push, merge, branch move, or delete involves by running Git, with a
-3-second limit per read. When a read inside a repo fails, the hook stops the command instead of
+The hook learns which branch a push, merge, branch move, or delete involves by running Git. It tells
+a Git read that has not answered after 3 seconds to stop; that counts as a timeout. When a read inside a repo fails, the hook stops the command instead of
 guessing that no protected branch is involved:
 
 | Git read | Result |
 | --- | --- |
-| Timed out | Read once more first, so a momentary stall passes with no change. If it times out again: denied, with a message to run the same command again, and to stop and tell you if it is refused twice. Nobody is prompted. After that the hook runs no more Git for that command, so a stall costs about 6 seconds |
+| Timed out | Read once more first, so a momentary stall passes with no change. If it times out again: denied, with a message to run the same command again, and to stop and tell you if it is refused twice. Nobody is prompted. After that the hook runs no more Git for that command, so a stall costs about 6 seconds, more when Git is slow to stop |
 | Was killed | Denied, as for a second timeout |
 | Failed otherwise: an unexpected error, a repo Git refuses to read (a broken config, another user's repo), output too large, or no `git` on `PATH` | Asks, quoting Git's error (Codex: denied) |
 
