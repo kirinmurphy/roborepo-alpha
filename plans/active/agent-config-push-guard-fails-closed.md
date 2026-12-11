@@ -44,7 +44,7 @@ delete, or a fast-forward: no Git hook can refuse a checkout, and none sees `rm`
 - A push is allowed without a prompt only when it is plain (see Allow only plain pushes). Any other
   push asks, or is denied where it is denied today. A spelling the guard misreads can then cost a
   prompt, never a silent push.
-- With a working Git, every answer stays the same, with four exceptions:
+- With a working Git, every answer stays the same, with five exceptions:
   - A push that is not plain asks where it was allowed or deferred before. Examples: a quoted push option
     (`-o 'title=[WIP]'`), a push option that starts with `-` (`-o --force`, which was denied before), a
     bundle (`-qu`), or a shortened harmless option (`--set-up`).
@@ -53,6 +53,10 @@ delete, or a fast-forward: no Git hook can refuse a checkout, and none sees `rm`
   - A redirect target, which Git never receives, is no longer judged as a push word.
     `git push origin topic 2> -f` writes to a file named `-f` and forces nothing, so it is left to the
     harness's rules instead of denied.
+  - `&>` and `&>>` are read as redirects, as bash reads them, not as command separators, for every
+    reader of the command. The words after one stay part of the same command:
+    `git push origin topic &>/dev/null main` is denied where it was deferred, and
+    `git push &>/dev/null --no-verify --all origin` asks.
 - The pushes the repository's own workflows run stay unprompted: `git push`, `git push origin <branch>`,
   `git push -u origin <branch>`, and these with `2>&1` or `2>/dev/null`.
 - A delete, merge, or branch move outside any repository stays unprompted, even when Git is slow.
@@ -227,9 +231,9 @@ whole, unquoted redirect with a plain target (`2>&1`, `2>/dev/null`, `> out.log`
 | Word | Plain form |
 | --- | --- |
 | Option | Written out in full, as a word of its own, from this list: `-u`, `--set-upstream`, `-q`, `--quiet`, `-v`, `--verbose`, `-n`, `--dry-run`, `--progress`, `--no-progress`, `--follow-tags`, `--no-follow-tags`, `--atomic`, `--no-atomic`, `--porcelain` |
-| Push option | `-o` or `--push-option` followed by a separate plain value, or `--push-option=<value>`, where the value does not start with `-` |
+| Push option | `-o` or `--push-option` followed by a separate plain value, or `--push-option=<value>`, where the value is made only of letters, digits, and `. _ / @ : = , + -` and does not start with `-` |
 | Separator | One `--`, after which every word is a remote or refspec |
-| Remote or refspec | Made only of letters, digits, and `. _ / @ ^ ~ : -`, not starting with `-` |
+| Remote or refspec | Made only of letters, digits, and `. _ / @ : -`, not starting with `-`. No `^` or `~`: zsh with `extendedglob` reads both as glob operators |
 
 Each of these words must also be literal: `splitCommands` records, per word, whether it held a quote or
 an escape (a `quoted` flag beside `expands` and `redirects`). A literal word with no `$`, backtick, brace,
@@ -243,9 +247,9 @@ misread.
 | allow | allow | **ask**, naming the first word that is not plain |
 | defer (a redirect into a file) | defer | **ask** |
 
-Any `git push` word list that is not plain asks, including one the reading leaves alone: in
-`git push -o &>/dev/null -o --all origin` the guard splits the command at `&`, so the push it judges is
-`git push -o`, which is not plain. The ask's reason says that the push is written in a form the guard
+Any `git push` word list that is not plain asks, including one the reading leaves to the harness. The
+splitter reads `&>` and `&>>` as redirects, so in `git push -o &>/dev/null -o --all origin` every word
+after the redirect is part of the push, as bash passes it to Git. The ask's reason says that the push is written in a form the guard
 does not read, and to approve it only if expected.
 
 Everything an agent's ordinary workflow runs stays plain: `git push`, `git push origin <branch>`,
@@ -430,6 +434,10 @@ None.
   already holds the per-word flags, sees the defer that a redirect into a file produces (which
   `classifyPush` never returns), and keeps the ordering that lets the `git -c` / environment-prefix
   refusal (a deny) win over the not-plain ask. One place covers all three of the reading's outcomes.
+- 2026-12-11: `^` and `~` are not plain in a refspec or push-option value, so `HEAD~1:topic` asks.
+  Alternatives: keep them, or allow them except first and after `:`. Under zsh with `extendedglob`
+  both are glob operators anywhere in a word (`ma^x` can become `main`), and no workflow push needs
+  them; the rule's point is that a plain word cannot be misread.
 - 2026-12-11: On Codex, a push that is not plain is denied (Codex turns every ask into a deny). The
   permission-request check `git push origin "feat"` moves from defer to deny accordingly; this follows
   from the plain-push rule and the Context table, so it was not escalated.
@@ -486,6 +494,12 @@ None.
   eleven new cases
 - [x] Plain-push pass 1 (actionable): hooks-internals said the `&>` split was covered when it was only
   covered after a non-plain word — fixed (c2662cac)
+- [x] Plain-push pass 2 (actionable): `^` and `~` counted as plain, but zsh with `extendedglob` globs
+  them (`git push origin ^x` → `main`) — fixed (2c95fcb2); two new cases
+- [x] Plain-push pass 2 (actionable): a `classifyCommand` comment still described `&>` as a separator
+  — fixed (2c95fcb2)
+- [x] Plain-push pass 2 (actionable): the plan's design text and Goals described the `&>` split as
+  before c2662cac — fixed (plan record)
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
