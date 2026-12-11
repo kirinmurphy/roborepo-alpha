@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: Validator pass at a95a1f98, CI, the claude-agent check, then approval
+next_action: /plan-review continues: CI at f79a335c, the owner's choice for the claude-agent push check, then approval
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
@@ -660,6 +660,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: Validator pass 14 at a95a1f98 is clean: 0 blocking, 0 actionable, 2 notes; no secret or outside text in 270,000 raced calls across eight swap attacks; the note that docs overstated a pre-entry swap as refused is fixed at f79a335c (wording only; prose check passes) (fresh-context subagent)
 - Review: at a95a1f98, the eight OpenCode and safeguard checks, `npm run check:prose`, and doctor pass; a pre-entry repo-folder swap that leaked 6,672 times in 40,000 calls against the 4e56c7e6 reader leaked nothing, root, parent-folder and file swaps leaked nothing in 40,000 calls each, and linked, absolute-linked (both spellings), `/tmp`, and worktree setups are read with the working folder restored
 - Review: Validator pass 13 at 4e56c7e6 reported 1 blocking, 2 actionable findings and 1 note (fresh-context subagent)
 - Review: at 4e56c7e6, the eight OpenCode and safeguard checks, `npm run check:prose`, and doctor pass; a repo-folder swap probe that leaked 55 times in 20 s against the 8c8c180a reader leaked nothing in about 95,000 reads, the earlier four swap orders leaked nothing, and a probe confirmed linked, absolute-linked, `/tmp`, and worktree setups are read as before. The Linux branch is covered only by CI's ubuntu run of the link and hard-link tests
