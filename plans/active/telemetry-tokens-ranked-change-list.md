@@ -1,6 +1,6 @@
 ---
 id: j5rvawzh
-next_action: Run the validation loop over the finished implementation on branch telemetry-tokens-ranked-change-list, fix what it finds, then run the completion preflight and submit the plan for review
+next_action: Review the finished Tokens page list on pull request 159 with /plan-review: open the page on your own report and judge whether the headline and rows read well
 blocked_by: []
 depends_on: ["b0i6t311"]
 related: ["5c9yallm", "nl40n9vr", "f0j4j8y2", "k8mngttv", "57sy12d1"]
@@ -581,6 +581,7 @@ Phase 3: page
 - Validation pass 1 at d270f98b (fresh-context subagent): 3 actionable `fix` findings, no blocking
 - Validation pass 2 at 028c4e3e (fresh-context subagent): 1 blocking and 2 actionable findings
 - Validation pass 3 at f5869d7a (fresh-context subagent): 1 actionable finding
+- Validation: clean on pass 4 at a5715659 (fresh-context subagent)
 
 ## Not tested
 
