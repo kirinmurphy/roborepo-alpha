@@ -509,7 +509,13 @@ Turn on the `case-study-pack` package and set a folder once, where `{repo}` beco
 roborepo case-study config --destination "~/notes/content/posts/{repo}"
 ```
 
-From then on, `/plan-close` ends by writing the article in a scratch folder, checking it against the
+Not every plan deserves an article. When the skill is on, `/plan-promote` marks each plan it prepares
+with `case_study: write` when the plan centres on a design decision between real alternatives, and
+`case_study: skip` for fixes, renames, small features, and other local changes. Its report shows the
+choice under Confirm or update, so you can flip it. Quick changes never get one, because only
+`/plan-close` writes them.
+
+From then on, `/plan-close` on a plan marked `write` ends by writing the article in a scratch folder, checking it against the
 skill's rules, and copying the finished file into your folder. The close report names the file. It is
 not committed, so you read it before publishing. Articles hide the project's name unless you turn
 that off for the repo.
@@ -518,8 +524,7 @@ that off for the repo.
 | --- | --- |
 | The skill is off | Nothing, and the report does not mention it |
 | No folder is set | No article; the report gives the command that sets one |
-| The plan records no choice between real alternatives | No article; the report says so |
-| The plan's frontmatter has `case_study: skip` | No article; the report says the plan opted out |
+| The plan is not marked `case_study: write`, including plans prepared before the skill was on | No article; the report says how to mark it |
 | The plan already has a saved case study | No second one; the report gives its path |
 | Codex | Its sandbox cannot write your folder, so the report gives one command to paste into your terminal. The draft is deleted 14 days after its last change |
 
@@ -588,7 +593,7 @@ Suite commands load helper skills, each from its own package. The suite declares
 | Package | Relationship | What it means for you |
 | --- | --- | --- |
 | `technical-writing`, `test-harness`, `implementation-review`, `code-style`, `feature-verification`, `response-output`, `merged-pr-wrapup` | Included | Enabling `plan-suite` turns them on, and they stay on while it is on |
-| `case-study-pack` | Recommended | Enabling `plan-suite` offers it and never turns it on for you. With it on, `/plan-close` writes [case studies](#case-studies) |
+| `case-study-pack` | Recommended | Enabling `plan-suite` offers it and never turns it on for you. With it on, `/plan-promote` marks which plans get [case studies](#case-studies), and `/plan-close` writes them |
 
 `implementation-review` holds the review rubric that `/plan-execute`, `/plan-review`, and
 `/plan-close` share. It has no toggle or command of its own: the Agents page lists it under
@@ -695,7 +700,8 @@ Leave `worktree:` empty. `/plan-execute` fills it with the linked worktree's Git
 when implementation begins, which lets Home show the plan as that worktree's row. See
 [Worktree association](../../../reference/plans-portal.md#worktree-association).
 
-Add `case_study: skip` to keep `/plan-close` from writing a [case study](#case-studies) about the plan.
+`case_study: write` has `/plan-close` write a [case study](#case-studies) about the plan; `skip` or no
+line means none. `/plan-promote` sets it when the case-study skill is on.
 
 Use Markdown checkboxes for executable work:
 

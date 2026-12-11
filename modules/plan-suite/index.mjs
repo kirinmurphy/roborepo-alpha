@@ -608,6 +608,9 @@ function normalizeFrontmatter(frontmatter, findings) {
       frontmatter[key] = [];
     }
   }
+  if (frontmatter.case_study !== undefined && !["write", "skip"].includes(frontmatter.case_study)) {
+    findings.push(finding("INVALID_CASE_STUDY", { meta: { value: frontmatter.case_study } }));
+  }
   if (frontmatter.id) {
     const idFormat = classifyPlanId(frontmatter.id);
     if (idFormat === "invalid") {

@@ -98,6 +98,12 @@ Load first: `technical-writing`, `test-harness`, `code-style`.
     details that can safely be decided during development. `/plan-write` wrote the initial
     checklist; refine it here so `/plan-execute` can work it task by task.
 11. Ensure validation and acceptance criteria are concrete and testable.
+    When the session lists `case-study`, set the plan's `case_study` frontmatter unless the user
+    already set it. Use `write` when the plan's centre is a design decision between real
+    alternatives that a reader outside the project could learn from: an architecture, a data model,
+    or a mechanism other code relies on. Use `skip` for a fix, a rename, a small feature, a docs or
+    copy change, or a plan whose choices are local to one place. This is not a question for the
+    user; the report lists it under Confirm or update.
 12. Run `roborepo plans validate <plan> --json` again for the selected plan's current path and
     resolve its findings. The initial validation does not replace this check after edits.
     Then confirm the repository consistency checks no command makes — referenced paths, commands,
@@ -173,7 +179,9 @@ prompt that starts this plan. What is specific to this command:
 - **Needs you:** each open question or blocker that stops the next step, as an action with options
   and a recommendation, and each related plan in conflict with this one, named by title, with what
   the conflict means for the reader.
-- **Confirm or update:** defaults this run settled that the reader may change, as `Label: value`.
+- **Confirm or update:** defaults this run settled that the reader may change, as `Label: value`,
+  including `Case study: write` or `Case study: skip` when step 11 set it, with the reason in a few
+  words.
 
 Files changed, areas reviewed, the validator's output, related-plan classifications, related plans
 that need nothing from the reader, and the commit are offered in one line and given when asked.

@@ -366,9 +366,9 @@ in the system temp folder instead.
 
 ## Case Studies
 
-With the case-study skill turned on, `/plan-close` writes an article about the closed plan's main
-design decision and saves it in a folder you choose once. These commands set that folder and save
-into it. They work inside a repo that has a plan store.
+With the case-study skill turned on, `/plan-close` writes an article about the main design decision
+of each closed plan marked `case_study: write`, and saves it in a folder you choose once. These
+commands set that folder and save into it. They work inside a repo that has a plan store.
 
 | Command | What it does |
 | --- | --- |

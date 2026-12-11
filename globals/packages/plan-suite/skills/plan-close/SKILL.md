@@ -320,8 +320,7 @@ Stop at the first row that matches, and report its line:
 
 | Check | Line to report |
 | --- | --- |
-| The plan's frontmatter has `case_study: skip` | The plan opted out |
-| Neither its Decision Log nor its design records a choice between real alternatives | No design decision to write about |
+| The plan's frontmatter does not have `case_study: write` | The plan was not marked for a case study; add `case_study: write` to mark one |
 | `roborepo case-study where <plan-id> --json` prints a `saved` entry | The path of the existing case study |
 | It prints `ok: false` | Its `reason`, and its `command` when it prints one |
 
