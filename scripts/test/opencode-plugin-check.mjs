@@ -204,6 +204,17 @@ try {
       assert.ok(Date.now() - started < 2000 && commands.length < 20000, "nested runners are read in bounded time");
       assert.ok(commands.some((words) => words.join(" ") === "gh api user"), "and still find the command at the end");
     }
+    {
+      // A chain too long to read in time is refused, not read for minutes.
+      const long = `sudo ${Array(300).fill("npm exec").join(" ")} gh pr create`;
+      const started = Date.now();
+      assert.equal(readShellCommand(long).unreadable, true, "a reading past its budget says so");
+      assert.equal((await shell(asBot, long, { effect: "allow", resources: [long] })).event.effect, "deny", "and the plugin refuses the command");
+      assert.ok(Date.now() - started < 5000, "quickly");
+      assert.equal(readShellCommand("sudo -E timeout 5 bash -c 'npm exec -- gh api user'").unreadable, false, "an ordinary command is read in full");
+    }
+    // The core asks before a post-merge run that shares its shell call, and OpenCode cannot ask.
+    assert.equal((await shell(asBot, "roborepo delivery post-merge && echo x", { effect: "allow" })).event.effect, "deny", "a shared post-merge run is refused over its static allow");
     for (const command of ["echo 'rm -rf notes' > todo.txt", "echo 'rm notes' | grep rm", "echo data | bash build.sh", "cat <<< 'rm notes'", "git commit -m 'rm old files'", "git commit -m 'a>b {rm,x}'", "roborepo run grep rm notes.txt", "npm exec -- eslint rm", "printf 'rm\\n' > list", "bash -c 'echo $1' _ rm"]) {
       assert.equal((await shell(asBot, command, { effect: "allow", resources: [command] })).event.effect, "allow", `${command} only names a delete`);
     }

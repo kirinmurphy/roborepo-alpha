@@ -1828,6 +1828,10 @@ const EXACT_RUNNERS = new Set(['roborepo', 'git', 'corepack'])
 //                        gone, and so are the options between `git` or a host's CLI and its
 //                        subcommand. One command gives several when it may run a later word.
 //   changesHostIdentity  whether it could make a host's CLI act as another account
+//   unreadable           true when reading it took more than READ_BUDGET words of work: runners
+//                        nested inside runners multiply the word lists to read, so a long enough
+//                        chain would hold up the caller for minutes. `commands` is then incomplete,
+//                        and a caller that guards by them refuses the command.
 // It reads text, as well as text can be read: a shell always has another spelling. Examples that pass are a
 // script file, an alias, a program name held in a variable, code for another interpreter
 // (`python3 -c`), and text a shell reads from a program that computes it (`base64 -d`).
@@ -1835,6 +1839,11 @@ export function readShellCommand(command) {
   const commands = []
   const visited = new Set()
   const visitedWords = new Set()
+  let budget = READ_BUDGET
+  const spend = (words) => {
+    budget -= words.length
+    if (budget < 0) throw OVER_BUDGET
+  }
   const visit = (script) => {
     if (visited.has(script)) return
     visited.add(script)
@@ -1845,6 +1854,7 @@ export function readShellCommand(command) {
       const key = JSON.stringify(words)
       if (visitedWords.has(key)) return
       visitedWords.add(key)
+      spend(words)
       const at = launchedProgram(words)
       const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
       const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
@@ -1853,6 +1863,7 @@ export function readShellCommand(command) {
       for (const start of starts) {
         if (start >= words.length) continue
         const named = ruleWords(words.slice(start))
+        spend(named)
         commands.push(named)
         const name = programName(words[start])
         const args = words.slice(start + 1)
@@ -1884,9 +1895,19 @@ export function readShellCommand(command) {
     if (runsPrinted) for (const text of printed) visit(text)
   }
   const text = withoutHeredocBodies(command)
-  visit(text)
-  return { commands, changesHostIdentity: changesHostIdentity(text) }
+  try {
+    visit(text)
+  } catch (error) {
+    if (error !== OVER_BUDGET) throw error
+    return { commands, changesHostIdentity: changesHostIdentity(text), unreadable: true }
+  }
+  return { commands, changesHostIdentity: changesHostIdentity(text), unreadable: false }
 }
+
+// Words of work readShellCommand does before it gives up on a command: an ordinary one, wrappers and
+// all, takes tens; a chain of 32 nested runners about a fifth of this.
+const READ_BUDGET = 300_000
+const OVER_BUDGET = Symbol('over budget')
 
 const PRINTERS = new Set(['echo', 'printf', 'print'])
 

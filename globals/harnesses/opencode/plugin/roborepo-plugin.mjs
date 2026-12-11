@@ -312,6 +312,7 @@ export function createRoborepoPlugin(deps) {
     // Judged whatever OpenCode's own answer is: a saved "always allow" or an agent's permissions can
     // have turned the rendered ask into an allow.
     const guarded = guardedIn(command, event.resources ?? [], { read: deps.readShellCommand, guardedCommands, deniedCommands })
+    if (guarded.unreadable) return deny('roborepo: this command nests too many programs that run other programs to be read in time, so what it runs cannot be checked. Simplify it, or run it yourself.')
     if (guarded.denied) return deny(`roborepo: this runs \`${guarded.denied.slice(0, 4).join(' ')}\`, which RoboRepo's permissions deny to agents. Run it yourself.`)
     if (guarded.kinds.size === 0) return core
     if (guarded.other.length) {
@@ -520,13 +521,14 @@ function guardedProjectFile(target) {
 //   unplain      the words of a guarded command that is not a listed sub-command in a plain spelling
 //   deletes      the delete sub-commands, as written
 //   other        sub-commands that are neither guarded nor a `cd`
+//   unreadable   whether a reading gave up before it was complete, so the rest says too little
 function guardedIn(command, resources, { read, guardedCommands, deniedCommands }) {
   const startsWith = (words, prefix) => prefix.every((word, i) => words[i] === word)
   const kindOf = (words) => Object.keys(guardedCommands).find((kind) => guardedCommands[kind].some((prefix) => startsWith(words, prefix)))
   const whole = read(command)
   const parts = resources.filter((text) => typeof text === 'string').map((text) => {
-    const { commands } = read(text)
-    return { text: text.trim(), commands, kind: commands.map(kindOf).find(Boolean) }
+    const { commands, unreadable } = read(text)
+    return { text: text.trim(), commands, unreadable, kind: commands.map(kindOf).find(Boolean) }
   })
   const all = [...whole.commands, ...parts.flatMap((part) => part.commands)]
   const needsPlain = (words) => Object.hasOwn(PLAIN_SPELLING, kindOf(words) ?? '')
@@ -543,6 +545,7 @@ function guardedIn(command, resources, { read, guardedCommands, deniedCommands }
     other: parts.filter((part) => !part.kind && !movesFolder(part)).map((part) => part.text),
     movesFolder: parts.some(movesFolder),
     changesHostIdentity: whole.changesHostIdentity,
+    unreadable: Boolean(whole.unreadable) || parts.some((part) => part.unreadable),
   }
 }
 
