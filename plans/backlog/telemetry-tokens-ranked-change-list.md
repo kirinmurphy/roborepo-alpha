@@ -1,6 +1,6 @@
 ---
 id: j5rvawzh
-next_action: Wait for the counting-corrections plan (b0i6t311) to merge, then run /plan-promote on this plan to check it against the repository and move it to ready
+next_action: Run /plan-execute to start building. The first step merges what remains of the Tokens page experiment onto a new branch from main, file by file, as the Starting point section lists
 blocked_by: []
 depends_on: ["b0i6t311"]
 related: ["5c9yallm", "nl40n9vr", "f0j4j8y2", "k8mngttv", "57sy12d1"]
@@ -23,7 +23,8 @@ The plan has two parts, in order:
 2. Build the list page on those.
 
 The page is designed and checked against demo data that shows every state an action can be in.
-Correct counting of real captures is a separate plan, [[b0i6t311]], which this one builds on.
+Correct counting of real captures came first, in [[b0i6t311]], which merged to `main` as pull
+request 151.
 
 ## Context
 
@@ -60,9 +61,9 @@ useful.
 
 Plan [[5c9yallm]] rebuilt the page in nine phases on the experiment branch. Its measurement work
 is sound and reviewed. Its page went through four rounds of rework and is still a set of report
-sections. The owner chose to treat that branch as an experiment. Its counting corrections land
-through [[b0i6t311]]; this plan starts from `main` after that, brings over the rest of the
-experiment as a base, and replaces the page.
+sections. The owner chose to treat that branch as an experiment. Its counting corrections
+landed through [[b0i6t311]]; this plan starts from `main`, brings over the rest of the experiment
+as a base, and replaces the page.
 
 ## Goals
 
@@ -90,16 +91,34 @@ experiment as a base, and replaces the page.
 
 ## Current state
 
-Code on `main` was read at `4ce6f688`; the experiment at `6979a0a9`.
+Code on `main` was read at `17225d77` (2026-12-10, the merge of [[b0i6t311]]); the experiment at
+`6979a0a9`. The two last shared history at `c10d508b`.
 
 ### `main`
 
 - `portal/tokens/index.html` renders nine sections: Identifiable waste, Action items, Investigate,
   Do problems follow a condition, What happened in order, When did problems happen, Your changes,
   Agent-ready prompt, and Full data.
-- The capture and analysis code on `main` miscounts tokens and records no context size or
-  model-call count. Plan [[b0i6t311]] corrects that and adds the report fields this plan reads:
-  the token split, tokens per tool call and startup context. This plan assumes it has merged.
+- Capture counts each model response once, keeps a counter per agent, and records context size
+  and model calls, from [[b0i6t311]]. `rollupSessions` in
+  `scripts/cli/telemetry-analysis/sessions.mjs` gives each session `total_tokens`, `token_parts`,
+  `tool_calls`, `model_calls`, `startup_context`, and `tokens_per_tool_call`, which is null when
+  the session's tool-call count cannot be trusted.
+- `composition.concentration` carries `excess_over_median`, documented in
+  `docs/user/reference/telemetry.md` and asserted in `scripts/test/telemetry-token-report-check.mjs`.
+  Nothing on `main` reads it for an action.
+- `scripts/cli/telemetry-insights.mjs` is still the old action list. `ACTION_MIN_SHARE`,
+  `MAX_ACTIONS` and `LONG_SESSION_SHARE` are not on `main`, and neither are the experiment's new
+  `portal/tokens/` modules (`do-next.js`, `explore.js`, `where-tokens-go.js`, `token-series.js`,
+  `problem-conditions.js` and others).
+- `changePresentation` in `portal/tokens/conditions-format.js` is used by `conditions-changes.js`,
+  `conditions-cards.js`, `scripts/test/telemetry-conditions-presentation-check.mjs` and
+  `scripts/test/telemetry-comparison-integrity-check.mjs`. The experiment's
+  `telemetry-audit-tier1-check.mjs` was folded into the comparison-integrity check on `main`
+  (pull request 124). `scripts/test/telemetry-oracle-core-check.mjs` asserts the oracle's
+  comparator imports none of this presentation code.
+- After [[b0i6t311]] merged, the owner's Claude Code captures recorded by the old build were
+  deleted, as that plan's completion summary records, so real data now starts small. The page is judged on demo data either way.
 
 ### The experiment
 
@@ -266,14 +285,19 @@ The metric counts every such run whatever the ledger did with it, so a verdict c
 runs the figure leaves out.
 
 The `long_sessions` action fires whenever its tokens at stake reach the floor.
-`LONG_SESSION_SHARE` and `excess_over_median` are removed. `LONG_SESSION_COUNT` stays for the
+`LONG_SESSION_SHARE` and `excess_over_median` are removed; for `excess_over_median` that includes
+its row in `docs/user/reference/telemetry.md` and its assertion in
+`scripts/test/telemetry-token-report-check.mjs`. `LONG_SESSION_COUNT` stays for the
 concentration figure, which moves under All data.
 Its title becomes an instruction about cost per step.
 
 A session's tokens per tool call, and the rule for when its tool-call count can be trusted,
 already live in `counterTotals` in `scripts/cli/telemetry-analysis/sessions.mjs`. The sizing rule
 and the new metric both read the session rollup's totals and trust rule, so there is one formula.
-Sessions with an untrusted count are left out of the median, the sum and the metric. The metric
+`compareAcrossMarker` hands `computeMetric` each cohort's operation rows, the same kind of rows
+`analyzeRows` passes to `rollupSessions`, so the metric calls `rollupSessions` on its cohort.
+A session's count is untrusted when its `tokens_per_tool_call` is null. Sessions with an
+untrusted count are left out of the median, the sum and the metric. The metric
 pools tokens and tool calls across the cohort, so it falls when the expensive sessions get
 cheaper; a median across sessions would not move.
 
@@ -315,7 +339,8 @@ change in the same commit:
 | Consumer | Change |
 | --- | --- |
 | `portal/tokens/conditions-changes.js` and the marked-changes card in `conditions-cards.js` | Render the status the report attached to each comparison |
-| `scripts/test/telemetry-conditions-presentation-check.mjs` and `telemetry-audit-tier1-check.mjs` | Assert the same labels and the "unknown condition" detail against the report's status |
+| `scripts/test/telemetry-conditions-presentation-check.mjs` and `telemetry-comparison-integrity-check.mjs` | Assert the same labels and the "unknown condition" detail against the report's status. The presentation check's "Early signal: fewer" case is rewritten in the new labels |
+| `scripts/test/telemetry-oracle-core-check.mjs` | Its independence guard also refuses an oracle import of the status function |
 | `docs/internal/telemetry-internals.md` | Name the new home of the mapping |
 
 ### Where the code goes
@@ -326,7 +351,7 @@ change in the same commit:
 | The status vocabulary, attached to each change comparison | The same module, called where the conditions report builds its `changes` entries | Page, command-line report |
 | New metrics | `scripts/cli/telemetry-metrics.mjs`, reading the session rollup | `compareAcrossMarker` |
 | Metric verdict per active marker | The conditions report's `changes` entries, beside the problem-kind comparisons | Status derivation |
-| `action_kind` | `scripts/cli/telemetry-schemas/marker-schema.mjs` | Marker route, status derivation |
+| `action_kind` | `scripts/cli/telemetry-schemas/marker-schema.mjs`, plus the marker body check in `scripts/cli/telemetry.mjs` that `scripts/cli/portal-routes-telemetry.mjs` calls | Marker route, status derivation |
 | List rendering and the Hidden overlay | One new module under `portal/tokens/`, named for the list | Page only |
 | All data | The experiment's `portal/tokens/explore.js` contents, plus the comparison cards and the change cards | Page only |
 
@@ -354,18 +379,28 @@ on this page once its rule exists.
 
 ### Starting point
 
-The new branch starts from `main` after [[b0i6t311]] has merged. Its first commit brings over
-what remains of the experiment, so its page, guide and documentation checks run together as a
-working base:
+The new branch starts from `main`. Its first commit brings over what remains of the experiment,
+so its page, guide and documentation checks run together as a working base. "What remains" is
+exactly what [[b0i6t311]] listed as left out.
 
-- its remaining `portal/` changes;
-- the action list in `scripts/cli/telemetry-insights.mjs`, its constants in `policy.mjs`, and the
-  command-line report's printing of actions in `scripts/cli/telemetry.mjs`;
+38 files changed on both `main` and the experiment since `c10d508b`, so nothing is copied whole.
+Each file is merged three ways from `c10d508b` to the experiment, as [[b0i6t311]] did, and
+`main`'s counting code wins wherever the two differ. Brought over:
+
+- its remaining `portal/` changes, including the new modules under `portal/tokens/`;
+- the action list in `scripts/cli/telemetry-insights.mjs`, its constants in `policy.mjs`
+  (`ACTION_MIN_SHARE`, `MAX_ACTIONS`, `LONG_SESSION_SHARE`), `OVERSIZED_RESULT_CAUSES` in
+  `scripts/cli/telemetry-analysis/spikes.mjs`, and the command-line report's printing of actions in
+  `scripts/cli/telemetry.mjs`;
 - the cases of `scripts/test/telemetry-token-report-check.mjs` that check the action ranking or
-  import a `portal/tokens/` module;
-- the page's browser specs and the screenshot selector in `scripts/dev/docs-screenshots.mjs`;
+  import a `portal/tokens/` module, and the spike-explanation case of
+  `scripts/test/telemetry-detector-rules-check.mjs`, which imports `portal/tokens/explore-format.js`;
+- the page's browser spec `tokens-page.spec.mjs`, the experiment's edits to
+  `telemetry-conditions.spec.mjs` and `telemetry-documentation.spec.mjs`, and the screenshot
+  selector in `scripts/dev/docs-screenshots.mjs`;
 - the removal of the session dialog's testing line in
-  `scripts/cli/telemetry-session-findings.mjs`;
+  `scripts/cli/telemetry-session-findings.mjs`, and of its testing summary from the dialog's data in
+  `scripts/cli/telemetry.mjs`;
 - the edit to the headline assertion in
   `scripts/test/telemetry-conditions-presentation-check.mjs`;
 - its guide, reference and screenshot changes for the page, the page parts of
@@ -397,8 +432,11 @@ titles, evidence and hints name no harness command; the "context-accumulation" h
 
 Phase 1: starting point
 
-- [ ] Create the branch from `main` after [[b0i6t311]] has merged and bring over what remains of
-  the experiment; the telemetry checks and the experiment's page and documentation checks pass
+- [ ] Bring over what remains of the experiment, each file merged three ways from `c10d508b`, as
+  listed under Starting point; `main`'s counting code is unchanged by the merge
+- [ ] Confirm nothing brought over imports a module `main` lacks, and no file `main` changed after
+  `c10d508b` lost that change; `node scripts/test/run-checks.mjs --filter telemetry`,
+  `tokens-page.spec.mjs` and `telemetry-documentation.spec.mjs` pass
 
 Phase 2: sizing and verdicts
 
@@ -411,7 +449,8 @@ Phase 2: sizing and verdicts
   eligible session count on each side before trimming
 - [ ] Zero-after rule in `compareObservationBoundary` and in the oracle's `changeRows`
 - [ ] Each action carries its status; every change comparison carries a status from the one
-  vocabulary, and `changePresentation` is removed with its four consumers updated
+  vocabulary, and `changePresentation` is removed with its consumers and the oracle's
+  independence guard updated, as listed under One status vocabulary
 - [ ] The command-line report prints each action with its status
 - [ ] Harness-neutral hints
 
@@ -460,8 +499,10 @@ Phase 3: page
 - `scripts/test/telemetry-schemas-check.mjs`: a marker with `action_kind` validates, an unknown
   kind is refused, and a marker without the field still validates.
 - `scripts/test/telemetry-conditions-presentation-check.mjs` and
-  `scripts/test/telemetry-audit-tier1-check.mjs` assert the labels and the "unknown condition"
-  detail on the report's status, for a marker with `action_kind` and one without.
+  `scripts/test/telemetry-comparison-integrity-check.mjs` assert the labels and the "unknown
+  condition" detail on the report's status, for a marker with `action_kind` and one without.
+- `scripts/test/telemetry-oracle-core-check.mjs` fails if the oracle's comparator imports the
+  status function.
 - `node scripts/test/run-checks.mjs --filter telemetry` passes, including the oracle checks.
 - `scripts/test/portal-ui/tokens-page.spec.mjs`, rewritten, by role and name on the demo report:
   - the headline and the To do list are visible without scrolling at 1280 by 900;
@@ -484,7 +525,7 @@ Phase 3: page
 | Document | Update |
 | --- | --- |
 | `docs/user/guides/telemetry.md` | Rewrite the experiment's Tokens page walkthrough for the list, the row detail, the statuses and All data. The page's info icons open guide sections by anchor, so anchors change together |
-| `docs/user/reference/telemetry.md` | The actions with their tokens at stake and status, the status on change comparisons, the marker field `action_kind`, the zero-after rule and the two new metrics |
+| `docs/user/reference/telemetry.md` | The actions with their tokens at stake and status, the status on change comparisons, the marker field `action_kind`, the zero-after rule and the two new metrics. Remove `excess_over_median` from the `composition.concentration` row |
 | `docs/internal/telemetry-internals.md` | The action sizing, how a status is derived from the two kinds of verdict, and the status mapping's new home in place of `changePresentation` |
 | `docs/images/tokens.png` | Regenerate |
 | `README.md` | Update the alt text of the Tokens screenshot |
@@ -505,12 +546,26 @@ Phase 3: page
 - **The first commit is large.** It brings the experiment's page, about 30 files. Mitigation: it
   arrives with its checks, and the pull request description separates brought-over work from new
   work.
+- **Bringing files over undoes newer work on `main`.** 38 files changed on both sides since
+  `c10d508b`, including the counting code [[b0i6t311]] landed. Mitigation: three-way merges per
+  file, and the Phase 1 check that no `main` change after `c10d508b` was lost.
 - **The failing-rerun signal is coarse.** The capture's flag compares a failing run with the
   last failing test, lint or typecheck run of any scope, and a failing run with no readable
   signature is stored as unchanged. Mitigation: the row's evidence says how many runs it rests
   on, and the sessions behind it are one click away.
 - **A verdict can credit the wrong change.** Two changes recorded close together share their
   after-sessions. Mitigation: the association-only wording stays on every verdict.
+
+## Related plans
+
+| Plan | State | Relationship |
+| --- | --- | --- |
+| [[b0i6t311]], counting corrections | Completed; merged as pull request 151 at `17225d77` | Landed dependency. Supplies the session fields this plan sizes with, and its left-out list defines what Phase 1 brings over |
+| [[5c9yallm]], the experiment | Active; pull request 106 still open; its code is not on `main` | Source, not a dependency. This plan supersedes its page and its `long_sessions` sizing by the owner's decision. Archiving it is the owner's separate `/plan-archive`; until then its next action still points toward review |
+| [[nl40n9vr]], scope controls and deeper change comparison | Backlog | Overlap, no conflict. Its Phase 2 adds a headline metric's before and after to each marked change, and says [[5c9yallm]] owns the page's actions. This plan delivers a metric verdict on changes that name an action; when that plan is promoted it should build on that verdict and name this plan as the owner of the actions |
+| [[57sy12d1]], permission requests | Backlog | Feeds a Later actions row; nothing here waits on it |
+| [[f0j4j8y2]], content fingerprints | Backlog | Non-goal here; no shared code |
+| [[k8mngttv]] | Completed | Landed; its association-only wording stays on every verdict |
 
 ## Decision Log
 
@@ -539,3 +594,8 @@ Phase 3: page
   the same repo count as similar. Nothing this plan builds changed.
 - 2026-12-08: The "Pre-approve commands you always allow" row now points at [[57sy12d1]], which
   the owner decided will record permission requests. Nothing this plan builds changed.
+- 2026-12-10: Promoted after [[b0i6t311]] merged as pull request 151. The plan was checked
+  against `main` at `17225d77`: current-state claims refreshed, the brought-over list completed
+  from that plan's left-out list, the deleted `telemetry-audit-tier1-check.mjs` replaced by
+  `telemetry-comparison-integrity-check.mjs`, the oracle's independence guard added, and the
+  removal of `excess_over_median` extended to its documented report field. No scope changed.
