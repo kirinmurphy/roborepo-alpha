@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: Run /plan-review on this plan. Case studies are now opt-in per plan through case_study: write, set by /plan-promote; two checks under Not tested need a person.
+next_action: Review is complete at eca4ce31; record the owner's approval, then merge PR 154 and run /plan-close, which settles the two post-merge checks by closing this plan.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -241,10 +241,10 @@ Also:
   `roborepo skill audit --check` pass, with no new package-boundary warning.
 - `npm run check:prose` and `roborepo doctor` pass. CI runs the full gate.
 
-## Not tested
+## Post-merge checks
 
-- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder configured, writes a case study into that folder with no permission prompt. Expected: one new uncommitted file there, named in the close report. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article.
-- [ ] A real `/plan-close` in Codex ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs a person: the last action is the user's own, outside the agent's sandbox.
+- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder configured, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: installed skills come from the primary checkout on `main`, so the new `/plan-close` step runs only once this lands. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article.
+- [ ] A real `/plan-close` in Codex ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: Codex loads the same installed `/plan-close`, which has the new step only after this lands. Needs a person: the last action is the user's own, outside the agent's sandbox.
 
 ## Documentation impact
 
@@ -288,6 +288,7 @@ Also:
 - 2026-12-10: `save` and `where` refuse a destination reached through a link below the account's home, over following it. The folder can sit in a checkout an agent may write, so a swapped link would aim the unprompted save at any folder. A user whose folder is really a link sets its real path.
 
 - 2026-12-10: User decision: the plan's author decides whether it gets a case study, through `/plan-promote` setting `case_study: write` or `skip`, instead of `/plan-close` judging whether the plan records a choice between real alternatives. Nearly every promoted plan logs such a choice, so the old gate let small fixes through. A plan with no line gets none, over falling back to the old judgment, so the rule stays one a person can see and change. Plans prepared before the skill was on need the line added by hand or a `/plan-promote` refinement.
+- 2026-12-11: User decision: the two real `/plan-close` checks move from Not tested to Post-merge checks, over installing this branch's skills locally to run them now. Both need the new `/plan-close` step, which is installed from `main` only after the merge, and closing this plan exercises the Claude check itself.
 
 ## Review
 
@@ -300,7 +301,7 @@ Also:
 - [x] The guide's /plan-close step list still promised an article for every plan — fixed (96dcc77d)
 - [x] No check covered /plan-promote setting `case_study`, the only way a plan gets a case study — fixed (96dcc77d)
 - [x] No check covered `case_study: skip` validating cleanly, the value most plans carry — fixed (c2c26b4a)
-- [ ] Review: the ledger-failure test in `case-study-command-check.mjs` locks the state folder, so the save now stops at its lock and the undo after a failed ledger write is never exercised (actionable, fix)
+- [x] Review: the ledger-failure test locked the state folder, so the save stopped at its lock and never exercised the undo after a failed ledger write — fixed in review (bff0314f)
 
 ### Verification
 
@@ -310,9 +311,13 @@ Also:
 - Base failure: `cli-surface-integration-check.mjs` fails on some runs on `main` too, at the same assertion ("single-repo refresh should leave other cached ahead repos in the main list"). Twelve alternating runs: `main` failed 1 of 6, this branch 2 of 6.
 - Review: CI green at 8c7a0120 (ubuntu, macOS, windows-installer); base `main` at 4ddb19c1, already merged in
 - Review: plan checks passed at 8c7a0120: case-study-command, delivery-operations, scratch-command, agent-permission-defaults, plan-suite-skills, package-relationships, plan-store, `roborepo skill audit --check`, `npm run check:prose`
-- Review: Validator pass 1 at 8c7a0120 (fresh-context subagent): 1 actionable finding
+- Review: Validator pass 1 at 8c7a0120 (fresh-context subagent): 1 actionable finding. Notes left open: a folder set in other letter case whose last name has no letters is refused (fails closed); the guarded reader accepts a hard link (Claude's sandbox already refuses linking a read-denied file)
+- Review: Validator pass 2 at eca4ce31 (fresh-context subagent): clean. The new ledger-failure case fails when the save's undo is disabled and passes with it
+- Review: CI green at eca4ce31 (ubuntu, macOS, windows-installer). macOS first got no runner (job ran 15 min with no steps) and passed on one `roborepo delivery retry-ci`
+- Review: CodeRabbit's six comments at 08862b2d were already fixed by later commits (one lock per save, creation inside the checked folder, per-repo scratch name, quoted test paths)
 
 ### Result
 
-- Status: pending
+- Status: complete
+- Reviewed implementation commit: eca4ce3158099fe5c07e1618c202fe923e489f4d
 - Base commit: 4ddb19c10154accce22dd0d1a55e1b97273d3dba
