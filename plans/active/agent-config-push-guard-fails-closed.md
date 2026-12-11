@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: "Run /plan-execute on this plan: add the plain-push allowlist (Proposed design, Allow only plain pushes) and its Validation cases, then /plan-review."
+next_action: "Plain-push rule is built (4b51079e); run the Validation Loop over it, push, and submit for /plan-review."
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -306,12 +306,12 @@ the bundle. `isForceOption` already reads `-f` that way.
 - [x] Check push words after `--`, option values, and globs in the remote, refspec, and option words
 - [x] Read shortened long options as the full ones, and `-d` inside a short bundle as a delete
 - [x] Update the guard's header comment and the docs under Documentation impact
-- [ ] Record a `quoted` flag per word in `splitCommands`, beside `expands` and `redirects`, and reword
+- [x] Record a `quoted` flag per word in `splitCommands`, beside `expands` and `redirects`, and reword
       the `redirects` comment: `a>b` is kept whole so its argument stays in place, not read as plain text
-- [ ] Add the plain-push check to `classifyPush`: an allow or defer becomes an ask unless the push is plain
-- [ ] Make a `git push` word list that is not plain ask even where the reading returns no answer
-- [ ] Add the plain-push cases under Validation, and change the expectations that move from allow to ask
-- [ ] Update the docs under Documentation impact for the plain-push rule
+- [x] Add the plain-push check (in `classifyCommand`, see Decision Log): an allow or defer becomes an ask unless the push is plain
+- [x] Make a `git push` word list that is not plain ask even where the reading returns no answer
+- [x] Add the plain-push cases under Validation, and change the expectations that move from allow to ask
+- [x] Update the docs under Documentation impact for the plain-push rule
 
 ## Validation
 
@@ -425,6 +425,14 @@ None.
   which cover only repositories that set them and do not stop `--no-verify` skipping local hooks. Cost:
   an unusual but harmless push, such as one with a quoted push option, now prompts. The reading stays,
   for its denies. The plan returns to active for this change.
+- 2026-12-11: The plain-push check runs in `classifyCommand`, right after `classifyPush`, not inside
+  `classifyPush`. Alternatives: inside `classifyPush`, as the task list first said. `classifyCommand`
+  already holds the per-word flags, sees the defer that a redirect into a file produces (which
+  `classifyPush` never returns), and keeps the ordering that lets the `git -c` / environment-prefix
+  refusal (a deny) win over the not-plain ask. One place covers all three of the reading's outcomes.
+- 2026-12-11: On Codex, a push that is not plain is denied (Codex turns every ask into a deny). The
+  permission-request check `git push origin "feat"` moves from defer to deny accordingly; this follows
+  from the plain-push rule and the Context table, so it was not escalated.
 
 ## Not tested
 
@@ -466,11 +474,12 @@ None.
 - [x] Review pass 6 (blocking): quoted or escaped descriptor digits (`'2'>x`, `\2>x`) still marked a word
   as a redirect, so `git push -o '2'>/dev/null --no-verify -o '2'>/dev/null --all origin` was allowed —
   fixed in review (95fcb6cf): only unquoted digits before the operator make a redirect
-- [ ] Review pass 7 (outside this plan's cause, same on main): an unquoted `&>` splits the command, so
+- [x] Review pass 7 (outside this plan's cause, same on main): an unquoted `&>` splits the command, so
   `git push -o &>/dev/null -o --all origin` defers while Git pushes every branch — escalated; the user
-  chose the plain-push rule (Decision Log, 2026-12-11), which covers it; open until that lands
-- [ ] Review pass 7 (note): the `redirects` comment in `splitCommands` reads as if bash keeps `a>b` as
-  plain text — open, folded into the plain-push task list
+  chose the plain-push rule (Decision Log, 2026-12-11), which covers it — fixed (4b51079e): asks now,
+  with a case in the failure check
+- [x] Review pass 7 (note): the `redirects` comment in `splitCommands` reads as if bash keeps `a>b` as
+  plain text — fixed (4b51079e)
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
@@ -502,3 +511,6 @@ None.
   to active
 - CI at 95fcb6cf: ubuntu, macOS and windows-installer all passed, including the two timing checks
   that failed on the loaded machine
+- Plain-push rule at 4b51079e: `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard`
+  → 6/6 passed; `npm run check:prose` → 5/5 passed; `roborepo doctor` → passed (105 checks). Only the
+  expectations the plain-push rule moves changed, each listed in the commit message
