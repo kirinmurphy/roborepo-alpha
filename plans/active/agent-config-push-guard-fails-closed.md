@@ -231,7 +231,7 @@ whole, unquoted redirect with a plain target (`2>&1`, `2>/dev/null`, `> out.log`
 | Word | Plain form |
 | --- | --- |
 | Option | Written out in full, as a word of its own, from this list: `-u`, `--set-upstream`, `-q`, `--quiet`, `-v`, `--verbose`, `-n`, `--dry-run`, `--progress`, `--no-progress`, `--follow-tags`, `--no-follow-tags`, `--atomic`, `--no-atomic`, `--porcelain` |
-| Push option | `-o` or `--push-option` followed by a separate plain value, or `--push-option=<value>`, where the value is made only of letters, digits, and `. _ / @ : = , + -` and does not start with `-` |
+| Push option | `-o` or `--push-option` followed by a separate plain value, or `--push-option=<value>`, where the value is made only of letters, digits, and `. _ / @ : = , + -` and does not start with `-` or `=` (zsh reads `=git` as a path) |
 | Separator | One `--`, after which every word is a remote or refspec |
 | Remote or refspec | Made only of letters, digits, and `. _ / @ : -`, not starting with `-`. No `^` or `~`: zsh with `extendedglob` reads both as glob operators |
 
@@ -500,6 +500,9 @@ None.
   — fixed (2c95fcb2)
 - [x] Plain-push pass 2 (actionable): the plan's design text and Goals described the `&>` split as
   before c2662cac — fixed (plan record)
+- [x] Plain-push pass 3 (actionable): a subshell's closing `)` was counted as a push word, so
+  `(cd <topic> && git push -u origin topic)` asked, naming `)` — fixed (bb5f3461): the splitter's `(`
+  and `)` words are left out of the plain check; new case defers
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
