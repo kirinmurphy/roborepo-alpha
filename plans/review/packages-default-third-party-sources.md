@@ -10,6 +10,10 @@ worktree: packages-suggested-sources
 
 # Suggest Third-Party Skills Users Can Add in One Step
 
+## Completion
+
+Closed 2026-12-10. The Remote tab on the Agents page now has a Suggested Skills section, and `roborepo package source suggested` lists the same suggestions. Both come from a list shipped in `manifests/inventory/suggested-package-sources.json`, which starts with Cloudflare's security audit skill. Add runs the portal's existing add-repo flow. Merged as kirinmurphy/roborepo-alpha#148.
+
 ## Summary
 
 RoboRepo can already add a public GitHub repo as a package source and install skills from it, but
@@ -299,3 +303,13 @@ None.
 - Decision: approved
 - Reviewed implementation commit: 45d475a2348b7724b27330ab163648c6fb458c0e
 - Confirmed by: human
+
+## Verification
+
+- Gate: CI at 17225d7781962587865759007439b1e85b19e585 (main, which contains this plan's merge) passed on Linux, macOS, and the Windows installer. CI at the merge commit 9ff79918 was cancelled when the next merge to main started its run, so 17225d77 is the first green run that covers this plan.
+- Plan checks on main at 17225d77: `node scripts/test/package-source-git-check.mjs` → ok; `node scripts/test/portal-package-routes-check.mjs` → ok; `node scripts/test/cli-command-catalog-check.mjs` → passed; `npm run test:portal-ui -- package-sources` → 14 passed.
+- Docs of record checked against the landed code: `docs/internal/package-sources.md`, `docs/user/reference/roborepo-cli.md`, `docs/user/reference/config-control-panel.md`, `manifests/inventory/README.md` all describe suggested sources. Every file under Where the code goes exists with the named functions, route, command definition, and section.
+- The later merge 17225d77 (#151) touches none of this plan's files.
+- Approved commit: 45d475a2348b7724b27330ab163648c6fb458c0e (approval fresh)
+- Absorbing commit: 9ff79918baeaf15975c2a7025af34d8ad31dd7de
+- Not verified: nothing beyond the entries recorded under Review.
