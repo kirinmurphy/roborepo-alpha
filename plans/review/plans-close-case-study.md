@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: PR 154 merged and every close check passed except the two post-merge checks. Set a case study folder with roborepo case-study config, then rerun /plan-close so the case study is written and judged, and run the Codex save check.
+next_action: Scope grew after PR 154 merged: turning on the case-study package must ask for the case study folder. Run /plan-review to return the plan to active, then /plan-execute builds the onboarding tasks on a new branch from main.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -16,7 +16,8 @@ case_study: write
 When a user has the case-study skill turned on, `/plan-close` ends by writing a case study about
 the main design decision of each plan that `/plan-promote` marked `case_study: write`. It saves the case study into a folder the user set up
 once, then reports where it went. A new `roborepo case-study` command stores that folder per user,
-with an optional per-repo override. The case study is drafted and revised in a scratch folder,
+with an optional per-repo override. The folder is asked for when the user turns the case-study package on, in the portal or the
+CLI, so setting it is part of opting in rather than a step of any plan's close. The case study is drafted and revised in a scratch folder,
 then `roborepo case-study save` copies the finished file into the destination: one new file, and no
 access to anything else in that repo. In Claude the save raises no permission prompt. In Codex,
 whose sandbox also confines pre-approved commands, the report gives the user the one save command to
@@ -47,6 +48,8 @@ without weakening the sandbox or validation.
 
 - A plan marked `case_study: write` and closed in a session where `case-study` is listed gets a case study, with no request.
 - The destination folder is set once per user, and per repo only where the default does not fit.
+- Turning the case-study package on asks for that folder, in the portal and in an interactive
+  `roborepo package enable`, so a new user never meets the setting first as a refusal at `/plan-close`.
 - Saving touches only the one new file and does not widen any harness's sandbox.
 - In Claude, saving raises no permission prompt. In Codex, it takes the user one pasted command.
 - A missing setting, a skipped plan, or a failed write leaves the close intact and is reported in
@@ -61,13 +64,16 @@ without weakening the sandbox or validation.
 - Writing case studies for plans closed before this ships. A sibling effort is writing that
   backlog by hand.
 - Changing the case-study skill's article rules (arc, voice, validator loop).
-- A portal page for the setting. The CLI is enough for one path per user.
+- A portal page for the setting. The folder is asked for in a dialog when the package turns on,
+  and changed later from the package's row; per-repo overrides stay CLI-only.
+- A general setup framework for every package. `github-agent-identity` also needs a setup step
+  (`roborepo git github setup`), but its token flow does not fit a one-field dialog.
 
 ## Current state
 
 | Piece | Today |
 | --- | --- |
-| `/plan-close` (`globals/packages/plan-suite/skills/plan-close/SKILL.md`) | Ten steps. Step 8 commits completion; step 9 runs `roborepo delivery wrap-up`, which stops servers and removes the worktree and branches; step 10 names dependent follow-up plans. An already-closed retry resumes step 9, then step 10. Paired Skills lists four `requires` rows and no `recommends` row. |
+| `/plan-close` (`globals/packages/plan-suite/skills/plan-close/SKILL.md`) | Before this plan, ten steps. Step 8 commits completion; step 9 runs `roborepo delivery wrap-up`, which stops servers and removes the worktree and branches; step 10 names dependent follow-up plans. An already-closed retry resumes step 9, then step 10. Paired Skills lists four `requires` rows and no `recommends` row. |
 | Skill availability | `globals/system/rules/shared/05-skill-loading.md`: a paired-skill row whose `Load when` condition does not match does nothing, silently. One whose condition matches but whose skill the session does not list is named once in the final report. plan-close's own sentence under its Paired Skills table omits the condition: it names every unlisted `recommends` skill. |
 | Package relationships | `roborepo skill audit` warns when a Paired Skills row names a package the manifest neither requires nor recommends. `plan-suite` recommends nothing, which `scripts/test/plan-suite-skills-check.mjs` and `scripts/test/package-relationships-check.mjs` assert. A recommendation is offered when the package is turned on and never enabled for the user. |
 | User-level state | Files under `~/.roborepo/<area>/`. No case-study settings exist. |
@@ -79,6 +85,7 @@ without weakening the sandbox or validation.
 | Guarded commands | `local/skills/roborepo-development/SKILL.md`, "Letting agents run an action without approval", is the pattern to follow. `scripts/test/agent-permission-defaults-check.mjs` fails when an allowed command runs outside the sandbox without belonging to a reviewed behavior. |
 | Reading an agent's file outside the sandbox | `readBodyFile` in `scripts/cli/delivery.mjs` (for `delivery pr-body`) accepts only a regular file inside a temp or scratch folder, refuses credential paths and a link that leads outside those folders, and ignores environment variables that would move those folders. |
 | CLI commands | One `<name>.command.json` per command under `manifests/platform/cli/command-definitions/<group>/`, plus a `namespace.json` for a group, as `delivery/` has. |
+| Turning a package on | The portal's `handleToggle` (`portal/config/app.js`) and the CLI's `offerRecommendations` (`scripts/cli/packages.mjs`) both run a step after an enable: they offer the packages it recommends, the portal in a dialog (`createRecommendationsDialog` in `portal/config/panels.js`) and the CLI with a yes/no prompt in an interactive terminal only. A package can also turn on from inside that dialog, through `POST /api/config/packages/bulk` (the Plans onboarding banner), or through `roborepo add`. No package asks for a setting when it turns on. |
 
 ## Proposed design
 
@@ -108,13 +115,19 @@ flowchart TD
 
 | Decision | Choice |
 | --- | --- |
-| Where the step runs | The last step of `/plan-close`, after the follow-up handoff: step 11 today. The close is already committed and the worktree removed. The helper reads the landed code at the absorbing commit recorded in the plan's `## Verification` (`git show <commit>:<path>`), so it works whichever branch the primary checkout is on, and reads the plan with `roborepo plans show`. |
+| Where the step runs | The last step of `/plan-close`, after the follow-up handoff: step 12. The close is already committed and the worktree removed. The helper reads the landed code at the absorbing commit recorded in the plan's `## Verification` (`git show <commit>:<path>`), so it works whichever branch the primary checkout is on, and reads the plan with `roborepo plans show`. |
 | Failure | Never blocks, never undoes the close. Any failure is one line in the final report with the reason. |
-| "Skill turned on" | A `recommends` row for `case-study` in plan-close's Paired Skills, whose `Load when` is "The session lists `case-study`, at `### 11. …`". A session without the skill does not match the condition, so the shared skill-loading rule already skips it silently. plan-close's own sentence about `recommends` rows is reworded to match that rule. |
+| "Skill turned on" | A `recommends` row for `case-study` in plan-close's Paired Skills, whose `Load when` is "The session lists `case-study`, at `### 12. Write the case study`". A session without the skill does not match the condition, so the shared skill-loading rule already skips it silently. plan-close's own sentence about `recommends` rows is reworded to match that rule. |
 | Package manifest | `plan-suite` lists `case-study-pack` under `recommends`, which the row requires. Turning on the plan suite then offers the case-study skill; it is never turned on for the user. |
 | Setting scope | Per user, in `~/.roborepo/case-study/settings.json`: a default `destination` with a `{repo}` placeholder, plus `repos.<repositoryId>` overrides for `destination` and `anonymize`. |
 | `{repo}` | The repository name that `roborepo plans validate --json` reports. Folders that don't match (the owner's `pretty_good_universe`, `visa_planner`) use an override. |
-| Nothing configured | Skip and print the exact `roborepo case-study config` command. Never guess a path. |
+| Nothing configured | Skip, and name the package row on the Config page and the exact `roborepo case-study config` command. Never guess a path. |
+| Onboarding | Turning `case-study-pack` on, while no default destination is set, asks for one. The package declares `"setup": "case-study-folder"` in its `package.config.json`, and the package validator accepts only setup ids RoboRepo implements, so only this built-in package can declare one. `enablePackage` returns a `setup` list naming each newly enabled package whose setup is not done; `mutatePackage` (`scripts/cli/config-mutate.mjs`) and `applyBulkPackageChange` (`scripts/cli/config-bulk.mjs`) pass it on in the `/api/config/packages` and `/bulk` responses, as they pass on `recommendations`. The engine itself never prompts. |
+| Onboarding in the portal | A dialog: one folder field with a `{repo}` example, the reason it is asked, Save and Skip. Save calls a new `POST /api/case-study/settings`, which calls `setDefaultDestination` (below); its error shows in the dialog. The package row shows the folder and a Change action, which opens the same dialog. It opens after any portal enable whose response lists the setup: the package's own switch, a switch in the recommendations dialog, and a section's Select All. A switch in the recommendations dialog keeps its response's `setup`, and the folder dialog opens when the recommendations dialog closes. |
+| Onboarding in the CLI | `enablePackageCommand` (`scripts/cli/packages.mjs`) gathers `setup` from the first enable and from each recommendation the user accepts (`offerRecommendations` merges it with the outcomes), because the plan suite recommends `case-study-pack`. After the offer it asks, once per setup, `Case study folder (blank to skip):` in an interactive terminal, reasks on a refused path, and saves through `setDefaultDestination`. A pipe, a script, or an agent asks nothing and prints the `roborepo case-study config` command. `--dry-run` enables nothing, so it neither asks nor prints. The first-run wizard (`scripts/cli/presets.mjs`) prints the same command on its own line, after any `recommended (not enabled)` line, when the run turned `case-study-pack` on and no default folder is set. `roborepo add` and the portal's install-then-turn-on path enable only added packages, which cannot declare a setup, so they need nothing. |
+| `setDefaultDestination` | One function in `modules/case-study/` that both onboarding paths call. It runs `destinationProblem` (absolute or `~/`), then requires the folder above the first `{repo}` segment to exist (for `~/notes/posts/{repo}`, `~/notes/posts`), or, with no `{repo}`, the folder's parent; then `updateSettings`. A value without `{repo}` is allowed and puts every repo's case studies in one folder. |
+| Skip | The package stays on with no folder. The next enable asks again while no default is set. `/plan-close` step 12 keeps its one line, which now names both the package row and the `config` command. |
+| Agent access | An agent's own route is unchanged: `case-study config`, which asks. The portal route adds a second way in, at the same trust level as the portal's other config writes: it has the same origin and token check as `/api/config/permissions`, which already changes what agents may run. |
 | Anonymize | Per-repo `anonymize`, default `true`. The skill's per-article question is answered from this value, so the step asks nothing. |
 | Topic | The plan's main design decision, read from its Decision Log and design. One plan gives one article; the skill's candidate-list and split questions are not asked. |
 | Write path | The helper works on `draft.md` in `roborepo scratch case-study-<plan id>` through every validator pass, renames it to `case-study.md` once a pass is clean, then runs `roborepo case-study save` once. Only that command writes into the destination. |
@@ -186,6 +199,13 @@ Permissions:
 | `manifests/platform/cli/command-definitions/case-study/` | A `namespace.json` and three command definitions (`config`, `where`, `save`) |
 | `globals/packages/plan-suite/` | plan-close's last step, its `recommends` row, the retry path, and the manifest's `recommends` entry |
 | `globals/packages/case-study-pack/skills/case-study/SKILL.md` | A short "Called from `/plan-close`" section: topic from the plan, anonymization from `where`, draft in scratch, save through the command, no questions, no reads in the destination repo, and only the outcome returned |
+| `globals/packages/case-study-pack/package.config.json` | The `setup: "case-study-folder"` declaration, and the package schema and validator accepting a `setup` field |
+| `scripts/cli/packages.mjs` | `enablePackage`'s `setup` list, from each newly enabled package's declaration and whether its setup is done (for `case-study-folder`: a default destination exists); the prompt in `enablePackageCommand` |
+| `scripts/cli/config-mutate.mjs`, `scripts/cli/config-bulk.mjs` | Passing `setup` on to the portal's enable responses |
+| `scripts/cli/presets.mjs` | The wizard's own `config` command line, after `printRecommendationsStillOff` |
+| `modules/case-study/` | `setDefaultDestination` |
+| `scripts/cli/portal-routes-config.mjs` or a new `portal-routes-case-study.mjs` | `GET` and `POST /api/case-study/settings` |
+| `portal/config/` | The folder dialog, opening it after an enable that lists the setup, and the package row's folder and Change action |
 
 ### Related plans
 
@@ -211,6 +231,11 @@ None of these is a dependency. Whichever lands second rebases.
 - [x] Document `case_study` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
 - [x] Update the docs listed under Documentation impact.
 - [x] Make case studies opt-in per plan: `/plan-promote` sets `case_study: write` or `skip` and reports it under Confirm or update; `/plan-close` writes only for `write`; the plan validator reports another value (`INVALID_CASE_STUDY`); the schema, guide, CLI reference, package description, and the plan store and plan suite skill checks follow.
+- [ ] Add a `setup` field to the package schema and validator, accepting only implemented setup ids; declare `"setup": "case-study-folder"` on `case-study-pack`; return a `setup` list from `enablePackage` and pass it through `mutatePackage` and `applyBulkPackageChange` to the `/api/config/packages` and `/bulk` responses.
+- [ ] Add `setDefaultDestination` to `modules/case-study/`, with checks that a folder whose parent is missing, or a relative path, is refused and writes nothing.
+- [ ] Ask for the folder in `enablePackageCommand` in an interactive terminal, including when `case-study-pack` turned on as an accepted recommendation; print the `config` command instead when not interactive, and on its own line in the first-run wizard.
+- [ ] Add `GET`/`POST /api/case-study/settings`, the portal folder dialog after an enable that lists the setup (including from the recommendations dialog and a bulk enable), and the package row's folder and Change action; the dialog also opens after the recommendations dialog when a switch there turned `case-study-pack` on.
+- [ ] Make `case-study where`'s missing-folder reason, and `/plan-close` step 12's line, name the package row as well as the `config` command.
 
 ## Validation
 
@@ -239,22 +264,39 @@ Also:
 - `scripts/test/plan-suite-skills-check.mjs`, `scripts/test/package-catalog-check.mjs`,
   `scripts/test/package-relationships-check.mjs`, and
   `roborepo skill audit --check` pass, with no new package-boundary warning.
+- Enabling `case-study-pack` with no folder set returns it in the enable result's `setup` list;
+  with a folder set, or enabling any other package, returns none. Covered for a single, a
+  recommended, and a bulk enable, and the `/api/config/packages` and `/bulk` responses carry it.
+- A non-interactive `roborepo package enable case-study-pack` asks nothing and prints the `config`
+  command; a scripted interactive run saves a valid folder and reasks after an invalid one.
+- Accepting `case-study-pack` as the plan suite's recommendation in a scripted interactive
+  `roborepo package enable plan-suite` asks for the folder.
+- The first-run wizard prints the `config` command when it turned `case-study-pack` on with no
+  folder set, and not otherwise.
+- `POST /api/case-study/settings` saves a valid folder and refuses a relative path, a folder whose
+  parent is missing, and a malformed body, writing nothing on refusal; it refuses a request without
+  the portal's origin and token, as `/api/config/permissions` does.
+- A browser check of the Config page: turning the package on opens the folder dialog, Save stores
+  the folder and the row shows it, Skip leaves the package on with no folder, and turning it on
+  from the plan suite's recommendations dialog opens it too.
 - `npm run check:prose` and `roborepo doctor` pass. CI runs the full gate.
 
 ## Post-merge checks
 
-- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder configured, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: installed skills come from the primary checkout on `main`, so the new `/plan-close` step runs only once this lands. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Waiting (2026-12-11, at 1f8db436): no case study folder is set, so `roborepo case-study where` refuses; the owner sets one with `roborepo case-study config`.
+- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder set through the onboarding dialog or prompt, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: installed skills come from the primary checkout on `main`, so the new `/plan-close` step runs only once this lands. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Waiting (2026-12-11, at 1f8db436): no case study folder is set, so `roborepo case-study where` refuses; the owner sets one with `roborepo case-study config`.
 - [ ] A real `/plan-close` in Codex ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: Codex loads the same installed `/plan-close`, which has the new step only after this lands. Needs a person: the last action is the user's own, outside the agent's sandbox. Waiting (2026-12-11): a Codex `/plan-close` run by the owner, after the case study folder is set.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/roborepo-cli.md` | A Case Studies section: the three subcommands, the settings file, and what `save` refuses |
+| `docs/user/reference/roborepo-cli.md` | A Case Studies section: the three subcommands, the settings file, and what `save` refuses; the folder prompt in `roborepo package enable` |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | The last step of `/plan-close`, how to set the folder, and how `/plan-promote` sets `case_study: write` or `skip`. Its Paired Skills section: the relationship table, the line that says the suite recommends nothing, and the `/plan-close` row of the load table (`merged-pr-wrapup` at step 9, which is missing today, and `case-study` at the last step when the session lists it) |
-| `docs/user/reference/config-control-panel.md` | The `save-case-study` behavior, `case-study config` among the commands that ask, and the example that says `plan-suite` has nothing left to recommend |
+| `docs/user/reference/config-control-panel.md` | The folder dialog when the case-study package turns on, and the row's Change action. The `save-case-study` behavior, `case-study config` among the commands that ask, and the example that says `plan-suite` has nothing left to recommend |
 | `docs/internal/config-panel-internals.md` | The guarded allow behaviors and the unsandboxed subcommands it lists |
 | `docs/internal/cli-internals.md` | Module rows for `scripts/cli/case-study.mjs` and the shared file reader |
+| `docs/internal/package-sources.md` | The `setup` field in `package.config.json` and the setup ids it accepts |
+| `docs/internal/portal-architecture.md` | The `/api/case-study/settings` route and the `setup` list in enable responses |
 | `globals/packages/plan-suite/skills/plan-close/SKILL.md` | The last step, the Paired Skills row, and the retry path |
 | `globals/packages/case-study-pack/skills/case-study/SKILL.md` | Called-from-plan-close section |
 | `globals/packages/plan-suite/skills/plan-write/references/plan-schema.md` | `case_study: write` or `skip` frontmatter |
@@ -267,6 +309,8 @@ Also:
 | Closes get longer and use more tokens for users who turned the skill on | Fresh-context helper; only plans marked `case_study: write` get one |
 | An anonymized article still leaks a name | The skill's anonymization rules apply, and the file is never committed, so the owner reads it, and runs any check the destination repo has, before publishing |
 | `save` becomes a way to copy or write files outside the sandbox | It picks its own destination, reads only Markdown from scratch, refuses a moved state root, and never overwrites; each refusal has a test |
+| A caller with the portal's token sets the folder without the `config` ask | Same trust level as the portal's permission writes, which can already allow commands outright; `save` still refuses a folder reached through a link |
+| Onboarding sets a folder that later moves or is deleted | `where` refuses before any article is written, and the row's Change action fixes it |
 | A Codex draft is deleted before the user saves it | The report says the draft is deleted 14 days after its last change |
 
 ## Decision Log
@@ -289,6 +333,7 @@ Also:
 
 - 2026-12-10: User decision: the plan's author decides whether it gets a case study, through `/plan-promote` setting `case_study: write` or `skip`, instead of `/plan-close` judging whether the plan records a choice between real alternatives. Nearly every promoted plan logs such a choice, so the old gate let small fixes through. A plan with no line gets none, over falling back to the old judgment, so the rule stays one a person can see and change. Plans prepared before the skill was on need the line added by hand or a `/plan-promote` refinement.
 - 2026-12-11: User decision: the two real `/plan-close` checks move from Not tested to Post-merge checks, over installing this branch's skills locally to run them now. Both need the new `/plan-close` step, which is installed from `main` only after the merge, and closing this plan exercises the Claude check itself.
+- 2026-12-11: User decision: setting the case study folder is part of opting in, asked when the case-study package turns on in the portal or an interactive CLI enable, over leaving it to `roborepo case-study config` after a refused close. Added to this plan rather than a new one. The package declares its setup step, but only the case-study folder is built: `github-agent-identity`'s token setup does not fit a one-field dialog.
 
 ## Review
 
