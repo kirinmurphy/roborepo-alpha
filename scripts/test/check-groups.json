@@ -36,6 +36,7 @@
     "codex-plans-store-grants-check.mjs",
     "worktree-lifecycle-check.mjs",
     "worktree-folder-check.mjs",
+    "worktree-spare-check.mjs",
     "worktree-entry-trust-hook-check.mjs",
     "delivery-worktree-check.mjs",
     "worktree-snapshot-check.mjs",

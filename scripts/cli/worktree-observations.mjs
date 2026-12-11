@@ -6,6 +6,7 @@ import { inspectBranchLanding } from "../../modules/repositories/worktree-landed
 import { deriveWorktreeState, resolveWorktreeStaleDays } from "../../modules/repositories/worktree-state.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
+import { isAppSpareWorktree } from "../../modules/repositories/worktree-spare.mjs";
 import { activeWorktreeNames, configuredRoot, proposedWorktreeFolder, worktreeFolder } from "./worktree-policy.mjs";
 import { inspectWorktreeHook } from "./worktree-hook.mjs";
 
@@ -55,6 +56,7 @@ export async function collectKnownWorktrees(registry, { stateRoot, settings, now
       const rootId = computeRootId(worktree.path);
       const root = registry.repositories?.[repositoryId]?.localRoots?.find((item) => item.rootId === rootId);
       if (worktree.prunable) return { ...worktree, rootId, projectRoot: worktree.path, git: null, state: null, reason: "prunable worktree" };
+      if (await isAppSpareWorktree(worktree, { running: runningRootIds.has(rootId) })) return { ...worktree, rootId, projectRoot: worktree.path, git: null, state: null, reason: null, spare: true };
       const [git, landing, lastCommit] = await Promise.all([
         readGit(worktree.path, repositoryId),
         worktree.branch ? inspectBranchLanding(worktree.path, worktree.branch) : Promise.resolve({ landed: false }),

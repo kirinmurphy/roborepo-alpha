@@ -104,6 +104,7 @@ function projectWorkspace(repository) {
     lifecycle: repository.lifecycle || { state: "active", reason: null },
     lastSeenAt: repository.lastSeenAt || null,
     worktreeCleanup: repository.worktreeCleanup || null,
+    hiddenSpareWorktrees: repository.hiddenSpareWorktrees || 0,
     checkouts: (repository.roots || []).map((root) => ({
       rootId: root.rootId || null,
       name: root.git?.branch || (root.isWorktree ? "Worktree" : "Main checkout"),
