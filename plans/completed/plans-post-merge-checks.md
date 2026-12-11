@@ -1,6 +1,6 @@
 ---
 id: gdmeoy8y
-next_action: The review is complete; approve the reviewed commit in /plan-review, then merge the pull request and run /plan-close.
+next_action:
 blocked_by: []
 depends_on: []
 related: [1byrqfpb, qkbk9i19, ej2anntt, w4n8tq2d, h7c3pz5k, r39y8kgu, 5c9yallm, b0i6t311]
