@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const safeguards = path.join(repoRoot, "globals/system/safeguards");
-const { bridgeDecision } = await import(pathToFileURL(path.join(safeguards, "bridge.mjs")).href);
+const { bridgeDecision, runNodeScript } = await import(pathToFileURL(path.join(safeguards, "bridge.mjs")).href);
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-safeguard-bridge-")));
 const gitEnv = {
@@ -142,18 +142,17 @@ try {
   assert.equal(unspawnable.decision, "deny", "a core that cannot be started is denied");
   assert.match(unspawnable.reason, /could not start/, "the reason says the core could not start");
 
-  // `read`: the child also reads what each shell text runs, under the same limit.
-  const withReadings = await bridgeDecision(bash("ls"), options({ read: ["gh api user", "ls; rm x"] }));
-  assert.equal(withReadings.answer, null, "the answer comes back beside the readings");
-  assert.deepEqual(withReadings.readings.map((reading) => reading.commands), [[["gh", "api", "user"]], [["ls"], ["rm", "x"]]], "each text is read in order");
-  const failedReading = await bridgeDecision(bash("git push origin feat"), options({ read: ["ls"], coreDir: brokenCore("crash-read", "export function decideShellRequest() { process.exit(3) }\nexport function environmentShellsActAsBot() { return false }\n") }));
-  assert.equal(failedReading.answer.decision, "deny", "a core that fails while reading denies");
-  assert.equal(failedReading.readings, null, "and gives no readings");
-  const noReader = await bridgeDecision(bash("git push origin feat"), options({ read: ["ls"], coreDir: brokenCore("no-reader", "export function decideShellRequest() { return { decision: 'defer' } }\nexport function environmentShellsActAsBot() { return false }\n") }));
-  assert.equal(noReader.readings, null, "a core without a reader gives no readings");
-  const slowRead = await bridgeDecision(bash("ls"), options({ read: ["cat <<EOF\n".repeat(16384)], timeLimitMs: 1000 }));
-  assert.equal(slowRead.answer.decision, "deny", "a reading that runs past the limit denies");
-  assert.match(slowRead.answer.reason, /split it into simpler commands/, "and says to split the command");
+  // runNodeScript: any host work that grows with what an agent sends runs in a child, under a limit.
+  const script = (name, body) => { const file = path.join(tmp, `${name}.mjs`); fs.writeFileSync(file, body); return file; };
+  const echoed = await runNodeScript(script("echo", "import fs from 'node:fs'\nprocess.stdout.write(fs.readFileSync(0, 'utf8'))\n"), { a: [1] }, { name: "the echo" });
+  assert.deepEqual(echoed, { output: { a: [1] } }, "the child's JSON comes back as output");
+  const spun = await runNodeScript(script("spin", "for (;;) {}\n"), {}, { name: "the spinner", timeLimitMs: 300 });
+  assert.match(spun.error, /the spinner ran past its 300 ms limit/, "a child past the limit gives an error naming it");
+  assert.match(spun.advice, /split it into simpler commands/, "and says to split the command");
+  const garbled = await runNodeScript(script("garble", "process.stdout.write('not json')\n"), {}, { name: "the garbler" });
+  assert.match(garbled.error, /the garbler printed no readable answer/, "output that is not JSON is an error");
+  const failed = await runNodeScript(script("fail", "process.exit(4)\n"), {}, { name: "the failure" });
+  assert.match(failed.error, /exited with 4/, "a non-zero exit is an error");
 
   // `env` reaches the child: the core reads the bot identity from the agent shell's variables the
   // host passes, not from the host's own environment.

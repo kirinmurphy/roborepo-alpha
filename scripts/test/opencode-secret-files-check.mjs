@@ -35,11 +35,13 @@ write(path.join(repo, "server.secret"), "walrus\n");
 write(path.join(repo, "notes.txt"), "plain\n");
 
 // A core that judges nothing but still reads each command, as the real one does in its child process.
-const readingOnly = async (_event, { read }) => (read ? { answer: null, readings: read.map(readShellCommand) } : null);
+const { shellChecks } = await load("shell-checks.mjs");
+// The plugin's shell checks, run in this process rather than a child, with a core that judges nothing.
+const checksHere = async (_script, input) => ({ output: await shellChecks(input, { readShellCommand }) });
 
 function plugin(platform, extra = {}) {
   return createRoborepoPlugin({
-    options, bridgeDecision: readingOnly, coreDir: tmp, gitHooksDir: tmp, hooksFile: path.join(tmp, "none.json"), home,
+    options, bridgeDecision: async () => null, runScript: checksHere, coreDir: tmp, gitHooksDir: tmp, hooksFile: path.join(tmp, "none.json"), home,
     shellsDir: path.join(tmp, "shells"), platform, getSession: async () => ({ location: { directory: repo } }), ...extra,
   });
 }
@@ -103,8 +105,9 @@ import { registerHooks } from "node:module";
 registerHooks({ resolve: (name, context, next) => next(name === "node:path" ? "node:path/win32" : name, context) });
 const { createRoborepoPlugin } = await import(${JSON.stringify(pathToFileURL(path.join(pluginDir, "roborepo-plugin.mjs")).href)});
 const { readShellCommand } = await import(${JSON.stringify(pushGuard)});
+const { shellChecks } = await import(${JSON.stringify(pathToFileURL(path.join(pluginDir, "shell-checks.mjs")).href)});
 const cwd = "C:\\\\work\\\\repo";
-const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async (_event, { read }) => (read ? { answer: null, readings: read.map(readShellCommand) } : null), coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
+const { hooks } = createRoborepoPlugin({ options: ${JSON.stringify(options)}, bridgeDecision: async () => null, runScript: async (_script, input) => ({ output: await shellChecks(input, { readShellCommand }) }), coreDir: "C:\\\\x", gitHooksDir: "C:\\\\x", hooksFile: "C:\\\\none", home: "C:\\\\Users\\\\me", platform: "win32", getSession: async () => ({ directory: cwd }) });
 const answers = {};
 for (const command of ["cat .env", "type sub\\\\.env.local", "type C:\\\\work\\\\repo\\\\.env", "cat ~/.ssh/id_x", "type %USERPROFILE%\\\\.aws\\\\credentials", "cat notes.txt"]) {
   await hooks["shell.create.before"]({ command, cwd, shell: "bash.exe", env: {} });

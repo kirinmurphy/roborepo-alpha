@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const safeguards = path.join(repoRoot, "globals/system/safeguards");
 const gitHooksDir = path.join(repoRoot, "globals/system/git-hooks");
-const { bridgeDecision } = await import(pathToFileURL(path.join(safeguards, "bridge.mjs")).href);
+const { bridgeDecision, runNodeScript } = await import(pathToFileURL(path.join(safeguards, "bridge.mjs")).href);
 const { readShellCommand } = await import(pathToFileURL(path.join(safeguards, "push-guard.mjs")).href);
 const { createRoborepoPlugin, repoInstructionFiles, findNode } = await import(pathToFileURL(path.join(repoRoot, "globals/harnesses/opencode/plugin/roborepo-plugin.mjs")).href);
 const pluginEntry = (await import(pathToFileURL(path.join(repoRoot, "globals/harnesses/opencode/plugin/index.mjs")).href)).default;
@@ -92,6 +92,7 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
+    runScript: runNodeScript,
     coreDir,
     gitHooksDir,
     hooksFile,
@@ -255,22 +256,37 @@ try {
       assert.ok(ticks >= 20, `while this process kept running (${ticks} timer ticks in ${ms} ms)`);
     }
     {
-      // What the plugin itself looks up on disk, in OpenCode's process, is bounded by a word count.
-      const names = (n) => Array.from({ length: n }, (_, i) => `f${i}`).join(" ");
-      const timedEffect = async (hooks, command) => {
+      // The plugin's own checks of a command (secret names, delete paths, what it runs) also run in a
+      // child process: input that makes them slow is refused at the limit, never stalls this process.
+      const limited = plugin({ env: identity, timeLimitMs: 1500 });
+      const noSecrets = plugin({ env: identity, timeLimitMs: 1500, options: { deniedFiles: { read: [], edit: [] }, secretFolders: [] } });
+      fs.writeFileSync(path.join(work, "a".repeat(200)), "");
+      const deep = (words, parts) => Array.from({ length: words }, (_, i) => `d${i}/${Array(parts).fill("x").join("/")}`).join(" ");
+      // Each either finishes in the child or is refused at its limit; a delete inside the repo may pass.
+      for (const [label, hooks, command, expected] of [
+        ["a glob that backtracks over a long name", limited, `ls ${"*a".repeat(40)}*b`, "deny"],
+        ["a long word against the secret globs", limited, `cat ${"/.env.".repeat(20000)}`, "deny"],
+        ["deep paths checked for secret names", limited, `echo ${deep(300, 300)}`, "deny"],
+        ["deep delete paths", noSecrets, `rm ${deep(300, 300)}`, null],
+      ]) {
+        const id = `slow-${label}`;
+        await hooks["tool.execute.before"]({ tool: "shell", id, sessionID: "s1", input: { command } });
+        let ticks = 0;
+        const ticker = setInterval(() => { ticks += 1; }, 20);
         const started = Date.now();
-        const { event } = await shell(hooks, command, { effect: "allow", resources: [command] });
-        return { event, ms: Date.now() - started };
-      };
-      // This plugin has no shells folder, so it checks names on every system.
-      const many = await timedEffect(asBot, `ls ${names(1500)}`);
-      assert.equal(many.event.effect, "deny", "a command with too many words to check for secret files is refused");
-      assert.match(many.event.message, /too many distinct words/, "and says why");
-      const noSecrets = plugin({ env: identity, options: { deniedFiles: { read: [], edit: [] }, secretFolders: [] } });
-      const bigDelete = await timedEffect(noSecrets, `rm ${names(1500)}`);
-      assert.equal(bigDelete.event.effect, "deny", "a delete of more paths than can be placed in time is refused");
-      assert.match(bigDelete.event.message, /more than 1000 paths/, "and says why");
-      assert.equal((await shell(asBot, "ls notes.txt notes.txt notes.txt", { effect: "allow", resources: ["ls notes.txt notes.txt notes.txt"] })).event.effect, "allow", "a repeated word is checked once and passes");
+        const event = { sessionID: "s1", action: "shell", resources: [command], source: { type: "tool", id }, effect: "allow" };
+        await hooks["permission.evaluate"](event);
+        clearInterval(ticker);
+        const ms = Date.now() - started;
+        if (expected) assert.equal(event.effect, expected, `${label}: refused`);
+        assert.ok(ms < 5000 && ticks >= ms / 100, `${label}: in ${ms} ms, while this process kept running (${ticks} timer ticks)`);
+      }
+      fs.rmSync(path.join(work, "a".repeat(200)));
+      assert.equal((await shell(asBot, "ls notes.txt notes.txt notes.txt", { effect: "allow", resources: ["ls notes.txt notes.txt notes.txt"] })).event.effect, "allow", "a repeated word is checked and passes");
+      // What still runs in this process is bounded by length: a path too long to name a file.
+      const longRead = { sessionID: "s1", action: "read", resources: [`${"x/".repeat(5000)}f`], effect: "allow" };
+      await asBot["permission.evaluate"](longRead);
+      assert.equal(longRead.effect, "deny", "a read of a path longer than any file's is refused unchecked");
     }
     // The core asks before a post-merge run that shares its shell call, and OpenCode cannot ask.
     assert.equal((await shell(asBot, "roborepo delivery post-merge && echo x", { effect: "allow" })).event.effect, "deny", "a shared post-merge run is refused over its static allow");

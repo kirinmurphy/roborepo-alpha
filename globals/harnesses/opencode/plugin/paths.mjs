@@ -46,3 +46,79 @@ export function repositoryRoot(start) {
     dir = up
   }
 }
+
+// A file resource as absolute paths: as written, and with its links followed.
+export function filePaths(resource, cwd) {
+  const written = path.isAbsolute(resource) ? resource : `${cwd}/${resource}`
+  const folder = physicalPath(written)
+  return [...new Set([path.resolve(cwd, resource), ...(folder ? [folder, realPath(folder)] : [])])]
+}
+
+// An OpenCode glob, where `*` spans folders and `?` is any one character, as a test in any letter
+// case. It never backtracks: its time grows with the text times the glob's length, so a long path an
+// agent writes costs no more than reading it.
+export function globMatcher(glob) {
+  const [first, ...rest] = glob.toLowerCase().split('*')
+  const last = rest.length ? rest.pop() : null
+  return (text) => {
+    const s = text.toLowerCase()
+    if (last === null) return s.length === first.length && segmentAt(s, first, 0)
+    const end = s.length - last.length
+    if (end < first.length || !segmentAt(s, first, 0) || !segmentAt(s, last, end)) return false
+    let at = first.length
+    for (const middle of rest) {
+      const found = findSegment(s, middle, at, end)
+      if (found === -1) return false
+      at = found + middle.length
+    }
+    return true
+  }
+}
+
+// Whether `segment` (where `?` is any character) is in `s` at `at`.
+function segmentAt(s, segment, at) {
+  for (let i = 0; i < segment.length; i += 1) {
+    if (segment[i] !== '?' && segment[i] !== s[at + i]) return false
+  }
+  return true
+}
+
+// The first place at or after `from` where `segment` fits wholly before `end`, or -1. The leftmost
+// fit leaves the most room for what follows, so a later segment never needs an earlier one moved.
+function findSegment(s, segment, from, end) {
+  if (!segment.includes('?')) {
+    const found = s.indexOf(segment, from)
+    return found !== -1 && found + segment.length <= end ? found : -1
+  }
+  for (let at = from; at + segment.length <= end; at += 1) {
+    if (segmentAt(s, segment, at)) return at
+  }
+  return -1
+}
+
+// Whether deleting `target` would take the repo at `root` with it, or any of its Git data. Compared
+// in any letter case, as macOS and Windows find files.
+export function holdsRepository(target, root) {
+  if (!root) return false
+  const lower = (file) => path.resolve(file).toLowerCase()
+  return [root, realPath(root)].some((dir) => {
+    const holds = (folder) => {
+      const inside = path.relative(lower(folder), lower(dir))
+      return !inside.startsWith('..') && !path.isAbsolute(inside)
+    }
+    if (holds(target)) return true
+    // A pattern in a folder above the repo can match the folder that leads to it.
+    const folder = path.dirname(target)
+    if (/[*?[]/.test(path.basename(target)) && holds(folder) && lower(folder) !== lower(dir)) return true
+    const below = path.relative(lower(dir), lower(target)).split(path.sep)
+    return below[0] !== '..' && below.includes('.git')
+  })
+}
+
+// A location may hold `*` for one folder name, as the temporary locations do.
+export function inLocation(location, target) {
+  const want = path.resolve(location).split(path.sep)
+  const have = path.resolve(target).split(path.sep)
+  if (have.length < want.length) return false
+  return want.every((part, i) => part === '*' ? have[i] !== '' : part === have[i])
+}

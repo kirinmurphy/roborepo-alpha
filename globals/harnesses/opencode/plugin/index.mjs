@@ -20,8 +20,9 @@ export default {
   async setup(ctx) {
     const coreDir = path.join(roborepoDir, 'safeguards')
     let bridgeDecision = null
+    let runScript = null
     try {
-      ;({ bridgeDecision } = await import(pathToFileURL(path.join(coreDir, 'bridge.mjs')).href))
+      ;({ bridgeDecision, runNodeScript: runScript } = await import(pathToFileURL(path.join(coreDir, 'bridge.mjs')).href))
     } catch (error) {
       log(`roborepo: the safeguards folder ${coreDir} could not load (${error?.message ?? error}); guarded calls are blocked`)
     }
@@ -32,6 +33,7 @@ export default {
     const plugin = createRoborepoPlugin({
       options: ctx?.options ?? {},
       bridgeDecision,
+      runScript,
       nodePath,
       coreDir,
       gitHooksDir: path.join(roborepoDir, 'git-hooks'),

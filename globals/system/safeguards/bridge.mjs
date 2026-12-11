@@ -42,37 +42,23 @@ const DEFAULT_TIME_LIMIT_MS = 10000
 //   nodePath    the Node executable that runs the core (default: this process's). A host whose own
 //               runtime is not Node (OpenCode is a compiled Bun binary, so its process.execPath is
 //               opencode itself) passes one.
-//   read        shell texts the core also reads, under the same time limit: what each one runs. With
-//               it, the answer is { answer, readings }: readings holds the core's reading of each text
-//               in order ({ commands, changesHostIdentity, unreadable }), or is null when the core
-//               gave none. A host reads commands here rather than in its own process because some
-//               commands take the reader far longer than they look, and synchronous code in the
-//               host's process cannot be stopped: it would stall every session the host runs.
-export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here, env = {}, nodePath = process.execPath, read }) {
-  const withReadings = (answer, readings = null) => read ? { answer, readings } : answer
+export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here, env = {}, nodePath = process.execPath }) {
   let request
   try {
     request = toRequest(event)
   } catch (error) {
-    return withReadings(refuse(`could not read this ${harness} event (${describeError(error)})`))
+    return refuse(`could not read this ${harness} event (${describeError(error)})`)
   }
-  if (!request) return withReadings(null)
-  const decision = await runCore({ request, context, ...(read ? { read } : {}) }, { coreDir, timeLimitMs, env, nodePath })
-  if (decision.error) return withReadings(refuse(decision.error, decision.advice))
-  return withReadings(harnessAnswer(decision, { harness, acceptsAsk }), read ? validReadings(decision.readings, read.length) : null)
+  if (!request) return null
+  const decision = await runCore({ request, context }, { coreDir, timeLimitMs, env, nodePath })
+  if (decision.error) return refuse(decision.error, decision.advice)
+  return harnessAnswer(decision, { harness, acceptsAsk })
 }
 
 function refuse(why, advice = 'Run `roborepo update` if it persists.') {
   return { decision: 'deny', reason: `roborepo: ${why}, so this call cannot be checked and is blocked. ${advice}` }
 }
 
-// The child's readings when they are one well-formed reading per text, else null.
-function validReadings(readings, count) {
-  if (!Array.isArray(readings) || readings.length !== count) return null
-  const valid = readings.every((reading) => Array.isArray(reading?.commands)
-    && reading.commands.every((words) => Array.isArray(words) && words.every((word) => typeof word === 'string')))
-  return valid ? readings : null
-}
 
 // Text for a thrown value. A host can throw anything, and some values (a Symbol, an object whose
 // getters throw) cannot be put in a template string; formatting one must not turn a deny into a
@@ -85,15 +71,29 @@ function describeError(error) {
   }
 }
 
-// The core's decision from a child process, or { error } when it did not give one.
-function runCore(input, { coreDir, timeLimitMs, env, nodePath }) {
+// The core's decision from a child process, or { error, advice? } when it did not give one.
+async function runCore(input, { coreDir, timeLimitMs, env, nodePath }) {
+  const result = await runNodeScript(path.join(coreDir, 'bridge-child.mjs'), input, { name: 'the safeguards core', timeLimitMs, env, nodePath })
+  if (result.error) return result
+  if (!['allow', 'ask', 'deny', 'defer'].includes(result.output?.decision)) return { error: 'the safeguards core printed no readable decision' }
+  return result.output
+}
+
+// Runs a Node script in a child process with `input` as JSON on stdin, and resolves { output }: the
+// JSON it printed. Resolves { error, advice? } instead when the child could not start, exited
+// non-zero, ran past the limit (then stopped with its process group), or printed no JSON. Never
+// rejects. A host runs here any work whose time grows with what an agent sends: synchronous code in
+// the host's own process cannot be stopped, and would stall everything the host runs.
+//   name        what the script is, for the error ("the safeguards core")
+//   timeLimitMs, env, nodePath   as for bridgeDecision
+export function runNodeScript(script, input, { name, timeLimitMs = DEFAULT_TIME_LIMIT_MS, env = {}, nodePath = process.execPath }) {
   // Serialized before the spawn, so a request the host built with something JSON cannot carry (a
   // circular reference) denies instead of throwing inside the promise.
   let payload
   try {
     payload = JSON.stringify(input)
   } catch (error) {
-    return Promise.resolve({ error: `the request could not be handed to the safeguards core (${describeError(error)})` })
+    return Promise.resolve({ error: `the request could not be handed to ${name} (${describeError(error)})` })
   }
   return new Promise((resolve) => {
     let settled = false
@@ -107,27 +107,25 @@ function runCore(input, { coreDir, timeLimitMs, env, nodePath }) {
     }
     let child
     try {
-      child = spawn(nodePath, [path.join(coreDir, 'bridge-child.mjs')], { stdio: ['pipe', 'pipe', 'ignore'], detached: ownProcessGroup, env: { ...process.env, ...env } })
+      child = spawn(nodePath, [script], { stdio: ['pipe', 'pipe', 'ignore'], detached: ownProcessGroup, env: { ...process.env, ...env } })
     } catch (error) {
-      finish({ error: `the safeguards core could not start (${describeError(error)})` })
+      finish({ error: `${name} could not start (${describeError(error)})` })
       return
     }
     timer = setTimeout(() => {
       stopCore(child)
-      finish({ error: `the safeguards core ran past its ${timeLimitMs} ms limit`, advice: 'A very long or deeply nested command can take that long: split it into simpler commands, or run it yourself.' })
+      finish({ error: `${name} ran past its ${timeLimitMs} ms limit`, advice: 'A very long or deeply nested command can take that long: split it into simpler commands, or run it yourself.' })
     }, timeLimitMs)
     let stdout = ''
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk) => { stdout += chunk })
-    child.on('error', (error) => finish({ error: `the safeguards core could not start (${describeError(error)})` }))
+    child.on('error', (error) => finish({ error: `${name} could not start (${describeError(error)})` }))
     child.on('close', (code) => {
-      if (code !== 0) return finish({ error: `the safeguards core exited with ${code ?? 'a signal'}` })
+      if (code !== 0) return finish({ error: `${name} exited with ${code ?? 'a signal'}` })
       try {
-        const decision = JSON.parse(stdout)
-        if (!['allow', 'ask', 'deny', 'defer'].includes(decision?.decision)) throw new Error('no decision')
-        finish(decision)
+        finish({ output: JSON.parse(stdout) })
       } catch {
-        finish({ error: 'the safeguards core printed no readable decision' })
+        finish({ error: `${name} printed no readable answer` })
       }
     })
     child.stdin.on('error', () => {})

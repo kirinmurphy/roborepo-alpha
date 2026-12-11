@@ -276,29 +276,20 @@ function findBwrap(env = process.env) {
 
 // --- the fallback: names in the command's text -----------------------------------------------------
 
-// What a command names that is a secret file: { word } for the first such word, { tooMany: true }
-// when it has more distinct words than can be checked in time, or null. It reads text only: a name
-// the command builds, or a program that opens the file by itself, passes.
+// The first word of a command that names a secret file, or null. It reads text only: a name the
+// command builds, or a program that opens the file by itself, passes. Each word costs lookups on
+// disk, so this runs in the plugin's shell-check child (shell-checks.mjs), under its time limit.
 //   isSecretAt  (path as written, cwd) => whether it is a secret file
-//
-// Each word costs a few file-system lookups, and this runs in OpenCode's own process, where nothing
-// else runs until it finishes; so each word is checked once, and a command with more than
-// NAMED_WORDS_LIMIT of them is not checked at all.
 export function namedSecret(command, { cwd, home, isSecretAt }) {
-  const words = new Set(String(command ?? '').split(/[\s'"`;&|<>()=,:{}]+/))
-  if (words.size > NAMED_WORDS_LIMIT) return { tooMany: true }
-  for (const raw of words) {
+  for (const raw of new Set(String(command ?? '').split(/[\s'"`;&|<>()=,:{}]+/))) {
     const word = raw.replace(/\\/g, path.sep === '\\' ? '/' : '').replace(/^(?:~|\$HOME|%USERPROFILE%)(?=\/|$)/i, () => home)
     if (!word || word.startsWith('-')) continue
     // With a folder's name, everything in it is named.
-    if (isSecretAt(word, cwd) || isSecretAt(`${word.replace(/\/+$/, '')}/x`, cwd)) return { word: raw }
-    if (/[*?[]/.test(word) && matchedNames(word, cwd).some((file) => isSecretAt(file, cwd))) return { word: raw }
+    if (isSecretAt(word, cwd) || isSecretAt(`${word.replace(/\/+$/, '')}/x`, cwd)) return raw
+    if (/[*?[]/.test(word) && matchedNames(word, cwd).some((file) => isSecretAt(file, cwd))) return raw
   }
   return null
 }
-
-// About half a second of lookups; an ordinary command has tens of words.
-const NAMED_WORDS_LIMIT = 1000
 
 // The files a pattern in a path's last part matches, hidden ones included.
 function matchedNames(word, cwd) {

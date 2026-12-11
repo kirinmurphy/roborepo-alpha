@@ -2,9 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { deleteTargets } from './delete-targets.mjs'
-import { physicalPath, realPath, repositoryRoot } from './paths.mjs'
-import { createSecretFiles, namedSecret, searchContent, withoutSecretMatches } from './secret-files.mjs'
+import { fileURLToPath } from 'node:url'
+import { filePaths, globMatcher, holdsRepository, inLocation, realPath, repositoryRoot } from './paths.mjs'
+import { createSecretFiles, searchContent, withoutSecretMatches } from './secret-files.mjs'
 import { claudeToolEvent } from './tool-events.mjs'
 
 // RoboRepo's OpenCode plugin. OpenCode runs hooks only as in-process plugins, so this one module
@@ -13,7 +13,9 @@ import { claudeToolEvent } from './tool-events.mjs'
 //   - Safeguards: push and write-scope decisions come from the harness-neutral core, run through
 //     the bridge (safeguards/bridge.mjs) in a child process. The plugin adds only the narrow checks
 //     below (identity variables present, delete paths inside the repo, which tool raised an
-//     outside-repo request).
+//     outside-repo request). Its checks of a shell command's text run in a child process too
+//     (shell-checks.mjs): nothing whose time grows with what an agent writes runs in OpenCode's
+//     process, where it could not be stopped and would stall every session.
 //   - Secret files: agent shells run where the system refuses to read them, and search results leave
 //     them out (secret-files.mjs).
 //   - Agent shells: the environment from this plugin's options (core.hooksPath for the git pre-push
@@ -39,13 +41,14 @@ const PENDING_SHELL_MS = 60000
 // Used when the options name none (a config from before they were rendered): the widest reading, so
 // nothing guarded slips through.
 const DEFAULT_GUARDED_COMMANDS = { push: [['git', 'push']], github: [['gh']], delete: [['rm'], ['git', 'rm']] }
-// The spellings of a guarded command the plugin approves: the program first, with nothing in front.
-// A wrapper, an assignment, or an option before the verb can change whose account, folder, or program
-// it uses. A push needs none of this: the core reads all of it.
-const PLAIN_SPELLING = { github: /^gh\s/, delete: /^(?:(?:(?:\/usr)?\/bin\/)?rm|git\s+rm)(?:\s|$)/ }
 const IDENTITY_VARIABLES = ['GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'GH_CONFIG_DIR']
-// Words in a command's deletes the plugin places on disk: under half a second of lookups.
-const DELETE_WORDS_LIMIT = 1000
+// The longest path the plugin looks at in OpenCode's process. Longer text names no file (systems stop
+// at 1024 or 4096), and each part of a path costs a lookup on disk.
+const PATH_CHARS_LIMIT = 4096
+// Characters the plugin may compare to match OpenCode's sub-commands to the shells it started.
+const MATCH_WORK_LIMIT = 20_000_000
+
+const here = path.dirname(fileURLToPath(import.meta.url))
 
 // deps:
 //   options        the plugin entry's options from opencode.json, written by the permission render:
@@ -61,9 +64,10 @@ const DELETE_WORDS_LIMIT = 1000
 //                  secretFolders       home folders among the read ones (`~/.ssh`)
 //                  publicFiles         files the read globs match that hold no secret
 //   configFile     opencode.json, read for the names of the MCP servers
-//   bridgeDecision the bridge's function, or null when the safeguards folder could not load. It also
-//                  reads what each shell command runs, in the core's child process: never in
-//                  OpenCode's, where a slow reading would stall every session
+//   bridgeDecision the bridge's function, or null when the safeguards folder could not load
+//   runScript      the bridge's runNodeScript: runs the plugin's shell checks (shell-checks.mjs) in a
+//                  child process under the time limit. Never in OpenCode's process: work that grows
+//                  with a command an agent writes would stall every session the service runs
 //   nodePath       the Node executable the core runs in; null when none was found, which denies
 //                  every guarded call; omitted, the bridge's default (this process)
 //   coreDir        the safeguards folder
@@ -86,12 +90,14 @@ export function createRoborepoPlugin(deps) {
     .map((p) => expandHome(p, home))
   const guardedCommands = { ...DEFAULT_GUARDED_COMMANDS, ...(options.guardedCommands ?? {}) }
   const deniedCommands = Array.isArray(options.deniedCommands) ? options.deniedCommands : []
-  const deniedFiles = Object.fromEntries(['read', 'edit'].map((action) => [action, (options.deniedFiles?.[action] ?? []).map(globPattern)]))
+  const deniedGlobs = Object.fromEntries(['read', 'edit'].map((action) => [action, (options.deniedFiles?.[action] ?? []).filter((glob) => typeof glob === 'string')]))
+  const deniedFiles = Object.fromEntries(['read', 'edit'].map((action) => [action, deniedGlobs[action].map(globMatcher)]))
   const log = deps.log ?? (() => {})
-  // The globs name folders with `/`, whatever the system does.
-  const isDenied = (action, file) => deniedFiles[action].some((pattern) => pattern.test(file.split(path.sep).join('/')))
+  // The globs name folders with `/`, whatever the system does. A path too long to name a file counts
+  // as denied: checking it would cost lookups for nothing.
+  const isDenied = (action, file) => file.length > PATH_CHARS_LIMIT || deniedFiles[action].some((match) => match(file.split(path.sep).join('/')))
   const isSecret = (file) => isDenied('read', file)
-  const isSecretAt = (written, cwd) => filePaths(written, cwd).some(isSecret)
+  const isSecretAt = (written, cwd) => written.length > PATH_CHARS_LIMIT || filePaths(written, cwd).some(isSecret)
   const secretFiles = createSecretFiles({
     globs: options.deniedFiles?.read,
     folders: options.secretFolders,
@@ -123,13 +129,20 @@ export function createRoborepoPlugin(deps) {
     return refusal ?? deps.bridgeDecision({ request }, bridgeOptions())
   }
 
-  // The core's answer for a shell command, and its reading of what each of `texts` runs (null when
-  // there is none).
-  async function decideShell(request, texts) {
-    const refusal = cannotDecide()
-    if (refusal) return { answer: refusal, readings: null }
-    const result = await deps.bridgeDecision({ request }, { ...bridgeOptions(), read: texts })
-    return { answer: result?.answer ?? null, readings: result?.readings ?? null }
+  // What a shell command holds that the plugin guards, from shell-checks.mjs in a child process:
+  // { named, guarded, deleteRefusal }, or { error } when the child gave no readable answer.
+  async function shellChecks(input) {
+    if (!deps.runScript) return { error: 'the command check could not load' }
+    const result = await deps.runScript(path.join(here, 'shell-checks-child.mjs'), input, {
+      name: 'the command check',
+      env: shellEnv,
+      ...(deps.nodePath ? { nodePath: deps.nodePath } : {}),
+      ...(deps.timeLimitMs ? { timeLimitMs: deps.timeLimitMs } : {}),
+    })
+    if (result.error) return result
+    const out = result.output
+    const valid = out && typeof out === 'object' && out.guarded && Array.isArray(out.guarded.kinds)
+    return valid ? out : { error: 'the command check printed no readable answer' }
   }
 
   function cannotDecide() {
@@ -314,6 +327,12 @@ export function createRoborepoPlugin(deps) {
   }
 
   async function evaluateShell(event) {
+    // Matching OpenCode's sub-commands to the shells it started compares each with each.
+    const parts = (event.resources ?? []).filter((r) => typeof r === 'string')
+    const started = pendingShells.reduce((sum, shell) => sum + (typeof shell.command === 'string' ? shell.command.length : 0), 0)
+    if (parts.length * started > MATCH_WORK_LIMIT) {
+      return deny('roborepo: this command has too many parts to match to the shell OpenCode started, so it cannot be checked. Split it into simpler commands, or run it yourself.')
+    }
     const answers = []
     for (const call of await shellCalls(event)) {
       const answer = await evaluateShellCall(event, call)
@@ -324,18 +343,24 @@ export function createRoborepoPlugin(deps) {
   }
 
   async function evaluateShellCall(event, { command, cwd }) {
-    if (secretFiles.method === 'names') {
-      const named = namedSecret(command, { cwd, home, isSecretAt })
-      if (named?.tooMany) return deny('roborepo: this system cannot hide secret files from a shell, and this command has too many distinct words to check each against them in time, so it is refused. Split it into smaller commands, or run it yourself.')
-      if (named) return deny(`roborepo: ${named.word} is a secret file, and this system cannot hide it from a shell, so a command that names it is refused. Run it yourself.`)
-    }
+    const refusal = cannotDecide()
+    if (refusal) return refusal
     const resources = (event.resources ?? []).filter((text) => typeof text === 'string')
-    const { answer: core, readings } = await decideShell({ kind: 'shell', command, cwd, sandboxBypassRequested: false }, [command, ...resources])
+    const sessionDir = (await sessionDirectory(event.sessionID)) ?? cwd
+    // The core's decision and the plugin's own checks each run in a child process, side by side.
+    const [core, checks] = await Promise.all([
+      decide({ kind: 'shell', command, cwd, sandboxBypassRequested: false }),
+      shellChecks({
+        command, resources, cwd, sessionDir, home, coreDir: deps.coreDir, guardedCommands, deniedCommands,
+        secretGlobs: deniedGlobs.read, checkNames: secretFiles.method === 'names', deletable: deletableFolders(sessionDir),
+      }),
+    ])
+    if (checks.error) return deny(`roborepo: ${checks.error}, so this call cannot be checked and is blocked. ${checks.advice ?? 'Run `roborepo update` if it persists.'}`)
+    if (checks.named) return deny(`roborepo: ${checks.named} is a secret file, and this system cannot hide it from a shell, so a command that names it is refused. Run it yourself.`)
     if (core && core.decision !== 'allow') return core
-    if (!readings) return deny('roborepo: the safeguards core did not say what this command runs, so it cannot be checked and is blocked. Run `roborepo update` if it persists.')
     // Judged whatever OpenCode's own answer is: a saved "always allow" or an agent's permissions can
     // have turned the rendered ask into an allow.
-    const guarded = guardedIn([command, ...resources], readings, { guardedCommands, deniedCommands })
+    const guarded = { ...checks.guarded, kinds: new Set(checks.guarded.kinds) }
     if (guarded.unreadable) return deny('roborepo: this command is too long or too deeply nested to read in time, so what it runs cannot be checked. Split it into simpler commands, or run it yourself.')
     if (guarded.denied) return deny(`roborepo: this runs \`${guarded.denied.slice(0, 4).join(' ')}\`, which RoboRepo's permissions deny to agents. Run it yourself.`)
     if (guarded.kinds.size === 0) return core
@@ -358,20 +383,7 @@ export function createRoborepoPlugin(deps) {
     }
     if (guarded.kinds.has('delete')) {
       if (guarded.movesFolder) return deny('roborepo: this delete follows a `cd`, so its paths cannot be placed. Run it on its own, with paths from the current folder.')
-      // Each path is looked up on disk, in OpenCode's own process, where nothing else runs meanwhile.
-      if (guarded.deletes.reduce((sum, text) => sum + text.split(/\s+/).length, 0) > DELETE_WORDS_LIMIT) {
-        return deny(`roborepo: this delete names more than ${DELETE_WORDS_LIMIT} paths, too many to check in time. Delete them in smaller batches, or yourself.`)
-      }
-      const read = guarded.deletes.map((text) => deleteTargets(text, { cwd, home }))
-      const unreadable = read.find((result) => result.unreadable)
-      if (unreadable) return deny(`roborepo: cannot tell what \`${unreadable.unreadable}\` deletes: the shell still has to expand it. Write each path out in full, or delete it yourself.`)
-      const sessionDir = (await sessionDirectory(event.sessionID)) ?? cwd
-      const targets = read.flatMap((result) => result.targets)
-      const vital = targets.find((target) => holdsRepository(target, repositoryRoot(sessionDir)))
-      if (vital) return deny(`roborepo: this delete reaches ${vital}, which is the repo's own folder or its Git data. Agents may not delete those. Delete it yourself.`)
-      const roots = deletableFolders(sessionDir)
-      const outside = targets.find((target) => !roots.some((dir) => inLocation(dir, target)))
-      if (outside) return deny(`roborepo: this delete reaches ${outside}, outside the current repo and the temporary folders, and OpenCode cannot ask you to confirm it. Delete it yourself.`)
+      if (checks.deleteRefusal) return deny(checks.deleteRefusal)
     }
     return { decision: 'allow', reason: core?.reason ?? 'roborepo: checked by the RoboRepo plugin.' }
   }
@@ -383,6 +395,7 @@ export function createRoborepoPlugin(deps) {
     const cwd = (await sessionDirectory(event.sessionID)) ?? process.cwd()
     for (const resource of event.resources ?? []) {
       if (typeof resource !== 'string' || !resource || resource === '*') continue
+      if (resource.length > PATH_CHARS_LIMIT) return deny(`roborepo: this path is longer than ${PATH_CHARS_LIMIT} characters, too long to name a file, so it is not checked. Do it yourself.`)
       const paths = filePaths(resource, cwd)
       // OpenCode names a file inside the session's folder relative to it, and matches policies on that
       // text, so a link to a denied file, or a session started inside a denied folder, passes them.
@@ -542,81 +555,9 @@ function guardedProjectFile(target) {
   return GUARDED_PROJECT_FILES.some((pattern) => new RegExp(`(?:^|/)${pattern}$`, 'i').test(normalized))
 }
 
-// What a shell request holds that RoboRepo guards, from the core's readings of the whole command and
-// of each sub-command OpenCode lists (`texts` after the first, in order), so neither reader's miss
-// hides one:
-//   denied       the words of a command a denied row names, or undefined
-//   kinds        the guarded kinds present
-//   unplain      the words of a guarded command that is not a listed sub-command in a plain spelling
-//   deletes      the delete sub-commands, as written
-//   other        sub-commands that are neither guarded nor a `cd`
-//   unreadable   whether a reading gave up before it was complete, so the rest says too little
-function guardedIn(texts, readings, { guardedCommands, deniedCommands }) {
-  const startsWith = (words, prefix) => prefix.every((word, i) => words[i] === word)
-  const kindOf = (words) => Object.keys(guardedCommands).find((kind) => guardedCommands[kind].some((prefix) => startsWith(words, prefix)))
-  const [whole, ...partReadings] = readings
-  const parts = partReadings.map(({ commands, unreadable }, i) => ({ text: texts[i + 1].trim(), commands, unreadable, kind: commands.map(kindOf).find(Boolean) }))
-  const all = [...whole.commands, ...parts.flatMap((part) => part.commands)]
-  const needsPlain = (words) => Object.hasOwn(PLAIN_SPELLING, kindOf(words) ?? '')
-  const isPlain = ({ text, commands, kind }) => commands.length === 1 && PLAIN_SPELLING[kind]?.test(text)
-  const plain = new Set(parts.filter(isPlain).map(({ commands }) => JSON.stringify(commands[0])))
-  const movesFolder = (part) => part.commands[0]?.[0] === 'cd'
-  return {
-    denied: all.find((words) => deniedCommands.some((prefix) => startsWith(words, prefix))),
-    kinds: new Set(all.map(kindOf).filter(Boolean)),
-    // Each sub-command by itself too: `rm x && env -C /other rm x` reads as the same words twice.
-    unplain: parts.filter((part) => !isPlain(part)).flatMap((part) => part.commands).find(needsPlain)
-      ?? whole.commands.find((words) => needsPlain(words) && !plain.has(JSON.stringify(words))),
-    deletes: parts.filter((part) => part.kind === 'delete').map((part) => part.text),
-    other: parts.filter((part) => !part.kind && !movesFolder(part)).map((part) => part.text),
-    movesFolder: parts.some(movesFolder),
-    changesHostIdentity: whole.changesHostIdentity,
-    unreadable: Boolean(whole.unreadable) || parts.some((part) => part.unreadable),
-  }
-}
-
-// A file resource as absolute paths: as written, and with its links followed.
-function filePaths(resource, cwd) {
-  const written = path.isAbsolute(resource) ? resource : `${cwd}/${resource}`
-  const folder = physicalPath(written)
-  return [...new Set([path.resolve(cwd, resource), ...(folder ? [folder, realPath(folder)] : [])])]
-}
-
-// An OpenCode glob, where `*` spans folders, as its matcher reads it.
-function globPattern(glob) {
-  return new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'is')
-}
-
 function expandHome(p, home) {
   if (p === '~') return home
   return p.startsWith('~/') ? path.join(home, p.slice(2)) : p
-}
-
-// Whether deleting `target` would take the repo at `root` with it, or any of its Git data. Compared
-// in any letter case, as macOS and Windows find files.
-function holdsRepository(target, root) {
-  if (!root) return false
-  const lower = (file) => path.resolve(file).toLowerCase()
-  return [root, realPath(root)].some((dir) => {
-    const holds = (folder) => {
-      const inside = path.relative(lower(folder), lower(dir))
-      return !inside.startsWith('..') && !path.isAbsolute(inside)
-    }
-    if (holds(target)) return true
-    // A pattern in a folder above the repo can match the folder that leads to it.
-    const folder = path.dirname(target)
-    if (/[*?[]/.test(path.basename(target)) && holds(folder) && lower(folder) !== lower(dir)) return true
-    const below = path.relative(lower(dir), lower(target)).split(path.sep)
-    return below[0] !== '..' && below.includes('.git')
-  })
-}
-
-// A location may hold `*` for one folder name, as the temporary locations do.
-function inLocation(location, target) {
-  const want = path.resolve(location).split(path.sep)
-  const have = path.resolve(target).split(path.sep)
-  if (have.length < want.length) return false
-  return want.every((part, i) => part === '*' ? have[i] !== '' : part === have[i])
 }
 
 function isFile(p) {

@@ -451,18 +451,23 @@ variables, so a core `ask` is a `deny` and the bot check reads the agent shell's
 | --- | --- |
 | `git push` | The core allowed it (a verified push with `core.hooksPath` pointing at `roborepo/git-hooks` in the shell variables) |
 | `gh` writes (`post-to-github`) | The shell variables carry the identity package's full set: `GIT_CONFIG_KEY_1=include.path` and its value, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN`. The command itself names none of them and is a plain `gh …` |
-| `rm`, `git rm` | At most 1000 words in all (each path is looked up on disk in OpenCode's process), and every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused. So is the repo's own folder, a folder that holds it, and anything in its `.git`. The command is a plain `rm …`, `/bin/rm …`, or `git rm …` |
+| `rm`, `git rm` | Every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused. So is the repo's own folder, a folder that holds it, and anything in its `.git`. The command is a plain `rm …`, `/bin/rm …`, or `git rm …` |
 | Any of these beside another command | Never, except `cd` beside a push or `gh`; a delete after a `cd` is refused, because its paths move |
 
 **Other spellings.** OpenCode matches its rules on a command's text, so `\rm`, `sudo -n rm`, or
 `command gh api` passes them. The plugin therefore finds guarded commands, and those of denied rows
 (`options.deniedCommands`), with the core's own reader: `readShellCommand` in `push-guard.mjs`, which sees
 through quotes, wrappers, options before the verb, substitutions, `sh -c`, here-strings, and text echoed into
-a shell. It runs in the bridge's child process
-with the decision, under the same time limit, never in OpenCode's process: some commands (thousands of
-heredocs, say) take the reader far longer than their length suggests, and synchronous code in OpenCode's
-process cannot be stopped, so it would stall every session the service runs. A command the reader gives up
-on, or one the child does not finish in time, is refused. A denied command is refused in any
+a shell.
+
+**Where the checks run.** Everything the plugin does with a shell command's text runs in a child process,
+`shell-checks.mjs` started through the bridge's `runNodeScript`, beside the core's decision and under the
+same time limit: reading what it runs, the secret-name check, and placing delete paths on disk. None of it
+runs in OpenCode's process, because synchronous code there cannot be stopped, and work that grows with a
+command an agent writes (thousands of heredocs, a glob that backtracks, deep paths) would stall every session
+the service runs. A command the reader gives up on, or a child that does not finish in time, is refused. What
+stays in OpenCode's process is bounded by size: a file path longer than 4096 characters is refused unchecked,
+globs match without backtracking, and matching sub-commands to started shells has a fixed work limit. A denied command is refused in any
 spelling it sees, and a guarded `gh` write or delete in any but a plain one, also inside `find -exec` or `xargs`.
 It reads text as well as text can be read, so some spelling always passes. Examples: a script file, an alias,
 a program name held in a variable, code for another interpreter (`python3 -c`), and text a program computes
@@ -477,7 +482,7 @@ with the same file name in `roborepo/shells/<hash>/`, and the check still sees t
 | --- | --- | --- |
 | `sandbox-exec` | A Seatbelt profile: allow everything, deny `file-read-data`, `file-write-unlink`, and `file-link` on these files | Seatbelt checks a rename as an unlink, so both are denied, except to `/bin/rm`. Parents of credential folders cannot be moved, and neither they nor any folder above can be cloned (`file-clone`), which would copy the credentials without reading them. `/usr/bin/ssh` alone may read `~/.ssh`, in every command |
 | `bwrap` | `--dev-bind / /`, `--tmpfs` over credential folders, `/dev/null` over each secret file in the outermost repo around the command, listed at each command | bubblewrap covers paths, not patterns |
-| `names` | None | The fallback: `namedSecret` refuses a command whose text names such a file. It looks each distinct word up on disk in OpenCode's process, so a command with more than 1000 distinct words is refused unchecked |
+| `names` | None | The fallback: `namedSecret` refuses a command whose text names such a file. It runs in the shell-check child, since each word costs lookups on disk |
 
 Setup tries the wrapper once and records the method as `secretFiles` in `status.json`; doctor warns on
 `names`. `signInProgram` recognizes a plain `git` transfer or `gh` command: alone, every word as written, and
