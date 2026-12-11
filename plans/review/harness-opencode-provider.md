@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: Validator pass at c6e219c6, CI, the claude-agent check, then approval
+next_action: /plan-review continues: Validator pass at 65999733, CI, the claude-agent check, then approval
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -495,8 +495,11 @@ Phase 6: owner decision from the second review (2026-12-11)
       own process: reading what it runs, the secret-name check, and placing delete paths (`shell-checks.mjs`, started
       through the bridge's new `runNodeScript`, beside the core's decision). A child that fails or runs past the limit
       denies.
+- [x] Following links in read, edit, and search paths and in search results, and building the Linux list of secret files
+      to cover, run in the same child process; a failure or timeout denies, and a shell it was wrapping does not start.
 - [x] What stays in OpenCode's process is bounded by size: secret globs match without backtracking, a file path longer
-      than 4096 characters is refused unchecked, and matching sub-commands to started shells has a fixed work limit.
+      than 4096 characters is refused unchecked, matching sub-commands to started shells has a fixed work limit, and a
+      repo instruction file over 1 MB is left out of the session.
 
 ## Validation
 
@@ -642,6 +645,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Review pass 5: many heredocs in one command stall the reader before its budget (`withoutHeredocBodies`, from `main`): 64 KB takes 15 s in OpenCode's process — fixed in review (3754f5fc): the owner chose to read commands in the bridge child (Decision Log, 2026-12-11)
 - [x] With reading moved out, the secret-file name check (where no OS sandbox hides them) and the delete-path check still looked up every word on disk in OpenCode's process: 16,000 words blocked it 12 s, 20,000 `rm` paths 4 s — first capped at 1000 words (3754f5fc), then moved to a child (c6e219c6)
 - [x] Review pass 6 (3754f5fc): the word caps did not bound the cost: a backtracking glob word ran past 180 s, a long word against the secret globs took 57 s, deep paths 35 s; matching sub-commands to started shells was quadratic (20,000 parts, 3.7 s) — fixed in review (c6e219c6): the checks run in a child process, globs match without backtracking, and paths and matching are bounded by size
+- [x] Review pass 7 (c6e219c6): following links in a read, edit, or search path stayed in OpenCode's process, and a deep folder with a link to itself blocked it 7 s; on Linux, the cover list for each shell walked the repo in-process (100k matching files, 2.7 s) — fixed in review (65999733): both run in the child; repo instruction files over 1 MB are left out
 - [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
@@ -649,6 +653,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: at 65999733, opencode-plugin (a read and an edit through a looping link answer while OpenCode's process keeps running; the same path took 1.8 s in-process before), opencode-secret-files (the child's cover list matches the in-process one), safeguard-bridge, opencode-provider, opencode-lifecycle, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and doctor pass
+- Review: Validator pass 7 at c6e219c6 reported 2 blocking, 1 actionable finding and 7 notes (fresh-context subagent)
 - Review: at c6e219c6, opencode-plugin (a backtracking glob, a 120 KB word against the secret globs, and 300 deep paths are refused at a 1.5 s limit while OpenCode's process keeps running), safeguard-bridge, opencode-secret-files, opencode-provider, opencode-lifecycle, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and doctor pass; the new glob matcher agreed with the regex it replaces on 200,000 random cases
 - Review: Validator pass 6 at 3754f5fc reported 4 blocking, 2 actionable findings and 3 notes (fresh-context subagent)
 - Review: at 3754f5fc, opencode-plugin (a 128 KB heredoc command is refused at a 1.5 s limit while OpenCode's process keeps running), safeguard-bridge, opencode-secret-files, opencode-provider, opencode-lifecycle, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and eslint on the touched files pass
