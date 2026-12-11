@@ -249,7 +249,7 @@ assert "codex hooks: permission-check decides exec_command's cmd" \
 assert "codex hooks: permission-check does not allow a chained command" \
   bash -c "$(declare -f codex_permission_decision); codex_hook_home='${codex_hook_home}'; test -z \"\$(codex_permission_decision 'git status && rm -rf build')\" && test -z \"\$(codex_permission_decision 'rm -rf build && git status')\""
 assert "codex hooks: minimize-bash-output rewrites cmd in place and leaves compound commands alone" \
-  bash -c "printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"cmd\":\"npm run lint\"}}' | node '${repo_root}/globals/harnesses/codex/hooks/minimize-bash-output.mjs' | grep -q '\"updatedInput\":{\"cmd\":\"npm run lint 2>&1 | tail -n 120\"}' && test -z \"\$(printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"cmd\":\"rm -rf x; npm run build\"}}' | node '${repo_root}/globals/harnesses/codex/hooks/minimize-bash-output.mjs')\""
+  bash -c "printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"cmd\":\"npm run lint\"}}' | node '${repo_root}/globals/harnesses/codex/hooks/minimize-bash-output.mjs' | grep -q '\"updatedInput\":{\"cmd\":\"{ npm run lint; echo' && test -z \"\$(printf '%s\n' '{\"tool_name\":\"exec_command\",\"tool_input\":{\"cmd\":\"rm -rf x; npm run build\"}}' | node '${repo_root}/globals/harnesses/codex/hooks/minimize-bash-output.mjs')\""
 # A recorded app root is not a source of policy: with no snapshot under the state root, the copied
 # hook has no manifest and says so, whatever checkout app-root.json names.
 codex_package_state="${work}/codex-package-state"

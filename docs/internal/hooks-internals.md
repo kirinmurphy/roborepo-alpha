@@ -141,11 +141,12 @@ Bash chain:
 **Trigger:** model attempts to `Write` or `Edit` a file under `~/.claude` or
 `~/.codex`.
 
-Runs `write-guard.mjs`, which injects context reminding the model that
-most managed assets are symlinks into this repo (edit there, commit there), that
-new files should be created in the repo and linked rather than written directly into
-the home dir, and that root config files (`settings.json`, `config.toml`) are
-mutable machine-local copies needing the merge/export workflow. `settings.local.json`
+Runs `write-guard.mjs`, which injects context only where it is true. Root config files
+(`settings.json`, `config.toml`) are mutable machine-local copies needing the merge/export
+workflow. Paths roborepo installs (rendered rules, copied hooks and safeguards, the skills
+folder, and anything that resolves outside the harness home) come from this repo, so new files
+belong in the repo and edits made in the home dir can be replaced by the next update or sync.
+Other paths, such as session memory under `projects/`, get no reminder. `settings.local.json`
 is exempt.
 
 #### Worktree entry trust — PermissionRequest: EnterWorktree
@@ -238,7 +239,8 @@ disabling telemetry removes these hooks.
 Codex **does** minimize shell output via a PreToolUse hook, parallel to Claude's
 `minimize-bash-output.mjs`. `globals/harnesses/codex/hooks/minimize-bash-output.mjs` acts on
 Codex's shell tool (`exec_command` / `shell` / `local_shell`): it appends
-`2>&1 | tail -n 120` to noisy build/lint/typecheck commands, forces
+a filter that keeps the last 120 lines, marks a trim, and exits with the command's own status
+to noisy build/lint/typecheck commands, forces
 `tsc --pretty false`, and denies `--watch`/`--verbose`/`--debug` flags. Codex
 PreToolUse hooks support the same `hookSpecificOutput { permissionDecision,
 updatedInput }` protocol as Claude (verified against the Codex wire schema) and

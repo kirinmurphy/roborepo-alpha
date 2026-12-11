@@ -7,7 +7,13 @@ const program = command.trim()
 const cwd = input.cwd || process.cwd()
 
 const hasTail = s => /\|\s*tail\b/.test(s)
-const addTail = s => hasTail(s) ? s : `${s} 2>&1 | tail -n 120`
+// Keeps the last lines of a noisy command, says when earlier lines were cut, and exits with the
+// command's own status. A bare `| tail` exits with tail's 0, so a failing build read as a pass.
+// The shell appends the status as a last `__rr_exit=<n>` line, which awk strips and exits with;
+// `set -o pipefail` would be shorter, but an `sh` without that option refuses to run the command.
+const TAIL_LINES = 120
+const KEEP_TAIL = `awk -v n=${TAIL_LINES} 'BEGIN{m=n+1} {l[NR%m]=$0} END{last=l[NR%m]; code=0; if(match(last,/__rr_exit=[0-9]+$/)){code=substr(last,RSTART+10)+0; last=substr(last,1,RSTART-1)}; t=NR; if(last=="")t--; else l[NR%m]=last; if(t>n)printf "[output trimmed: last %d of %d lines shown]\\n",n,t; for(i=(t>n?t-n+1:1);i<=t;i++)print l[i%m]; exit code}'`
+const addTail = s => hasTail(s) ? s : `{ ${s}; echo "__rr_exit=$?"; } 2>&1 | ${KEEP_TAIL}`
 
 // A rewrite of a noisy command is also an allow, and its pattern only describes part of the
 // command: anything chained, piped, redirected, or substituted beside it would be approved too, so
@@ -169,7 +175,7 @@ if (
   /(^|\s)--(watch|verbose|debug)(?=[\s=]|$)/.test(shellWords) ||
   /\b(vitest|jest|tsx|ts-node)\b.*(^|\s)(--watch|watch)(?=\s|$)/.test(shellWords)
 ) {
-  deny('Do not use watch, verbose, or debug flags unless explicitly requested.')
+  deny('roborepo: --watch, --verbose and --debug are blocked in agent shells, even when the user asks for them: watch mode never exits, and verbose or debug output floods the context. Run the command without them. If the user wants that output, tell them this hook blocks it so they can run the command in their own terminal.')
   process.exit(0)
 }
 
