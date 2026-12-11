@@ -10,6 +10,7 @@ import { normalizeObservations, canonicalFlowRows } from "./telemetry-observatio
 import { splitObservationBoundary } from "./telemetry-boundaries.mjs";
 import { getMetric, isKnownMetric, computeMetric } from "./telemetry-metrics.mjs";
 import { applyCohortFilter, normalizeCohortFilter } from "./telemetry-cohort.mjs";
+import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
 
 export const CONFIDENCE_LABELS = ["strong signal", "emerging pattern", "insufficient evidence", "data-quality warning"];
 
@@ -113,6 +114,17 @@ function trimToSessionCount(captures, count, edge) {
   return captures.filter((event) => keep.has(event.session_id || "unknown"));
 }
 
+// Two independently filtered cohorts, with no marker and so no before/after split. Reads the same rows
+// as the report: one per operation, its delta recomputed before the cohorts are cut.
+export function compareCohorts(captures, metricId, { cohortA, cohortB, markers = [] }) {
+  const operations = withCounterDeltas(canonicalFlowRows(normalizeObservations(captures)), captures);
+  const measure = (filter) => {
+    const cohort = applyCohortFilter(operations, normalizeCohortFilter(filter), { markers });
+    return { sessions: sessionIdsOf(cohort).size, value: computeMetric(metricId, cohort, { markers }) };
+  };
+  return { metric: metricId, cohort_a: measure(cohortA), cohort_b: measure(cohortB), correlation_only: true };
+}
+
 // Core marker-relative comparison. Returns a structured result even when data is insufficient — the
 // caller decides whether to surface it, and insufficient data never produces a false
 // conclusion; this function never throws for thin data, only for a genuinely unknown
@@ -127,7 +139,15 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   if (!isKnownMetric(metricId)) throw new Error(`unknown metric: ${metricId}`);
 
   const scoped = cohortFilter ? applyCohortFilter(allCaptures, normalizeCohortFilter(cohortFilter), { markers }) : allCaptures;
-  const { before, after, excluded } = splitCohortsByMarker(scoped, marker);
+  // The split reads every capture, because a session's first and last one place it around the marker.
+  const split = splitCohortsByMarker(scoped, marker);
+  // Metrics read the same rows as the report: one per operation, its delta recomputed before any
+  // cohort is cut. A stored delta can subtract across a session's counters.
+  const operations = canonicalFlowRows(normalizeObservations(allCaptures));
+  const recomputed = withCounterDeltas(operations, allCaptures);
+  const recomputedOf = new Map(operations.map((row, index) => [row, recomputed[index]]));
+  const withDeltas = (rows) => rows.map((row) => recomputedOf.get(row)).filter(Boolean);
+  const before = withDeltas(split.before), after = withDeltas(split.after), excluded = split.excluded;
   const { before: eqBefore, after: eqAfter, window_mode, window_value } = equalizeCohorts(before, after, { mode: equalize });
 
   const beforeSessions = sessionIdsOf(eqBefore).size;

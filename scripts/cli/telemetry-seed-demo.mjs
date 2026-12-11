@@ -25,6 +25,9 @@ const hash = privacyHash;
 const BASE = Date.parse("2026-06-15T18:00:00.000Z");
 const ts = (minutesAgo) => new Date(BASE - minutesAgo * 60_000).toISOString();
 
+// Startup context per harness: rules, skill listings and tool definitions loaded before any work.
+const STARTUP_CONTEXT = { claude: 19_000, codex: 11_000 };
+
 function repo(label) {
   return {
     label,
@@ -47,7 +50,7 @@ function tool(name, { command = null } = {}) {
 
 // One capture record. `session` carries the running session-level rollup; `delta` is the marginal
 // token cost the dashboard plots and uses to classify spikes.
-function capture({ minutesAgo, harness, event, sessionId, repoLabel, model, tokensTotal, delta, toolName, toolCalls, mcpCalls, command, resultChars, biggestResult }) {
+function capture({ minutesAgo, harness, event, sessionId, repoLabel, model, tokensTotal, delta, toolName, toolCalls, mcpCalls, modelCalls, contextTokens, command, resultChars, biggestResult }) {
   const lastResult = toolName ? { tool: toolName, chars: resultChars ?? 0, is_error: false } : null;
   return {
     schema: SCHEMA_VERSION,
@@ -66,10 +69,14 @@ function capture({ minutesAgo, harness, event, sessionId, repoLabel, model, toke
       cache_read: Math.round(tokensTotal * 0.92),
       total: tokensTotal,
     },
+    // One transcript per demo session, so one counter.
+    counter: hash(sessionId),
     delta_tokens: delta,
     session: {
       model,
-      assistant_turns: Math.max(1, Math.round(toolCalls / 2)),
+      assistant_turns: modelCalls,
+      model_calls: modelCalls,
+      context_tokens: contextTokens,
       tool_calls: toolCalls,
       mcp_calls: mcpCalls,
       max_output_tokens: 4096,
@@ -92,7 +99,11 @@ function session({ harness, sessionId, repoLabel, model, startMinutesAgo, steps 
   // Result size that landed in context for each step. ~4 chars/token, so a heavy delta implies a
   // heavy tool result — which is exactly what the spike-cause classifier keys off.
   const stepChars = (step) => (step.tool ? Math.round(step.delta * 4) : 0);
+  // Context size per model call: what loads at startup, then a share of what the session has
+  // accumulated so far.
+  const startup = Math.min(STARTUP_CONTEXT[harness] ?? 15_000, Math.round(steps[0].delta * 0.9));
   steps.forEach((step, index) => {
+    const contextTokens = Math.min(180_000, startup + Math.round(total * 0.25));
     total += step.delta;
     toolCalls += 1;
     if (typeof step.tool === "string" && step.tool.startsWith("mcp__")) mcpCalls += 1;
@@ -111,6 +122,8 @@ function session({ harness, sessionId, repoLabel, model, startMinutesAgo, steps 
         toolName: step.tool ?? null,
         toolCalls,
         mcpCalls,
+        modelCalls: index + 1,
+        contextTokens,
         command: step.command ?? null,
         resultChars: chars,
         biggestResult: biggest ? { ...biggest } : null,

@@ -23,6 +23,9 @@ try {
   testCallAwareDurationPairingSurvivesConcurrentCalls();
   testDerivedCallIdForHarnessWithoutToolUseId();
   testCodexCaptureReadsCurrentTranscriptTokens();
+  testMovedTranscriptContinuesItsCounter();
+  testAlternatingTranscriptsKeepTheirOwnCounters();
+  testCaptureRecordsContextSizeAndModelCalls();
   testOperationClassificationOnBashCommand();
   testRawCommandNeverPersisted();
   testRepositoryIdentityIsRepositoryIdOnly();
@@ -113,6 +116,59 @@ function testCodexCaptureReadsCurrentTranscriptTokens() {
   assert.equal(record.tokens.total, 500);
   assert.equal(record.session.tool_calls, 2);
   assert.equal(record.session.model, "gpt-5.4");
+}
+
+// Claude Code moves a session's transcript to another folder when the session enters a worktree.
+function testMovedTranscriptContinuesItsCounter() {
+  const root = fs.mkdtempSync(path.join(tmp, "moved-"));
+  const [from, to] = ["primary", "worktree"].map((folder) => path.join(root, folder, "session.jsonl"));
+  for (const file of [from, to]) fs.mkdirSync(path.dirname(file));
+  const response = (id) => JSON.stringify({ type: "assistant", message: { id, model: "claude-test", content: [], usage: { input_tokens: 1000, output_tokens: 0 } } }) + "\n";
+  const captureAt = (file) => capture({ session_id: "moved-session", cwd: repoRoot, transcript_path: file }, { event: "Stop" });
+  fs.writeFileSync(from, response("msg_1") + response("msg_2"));
+  captureAt(from);
+  fs.renameSync(from, to);
+  fs.appendFileSync(to, response("msg_3"));
+  captureAt(to);
+  const records = spoolRecords().filter((entry) => entry.session_id === "moved-session");
+  assert.deepEqual(records.map((entry) => entry.tokens.total), [2000, 3000]);
+  assert.deepEqual(records.map((entry) => entry.delta_tokens), [2000, 1000], "the move adds no delta");
+  assert.equal(records[0].counter, records[1].counter);
+}
+
+// One session id can report through several transcripts (an agent and a subagent it starts).
+// Each keeps its own running total and counts, and each capture says which one it read.
+function testAlternatingTranscriptsKeepTheirOwnCounters() {
+  const sessionId = "shared-session";
+  const transcripts = ["codex-basic.jsonl", "claude-basic.jsonl"].map((name) => path.join(repoRoot, "scripts/test/fixtures/telemetry", name));
+  for (const transcript of [...transcripts, ...transcripts]) {
+    capture({ session_id: sessionId, cwd: repoRoot, transcript_path: transcript }, { harness: "codex", event: "Stop" });
+  }
+  const records = spoolRecords("codex").filter((entry) => entry.session_id === sessionId);
+  assert.equal(records.length, 4);
+  assert.deepEqual(records.map((entry) => entry.session.tool_calls), [2, 1, 2, 1], "each transcript keeps its own tool-call count");
+  assert.deepEqual(records.map((entry) => entry.tokens.total), [500, 135, 500, 135]);
+  assert.deepEqual(records.map((entry) => entry.delta_tokens), [500, 135, 0, 0], "a switch between transcripts adds no delta");
+  for (const entry of records) assert.match(entry.counter, /^[a-f0-9]+$/, "every record names its counter");
+  assert.equal(records[0].counter, records[2].counter);
+  assert.equal(records[1].counter, records[3].counter);
+  assert.notEqual(records[0].counter, records[1].counter, "the two transcripts are different counters");
+  assert.ok(!JSON.stringify(records).includes("codex-basic.jsonl"), "the transcript's name is never stored");
+}
+
+function testCaptureRecordsContextSizeAndModelCalls() {
+  const fixture = (name) => path.join(repoRoot, "scripts/test/fixtures/telemetry", name);
+  capture({ session_id: "context-claude", cwd: repoRoot, transcript_path: fixture("claude-model-calls.jsonl") }, { event: "Stop" });
+  const claude = spoolRecords().find((entry) => entry.session_id === "context-claude");
+  assert.equal(claude.session.context_tokens, 400 + 50 + 9000, "fresh input plus cache writes and reads of the last call");
+  assert.equal(claude.session.model_calls, 2);
+  // msg_1 is written as two entries that repeat its usage; it counts once.
+  assert.equal(claude.tokens.total, (300 + 20 + 8000) + (400 + 30 + 50 + 9000), "each model response counts once");
+
+  capture({ session_id: "context-codex", cwd: repoRoot, transcript_path: fixture("codex-model-calls.jsonl") }, { harness: "codex", event: "Stop" });
+  const codex = spoolRecords("codex").find((entry) => entry.session_id === "context-codex");
+  assert.equal(codex.session.context_tokens, 5200);
+  assert.equal(codex.session.model_calls, 5);
 }
 
 function testOperationClassificationOnBashCommand() {

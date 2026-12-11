@@ -7,16 +7,30 @@ import { readAppendedLines } from "../cli/jsonl-tail.mjs";
 // spikes: cumulative token usage, turn/tool counts, and which tools/MCP servers were exercised.
 // Pure local file read — never throws to callers (telemetry hooks must not fail a session).
 //
-// Incremental by session: a long session's transcript grows every turn, and this used to be called
-// on every PreToolUse/PostToolUse with a full read+reparse from byte 0 — O(n) per call, O(n^2) over
-// a session. A per-session cursor (byte offset + carried-forward counters) lets each call parse only
-// the bytes appended since the last capture. `collectorDir` is required for the cursor to persist;
-// omit it (or pass no sessionId) to fall back to a full one-shot parse with no cursor.
+// Incremental by transcript: a long session's transcript grows every turn, and this used to be
+// called on every PreToolUse/PostToolUse with a full read+reparse from byte 0 — O(n) per call,
+// O(n^2) over a session. A cursor (byte offset + carried-forward counters) lets each call parse only
+// the bytes appended since the last capture. The cursor is keyed by session and transcript,
+// because one session id can report through several transcripts (an agent and the subagents it
+// starts each write their own); one cursor per session would restart its counts at every switch.
+// `collectorDir` is required for the cursor to persist; omit it (or pass no sessionId) to fall back
+// to a full one-shot parse with no cursor.
 
 const MCP_TOOL_PREFIX = "mcp__";
 
-function cursorPath(collectorDir, sessionId) {
-  const key = createHash("sha256").update(String(sessionId)).digest("hex").slice(0, 24);
+// Claude Code writes this in place of a model on messages it generates itself, such as an error
+// notice; it is not a model the session ran on, and no model call stands behind the message.
+export const PLACEHOLDER_MODEL = "<synthetic>";
+
+// Which of a session's transcripts a path names: its file name, which differs per agent. The folder is
+// left out because Claude Code moves a session's transcripts to another one when the session enters a
+// worktree, and the moved file must continue its counts instead of starting over.
+export function transcriptName(transcriptPath) {
+  return path.basename(transcriptPath);
+}
+
+function cursorPath(collectorDir, sessionId, transcriptPath) {
+  const key = createHash("sha256").update(JSON.stringify([String(sessionId), transcriptName(transcriptPath)])).digest("hex").slice(0, 24);
   return path.join(collectorDir, `transcript-${key}.json`);
 }
 
@@ -32,6 +46,10 @@ function emptyCounters() {
     toolCounts: {},
     mcpServers: {},
     assistantTurns: 0,
+    modelCalls: 0,
+    lastModelCallId: null,
+    lastResponseUsage: null,
+    contextTokens: null,
     toolCalls: 0,
     mcpCalls: 0,
     maxOutputTokens: 0,
@@ -43,21 +61,21 @@ function emptyCounters() {
   };
 }
 
-function loadCursor(collectorDir, sessionId) {
+function loadCursor(collectorDir, sessionId, transcriptPath) {
   if (!collectorDir || !sessionId) return null;
   try {
-    return JSON.parse(fs.readFileSync(cursorPath(collectorDir, sessionId), "utf8"));
+    return JSON.parse(fs.readFileSync(cursorPath(collectorDir, sessionId, transcriptPath), "utf8"));
   } catch {
     return null;
   }
 }
 
-function saveCursor(collectorDir, sessionId, cursor) {
+function saveCursor(collectorDir, sessionId, transcriptPath, cursor) {
   if (!collectorDir || !sessionId) return;
   try {
     fs.mkdirSync(collectorDir, { recursive: true });
     // Private, as every file in the collector is: it holds per-session activity.
-    fs.writeFileSync(cursorPath(collectorDir, sessionId), JSON.stringify(cursor), { mode: 0o600 });
+    fs.writeFileSync(cursorPath(collectorDir, sessionId, transcriptPath), JSON.stringify(cursor), { mode: 0o600 });
   } catch {
     // Best-effort; a failed write just means the next call re-parses from this call's offset (or 0).
   }
@@ -66,7 +84,7 @@ function saveCursor(collectorDir, sessionId, cursor) {
 export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}) {
   if (typeof transcriptPath !== "string" || !transcriptPath) return null;
 
-  const cursor = loadCursor(collectorDir, sessionId);
+  const cursor = loadCursor(collectorDir, sessionId, transcriptPath);
   // Read only the bytes appended since the cursor's offset (shrink/rotation restarts from 0, flagged
   // by `rebuilt`; the partial trailing line is held back inside readAppendedLines). Shared with the
   // spool store's incremental read — see jsonl-tail.mjs.
@@ -100,11 +118,8 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
     if (entry.type === "assistant") {
       counters.assistantTurns += 1;
       if (message.model) counters.model = message.model;
-      if (message.usage) {
-        counters.tokenSchemaSeen = true;
-        addUsage(counters.tokens, message.usage);
-        counters.maxOutputTokens = Math.max(counters.maxOutputTokens, message.usage.output_tokens || 0);
-      }
+      if (message.usage) counters.tokenSchemaSeen = true;
+      if (message.model !== PLACEHOLDER_MODEL) countModelResponse(counters, message);
       for (const block of Array.isArray(message.content) ? message.content : []) {
         if (block.type !== "tool_use" || typeof block.name !== "string") continue;
         counters.toolCalls += 1;
@@ -139,7 +154,7 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
   }
 
   counters.byteOffset = nextOffset;
-  saveCursor(collectorDir, sessionId, counters);
+  saveCursor(collectorDir, sessionId, transcriptPath, counters);
 
   const computedTotal = counters.tokens.input + counters.tokens.output + counters.tokens.cache_creation + counters.tokens.cache_read;
   const tokens = { ...counters.tokens, total: counters.totalTokensOverride ?? computedTotal };
@@ -148,6 +163,10 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
     tokens,
     max_output_tokens: counters.maxOutputTokens,
     assistant_turns: counters.assistantTurns,
+    // Requests made to the model so far on this transcript, and the input size of the latest one
+    // (fresh input plus cache writes and cache reads). Null until a call reports usage.
+    model_calls: counters.modelCalls,
+    context_tokens: counters.contextTokens,
     tool_calls: counters.toolCalls,
     mcp_calls: counters.mcpCalls,
     tools: { ...counters.toolCounts },
@@ -180,6 +199,10 @@ function hydrateCounters(cursor) {
     toolCounts: { ...cursor.toolCounts },
     mcpServers: { ...cursor.mcpServers },
     assistantTurns: cursor.assistantTurns || 0,
+    modelCalls: cursor.modelCalls || 0,
+    lastModelCallId: cursor.lastModelCallId || null,
+    lastResponseUsage: cursor.lastResponseUsage || null,
+    contextTokens: typeof cursor.contextTokens === "number" ? cursor.contextTokens : null,
     toolCalls: cursor.toolCalls || 0,
     mcpCalls: cursor.mcpCalls || 0,
     maxOutputTokens: cursor.maxOutputTokens || 0,
@@ -238,6 +261,14 @@ function applyCodexEntry(counters, entry) {
     const total = numberOrNull(usage.total_tokens);
     if (total !== null) {
       counters.tokenSchemaSeen = true;
+      // A model call always raises the cumulative total, so an event that repeats it is not a call.
+      // Such an event (Codex writes one after compacting, with last input 0) leaves the context
+      // size of the last real call in place.
+      const isCall = total !== (counters.totalTokensOverride ?? 0);
+      if (isCall) counters.modelCalls += 1;
+      // The last call's input already includes cached input.
+      const lastInput = numberOrNull(info.last_token_usage?.input_tokens);
+      if (isCall && lastInput !== null) counters.contextTokens = lastInput;
       counters.totalTokensOverride = total;
       const input = numberOrNull(usage.input_tokens) || 0;
       const cached = numberOrNull(usage.cached_input_tokens) || 0;
@@ -341,12 +372,44 @@ export function mcpServerOf(toolName) {
   return null;
 }
 
-function addUsage(tokens, usage) {
+// One model response is written as several entries that share its message id, so a model call is
+// counted when the id changes. Every entry repeats the response's usage, so a later entry replaces
+// what an earlier one added instead of adding again.
+function countModelResponse(counters, message) {
+  const id = typeof message.id === "string" ? message.id : null;
+  if (id === null || id !== counters.lastModelCallId) {
+    counters.modelCalls += 1;
+    counters.lastResponseUsage = null;
+  }
+  counters.lastModelCallId = id;
+  if (!message.usage) return;
+  counters.contextTokens = contextSize(message.usage);
+  if (counters.lastResponseUsage) addUsage(counters.tokens, counters.lastResponseUsage, -1);
+  addUsage(counters.tokens, message.usage);
+  counters.lastResponseUsage = usageParts(message.usage);
+  counters.maxOutputTokens = Math.max(counters.maxOutputTokens, message.usage.output_tokens || 0);
+}
+
+function contextSize(usage) {
+  return (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
+}
+
+function addUsage(tokens, usage, sign = 1) {
   if (!usage) return;
-  tokens.input += usage.input_tokens || 0;
-  tokens.output += usage.output_tokens || 0;
-  tokens.cache_creation += usage.cache_creation_input_tokens || 0;
-  tokens.cache_read += usage.cache_read_input_tokens || 0;
+  tokens.input += sign * (usage.input_tokens || 0);
+  tokens.output += sign * (usage.output_tokens || 0);
+  tokens.cache_creation += sign * (usage.cache_creation_input_tokens || 0);
+  tokens.cache_read += sign * (usage.cache_read_input_tokens || 0);
+}
+
+// The four usage numbers alone, so the cursor saves no other part of a message.
+function usageParts(usage) {
+  return {
+    input_tokens: usage.input_tokens || 0,
+    output_tokens: usage.output_tokens || 0,
+    cache_creation_input_tokens: usage.cache_creation_input_tokens || 0,
+    cache_read_input_tokens: usage.cache_read_input_tokens || 0,
+  };
 }
 
 function bump(obj, key) {

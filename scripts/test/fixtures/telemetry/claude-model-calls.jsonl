@@ -1,0 +1,4 @@
+{"type":"assistant","message":{"id":"msg_1","model":"claude-test","usage":{"input_tokens":300,"output_tokens":20,"cache_creation_input_tokens":8000,"cache_read_input_tokens":0},"content":[{"type":"text","text":"reading"}]}}
+{"type":"assistant","message":{"id":"msg_1","model":"claude-test","usage":{"input_tokens":300,"output_tokens":20,"cache_creation_input_tokens":8000,"cache_read_input_tokens":0},"content":[{"type":"tool_use","id":"t1","name":"Read"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"file body"}]}}
+{"type":"assistant","message":{"id":"msg_2","model":"claude-test","usage":{"input_tokens":400,"output_tokens":30,"cache_creation_input_tokens":50,"cache_read_input_tokens":9000},"content":[{"type":"text","text":"done"}]}}
