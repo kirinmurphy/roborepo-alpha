@@ -1,6 +1,7 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: Validator pass at 555212ef, CI, the claude-agent check, then approval
+next_action: /plan-review continues: Validator pass at 555212ef, CI at 43e8110f, the claude-agent check, then approval
+case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -654,6 +655,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Base merge: `main` (1f8db436, #154) merged at c70cf137; OpenCode's permissions regenerated for its `roborepo case-study where` allow (43e8110f), which CI's doctor had reported drifted at 3754f5fc, c6e219c6, and 65999733
 - Review: at 555212ef, opencode-plugin (a pipe and a 2 MB file as instructions are left out while OpenCode's process keeps running; a failing child denies a read and a search and withholds a result), opencode-secret-files (a failing cover list stops the shell), safeguard-bridge, opencode-provider, opencode-lifecycle, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and doctor pass
 - Review: Validator pass 8 at 65999733 reported 1 blocking, 2 actionable findings and 3 notes (fresh-context subagent)
 - Review: at 65999733, opencode-plugin (a read and an edit through a looping link answer while OpenCode's process keeps running; the same path took 1.8 s in-process before), opencode-secret-files (the child's cover list matches the in-process one), safeguard-bridge, opencode-provider, opencode-lifecycle, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and doctor pass
@@ -801,10 +803,11 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Follow-ups
 
-- After this plan closes, write an architecture case study (`/case-study`) on keeping a safety check from freezing the
-  harness it guards: why reading a shell command inside OpenCode's process stalled every session, why fixing slow
-  steps one at a time never converged (five review passes, five new shapes), and why moving the work into a
-  time-limited child process bounds every case at once. Not a task of this plan, so it does not block closing.
+- When this plan closes, write an architecture case study on keeping a safety check from freezing the harness it
+  guards: why reading a shell command inside OpenCode's process stalled every session, why fixing slow steps one at
+  a time never converged (review passes 2–8 each found a new shape), and why moving all input-dependent work into a
+  time-limited child process bounds every case at once. `case_study: write` in the frontmatter has `/plan-close`
+  write it as its last step; it never blocks the close.
 
 ## Documentation Impact
 
