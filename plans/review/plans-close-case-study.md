@@ -314,6 +314,7 @@ Also:
 - Review: Validator pass 1 at 8c7a0120 (fresh-context subagent): 1 actionable finding. Notes left open: a folder set in other letter case whose last name has no letters is refused (fails closed); the guarded reader accepts a hard link (Claude's sandbox already refuses linking a read-denied file)
 - Review: Validator pass 2 at eca4ce31 (fresh-context subagent): clean. The new ledger-failure case fails when the save's undo is disabled and passes with it
 - Review: CI green at eca4ce31 (ubuntu, macOS, windows-installer). macOS first got no runner (job ran 15 min with no steps) and passed on one `roborepo delivery retry-ci`
+- Review: approval of eca4ce31 given by the owner on 2026-12-11 in the /plan-review session, answering "Approve … at commit eca4ce31" with "Approve eca4ce31"
 - Review: CodeRabbit's six comments at 08862b2d were already fixed by later commits (one lock per save, creation inside the checked folder, per-repo scratch name, quoted test paths)
 
 ### Result
