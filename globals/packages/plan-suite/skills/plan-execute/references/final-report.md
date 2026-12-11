@@ -132,5 +132,5 @@ and no other section shows:
 - `Pushed:` only when the feature branch was not pushed, with why;
 - `Base:` only when the base was not merged, or was compared with a stale fetch, with why;
 - `Server:` the URL running from the worktree, isolated state with why, or a failed start with its
-  command and error; left out when no server is running;
+  command and error; left out only when no server is running and none failed to start;
 - docs that needed no update and why, or uncommitted work left in the worktree.

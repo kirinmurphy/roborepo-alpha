@@ -3,7 +3,7 @@
 // line says whether the named command reached its goal; the next steps are the prompts the Plans
 // page copies for the same plan; the record names what no other line carries. Read-only.
 import { buildPrompt } from "./index.mjs";
-import { linkedWorktreeNamed } from "./plan-git.mjs";
+import { git, linkedWorktreeNamed } from "./plan-git.mjs";
 import { approvalFreshness } from "./review-gates.mjs";
 import { providerForRepositoryId } from "../forge/registry.mjs";
 import { RESERVED_PLANS_BRANCH } from "../repositories/worktree-inventory.mjs";
@@ -83,10 +83,13 @@ function awaitsApprovalHere({ plan, command, outcome, approval }) {
 }
 
 // The plan file's page on the plans branch, the store's one copy; null for a repo whose host no
-// forge provider serves, or a `local:` repo with no host at all.
+// forge provider serves, a `local:` repo with no host at all, or a file the remote branch does not
+// hold yet (a move whose push was refused stays local, and a link to it would lead nowhere).
 function planDocUrl(record) {
   const target = providerForRepositoryId(record.repository?.repositoryId);
   if (!target?.provider) return null;
+  const published = git(record.repository.root, ["cat-file", "-e", `refs/remotes/origin/${RESERVED_PLANS_BRANCH}:${record.plan.relativePath}`]);
+  if (!published.ok) return null;
   return target.provider.adapters.repository.fileUrl(target, RESERVED_PLANS_BRANCH, record.plan.relativePath);
 }
 

@@ -42,8 +42,8 @@ text, markdown turns them into headings. Skip a section that would be empty, but
 | How it fits together | One analogy per hard-to-picture relationship (what depends on, waits for, or owns what; why one change ripples elsewhere), or a diagram |
 | Back to the original | The original point, restated in the new terms, so the reader can connect it to what was said before |
 | Terms (skip if familiar) | One line per term the reader may not know: `` `term`: plain meaning ``. Every name kept from the original appears here |
-| Needs you | Only when the original asked the reader to decide or do something: that same request, as an action |
 | Go deeper | One line offering more depth on a specific part, if a deeper layer exists |
+| Needs you | Only when the original asked the reader to decide or do something: that same request, as an action. It comes last, so the reply ends on what the reader must do |
 
 Format inside the sections:
 
@@ -78,6 +78,9 @@ Where it breaks down: <one line>
 
 ━━ Go deeper ━━━━
 Want more on <specific part>?
+
+━━ Needs you ━━━━
+- <The decision or action the original asked for, in plain words>
 ```
 
 ## Rules

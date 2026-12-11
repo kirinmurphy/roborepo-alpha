@@ -225,6 +225,14 @@ try {
   assert.deepEqual(reportJson("lone0001", "plan-write").record, ["Path: plans/completed/test-lonely.md"], "the path stands in for the link");
   git(root, "remote", "set-url", "origin", "https://github.com/example/report-remote-name.git");
 
+  // A plan the remote branch does not hold yet (a refused push keeps the commit local) gets its
+  // path, not a link to a page that does not exist. A `#` in its name would start a fragment.
+  commit(store, "local only", { "plans/completed/test-local#one.md": planDoc({ id: "locl0001", title: "Local", tasks: done, nextAction: "" }) });
+  assert.deepEqual(reportJson("locl0001", "plan-write").record, ["Path: plans/completed/test-local#one.md"], "an unpublished plan keeps its path");
+  // origin names a GitHub URL here, so publishing is modeled by moving the remote-tracking branch.
+  git(store, "update-ref", "refs/remotes/origin/repo-plans", "HEAD");
+  assert.deepEqual(reportJson("locl0001", "plan-write").record, [docUrl("completed/test-local%23one.md")], "a published plan's link escapes `#`");
+
   // ── Help and the usage error list the same options ──────────────────────────────────────────
   const help = roborepo(["plans", "report", "--help"], { cwd: root });
   const usageLine = roborepo(["plans", "report", "back0001"], { cwd: root }).stderr.split("\n").find((line) => line.includes("plans report"));
