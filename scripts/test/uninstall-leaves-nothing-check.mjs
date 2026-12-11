@@ -232,6 +232,14 @@ function installEverything(h) {
   assert.equal(inOrder({ rules: [] }, { rules: [] }), json({ rules: [] }), "and one they left empty stays");
   assert.equal(withdrawJsonConfig("{ // mine\n}", { ours }), null, "a file that is not plain JSON is left to the person");
 
+  // A command's words keep the person's order and repeats: each list is one value.
+  const server = (words) => ({ mcp: { servers: { mine: { command: words } } } });
+  const keep = (current, original, ownText = json({})) => JSON.parse(withdrawJsonConfig(json(current), { ours: [ownText], original: json(original), applied: json(original) }));
+  assert.deepEqual(keep(server(["node", "b.js", "a.js"]), server(["node", "a.js", "b.js"])), server(["node", "b.js", "a.js"]), "reordered arguments stay as the person put them");
+  assert.deepEqual(keep(server(["x", "--flag", "1", "--flag", "2"]), server(["x", "--flag", "1"])), server(["x", "--flag", "1", "--flag", "2"]), "a repeated argument stays");
+  assert.deepEqual(keep(server(["node", ["a", "b"]]), server(["node", ["b", "a"]])), server(["node", ["a", "b"]]), "a nested list is part of the one value");
+  assert.deepEqual(keep(server(["npx", "-y", "pkg", "--opt"]), {}, json(server(["npx", "-y", "pkg"]))), server(["npx", "-y", "pkg", "--opt"]), "a person's edit of a RoboRepo server keeps every word");
+
   const toml = ['model = "a"\n# ours\n[t]\nk = [\n  "x",\n]\n'];
   assert.equal(withdrawCodexConfig(toml[0], { ours: toml }), "");
   assert.equal(withdrawCodexConfig('model = "b"\n# ours\n# mine\n[t]\nk = [\n  "x",\n]\nmine = 1\n\n[empty]\n', { ours: toml }), 'model = "b"\n# mine\n\n[t]\nmine = 1\n\n[empty]\n', "changed values, comments, and tables of the person's stay");

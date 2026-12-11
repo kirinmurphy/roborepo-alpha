@@ -17,7 +17,8 @@ import { isDeepStrictEqual } from "node:util";
 // Entries only RoboRepo writes, whatever release wrote them: its own commands as permission rules or
 // hooks, files under its state folder (but not the person's workspace there), and its marker key.
 const ROBOREPO_ENTRY = /^(?:\w+\()?(?:\.\/bin\/)?roborepo[ :*)]|\.roborepo\/(?!workspace(?:\/|$))/;
-// Lists that are one command's words, which mean nothing with a word taken out.
+// Lists that are one command's words, which mean nothing with a word taken out: their order and repeats
+// matter, so each is one value, never a set of items to subtract, follow, or join.
 const ARGUMENT_LISTS = new Set(["command", "args"]);
 const ROBOREPO_KEY = "MANAGED_BY_ROBOREPO";
 
@@ -66,13 +67,13 @@ function isObject(value) {
 }
 
 // `value` without what `ours` also holds; undefined when that leaves nothing.
-function subtract(value, ours) {
-  if (Array.isArray(value) && Array.isArray(ours)) {
+function subtract(value, ours, key) {
+  if (Array.isArray(value) && Array.isArray(ours) && !ARGUMENT_LISTS.has(key)) {
     const owned = new Set(ours.map((item) => JSON.stringify(item)));
     return unlessEmptied(value, value.filter((item) => !owned.has(JSON.stringify(item))));
   }
   if (isObject(value) && isObject(ours)) {
-    return unlessEmptied(value, mapObject(value, (child, key) => (Object.hasOwn(ours, key) ? subtract(child, ours[key]) : child)));
+    return unlessEmptied(value, mapObject(value, (child, name) => (Object.hasOwn(ours, name) ? subtract(child, ours[name], name) : child)));
   }
   return isDeepStrictEqual(value, ours) ? undefined : value;
 }
@@ -106,17 +107,17 @@ function mapObject(value, change) {
 
 // `before` as the person has it now, wherever RoboRepo had left their value alone; undefined when they
 // deleted it. Where RoboRepo replaced or removed the value, `before` is what they last chose.
-function followEdits(before, applied, current) {
+function followEdits(before, applied, current, key) {
   if (applied === undefined) return before;
   if (current === undefined) return undefined;
-  if (Array.isArray(before) && Array.isArray(applied) && Array.isArray(current)) {
+  if (Array.isArray(before) && Array.isArray(applied) && Array.isArray(current) && !ARGUMENT_LISTS.has(key)) {
     const has = (list) => { const texts = new Set(list.map((item) => JSON.stringify(item))); return (item) => texts.has(JSON.stringify(item)); };
     const wasApplied = has(applied);
     const isCurrent = has(current);
     return unlessEmptied(before, before.filter((item) => !wasApplied(item) || isCurrent(item)));
   }
   if (isObject(before) && isObject(applied) && isObject(current)) {
-    return unlessEmptied(before, mapObject(before, (child, key) => followEdits(child, own(applied, key), own(current, key))));
+    return unlessEmptied(before, mapObject(before, (child, name) => followEdits(child, own(applied, name), own(current, name), name)));
   }
   return isDeepStrictEqual(before, applied) ? current : before;
 }
@@ -126,13 +127,14 @@ function own(value, key) {
 }
 
 // `before` with `kept` laid over it: lists joined, a changed value taken from `kept`.
-function combine(before, kept) {
+function combine(before, kept, key) {
+  if (ARGUMENT_LISTS.has(key)) return kept;
   if (Array.isArray(before) && Array.isArray(kept)) {
     const have = new Set(before.map((item) => JSON.stringify(item)));
     return [...before, ...kept.filter((item) => !have.has(JSON.stringify(item)))];
   }
   if (!isObject(before) || !isObject(kept)) return kept;
   const result = { ...before };
-  for (const [key, value] of Object.entries(kept)) result[key] = Object.hasOwn(before, key) ? combine(before[key], value) : value;
+  for (const [key, value] of Object.entries(kept)) result[key] = Object.hasOwn(before, key) ? combine(before[key], value, key) : value;
   return result;
 }
