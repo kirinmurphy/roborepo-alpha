@@ -177,6 +177,7 @@ export function mockPlanDocument({ key }) {
         line: index + 2,
       })),
       notTested: { present: false, entries: [], unchecked: 0 },
+      postMerge: { present: false, entries: [], unchecked: 0 },
       taskCounts: record.plan.taskCounts,
     },
   };

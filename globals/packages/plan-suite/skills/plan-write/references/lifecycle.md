@@ -21,8 +21,8 @@ complete active plan; it is not a claim that a human accepted the work. Fixes wi
 requirements stay here; a material scope change returns the plan to active, never to ready.
 
 `completed`: merged and accepted. `/plan-close` commits the move from review after the user's own
-merge, once landing and a fresh human approval are verified. Must not have unresolved required
-tasks, open required decisions, blockers, or a next action. Include verification evidence or explain
+merge, once landing and a fresh human approval are verified and every `## Post-merge checks` entry is
+settled with evidence. Must not have unresolved required tasks, open required decisions, blockers, or a next action. Include verification evidence or explain
 what could not be verified.
 
 `archived`: abandoned, replaced, merged into another plan, obsolete, or retained as history.

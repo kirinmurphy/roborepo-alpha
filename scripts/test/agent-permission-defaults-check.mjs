@@ -88,7 +88,8 @@ for (const id of GUARDED_BEHAVIORS) {
 // In `config` and `package dev`, only the writing verbs apply it: `config status`, `config rules`
 // checks, `config root inspect`, and `package dev validate` only read.
 const POLICY_APPLYING = ["update", "init", "web", "setup", "config apply", "config permissions", "presets apply", "package enable",
-  "package disable", "package reconcile", "package adopt-live", "package manage", "package dev create", "package dev add-skill"]
+  "package disable", "package reconcile", "package adopt-live", "package manage", "package dev create", "package dev add-skill",
+  "delivery post-merge"]
   .map((entry) => entry.split(" "));
 const ungated = [];
 for (const behavior of defaults.behaviors) {
@@ -105,6 +106,11 @@ assert.equal(update?.bucket, "allow", "agents may run roborepo update without a 
 assert.equal(update?.allowGuardedByHook, true, "the push guard hook gates it");
 assert.ok(claude.allow.includes("Bash(roborepo update:*)"), "Claude allows it; the hook asks while the policy differs");
 assert.ok(codex.includes('pattern=["roborepo", "update"], decision="allow"'), "Codex allows it; the hook refuses while the policy differs");
+// `delivery post-merge` runs the repo's own command list, which here includes `roborepo update`.
+const postMerge = defaults.behaviors.find((behavior) => behavior.commands?.some((command) => command.join(" ") === "roborepo delivery post-merge"));
+assert.equal(postMerge?.allowGuardedByHook, true, "the push guard hook gates roborepo delivery post-merge");
+assert.ok(claude.allow.includes("Bash(roborepo delivery post-merge:*)"), "Claude allows it; the hook asks while the policy differs");
+assert.ok(codex.includes('pattern=["roborepo", "delivery", "post-merge"], decision="allow"'), "Codex allows it; the hook refuses while the policy differs");
 // Read-only roborepo checks run without a prompt: Claude's ask outranks its allow, so no ask rule may
 // be a prefix of them. The writing verbs beside them still ask.
 const askPrefixes = claude.ask.map((rule) => /^Bash\((.*):\*\)$/.exec(rule)?.[1]).filter(Boolean);

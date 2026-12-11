@@ -8,6 +8,9 @@ wherever a result can be read.
 The human still performs every action an agent may not. What changes is who compares the result
 with the expectation: for a check with an observable result, the agent does.
 
+`## Post-merge checks` entries are not part of the walkthrough: they need the merge, and `/plan-close`
+settles them.
+
 ## Sort the entries first
 
 Retry each `Blocked:` entry and run every check an agent can (step 5) before starting, so the
