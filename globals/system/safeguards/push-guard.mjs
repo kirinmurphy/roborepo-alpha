@@ -1828,10 +1828,11 @@ const EXACT_RUNNERS = new Set(['roborepo', 'git', 'corepack'])
 //                        gone, and so are the options between `git` or a host's CLI and its
 //                        subcommand. One command gives several when it may run a later word.
 //   changesHostIdentity  whether it could make a host's CLI act as another account
-//   unreadable           true when reading it took more than READ_BUDGET words of work: runners
-//                        nested inside runners multiply the word lists to read, so a long enough
-//                        chain would hold up the caller for minutes. `commands` is then incomplete,
-//                        and a caller that guards by them refuses the command.
+//   unreadable           true when reading it took more than READ_BUDGET characters of work: each
+//                        word after a runner may start a command, and runners nested inside runners
+//                        multiply the word lists to read, so a long enough command would hold up the
+//                        caller for minutes. `commands` is then incomplete, and a caller that guards
+//                        by them refuses the command.
 // It reads text, as well as text can be read: a shell always has another spelling. Examples that pass are a
 // script file, an alias, a program name held in a variable, code for another interpreter
 // (`python3 -c`), and text a shell reads from a program that computes it (`base64 -d`).
@@ -1841,7 +1842,7 @@ export function readShellCommand(command) {
   const visitedWords = new Set()
   let budget = READ_BUDGET
   const spend = (words) => {
-    budget -= words.length
+    for (const word of words) budget -= word.length + 1
     if (budget < 0) throw OVER_BUDGET
   }
   const visit = (script) => {
@@ -1854,7 +1855,6 @@ export function readShellCommand(command) {
       const key = JSON.stringify(words)
       if (visitedWords.has(key)) return
       visitedWords.add(key)
-      spend(words)
       const at = launchedProgram(words)
       const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
       const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
@@ -1904,9 +1904,9 @@ export function readShellCommand(command) {
   return { commands, changesHostIdentity: changesHostIdentity(text), unreadable: false }
 }
 
-// Words of work readShellCommand does before it gives up on a command: an ordinary one, wrappers and
-// all, takes tens; a chain of 32 nested runners about a fifth of this.
-const READ_BUDGET = 300_000
+// Characters of work readShellCommand does before it gives up on a command: an ordinary one, wrappers
+// and all, takes hundreds; a chain of 32 nested runners about a sixth of this.
+const READ_BUDGET = 2_000_000
 const OVER_BUDGET = Symbol('over budget')
 
 const PRINTERS = new Set(['echo', 'printf', 'print'])
@@ -2029,9 +2029,13 @@ function takeHereStrings(words) {
 }
 
 // `rm>log` is `rm` and a redirect. A word with a blank was quoted, so its `>` is text.
+// Found by index, not one regular expression: that one backtracked on a long word without a redirect.
 function splitAttachedRedirect(word) {
-  const attached = /^([^\s<>]*[^\s<>\d&][^\s<>]*)([<>]\S*)$/.exec(word)
-  return attached ? [attached[1], attached[2]] : [word]
+  const at = word.search(/[<>]/)
+  if (at <= 0 || /\s/.test(word)) return [word]
+  const program = word.slice(0, at)
+  // `2>log` is a redirect of its own, not a word with one attached.
+  return /[^\d&]/.test(program) ? [program, word.slice(at)] : [word]
 }
 
 // In any letter case, as macOS and Windows find programs. What a `$` adds to the name is unknown

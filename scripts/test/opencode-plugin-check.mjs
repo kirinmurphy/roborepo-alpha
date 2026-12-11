@@ -212,6 +212,10 @@ try {
       assert.equal((await shell(asBot, long, { effect: "allow", resources: [long] })).event.effect, "deny", "and the plugin refuses the command");
       assert.ok(Date.now() - started < 5000, "quickly");
       assert.equal(readShellCommand("sudo -E timeout 5 bash -c 'npm exec -- gh api user'").unreadable, false, "an ordinary command is read in full");
+      const bigWord = Date.now();
+      assert.equal(readShellCommand(`ls ${"a".repeat(1_000_000)}`).unreadable, false, "so is one with a 1 MB word");
+      assert.ok(Date.now() - bigWord < 1000, "in under a second");
+      assert.deepEqual(readShellCommand("gh api>out user").commands, [["gh", "api", "user"]], "a redirect attached to a word still comes off");
     }
     // The core asks before a post-merge run that shares its shell call, and OpenCode cannot ask.
     assert.equal((await shell(asBot, "roborepo delivery post-merge && echo x", { effect: "allow" })).event.effect, "deny", "a shared post-merge run is refused over its static allow");

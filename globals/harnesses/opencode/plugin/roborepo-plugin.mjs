@@ -312,7 +312,7 @@ export function createRoborepoPlugin(deps) {
     // Judged whatever OpenCode's own answer is: a saved "always allow" or an agent's permissions can
     // have turned the rendered ask into an allow.
     const guarded = guardedIn(command, event.resources ?? [], { read: deps.readShellCommand, guardedCommands, deniedCommands })
-    if (guarded.unreadable) return deny('roborepo: this command nests too many programs that run other programs to be read in time, so what it runs cannot be checked. Simplify it, or run it yourself.')
+    if (guarded.unreadable) return deny('roborepo: this command is too long to read in time, so what it runs cannot be checked. Split it into shorter commands, or run it yourself.')
     if (guarded.denied) return deny(`roborepo: this runs \`${guarded.denied.slice(0, 4).join(' ')}\`, which RoboRepo's permissions deny to agents. Run it yourself.`)
     if (guarded.kinds.size === 0) return core
     if (guarded.other.length) {
