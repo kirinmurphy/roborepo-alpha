@@ -199,24 +199,31 @@ try {
   }
   assert.equal(report("back0001", "plan-close", "--next", "plan-review").status, 2, "--next takes only plan-archive");
 
-  // ── Record: the path only when no prompt names the plan, the branch only when its worktree exists ──
+  // ── Record: a link to the plan doc on a Git host, the branch only when its worktree exists ──────
+  const docUrl = (file) => `Plan doc: https://github.com/example/report-remote-name/blob/repo-plans/plans/${file}`;
   const records = {
-    back0001: [],
-    actv0001: ["Branch: feat-active"],
-    revo0001: ["Branch: feat-fresh"],
+    back0001: [docUrl("backlog/test-back.md")],
+    actv0001: [docUrl("active/test-active.md"), "Branch: feat-active"],
+    revo0001: [docUrl("review/test-fresh.md"), "Branch: feat-fresh"],
     // Dependents something else still holds get no prompt; the record says what they wait on.
-    done0001: ["Path: plans/completed/test-done.md", 'Waiting: "Held" (held0001), on vendor-key', 'Waiting: "Wait" (wait0001), on back0001'],
-    lone0001: ["Path: plans/completed/test-lonely.md"],
-    gone0001: ["Path: plans/archived/test-gone.md"],
-    loos0001: ["Path: plans/test-loose.md"],
+    done0001: [docUrl("completed/test-done.md"), 'Waiting: "Held" (held0001), on vendor-key', 'Waiting: "Wait" (wait0001), on back0001'],
+    lone0001: [docUrl("completed/test-lonely.md")],
+    gone0001: [docUrl("archived/test-gone.md")],
+    loos0001: [docUrl("test-loose.md")],
   };
   for (const [id, expected] of Object.entries(records)) assert.deepEqual(reportJson(id, "plan-write").record, expected, `${id} record`);
   for (const id of Object.keys(steps)) {
     const lines = reportJson(id, "plan-close").record;
-    assert.ok(lines.every((line) => /^(Path|Branch|Waiting): /.test(line)), `${id}: the record has no title, id, or lifecycle line`);
+    assert.ok(lines.every((line) => /^(Plan doc|Path|Branch|Waiting): /.test(line)), `${id}: the record has no title, id, or lifecycle line`);
   }
   git(root, "worktree", "remove", "--force", path.join(fx.tmp, "worktrees", "feat-active"));
-  assert.deepEqual(reportJson("actv0001", "plan-write").record, [], "no branch line once the linked worktree is gone");
+  assert.deepEqual(reportJson("actv0001", "plan-write").record, [docUrl("active/test-active.md")], "no branch line once the linked worktree is gone");
+
+  // With no Git host to link to, the path shows only when no prompt already names the plan.
+  git(root, "remote", "set-url", "origin", "https://git.example.test/example/report-remote-name.git");
+  assert.deepEqual(reportJson("back0001", "plan-write").record, [], "a prompt already names the plan's path");
+  assert.deepEqual(reportJson("lone0001", "plan-write").record, ["Path: plans/completed/test-lonely.md"], "the path stands in for the link");
+  git(root, "remote", "set-url", "origin", "https://github.com/example/report-remote-name.git");
 
   // ── Help and the usage error list the same options ──────────────────────────────────────────
   const help = roborepo(["plans", "report", "--help"], { cwd: root });

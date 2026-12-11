@@ -5,6 +5,8 @@
 import { buildPrompt } from "./index.mjs";
 import { linkedWorktreeNamed } from "./plan-git.mjs";
 import { approvalFreshness } from "./review-gates.mjs";
+import { providerForRepositoryId } from "../forge/registry.mjs";
+import { RESERVED_PLANS_BRANCH } from "../repositories/worktree-inventory.mjs";
 
 const MARKS = { done: "✅", waiting: "🟡", failed: "⛔" };
 
@@ -38,7 +40,11 @@ export function reportLines({ primary, snapshot, record, repositoryName, command
     ? { steps: requestedSteps(record, next, repositoryName), waiting: [] }
     : nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome });
   const recordLines = [];
-  if (!nextSteps.some((step) => step.planId === plan.id && step.planPath === plan.relativePath)) recordLines.push(`Path: ${plan.relativePath}`);
+  // A link to the plan doc on the Git host, when the repo has one; the link carries the path.
+  // Without one, the path is shown only when no prompt already names it.
+  const docUrl = planDocUrl(record);
+  if (docUrl) recordLines.push(`Plan doc: ${docUrl}`);
+  else if (!nextSteps.some((step) => step.planId === plan.id && step.planPath === plan.relativePath)) recordLines.push(`Path: ${plan.relativePath}`);
   // The reserved plans worktree never implements a plan, so a plan naming it has no branch to show.
   const worktree = linkedWorktreeNamed(primary, plan.worktree);
   if (worktree?.branch && !worktree.reserved) recordLines.push(`Branch: ${worktree.branch}`);
@@ -74,6 +80,14 @@ function awaitsApprovalHere({ plan, command, outcome, approval }) {
   return command === "plan-review" && outcome !== "not-done"
     && !["completed", "archived"].includes(plan.lifecycle)
     && approval?.state !== "fresh" && approval?.review?.state === "fresh";
+}
+
+// The plan file's page on the plans branch, the store's one copy; null for a repo whose host no
+// forge provider serves, or a `local:` repo with no host at all.
+function planDocUrl(record) {
+  const target = providerForRepositoryId(record.repository?.repositoryId);
+  if (!target?.provider) return null;
+  return target.provider.adapters.repository.fileUrl(target, RESERVED_PLANS_BRANCH, record.plan.relativePath);
 }
 
 // A plan directly under plans/ has no lifecycle folder; it is named by where it sits.

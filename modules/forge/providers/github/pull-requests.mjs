@@ -21,6 +21,7 @@ function parseRemote(url) {
 export const githubRepository = {
   parseRemote,
   repository: (context, repo) => githubClient.repository(context, repo),
+  fileUrl: ({ host, repo }, ref, filePath) => `https://${host}/${repo}/blob/${encodeURI(ref)}/${encodeURI(filePath)}`,
 };
 
 const json = async (cwd, args) => JSON.parse(await runGh(cwd, args));
