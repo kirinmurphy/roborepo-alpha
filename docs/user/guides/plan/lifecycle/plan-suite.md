@@ -524,7 +524,8 @@ that off for the repo.
 | --- | --- |
 | The skill is off | Nothing, and the report does not mention it |
 | No folder is set | No article; the report gives the command that sets one |
-| The plan is not marked `case_study: write`, including plans prepared before the skill was on | No article; the report says how to mark it |
+| The plan is marked `case_study: skip` | No article; the report says so |
+| The plan has no `case_study` line, including plans prepared before the skill was on | No article; the report says how to mark it |
 | The plan already has a saved case study | No second one; the report gives its path |
 | Codex | Its sandbox cannot write your folder, so the report gives one command to paste into your terminal. The draft is deleted 14 days after its last change |
 
