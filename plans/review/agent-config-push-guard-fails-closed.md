@@ -367,6 +367,15 @@ None.
   fixed in review (f8937167); the new cases fail on the unfixed guard
 - [x] Review pass 1 (actionable): the dubious-ownership `## Not tested` entry was agent-runnable via
   `GIT_TEST_ASSUME_DIFFERENT_OWNER=1` — fixed in review (f8937167), entry cleared
+- [x] Review pass 2 (blocking): value positions were found before shortened options were spelled out,
+  so `git push --push-opt -- --no-verif --al origin` pushed every branch past the pre-push hook —
+  fixed in review (32ce813a); the new cases fail on the previous guard
+- [x] Review pass 3 (blocking): a short bundle with a second `o` (`-oo`) was read as taking the next
+  word, so `git push -oo --no-verify -oo --all origin` was allowed — fixed in review (2c4c4a65)
+- [x] Review pass 3 (actionable): digits were left out of short bundles, so `-4d` deleted and `-4f`
+  forced with no prompt — fixed in review (2c4c4a65); all seven new cases allow on the previous guard
+- [x] Review: the failure check's two-timeout bound (9s) failed on a loaded machine; raised to 11s,
+  below the 12s the regression costs — fixed in review (2c4c4a65)
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
@@ -388,3 +397,5 @@ None.
   `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard` → 6/6 passed there.
   Validator pass 1 at dc7c5289 found the merged result coherent (main's new shared-call code makes no
   Git read) and raised the two findings above.
+- `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard` → 6/6 passed at
+  f8937167, 32ce813a, and 2c4c4a65 (local); `npm run check:prose` → 5/5 passed at 2c4c4a65
