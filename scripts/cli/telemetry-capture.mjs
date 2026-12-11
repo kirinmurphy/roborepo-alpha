@@ -66,6 +66,9 @@ export async function telemetryCaptureCommand(args) {
   const stats = transcriptPath
     ? transcriptStats(transcriptPath, { sessionId, collectorDir: telemetryCollectorDir })
     : await providerSessionStats(options.harness, sessionId);
+  // Names the running total `stats.tokens` belongs to. A provider that reads its totals from its own
+  // store (OpenCode's database) passes no transcript and keeps one total per session.
+  const counterName = transcriptPath ? transcriptName(transcriptPath) : options.harness;
   const event = options.event || input.hook_event_name || input.hookEventName || "unknown";
   const tool = toolMetadata(input);
   // Raw command text never leaves this function scope — classifyCommand() only returns a
@@ -119,8 +122,8 @@ export async function telemetryCaptureCommand(args) {
     tokens: stats ? stats.tokens : null,
     // Which running total `tokens` belongs to. One session id can report through several
     // transcripts, each with its own total; the file name is hashed, never stored.
-    counter: stats ? hash(transcriptName(transcriptPath)) : null,
-    delta_tokens: stats ? deltaTokens(sessionId, transcriptPath, stats.tokens.total) : null,
+    counter: stats ? hash(counterName) : null,
+    delta_tokens: stats ? deltaTokens(sessionId, counterName, stats.tokens.total) : null,
     session: stats
       ? {
           model: stats.model,
@@ -505,9 +508,9 @@ function promptPreview(prompt) {
 // one. Cursors live in the collector dir keyed by session and transcript, so a session that reports
 // through several transcripts never subtracts one transcript's total from another's; a missing/new
 // cursor yields the full total as its first delta.
-function deltaTokens(sessionId, transcriptPath, cumulativeTotal) {
+function deltaTokens(sessionId, counterName, cumulativeTotal) {
   if (!sessionId || typeof cumulativeTotal !== "number") return null;
-  const cursorPath = path.join(telemetryCollectorDir, `cursor-${hash(JSON.stringify([sessionId, transcriptName(transcriptPath)]))}.json`);
+  const cursorPath = path.join(telemetryCollectorDir, `cursor-${hash(JSON.stringify([sessionId, counterName]))}.json`);
   let previous = 0;
   try {
     previous = JSON.parse(fs.readFileSync(cursorPath, "utf8")).total || 0;

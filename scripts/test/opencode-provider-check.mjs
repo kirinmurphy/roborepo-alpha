@@ -407,6 +407,8 @@ if (!sqlite) {
   const records = fs.readFileSync(path.join(telemetryDir, "spool", "opencode.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(records.at(-1).tokens.total, 1590, "an OpenCode capture records the session's tokens");
   assert.equal(records.at(-1).details.cost_usd, 0.25, "and its cost");
+  assert.ok(records.every((record) => typeof record.counter === "string" && record.counter === records[0].counter), "every capture names the session's one running total");
+  assert.deepEqual(records.map((record) => record.delta_tokens), [1590, 0, 0, 0], "so the session's tokens count once");
   assert.equal(records[0].tool.file_ext, "js", "an edit records its file type");
   assert.equal(records.at(-1).operation.category, "test", "a test run is recognized");
   assert.equal(records.at(-1).phase.name, "verification", "and gives the phase");
