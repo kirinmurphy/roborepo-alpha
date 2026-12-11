@@ -6,6 +6,7 @@
 //   - outside any repository a stalled Git changes nothing, and a deny that needs no read survives.
 //   - push words after `--`, option values, globs, and shortened long options are read the way the
 //     shell and Git will read them.
+//   - only a plain push runs without a prompt; any other push asks, and the reading's denies stand.
 // A fake `git` first on PATH stands in for the slow or failing one.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -354,19 +355,21 @@ for (const [command, expected] of [
   ["git push --del origin topic", "ask"],
   ["git push -qd origin topic", "ask"],
   ["git push --re=./p origin topic", "ask"],
-  // Options that only share a few letters with a guarded one keep their answer.
+  // Options that only share a few letters with a guarded one are not read as it: written out, they
+  // stay allowed; shortened, the push is not plain and asks.
   ["git push --follow-tags origin topic", "allow"],
-  ["git push --set-up origin topic", "allow"],
-  // Words that only look expanded keep theirs too.
+  ["git push --set-up origin topic", "ask"],
+  // Words that only look expanded are not read as expanded; a quoted one makes the push not plain.
   ["git push origin -- topic", "allow"],
   ["git push origin -- topic 2>&1", "allow"],
-  ["git push -o 'title=[WIP]' origin topic", "allow"],
-  ["git push --push-option='title=a?' origin topic", "allow"],
-  // The value of -o is sent as a push option, not read as one of push's own.
-  ["git push -o --force-w origin topic", "allow"],
-  ["git push -o --force origin topic", "allow"],
-  ["git push -qo --force origin topic", "allow"],
-  ["git push --push-option --force origin topic", "allow"],
+  ["git push -o 'title=[WIP]' origin topic", "ask"],
+  ["git push --push-option='title=a?' origin topic", "ask"],
+  // The value of -o is sent as a push option, not read as one of push's own; one starting with `-`
+  // makes the push not plain.
+  ["git push -o --force-w origin topic", "ask"],
+  ["git push -o --force origin topic", "ask"],
+  ["git push -qo --force origin topic", "ask"],
+  ["git push --push-option --force origin topic", "ask"],
   ["git push --force -o x origin topic", "deny"],
   // The second -o is the first one's value, so --force is an option of its own.
   ["git push -o -o --force origin topic", "deny"],
@@ -375,7 +378,7 @@ for (const [command, expected] of [
   ["git push -o -- --force origin topic", "deny"],
   ["git push -o -- --force-w origin topic", "deny"],
   ["git push -o -- --del origin topic", "ask"],
-  ["git push -o -- origin -- topic", "allow"],
+  ["git push -o -- origin -- topic", "ask"],
   // A shortened value option claims its value as the full one does.
   ["git push --push-opt -- --no-verif --al origin", "ask"],
   ["git push -o -- --push-opt -- --no-verif --al origin", "ask"],
@@ -383,7 +386,7 @@ for (const [command, expected] of [
   ["git push --push-opt -o --force-w origin topic", "deny"],
   ["git push --push-o -- --del origin topic", "ask"],
   ["git push --push-opt -o --del origin topic", "ask"],
-  ["git push --push-opt x origin topic", "allow"],
+  ["git push --push-opt x origin topic", "ask"],
   // A bundle's first o takes the rest of the bundle, so the next word is an option again.
   ["git push -oo --no-verify -oo --all origin", "ask"],
   ["git push -oo --force origin topic", "deny"],
@@ -421,6 +424,65 @@ for (const [command, expected] of [
   ["git push -do x origin topic", "ask"],
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
+}
+
+// ━━ Only a plain push runs without a prompt ━━
+// The pushes agents' own workflows run stay allowed, with output discarded or not.
+for (const push of [
+  "git push",
+  "git push origin topic",
+  "git push -u origin topic",
+  "git push --set-upstream origin topic",
+  "git push --follow-tags origin topic",
+  "git push -o ci.skip origin topic",
+  "git push --push-option=ci.skip origin topic",
+  "git push origin HEAD:topic",
+  "git push origin -- topic",
+]) {
+  for (const command of [push, `${push} 2>&1`, `${push} 2>/dev/null`]) {
+    assert.equal(decide(command, { cwd: onTopic }), "allow", `a plain push is allowed: ${command}`);
+  }
+}
+// A plain push that writes a file is left to the harness, as before; so is a redirect target Git never
+// receives, even one that looks like an option.
+for (const command of ["git push origin topic > out.log", "git push origin topic 2> -f"]) {
+  assert.equal(decide(command, { cwd: onTopic }), "defer", `a plain push writing a file: ${command}`);
+}
+// Any other push asks, naming the first word that is not plain.
+for (const [command, word] of [
+  ["git push --set-up origin topic", "--set-up"],
+  ["git push -qu origin topic", "-qu"],
+  ["git push -o 'title=[WIP]' origin topic", "title=[WIP]"],
+  ["git push --push-option='title=a?' origin topic", "--push-option=title=a?"],
+  ["git push -o --force origin topic", "--force"],
+  ["git push origin 'topic'", "topic"],
+  ["git push origin topic 2>'log'", "2>log"],
+  ["git push origin topic > \"$LOG\"", "$LOG"],
+]) {
+  const { decision, reason } = answer(command, { cwd: onTopic });
+  assert.equal(decision, "ask", `a push that is not plain asks: ${command}`);
+  assert.ok(reason.includes(`\`${word}\``), `the ask names \`${word}\`: ${reason}`);
+}
+// A push the shell splits after `-o` (`&>` is a separator to the splitter) is not plain either, though
+// the reading of the words it does see finds nothing to stop.
+assert.equal(decide("git push -o &>/dev/null -o --all origin", { cwd: onTopic }), "ask", "a push split at `&>` asks");
+// Every bypass review found asks or denies.
+for (const command of [
+  "git push -o -- --no-verif --al origin",
+  "git push --push-opt -- --no-verif --al origin",
+  "git push -oo --no-verify -oo --all origin",
+  "git push -4d origin topic",
+  "git push -4f origin topic",
+  "git push 2> -- --no-verif --al origin",
+  "git push -o '<' --no-verify -o '<' --all origin",
+  "git push -o '2'>/dev/null --no-verify -o '2'>/dev/null --all origin",
+  "git push -o &>/dev/null -o --all origin",
+]) {
+  assert.ok(["ask", "deny"].includes(decide(command, { cwd: onTopic })), `a bypass is stopped: ${command}`);
+}
+// The reading's denies stand on a push that is not plain.
+for (const command of ["git push --force-w origin topic", "git push origin main", "git push -o 'x' origin main", "FOO=1 git push origin topic"]) {
+  assert.equal(decide(command, { cwd: onTopic }), "deny", `still denied: ${command}`);
 }
 
 // ━━ Where a push lands ━━

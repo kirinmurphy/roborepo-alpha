@@ -33,7 +33,9 @@ import path from 'node:path'
 // the hooks that repository runs).
 //
 // A push it has verified is allowed, which is what lets agents push without a prompt. It allows only
-// when the whole command is pushes (and `cd`), so the approval never covers anything chained on, only
+// a plain push, whose every word reads the same to the shell, Git, and this parser (see
+// notPlainPushWord); any other push asks, so a spelling the parser misreads costs a prompt, never a
+// silent push. It allows only when the whole command is pushes (and `cd`), so the approval never covers anything chained on, only
 // when the git pre-push backstop is installed (context.gitHooksDir), and only when the harness routes
 // its shells' git through it (context.backstopWired). Without both, a verified push asks or defers.
 //
@@ -204,9 +206,12 @@ function ansiCEscape(text, i) {
 // `main` and not `main)`.
 // Expansion is not performed; a word that still holds $ or a backtick is reported so the caller can
 // decline to classify it. Each word list carries `expands`: per word, whether a $ or backtick in it
-// sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand), and
+// sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand),
 // `redirects`: per word, whether bash reads it as a redirect: an unquoted `<` or `>` with nothing but
-// unquoted digits before it (`2>`, `>out`; not `'<'`, `'2'>x`, or `a>b`).
+// unquoted digits before it (`2>`, `>out`; not `'<'` or `'2'>x`), and `quoted`: per word, whether a
+// quote or an escape appeared in it. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
+// splitter keeps `a>b` whole and unflagged, so the argument stays in place and a reader that sees
+// the `>` declines the word.
 // With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
 // carries the text of its here-strings as `hereStrings`. A quoted or escaped `<` or `>` is text.
 function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
@@ -214,6 +219,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   let words = []
   let expands = []
   let redirects = []
+  let quoted = []
   let word = null
   let expanding = false
   let redirecting = false
@@ -229,6 +235,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       words.push(word)
       expands.push(expanding)
       redirects.push(redirecting)
+      quoted.push(quotedSoFar)
     }
     word = null
     expanding = false
@@ -237,10 +244,11 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   }
   const endCommand = () => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { expands, redirects }, dropRedirects ? { hereStrings } : {}))
+    if (words.length) commands.push(Object.assign(words, { expands, redirects, quoted }, dropRedirects ? { hereStrings } : {}))
     words = []
     expands = []
     redirects = []
+    quoted = []
     redirect = null
     hereStrings = []
   }
@@ -297,6 +305,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       words.push(ch)
       expands.push(false)
       redirects.push(false)
+      quoted.push(false)
     } else {
       // Bash reads a redirect only where everything before the operator is unquoted digits (the
       // descriptor) or nothing: in `'2'>x` and `\2>x` the 2 is an argument, so the word is no redirect.
@@ -790,6 +799,59 @@ function withoutPushRedirects(words, redirects) {
     kept.push(word)
   }
   return kept
+}
+
+// The push options a plain push may carry: written out in full, each a word of its own.
+const PLAIN_PUSH_OPTIONS = new Set(['-u', '--set-upstream', '-q', '--quiet', '-v', '--verbose', '-n', '--dry-run', '--progress', '--no-progress', '--follow-tags', '--no-follow-tags', '--atomic', '--no-atomic', '--porcelain'])
+// A remote or refspec, and a push option's value, in a plain push: characters the shell passes through
+// unchanged and Git reads as written.
+// A leading `~` is the shell's home folder, so neither starts with one.
+const PLAIN_PUSH_NAME = /^[A-Za-z0-9._/@^:][A-Za-z0-9._/@^~:-]*$/
+const PLAIN_PUSH_VALUE = /^[A-Za-z0-9._/@^:=,+][A-Za-z0-9._/@^~:=,+-]*$/
+// A redirect target that is one literal file name, or a descriptor after `>&`.
+const PLAIN_REDIRECT = /^\d*(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,=-]*))$/
+const PLAIN_REDIRECT_TARGET = /^[A-Za-z0-9._/@:+,=-]+$/
+
+// The first word of a `git push` word list (words after `push`, with splitCommands' per-word flags)
+// that is not plain, or null when the whole push is plain. Only a plain push may run without a prompt:
+// every word in it is literal and reads the same to the shell, to Git, and to this guard, so no
+// spelling the reading in classifyPush gets wrong can become a silent push. A redirect around it must
+// be a whole, unquoted redirect with a literal target (`2>&1`, `2>/dev/null`, `> out.log`).
+function notPlainPushWord(words, { expands, redirects, quoted }) {
+  const literal = (k) => !quoted[k] && !expands[k]
+  let ended = false
+  for (let k = 0; k < words.length; k += 1) {
+    const word = words[k]
+    if (!literal(k)) return word
+    if (redirects[k]) {
+      const redirect = PLAIN_REDIRECT.exec(word)
+      if (!redirect) return word
+      if (redirect[1] === '') {
+        k += 1
+        if (k >= words.length) return word
+        if (!literal(k) || redirects[k] || !PLAIN_REDIRECT_TARGET.test(words[k])) return words[k]
+      }
+      continue
+    }
+    if (ended || !word.startsWith('-')) {
+      if (!PLAIN_PUSH_NAME.test(word)) return word
+    } else if (word === '--') {
+      ended = true
+    } else if (word === '-o' || word === '--push-option') {
+      k += 1
+      if (k >= words.length) return word
+      if (!literal(k) || redirects[k] || !PLAIN_PUSH_VALUE.test(words[k])) return words[k]
+    } else if (word.startsWith('--push-option=')) {
+      if (!PLAIN_PUSH_VALUE.test(word.slice('--push-option='.length))) return word
+    } else if (!PLAIN_PUSH_OPTIONS.has(word)) {
+      return word
+    }
+  }
+  return null
+}
+
+function notPlainPush(word) {
+  return ask(`this push is written in a form this hook does not read (\`${word}\`), so it cannot be sure where it lands or what it skips. Approve it only if it is the push you expected`)
 }
 
 // Returns { decision, reason } for a `git push` word list (words after `push`): VERIFIED for a push
@@ -1986,6 +2048,15 @@ function classifyCommand(text, startCwd) {
     result = stricter(result, withoutAllow(pushResult))
     if ((!plain || configured) && pushResult === VERIFIED) {
       result = stricter(result, refusePush('a `git` option before `push` or an environment prefix can change where this push lands or skip the pre-push check'))
+    }
+    // The reading's denies and asks stand; anything it would allow, or leave to the harness, asks
+    // unless the push is plain. That also covers a push the reading reaches only in part, such as
+    // `git push -o &>/dev/null -o --all origin`, which the shell splits after `-o`.
+    const flags = { expands: words.expands.slice(j + 1), redirects: words.redirects.slice(j + 1), quoted: words.quoted.slice(j + 1) }
+    const notPlain = notPlainPushWord(words.slice(j + 1), flags)
+    if (notPlain !== null && pushResult?.decision !== 'deny' && pushResult?.decision !== 'ask') {
+      onlyVerifiedPushes = false
+      result = stricter(result, notPlainPush(notPlain))
     }
   }
   if (result) return result

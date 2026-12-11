@@ -75,6 +75,16 @@ The first stall or kill is remembered for the rest of the decision (`stalledGit`
 `decide()`), and later reads inside a repository throw it without running Git; error exits are not
 remembered.
 
+**Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
+spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
+not trusted to allow on its own: shell grammar has more spellings than it models, and each one it
+misreads would be a silent push. So `classifyCommand` also runs `notPlainPushWord` over the same words
+with `splitCommands`' per-word `expands`, `redirects`, and `quoted` flags. When the push is not plain
+and the reading would allow it or leave it to the harness (a redirect into a file), the push asks,
+naming the first word that is not plain. A deny or ask from the reading, a failed Git read, or the
+refusal for a `git -c` or environment prefix stands unchanged. Because the check runs on the words
+`classifyCommand` sees, it also covers a push the splitter cut short, as `&>` does after `-o`.
+
 **Entries keep their paths.** Each entry is installed at the same path, with the same hook command,
 label, and order as before the core existed, so Codex's hook review, keyed by command text, label,
 and position, still holds. An entry finds the core beside its harness home's `hooks/` folder, or, run
