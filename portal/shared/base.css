@@ -399,16 +399,23 @@ samp {
 
 /* Shared centering wrapper — keeps content readable-width on very wide screens while the parent
  * (header/footer background, page body) stays full-bleed. Owns side padding too, so every page's
- * content column lines up at the same 1200px+20px box instead of each page inventing its own
+ * content column lines up at the same box instead of each page inventing its own
  * max-width/padding pair. Elements that already sit inside a padded parent should not add another
  * .inner layer — use .inner directly on the padded parent instead. */
 .inner {
   width: 100%;
-  max-width: 1024px;
+  max-width: 1180px;
   margin: 0 auto;
   padding-left: var(--space-lg);
   padding-right: var(--space-lg);
   box-sizing: border-box;
+}
+/* Agents, Plans, Runtime, and Settings read better in a narrower column. Home, repo pages, and Tokens
+ * lay out wide rows and charts and keep the full one, as do the header and footer on every page. The
+ * repo filter's band lines up with the page's own column, so it narrows with it. */
+.inner.inner-narrow,
+body:has(main.inner-narrow) .repository-scope-bar > .inner {
+  max-width: 1024px;
 }
 
 .portal-header .inner {

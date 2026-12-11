@@ -1,4 +1,5 @@
 import { repositoryIdForUrlKey } from "../../modules/repositories/index.mjs";
+import { withPullRequests } from "./repository-pull-requests.mjs";
 import {
   composeHomeOverview,
   composeRepositoryDetail,
@@ -10,7 +11,7 @@ import {
 
 // `loadAutoDiscoveryEnabled` lets Home choose between its empty states and the compact Enable
 // prompt; an unreadable answer is treated as off, since off is what Runtime then does too.
-export function createRepositoryOverviewService({ loadRegistry, loadRuntime, loadPlans, loadTelemetry, loadAutoDiscoveryEnabled = () => false, loadPlanCloseEnabled = () => true, now = () => new Date(), loadMockHomeOverview = null, mockHomeEnabled = false }) {
+export function createRepositoryOverviewService({ loadRegistry, loadRuntime, loadPlans, loadTelemetry, loadAutoDiscoveryEnabled = () => false, loadPlanCloseEnabled = () => true, now = () => new Date(), loadMockHomeOverview = null, mockHomeEnabled = false, pullRequestStatuses = null }) {
   function loadHome() {
     const registry = loadRegistry();
     if (mockHomeEnabled && Object.keys(registry.repositories || {}).length === 0 && loadMockHomeOverview) {
@@ -29,7 +30,7 @@ export function createRepositoryOverviewService({ loadRegistry, loadRuntime, loa
     });
     let enabled = false;
     try { enabled = loadAutoDiscoveryEnabled() === true; } catch {}
-    return { ...overview, autoDiscovery: { enabled }, sync: syncState(runtimeState, enabled) };
+    return { ...withPullRequests(overview, pullRequestStatuses), autoDiscovery: { enabled }, sync: syncState(runtimeState, enabled) };
   }
 
   function loadDetail({ urlKey }) {

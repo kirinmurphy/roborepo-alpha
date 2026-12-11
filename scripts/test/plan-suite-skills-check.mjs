@@ -170,8 +170,12 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "which is recorded and never blocks",
     "Never run the submit transition until the loop has ended",
     "without asking the user",
-    "eight-pass cap",
+    "a limit in `references/validation-loop.md` step 6",
+    "soft limit 8 (past it, only a `blocking` `fix` finding earns another pass) or hard ceiling 12",
+    "is held: it becomes an `escalate` finding, and the loop continues on everything else",
+    "the last fixes were not revalidated",
   ]);
+  assert.ok(!skill.includes("eight-pass cap"), "plan-execute: the fixed eight-pass cap was replaced by pass limits");
   const loop = readPackageFile("plan-suite/skills/plan-execute/references/validation-loop.md");
   assertNoBaseInputLoophole("validation-loop.md", loop);
   for (const phrase of [...CONVENTION_CHECK_PHRASES, "## The rubric", "| `escalate` |"]) {
@@ -186,10 +190,26 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Do not give it a summary of what was built",
     "record in the plan that the Validator ran in-session",
     "Never ask the user whether to fix a `fix` finding",
-    "Cap at eight passes",
-    "the eighth pass's findings are recorded and fixed like any other pass's",
+    "**Pass limits.**",
+    "N is 12, the hard ceiling",
+    "N is below 8, the soft limit",
+    "Pass N had a `blocking` `fix` finding | Fix and run pass N+1",
+    "A limit, soft or hard, caps passes, never fixes",
+    "which limit ended the loop and that the last pass's fixes were not revalidated",
+    "draws a `blocking` finding on three consecutive passes",
+    "needs a decision, not another fix. Hold it and keep validating everything else",
+    "Record the third finding as `escalate`",
+    "**Held findings earn no passes.**",
+    "keeps an active plan in `active/`",
+    "A Review Findings run leaves the plan in `review/` with the finding unchecked, and still runs its handoff",
+    "left held and unanswered stays held from the first pass",
+    "The answer ends the hold: record it in the Decision Log and remove the Open Questions entry",
+    "goes through this loop again, counting passes from 1",
     "only `/plan-review` writes `### Approval`",
   ]);
+  for (const phrase of ["Cap at eight passes", "eight passes"]) {
+    assert.ok(!loop.includes(phrase), `validation-loop.md: the fixed cap wording "${phrase}" is gone`);
+  }
 
   const completion = skill.slice(order[4], order[5]);
   includesAll("plan-execute completion", completion, [
@@ -276,8 +296,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "| No checks reported 2 minutes after the push | Not green |",
     "Run `roborepo delivery pr-ready` only when all of these hold",
     "the Validator ended clean",
+    "not a pass limit (the soft limit or the hard ceiling);",
     "CI is green at the head commit",
   ]);
+  assert.ok(!handoffReference.includes("eight-pass cap"), "handoff.md: only a clean pass readies the pull request, under the new pass limits");
   assert.ok(!handoff.includes("`roborepo delivery pr-ready` when the open pull request is a draft"), "plan-execute: a draft is no longer readied regardless of CI");
   // A finished plan merges base and waits for CI before submit; an unfinished one never waits.
   const handOffAt = completion.indexOf("**Complete:** hand off the feature branch first");
@@ -288,6 +310,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   assert.ok(skill.slice(order[5]).includes("then run the Validation Loop over the result"), "plan-execute: fixes made in review mode are validated too");
   includesAll("plan-execute review findings", skill.slice(order[5]), [
     "nothing else is in scope",
+    "Do not fix an escalated finding, such as a held requirement, that the user has not answered",
     "A finding marked `fixed in review` is already resolved",
     "Never edit `### Approval`",
     "never run a lifecycle transition in this mode",
@@ -362,6 +385,32 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "`NOT_TESTED_UNEXPLAINED`",
     "`roborepo plans preflight` and the move into `review/` refuse it",
   ]);
+  // Checks that need the landed base branch: why they wait, who settles them, and what never waits on them.
+  includesAll("plan-schema.md Post-merge checks", schema, [
+    "## Post-merge checks",
+    "`Needs the merge: <why it cannot run before landing>`",
+    "`/plan-close`, after the check passed",
+    "`POST_MERGE_CHECK_UNEXPLAINED`",
+    "`UNCONFIRMED_POST_MERGE_CHECK`",
+    "A check that could run in the worktree does not belong here",
+  ]);
+  includesAll("plan-execute post-merge checks", execute, ["Never run or clear one here", "never park a check there that could run in the worktree"]);
+  includesAll("plan-review post-merge checks", readSkill("plan-review"), ["The walkthrough skips `## Post-merge checks`", "approval never waits on them", "only `/plan-close` clears it"]);
+  includesAll("implementation-review post-merge checks", readSkill("implementation-review"), ["An open `## Post-merge checks` entry that explains itself is not missing work"]);
+  includesAll("merged-pr-wrapup", readSkill("merged-pr-wrapup"), [
+    "Run each command as its own shell call",
+    "Run `wrap-up` only once every check is settled",
+    "Ask for an explicit yes now, even when the plan or pull request describes it",
+    "only when `safeToArchive` is true in both reports and no post-merge check is open",
+  ]);
+  const wrapOrder = ["`roborepo delivery update-main`", "`roborepo delivery post-merge`", "Settle the post-merge checks", "`roborepo plans close`", "`roborepo delivery wrap-up`"]
+    .map((text) => readSkill("merged-pr-wrapup").split("# Merged PR Wrap-up")[1].indexOf(text));
+  assert.ok(wrapOrder.every((at, i) => at > 0 && (i === 0 || at > wrapOrder[i - 1])), "merged-pr-wrapup: update, commands, checks, close, cleanup, in that order");
+  includesAll("quick-change-close", readSkill("quick-change-close"), [
+    "what this session said to check or do once the change merged",
+    "the pull request description",
+    "holds cleanup until it is settled or the user says to skip it",
+  ]);
   assert.ok(!schema.includes("Only the user clears an entry"), "plan-schema.md: an agent clears what it can verify");
   includesAll("workflow-validate.md", readPackageFile("plan-suite/skills/plan-write/references/workflow-validate.md"), [
     "`NOT_TESTED_UNEXPLAINED`",
@@ -396,7 +445,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "A Blocked result keeps `### Result` pending",
     "With no open pull request for the branch, open the draft",
     "`roborepo delivery fetch <remote>`",
-    "not at its cap. Otherwise leave it a draft",
+    "ended at a clean pass, not at a pass limit. Otherwise leave it a draft",
+    "counting Validator passes from 1",
+    "An answer to a held requirement ends the hold: update its existing finding and remove its Open Questions entry",
     "never the base branch or any other protected branch",
     "Never force-push",
   ]);
@@ -446,8 +497,22 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "fixed in review (<short commit>)",
     "run another Validator pass over the result",
     "without asking the human",
-    "the eighth pass's findings are fixed like any other pass's",
+    "Stop at a clean pass",
+    "apart from held ones) or at `/plan-execute`'s pass limits",
+    "**Held requirement:**",
+    "or that an earlier `/plan-execute` or `/plan-review` run left held and unanswered",
+    "Follow Held requirements in [`../plan-execute/references/validation-loop.md`]",
+    "it and every finding that depends on it become **escalate** under one Open Questions entry",
+    "except a held one (below)",
+    "get no fix until the human answers, even when a pass reports them as **fix**, and earn no pass",
+    "The loop continues on the rest",
+    "Present it as a decision in the review packet",
+    "**Hard ceiling:** stop after pass 12. A fix made later, in step 6, starts a new count",
+    "after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding",
+    "the last pass's findings are fixed like any other pass's",
+    "that those fixes were not revalidated",
   ]);
+  assert.ok(!review.includes("after eight passes"), "plan-review: the fixed eight-pass cap was replaced by pass limits");
   // The packet shows plain outcomes first; commits and evidence detail are offered on request.
   const packet = review.slice(order[5], order[6]);
   const secondLayer = packet.indexOf("The second layer is offered in one line and given when the human asks");
@@ -510,15 +575,18 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     // keeps approval, and only hand-resolved changes go back to the human.
     "Never ask the human whether to merge the base branch in",
     "#### When only the base moved",
+    "[references/base-moved.md](references/base-moved.md)",
+    "A merge that needed no hand resolution keeps a recorded approval and review Result fresh",
+    "A complete review awaiting approval must include step 6's exact-commit approval question",
+  ]);
+  includesAll("plan-review base moved", readPackageFile("plan-suite/skills/plan-review/references/base-moved.md"), [
     "This holds after the human approved, too.",
     "It also applies when a clean merge already landed but its evidence did not",
     "Bring the base in and renew the evidence without asking first",
-    "A merge that needed no hand resolution keeps a recorded approval and review Result fresh",
     "run a Validator pass scoped to those paths over the merged result",
     "Approval still `fresh`: ask the human nothing",
     "showing only what changed since their approval",
     "The only question this path can ask is that approval",
-    "A complete review awaiting approval must include step 6's exact-commit approval question",
   ]);
   const resume = readPackageFile("plan-suite/skills/plan-review/references/resume-review.md");
   includesAll("plan-review resume", resume, [
@@ -623,7 +691,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     assert.ok(!readSkill("plan-execute").includes(phrase), `plan-execute: the next step comes from the report command ("${phrase}")`);
   }
   const closeSkill = readSkill("plan-close");
-  const handOff = closeSkill.slice(closeSkill.indexOf("### 10. Hand off to dependent follow-up plans"), closeSkill.indexOf("### 11. Write the case study", closeSkill.indexOf("## Workflow")));
+  const handOff = closeSkill.slice(closeSkill.indexOf("### 11. Hand off to dependent follow-up plans"), closeSkill.indexOf("### 12. Write the case study", closeSkill.indexOf("## Workflow")));
   assert.ok(!/`\/plan-(promote|execute|review) <path>`/.test(handOff), "plan-close: the follow-up prompt comes from the report command, not the skill");
   includesAll("plan-close hand-off uses the report command", handOff, ["`roborepo plans report`", "Check the other prerequisites"]);
   // A superseded or abandoned plan is still in review, so only the --next option gives it the archive prompt.
@@ -658,10 +726,10 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   }
 
   const close = readSkill("plan-close");
-  const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Close", "### 9. Wrap up the worktree and branches", "### 10. Hand off to dependent follow-up plans", "### 11. Write the case study"]
+  const order = ["### 1. Run the tests", "### 3. Check the plan against the code", "### 5. Confirm `## Not tested` is clear", "### 6. Confirm a fresh human approval", "### 7. Confirm the work landed", "### 8. Settle the post-merge checks", "### 9. Close", "### 10. Wrap up the worktree and branches", "### 11. Hand off to dependent follow-up plans", "### 12. Write the case study"]
     // Search from the workflow: the Paired Skills table above it quotes step headings as Load when anchors.
     .map((heading) => close.indexOf(heading, close.indexOf("## Workflow")));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-close: tests, verdict, Not tested, approval, landed, close, wrap-up, follow-ups, then the case study, in that order");
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan-close: tests, verdict, Not tested, approval, landed, post-merge checks, close, wrap-up, follow-ups, then the case study, in that order");
   const caseStudyStep = close.slice(order.at(-1), close.indexOf("## Refusal and blocker reporting"));
   includesAll("plan-close case study step", caseStudyStep, [
     "Only when the session lists `case-study`",
@@ -671,7 +739,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "`roborepo scratch case-study-<plan-id>`",
     "`roborepo case-study save <plan-id> <folder>/case-study.md --json`",
   ]);
-  includesAll("plan-close retry reaches the case study", close.slice(close.indexOf("### Idempotent retries"), close.indexOf("## Paired Skills")), ["continue to steps 10 and 11"]);
+  includesAll("plan-close retry reaches the case study", close.slice(close.indexOf("### Idempotent retries"), close.indexOf("## Paired Skills")), ["continue to steps 11 and 12"]);
   includesAll("plan-close reports the case study", close.slice(close.indexOf("## Final Report")), ["any refused save with its `reason` and the draft's path", "\"Save the case study\"", "None of these goes under Needs you"]);
   includesAll("case-study skill, called from plan-close", readPackageFile("case-study-pack/skills/case-study/SKILL.md"), [
     "## Called from `/plan-close`",
@@ -710,7 +778,11 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Never run a check, check off an entry, or remove one here",
     "roborepo delivery update-main <remote> --base <base> --json",
     "roborepo delivery wrap-up --plan <id> --remote <remote> --base <base> --json",
-    "load `merged-pr-wrapup`",
+    "Load `merged-pr-wrapup` now",
+    "roborepo delivery post-merge --plan <id> --remote <remote> --base <base> --json",
+    "Run this as its own shell call, before any other check",
+    "While any entry is open, refuse: name each one",
+    "check off a `## Post-merge checks` entry without evidence, or remove one without the user's decision",
     "Untracked leftovers move to a scratch folder",
     "tracked edits that never reached the base keep the",
     "never undoes the durable closure",

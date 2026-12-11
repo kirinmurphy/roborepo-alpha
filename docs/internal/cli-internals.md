@@ -130,9 +130,9 @@ The capture hooks are package-owned (`globals/packages/telemetry/hooks-{claude,c
 Enabling the telemetry package through the portal or CLI installs the hooks and writes
 `~/.roborepo/telemetry/state.json {enabled:true}` in the same operation.
 Each `<harness>.jsonl` spool is capped at ~25 MB: when exceeded, the oldest records are dropped and
-the newest ~70% kept. Per-session cursors live under `~/.roborepo/telemetry/collector/`: transcript
-parse offsets, `delta_tokens` totals, phase-inference activity, the cached config snapshot id, and
-tool-call start stamps. They form the `telemetry-collector` retention store: files untouched for 30
+the newest ~70% kept. Cursors live under `~/.roborepo/telemetry/collector/`: transcript parse offsets
+and `delta_tokens` totals, one per session and transcript, and per-session phase-inference activity,
+the cached config snapshot id, and tool-call start stamps. They form the `telemetry-collector` retention store: files untouched for 30
 days are pruned whenever a session starts (`pruneCollector()` in `telemetry-capture.mjs`).
 
 MCP tool attribution (`mcpServerOf()` in `scripts/harnesses/transcript-parse.mjs`) recognizes only
@@ -179,15 +179,28 @@ that request was rate-limited, refused, or unanswered for 60 seconds, so the com
 and `requestText` is the fixed comment posted. Adding a reviewer adds one module to the `PROVIDERS`
 list; adding a Git host gives it the two forge methods.
 
-Three more `pull-requests` methods serve `roborepo delivery wrap-up` after a merge:
+`branchStatuses` serves the portal's Home rows: one query per repo returns each worktree branch's pull
+request, its state, and its CI result (see Repository Overview Aggregation in
+`docs/internal/portal-architecture.md`).
+
+Three more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
 `findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
 commit), `commitCheckRuns` (the CI runs for one commit), and `deleteBranch` (returns `deleted`, or
-`already-gone` when the host has no such branch). `modules/delivery/wrap-up.mjs` orders the
-wrap-up's steps over code other modules own: `update-main.mjs`, `inspectBranchLanding` and
-`planLanding` for landing, `post-merge-commands.mjs` for the repo's `.roborepo/post-merge.json`,
-`stopCheckoutServers` and `stopPlanServers`, and `cleanupWorktrees` with the scratch store for
-leftovers. Its `deps` option replaces the forge, server, and state hooks in
-`scripts/test/delivery-wrap-up-check.mjs`. The `roborepo protect` command, doctor, and the portal's
+`already-gone` when the host has no such branch). A close runs three commands, each in its own
+module under `modules/delivery/`:
+
+| Command | Module | Runs |
+| --- | --- | --- |
+| `update-main` | `update-main.mjs` | The base fast-forward |
+| `post-merge` | `post-merge-commands.mjs` | The shared proof, then the repo's `.roborepo/post-merge.json` |
+| `wrap-up` | `wrap-up.mjs` | `update-main`, the shared proof, then `stopCheckoutServers` or `stopPlanServers`, the remote branch, and `cleanupWorktrees` with the scratch store for leftovers |
+
+`merged-change.mjs` holds the shared proof (target, merged pull request, landing through
+`inspectBranchLanding` and `planLanding`, and CI) and the report. `post-merge` never moves the base:
+the push guard compares the permission files before the command starts, so a command that brought the
+merged files in itself would install them unchecked. For the same reason `wrap-up`, which does update
+the base, never runs the repo's commands. Their `deps` option replaces the forge, server, and state
+hooks in `scripts/test/delivery-post-merge-commands-check.mjs` and `delivery-wrap-up-check.mjs`. The `roborepo protect` command, doctor, and the portal's
 `/api/repositories/:id/protection` routes all call `readProtection` and `applyProtection` in
 `protection.mjs`, so the three report the same state. The shared commands
 `scripts/cli/forge-identity.mjs` (status, doctor) and `scripts/cli/forge-setup.mjs` (guided setup)

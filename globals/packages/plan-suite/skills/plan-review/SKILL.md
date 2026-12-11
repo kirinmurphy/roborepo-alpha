@@ -146,51 +146,9 @@ when the branch has none, so CI starts on the merged result while the review che
 
 #### When only the base moved
 
-The base branch gained commits after review: `roborepo plans merge-readiness <plan> --json` fails
-its "reviewed base implementation is current" check, or `roborepo plans approval <plan> --json`
-reports `review.baseChangedPaths` while `review.baseMerged` is false. This holds after the human
-approved, too. It also applies when a clean merge already landed but its evidence did not: the
-approval or Result is fresh, the tip is past the approved or reviewed commit, and no
-`### Verification` line names the tip or a later commit with a passing gate or green CI (a review
-interrupted after the push, or a `/plan-close` refusal for that line). Step 1 then merges nothing;
-run the rest. Bring the base in and renew the evidence without asking first:
-
-1. Run `roborepo plans sync-base --base <base> --json` from the plan's worktree, and resolve any
-   conflict as above. When it reports `landed`, the pull request already merged: stop this path and
-   follow the resume reference's landed route instead, which also records the missing
-   `### Verification` line.
-2. Rerun the plan's own tests and the tests that cover the files the branch changes
-   (`git diff <base>...HEAD --name-only`).
-3. Run `roborepo plans approval <plan> --json` and follow the row for what the merge was:
-
-   | Approval after the merge | What it means | Then |
-   | --- | --- | --- |
-   | `fresh` | Every merge was clean | When `overlapPaths` is non-empty, run a Validator pass scoped to those paths over the merged result, as in step 3, and fix its **fix** findings as in step 5. A fix is an authored commit, so it makes approval stale for the paths it touched. |
-   | `stale`, with `authoredCommits` | A conflict was resolved by hand, or a fix was committed | Run a Validator pass scoped to every path in `authoredCommits[].paths` (`changedPaths` shows at most 20) and fix its **fix** findings. |
-   | `stale`, `authoredCommits` empty | The approved commit left the branch's first-parent history (a reset or force-push), so the report is the full comparison | Review every path in `review.changedPaths` (or `git diff --name-only <approved commit> <tip>`) as in step 3, and fix its **fix** findings. |
-   | `missing` or `not-approved` | The human has not approved yet; judge by `review.state` instead | `review` `fresh`: every merge was clean, so keep the Result and run the overlap pass as in the `fresh` row. `review` `stale`: run a Validator pass scoped to `review.changedPaths`, fix its **fix** findings, and record a new Result in step 5. |
-
-4. Push the feature branch and wait for CI at the new head, by the shared reference's Watch CI
-   procedure.
-5. Record a `### Verification` line with `roborepo plans save`, naming the sync, the tests rerun, and
-   CI's result, each at the full tip commit. `/plan-close` refuses without it: after a clean merge it
-   is the only evidence that the merged result passes. When the review is stale, also record a new
-   `### Result` at the new commit and base commit.
-6. Approval still `fresh`: ask the human nothing. The recorded approval and Result still describe
-   every line someone wrote. Approval `stale`: ask the human to approve the new commit through step
-   6, showing only what changed since their approval. For each authored merge that is the resolved
-   hunks, `git diff <automatic merge tree> <merge commit>`, where the automatic tree is the first
-   line of `git merge-tree --write-tree <first parent> <second parent>`, plus the choice made for
-   each conflicted path that command lists after the tree:
-   `git diff <first parent> <merge commit> -- <conflicted paths>`. A modify/delete resolution that
-   kept Git's default tree shows nothing in the first diff, so the second is what shows it. For any
-   other authored commit, show its own diff. When approval went stale because the approved commit
-   left the branch, show the full comparison from the approved commit. Do not present the whole
-   implementation again otherwise. An earlier approval stays
-   as history; it does not carry over. Approval `missing` or `not-approved`: continue the review and
-   ask for approval of the current tip through step 6, as for any first approval.
-
-The only question this path can ask is that approval.
+When the base branch gained commits after review, including after the human approved, follow
+[references/base-moved.md](references/base-moved.md). It brings the base in and renews the evidence
+without asking first, and asks the human only to approve what they have not yet seen.
 
 ### 3. Check the work
 
@@ -199,8 +157,7 @@ of it. The human's review is the independent check; this step makes sure they re
 
 - Read the plan's requirements, acceptance criteria, `## Documentation impact`, Decision Log, Open
   Questions, and the `## Review` record the Validation Loop left. A plan whose record shows neither
-  a clean pass nor a loop that reached its cap was submitted without validation; say so in the
-  record.
+  a clean pass nor a loop that ended at a pass limit was submitted without validation; record that.
 - Read the repository's CI result for the reviewed commit, from its forge when available. Run the
   canonical completion gate locally, once, only when no CI result exists for that commit; a CI run
   still in progress is waited for, not reproduced locally. Run the
@@ -274,9 +231,8 @@ save` leaves any prior approval intact as historical evidence.
 
 ### 5. Fix what has a clear fix
 
-Fix every finding classed **fix** in this session, code included, without asking the human. A separate
-session for a fix whose answer is obvious costs a round and a full re-review and buys nothing; what independence
-protects is the human's decision, and escalated findings still go to them.
+Fix every finding classed **fix** in this session, code included, except a held one (below), without
+asking the human. A separate session for an obvious fix costs a full re-review and buys nothing.
 
 Before a fix edits requirements, design, or explanatory prose, load `technical-writing`.
 
@@ -297,11 +253,26 @@ since this session may run with different permissions; clear it when the check p
 open with its reason when the tool still refuses. Never check off a person-only entry on your own
 judgment.
 
-After code fixes, run another Validator pass over the result, as in step 3. Stop when a pass reports
-no **fix** findings, or after eight passes. The cap limits passes only: the eighth pass's findings are
-fixed like any other pass's, then the review continues without another pass. Record under
-`### Verification` that those fixes were not revalidated, and name them in the review packet. Commit
-the updated plan in the worktree.
+A `## Post-merge checks` entry whose `Needs the merge:` reason does not hold is a **fix** too: move it
+to `## Not tested`, run the check here, and settle it there by the rules above. Leave one whose
+reason holds open; only `/plan-close` clears it.
+
+After code fixes, run another Validator pass over the result, as in step 3. Stop at a clean pass (no
+`blocking` or `actionable` **fix** findings apart from held ones) or at `/plan-execute`'s pass limits:
+
+- **Held requirement:** one that drew a `blocking` finding on three consecutive passes, or that an
+  earlier `/plan-execute` or `/plan-review` run left held and unanswered. Follow Held requirements in
+  [`../plan-execute/references/validation-loop.md`](../plan-execute/references/validation-loop.md): it
+  and every finding that depends on it become **escalate** under one Open Questions entry, get no fix
+  until the human answers, even when a pass reports them as **fix**, and earn no pass. The loop
+  continues on the rest. Present it as a decision in the review packet, with that entry's history.
+- **Hard ceiling:** stop after pass 12. A fix made later, in step 6, starts a new count.
+- **Soft limit:** after a pass below pass 8, any finding that kept it from being clean earns another
+  pass; after pass 8 or later, another pass runs only when that pass had a `blocking` **fix** finding.
+
+At either limit, the last pass's findings are fixed like any other pass's, then the review
+continues without another pass. Record under `### Verification` which limit ended the loop and that
+those fixes were not revalidated, and name them in the review packet. Save the updated plan.
 
 ### 6. Present the review and ask for approval
 
@@ -332,7 +303,8 @@ read [references/manual-walkthrough.md](references/manual-walkthrough.md) and fo
 check per turn, the expected result stated before the human acts, and each result saved to the plan
 as it lands. Do not hand the human the open checks as a list to work through alone, and do not ask
 for approval while the walkthrough is unfinished. The human runs what an agent may not; the agent
-reads the result wherever one can be read, and only the human settles a check of judgment.
+reads the result wherever one can be read, and only the human settles a check of judgment. The
+walkthrough skips `## Post-merge checks`, which cannot run yet.
 
 Then resolve the feature branch's tip as a full commit id: that is the implementation the human is
 asked to approve. Record `### Result` with `Status: complete`, that full reviewed implementation
@@ -356,12 +328,15 @@ The first layer, always shown:
 - the review request's line from step 6, and whether its feedback was handled or has not arrived;
 - base failures, named as such, and issues outside this plan, each proposed as separate work when it
   is worth doing;
-- when the Validator reached its cap, the last pass's fixes, which were not revalidated;
+- when the Validator stopped at a pass limit, which limit, and the last pass's fixes, which were
+  not revalidated;
 - the checks only the human can make: each `## Not tested` entry the walkthrough left open, with
   its steps, the expected result, and the reason an agent could not make it; entries the
   walkthrough cleared appear as evidence, with who ran them;
 - the commands to allow: each `Blocked:` entry as the exact command a tool refused, and its error.
   A check an agent ran is evidence under its criterion, never a request to the human;
+- the open `## Post-merge checks` entries, as what `/plan-close` will check after the merge. They need
+  nothing now, and approval never waits on them;
 - each escalated finding as a decision: the options, their consequences, and a recommendation.
 
 The second layer is offered in one line and given when the human asks. The plan's `## Review`
@@ -412,7 +387,7 @@ an expectation stated beforehand: `— Run by the user <date> at <commit>: <comm
    fails only because the base moved, follow When only the base moved in step 2 instead.
 4. Mark the pull request ready with `roborepo delivery pr-ready` when it is still a draft and all of
    these hold: merge readiness passed, CI is green at the reviewed commit, and step 5's Validator
-   loop ended on a pass with no `blocking` or `actionable` `fix` findings, not at its cap. Otherwise leave it a draft and
+   loop ended at a clean pass, not at a pass limit. Otherwise leave it a draft and
    name the condition that failed. Approval is recorded on the plans branch, so this step pushes
    nothing to the feature branch and starts no CI run.
 5. Tell the user to merge the plan's pull request themselves, then run `/plan-close`. A pull
@@ -426,9 +401,11 @@ procedure in `references/resume-review.md`; do not restart steps 1–5.
 
 #### 6b. The human asks for changes or decides an escalation
 
-Record each request or decision as a finding, with the decision in the Decision Log.
+Record each request or decision as a finding, with the decision in the Decision Log. An answer to a
+held requirement ends the hold: update its existing finding and remove its Open Questions entry.
 
-- Within the requirements: fix it in this session as in step 5, then present again from step 6.
+- Within the requirements: fix it in this session as in step 5, counting Validator passes from 1,
+  then present again from step 6.
 - The human wants it done in a separate session: leave the plan in `review/` and tell them to run
   `/plan-execute` on it, then `/plan-review` again. Do not invoke either command yourself.
 

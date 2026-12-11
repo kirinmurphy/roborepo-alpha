@@ -53,6 +53,26 @@ The same repository found by several sources is one repository: identity comes f
 (or, without one, from the checkout), never from which source found it. Overlapping folders such as
 `~/projects` and `~/projects/app` therefore still produce one `app`.
 
+### Test and deleted repositories
+
+Auto-discovery sees agent sessions as well as dev servers, so it also sees the ones that tests start
+in throwaway folders. Those do not stay on Home:
+
+| Checkouts | What happens |
+| --- | --- |
+| All in a temporary folder (system temp or `~/.roborepo/scratch`) | Never added by auto-discovery, and removed if already listed |
+| All deleted, including a main checkout | Removed from the list at the next refresh; returns when something runs in the repository again |
+| Only linked worktrees were known, and they were deleted | Kept, because the main checkout may still exist |
+| On an unplugged drive or unmounted share | Kept |
+
+A missing checkout counts as deleted only when the nearest folder above it that still exists has
+visible contents and is not where drives are mounted (such as `/Volumes`). Otherwise it may only be
+unavailable, and the repository stays.
+
+This applies only to repositories auto-discovery found by itself. One you added as a folder, pinned,
+ignored, restored, or set up worktree cleanup for is kept. Runtime still lists what is running in a
+temporary folder while it runs.
+
 ### Manage repositories
 
 **Manage repositories** opens one dialog from Settings, Home's heading, the repo selector's **Manage Repos** row on Plans, Tokens, and Agents, and the empty states. Top to bottom it shows:
@@ -264,6 +284,11 @@ Each card combines a compact view of several domains:
 
 - **Workspace and Git** — every known main checkout and worktree is named by its branch when
   available. Dirty state, ahead/behind counts, and base-branch drift appear on the same row.
+- **Pull request and CI** — a worktree row, including a plan's, links its branch's pull request, with
+  GitHub's icon and color for draft, open, closed, or merged. Beside it, a yellow dot, red ✕, or green
+  check links to the CI checks. Home shows the open pull request, or the newest when none is open, and
+  re-reads them about once a minute while it is open, using your own `gh` sign-in. A plan without a
+  worktree row shows none, since nothing records its branch.
 - **Running application** — a checkout's promoted primary application is a clickable port. A host
   development server and a Compose-backed application behave the same here. Secondary ports and
   hosting diagnostics remain on Runtime.

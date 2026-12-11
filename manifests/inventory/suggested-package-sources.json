@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "repo": "https://github.com/cloudflare/security-audit-skill",
+      "description": "Cloudflare's security audit skill: security questions, focused reviews, and full codebase audits."
+    }
+  ]
+}

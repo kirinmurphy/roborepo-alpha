@@ -151,7 +151,7 @@ What a Local or Remote card shows:
 | Its source now points at another repo | "Its source now points at a different repo", and no **Update** |
 | Its source no longer offers it | "No longer offered by its source"; the installed copy keeps working |
 | Installed but can't be found | Under Needs Attention: "Can't be found", the reason, and **Remove** |
-| Another source's package with the same id is in use | Under Needs Attention: "Hidden by `<source>/<id>`" |
+| Another source's package with the same id is in use | Under Needs Attention: "Name conflict", which package is in use, and how to switch to this one |
 | Two sources offer the same id and none is installed | Under Needs Attention, one card per source: "Shares its id with …", and **Install** to choose that one |
 | On, but some of its pieces did not land | **Partly installed**; hover the badge for what is missing |
 | On, but something refuses one of its pieces, such as a harness's own skill of the same name | **Blocked**; hover the badge for the reason. RoboRepo leaves the harness's own skill alone |
@@ -181,8 +181,19 @@ the source's installed packages: each is turned off first, a Remote package's in
 deleted, and a Local folder's files are never touched.
 
 A Remote tab with no packages and no sources shows only a short note and **Add Skills from
-GitHub**. Until the workspace holds a skill, the Local tab shows three steps in place of the empty
-workspace card, each ticked off once done:
+GitHub**.
+
+Below the Remote tab's repos (or its note, on an unused tab), a **Suggested Skills** section lists
+GitHub repos RoboRepo suggests that you have not added, each with what it offers and an **Add**
+button.
+Add does what **Add Skills from GitHub** does with that repo's URL: the repo is fetched at its
+latest commit, and a repo with one package shows its install preview, then installs and turns on.
+Nothing is downloaded until you select Add. A failed add shows its error and keeps the
+suggestion; a suggestion you added leaves the section, and comes back as a suggestion if you
+remove the repo. The section is gone once every suggestion is added.
+
+Until the workspace holds a skill, the Local tab shows three steps in place of the empty workspace
+card, each ticked off once done:
 
 1. **Choose where to keep them.** **Choose a Folder** moves the workspace into a folder you pick
    (see [Moving the workspace](#moving-the-workspace)). A folder you sync or push to GitHub keeps
@@ -428,7 +439,8 @@ These default-allow behaviors cover the named workflow operations.
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |
 | `save-case-study` | `case-study save`. Creates one new file in the folder you set, from a draft in the scratch folder |
-| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update |
+| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update, or when it shares a shell call with a command that updates the base branch (`delivery update-main`, `delivery wrap-up`, `plans sync-base`) |
+| `run-post-merge-commands` | `delivery post-merge`. Claude asks, and Codex refuses, in the same case, and when it shares a shell call with any other command |
 
 `roborepo scratch` checks the folder name, writes only under `~/.roborepo/scratch/`, and prunes
 scratch folders past the store's bounds without a prompt. The guarded delivery commands validate their repository, branch, and head targets before acting.

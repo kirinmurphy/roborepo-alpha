@@ -77,7 +77,8 @@ being the message strings, so display and search keep working while the dialog, 
 generation read the structured form.
 
 Structural parsing skips fenced code blocks, so a sample heading or checkbox inside a fence never
-becomes a section, a task, or a `## Not tested` entry. Cross-plan relationship findings are appended
+becomes a section, a task, or a `## Not tested` or `## Post-merge checks` entry (one reader,
+`checkboxSection`, parses both). Cross-plan relationship findings are appended
 to a copy of each cached record's validation, never to the cached record itself, so a rescan reports
 each one once.
 
@@ -153,8 +154,8 @@ It runs from any checkout, inside one `mutateStore` operation, which it may re-r
    `depends_on` and `blocked_by` of unfinished plans;
 3. validates the content it will commit against the destination (`ready` and `completed` tolerate no
    findings, `active` and `review` tolerate `UNCONFIRMED_NOT_TESTED`, `active` alone also tolerates
-   `NOT_TESTED_UNEXPLAINED`, `archived` checks only its
-   own rules), refusing with the findings and a repair prompt;
+   `NOT_TESTED_UNEXPLAINED` and `POST_MERGE_CHECK_UNEXPLAINED`, `archived` checks only its own rules;
+   an open, explained post-merge check is a finding only in `completed`), refusing with the findings and a repair prompt;
 4. returns the old and new paths plus any cleared dependents for the store to commit, then returns six
    post-commit checks from `transition-checks.mjs`. The store refuses when any of those paths has
    uncommitted edits in the plans worktree.

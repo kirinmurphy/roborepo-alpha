@@ -177,8 +177,23 @@ const DEFS = {
   NOT_TESTED_UNEXPLAINED: {
     kind: "lifecycle",
     severity: "advisory",
-    message: ({ count, meta }) => `${count} Not tested entr${count === 1 ? "y has" : "ies have"} no reason or evidence: ${meta.entries.map((entry) => `"${excerptOf(entry.text)}"`).join("; ")}.`,
+    message: ({ count, meta }) => `${count} Not tested entr${count === 1 ? "y has" : "ies have"} no reason or evidence: ${quoted(meta.entries)}.`,
     resolution: "Run the check each open entry describes and check it off with its evidence after ` — `, or end the entry with `Needs a person: <why an agent cannot>` or `Blocked: <command> failed with <error>`. Give each checked entry the evidence that cleared it after ` — `.",
+  },
+  // Open post-merge checks are expected until the work lands, so only a completed plan reports them.
+  UNCONFIRMED_POST_MERGE_CHECK: {
+    kind: "lifecycle",
+    severity: "blocking",
+    message: ({ count, meta }) => `${count} post-merge check${count === 1 ? " is" : "s are"} not settled: ${quoted(meta.entries)}.`,
+    resolution: "Run each check against the landed base branch with `/plan-close` and check it off with the evidence after ` — `. A check that fails is a defect in landed work: fix it in a new pull request. Delete an entry only on the user's decision, with the reason recorded in the plan's `## Decision Log`.",
+  },
+  // `plans save` and a move into Active accept it. The completion preflight and the move into Review
+  // refuse it, and close refuses an entry checked off with no evidence.
+  POST_MERGE_CHECK_UNEXPLAINED: {
+    kind: "lifecycle",
+    severity: "advisory",
+    message: ({ count, meta }) => `${count} post-merge check${count === 1 ? " has" : "s have"} no reason or evidence: ${quoted(meta.entries)}.`,
+    resolution: "Give each open entry `Needs the merge: <why it cannot run before landing>`; a check that can run in the worktree is run now instead, or moves to `## Not tested`. Give each checked entry the evidence that cleared it after ` — `.",
   },
   MISSING_VERIFICATION: {
     kind: "lifecycle",
@@ -311,6 +326,10 @@ export function finding(code, { count, meta } = {}) {
   if (count !== undefined) resolved.count = count;
   if (meta !== undefined) resolved.meta = meta;
   return resolved;
+}
+
+function quoted(entries) {
+  return entries.map((entry) => `"${excerptOf(entry.text)}"`).join("; ");
 }
 
 // The start of an entry, enough for a reader to find it in the plan without repeating all of it.

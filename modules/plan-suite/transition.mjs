@@ -29,9 +29,10 @@ import { validateTransition } from "./transition-checks.mjs";
 // Findings a destination tolerates. Built work no test covers accumulates while a plan is worked, so
 // an open entry never blocks a move into Active or Review. Review is where each open entry must say
 // why an agent cannot clear it and each cleared one must carry evidence, so only Active tolerates an
-// entry that explains nothing: resuming work must not stall on it.
+// entry that explains nothing: resuming work must not stall on it. Post-merge checks follow the same
+// rule, except that an open, explained one is no finding at all before close.
 const TOLERATED = {
-  active: new Set(["UNCONFIRMED_NOT_TESTED", "NOT_TESTED_UNEXPLAINED"]),
+  active: new Set(["UNCONFIRMED_NOT_TESTED", "NOT_TESTED_UNEXPLAINED", "POST_MERGE_CHECK_UNEXPLAINED"]),
   review: new Set(["UNCONFIRMED_NOT_TESTED"]),
 };
 // Archiving is explicit termination, not a claim that the plan is sound, so only the archived

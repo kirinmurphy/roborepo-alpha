@@ -37,4 +37,16 @@ export function testCaptureV3Validation() {
     () => validateCaptureV3({ ...v3Record, intervening: { ...v3Record.intervening, unknown_field: 1 } }),
     /unknown capture intervening field/,
   );
+
+  // Counter, context size and model calls are optional: a record written before they existed has
+  // none of them and still validates, and a record may carry them as unknown.
+  const olderRecord = { ...v3Record, session: { model: "claude-test", assistant_turns: 4, tool_calls: 3, mcp_calls: 0, max_output_tokens: 90 } };
+  assert.deepEqual(validateCaptureV3(olderRecord), olderRecord, "a record without the counter fields is valid");
+  const measured = { ...olderRecord, counter: "a1b2c3", session: { ...olderRecord.session, model_calls: 4, context_tokens: 18_000 } };
+  assert.deepEqual(validateCaptureV3(measured), measured);
+  const unmeasured = { ...olderRecord, counter: null, session: { ...olderRecord.session, model_calls: 0, context_tokens: null } };
+  assert.deepEqual(validateCaptureV3(unmeasured), unmeasured);
+  assert.throws(() => validateCaptureV3({ ...measured, counter: 7 }), /counter must be a non-empty string/);
+  assert.throws(() => validateCaptureV3({ ...measured, session: { ...measured.session, context_tokens: -1 } }), /context_tokens must be a non-negative integer/);
+  assert.throws(() => validateCaptureV3({ ...measured, session: { ...measured.session, model_calls: 1.5 } }), /model_calls must be a non-negative integer/);
 }

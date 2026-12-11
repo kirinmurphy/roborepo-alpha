@@ -97,7 +97,9 @@ Load first: `technical-writing`, `test-harness`, `code-style`.
 10. Convert vague implementation phases into an executable sequence without prescribing incidental
     details that can safely be decided during development. `/plan-write` wrote the initial
     checklist; refine it here so `/plan-execute` can work it task by task.
-11. Ensure validation and acceptance criteria are concrete and testable.
+11. Ensure validation and acceptance criteria are concrete and testable. Move a check that needs the
+    landed base branch (an install from it, a deploy, a scheduled job) under `## Post-merge checks`,
+    with its `Needs the merge:` reason, as `/plan-write`'s `references/plan-schema.md` describes.
     When the session lists `case-study`, set the plan's `case_study` frontmatter unless the plan
     already has a `case_study` line. Use `write` when the plan's centre is a design decision between real
     alternatives that a reader outside the project could learn from: an architecture, a data model,

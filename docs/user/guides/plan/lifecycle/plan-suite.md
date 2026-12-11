@@ -283,17 +283,30 @@ a `note` never holds up the loop) and one of three classes, by consequence rathe
 | `base` | The base branch fails the same check | It is recorded as verification, and blocks nothing |
 
 The run never asks before fixing a `fix` finding. The loop repeats until a pass finds no `blocking`
-or `actionable` finding to fix, for at most eight passes. The cap limits passes only: the last pass's findings are fixed like
-any other's, and the run records that those fixes were not revalidated. The findings and the passes are recorded in the plan's `## Review` section. Then it runs the completion preflight
-(`roborepo plans preflight`), which checks that:
+or `actionable` finding to fix, within these rules:
 
-- no task outside `## Not tested` is unchecked;
+| When | What the run does |
+| --- | --- |
+| Eight passes have run (the soft limit) | Runs another only while the previous pass still found a `blocking` finding to fix |
+| Twelve passes have run (the hard ceiling) | Runs no more |
+| A limit ends the loop | Fixes the last pass's findings like any other's, and records which limit it was and that those fixes were not revalidated |
+| One requirement draws a `blocking` finding on three passes in a row | Holds it as an open question and carries on with everything else |
+
+You are asked about a held requirement once the loop ends. Until you answer, an active plan stays
+active, and a plan already in review stays in review with the finding open. The fix that follows your
+answer is validated again.
+
+The findings and the passes are recorded in the plan's `## Review` section. Then the run does the
+completion preflight (`roborepo plans preflight`), which checks that:
+
+- no task outside `## Not tested` and `## Post-merge checks` is unchecked;
 - `blocked_by` is empty;
 - the worktree has no uncommitted changes;
 - the feature branch has at least one commit of its own;
 - the plan passes the Review requirements. An open `## Not tested` entry is allowed only when it
-  says why an agent cannot clear it, and a cleared entry must carry its evidence; the refusal names
-  each entry that does neither.
+  says why an agent cannot clear it, an open `## Post-merge checks` entry only when it says why it
+  needs the merge, and a cleared entry must carry its evidence; the refusal names each entry that
+  does neither.
 
 If the loop has ended and the preflight passes, `/plan-execute` runs `roborepo plans submit`,
 which moves the plan to `review/`. That says the work is complete and checked, not that you
@@ -325,8 +338,8 @@ fixed and pushed again, up to three times per check; a check still failing after
 finished plan in `active/` instead of moving it to review, with the failure recorded as a blocker.
 When fixing review findings, the plan stays in `review/` and the blocker is reported. A failure the base branch has too, or a
 repository with no CI checks, is named in the report and never counted as passing. The pull request
-leaves draft only when CI passed at its head commit and the validator ended clean rather than at
-its pass limit. The report gives the pull request link, whether it is a draft or ready, whether it
+leaves draft only when CI passed at its head commit, the validator ended clean rather than at a pass
+limit, and no escalated question is open. The report gives the pull request link, whether it is a draft or ready, whether it
 merges cleanly, the CI result the wait reached, and how the reviewer answered the review request. An unfinished plan never waits for CI: it stays
 in `active/` and its branch is pushed. The merge
 only ever goes from the base into the plan's branch; merging the pull request stays yours. A
@@ -359,7 +372,9 @@ A new review runs these steps:
    records its findings in the plan's `## Review` section;
 5. fixes every `fix` finding in the same chat, code included, each in its own commit pushed as it
    lands, takes the full gate from CI's result at the fixed commit, and checks again until a pass
-   finds nothing to fix, for at most eight passes. A fixed finding reads
+   finds nothing to fix, under the same pass limits as `/plan-execute` (eight passes, extended to
+   twelve only while passes still find `blocking` defects; a requirement that keeps failing is
+   held as a decision for you while the rest is still checked). A fixed finding reads
    `- [x] … — fixed in review (<short commit>)`;
 6. records the Result as complete once findings and required manual checks are resolved, or pending
    while they remain open, confirms the pull request on GitHub shows the reviewed commit, asks its
@@ -455,27 +470,29 @@ approve again, showing only the resolved changes.
 ## `/plan-close`
 
 Closes one plan after you merge it, and refuses rather than closing on incomplete evidence. It
-accepts only a plan in `review/`. In order, it:
+closes only a plan in `review/`. In order, it:
 
-1. runs the repository's test command and stops on a failure;
-2. checks every claim in the plan against the code;
-3. decides complete, incomplete, blocked, superseded, or abandoned; a superseded or abandoned plan
-   is handed to `/plan-archive`;
+1. updates the local base branch with `roborepo delivery update-main`, then runs the repo's post-merge
+   commands with `roborepo delivery post-merge --plan <id>`, so every later check sees the merged
+   work installed. If the merge changed agent permissions or hooks, Claude asks you first, and Codex
+   gives you the command to run;
+2. runs the repository's test command and stops on a failure;
+3. checks every claim in the plan against the code and decides complete, incomplete, blocked,
+   superseded, or abandoned; a superseded or abandoned plan is handed to `/plan-archive`;
 4. refuses while any `## Not tested` entry is unchecked, and sends you to `/plan-review`, which
    settles it; close never runs or checks off an entry itself;
 5. refuses unless your approval is fresh for the landed branch tip;
 6. refuses until the work has landed in the base branch, including after a squash or rebase merge,
    with `roborepo plans landed <plan>`;
-7. saves the completion summary and a Verification section, including the absorbing commit as
+7. settles every `## Post-merge checks` entry (see Post-merge Checks), and refuses while one is open;
+8. saves the completion summary and a Verification section, including the absorbing commit as
    `- Absorbing commit: <full commit id>`, then runs `roborepo plans close`, which rechecks approval
    and landing, clears `next_action`, and commits the move to `completed/`;
-8. after that commit succeeds, wraps up with `roborepo delivery wrap-up --plan <id>`, the same
-   command `/quick-change-close` runs: it rechecks landing and CI, runs the repo's post-merge
-   commands, stops the dev servers still running in the worktree, deletes the plan's branch on the
-   remote, and removes the worktree and local branch without a recovery copy when preservation is
-   proven. Files Git never tracked move to a scratch folder deleted 14 days after its last change;
+9. after that commit succeeds, wraps up with `roborepo delivery wrap-up --plan <id>`, the same
+   command `/quick-change-close` runs: it rechecks landing and CI, stops the dev servers still running
+   in the worktree, deletes the plan's branch on the remote, and removes the worktree and local branch
+   without a recovery copy when preservation is proven. Files Git never tracked move to a scratch folder deleted 14 days after its last change;
    tracked edits that never reached the base keep the worktree;
-9. names the plans that depended on this one, with the prompt for each that can start;
 10. with the case-study skill turned on, writes a case study about each plan marked
     `case_study: write` and saves it in the folder you set. See [Case studies](#case-studies).
 
@@ -489,14 +506,14 @@ scan runs. Reusing landing evidence never skips the test run or your approval.
 If the close commit fails, `/plan-close` reports that closure is not durable and skips the wrap-up.
 It never merges, never synchronizes base into the branch, and never pushes a code branch.
 
-Step 8 stops only processes listening on a port whose working directory is inside the plan's
+Step 9 stops only processes listening on a port whose working directory is inside the plan's
 linked worktree. It never touches the main checkout, agent sessions, shells, or editors, and it
 sends `SIGTERM` only: a server that ignores it is reported, not killed, and keeps the worktree. You
 can stop them yourself with `roborepo plans stop-servers <plan>`; add `--dry-run` to list without
 stopping.
 
-A wrap-up failure leaves closure durable. An already-completed retry reruns the wrap-up without
-another closure commit; each step whose work is done reports `skipped`. Pending legacy recovery
+A wrap-up failure leaves closure durable. An already-completed retry reruns the post-merge commands
+and the wrap-up without another closure commit; each wrap-up step whose work is done reports `skipped`. Pending legacy recovery
 copies are named with `roborepo git worktrees legacy-recovery` for a separate review. See
 [worktree cleanup](../../../reference/repositories.md#worktree-states-and-cleanup) for the removal
 guards, and the [CLI reference](../../../reference/roborepo-cli.md) for each wrap-up step.
@@ -587,6 +604,35 @@ a checked entry with no evidence, does: `roborepo plans submit` refuses and name
 is settled before you approve, and `/plan-close` refuses to close a plan while any entry is
 unchecked.
 
+## Post-merge Checks
+
+Some checks only mean something once the work is on the base branch: an install from it, a deploy, a
+scheduled job. A plan can list them in an optional `## Post-merge checks` section:
+
+```markdown
+## Post-merge checks
+
+- [ ] A fresh Claude session runs `roborepo config status` without a permission prompt. Expected: no
+      prompt. Needs the merge: `roborepo update` installs the new allow rule from the merged base.
+```
+
+| | `## Not tested` | `## Post-merge checks` |
+| --- | --- | --- |
+| Holds | Built work no test covers | Checks that need the landed base branch |
+| An open entry must say | Why an agent cannot clear it | Why it needs the merge |
+| Settled by | `/plan-review`, before you approve | `/plan-close`, after you merge |
+| Holds up approval | Yes | No; the review only shows you the list |
+
+Any plan command can add an entry. `roborepo plans submit` refuses one that gives no
+`Needs the merge:` reason, and the review checks that the reason is true: a check that could run
+before the merge is run then.
+
+At close, the agent runs what it can and records the evidence, and asks you about checks only you can
+judge. It asks for your explicit yes before an action that deletes data or cannot be undone. A check
+that fails is a defect in merged work: the plan stays in `review/` until a new pull request fixes it.
+A check that must wait, such as a count over three days, holds the close until then. You can also
+decide to remove an entry, with the reason in the plan's `## Decision Log`.
+
 ## Paired Skills
 
 Suite commands load helper skills, each from its own package. The suite declares which ones it needs:
@@ -599,8 +645,8 @@ Suite commands load helper skills, each from its own package. The suite declares
 `implementation-review` holds the review rubric that `/plan-execute`, `/plan-review`, and
 `/plan-close` share. It has no toggle or command of its own: the Agents page lists it under
 **Included Packages** when you open the Development Planning Lifecycle card's Dependencies.
-`merged-pr-wrapup` is the same kind of package: the post-merge cleanup `/plan-close` and
-`/quick-change-close` share.
+`merged-pr-wrapup` is the same kind of package: the post-merge steps and cleanup
+`/plan-close` and `/quick-change-close` share.
 
 Each command loads its helper skills at fixed
 points: before its first step, or at a named step when that step's stated condition holds:
@@ -611,7 +657,7 @@ points: before its first step, or at a named step when that step's stated condit
 | `/plan-promote` | `technical-writing`, `test-harness`, `code-style` | — |
 | `/plan-execute` | `implementation-review`, `test-harness`, `code-style`, `feature-verification` | — |
 | `/plan-review` | `implementation-review`, `test-harness`, `code-style` | `technical-writing`, when a fix edits requirements, design, or explanatory prose |
-| `/plan-close` | `implementation-review`, `test-harness`, `technical-writing` | `merged-pr-wrapup`, when wrapping up the worktree; `case-study`, at the last step, when the session lists it |
+| `/plan-close` | `implementation-review`, `test-harness`, `technical-writing`, `merged-pr-wrapup` | `case-study`, at the last step, when the session lists it |
 | `/plan-archive` | `technical-writing` | — |
 
 Each command's `SKILL.md` opens its workflow with a `Load first` line naming the first column, and

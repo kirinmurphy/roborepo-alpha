@@ -333,9 +333,11 @@ function buildPlanRecord(repository, absolutePath, relativePath, stat, projectNa
       gitLastChangedAt: git.lastChangedAt,
       taskCounts: parsed.taskCounts,
       // Unchecked `## Not tested` entries, which are tasks too but are not implementation work: one
-      // that gives its reason may reach review open. `taskCounts.remaining` minus this is the work
-      // still open.
+      // that gives its reason may reach review open. `taskCounts.remaining` minus this and
+      // `postMergeOpen` is the work still open.
       notTestedOpen: parsed.notTested.unchecked,
+      // Unchecked `## Post-merge checks` entries, tasks that only /plan-close can settle.
+      postMergeOpen: parsed.postMerge.unchecked,
       // The outcome recorded in `## Review`, kept apart from task progress: open findings and the
       // recorded decision. Whether an approval is still fresh needs Git and is checked at close.
       qa: qaSummary(parsed.review),
@@ -390,7 +392,8 @@ export function parsePlanMarkdown(markdown, context = {}) {
     title,
     headings,
     tasks,
-    notTested: notTestedEntries(headings, tasks, lines),
+    notTested: checkboxSection("not tested", headings, tasks, lines),
+    postMerge: checkboxSection("post-merge checks", headings, tasks, lines),
     review: reviewRecord(headings, tasks, lines),
     taskCounts: {
       total: tasks.length,
@@ -400,15 +403,16 @@ export function parsePlanMarkdown(markdown, context = {}) {
   };
 }
 
-// The checkboxes under a `## Not tested` heading: built work no test covers. The section runs to the
-// next heading at the same or a shallower depth, so sub-headings inside it stay part of it. Only a
-// literal top-level `## Not tested` counts: prose headings that merely discuss the section, such as
-// ``### `## Not tested` ``, must not turn their examples into entries.
+// The checkboxes under the level-2 heading `name` (lowercase): `## Not tested` holds built work no
+// test covers, `## Post-merge checks` what can only be checked once the work has landed. The section
+// runs to the next heading at the same or a shallower depth, so sub-headings inside it stay part of
+// it. Only the literal level-2 heading counts: prose headings that merely discuss the section, such
+// as ``### `## Not tested` ``, must not turn their examples into entries.
 //
 // An entry's `text` is the whole entry, wrapped lines included: the reason an open entry ends with,
 // or the evidence a cleared one carries, usually sits on a continuation line.
-function notTestedEntries(headings, tasks, lines) {
-  const index = headings.findIndex((heading) => heading.depth === 2 && heading.text.toLowerCase() === "not tested");
+function checkboxSection(name, headings, tasks, lines) {
+  const index = headings.findIndex((heading) => heading.depth === 2 && heading.text.toLowerCase() === name);
   if (index === -1) return { present: false, entries: [], unchecked: 0 };
   const start = headings[index];
   const next = headings.slice(index + 1).find((heading) => heading.depth <= start.depth);
@@ -810,6 +814,7 @@ function emptyParsed(code) {
     tasks: [],
     taskCounts: { total: 0, complete: 0, remaining: 0 },
     notTested: { present: false, entries: [], unchecked: 0 },
+    postMerge: { present: false, entries: [], unchecked: 0 },
     review: { present: false, findings: { open: 0, total: 0 }, result: null, approval: null },
   };
 }

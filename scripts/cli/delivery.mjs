@@ -3,6 +3,7 @@ import { readBodyFile } from "./guarded-file.mjs";
 import { STATE_ROOT } from "./roots.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 import { formatUpdateMain, updateMain } from "../../modules/delivery/update-main.mjs";
+import { formatPostMerge, postMerge } from "../../modules/delivery/post-merge-commands.mjs";
 import { formatWrapUp, wrapUp } from "../../modules/delivery/wrap-up.mjs";
 
 const UPDATE_MAIN_USAGE = "Usage: roborepo delivery update-main [<remote>] [--base <branch>] [--json]";
@@ -47,8 +48,7 @@ async function updateMainCommand(args) {
 
 const WRAP_UP_USAGE = "Usage: roborepo delivery wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]";
 
-// Prints each repo post-merge command to stderr before it runs, then one report. Exits 1 when any
-// step refused or failed.
+// Prints one report. Exits 1 when any step refused or failed.
 async function wrapUpCommand(args) {
   const json = args.includes("--json");
   try {
@@ -61,9 +61,34 @@ async function wrapUpCommand(args) {
       remote: options.remote ?? "origin",
       base: options.base ?? null,
       dryRun: Boolean(options["dry-run"]),
-      deps: { onCommandStart: (command) => console.error(`Running post-merge command "${command.name}": ${command.argv.join(" ")}`) },
     });
     console.log(json ? JSON.stringify(report, null, 2) : formatWrapUp(report));
+    if (!report.ok) process.exitCode = 1;
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
+const POST_MERGE_USAGE = "Usage: roborepo delivery post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json]";
+
+// Prints each repo post-merge command to stderr before it runs, then one report. Exits 1 when any
+// step refused or failed.
+async function postMergeCommand(args) {
+  const json = args.includes("--json");
+  try {
+    const { options, positional } = parseOptions(args, { values: ["branch", "plan", "remote", "base"], flags: ["json"] }, POST_MERGE_USAGE);
+    if (positional.length > 0 || Boolean(options.branch) === Boolean(options.plan)) throw new Error(POST_MERGE_USAGE);
+    const report = await postMerge({
+      cwd: process.cwd(),
+      branch: options.branch ?? null,
+      plan: options.plan ?? null,
+      remote: options.remote ?? "origin",
+      base: options.base ?? null,
+      deps: { onCommandStart: (command) => console.error(`Running post-merge command "${command.name}": ${command.argv.join(" ")}`) },
+    });
+    console.log(json ? JSON.stringify(report, null, 2) : formatPostMerge(report));
     if (!report.ok) process.exitCode = 1;
   } catch (error) {
     if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
@@ -95,6 +120,7 @@ async function worktreeCommand(args) {
 export async function deliveryCommand(argv) {
   const [operation, value, ...extra] = argv;
   if (operation === "update-main") return updateMainCommand(argv.slice(1));
+  if (operation === "post-merge") return postMergeCommand(argv.slice(1));
   if (operation === "wrap-up") return wrapUpCommand(argv.slice(1));
   if (operation === "worktree") return worktreeCommand(argv.slice(1));
   try {
@@ -105,7 +131,7 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.

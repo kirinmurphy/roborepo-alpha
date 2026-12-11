@@ -20,7 +20,9 @@ How telemetry is built, for people changing it. User-facing behavior is in
 ## Analytics Correctness
 
 The analysis is one pipeline: `analyzeTelemetry()` normalizes events into observations, keeps one
-representative row per operation (`canonicalFlowRows`), derives spikes, loops, read warnings and
+representative row per operation (`canonicalFlowRows`), assigns each row to a counter and recomputes
+its delta (`withCounterDeltas`, which also splits the delta by usage kind as `delta_usage` and into
+re-read, new and output as `delta_parts`, and counts its model calls as `delta_calls`), derives spikes, loops, read warnings and
 tool costs from those rows, then always builds the conditions report from the same findings. There
 is no second "legacy" rollup. Sessions are identified by `[harness, session_id]` everywhere; a bare
 `session_id` is never a key, because providers reuse ids across harnesses.
@@ -45,6 +47,97 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | Shell results group by the command behind them, never by shell tool name; only shell tools are classified | `linkShellResultCategories` in `telemetry-analyze.mjs`; `SHELL_TOOL_NAMES`/`shellOperation` in `telemetry-classify.mjs` | `telemetry-shell-groups-check`, `telemetry-classify-check` |
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-capture-signals-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
 | The demo must not confound the intervention with repo or model | `telemetry-conditions-demo.mjs` | `telemetry-conditions-presentation-check` |
+| A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts, a transcript that moves) |
+| A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition`, `compareAcrossMarker`, `compareCohorts` | `telemetry-detector-rules-check`, `telemetry-token-report-check`, `telemetry-compare-check` (each filtered mid-session) |
+| A model call is counted only for a real response: not for a notice Claude Code writes itself, nor a Codex usage event that repeats the last total | `countModelResponse`, `applyCodexEntry` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-correctness-check` |
+| A model response counts once, however many transcript entries repeat its usage | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-capture-v3-check`, `telemetry-correctness-check` (a response split across captures) |
+| A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
+| Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
+| A spike cause is named only from a measured size, of the tool result or of the prompt | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
+| A capture's split is taken within its own counter and never exceeds its delta | `splitDelta` in `telemetry-analysis/counters.mjs` | `telemetry-token-report-check` |
+
+### Counters and recomputed deltas
+
+A counter is one cumulative token total, read from one transcript. A session normally has one. A
+session that starts a subagent has one per agent, because each agent writes its own transcript and
+its captures arrive under the parent's session id.
+
+Capture keeps its transcript cursor and its delta cursor per session and transcript, and stamps each
+record with `counter`, a hash of the transcript's file name. The folder is left out on purpose: Claude
+Code moves a session's transcripts when the session enters a worktree, and the moved file has to
+continue its counter. Records written before that carry no label, and
+their stored deltas subtract across counters, so the report and every comparison
+(`compareAcrossMarker`, `compareCohorts`) recompute deltas before reading one. All three do
+it on one row per operation and before any model, repo or cohort filter: recomputing after a filter
+would hand the usage of the dropped rows to the next kept one. For each
+session, in timestamp order with spool position breaking ties, `withCounterDeltas` places every
+token-bearing row:
+
+| Row | Counter it joins |
+| --- | --- |
+| Has a `counter` already seen in this session | That counter |
+| Has a `counter` not yet seen | The unlabelled counter whose last total is the largest one not above the row's total, which takes the label. If none fits, a new counter |
+| Has no `counter` | The counter whose last total is the largest one not above the row's total. If none fits, a new counter |
+
+A row's delta is its total minus its counter's previous total. The first row on a counter has a delta
+equal to its total, less the starting total described under Known limits. The second table row keeps one
+transcript captured before and after labelling as one counter.
+
+Counters are numbered within the session, and the first is the session's own: its startup context is the
+session's. When every capture in the session names its counter, they are numbered by each one's earliest
+capture, including captures that are not kept as rows, so a subagent that finishes inside its parent's first
+tool call does not come first. Otherwise they are numbered in the order the rows reach them. Only schema 3
+captures count as evidence for either.
+
+Known limits:
+
+- Placing an unlabelled row by its total can pick the wrong counter once a subagent's total passes
+  its parent's. A labelled row does not depend on the comparison.
+- The spool drops its oldest lines when full, and a report can cover a time window, so a counter's
+  first row may not be its first capture. A labelled counter therefore starts from the total that stood
+  before its earliest capture in the evidence: that capture's total minus the delta stored with it.
+  The earliest capture need not be a row, because one row per operation keeps the capture after a tool
+  ran and drops the one before it, which often saw the growth. Without this rule, every session cut by
+  a trim would open with a spike the size of its whole total.
+- A session's first unlabelled row uses its own stored delta the same way. When an unlabelled session
+  opens with a tool call, the growth its dropped capture saw is not counted.
+- An unlabelled row that opens a later counter has no usable stored delta, so its delta is its
+  total. When a cut starts on an unlabelled subagent row, the parent's next row can also join the
+  subagent's counter. Both affect only sessions recorded before counters were labelled.
+- A labelled row whose stored delta is itself its whole total still opens its counter with that
+  delta. This happens to the first capture after counters began to be labelled, when the same
+  transcript's earlier rows are trimmed or outside the report's window.
+- A session running across the upgrade starts with fresh cursors, so its next capture reads the
+  transcript from the start. Analysis joins that capture to the transcript's earlier counter. For
+  Claude Code the earlier totals counted a response once per entry, so the corrected total is lower:
+  when it falls below the last stored one, the capture opens a second counter and the session counts
+  twice.
+- A counter whose total dips, as when two hooks overlap and write out of order, counts the dip again in
+  its next delta. Keeping the highest total instead would misread a transcript that was rewritten.
+- A capture holds a read file's path but no line range, so 8 reads in a row of different parts of one
+  file count as a loop.
+- When a time window or a trim cuts a session so that a subagent's first capture is the earliest one
+  left, that subagent's startup context is reported as the session's.
+- Loops are found per session, not per counter, and after a model or repo filter. Agents that each run
+  the same command in turn can add up to a loop, another agent's calls can break one up, and a filter
+  can hide the call that ended a run.
+- Tool-call counts written before counters were labelled were rebuilt at every switch between
+  counters and cannot be repaired, so `tokens_per_tool_call` is null for a session with several
+  counters and any unlabelled row.
+
+### Responses counted once
+
+Claude Code writes one model response as several transcript entries sharing a message id, each
+repeating the response's usage. `transcriptStats` (`scripts/harnesses/transcript-parse.mjs`)
+counts each response once: a later entry of the same id replaces the usage the earlier one added,
+and the cursor carries that usage so a response split across two captures still counts once.
+
+`rollupSessions` (`telemetry-analysis/sessions.mjs`) reads each counter's peak row: a session's total
+and token split are sums over its counters, and its startup context is the first non-zero context
+size on the counter that appeared first, or unknown when a filter leaves that counter out. `tokenComposition` adds up each row's own growth instead,
+because a peak also holds the usage of rows that a filter or time window left out.
+
+### Scenario matrix
 
 `telemetry-conditions-matrix-check.mjs` enumerates 2,850 deterministic scenarios. It is exhaustive
 for these small input spaces, not for all telemetry records or browser states:
@@ -238,7 +331,8 @@ every 5 seconds. See `docs/internal/portal-architecture.md` for the shared porta
   cohort-scoped. `repository` is the shared Portal scope: a `urlKey`, or `_other` for activity no
   listed repository claims; an unresolvable value answers `404 REPOSITORY_SCOPE_UNAVAILABLE`.
   Response includes `available_harnesses`/`available_models`/`available_metrics`, window-scoped
-  `markers`, `experiments`, `testing_efficiency`, `cohort` (present when a model or repository scope
+  `markers`, `experiments`, `testing_efficiency`, `composition` and `startup_context` (where tokens
+  go), `cohort` (present when a model or repository scope
   is active), and `marker_comparison` (present when `marker_id` resolves).
 - `GET /api/session?id=&harness=&finding=` — bridges a flagged event to its transcript, plus
   `spool_context` (model history, config snapshot, phase timeline, operation totals, outcome, nearby
