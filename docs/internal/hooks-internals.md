@@ -69,8 +69,9 @@ throw is caught only where a simple command is judged: around `classifyPush` in 
 and around each Git-reading judgment in `judgeCommand`. There `gitReadFailed` turns it into that
 command's answer (deny with a retry for a timeout or kill, ask quoting the error otherwise), joined
 to the rest through `stricter()`, so a deny found elsewhere in the command survives. `classifyPush`
-keeps a deny that needs no read (a refspec naming a fixed protected name) before rethrowing. The
-first timeout or kill is remembered for the rest of the decision (`stalledGit`, cleared by
+keeps a deny that needs no read (a refspec naming a fixed protected name) before rethrowing. A read
+that times out inside a repository runs once more (`TIMEOUT_RETRIES`) before it counts as stalled.
+The first stall or kill is remembered for the rest of the decision (`stalledGit`, cleared by
 `decide()`), and later reads inside a repository throw it without running Git; error exits are not
 remembered.
 

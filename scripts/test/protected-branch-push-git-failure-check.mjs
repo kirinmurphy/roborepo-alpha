@@ -103,6 +103,9 @@ fs.writeFileSync(oversized, Buffer.alloc(70 * 1024 * 1024, "a"));
 fs.writeFileSync(path.join(fakeDir, "git"), `#!/bin/sh
 case "$GIT_FAKE" in
   sleep) exec sleep 6 ;;
+  sleep-once)
+    # Only the first call stalls, as on a computer that is busy for a moment.
+    if [ ! -e "$GIT_FAKE_COUNTER" ]; then : > "$GIT_FAKE_COUNTER"; exec sleep 6; fi ;;
   fail) exit 128 ;;
   nth)
     n=$(($(cat "$GIT_FAKE_COUNTER") + 1))
@@ -149,7 +152,8 @@ function decideCodex(command, { cwd = onMain, env = {} } = {}) {
 }
 
 // ━━ A Git that does not answer in time ━━
-// Each case waits out the 3-second limit once, so these stay few.
+// A read that times out runs once more before it counts, so each case waits out the 3-second limit
+// twice; these stay few.
 const sleeping = withFake("sleep");
 for (const [command, cwd] of [
   ["git push", onMain],
@@ -163,8 +167,16 @@ for (const [command, cwd] of [
   const { decision, reason } = answer(command, { cwd, env: sleeping });
   assert.equal(decision, "deny", `stalled Git denies: ${command}`);
   assert.match(reason, /again/, `the stalled-Git deny asks for a retry: ${command}`);
-  // After the first timeout the decision runs no more Git.
-  assert.ok(Date.now() - started < 6000, `one stalled read costs one timeout, not one per read: ${command}`);
+  // Once a read has stalled twice, the decision runs no more Git.
+  assert.ok(Date.now() - started < 9000, `one stalled read costs two timeouts, not two per read: ${command}`);
+}
+// A Git that stalls once and then answers gets the answer a working Git gets, with no retry asked of anyone.
+const stallOnce = path.join(tmp, "stalled-once");
+for (const [command, cwd, expected] of [["git push origin topic", onTopic, "allow"], ["git merge side", onMain, "deny"], ["rm f", onTopic, "defer"]]) {
+  fs.rmSync(stallOnce, { force: true });
+  const { decision, reason } = answer(command, { cwd, env: withFake("sleep-once", { GIT_FAKE_COUNTER: stallOnce }) });
+  assert.equal(decision, expected, `Git that stalls once: ${command}`);
+  assert.doesNotMatch(reason, /could not read Git/, `Git that stalls once is read again, not refused: ${command}`);
 }
 // Outside any repository a stalled Git changes nothing.
 for (const command of ["rm f", "git merge side", "git checkout side"]) {

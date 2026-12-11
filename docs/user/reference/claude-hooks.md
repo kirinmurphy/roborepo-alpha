@@ -150,7 +150,8 @@ guessing that no protected branch is involved:
 
 | Git read | Result |
 | --- | --- |
-| Timed out or was killed | Denied, with a message to run the same command again, and to stop and tell you if it is refused twice. Nobody is prompted; a busy computer usually answers on the retry. After the first timeout the hook runs no more Git for that command |
+| Timed out | Read once more first, so a momentary stall passes with no change. If it times out again: denied, with a message to run the same command again, and to stop and tell you if it is refused twice. Nobody is prompted. After that the hook runs no more Git for that command, so a stall costs about 6 seconds |
+| Was killed | Denied, as for a second timeout |
 | Failed otherwise: an unexpected error, a repo Git refuses to read (a broken config, another user's repo), output too large, or no `git` on `PATH` | Asks, quoting Git's error (Codex: denied) |
 
 Git saying it found nothing is not a failure: a missing config key or branch, a detached `HEAD`, a

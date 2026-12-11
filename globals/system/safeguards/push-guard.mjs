@@ -23,7 +23,8 @@ import path from 'node:path'
 // asks. A shortened long option counts as the full one, as Git reads it.
 //
 // It reads branches through Git. A Git read that fails inside a repository stops the command rather
-// than passing it: a timeout denies and asks for a retry, any other failure asks (see git() and
+// than passing it: a read that times out runs once more, then denies and asks the agent to run the
+// command again; any other failure asks (see git() and
 // gitReadFailed). Git saying it found nothing, or a folder outside any repository, is no failure.
 //
 // A push that has a safe form needing no approval is denied with that form instead of asking: one the
@@ -465,6 +466,10 @@ let stalledGit = null
 // Messages and exit statuses with which Git says it found nothing, rather than that it failed.
 const NOTHING_FOUND = /not a git repository|must be run in a work tree|cannot use bare repository|No such ref/
 
+// How often a read that timed out inside a repository runs again before it counts as stalled: a
+// momentary stall then passes with no deny, at the cost of a second 3-second wait when it does not.
+const TIMEOUT_RETRIES = 1
+
 // Git's output without its final line break (a remote address can end in a space that matters), or ''
 // when Git found nothing. `emptyStatus` is the exit with which this command says so: 1 for most, 2 for
 // `git remote get-url`, null for a command that has none. Any other failure throws GitReadFailure,
@@ -474,33 +479,42 @@ function git(cwd, args, { emptyStatus = 1 } = {}) {
     if (!fs.existsSync(cwd) || !inRepository(cwd)) return ''
     throw stalledGit
   }
-  try {
-    return execFileSync('git', args, {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 3000,
-      maxBuffer: 64 * 1024 * 1024,
-      // Git's messages are matched in English.
-      env: { ...process.env, LC_ALL: 'C' },
-    }).replace(/\n$/, '')
-  } catch (error) {
-    if (emptyStatus !== null && error.status === emptyStatus) return ''
-    const message = String(error.stderr ?? '').trim()
-    if (typeof error.status === 'number' && NOTHING_FOUND.test(message)) return ''
-    // Node reports ENOENT both for a folder that does not exist yet and for a missing `git`.
-    if (!fs.existsSync(cwd) || !inRepository(cwd)) return ''
-    // Output past the buffer also arrives with a signal, but a retry gives the same overflow.
-    const stalled = error.code === 'ETIMEDOUT' || (Boolean(error.signal) && error.code !== 'ENOBUFS')
-    const detail = error.code === 'ETIMEDOUT' ? 'did not answer within 3 seconds'
-      : error.code === 'ENOBUFS' ? 'printed more than this hook reads'
-        : error.signal ? `was stopped by ${error.signal}`
-          : typeof error.status === 'number' ? `failed with exit ${error.status}${message ? `: ${message.split('\n')[0]}` : ''}`
-            : `could not run (${error.code ?? error.message})`
-    const failure = new GitReadFailure(args, detail, stalled)
-    if (stalled) stalledGit = failure
-    throw failure
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return execFileSync('git', args, {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 3000,
+        maxBuffer: 64 * 1024 * 1024,
+        // Git's messages are matched in English.
+        env: { ...process.env, LC_ALL: 'C' },
+      }).replace(/\n$/, '')
+    } catch (error) {
+      if (emptyStatus !== null && error.status === emptyStatus) return ''
+      const message = String(error.stderr ?? '').trim()
+      if (typeof error.status === 'number' && NOTHING_FOUND.test(message)) return ''
+      // Node reports ENOENT both for a folder that does not exist yet and for a missing `git`.
+      if (!fs.existsSync(cwd) || !inRepository(cwd)) return ''
+      if (error.code === 'ETIMEDOUT' && attempt < TIMEOUT_RETRIES) continue
+      throw readFailure(args, error, message, attempt + 1)
+    }
   }
+}
+
+// The GitReadFailure for a read that failed inside a repository, remembered in stalledGit when it timed
+// out or was killed. `attempts` is how many times it ran.
+function readFailure(args, error, message, attempts) {
+  // Output past the buffer also arrives with a signal, but a retry gives the same overflow.
+  const stalled = error.code === 'ETIMEDOUT' || (Boolean(error.signal) && error.code !== 'ENOBUFS')
+  const detail = error.code === 'ETIMEDOUT' ? `did not answer within 3 seconds${attempts > 1 ? `, ${attempts} times` : ''}`
+    : error.code === 'ENOBUFS' ? 'printed more than this hook reads'
+      : error.signal ? `was stopped by ${error.signal}`
+        : typeof error.status === 'number' ? `failed with exit ${error.status}${message ? `: ${message.split('\n')[0]}` : ''}`
+          : `could not run (${error.code ?? error.message})`
+  const failure = new GitReadFailure(args, detail, stalled)
+  if (stalled) stalledGit = failure
+  return failure
 }
 
 // Whether `cwd` lies in a repository, read from the files alone so it needs no Git: a `.git` entry in it
