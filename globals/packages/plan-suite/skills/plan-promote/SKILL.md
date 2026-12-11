@@ -97,7 +97,9 @@ Load first: `technical-writing`, `test-harness`, `code-style`.
 10. Convert vague implementation phases into an executable sequence without prescribing incidental
     details that can safely be decided during development. `/plan-write` wrote the initial
     checklist; refine it here so `/plan-execute` can work it task by task.
-11. Ensure validation and acceptance criteria are concrete and testable.
+11. Ensure validation and acceptance criteria are concrete and testable. Move a check that needs the
+    landed base branch (an install from it, a deploy, a scheduled job) under `## Post-merge checks`,
+    with its `Needs the merge:` reason, as `/plan-write`'s `references/plan-schema.md` describes.
 12. Run `roborepo plans validate <plan> --json` again for the selected plan's current path and
     resolve its findings. The initial validation does not replace this check after edits.
     Then confirm the repository consistency checks no command makes — referenced paths, commands,

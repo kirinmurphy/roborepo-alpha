@@ -203,15 +203,22 @@ function ansiCEscape(text, i) {
 // Expansion is not performed; a word that still holds $ or a backtick is reported so the caller can
 // decline to classify it. Each word list carries `expands`: per word, whether a $ or backtick in it
 // sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand).
-function splitCommands(text, { parens = false } = {}) {
+// With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
+// carries the text of its here-strings as `hereStrings`. A quoted or escaped `<` or `>` is text.
+function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   const commands = []
   let words = []
   let expands = []
   let word = null
   let expanding = false
   let quote = null
+  let redirect = null // the operator whose target is the next word
+  let hereStrings = []
   const endWord = () => {
-    if (word !== null) {
+    if (word !== null && redirect) {
+      if (redirect === '<<<') hereStrings.push(word)
+      redirect = null
+    } else if (word !== null) {
       words.push(word)
       expands.push(expanding)
     }
@@ -220,9 +227,11 @@ function splitCommands(text, { parens = false } = {}) {
   }
   const endCommand = () => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { expands }))
+    if (words.length) commands.push(Object.assign(words, { expands }, dropRedirects ? { hereStrings } : {}))
     words = []
     expands = []
+    redirect = null
+    hereStrings = []
   }
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
@@ -257,7 +266,13 @@ function splitCommands(text, { parens = false } = {}) {
       i += 1
     } else if (ch === '\\' && i + 1 < text.length) {
       word = (word ?? '') + text[++i]
-    } else if (ch === '&' && word !== null && /[<>]$/.test(word)) {
+    } else if (dropRedirects && (ch === '<' || ch === '>')) {
+      // `2>` and `{fd}>` name the descriptor, which is no argument.
+      if (/^(?:\d+|\{\w+\})$/.test(word ?? '')) word = null
+      endWord()
+      redirect = /^(?:<<<|<<-?|<>|>>|[<>])/.exec(text.slice(i, i + 3))[0]
+      i += redirect.length - 1
+    } else if (!dropRedirects && ch === '&' && word !== null && /[<>]$/.test(word)) {
       word += ch // `2>&1`: a redirection, not a separator
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
       endCommand()
@@ -2392,10 +2407,11 @@ function quotesClose(text) {
 }
 
 // --- Applying a permission policy nobody approved --------------------------------------------
-// `roborepo update` runs outside the sandbox and installs the permission policy from the
-// application folder: the manifest, the modules hooks import, and the hooks' own source. In a
+// `roborepo update`, and `roborepo delivery post-merge` in a repo whose post-merge commands include it
+// (RoboRepo's own), run outside the sandbox and install the permission policy from the application
+// folder: the manifest, the modules hooks import, and the hooks' own source. In a
 // development install that folder is a checkout agents edit, so an agent could edit the policy and
-// apply it itself. Agents may run update without a prompt, so after a merge it brings everything up
+// apply it itself. Agents may run both without a prompt, so after a merge they bring everything up
 // to date; this asks first only when the policy in the application folder differs from the one
 // the last update applied, which the snapshot records file by file. A merge that leaves the policy
 // alone needs no prompt; one that changes it, or an agent's own edit, does.
@@ -2405,6 +2421,12 @@ function quotesClose(text) {
 // cannot reach the state root anyway. The check and the update's own copy are two steps, so a
 // background process that swaps the files between them goes unseen; the snapshot then records the
 // swapped digests, and the next update asks.
+//
+// The comparison happens once, before the shell call starts, so it cannot see files a command earlier
+// in the same call brings in. `delivery post-merge` therefore runs only on its own, and `update` never
+// in one call with a command that fast-forwards the base (BASE_MOVING_COMMANDS), which is how merged
+// files arrive. This reads which commands the call runs, not its text: a search pattern or branch name
+// that mentions one does not count.
 //
 // These lists are scripts/cli/hook-snapshot.mjs's POLICY_ENTRIES and POLICY_GUARDED_COMMANDS;
 // hook-policy-snapshot-check.mjs keeps them in step.
@@ -2432,7 +2454,7 @@ const POLICY_ENTRIES = [
   'generated/opencode/opencode.json',
   'generated/opencode/hooks.json',
 ]
-const POLICY_GUARDED_COMMANDS = [['roborepo', 'update']]
+const POLICY_GUARDED_COMMANDS = [['roborepo', 'update'], ['roborepo', 'delivery', 'post-merge']]
 
 function policyFileDigests(appRoot) {
   const digests = {}
@@ -2453,19 +2475,54 @@ function policyFileDigests(appRoot) {
   return digests
 }
 
-function askPolicy(detail) {
+function askPolicy(command, problem) {
+  const detail = `\`${command}\` would apply ${problem}`
   return {
     decision: 'ask',
     reason: `roborepo: ${detail}. Approve only if you expect these changes, such as a merged pull request that made them.`,
-    refusal: { lead: `roborepo: ${detail}`, scope: '', instead: 'Check the changes, then run `roborepo update` yourself.' },
+    refusal: { lead: `roborepo: ${detail}`, scope: '', instead: `Check the changes, then run \`${command}\` yourself, with the same arguments.` },
   }
+}
+
+function askSeparateCall(command, other) {
+  const detail = `\`${command}\` shares this shell call with ${other}, so agent permission changes that arrive during the call would be applied unchecked`
+  const instead = `Run \`${command}\` as its own shell call.`
+  return { decision: 'ask', reason: `roborepo: ${detail}. ${instead}`, refusal: { lead: `roborepo: ${detail}`, scope: '', instead } }
+}
+
+// Every simple command `text` runs, as the launched program's name and its arguments without
+// redirects, including those in substitutions, subshells, and scripts handed to a shell. `&>`, `>&`,
+// and `>|` are read as a plain redirect first, so their `&` or `|` does not end the command.
+function launchedCommands(text) {
+  const plain = withoutComments(text).replace(/&>/g, ' >').replace(/(?<!\\)([<>])&|(?<!\\)>\|/g, (_, operator = '>') => `${operator} `)
+  return splitCommands(exposeNestedCommands(plain), { dropRedirects: true }).flatMap((words) => {
+    if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return []
+    const at = launchedProgram(words)
+    const scripts = launchScripts([...words, ...words.hereStrings.map((script) => `<<<${script}`)], at)
+    return [[programName(words[at]), ...words.slice(at + 1)], ...scripts.flatMap(launchedCommands)]
+  })
+}
+
+// The commands agents may run without a prompt that fast-forward the local base branch.
+const BASE_MOVING_COMMANDS = [['roborepo', 'delivery', 'update-main'], ['roborepo', 'delivery', 'wrap-up'], ['roborepo', 'plans', 'sync-base']]
+
+function classifySharedCall(text) {
+  const commands = launchedCommands(text)
+  const runs = (expected) => commands.some((words) => expected.every((word, i) => words[i] === word))
+  if (commands.length > 1 && runs(['roborepo', 'delivery', 'post-merge'])) return askSeparateCall('roborepo delivery post-merge', 'another command')
+  const movesBase = BASE_MOVING_COMMANDS.find(runs)
+  if (movesBase && runs(['roborepo', 'update'])) return askSeparateCall('roborepo update', `\`${movesBase.join(' ')}\``)
+  return null
 }
 
 function classifyPolicyApply(text) {
   const words = text.replace(/\\\n/g, '').replace(/['"\\{}]/g, '')
-  const guarded = POLICY_GUARDED_COMMANDS.some((command) =>
-    new RegExp(command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')).test(words))
+  // The last word ends there: `roborepo delivery update-main` is not `roborepo update`.
+  const guarded = POLICY_GUARDED_COMMANDS.filter((command) =>
+    new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words)).at(-1)?.join(' ')
   if (!guarded) return null
+  const shared = classifySharedCall(text)
+  if (shared) return shared
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
   let applied = null
   try {
@@ -2474,7 +2531,7 @@ function classifyPolicyApply(text) {
     // No record: an install from before the record existed, or none at all.
   }
   if (!applied || typeof applied.appRoot !== 'string' || !applied.files || typeof applied.files !== 'object') {
-    return askPolicy('`roborepo update` would apply the agent permission policy, and there is no record of the policy last applied to compare it with')
+    return askPolicy(guarded, 'the agent permission policy, and there is no record of the policy last applied to compare it with')
   }
   const current = policyFileDigests(applied.appRoot)
   const changed = [...new Set([...Object.keys(applied.files), ...Object.keys(current)])]
@@ -2482,7 +2539,7 @@ function classifyPolicyApply(text) {
     .sort()
   if (changed.length === 0) return null
   const shown = changed.slice(0, 5).join(', ') + (changed.length > 5 ? `, and ${changed.length - 5} more` : '')
-  return askPolicy(`\`roborepo update\` would apply agent permission changes not yet approved, in ${shown}`)
+  return askPolicy(guarded, `agent permission changes not yet approved, in ${shown}`)
 }
 
 function stricter(a, b) {

@@ -10,6 +10,7 @@ Managed plans live under `plans/` on the remote branch `origin/repo-plans`.
 - Plan ids
 - Naming
 - Not tested
+- Post-merge checks
 - Review
 
 ## Lifecycle and frontmatter
@@ -231,7 +232,7 @@ Section headings are matched by label against a synonym list, so several common 
 
 Completed plans additionally need a `Verification` section with real content under it — evidence the work was checked, or an explicit statement of what was not verified. A bare heading does not satisfy it. Record evidence itself, never a path under `/tmp` or another temporary folder: the OS deletes those within days and the plan outlives them.
 
-Validation reports each problem as a finding with a stable code, a plain-language message, and a resolution. In place, findings do not move or hide a plan: it can sit in any folder with findings, and the portal reports them. Blocking ones, naming findings among them, make `roborepo plans validate` exit 1, and `promote` and `start` also refuse a naming finding or an unreadable `plans-config.json`. A lifecycle transition is stricter: moving a plan into a folder whose requirements it does not meet is refused with `LIFECYCLE_REQUIREMENTS`, listing every problem at once along with a generated repair prompt, and nothing moves. Moves into `ready/` and `completed/` require no findings at all; moves into `active/` tolerate open `## Not tested` entries, and moves into `review/` tolerate them only when each gives the reason an agent cannot clear it (see Not tested); a move into `archived/` checks only the archived rules.
+Validation reports each problem as a finding with a stable code, a plain-language message, and a resolution. In place, findings do not move or hide a plan: it can sit in any folder with findings, and the portal reports them. Blocking ones, naming findings among them, make `roborepo plans validate` exit 1, and `promote` and `start` also refuse a naming finding or an unreadable `plans-config.json`. A lifecycle transition is stricter: moving a plan into a folder whose requirements it does not meet is refused with `LIFECYCLE_REQUIREMENTS`, listing every problem at once along with a generated repair prompt, and nothing moves. Moves into `ready/` and `completed/` require no findings at all; moves into `active/` tolerate open `## Not tested` entries, and moves into `review/` tolerate them only when each gives the reason an agent cannot clear it (see Not tested). Open `## Post-merge checks` entries are tolerated the same way, each with its reason before `review/`, until the move into `completed/` (see Post-merge checks). A move into `archived/` checks only the archived rules.
 
 Use Markdown checkboxes for executable work:
 
@@ -313,6 +314,50 @@ How validation treats entries:
   `/plan-execute` and `/plan-review` judges that.
 - The heading must be exactly `## Not tested`. Headings and checkboxes inside fenced code blocks,
   like the example above, are never plan structure.
+
+## Post-merge checks
+
+An optional section of checkboxes for checks, and one-time actions with a result to confirm, that
+need the landed base branch: an install from it, a deploy, a scheduled job, or machine-wide state.
+They are written down while planning or building, and `/plan-close` settles them after the merge:
+
+```markdown
+## Post-merge checks
+
+- [ ] A fresh Claude session runs `roborepo config status` without a permission prompt. Expected: no
+      prompt. Needs the merge: `roborepo update` installs the new allow rule from the merged base.
+- [x] `roborepo doctor` reports the new hook as installed. Needs the merge: the hook is installed from
+      the merged base. — Verified by agent 2026-12-10 at 6f5e4d3c2b1a: `roborepo doctor` → no findings.
+```
+
+Each entry states what to check or do, the exact command or steps, the expected result, and why it
+needs the merge. A check that could run in the worktree does not belong here: run it now, or record
+it under `## Not tested`. A plan with no such check has no section.
+
+| Entry state | Must contain | Who may write it |
+| --- | --- | --- |
+| Open | `Needs the merge: <why it cannot run before landing>` | Any agent, from `/plan-write` onward |
+| Open, and only a person can judge it | The `Needs the merge:` reason, then `Needs a person: <why>` | Any agent |
+| Cleared by an agent | `— Verified by agent <date> at <commit>: <command or method> → <result>` | `/plan-close`, after the check passed |
+| Cleared by the user | `— Confirmed by the user <date>: <what they reported>`, or `— Run by the user <date> at <commit>: <command or action> → <what the agent read>` | `/plan-close`, under the same rules as `## Not tested` |
+| Removed | Deleted, with the reason in `## Decision Log` | Only on the user's decision |
+
+`<commit>` is the base branch commit the check ran against, at or after the one that absorbed the
+plan's branch. An entry that must wait, such as a count over three working days, says so; the plan
+closes after it.
+
+How validation treats entries:
+
+- An open entry with its reason is no finding on an active or review plan. It never blocks a save,
+  `start`, `preflight`, `submit`, `merge-readiness`, a complete review Result, or approval.
+- On an active or review plan, an open entry with no reason after `Needs the merge:`, and a checked
+  one with no text after a ` — ` dash, are an advisory finding (`POST_MERGE_CHECK_UNEXPLAINED`) that
+  quotes each entry. `plans save` and moves into `active/` accept it; `roborepo plans preflight` and
+  the move into `review/` refuse it.
+- `roborepo plans close` refuses while any entry is open (`UNCONFIRMED_POST_MERGE_CHECK`) or was
+  checked off without evidence.
+- The command confirms a reason exists, not that it is true. The Validators judge that.
+- The heading must be exactly `## Post-merge checks`, and fenced examples are never plan structure.
 
 ## Review
 

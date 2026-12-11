@@ -1,6 +1,7 @@
 import { portalFillSlots as fill, portalTpl as tpl } from "/portal/shared/api.js";
 import { mountRepositoryRow, repositoryPageUrl } from "/portal/shared/repository-components.js";
 import { matchedPlanIdentity, unmatchedPlanRow } from "./plan-rows.js";
+import { pullRequestStatus } from "./pull-request-status.js";
 import { mountRepositoryShortcuts } from "./repository-shortcuts.js";
 import { worktreeCleanupNotice } from "./worktree-dialogs.js";
 import { worktreeDetailsButton } from "./worktree-details.js";
@@ -130,6 +131,8 @@ function checkoutRow(checkout, actions, { identity = null, hookInstalled = false
     onMountWorktreeDetails: (slot) => slot.append(worktreeDetails(checkout, actions, { plan })),
     identity,
   });
+  // A plan's identity places its own, ahead of the next action.
+  if (checkout.pullRequest && !identity) row.querySelector("[data-slot=git-drift]").before(pullRequestStatus(checkout.pullRequest));
   // Home's row glyphs match the repo header's shortcut icons; Runtime keeps the shared default.
   row.querySelector(".repository-root-glyph")?.setAttribute("size", "lg");
   return row;

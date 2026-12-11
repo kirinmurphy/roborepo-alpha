@@ -1,7 +1,7 @@
 // Terminal front end for package sources and the install lifecycle. Every decision lives in
 // package-service.mjs; this module parses arguments, asks for confirmation on a terminal, prints,
 // and turns a refusal into its exit code.
-import { PackageServiceError, addSource, installAll, installPackage, listSources, packageView, previewInstall, previewInstallAll, refreshSources, removePackage, removeSource, setSourceEnabled, sourceInfo, trustedCatalog, updatePackage } from "./package-service.mjs";
+import { PackageServiceError, addSource, installAll, installPackage, listSources, packageView, previewInstall, previewInstallAll, refreshSources, removePackage, removeSource, setSourceEnabled, sourceInfo, suggestedSources, trustedCatalog, updatePackage } from "./package-service.mjs";
 import { backupSummary } from "./package-source-backup.mjs";
 import { formatContentsSummary } from "./package-source-git.mjs";
 import { confirmYesNo, makePrompter } from "./prompts.mjs";
@@ -59,7 +59,7 @@ async function confirm(question) {
 const short = (sha) => (sha ? sha.slice(0, 12) : "-");
 
 // ---------------------------------------------------------------------------------------------
-// roborepo package source <list|add|remove|enable|disable|refresh|info|trusted>
+// roborepo package source <list|add|remove|enable|disable|refresh|info|trusted|suggested>
 
 export function packageSourceCommand(args = []) {
   const [sub, ...rest] = args;
@@ -133,8 +133,15 @@ export function packageSourceCommand(args = []) {
         for (const entry of entries) console.log(`${entry.display.padEnd(32)} ${entry.addedAs ? `added as ${entry.addedAs}` : `roborepo package source add ${entry.repo}`}\n  ${entry.description}`);
         return;
       }
+      case "suggested": {
+        const entries = suggestedSources();
+        if (json) return emitJson(entries);
+        if (entries.length === 0) console.log("no suggested package sources");
+        for (const entry of entries) console.log(`${entry.display.padEnd(32)} ${entry.addedAs ? `added as ${entry.addedAs}` : `roborepo package source add ${entry.repo}`}\n  ${entry.description}`);
+        return;
+      }
       default:
-        throw new PackageServiceError("usage: roborepo package source list|add|remove|enable|disable|refresh|info|trusted", { code: "usage" });
+        throw new PackageServiceError("usage: roborepo package source list|add|remove|enable|disable|refresh|info|trusted|suggested", { code: "usage" });
     }
   }, flags);
 }

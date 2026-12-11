@@ -35,8 +35,10 @@ See [Plan Suite Walkthrough](plan/lifecycle/plan-suite.md) for the full user flo
 
 For a quick change, work delivered through a pull request with no plan, run `/quick-change-close`
 in the session after its pull request merges. It updates `main`, proves the merge landed, runs the
-repo's post-merge commands (RoboRepo's own runs `roborepo update`), and removes the worktree, the
-local branch, and the remote branch, then says whether the session is safe to archive. Enable it
+repo's post-merge commands (RoboRepo's own runs `roborepo update`), and settles the checks that had to
+wait for the merge, taken from the session and the pull request description. It then removes the
+worktree, the local branch, and the remote branch, and says whether the session is safe to archive.
+An unsettled check holds the cleanup until you settle it or say to skip it. Enable it
 with `roborepo package enable quick-change-close`. A worktree a plan owns is refused and handed to
 `/plan-close`.
 

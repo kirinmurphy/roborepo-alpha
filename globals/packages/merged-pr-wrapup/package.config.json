@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "merged-pr-wrapup",
   "label": "Merged PR Wrap-up",
-  "description": "Shared post-merge cleanup that /quick-change-close and /plan-close run through roborepo delivery wrap-up.",
+  "description": "Shared post-merge steps, checks, and cleanup that /quick-change-close and /plan-close run.",
   "lifecycle": "optional",
   "selectable": false,
   "presentation": {

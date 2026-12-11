@@ -71,11 +71,15 @@ export const POLICY_ENTRIES = Object.freeze([
 ]);
 // The record of what the snapshot's writer applied: { appRoot, files: { <relative path>: sha256 } }.
 export const APPLIED_POLICY_FILENAME = "applied-policy.json";
-// The commands agents may run without a prompt that apply the policy: they reach recordAppRoot. The
+// The commands agents may run without a prompt that apply the policy: they reach recordAppRoot,
+// `delivery post-merge` through the `roborepo update` RoboRepo's `.roborepo/post-merge.json` lists. The
 // push guard asks before one of them while the policy differs from the applied record, so a merge
 // that leaves the policy alone needs no prompt and one that changes it, or an agent's own edit,
 // does. A behavior that allows one of them sets `allowGuardedByHook`.
-export const POLICY_GUARDED_COMMANDS = Object.freeze([Object.freeze(["roborepo", "update"])]);
+export const POLICY_GUARDED_COMMANDS = Object.freeze([
+  Object.freeze(["roborepo", "update"]),
+  Object.freeze(["roborepo", "delivery", "post-merge"]),
+]);
 
 export function hookSnapshotDir(stateRoot) {
   return path.join(stateRoot, HOOK_SNAPSHOT_DIRNAME);

@@ -11,7 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildPlanSnapshot, parsePlanMarkdown, validateRepositoryPlans } from "../../modules/plan-suite/index.mjs";
 import { addRepositorySource } from "../cli/repository-sources.mjs";
-import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
+import { createPlanFixture, planDoc as assignedPlanDoc } from "./lib/plan-git-fixture.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const fx = createPlanFixture("roborepo-plan-suite-commands-");
@@ -263,6 +263,40 @@ id: fence001
 
   assert.equal(git(store, "rev-parse", "HEAD"), refusedHead, "no refusal committed anything");
   assert.equal(roborepo(["plans", "start", "alpha001"], { cwd: root }).status, 2, "--worktree is required");
+}
+
+// ── open post-merge checks never hold up preflight, approval, or merge readiness ─────────────────
+{
+  const root = fixtureRepository("post-merge-repo");
+  const store = fx.storePath(root);
+  const wt = fx.worktree(root, "feat/post-merge");
+  const tip = fx.commit(wt.path, "Build it", { "built.txt": "done\n" });
+  git(wt.path, "push", "--quiet", "--set-upstream", "origin", "feat/post-merge");
+  const review = `\n## Review\n\n### Result\n- Status: complete\n- Reviewed implementation commit: ${tip}\n- Base commit: ${git(root, "rev-parse", "main")}\n\n### Findings\n- [x] Review checks passed\n`;
+  const file = path.join(store, "plans/review/test-post-merge.md");
+  const save = (entry) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, assignedPlanDoc({ id: "pmchk001", worktree: wt.name, tasks: ["- [x] Build the thing."], extra: `\n## Post-merge checks\n\n${entry}\n${review}` }));
+    git(store, "add", "--", "plans/review/test-post-merge.md");
+    git(store, "commit", "--quiet", "-m", "post-merge fixture");
+  };
+  save("- [ ] The prompt is gone. Needs the merge: the rule installs from main.");
+  const run = (...args) => json(roborepo(["plans", ...args, "--json"], { cwd: root }), args.join(" "));
+
+  const preflight = run("preflight", "pmchk001");
+  assert.equal(preflight.ok, true, JSON.stringify(preflight.checks, null, 2));
+  assert.equal(preflight.checks.find((check) => check.n === 2).name, "no unchecked task outside Not tested and Post-merge checks");
+
+  assert.equal(run("approval", "pmchk001").review.state, "fresh", "the review is complete with the check open");
+  assert.equal(roborepo(["plans", "approve", "pmchk001", "--commit", tip, "--confirmed-by", "human"], { cwd: root }).status, 0);
+  assert.equal(run("approval", "pmchk001").state, "fresh", "and approval rests on it");
+  const readiness = run("merge-readiness", "pmchk001");
+  assert.equal(readiness.ok, true, JSON.stringify(readiness.checks, null, 2));
+
+  save("- [ ] The prompt is gone.");
+  const unexplained = run("preflight", "pmchk001");
+  assert.deepEqual(unexplained.checks.filter((check) => !check.ok).map((check) => check.n), [6], "an unexplained check fails the validator check only");
+  assert.match(unexplained.checks.find((check) => check.n === 6).observed, /POST_MERGE_CHECK_UNEXPLAINED: .*"The prompt is gone\."/);
 }
 
 // ── roborepo plans stop-servers ─────────────────────────────────────────────────────────────────

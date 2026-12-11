@@ -7,3 +7,12 @@ export const LARGE_DOCUMENT_READ_CHARS = 20000;
 export const REPEATED_DOCUMENT_READ_COUNT = 2;
 export const DOC_EXTS = new Set([".md", ".mdx", ".rst", ".txt"]);
 export const SOURCE_EXTS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".css", ".scss", ".sh", ".py", ".rb", ".go", ".rs", ".java", ".kt", ".swift", ".php", ".cs", ".cpp", ".c", ".h", ".hpp", ".toml", ".yaml", ".yml"]);
+// How many of the largest sessions the concentration figures cover.
+export const LONG_SESSION_COUNT = 20;
+// A context size counts as a session's startup only when it was captured within this many model
+// calls of the start. Later calls carry the conversation so far, not what loads before any work.
+export const STARTUP_MAX_MODEL_CALLS = 3;
+// Tools whose target file identifies a repeat: reading the same file usually returns the same
+// content. Captures hold no line range, so paging through one file counts as a repeat too.
+// Editing or searching one file repeatedly is ordinary work, each call asking something different.
+export const REPEATABLE_FILE_TOOLS = new Set(["Read"]);

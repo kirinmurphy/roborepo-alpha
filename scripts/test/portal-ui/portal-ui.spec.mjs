@@ -1819,6 +1819,56 @@ test.describe("repository-first portal Home", () => {
     await expect(tokens.locator("a")).toHaveAttribute("title", "Token Activity");
   });
 
+  test("a worktree row links its pull request and CI result, colored by state", async ({ page }) => {
+    const pullRequest = (number, state, checks) => ({
+      number, title: `Change ${number}`, state, checks,
+      url: `https://github.com/example/project/pull/${number}`, checksUrl: `https://github.com/example/project/pull/${number}/checks`,
+    });
+    await planFixture(page, (repository) => {
+      const { checkouts } = repository.domains.runtime.data;
+      checkouts[1].pullRequest = pullRequest(11, "open", "pending");
+      checkouts[2].pullRequest = pullRequest(12, "draft", "failure");
+      checkouts[3].pullRequest = pullRequest(13, "merged", "success");
+      checkouts.push({ ...checkouts[3], rootId: "closed", worktreeName: "closed", git: { branch: "feature/closed", provider: { ok: true } }, pullRequest: pullRequest(14, "closed", null) });
+    });
+    await routeNextAction(page, { lifecycle: "review" });
+    await page.goto("/");
+    const card = roboRepoCard(page);
+    const colorOf = (token) => page.evaluate((name) => {
+      const probe = document.body.appendChild(Object.assign(document.createElement("i"), { style: `color: var(${name})` }));
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color;
+    }, token);
+    const cases = [
+      { row: planRowOf(card, "Plan A"), number: 11, state: "open", color: "--ok", checks: ["CI running", "dot", "--warn"] },
+      { row: planRowOf(card, "Plan B"), number: 12, state: "draft", color: "--dim", checks: ["CI failed", "close", "--danger"] },
+      { row: checkoutRow(card, "feature/loose"), number: 13, state: "merged", color: "--merged", checks: ["CI passed", "check", "--ok"] },
+      { row: checkoutRow(card, "feature/closed"), number: 14, state: "closed", color: "--danger", checks: null },
+    ];
+    for (const { row, number, state, color, checks } of cases) {
+      const link = row.getByRole("link", { name: `Pull request #${number}, ${state}: Change ${number}`, exact: true });
+      await expect(link).toHaveAttribute("href", `https://github.com/example/project/pull/${number}`);
+      await expect(link.locator(`portal-icon[name=pull-request-${state}] svg path`)).toHaveCount(1);
+      await expect(link.locator("portal-icon")).toHaveCSS("color", await colorOf(color));
+      const ci = row.locator(".pull-request-checks");
+      if (!checks) {
+        await expect(ci).toBeHidden();
+        continue;
+      }
+      const [label, icon, checksColor] = checks;
+      await expect(ci).toHaveAccessibleName(`${label} for pull request #${number}`);
+      await expect(ci).toHaveAttribute("href", `https://github.com/example/project/pull/${number}/checks`);
+      await expect(ci.locator(`portal-icon[name=${icon}]`)).toHaveCSS("color", await colorOf(checksColor));
+    }
+    // On a plan's row the badge sits between the completion and the primary action.
+    const controls = planRowOf(card, "Plan A").locator(".plan-controls");
+    await expect(controls.locator("> .pull-request-status + .plan-next-action")).toHaveText("Review");
+    await expect(controls.locator("> :first-child")).not.toHaveClass(/pull-request-status/);
+    // A plan with no worktree row has no known branch, so it shows no pull request; nor does main.
+    await expect(card.locator(".pull-request-status")).toHaveCount(cases.length);
+  });
+
   test("the Plans panel says \"in review\", and a repo with open work but nothing running is not badged idle", async ({ page }) => {
     await planFixture(page, (repository) => {
       repository.domains.plans.data.counts = { review: 2 };
@@ -2412,8 +2462,19 @@ test.describe("repository-first portal Home", () => {
       const rect = element.getBoundingClientRect();
       return { maxWidth: getComputedStyle(element).maxWidth, left: rect.left, right: innerWidth - rect.right };
     });
-    expect(desktop.maxWidth).toBe("1024px");
+    expect(desktop.maxWidth).toBe("1180px");
     expect(Math.abs(desktop.left - desktop.right)).toBeLessThanOrEqual(1);
+    // Tokens keeps the wide column; the reading pages narrow only their content, not the header.
+    const columns = async (url) => {
+      await page.goto(url);
+      return page.evaluate(() => [
+        getComputedStyle(document.querySelector("main.inner")).maxWidth,
+        getComputedStyle(document.querySelector(".portal-header .inner")).maxWidth,
+      ]);
+    };
+    expect(await columns("/tokens")).toEqual(["1180px", "1180px"]);
+    for (const url of ["/agents", "/plans", "/runtime", "/settings"]) expect(await columns(url), url).toEqual(["1024px", "1180px"]);
+    await page.goto("/");
     await page.setViewportSize({ width: 420, height: 780 });
     const card = await roboRepoCard(page).boundingBox();
     expect(card.x).toBeGreaterThanOrEqual(0);

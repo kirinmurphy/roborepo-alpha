@@ -1,6 +1,6 @@
 ---
 name: plan-close
-description: Use when closing one repository plan after its reviewed pull request has merged, or rerunning closure to confirm completion or resume guarded cleanup. Close from the store's review/ folder; recognize a plan already in completed/ without repeating closure. Run the repository's checks, fix agent-resolvable gaps including missing tests, check claims, a fresh human approval, and landing, then commit completion and clean up the plan's worktree. Refuse only for unresolved work, unconfirmed manual checks, a stale or missing approval, or unconfirmed landing; hand superseded or abandoned plans to plan-archive. Trigger on explicit /plan-close or requests such as close this plan now that it has merged. Do not use for creating or revising plans (plan-write), preparing a plan (plan-promote), implementation (plan-execute), the human review or approval (plan-review), archiving (plan-archive), reviewing a working diff, or merging branches.
+description: Use when closing one repository plan after its reviewed pull request has merged, or rerunning closure to confirm completion or resume guarded cleanup. Close from the store's review/ folder; recognize a plan already in completed/ without repeating closure. Run the repo's post-merge commands and checks, fix agent-resolvable gaps including missing tests, check claims, a fresh human approval, and landing, settle the plan's post-merge checks, then commit completion and clean up its worktree. Refuse only for unresolved work, unsettled checks, a stale or missing approval, or unconfirmed landing; hand superseded or abandoned plans to plan-archive. Trigger on explicit /plan-close or requests such as close this plan now that it has merged. Do not use for creating or revising plans (plan-write), preparing a plan (plan-promote), implementation (plan-execute), the human review or approval (plan-review), archiving (plan-archive), reviewing a working diff, or merging branches.
 ---
 
 # Plan Close
@@ -17,6 +17,9 @@ a pull request, never synchronizes the base branch into the feature branch, and 
 merge.
 
 ## First: bring the local base branch up to date
+
+Load `merged-pr-wrapup` now: it owns the order of a close, how its commands run, and how to read
+their refusals.
 
 Before anything else, including the idempotent-retry check, merge the latest remote base branch
 into the local one. The pull request merged on the forge, so a local base branch read before this
@@ -36,6 +39,20 @@ is in the way in the checkout that has the base branch, stop and report its `rea
 and `command`. Never reset, rebase, stash, or create a merge commit to force it; those edits and
 commits belong to someone else. Merge only into the base branch: merging it into the plan's
 feature branch would move the branch past what its pull request merged.
+
+## Then: run the repo's post-merge commands
+
+Run this as its own shell call, before any other check, so the checks judge a machine that has the
+merged work installed:
+
+```sh
+roborepo delivery post-merge --plan <id> --remote <remote> --base <base> --json
+```
+
+It accepts a plan in `review/` or `completed/`, proves its work landed, reads CI, and runs the
+commands the repo lists in `.roborepo/post-merge.json`. Relay a failed or refused row as
+`merged-pr-wrapup` describes, then continue: the steps below still decide the verdict on landing and
+CI, and a post-merge check that depends on a command that did not run stays open in step 8.
 
 ## Inputs
 
@@ -58,17 +75,17 @@ active plan, `/plan-archive` for work that will not be completed.
 
 ### Idempotent retries
 
-Before loading paired skills or running the workflow, resolve the selected plan's current path by
+Before loading the other paired skills or running the workflow, resolve the selected plan's current path by
 id, with `roborepo plans show <plan>`. If the supplied review path no longer exists, look for the same filename in
 `completed/` and verify its id against prior evidence when available; never select a different plan.
 
 When the plan is already in `completed/`, report **already closed**. Do not rerun tests, seek another approval, edit the plan, or make another
 closure commit. The assigned worktree may already be gone; that is normal after successful cleanup.
 
-For an already closed plan, resume only step 9: the wrap-up is safe to rerun, and each step
-whose work is already done reports `skipped`, including a worktree that is already gone and a
+For an already closed plan, run the post-merge commands again, then resume only step 10. Both are
+safe to rerun. Each wrap-up step whose work is already done reports `skipped`, including a worktree that is already gone and a
 branch retirement an earlier removal left pending. Do not remove a branch by hand. Report any guard
-that keeps the worktree or branch without undoing the closed result, then continue to step 10.
+that keeps the worktree or branch without undoing the closed result, then continue to step 11.
 
 For a plan still in `review/`, resume verification of the remaining requirements. Reuse matching
 landing evidence as described in step 7; a previous refusal does not grant approval or make a
@@ -83,7 +100,7 @@ Load these as the Load when column says; do not wait to be asked for them by nam
 | `implementation-review` | requires | **Always**: step 3 reviews the plan-owned implementation | The review rubric, severities, finding classes, and report format |
 | `test-harness` | requires | **Always**: step 1 selects and runs the checks the verdict rests on | Test selection, and whether a failing or missing test is relevant to the plan |
 | `technical-writing` | requires | **Always**: every close writes the completion summary and `## Verification` | Section content and reader clarity |
-| `merged-pr-wrapup` | requires | `### 9. Wrap up the worktree and branches` | The wrap-up command, how to read each refusal, and the safe-to-archive line |
+| `merged-pr-wrapup` | requires | **Always**: the first two sections, step 8, and step 10 follow it | The close order, how to read each refusal, the rules for settling a post-merge check, and the safe-to-archive line |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
@@ -91,7 +108,7 @@ Never ask the user to enable a package.
 
 ## Workflow
 
-Load first: `implementation-review`, `test-harness`, `technical-writing`.
+Load first: `implementation-review`, `test-harness`, `technical-writing`, `merged-pr-wrapup`.
 
 For a plan not already closed, work through the steps in order. Repairs can return the run to tests and validation; decide the
 verdict only from the resulting state. Read `references/verdict.md` before step 3.
@@ -141,6 +158,7 @@ Check every claim against the code, not against its checkboxes:
 - requirements the code does not satisfy are reported;
 - items the plan marks deliberately deferred, with the reason written next to them, are not
   reported as open;
+- open `## Post-merge checks` entries are not missing work; step 8 settles them;
 - every finding under `## Review` is checked off with its resolution;
 - UI or manual checks that could not run are reported as unverified, never as passed.
 
@@ -182,7 +200,8 @@ approval was recorded outside the normal path.
 
 While any unchecked entries remain, refuse, list them, and send the user to `/plan-review`, which
 runs or confirms each one and renews the approval; the validator reports `UNCONFIRMED_NOT_TESTED`.
-Never run a check, check off an entry, or remove one here.
+Never run a check, check off an entry, or remove one here. `## Post-merge checks` is a different
+section with different rules: step 8 settles it.
 
 ### 6. Confirm a fresh human approval
 
@@ -245,7 +264,31 @@ The full scan, which the canonical check performs and which a repository without
 - If no scanned first-parent commit absorbs the branch, the scan limit is exceeded, or any required
   Git evidence is unavailable, report `landed: unconfirmed` and refuse.
 
-### 8. Close
+### 8. Settle the post-merge checks
+
+Skip this step when the plan has no `## Post-merge checks` section. Otherwise first save step 7's
+proof in the plan's `## Verification`, as `- Absorbing commit: <full commit id>`, so a close that is
+interrupted or has to wait verifies that commit later instead of rescanning a longer history.
+
+Then settle every entry by `merged-pr-wrapup`'s rules, and record each result in the entry, in the
+form `/plan-write`'s `references/plan-schema.md` gives under Post-merge checks:
+
+| Result | Entry |
+| --- | --- |
+| An agent ran it and it passed | Checked, ending `— Verified by agent <date> at <commit>: <command or method> → <result>` |
+| The user confirmed or ran it | Checked, ending `— Confirmed by the user <date>: <what they reported>`, or `— Run by the user <date> at <commit>: <command or action> → <what the agent read>` |
+| It failed | Open, with the failing output added. The fix goes through a new pull request |
+| It must wait, or depends on a post-merge command that did not run | Open, saying what it waits for |
+| The user decides to drop it | Deleted, with the reason in `## Decision Log` |
+
+`<commit>` is the base branch commit the check ran against, at or after the one that absorbed the
+plan's branch. Save after each result with `roborepo plans save`, so an interrupted close resumes at
+the first open entry.
+
+While any entry is open, refuse: name each one, what it waits for, and what settles it. The plan
+stays in `review/`, and cleanup does not run.
+
+### 9. Close
 
 Add a completion summary and write a `## Verification`
 section with the evidence: the test command and result, which affected docs of record were checked
@@ -264,18 +307,17 @@ The close command verifies the recorded absorbing commit itself, the same way st
 than rescanning. Keep its checks; do not run another standalone landing check immediately before
 it or bypass its guards with a remembered status.
 
-### 9. Wrap up the worktree and branches
+### 10. Wrap up the worktree and branches
 
-Only after step 8 committed a complete plan, or the retry path confirmed an existing committed
-completion, load `merged-pr-wrapup` and run it in plan mode, with the remote and base from the first
-step:
+Only after step 9 committed a complete plan, or the retry path confirmed an existing committed
+completion, run `merged-pr-wrapup`'s cleanup in plan mode, with the remote and base from the first
+section:
 
 ```sh
 roborepo delivery wrap-up --plan <id> --remote <remote> --base <base> --json
 ```
 
-It rechecks landing against the recorded absorbing commit, reads CI for that commit, runs the
-repo's post-merge commands, stops the dev servers listening from the plan's worktree (never another
+It rechecks landing against the recorded absorbing commit, reads CI for that commit, stops the dev servers listening from the plan's worktree (never another
 checkout, agent session, shell, or editor), deletes the plan's branch on the remote, and removes the
 worktree and local branch through the guarded cleanup. Untracked leftovers move to a scratch folder
 that is deleted 14 days after its last change; tracked edits that never reached the base keep the
@@ -286,7 +328,7 @@ A refused or failed row never undoes the durable closure. Report it with what th
 do, keep the worktree it kept, and never remove a worktree, delete a branch, or stop a server by
 other means. Skip this step for an archived or refused plan.
 
-### 10. Hand off to dependent follow-up plans
+### 11. Hand off to dependent follow-up plans
 
 After successful closure, including an already-closed retry, read the current repository plan
 snapshot using the repository's existing plan discovery. Find unfinished plans whose `depends_on`
@@ -323,7 +365,9 @@ codes, or Git mechanics. For each issue, include:
 
 For unchecked `## Not tested` entries, quote or faithfully reproduce each entry with its
 `Needs a person:` or `Blocked:` reason, and name `/plan-review` as the action that resolves it:
-only a person-only entry needs the user's own check, and review runs the rest. For `landed: unconfirmed`, name the branch/worktree, base branch,
+only a person-only entry needs the user's own check, and review runs the rest. For open
+`## Post-merge checks` entries (`UNCONFIRMED_POST_MERGE_CHECK`), quote each with what it waits for or
+its failing output; a rerun of `/plan-close`, after a fix merges when the check failed, resolves it. For `landed: unconfirmed`, name the branch/worktree, base branch,
 exact ancestry result, and the content-level check that is still needed. For a stale approval,
 name the approved commit, the branch tip, the authored commits, and the changed paths. Preserve all open issues in the
 plan's lifecycle folder; never check off a `## Not tested` entry here.
@@ -354,9 +398,10 @@ Describe reused evidence as historical when it matters.
 
 Do not:
 
-- close a plan while tests fail, work is open, a `## Not tested` entry is unchecked, the approval is
-  not fresh, or landing is unconfirmed;
+- close a plan while tests fail, work is open, a `## Not tested` or `## Post-merge checks` entry is
+  unchecked, the approval is not fresh, or landing is unconfirmed;
 - run, check off, or remove a `## Not tested` entry; an open one goes back to `/plan-review`;
+- check off a `## Post-merge checks` entry without evidence, or remove one without the user's decision;
 - write, repair, or infer an approval;
 - archive a plan; that is `/plan-archive`;
 - synchronize the base branch into the feature branch, or wait for a merge;

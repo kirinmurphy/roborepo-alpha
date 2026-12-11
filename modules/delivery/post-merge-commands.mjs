@@ -1,6 +1,5 @@
-// Repo post-merge commands: the commands a repo lists in its tracked `.roborepo/post-merge.json`,
-// which `roborepo delivery wrap-up` runs from the primary checkout after each of its pull requests
-// merges. The file is read from a commit (the fetched `<remote>/<base>`), never from a working tree, so
+// `roborepo delivery post-merge`: runs the commands a repo lists in its tracked
+// `.roborepo/post-merge.json` from the primary checkout after one of its pull requests merges. The file is read from a commit (the fetched `<remote>/<base>`), never from a working tree, so
 // what runs is what was reviewed and merged.
 //
 //   { "schemaVersion": 1, "commands": [{ "name": "Re-apply RoboRepo", "argv": ["roborepo", "update"] }] }
@@ -9,12 +8,98 @@
 // the next one still runs: a repo lists only commands that are safe to repeat and independent.
 import { spawn } from "node:child_process";
 import { runGitProcess } from "../repositories/git-exec.mjs";
+import { defaultForge, git, proveMerge, Report, reportLines, resolveTarget, revParse, short } from "./merged-change.mjs";
+import { fetchTrackingRefs } from "./operations.mjs";
+import { primaryCheckout } from "./update-main.mjs";
 
 export const POST_MERGE_FILE = ".roborepo/post-merge.json";
+export const POST_MERGE_STEPS = Object.freeze(["base", "target", "merge-evidence", "landing", "ci", "post-merge"]);
 const TAIL_LINES = 10;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 const KILL_GRACE_MS = 5000;
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+// Proves that `branch` or `plan` merged into `<remote>/<base>`, then runs the commands. It never moves
+// the base: the push guard compares the permission files on disk before this command starts, so the
+// merged files must already be there. `roborepo delivery update-main` brings them in as its own,
+// earlier command, and this one refuses while the local base is behind. `deps` replaces the Git host
+// in tests and receives each command as it starts.
+export async function postMerge({ cwd = process.cwd(), branch = null, plan = null, remote = "origin", base: requestedBase = null, deps = {} } = {}) {
+  if (Boolean(branch) === Boolean(plan)) throw new Error("Pass --branch or --plan, one of them");
+  const { forge: findForge = defaultForge, onCommandStart = () => {} } = deps;
+  const report = new Report({ stepNames: POST_MERGE_STEPS, mode: plan ? "plan" : "branch" });
+  const primary = await primaryCheckout(cwd);
+  report.primary = primary;
+  await fetchTrackingRefs(primary, remote);
+  const { target, base } = await resolveTarget({
+    cwd, primary, branch, plan, remote, requestedBase,
+    planStates: { accepted: ["review", "completed"], otherwise: "post-merge commands run once its pull request has merged" },
+  });
+  report.target = target.public;
+
+  const upstreamRef = `refs/remotes/${remote}/${base}`;
+  const upstreamTip = await revParse(primary, upstreamRef);
+  const localTip = await revParse(primary, `refs/heads/${base}`);
+  if (!upstreamTip) {
+    report.add("base", "refused", `${remote} has no branch ${base}`);
+    return report.finish();
+  }
+  if (!localTip || (await git(primary, ["merge-base", "--is-ancestor", upstreamTip, localTip])).code !== 0) {
+    report.add("base", "refused", `local ${base} at ${short(localTip)} does not hold ${remote}/${base} at ${short(upstreamTip)}; run roborepo delivery update-main ${remote} --base ${base}, then rerun`, { localTip, upstreamTip });
+    return report.finish();
+  }
+  report.add("base", "ok", `local ${base} holds ${remote}/${base} at ${short(upstreamTip)}`, { localTip, upstreamTip });
+
+  if (target.refusal) {
+    report.add("target", "refused", target.refusal, target.evidence);
+    return report.finish();
+  }
+  report.add("target", "ok", target.summary);
+
+  const forge = await findForge({ primary, remote });
+  const tip = target.branch ? await revParse(primary, `refs/heads/${target.branch}`) : null;
+  const { proven } = await proveMerge({ report, primary, forge, target, base, baseRef: upstreamRef, tip });
+  if (!proven) return report.finish();
+
+  const ran = await runDeclaredCommands({ primary, remote, base, upstreamRef, upstreamTip, onCommandStart });
+  report.add("post-merge", ran.status, ran.summary, ran.evidence);
+  return report.finish();
+}
+
+// The commands are read from the upstream base commit the merge was proven against, and run only while
+// the primary checkout has the base checked out at that same commit: a local base with unpushed commits
+// could otherwise run something nobody merged. Uncommitted edits in the checkout are not checked.
+async function runDeclaredCommands({ primary, remote, base, upstreamRef, upstreamTip, onCommandStart }) {
+  const declared = await readPostMergeCommands(primary, upstreamTip);
+  const { commands } = declared;
+  if (declared.errors.length) return { status: "failed", summary: `${POST_MERGE_FILE} is invalid or unreadable, so no command ran: ${declared.errors.join("; ")}`, evidence: { errors: declared.errors } };
+  if (!commands.length) return { status: "skipped", summary: declared.found ? `${POST_MERGE_FILE} lists no commands` : `the repo has no ${POST_MERGE_FILE}`, evidence: {} };
+  // Read again here: another session can move either branch while the Git host is asked for the proof.
+  const upstreamNow = await revParse(primary, upstreamRef);
+  if (upstreamNow !== upstreamTip) {
+    return { status: "refused", summary: `not run: ${remote}/${base} moved from ${short(upstreamTip)} to ${short(upstreamNow)} during this run; run roborepo delivery update-main ${remote} --base ${base}, then rerun`, evidence: { commands } };
+  }
+  const localTip = await revParse(primary, `refs/heads/${base}`);
+  if (localTip !== upstreamTip) {
+    return { status: "refused", summary: `not run: local ${base} is at ${short(localTip)}, not ${remote}/${base} at ${short(upstreamTip)}, so the primary checkout's files are not the merged ${base}; push or reset the extra commits, then rerun`, evidence: { commands } };
+  }
+  // update-main moves the base without touching files when the primary checkout has another branch
+  // out, so its files are that branch's, not the merged base's.
+  if ((await git(primary, ["symbolic-ref", "--quiet", "HEAD"])).stdout?.trim() !== `refs/heads/${base}`) {
+    return { status: "refused", summary: `not run: the primary checkout ${primary} does not have ${base} checked out, so its files are not the merged ${base}; switch it to ${base}, then rerun`, evidence: { commands } };
+  }
+  const results = await runPostMergeCommands(primary, commands, { onStart: onCommandStart });
+  const failed = results.filter((result) => !result.ok);
+  return failed.length
+    ? { status: "failed", summary: `${failed.length} of ${results.length} command${results.length === 1 ? "" : "s"} failed: ${failed.map((result) => `${result.name} (${result.error ?? `exit ${result.exitCode}`})`).join(", ")}`, evidence: { results } }
+    : { status: "ok", summary: `ran ${results.map((result) => result.name).join(", ")}`, evidence: { results } };
+}
+
+export function formatPostMerge(report) {
+  return [...reportLines(report), report.safeToArchive
+    ? "→ Post-merge commands are done; settle the post-merge checks next"
+    : "→ Post-merge commands are not done: settle the ✗ lines above, then rerun"].join("\n");
+}
 
 // The problems in a parsed file; empty means valid.
 export function validatePostMergeFile(data) {
@@ -35,13 +120,13 @@ export function validatePostMergeFile(data) {
   return errors;
 }
 
-// `{ found, commands, errors }` for the file at `ref`. A missing file is `found: false` with no
-// commands; an invalid one has `errors` and no commands.
+// `{ found, commands, errors }` for the file at `ref`. A file the commit does not list is `found: false`
+// with no commands; an invalid or unreadable one has `errors` and no commands.
 export async function readPostMergeCommands(cwd, ref) {
   const shown = await runGitProcess(cwd, ["show", `${ref}:${POST_MERGE_FILE}`]);
   if (!shown.ok) {
-    const missing = await runGitProcess(cwd, ["cat-file", "-e", `${ref}:${POST_MERGE_FILE}`]);
-    if (!missing.ok) return { found: false, commands: [], errors: [] };
+    const listed = await runGitProcess(cwd, ["ls-tree", "--full-tree", "--name-only", ref, "--", POST_MERGE_FILE]);
+    if (listed.ok && !listed.stdout.trim()) return { found: false, commands: [], errors: [] };
     return { found: true, commands: [], errors: [shown.stderr.trim() || "the file could not be read"] };
   }
   let data;
@@ -81,7 +166,7 @@ function runOne(cwd, argv, timeoutMs, graceMs) {
       resolve(result);
     };
     // A command that ignores SIGTERM gets SIGKILL after a grace period, and a descendant holding the
-    // output pipes open cannot hold the wrap-up: after a second grace period the run moves on.
+    // output pipes open cannot hold the run: after a second grace period the run moves on.
     timers.push(setTimeout(() => {
       timedOut = true;
       child.kill("SIGTERM");

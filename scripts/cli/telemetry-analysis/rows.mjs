@@ -6,7 +6,7 @@ import { compareAcrossMarker, describeMarkerComparison } from "../telemetry-comp
 import { deriveInsights } from "../telemetry-insights.mjs";
 import { hasTokens, sessionKeyOf } from "./captures.mjs";
 import { indexScopedEvents, indexCaptures, rankedTop, usageWindows } from "./capture-index.mjs";
-import { rollupSessions, computeCumulativeConcern } from "./sessions.mjs";
+import { rollupSessions, computeCumulativeConcern, tokenComposition, startupContextSummary } from "./sessions.mjs";
 import { deltaSpikeThreshold, spikeRow, rollupCauses, compareSpikeVsNormal, spikeAnatomy } from "./spikes.mjs";
 import { toolCost, groupCost, packageCost } from "./costs.mjs";
 import { regression } from "./regression.mjs";
@@ -15,6 +15,7 @@ import { dataQualityWarnings } from "./data-quality.mjs";
 import { readWarnings } from "./read-warnings.mjs";
 import { testingEfficiencySummary } from "./testing.mjs";
 // Assemble the report from focused production calculations; raw evidence stays with the caller.
+// `rows` carry deltas already recomputed by withCounterDeltas, never the stored ones.
 export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { markers = [], markerId = null, compareMetric = "tokens.total" }) {
   const scopedIndex = indexScopedEvents(rows);
   const captures = scopedIndex.captures;
@@ -47,6 +48,8 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
     event_count: scopedEvents.length,
     capture_count: captures.length,
     sessions,
+    composition: tokenComposition(captures, sessions, captureIndex.latestTs),
+    startup_context: startupContextSummary(sessions),
     spike_threshold: spikeThreshold,
     spikes: [...bestSpikeBySess.values()]
       .map((event) => ({ ...spikeRow(event, sessionsById), spike_count: spikeCountBySess.get(sessionKeyOf(event)) || 1 }))

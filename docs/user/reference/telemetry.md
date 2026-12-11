@@ -62,7 +62,17 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
   changed-file count/categories, diff fingerprint change, targeted-test-since-last-full,
   failure-signature change) — all hashes/booleans/counts, never diff content;
 - transcript-derived token counts, prompt size/hash/preview, and the tool result size that most
-  recently entered context (size only, never content).
+  recently entered context (size only, never content);
+- which running token total the counts belong to (`counter`), and two measurements of it
+  (`session.context_tokens`, `session.model_calls`). See the table below.
+
+| Field | Meaning | Missing or null |
+| --- | --- | --- |
+| `counter` | A hash of the file name of the transcript the token counts were read from, never the name or path itself. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
+| `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
+| `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session has no model-call count |
+
+All three are optional additions to schema v3. A record written before they existed still validates.
 
 Records are appended to per-harness JSONL spools (`telemetry/spool/<harness>.jsonl`), capped at
 ~25MB each (oldest lines trimmed, newest ~70% kept). Readers accept only the current capture schema;
@@ -204,6 +214,29 @@ never raw capture or transcript content.
 
 The report and the portal share one analysis and metric registry, so their numbers agree for the
 same cohort.
+
+### Report fields
+
+The report object behind the command and `/api/data` carries these fields for where tokens go:
+
+| Field | Contents |
+| --- | --- |
+| `composition.all`, `composition.week` | `input`, `cache_creation`, `cache_read`, `output` and their sum `total`, for the whole report and for the seven days before the latest capture. Adds up what each capture in the report used, so usage a filter or time window leaves out is not counted |
+| `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`, `excess_over_median`: how much of all tokens the 20 largest sessions hold. Uses session totals, which under a filter or time window also include usage from before it, so do not divide these by `composition.all` |
+| `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
+| `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
+
+### Rules behind the figures
+
+| Finding | Rule |
+| --- | --- |
+| Delta | A capture's token total minus the previous total on the same counter. The report, marker comparisons and cohort comparisons all recompute deltas from the stored totals. The delta stored on a capture is used only to find the total a counter started from, because the spool may have trimmed its earlier captures: from the counter's earliest capture when captures carry a `counter`, otherwise from the first capture of the session. |
+| Session total | The sum of each counter's highest total |
+| Model response | Counted once, however many transcript entries repeat its usage. Entries of one response share a message id; a later entry replaces the usage an earlier one added |
+| Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |
+| Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise, or when a filter leaves that counter out, unknown |
+| Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |
+| Spike cause | Named from the measured size of the tool result. When no size was recorded: `big-prompt` if the prompt itself was 8,000 characters or more, otherwise `unknown` |
 
 ## Portal
 

@@ -196,6 +196,15 @@ folder. Uninstall removes `package-sources.json` and `packages/`.
   is decided. `commit` must be a full SHA. A trusted source whose repo leaves the catalog stops refreshing
   (exit 5) instead of moving to the unreviewed branch head; remove it and add it again as
   unverified.
+- **Suggested sources:** `manifests/inventory/suggested-package-sources.json`,
+  `{ schemaVersion: 1, entries: [{ repo, description }] }`, read by `readSuggestedSources()`. A
+  missing file is an empty list; an entry with an unsupported URL, a description that is not one
+  non-empty line, or a URL that repeats an earlier entry's after normalizing throws naming the
+  entry. A suggestion carries no commit and confers no trust: adding one is an ordinary
+  `addSource()` that follows the default branch, and its installs are confirmed like any other.
+  `suggestedSources()` returns each entry with `addedAs`, the id of the git source whose stored
+  (normalized) URL equals the entry's, or null. Both comparisons ignore case for GitHub URLs, as
+  GitHub does (`sameGitRepo()`). Nothing is fetched until the user adds one.
 
 ## The package service and CLI
 
@@ -214,7 +223,7 @@ data and throw `PackageServiceError` with a `code`:
 
 | Function | Does |
 | --- | --- |
-| `listSources`, `sourceInfo`, `addSource`, `removeSource`, `setSourceEnabled`, `refreshSources`, `trustedCatalog` | Source management. Disabling or removing a folder source is refused while another source's package requires one of its packages |
+| `listSources`, `sourceInfo`, `addSource`, `removeSource`, `setSourceEnabled`, `refreshSources`, `trustedCatalog`, `suggestedSources` | Source management. Disabling or removing a folder source is refused while another source's package requires one of its packages |
 | `listAvailablePackages`, `resolvePackageReference` | Every (source, package) pair; one pick per the reference rules |
 | `previewInstall`, `installPackage` | Contents summary of the package and every package the install brings, then the install. `previewInstall` returns the `plan` (each package and revision); `installPackage` takes it as `expectedPlan` and refuses when the fresh plan differs. Installing a package already installed from the same source never moves its pin, plans from the installed copy, and reports a newer revision for `update` |
 | `updatePackage` | Show the file change to the newest revision; move the pin only when confirmed against the shown starting revision (`expectedFrom`). When the pin moved since, the shown target is ignored: the source is read at its newest revision (never rewound to the stale target) and the refusal carries the change from the current pin to it; re-apply an active package with its required packages, removing components the new revision dropped. A failed re-apply restores the old record and copy. A missing copy at an unchanged pin is restored. Refused when the source now points at a different repository than the installed copy came from |
@@ -269,6 +278,7 @@ callbacks (`reapplyPackage` for update; `disablePackage` and `retireStrandedPack
 | --- | --- | --- |
 | `GET /api/packages` | `packageView()` | server |
 | `GET /api/packages/sources`, `GET /api/packages/sources/:id` | `listSources()`, `sourceInfo(id)` | server |
+| `GET /api/packages/suggested` | `suggestedSources()`: the Remote tab's Suggested Skills section. Its Add calls `addRepo()` in `portal/config/app.js`, the same add the add dialog runs, so a one-package suggestion installs after its preview and turns on | server |
 | `GET /api/packages/source-id?location=` | `defaultSourceId()`: the id an add would derive for a repo URL, for the add dialog | server |
 | `POST /api/packages/sources` `{ location, id? }` | `addSource()`; a folder is refused | child for a git URL, server for the refusal of a folder (`isFolderLocation`) |
 | `POST /api/packages/sources/:id/refresh` | `refreshSources(id)` | child |

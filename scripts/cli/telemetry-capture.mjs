@@ -8,7 +8,7 @@ import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measu
 // PreToolUse/PostToolUse path must not pay to load either provider's full adapter module (root
 // config, permissions, MCP, etc.) just to append one JSONL line. The registry dispatch is for
 // on-demand callers (portal session drill-down) that already pay for a heavier import graph.
-import { mcpServerOf, transcriptStats } from "../harnesses/transcript-parse.mjs";
+import { mcpServerOf, transcriptStats, transcriptName } from "../harnesses/transcript-parse.mjs";
 import { classifyCommand, failureSignature, SHELL_TOOL_NAMES } from "./telemetry-classify.mjs";
 import { generateCaptureId } from "./telemetry-schemas/capture-schema-v3.mjs";
 import { privacyHash } from "./telemetry-schemas/hash.mjs";
@@ -117,11 +117,16 @@ export async function telemetryCaptureCommand(args) {
     intervening: activity ? activity.intervening : null,
     prompt: promptMetadata(input),
     tokens: stats ? stats.tokens : null,
-    delta_tokens: stats ? deltaTokens(sessionId, stats.tokens.total) : null,
+    // Which running total `tokens` belongs to. One session id can report through several
+    // transcripts, each with its own total; the file name is hashed, never stored.
+    counter: stats ? hash(transcriptName(transcriptPath)) : null,
+    delta_tokens: stats ? deltaTokens(sessionId, transcriptPath, stats.tokens.total) : null,
     session: stats
       ? {
           model: stats.model,
           assistant_turns: stats.assistant_turns,
+          model_calls: stats.model_calls,
+          context_tokens: stats.context_tokens,
           tool_calls: stats.tool_calls,
           mcp_calls: stats.mcp_calls,
           max_output_tokens: stats.max_output_tokens,
@@ -495,13 +500,14 @@ function promptPreview(prompt) {
   return oneLine.length > PROMPT_PREVIEW_CHARS ? oneLine.slice(0, PROMPT_PREVIEW_CHARS) + "…" : oneLine;
 }
 
-// Tokens consumed since the previous capture in the same session — the spike signal. Transcript
+// Tokens consumed since the previous capture of the same transcript — the spike signal. Transcript
 // totals are cumulative, so the per-capture delta is what distinguishes a heavy turn from a quiet
-// one. Cursors live in the collector dir keyed by session; a missing/new session yields the full
-// total as its first delta.
-function deltaTokens(sessionId, cumulativeTotal) {
+// one. Cursors live in the collector dir keyed by session and transcript, so a session that reports
+// through several transcripts never subtracts one transcript's total from another's; a missing/new
+// cursor yields the full total as its first delta.
+function deltaTokens(sessionId, transcriptPath, cumulativeTotal) {
   if (!sessionId || typeof cumulativeTotal !== "number") return null;
-  const cursorPath = path.join(telemetryCollectorDir, `cursor-${hash(sessionId)}.json`);
+  const cursorPath = path.join(telemetryCollectorDir, `cursor-${hash(JSON.stringify([sessionId, transcriptName(transcriptPath)]))}.json`);
   let previous = 0;
   try {
     previous = JSON.parse(fs.readFileSync(cursorPath, "utf8")).total || 0;
