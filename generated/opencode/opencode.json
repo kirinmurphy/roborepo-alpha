@@ -206,6 +206,7 @@
           "f438be9019",
           "cf2033d3e0",
           "9e9a1197e8",
+          "15cad496fb",
           "55b0986da5",
           "e4b155ebcd",
           "179653ace9",
@@ -250,6 +251,7 @@
           "e1633e2336",
           "4ddecf50af",
           "25b1803b82",
+          "0e7740bdf3",
           "f0c1053e6c",
           "155f459cf9",
           "0c40031e09",
@@ -262,6 +264,7 @@
           "47e0c3dc51",
           "ce0ce9df33",
           "a11d732d10",
+          "45a1b9c7e0",
           "d9cdacef8c",
           "01dabb3836",
           "dd36174bbc",
@@ -816,6 +819,11 @@
     },
     {
       "action": "shell",
+      "resource": "roborepo case-study where *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "roborepo plans init *",
       "effect": "allow"
     },
@@ -1036,6 +1044,11 @@
     },
     {
       "action": "shell",
+      "resource": "roborepo case-study config *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
       "resource": "roborepo telemetry disable *",
       "effect": "ask"
     },
@@ -1092,6 +1105,11 @@
     {
       "action": "shell",
       "resource": "roborepo plans stop-servers *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo case-study save *",
       "effect": "allow"
     },
     {
