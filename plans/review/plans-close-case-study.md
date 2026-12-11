@@ -1,11 +1,12 @@
 ---
 id: r39y8kgu
-next_action: Run /plan-review on this plan. The case-study command and the last step of /plan-close are built and validated in pull request 154; two checks under Not tested need a person.
+next_action: Run /plan-review on this plan. Case studies are now opt-in per plan through case_study: write, set by /plan-promote; two checks under Not tested need a person.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
 reviewed_commit: cf056c393c2ab5ead0fb6f8f75a3ca0792f1ccce
 worktree: plans-close-case-study
+case_study: write
 ---
 
 # Closing a plan writes its case study to a folder you chose once
@@ -87,11 +88,9 @@ without weakening the sandbox or validation.
 flowchart TD
   A[Close committed, wrap-up and follow-up handoff done] --> B{case-study listed in session?}
   B -- no --> Z[Step ends silently]
-  B -- yes --> C{plan has case_study: skip?}
-  C -- yes --> Y[One line: opted out]
-  C -- no --> D{Decision Log or design records a choice between real alternatives?}
-  D -- no --> X[One line: no design decision to write about]
-  D -- yes --> E{roborepo case-study where resolves a folder?}
+  B -- yes --> C{plan has case_study: write?}
+  C -- no --> Y[One line: not marked, and how to mark it]
+  C -- yes --> E{roborepo case-study where resolves a folder?}
   E -- no --> W[One line: how to set the folder]
   E -- yes --> F{already saved for this plan id?}
   F -- yes --> V[One line: path of the existing case study]
@@ -123,8 +122,7 @@ flowchart TD
 | Codex | `save` fails on the sandbox's refusal and prints the command for the user to run in a terminal, which the report passes on. No folder is granted. |
 | Place in the final report | The saved path, or the one-line reason there is none, goes under Record. The command a Codex user runs goes under Next step, after the prompts `roborepo plans report` prints, labelled "Save the case study". It is not under Needs you, which holds only what stops closure or a follow-up. |
 | Commit | None. The file is left uncommitted in the destination repo. |
-| Which plans | Only plans whose Decision Log or design records a choice between real alternatives. |
-| Opt out | Frontmatter `case_study: skip` on the plan. |
+| Which plans | Only plans whose frontmatter has `case_study: write`. `/plan-promote` sets `write` or `skip` when the session lists `case-study` and shows it under Confirm or update; no line means none. The plan validator reports any other value. |
 | Retries | The already-closed retry path continues to this step too. The ledger stops a second article for a saved plan, and a finished `case-study.md` still in scratch is saved rather than written again. |
 | Cost | A fresh-context helper writes the case study, because its validator loop runs up to 10 passes. The helper returns only the outcome, not each pass's report. |
 
@@ -212,6 +210,7 @@ None of these is a dependency. Whichever lands second rebases.
 - [x] Add the "Called from `/plan-close`" section to the case-study skill.
 - [x] Document `case_study: skip` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
 - [x] Update the docs listed under Documentation impact.
+- [x] Make case studies opt-in per plan: `/plan-promote` sets `case_study: write` or `skip` and reports it under Confirm or update; `/plan-close` writes only for `write`; the plan validator reports another value (`INVALID_CASE_STUDY`); the schema, guide, CLI reference, package description, and the plan store and plan suite skill checks follow.
 
 ## Validation
 
@@ -252,19 +251,20 @@ Also:
 | Doc | Update |
 | --- | --- |
 | `docs/user/reference/roborepo-cli.md` | A Case Studies section: the three subcommands, the settings file, and what `save` refuses |
-| `docs/user/guides/plan/lifecycle/plan-suite.md` | The last step of `/plan-close`, how to set the folder, and `case_study: skip`. Its Paired Skills section: the relationship table, the line that says the suite recommends nothing, and the `/plan-close` row of the load table (`merged-pr-wrapup` at step 9, which is missing today, and `case-study` at the last step when the session lists it) |
+| `docs/user/guides/plan/lifecycle/plan-suite.md` | The last step of `/plan-close`, how to set the folder, and how `/plan-promote` sets `case_study: write` or `skip`. Its Paired Skills section: the relationship table, the line that says the suite recommends nothing, and the `/plan-close` row of the load table (`merged-pr-wrapup` at step 9, which is missing today, and `case-study` at the last step when the session lists it) |
 | `docs/user/reference/config-control-panel.md` | The `save-case-study` behavior, `case-study config` among the commands that ask, and the example that says `plan-suite` has nothing left to recommend |
 | `docs/internal/config-panel-internals.md` | The guarded allow behaviors and the unsandboxed subcommands it lists |
 | `docs/internal/cli-internals.md` | Module rows for `scripts/cli/case-study.mjs` and the shared file reader |
 | `globals/packages/plan-suite/skills/plan-close/SKILL.md` | The last step, the Paired Skills row, and the retry path |
 | `globals/packages/case-study-pack/skills/case-study/SKILL.md` | Called-from-plan-close section |
-| `globals/packages/plan-suite/skills/plan-write/references/plan-schema.md` | `case_study: skip` frontmatter |
+| `globals/packages/plan-suite/skills/plan-write/references/plan-schema.md` | `case_study: write` or `skip` frontmatter |
+| `globals/packages/plan-suite/skills/plan-promote/SKILL.md` | Setting `case_study` and reporting it under Confirm or update |
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| Closes get longer and use more tokens for users who turned the skill on | Fresh-context helper; plans without a real design decision are skipped |
+| Closes get longer and use more tokens for users who turned the skill on | Fresh-context helper; only plans marked `case_study: write` get one |
 | An anonymized article still leaks a name | The skill's anonymization rules apply, and the file is never committed, so the owner reads it, and runs any check the destination repo has, before publishing |
 | `save` becomes a way to copy or write files outside the sandbox | It picks its own destination, reads only Markdown from scratch, refuses a moved state root, and never overwrites; each refusal has a test |
 | A Codex draft is deleted before the user saves it | The report says the draft is deleted 14 days after its last change |
@@ -286,6 +286,8 @@ Also:
 - 2026-12-10: The terminal command `save` prints runs from the primary checkout, over the folder `save` ran in. The plan's worktree is already removed when the user pastes it.
 - 2026-12-10: A malformed settings or ledger file is refused, over starting a fresh one, which would lose the user's folders or the record of saved plans.
 - 2026-12-10: `save` and `where` refuse a destination reached through a link below the account's home, over following it. The folder can sit in a checkout an agent may write, so a swapped link would aim the unprompted save at any folder. A user whose folder is really a link sets its real path.
+
+- 2026-12-10: User decision: the plan's author decides whether it gets a case study, through `/plan-promote` setting `case_study: write` or `skip`, instead of `/plan-close` judging whether the plan records a choice between real alternatives. Nearly every promoted plan logs such a choice, so the old gate let small fixes through. A plan with no line gets none, over falling back to the old judgment, so the rule stays one a person can see and change. Plans prepared before the skill was on need the line added by hand or a `/plan-promote` refinement.
 
 ## Review
 
