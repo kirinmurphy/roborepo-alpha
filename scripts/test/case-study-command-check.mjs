@@ -251,6 +251,20 @@ try {
   fs.writeFileSync(ledgerPathFor(stateRoot), '{"schemaVersion":1,"saved":{}}');
   assert.match(run("save", "other001", second).reason, /written\.json does not hold a list/, "a ledger of the wrong shape is refused by name");
   fs.writeFileSync(ledgerPathFor(stateRoot), kept);
+  // The lock and the article succeed, then the ledger's temporary file cannot be written: the save
+  // takes back the article and the folder it made. `run` saves in this process, so its pid names
+  // the temporary file.
+  const blockedTemp = `${ledgerPathFor(stateRoot)}.${process.pid}.tmp`;
+  fs.mkdirSync(path.join(blockedTemp, "occupied"), { recursive: true });
+  try {
+    const report = run("save", "other001", second);
+    assert.equal(report.ok, false, "a failed ledger write fails the save");
+    assert.match(report.reason, /EISDIR|directory/i, "it fails at the ledger write, after the article was created");
+  } finally {
+    fs.rmSync(blockedTemp, { recursive: true });
+  }
+  assert.ok(!fs.existsSync(fresh), "the article and the folder it created are removed");
+  assert.equal(fs.readFileSync(ledgerPathFor(stateRoot), "utf8"), kept, "the ledger is unchanged");
   // Root ignores folder modes, so these two run only as an ordinary user.
   if (process.getuid?.() !== 0 && process.platform !== "win32") {
     const stateFolder = path.dirname(ledgerPathFor(stateRoot));
