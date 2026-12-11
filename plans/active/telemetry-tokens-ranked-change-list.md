@@ -573,11 +573,14 @@ Phase 3: page
 - [x] "Mark as tried" opened the change form and needed a second click, against the goal "Recording
       a change as tried is one click" — fixed (f5869d7a): it records at once; Edit corrects it
 - [x] The comment describing `actionEvidence` sat above `failingFullSuiteReruns` — fixed (f5869d7a)
+- [x] A row's last verdict lost the class that colors its edge for "worked" and "worse" — fixed
+      (a5715659)
 
 ### Verification
 
 - Validation pass 1 at d270f98b (fresh-context subagent): 3 actionable `fix` findings, no blocking
 - Validation pass 2 at 028c4e3e (fresh-context subagent): 1 blocking and 2 actionable findings
+- Validation pass 3 at f5869d7a (fresh-context subagent): 1 actionable finding
 
 ## Not tested
 
