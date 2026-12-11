@@ -96,8 +96,6 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
   return report;
 }
 
-// What the action rules need to know they had data, beyond the report's own rows: a rule with
-// nothing to read is "not measured", never a zero.
 // A failing full-suite run that follows an earlier failing one in the same session: the only
 // kind of run that can repeat an unchanged failure.
 function failingFullSuiteReruns(captures) {
@@ -112,6 +110,8 @@ function failingFullSuiteReruns(captures) {
   return reruns;
 }
 
+// What the action rules need to know they had data, beyond the report's own rows: a rule with
+// nothing to read is "not measured", never a zero.
 function actionEvidence(captures) {
   return {
     tool_calls: captures.filter((event) => event.tool?.name).length,

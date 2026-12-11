@@ -70,11 +70,11 @@ A row is one line: the change to make, its tokens at stake and share, and **Mark
 - how the last attempt went, when you tried it before;
 - **Not for me**, which moves the action to **Hidden**. The mark is kept in this browser only.
 
-**Mark as tried** opens the change form with the action's title, the repo the page is showing, and
-what to watch already filled in. Saving it records which action you tried, so the report can judge
-it: by the action's measure where it has one, otherwise by the problems it watches. A row returned to
+**Mark as tried** records the change at once, with the action's title, the repo the page is showing,
+and what to watch. It records which action you tried, so the report can judge it: by the action's measure where it has one, otherwise by the problems it watches. A row returned to
 **To do** keeps a note such as "Tried Dec 3: no clear change" and offers **Mark as tried** again.
-How each verdict is reached is under [Recorded changes](#recorded-changes).
+To change what was recorded, use **Edit** under [Recorded changes](#recorded-changes), which also
+says how each verdict is reached.
 
 ### Copy agent prompt
 

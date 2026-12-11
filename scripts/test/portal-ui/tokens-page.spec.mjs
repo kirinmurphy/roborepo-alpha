@@ -88,22 +88,21 @@ test("mark as tried records the action and moves its row to Trying", async ({ pa
   await clearHidden(page);
   const demo = await routeReadyDemo(page);
   const action = demo.insights.find((entry) => entry.status === "todo" && entry.metric);
-  let posted = null;
-  await page.route("**/api/telemetry/markers", async (route) => {
-    posted = route.request().postDataJSON();
-    await route.fulfill({ json: { ok: true, marker: { marker_id: "mark_new" } } });
-  });
-  await page.goto("/tokens");
-  await row(page, action.title).getByRole("button", { name: `Mark as tried: ${action.title}`, exact: true }).click();
-  const dialog = page.locator("#condition-change-dialog");
-  await expect(dialog.getByLabel("What changed")).toHaveValue(action.title);
   // After the save the report comes back with the action collecting sessions.
   const tried = { ...demo, version: "after-mark", insights: demo.insights.map((entry) => entry.kind === action.kind
     ? { ...entry, status: "trying", note: null, attempt: { marker_id: "mark_new", title: action.title, effective_at: new Date().toISOString(), status: { state: "collecting", label: "Collecting: 0 of 10 sessions since the change", detail: "" } } }
     : entry) };
-  await page.unroute("**/api/data");
-  await page.route("**/api/data", (route) => route.fulfill({ json: tried }));
-  await dialog.getByRole("button", { name: "Record change", exact: true }).click();
+  let posted = null;
+  await page.route("**/api/telemetry/markers", async (route) => {
+    posted = route.request().postDataJSON();
+    await page.unroute("**/api/data");
+    await page.route("**/api/data", (dataRoute) => dataRoute.fulfill({ json: tried }));
+    await route.fulfill({ json: { ok: true, marker: { marker_id: "mark_new" } } });
+  });
+  await page.goto("/tokens");
+  // One click records it: no dialog to confirm.
+  await row(page, action.title).getByRole("button", { name: `Mark as tried: ${action.title}`, exact: true }).click();
+  await expect(page.locator("#condition-change-dialog")).not.toBeVisible();
   expect(posted).toMatchObject({ type: "change", title: action.title, action_kind: action.kind, metric: action.metric });
   await expect(group(page, "Trying").locator("[data-title]", { hasText: action.title })).toBeVisible();
   await expect(group(page, "To do").locator("[data-title]", { hasText: action.title })).toHaveCount(0);

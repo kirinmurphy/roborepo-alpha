@@ -264,7 +264,7 @@ function renderList(data) {
   });
 }
 
-// "Mark as tried" starts a change record from the action: its title, the action it tries, the
+// "Mark as tried" records a change from the action: its title, the action it tries, the
 // metric that judges it, the repo the page is scoped to (a scoped report compares exactly one
 // repo), and the problem kinds the action should move.
 function changeDraft(action, data) {

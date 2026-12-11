@@ -26,7 +26,7 @@ function writeHidden(kinds) {
   }
 }
 
-// `markTried(action)` opens the change dialog prefilled for that action. `rerender()` paints the
+// `markTried(action)` records a change for that action and resolves once the report is reloaded. `rerender()` paints the
 // list again after a "Not for me" or "Show" click.
 export function renderChangeList(data, { config, canRecord, markTried, rerender }) {
   const groups = groupActions(data.insights ?? [], readHidden());
@@ -83,9 +83,16 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
     tried.title = canRecord ? "Record that you made this change, then watch whether it helped" : "Turn on tracking to record changes";
     tried.setAttribute("aria-label", `Mark as tried: ${action.title}`);
     // A button inside <summary> would also open the row; the click only records the change.
-    tried.onclick = (event) => {
+    tried.onclick = async (event) => {
       event.preventDefault();
-      markTried(action);
+      tried.disabled = true;
+      try {
+        await markTried(action);
+      } catch (error) {
+        status.textContent = `Could not record the change: ${error.message}`;
+        status.hidden = false;
+        tried.disabled = false;
+      }
     };
   }
   setText(row, "[data-evidence]", action.evidence);
@@ -99,7 +106,6 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
   if (action.attempt) {
     setText(verdict, "[data-verdict-label]", `${action.attempt.title}, ${shortDate(action.attempt.effective_at)}: ${action.attempt.status.label}`);
     setText(verdict, "[data-verdict-detail]", action.attempt.status.detail ?? "");
-    verdict.classList.add(action.attempt.status.state);
   }
   const hide = row.querySelector("[data-hide]");
   hide.setAttribute("aria-label", `Not for me: ${action.title}`);

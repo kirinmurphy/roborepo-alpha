@@ -6,19 +6,15 @@ export function createChangeForm(getData, onSaved) {
   const dialog = document.getElementById("condition-change-dialog");
   const form = document.getElementById("condition-change-form");
   let editing = null;
-  // The action a change tries and the metric that judges it: from the draft for a new change, kept
-  // from the marker when one is corrected.
+  // The action a change tries and the metric that judges it, kept when a change is corrected.
   let tried = { action_kind: null, metric: null };
-  // `draft` prefills a new change from an action:
-  // { title, action_kind, metric, repository_id, watching_kinds }.
-  const open = (marker = null, draft = null) => {
+  const open = (marker = null) => {
     editing = marker;
-    const source = marker ?? draft;
-    tried = { action_kind: source?.action_kind ?? null, metric: source?.metric ?? null };
+    tried = { action_kind: marker?.action_kind ?? null, metric: marker?.metric ?? null };
     const data = getData();
     form.reset();
     setText(form, "h2", marker ? "Edit change" : "Mark a change");
-    form.elements.title.value = marker?.title ?? draft?.title ?? "";
+    form.elements.title.value = marker?.title ?? "";
     form.elements.supersedes.value = marker?.marker_id ?? "";
     form.elements.intent.value = marker ? "suspected" : "response";
     const localTime = (date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -29,13 +25,12 @@ export function createChangeForm(getData, onSaved) {
     repo.replaceChildren(new Option("All repos", "all"));
     for (const value of [...new Set((data.conditions?.comparisons ?? []).filter((row) => row.dimension === "repo").map((row) => row.value))]) repo.add(new Option(repositoryLabel(value), value));
     if (marker?.repository_id && ![...repo.options].some((option) => option.value === marker.repository_id)) repo.add(new Option(marker.repository_id, marker.repository_id));
-    const draftRepository = draft?.repository_id && [...repo.options].some((option) => option.value === draft.repository_id) ? draft.repository_id : null;
-    repo.value = marker?.repository_id ?? draftRepository ?? "all";
+    repo.value = marker?.repository_id ?? "all";
     const finding = form.elements.finding_id;
     finding.replaceChildren(new Option("None", ""));
     for (const row of data.conditions?.ledger ?? []) if (PROBLEM_KINDS.includes(row.kind)) finding.add(new Option(`${row.kind} · ${row.repository_label ?? repositoryLabel(row.context.repository_id)} · ${row.ts}`, row.id));
     finding.value = marker?.finding_id ?? "";
-    const watching = marker ? marker.watching_kinds ?? [] : draft?.watching_kinds;
+    const watching = marker?.watching_kinds;
     if (watching) for (const input of form.querySelectorAll('[name="watching"]')) input.checked = watching.includes(input.value);
     form.querySelector("[data-change-error]").textContent = "";
     dialog.showModal();
@@ -69,7 +64,18 @@ export function createChangeForm(getData, onSaved) {
     finally { submit.disabled = false; }
   };
 
-  return { open, setEnabled(enabled) {
+  // "Mark as tried" records a change from an action in one click, effective now:
+  // { title, action_kind, metric, repository_id, watching_kinds }. A wrong guess is corrected with
+  // Edit under Recorded changes. Throws with the server's message when the change is refused.
+  const record = async (draft) => {
+    await portalPostJson("/api/telemetry/markers", { type: "change", title: draft.title, packages: [], skills: [], tags: [],
+      effective_at: new Date().toISOString(), scope: draft.repository_id ? "repository" : "all",
+      repository_id: draft.repository_id ?? null, watching_kinds: draft.watching_kinds ?? [], finding_id: null, supersedes: null,
+      ...(draft.action_kind ? { action_kind: draft.action_kind } : {}), ...(draft.metric ? { metric: draft.metric } : {}) });
+    await onSaved();
+  };
+
+  return { open, record, setEnabled(enabled) {
     newButton.disabled = !enabled;
     newButton.title = enabled ? "Record a change boundary" : "Enable live telemetry to record changes";
   } };

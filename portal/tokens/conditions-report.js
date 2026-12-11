@@ -10,8 +10,8 @@ export function createConditionsReport({ openSession, getData, onSaved }) {
   const ledger = createConditionLedger(openSession);
   const form = createChangeForm(getData, onSaved);
   return {
-    // Opens the change dialog prefilled from a recommended action.
-    markTried: (draft) => form.open(null, draft),
+    // Records a change for an action the reader marked as tried.
+    markTried: (draft) => form.record(draft),
     render(data, enabled) {
       const report = data.conditions;
       document.getElementById("condition-report").hidden = !report;

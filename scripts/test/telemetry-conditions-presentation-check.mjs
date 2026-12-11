@@ -28,6 +28,11 @@ assert.doesNotMatch(thinChange.detail, /%/);
 // Removing the problem leaves none after the change; with enough before, that reads as worked.
 assert.equal(changeStatus({ ...equal, relative_delta: -1, after: { affected: 0, observations: 12, rate: 0 } }).label, "Worked");
 assert.equal(changeStatus({ ...equal, state: "collecting", after: { affected: 0, observations: 4, rate: 0 } }).label, "Collecting: 4 of 10 sessions since the change");
+// A session still running when the change is marked is left out, and the change keeps collecting.
+const marked = changeStatus({ ...equal, state: "can't compare fairly", relative_delta: null, spanning_boundary: 1, after: { affected: 0, observations: 0, rate: null } });
+assert.equal(marked.label, "Collecting: 0 of 10 sessions since the change");
+assert.match(marked.detail, /1 spanning the change/);
+assert.equal(changeStatus({ ...equal, state: "can't compare fairly", relative_delta: null, before: { affected: 0, observations: 0, rate: null }, after: { affected: 0, observations: 0, rate: null } }).label, "Can't judge: the change's scope is unknown");
 const records = fs.readFileSync(new URL("../../portal/tokens/mock-spool.jsonl", import.meta.url), "utf8").trim().split("\n").map(JSON.parse);
 const evidence = conditionDemoEvidence(records);
 const report = analyzeTelemetry(evidence.events, { snapshots: evidence.snapshots });

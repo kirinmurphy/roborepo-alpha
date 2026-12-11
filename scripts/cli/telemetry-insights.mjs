@@ -280,8 +280,12 @@ function problemStatus(comparison, band) {
   const minimum = comparison.policy?.minimum_cohort ?? 10;
   const detail = problemDetail(comparison);
   const { before, after } = comparison;
-  if (comparison.state === "can't compare fairly") return cantJudge(lowerFirst(comparison.reason ?? "sessions on one side span the change or its scope is unknown"), detail);
-  if (comparison.state === "recorded" || !before || !after) return cantJudge("no session is in this change's scope", detail);
+  if (comparison.state === "recorded" || !before || !after) return cantJudge(lowerFirst(comparison.reason ?? "no session is in this change's scope"), detail);
+  // "Can't compare fairly" with no session on either side means the scope is unknown. With sessions
+  // on one side it only means some ran across the change: they are left out (the detail counts
+  // them), and the sides are judged by their own counts, so a change marked mid-session collects.
+  const counted = before.observations + after.observations + (comparison.spanning_boundary ?? 0) + (comparison.ambiguous_boundary ?? 0);
+  if (comparison.state === "can't compare fairly" && !counted) return cantJudge("the change's scope is unknown", detail);
   if (before.observations < minimum) return cantJudge(`only ${sessions(before.observations)} before the change`, detail);
   if (after.observations < minimum) return collecting(after.observations, minimum, detail);
   if (comparison.relative_delta == null) return cantJudge(`only ${sessions(before.affected)} with ${event} before the change`, detail);
