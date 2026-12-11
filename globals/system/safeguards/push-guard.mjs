@@ -643,11 +643,15 @@ function writtenDestination(refspec) {
 // tracking ref, which for-each-ref prints as nothing, rather than failing, when there is none. The
 // remote's fetch refspecs map it back to the remote's name: with a custom mapping,
 // `refs/remotes/origin/mirror/main` is `main` there, not `mirror/main`.
-function implicitDestination(cwd) {
+//
+// Git computes that destination for the branch's own push remote (`branch.<name>.pushRemote`); when the
+// command names another remote, the answer is not about this push, so the guard cannot tell.
+function implicitDestination(cwd, pushedRemote) {
   const branch = currentBranch(cwd)
   if (!branch) return ''
   const [remote, tracking] = git(cwd, ['for-each-ref', '--format=%(push:remotename)%00%(push)', `refs/heads/${branch}`]).split('\0')
   if (!tracking) return branch
+  if (remote !== pushedRemote) return null
   // A branch that tracks a local branch (remote `.`) pushes to that branch itself.
   const remoteRef = remote === '.' ? tracking : remoteRefFor(cwd, remote, tracking)
   if (!remoteRef?.startsWith('refs/heads/')) return null
@@ -695,13 +699,19 @@ const GUARDED_PUSH_OPTIONS = ['--all', '--branches', '--mirror', '--no-verify', 
 // `=value` kept; or { ambiguous } for a start that fits several, such as `--re`. Git rejects an
 // ambiguous start, so asking about one stops nothing that would have run. Options that only share a
 // few letters with a guarded one (`--follow-tags`) are left alone.
+// Whether the word after `arg` is its value: `-o --force` sends `--force` as a push option, and so does
+// a short bundle ending in o (`-qo --force`).
+function takesValue(arg) {
+  return VALUE_OPTIONS.has(arg) || /^-[A-Za-z]*o$/.test(arg)
+}
+
 function spelledOutPushOptions(args) {
   const end = args.indexOf('--')
   const spelled = []
   for (const [k, arg] of args.entries()) {
     // The word after `-o` and the like is that option's value (`-o --force-w` sends a push option),
     // never an option of its own.
-    const isValue = k > 0 && VALUE_OPTIONS.has(spelled[k - 1])
+    const isValue = k > 0 && takesValue(spelled[k - 1])
     if ((end !== -1 && k >= end) || isValue || !arg.startsWith('--') || arg === '--') {
       spelled.push(arg)
       continue
@@ -722,7 +732,7 @@ function classifyPush(cwd, written) {
   if (args.ambiguous) return ask(`\`${args.ambiguous}\` can be the start of more than one push option this hook checks`)
   const end = args.indexOf('--')
   const options = end === -1 ? args : args.slice(0, end)
-  const forceOption = options.find(isForceOption)
+  const forceOption = options.find((arg, k) => isForceOption(arg) && !(k > 0 && takesValue(options[k - 1])))
   if (forceOption) return denyForce(`\`${forceOption}\``)
 
   const words = []
@@ -756,7 +766,7 @@ function classifyPush(cwd, written) {
     else if (TRANSPORT_PROGRAM_OPTIONS.includes(arg.split('=')[0])) return ask(`\`${arg.split('=')[0]}\` names the program that carries this push`)
     else if (arg === '--delete' || shortBundleHas(arg, 'd')) deleteFlag = true
     else if (arg.startsWith('--repo=')) remote = arg.slice('--repo='.length)
-    else if (VALUE_OPTIONS.has(arg)) {
+    else if (takesValue(arg)) {
       // The value is a word of its own, which the shell can fill in too: `-o {a,--no-verify}`.
       const value = args[i + 1]
       if (value !== undefined && /[$`{}]/.test(value)) return expanded(value)
@@ -791,8 +801,8 @@ function judgePushDestination(cwd, remote, words, deleteFlag) {
     if (deleteFlag) return ask('`git push --delete` with no branch named')
     if (git(cwd, ['config', 'push.default']) === 'matching') return ask('push.default is "matching", which can include a protected branch')
     if (mapped) return ask(`remote.${remote}.push is configured; cannot tell where this push lands`)
-    const target = implicitDestination(cwd)
-    if (target === null) return ask(`cannot tell which branch on ${remote} \`git push\` from ${branch || 'this branch'} writes to: its push destination maps to no branch through ${remote}'s fetch refspecs`)
+    const target = implicitDestination(cwd, remote)
+    if (target === null) return ask(`cannot tell which branch on ${remote} \`git push\` from ${branch || 'this branch'} writes to`)
     if (target && protectedNames.has(target)) return deny(target, `\`git push\` from ${branch || 'this branch'} writes to ${remote}/${target}`)
     return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
   }

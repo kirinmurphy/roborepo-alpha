@@ -104,6 +104,15 @@ for (const dir of [mirrored, twoMappings]) {
   gitOk(dir, "config", "branch.feature.merge", "refs/heads/main");
   gitOk(dir, "config", "push.default", "upstream");
 }
+// A branch tracking origin/main that pushes to a fork, whose fetch refspec stores a safe branch where
+// origin's main would go: Git's push destination is about the fork, not about origin.
+const toFork = repository(path.join(tmp, "to-fork"), "feature");
+gitOk(toFork, "remote", "add", "fork", "https://example.invalid/fork.git");
+gitOk(toFork, "config", "remote.fork.fetch", "+refs/heads/safe:refs/remotes/origin/main");
+gitOk(toFork, "config", "branch.feature.remote", "origin");
+gitOk(toFork, "config", "branch.feature.merge", "refs/heads/main");
+gitOk(toFork, "config", "branch.feature.pushRemote", "fork");
+gitOk(toFork, "config", "push.default", "upstream");
 const tracksUrl = path.join(tmp, "tracks-url");
 gitOk(onMain, "worktree", "add", "-q", "-b", "tracks-url", tracksUrl);
 gitOk(onMain, "config", "branch.tracks-url.remote", hosted);
@@ -335,6 +344,10 @@ for (const [command, expected] of [
   ["git push --push-option='title=a?' origin topic", "allow"],
   // The value of -o is sent as a push option, not read as one of push's own.
   ["git push -o --force-w origin topic", "allow"],
+  ["git push -o --force origin topic", "allow"],
+  ["git push -qo --force origin topic", "allow"],
+  ["git push --push-option --force origin topic", "allow"],
+  ["git push --force -o x origin topic", "deny"],
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
 }
@@ -349,6 +362,8 @@ for (const [command, cwd, expected] of [
   // A bare push names the branch on the remote, mapped back through the fetch refspecs.
   ["git push", mirrored, "deny"],
   ["git push", twoMappings, "deny"],
+  // Git's answer is for the branch's push remote; naming another remote leaves the guard unsure.
+  ["git push origin", toFork, "ask"],
 ]) {
   assert.equal(decide(command, { cwd }), expected, `push destination: ${command} in ${path.basename(cwd)}`);
 }
