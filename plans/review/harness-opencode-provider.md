@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: Validator pass at 3754f5fc, CI, the claude-agent check, then approval
+next_action: /plan-review continues: Validator pass at c6e219c6, CI, the claude-agent check, then approval
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
@@ -491,11 +491,12 @@ Phase 5: owner decisions from the first review (2026-12-09)
 
 Phase 6: owner decision from the second review (2026-12-11)
 
-- [x] The plugin reads what a shell command runs in the bridge's child process, under its time limit, never in OpenCode's
-      own process: `bridgeDecision` gains a `read` option that returns the core's reading of each text beside its answer.
-      A missing reading, or a child that runs past the limit, denies.
-- [x] What the plugin still looks up on disk in OpenCode's process is bounded: the secret-file name check reads each
-      distinct word once and refuses a command with more than 1000; a delete naming more than 1000 paths is refused.
+- [x] Every check of a shell command's text runs in a child process under the bridge's time limit, never in OpenCode's
+      own process: reading what it runs, the secret-name check, and placing delete paths (`shell-checks.mjs`, started
+      through the bridge's new `runNodeScript`, beside the core's decision). A child that fails or runs past the limit
+      denies.
+- [x] What stays in OpenCode's process is bounded by size: secret globs match without backtracking, a file path longer
+      than 4096 characters is refused unchecked, and matching sub-commands to started shells has a fixed work limit.
 
 ## Validation
 
@@ -639,7 +640,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Review pass 3: steps before the budget still stalled or crashed the reader (a wrapper's options, all runner tails at once, `env -S`, the trailing-word pattern) — fixed in review (cf372daf)
 - [x] Review pass 4: tracking the output's end re-scanned nested substitutions, and `splitCommands` read back each word at `&` — fixed in review (cbae47f4)
 - [x] Review pass 5: many heredocs in one command stall the reader before its budget (`withoutHeredocBodies`, from `main`): 64 KB takes 15 s in OpenCode's process — fixed in review (3754f5fc): the owner chose to read commands in the bridge child (Decision Log, 2026-12-11)
-- [x] With reading moved out, the secret-file name check (where no OS sandbox hides them) and the delete-path check still looked up every word on disk in OpenCode's process: 16,000 words blocked it 12 s, 20,000 `rm` paths 4 s — fixed in review (3754f5fc): each bounded at 1000 words
+- [x] With reading moved out, the secret-file name check (where no OS sandbox hides them) and the delete-path check still looked up every word on disk in OpenCode's process: 16,000 words blocked it 12 s, 20,000 `rm` paths 4 s — first capped at 1000 words (3754f5fc), then moved to a child (c6e219c6)
+- [x] Review pass 6 (3754f5fc): the word caps did not bound the cost: a backtracking glob word ran past 180 s, a long word against the secret globs took 57 s, deep paths 35 s; matching sub-commands to started shells was quadratic (20,000 parts, 3.7 s) — fixed in review (c6e219c6): the checks run in a child process, globs match without backtracking, and paths and matching are bounded by size
 - [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
@@ -647,6 +649,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: at c6e219c6, opencode-plugin (a backtracking glob, a 120 KB word against the secret globs, and 300 deep paths are refused at a 1.5 s limit while OpenCode's process keeps running), safeguard-bridge, opencode-secret-files, opencode-provider, opencode-lifecycle, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and doctor pass; the new glob matcher agreed with the regex it replaces on 200,000 random cases
+- Review: Validator pass 6 at 3754f5fc reported 4 blocking, 2 actionable findings and 3 notes (fresh-context subagent)
 - Review: at 3754f5fc, opencode-plugin (a 128 KB heredoc command is refused at a 1.5 s limit while OpenCode's process keeps running), safeguard-bridge, opencode-secret-files, opencode-provider, opencode-lifecycle, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and eslint on the touched files pass
 - Review: CI at 9a074d41 passed on Linux, macOS, and the Windows installer; at cbae47f4 macOS failed because a 5000-deep test overflowed its smaller stack, lowered to 2000 in 9a074d41
 - Review: Validator passes 2–5 (16926d64, 86bc0959, cf372daf, cbae47f4) each reported a blocking stall in the plugin's in-process command reading; passes 4 and 5 fuzzed old against new reader code (300k commands, 0 differences)
@@ -679,6 +683,10 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
   file writes). Reason: synchronous code in OpenCode's process cannot be stopped, so any slow step stalls every session
   the service runs; in the child, every step, known or not, ends at the limit and denies. Cost: about 30 ms per shell
   command, the same child process the decision already starts.
+- 2026-12-11 (agent): The owner's decision covers all of the plugin's work on a shell command's text, not only reading
+  it: the secret-name check and delete-path placement run in a second child, beside the core's, rather than under word
+  caps. Reason: review pass 6 showed caps by count do not bound cost (word length, path depth, glob shape do), the same
+  open-ended hunt the owner declined.
 - 2026-12-11 (owner): With the plugin failed to load, the static asks for push, delete, and outside-repo access stay asks,
   which `opencode run --auto` approves; doctor and the supported-harness guide cover it. Chosen over marking them required,
   which would stop agents from ever pushing or deleting in OpenCode. Raised by a second PR review.
