@@ -246,6 +246,11 @@ for (const command of ["rm f", "git merge side", "git switch side"]) {
 }
 // A Git that is missing from PATH cannot read the branch either.
 assert.equal(decide("rm f", { env: { PATH: noGitDir } }), "ask", "missing Git asks");
+// A repository owned by another user: Git refuses to read it. Git's own test switch gives the real
+// error without changing a folder's owner, which needs root.
+const dubious = answer(`rm ${path.join(onMain, "x")}`, { env: { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" } });
+assert.equal(dubious.decision, "ask", "a repository owned by another user asks");
+assert.match(dubious.reason, /detected dubious ownership/, "the ask quotes Git's ownership error");
 // Output past the buffer is no stall: a retry gives the same overflow.
 const overflow = answer("git push origin topic", { cwd: onTopic, env: withFake("overflow") });
 assert.equal(overflow.decision, "ask", `an overflowing Git read asks: ${overflow.reason}`);
@@ -364,6 +369,12 @@ for (const [command, expected] of [
   ["git push --force -o x origin topic", "deny"],
   // The second -o is the first one's value, so --force is an option of its own.
   ["git push -o -o --force origin topic", "deny"],
+  // A `--` that is -o's value ends no options: Git reads the words after it as options still.
+  ["git push -o -- --no-verif --al origin", "ask"],
+  ["git push -o -- --force origin topic", "deny"],
+  ["git push -o -- --force-w origin topic", "deny"],
+  ["git push -o -- --del origin topic", "ask"],
+  ["git push -o -- origin -- topic", "allow"],
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
 }

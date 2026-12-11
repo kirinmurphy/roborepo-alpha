@@ -699,12 +699,22 @@ function takesValue(arg) {
 
 // The positions in `args` that are option values, read left to right, so a value is never itself an
 // option: in `-o -o --force` the second `-o` is the first one's value and `--force` is an option.
+// Reading stops at the separator, after which no word is an option.
 function valuePositions(args) {
   const values = new Set()
   for (const [k, arg] of args.entries()) {
-    if (!values.has(k) && takesValue(arg)) values.add(k + 1)
+    if (values.has(k)) continue
+    if (arg === '--') break
+    if (takesValue(arg)) values.add(k + 1)
   }
   return values
+}
+
+// The position of the `--` that ends the options, or -1. A `--` that is an option's value is not it:
+// Git reads `-o -- --force` as the push option `--` followed by the option `--force`.
+function separatorIndex(args) {
+  const values = valuePositions(args)
+  return args.findIndex((arg, k) => arg === '--' && !values.has(k))
 }
 
 // `args` with each long option before `--` that starts a guarded option spelled out in full, any
@@ -712,7 +722,7 @@ function valuePositions(args) {
 // ambiguous start, so asking about one stops nothing that would have run. Options that only share a
 // few letters with a guarded one (`--follow-tags`) are left alone.
 function spelledOutPushOptions(args) {
-  const end = args.indexOf('--')
+  const end = separatorIndex(args)
   const spelled = []
   const values = valuePositions(args)
   for (const [k, arg] of args.entries()) {
@@ -737,7 +747,7 @@ function spelledOutPushOptions(args) {
 function classifyPush(cwd, written) {
   const args = spelledOutPushOptions(written)
   if (args.ambiguous) return ask(`\`${args.ambiguous}\` can be the start of more than one push option this hook checks`)
-  const end = args.indexOf('--')
+  const end = separatorIndex(args)
   const options = end === -1 ? args : args.slice(0, end)
   const values = valuePositions(options)
   const forceOption = options.find((arg, k) => isForceOption(arg) && !values.has(k))
