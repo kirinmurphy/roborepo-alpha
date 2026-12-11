@@ -284,6 +284,17 @@ if (args[0] === "plugin" && args[1] === "list") process.stdout.write(process.env
   assert.equal(JSON.parse(fs.readFileSync(state, "utf8")).OPENCODE_CONFIG_PROJECT_DISABLE, "1");
   opencode.adapters.hostService.remove({ executable, record: ownSwitch });
   assert.deepEqual(JSON.parse(fs.readFileSync(state, "utf8")), { OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_CONFIG_PROJECT_DISABLE: "0" }, "uninstall leaves the service as the person had it");
+
+  // A switch the person changed after install keeps their value, with or without a record.
+  const laterSwitch = path.join(tmp, "later-switches.json");
+  for (const record of [laterSwitch, null]) {
+    fs.writeFileSync(state, "{}");
+    opencode.adapters.hostService.install({ executable, record });
+    fs.writeFileSync(state, JSON.stringify({ OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_CONFIG_PROJECT_DISABLE: "2" }));
+    const lines = opencode.adapters.hostService.remove({ executable, record: record ?? path.join(tmp, "no-such-record.json") });
+    assert.deepEqual(JSON.parse(fs.readFileSync(state, "utf8")), { OPENCODE_CONFIG_PROJECT_DISABLE: "2" }, `uninstall keeps a switch changed since install (${record ? "recorded" : "no record"})`);
+    assert.ok(lines.some((line) => /changed since install; kept/.test(line)), "and says so");
+  }
   fs.writeFileSync(state, "{}");
 
   const installed = opencode.adapters.hostService.install({ executable });

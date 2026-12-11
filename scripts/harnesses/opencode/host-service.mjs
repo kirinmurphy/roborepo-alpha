@@ -85,10 +85,13 @@ function setSwitches(executable, { dryRun, record }) {
 
 export function removeServiceSwitches(executable, { dryRun = false, record = null } = {}) {
   if (!executable) return ["skip: OpenCode service settings (no opencode executable found)"];
-  // Without a record every switch counts as RoboRepo's.
+  // Without a record every switch counts as RoboRepo's while it still holds RoboRepo's value.
   const before = readJson(record) ?? Object.fromEntries(Object.keys(SERVICE_SWITCHES).map((name) => [name, ""]));
-  return Object.keys(SERVICE_SWITCHES).map((name) => {
+  return Object.entries(SERVICE_SWITCHES).map(([name, value]) => {
     if (!Object.hasOwn(before, name)) return `ok: OpenCode service ${name} was set before RoboRepo; kept`;
+    // A value the person set since install is theirs; one that cannot be read is left alone too.
+    const have = serviceEnvValue(executable, name);
+    if (have !== value) return `ok: OpenCode service ${name} ${have === null ? "could not be read" : "was changed since install"}; kept`;
     if (dryRun) return `would ${before[name] ? "restore" : "unset"}: OpenCode service ${name}`;
     try {
       if (before[name]) {
