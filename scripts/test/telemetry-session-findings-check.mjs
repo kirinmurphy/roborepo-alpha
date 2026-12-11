@@ -37,4 +37,9 @@ for (const { type, severity, summary } of cases) {
   }], type);
 }
 
+// A loop of file reads matches on the file alone, so its sentence names the file, never the same call.
+const loopSummary = (repeated, tool) => deriveSessionFindings({ sessionId: "looping", loops: [{ tool, max_repeat: 8, wasted_tokens: 0, repeated }] })[0].summary;
+assert.equal(loopSummary("file", "Read"), "Read was called on the same file 8× in a row, re-spending tokens on each repeat.");
+assert.equal(loopSummary("command", "Bash"), "Bash ran the same command 8× in a row, re-spending tokens on each repeat.");
+
 console.log("telemetry session findings checks passed");

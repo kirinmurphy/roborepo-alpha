@@ -8,7 +8,7 @@ export function runTelemetryOracle(events, { snapshots = [], markers = [] } = {}
   const rawRows = acceptedRows(events), operations = canonicalOperations(rawRows);
   const sessions = buildSessions(rawRows);
   const affectedByKind = new Map([
-    ["spike", spikeSessions(operations.rows)], ["loop", loopSessions(operations.rows)], ["read-warning", readWarningSessions(operations.rows)],
+    ["spike", spikeSessions(operations.rows, rawRows)], ["loop", loopSessions(operations.rows)], ["read-warning", readWarningSessions(operations.rows)],
   ]);
   return { session_count: sessions.length,
     token_session_count: new Set(operations.rows.filter(hasTokens).map(sessionKey)).size,

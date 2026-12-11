@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { spikeCause } from "../../cli/telemetry-analyze.mjs";
 
 async function routeReadySetup(page) {
   await page.route("**/api/settings", async (route) => {
@@ -185,6 +186,26 @@ test("a new report version keeps the Investigate section the user opened", async
   await expect(opened).toHaveAttribute("open", "");
 });
 
+
+// A spike whose tool result has no recorded size has no nameable cause; the page must say so
+// instead of leaving the row blank or blaming a tool.
+test("a spike with no measured cause shows as unknown with its hint", async ({ page, request }) => {
+  const demo = await (await request.get("/api/tokens/mock")).json();
+  const config = await (await request.get("/api/config")).json();
+  config.telemetry = { ...config.telemetry, enabled: true };
+  config.machineHarnesses = [{ id: "claude", enabled: true, confidence: "confirmed" }];
+  await page.route("**/api/config", (route) => route.fulfill({ json: config }));
+  await routeReadySetup(page);
+  const { hint } = spikeCause({ tool: { name: "Bash" }, last_result: null });
+  const spike_causes = [{ ...demo.spike_causes[0], cause: "unknown", hint, spikes: 2 }];
+  await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, spike_causes } }));
+  await page.goto("/tokens");
+  const section = page.locator("#invest-sections details").filter({ hasText: "What made tokens jump" });
+  await section.locator("summary").click();
+  await expect(section.getByText("unknown (2 spikes)")).toBeVisible();
+  await page.getByRole("button", { name: "Show suggested fixes", exact: true }).click();
+  await expect(section.getByText(hint)).toBeVisible();
+});
 
 test("a delayed session response cannot overwrite the next session", async ({ page }) => {
   let firstRoute;
