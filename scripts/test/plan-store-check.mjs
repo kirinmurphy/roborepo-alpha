@@ -101,6 +101,9 @@ try {
   ok(run(root, "save", source("test-optin.md", planDoc({ id: "optin001" }).replace("worktree:", "case_study: write\nworktree:"))), "a plan marked for a case study");
   assert.match(fs.readFileSync(path.join(store, "plans/backlog/test-optin.md"), "utf8"), /^case_study: write$/m, "save keeps the line");
   assert.deepEqual(ok(run(root, "validate", "optin001"), "validate the choice").plans[0].findings, [], "and it raises no finding");
+  // `skip` is what most plans carry, so it must stay a clean value too.
+  ok(run(root, "save", source("test-optout.md", planDoc({ id: "optout01" }).replace("worktree:", "case_study: skip\nworktree:"))), "a plan marked for none");
+  assert.deepEqual(ok(run(root, "validate", "optout01"), "validate skip").plans[0].findings, [], "skip raises no finding either");
   ok(run(root, "save", source("test-typo.md", planDoc({ id: "typo0001" }).replace("worktree:", "case_study: yes\nworktree:"))), "a plan with another value");
   assert.deepEqual(ok(run(root, "validate", "typo0001"), "validate the typo").plans[0].findings.map((f) => f.code), ["INVALID_CASE_STUDY"], "is reported, not read as skip");
 
