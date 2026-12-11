@@ -225,6 +225,7 @@
           "c8120328a3",
           "408fadeea7",
           "eee0df5b09",
+          "3c6ec6bb78",
           "7e86eb9576",
           "6964564117",
           "5d51e716e4",
@@ -906,6 +907,11 @@
     {
       "action": "shell",
       "resource": "roborepo plans repair *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery post-merge *",
       "effect": "allow"
     },
     {
