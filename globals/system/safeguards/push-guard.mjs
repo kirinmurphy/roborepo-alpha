@@ -638,43 +638,24 @@ function writtenDestination(refspec) {
   return { branch: dst, deleting: colon === 0, currentBranch: alias }
 }
 
-// Where a bare `git push [remote]` writes, as the branch name on the remote, or null when the guard
-// cannot tell. Git's own answer for the branch's push destination (what @{push} names) is a local
-// tracking ref, which for-each-ref prints as nothing, rather than failing, when there is none. The
-// remote's fetch refspecs map it back to the remote's name: with a custom mapping,
-// `refs/remotes/origin/mirror/main` is `main` there, not `mirror/main`.
-//
-// Git computes that destination for the branch's own push remote (`branch.<name>.pushRemote`); when the
-// command names another remote, the answer is not about this push, so the guard cannot tell.
-function implicitDestination(cwd, pushedRemote) {
+// Where a bare `git push [remote]` writes, as the branch name on the remote: '' for no push, or null
+// when the guard cannot tell. Worked out from push.default as Git does, not from the remote-tracking
+// ref Git reports for the branch, which a fetch refspec can rename or leave out and which describes
+// the branch's own push remote rather than the one the command names:
+//   upstream (and its old name tracking): the branch it merges from, `branch.<name>.merge`
+//   simple, current, and unset: the branch's own name (simple refuses a differing upstream name)
+//   nothing: no push at all
+function implicitDestination(cwd) {
   const branch = currentBranch(cwd)
   if (!branch) return ''
-  const [remote, tracking] = git(cwd, ['for-each-ref', '--format=%(push:remotename)%00%(push)', `refs/heads/${branch}`]).split('\0')
-  if (remote && remote !== pushedRemote) return null
-  if (!tracking) return branch
-  // A branch that tracks a local branch (remote `.`) pushes to that branch itself.
-  const remoteRef = remote === '.' ? tracking : remoteRefFor(cwd, remote, tracking)
-  if (!remoteRef?.startsWith('refs/heads/')) return null
-  return remoteRef.slice('refs/heads/'.length)
-}
-
-// The ref on `remote` that its fetch refspecs store as the local `tracking` ref, or null when none does
-// or several disagree (`origin/*` and `origin/mirror/*` both match `origin/mirror/main`).
-function remoteRefFor(cwd, remote, tracking) {
-  const found = new Set()
-  for (const spec of git(cwd, ['config', '--get-all', `remote.${remote}.fetch`]).split('\n')) {
-    const [source, destination] = spec.replace(/^\+/, '').split(':')
-    if (!source || !destination) continue
-    if (!destination.includes('*')) {
-      if (destination === tracking) found.add(source)
-      continue
-    }
-    const [before, after] = destination.split('*')
-    if (tracking.length > before.length + after.length && tracking.startsWith(before) && tracking.endsWith(after)) {
-      found.add(source.replace('*', tracking.slice(before.length, tracking.length - after.length)))
-    }
-  }
-  return found.size === 1 ? [...found][0] : null
+  const mode = git(cwd, ['config', 'push.default']) || 'simple'
+  if (mode === 'nothing') return ''
+  if (['simple', 'current'].includes(mode)) return branch
+  if (!['upstream', 'tracking'].includes(mode)) return null
+  const merge = git(cwd, ['config', `branch.${branch}.merge`])
+  // With no upstream, Git refuses the push.
+  if (!merge) return ''
+  return merge.startsWith('refs/heads/') ? merge.slice('refs/heads/'.length) : null
 }
 
 // Whether a bundle of short options (`-qd`, `-uf`) holds `letter` as an option. Letters after an o
@@ -813,7 +794,7 @@ function judgePushDestination(cwd, remote, words, deleteFlag) {
     if (deleteFlag) return ask('`git push --delete` with no branch named')
     if (git(cwd, ['config', 'push.default']) === 'matching') return ask('push.default is "matching", which can include a protected branch')
     if (mapped) return ask(`remote.${remote}.push is configured; cannot tell where this push lands`)
-    const target = implicitDestination(cwd, remote)
+    const target = implicitDestination(cwd)
     if (target === null) return ask(`cannot tell which branch on ${remote} \`git push\` from ${branch || 'this branch'} writes to`)
     if (target && protectedNames.has(target)) return deny(target, `\`git push\` from ${branch || 'this branch'} writes to ${remote}/${target}`)
     return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))

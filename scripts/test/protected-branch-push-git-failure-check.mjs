@@ -104,8 +104,9 @@ for (const dir of [mirrored, twoMappings]) {
   gitOk(dir, "config", "branch.feature.merge", "refs/heads/main");
   gitOk(dir, "config", "push.default", "upstream");
 }
-// A branch tracking origin/main that pushes to a fork, whose fetch refspec stores a safe branch where
-// origin's main would go: Git's push destination is about the fork, not about origin.
+// Branches pushing upstream to main whose remote-tracking refs mislead: one pushes to a fork whose
+// fetch refspec stores a safe branch where origin's main would go, and others have no tracking ref for
+// main at all, so Git reports no push destination. Each `git push origin` still writes to main.
 const toFork = repository(path.join(tmp, "to-fork"), "feature");
 gitOk(toFork, "remote", "add", "fork", "https://example.invalid/fork.git");
 gitOk(toFork, "config", "remote.fork.fetch", "+refs/heads/safe:refs/remotes/origin/main");
@@ -113,7 +114,6 @@ gitOk(toFork, "config", "branch.feature.remote", "origin");
 gitOk(toFork, "config", "branch.feature.merge", "refs/heads/main");
 gitOk(toFork, "config", "branch.feature.pushRemote", "fork");
 gitOk(toFork, "config", "push.default", "upstream");
-// The same, but origin's fetch refspec stores no main, so Git prints no push destination at all.
 const toForkUnmapped = repository(path.join(tmp, "to-fork-unmapped"), "feature");
 gitOk(toForkUnmapped, "remote", "add", "fork", "https://example.invalid/fork.git");
 gitOk(toForkUnmapped, "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other");
@@ -121,6 +121,12 @@ gitOk(toForkUnmapped, "config", "branch.feature.remote", "origin");
 gitOk(toForkUnmapped, "config", "branch.feature.merge", "refs/heads/main");
 gitOk(toForkUnmapped, "config", "branch.feature.pushRemote", "fork");
 gitOk(toForkUnmapped, "config", "push.default", "upstream");
+const unmapped = repository(path.join(tmp, "unmapped"), "feature");
+gitOk(unmapped, "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other");
+gitOk(unmapped, "config", "branch.feature.remote", "origin");
+gitOk(unmapped, "config", "branch.feature.merge", "refs/heads/main");
+gitOk(unmapped, "config", "branch.feature.pushRemote", "origin");
+gitOk(unmapped, "config", "push.default", "upstream");
 const tracksUrl = path.join(tmp, "tracks-url");
 gitOk(onMain, "worktree", "add", "-q", "-b", "tracks-url", tracksUrl);
 gitOk(onMain, "config", "branch.tracks-url.remote", hosted);
@@ -363,20 +369,24 @@ for (const [command, expected] of [
 }
 
 // ━━ Where a push lands ━━
-for (const [command, cwd, expected] of [
+for (const [command, cwd, expected, env = {}] of [
   // Qualified, HEAD and @ are branch names; bare, they are the branch checked out.
   ["git push origin HEAD:refs/heads/@", onMain, "allow"],
   ["git push origin HEAD:refs/heads/HEAD", onMain, "allow"],
   ["git push origin HEAD", onMain, "deny"],
   ["git push origin topic:@", onMain, "deny"],
-  // A bare push names the branch on the remote, mapped back through the fetch refspecs.
+  // A bare push lands where push.default sends it, whatever the remote-tracking refs say.
   ["git push", mirrored, "deny"],
   ["git push", twoMappings, "deny"],
-  // Git's answer is for the branch's push remote; naming another remote leaves the guard unsure.
-  ["git push origin", toFork, "ask"],
-  ["git push origin", toForkUnmapped, "ask"],
+  ["git push origin", toFork, "deny"],
+  ["git push origin", toForkUnmapped, "deny"],
+  ["git push origin", unmapped, "deny"],
+  ["git push", unmapped, "deny"],
+  // A push mode the guard does not know asks.
+  ["git push origin", onTopic, "ask", configured(["push.default", "sideways"])],
+  ["git push origin", onTopic, "allow", configured(["push.default", "current"])],
 ]) {
-  assert.equal(decide(command, { cwd }), expected, `push destination: ${command} in ${path.basename(cwd)}`);
+  assert.equal(decide(command, { cwd, env }), expected, `push destination: ${command} in ${path.basename(cwd)}`);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
