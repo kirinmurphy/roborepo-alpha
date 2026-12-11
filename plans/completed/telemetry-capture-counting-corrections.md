@@ -1,6 +1,6 @@
 ---
 id: b0i6t311
-next_action: Merge pull request 151, then run /plan-close on this plan, which also deletes the miscounted captures after you confirm the counts
+next_action:
 blocked_by: []
 depends_on: []
 related: ["5c9yallm", "j5rvawzh"]
