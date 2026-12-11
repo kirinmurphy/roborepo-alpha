@@ -204,15 +204,18 @@ function ansiCEscape(text, i) {
 // `main` and not `main)`.
 // Expansion is not performed; a word that still holds $ or a backtick is reported so the caller can
 // decline to classify it. Each word list carries `expands`: per word, whether a $ or backtick in it
-// sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand).
+// sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand), and
+// `redirects`: per word, whether it holds an unquoted, unescaped `<` or `>` (`2>`, `>out`; not `'<'`).
 // With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
 // carries the text of its here-strings as `hereStrings`. A quoted or escaped `<` or `>` is text.
 function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   const commands = []
   let words = []
   let expands = []
+  let redirects = []
   let word = null
   let expanding = false
+  let redirecting = false
   let quote = null
   let redirect = null // the operator whose target is the next word
   let hereStrings = []
@@ -223,15 +226,18 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     } else if (word !== null) {
       words.push(word)
       expands.push(expanding)
+      redirects.push(redirecting)
     }
     word = null
     expanding = false
+    redirecting = false
   }
   const endCommand = () => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { expands }, dropRedirects ? { hereStrings } : {}))
+    if (words.length) commands.push(Object.assign(words, { expands, redirects }, dropRedirects ? { hereStrings } : {}))
     words = []
     expands = []
+    redirects = []
     redirect = null
     hereStrings = []
   }
@@ -284,7 +290,9 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       endWord()
       words.push(ch)
       expands.push(false)
+      redirects.push(false)
     } else {
+      if (ch === '<' || ch === '>') redirecting = true
       word = (word ?? '') + ch
     }
   }
@@ -757,16 +765,16 @@ function spelledOutPushOptions(args) {
   return spelled
 }
 
-// The push words Git receives: `2>&1`, and a redirect with its target (`2>/dev/null`, `> out.log`),
-// change nothing about where the push lands and are left out, before any word is read as an option,
-// so a file named `--` or `-o` is never taken for one. Unlike withoutRedirects, a word the shell fills
-// in stays, to be asked about.
-function withoutPushRedirects(words) {
+// The push words Git receives: a redirect with its target (`2>&1`, `2>/dev/null`, `> out.log`) changes
+// nothing about where the push lands and is left out, before any word is read as an option, so a file
+// named `--` or `-o` is never taken for one. Only a word whose `<` or `>` the shell reads counts
+// (`redirects`, from splitCommands): a quoted `'<'` is a word Git receives, such as `-o`'s value.
+// Unlike withoutRedirects, a redirect target the shell fills in stays, to be asked about.
+function withoutPushRedirects(words, redirects) {
   const kept = []
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i]
-    if (/^[0-9]?>&[0-9]$/.test(word)) continue
-    const redirect = /[$`{}]/.test(word) ? null : /^(\d*|&)(>>?|<)(.*)$/.exec(word)
+    const redirect = !redirects[i] || /[$`{}]/.test(word) ? null : /^(\d*|&)(>>?|<)(.*)$/.exec(word)
     if (redirect) {
       if (redirect[3] === '') i += 1
       continue
@@ -778,8 +786,8 @@ function withoutPushRedirects(words) {
 
 // Returns { decision, reason } for a `git push` word list (words after `push`): VERIFIED for a push
 // that lands only on non-protected branches, or null to stay out.
-function classifyPush(cwd, written) {
-  const args = spelledOutPushOptions(withoutPushRedirects(written))
+function classifyPush(cwd, written, redirects) {
+  const args = spelledOutPushOptions(withoutPushRedirects(written, redirects))
   if (args.ambiguous) return ask(`\`${args.ambiguous}\` can be the start of more than one push option this hook checks`)
   const end = separatorIndex(args)
   const options = end === -1 ? args : args.slice(0, end)
@@ -1962,7 +1970,7 @@ function classifyCommand(text, startCwd) {
     }
     let pushResult
     try {
-      pushResult = classifyPush(gitCwd, words.slice(j + 1))
+      pushResult = classifyPush(gitCwd, words.slice(j + 1), words.redirects.slice(j + 1))
     } catch (error) {
       pushResult = gitReadFailed(words.slice(i).join(' '), error)
     }

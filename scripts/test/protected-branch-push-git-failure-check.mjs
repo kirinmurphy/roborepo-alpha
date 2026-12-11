@@ -402,6 +402,14 @@ for (const [command, expected] of [
   // A redirect into a file leaves the push to the harness's own rules, as before.
   ["git push origin topic 2> log", "defer"],
   ["git push origin topic 2>$LOG", "ask"],
+  // A quoted or escaped `<` or `>` is a word Git receives, here -o's value, never a redirect.
+  ["git push -o '<' --no-verify -o '<' --all origin", "ask"],
+  ["git push -o '<' --force -o '<' --no-verify origin topic", "deny"],
+  ["git push -o '2>&1' --force origin topic", "deny"],
+  ["git push origin topic -o '2>&1' --delete", "ask"],
+  ["git push -o '2>' --no-verify -o '2>' --all origin", "ask"],
+  ["git push -o \\> --force-with-lease origin topic", "deny"],
+  ["git push -o '>' -- origin main", "deny"],
   // A bundle that deletes and takes a value: the value is no refspec.
   ["git push -do x origin topic", "ask"],
 ]) {
