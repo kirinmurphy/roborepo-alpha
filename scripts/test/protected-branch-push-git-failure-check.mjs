@@ -209,8 +209,9 @@ for (const [command, cwd] of [
   const { decision, reason } = answer(command, { cwd, env: sleeping });
   assert.equal(decision, "deny", `stalled Git denies: ${command}`);
   assert.match(reason, /again/, `the stalled-Git deny asks for a retry: ${command}`);
-  // Once a read has stalled twice, the decision runs no more Git.
-  assert.ok(Date.now() - started < 9000, `one stalled read costs two timeouts, not two per read: ${command}`);
+  // Once a read has stalled twice, the decision runs no more Git. Two timeouts take 6s; a second read
+  // that stalled again would add 6s more. The bound sits between them, with room for a busy runner.
+  assert.ok(Date.now() - started < 11000, `one stalled read costs two timeouts, not two per read: ${command}`);
 }
 // A Git that stalls once and then answers gets the answer a working Git gets, with no retry asked of anyone.
 const stallOnce = path.join(tmp, "stalled-once");
@@ -383,6 +384,15 @@ for (const [command, expected] of [
   ["git push --push-o -- --del origin topic", "ask"],
   ["git push --push-opt -o --del origin topic", "ask"],
   ["git push --push-opt x origin topic", "allow"],
+  // A bundle's first o takes the rest of the bundle, so the next word is an option again.
+  ["git push -oo --no-verify -oo --all origin", "ask"],
+  ["git push -oo --force origin topic", "deny"],
+  ["git push -ovo --mirror origin", "ask"],
+  ["git push -qoo --delete origin topic", "ask"],
+  // Digits are short options in a bundle too: -4 is --ipv4.
+  ["git push -4d origin topic", "ask"],
+  ["git push -d4 origin topic", "ask"],
+  ["git push -4f origin topic", "deny"],
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
 }

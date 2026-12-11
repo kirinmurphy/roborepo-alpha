@@ -676,7 +676,8 @@ function implicitDestination(cwd) {
 // Whether a bundle of short options (`-qd`, `-uf`) holds `letter` as an option. Letters after an o
 // are -o's value, not options.
 function shortBundleHas(arg, letter) {
-  const cluster = /^-([A-Za-z]+)$/.exec(arg)?.[1]
+  // Digits are short options too: `-4d` is --ipv4 and --delete.
+  const cluster = /^-([A-Za-z0-9]+)$/.exec(arg)?.[1]
   return Boolean(cluster) && cluster.split('o')[0].includes(letter)
 }
 
@@ -694,7 +695,9 @@ const GUARDED_PUSH_OPTIONS = ['--all', '--branches', '--mirror', '--no-verify', 
 // Whether the word after `arg` is its value: `-o --force` sends `--force` as a push option, and so does
 // a short bundle ending in o (`-qo --force`).
 function takesValue(arg) {
-  return VALUE_OPTIONS.has(arg) || /^-[A-Za-z]*o$/.test(arg)
+  // A bundle's first o takes the rest of the bundle as its value (`-oo` sends "o"), so only an o that
+  // is both first and last takes the next word.
+  return VALUE_OPTIONS.has(arg) || /^-[A-Za-np-z0-9]*o$/.test(arg)
 }
 
 // The positions in `args` that are option values, read left to right, so a value is never itself an
