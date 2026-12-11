@@ -410,6 +410,13 @@ for (const [command, expected] of [
   ["git push -o '2>' --no-verify -o '2>' --all origin", "ask"],
   ["git push -o \\> --force-with-lease origin topic", "deny"],
   ["git push -o '>' -- origin main", "deny"],
+  // Bash reads a descriptor only from unquoted digits: in `'2'>x` the 2 is an argument Git receives.
+  ["git push -o '2'>/dev/null --no-verify -o '2'>/dev/null --all origin", "ask"],
+  ["git push --push-option '2'>/dev/null --force origin topic", "deny"],
+  ["git push -o ''2>&1 --force origin topic", "deny"],
+  ["git push -o \"2\">/dev/null --mirror origin", "ask"],
+  ["git push -o \\2>/dev/null --all origin", "ask"],
+  ["git push -o '2'2>/dev/null --all origin", "ask"],
   // A bundle that deletes and takes a value: the value is no refspec.
   ["git push -do x origin topic", "ask"],
 ]) {

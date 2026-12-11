@@ -205,7 +205,8 @@ function ansiCEscape(text, i) {
 // Expansion is not performed; a word that still holds $ or a backtick is reported so the caller can
 // decline to classify it. Each word list carries `expands`: per word, whether a $ or backtick in it
 // sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand), and
-// `redirects`: per word, whether it holds an unquoted, unescaped `<` or `>` (`2>`, `>out`; not `'<'`).
+// `redirects`: per word, whether bash reads it as a redirect: an unquoted `<` or `>` with nothing but
+// unquoted digits before it (`2>`, `>out`; not `'<'`, `'2'>x`, or `a>b`).
 // With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
 // carries the text of its here-strings as `hereStrings`. A quoted or escaped `<` or `>` is text.
 function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
@@ -216,6 +217,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   let word = null
   let expanding = false
   let redirecting = false
+  let quotedSoFar = false // a quote or escape has appeared in the word
   let quote = null
   let redirect = null // the operator whose target is the next word
   let hereStrings = []
@@ -231,6 +233,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     word = null
     expanding = false
     redirecting = false
+    quotedSoFar = false
   }
   const endCommand = () => {
     endWord()
@@ -265,14 +268,17 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     } else if (ch === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) {
       // `$'…'` is a quoted string with escapes, and `$"…"` a double-quoted one.
       quote = text[i + 1] === "'" ? "$'" : '"'
+      quotedSoFar = true
       word ??= ''
       i += 1
     } else if (ch === "'" || ch === '"') {
       quote = ch
+      quotedSoFar = true
       word ??= ''
     } else if (ch === '\\' && text[i + 1] === '\n') {
       i += 1
     } else if (ch === '\\' && i + 1 < text.length) {
+      quotedSoFar = true
       word = (word ?? '') + text[++i]
     } else if (dropRedirects && (ch === '<' || ch === '>')) {
       // `2>` and `{fd}>` name the descriptor, which is no argument.
@@ -292,7 +298,9 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       expands.push(false)
       redirects.push(false)
     } else {
-      if (ch === '<' || ch === '>') redirecting = true
+      // Bash reads a redirect only where everything before the operator is unquoted digits (the
+      // descriptor) or nothing: in `'2'>x` and `\2>x` the 2 is an argument, so the word is no redirect.
+      if ((ch === '<' || ch === '>') && !quotedSoFar && /^\d*$/.test(word ?? '')) redirecting = true
       word = (word ?? '') + ch
     }
   }
@@ -774,7 +782,7 @@ function withoutPushRedirects(words, redirects) {
   const kept = []
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i]
-    const redirect = !redirects[i] || /[$`{}]/.test(word) ? null : /^(\d*|&)(>>?|<)(.*)$/.exec(word)
+    const redirect = !redirects[i] || /[$`{}]/.test(word) ? null : /^(\d*)(>>?|<)(.*)$/.exec(word)
     if (redirect) {
       if (redirect[3] === '') i += 1
       continue
