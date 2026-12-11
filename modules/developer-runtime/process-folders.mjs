@@ -14,12 +14,12 @@ export async function processWorkingFolders({ platform = process.platform, run =
   return [...new Set(output.split(/\r?\n/).filter((line) => line.startsWith("n/")).map((line) => line.slice(1)))];
 }
 
-// lsof exits 1 when it cannot read some processes (other users', protected ones) and still prints
-// the rest, so its output counts on either exit status.
+// Any failure, a non-zero exit included, may mean a partial listing that leaves out the process a
+// caller is asking about, so only a clean exit counts.
 function runLsof(args) {
   return new Promise((resolve) => {
     execFile("lsof", args, { encoding: "utf8", timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES }, (error, stdout) => {
-      resolve(error && (error.code !== 1 || error.killed) ? null : stdout || null);
+      resolve(error ? null : stdout || null);
     });
   });
 }

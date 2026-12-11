@@ -73,6 +73,8 @@ try {
   assert.equal(await spare(parked), false, "a worktree with submodules is shown, since submodule edits are not visible");
   fs.rmSync(path.join(parked, ".gitmodules"));
   assert.equal(await spare(parked), true);
+  const deniedStat = { statSync: () => { throw Object.assign(new Error("denied"), { code: "EACCES" }); } };
+  assert.equal(await spare(parked, { fsApi: deniedStat }), false, "a .gitmodules check that cannot read the folder counts as a submodule");
 
   fs.writeFileSync(path.join(parked, "note.txt"), "draft\n");
   assert.equal(await spare(parked), false, "an untracked file is work");
@@ -88,6 +90,23 @@ try {
   const outside = path.join(root, "outside");
   git(main, "worktree", "add", "-q", "--detach", outside);
   assert.equal(await spare(outside), false, "a detached worktree outside the app's folder is shown");
+
+  // A submodule entry committed without a `.gitmodules` file still counts as a submodule.
+  {
+    const linked = path.join(root, "gitlink");
+    fs.mkdirSync(linked);
+    git(linked, "init", "-q", "-b", "main");
+    fs.writeFileSync(path.join(linked, "a.txt"), "a\n");
+    git(linked, "add", ".");
+    git(linked, "commit", "-qm", "first");
+    git(linked, "update-index", "--add", "--cacheinfo", `160000,${git(linked, "rev-parse", "HEAD")},vendor/lib`);
+    git(linked, "commit", "-qm", "add gitlink");
+    const dir = path.join(linked, ".claude", "worktrees", "linked");
+    git(linked, "worktree", "add", "-q", "--detach", dir);
+    const item = linkedWorktrees(path.join(linked, ".git")).find((entry) => entry.path === fs.realpathSync(dir));
+    assert.equal(fs.existsSync(path.join(dir, ".gitmodules")), false);
+    assert.equal(await isAppSpareWorktree(item, { workingFolders: noProcesses }), false, "a gitlink in the index keeps the worktree shown");
+  }
 
   // The Runtime survey marks a spare, unless an open plan names it: the plan's row needs it.
   {
