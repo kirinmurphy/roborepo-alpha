@@ -150,4 +150,3 @@ export function withPackageLock(fn, { lockPath = `${packageLockPath}.lock`, wait
   release();
   return result;
 }
-
