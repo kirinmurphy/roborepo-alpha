@@ -344,6 +344,10 @@ None.
   name (main, master, repo-plans, `ROBOREPO_PROTECTED_BRANCHES`); with a working Git, the same refspec under
   `remote.<name>.push` still asks, as before. Alternatives: check fixed names before any read, which would
   turn that ask into a deny with a working Git, against the goal that working-Git answers stay the same.
+- 2026-12-10 (user decision): A Git read that times out inside a repository runs once more before the
+  guard denies, so a momentary stall passes with no deny and the agent need not rerun the command. A
+  second timeout still denies with the retry message. Cost: a stall takes about 6 seconds instead of 3.
+  Alternative: deny on the first timeout and rely on the agent rerunning the command, as first built.
 
 ## Not tested
 
@@ -357,6 +361,8 @@ None.
 ## Review
 
 ### Findings
+- [x] User request: retry a timed-out Git read once before denying — fixed (7e398e6e), not yet
+  revalidated; a stall-once case proves it (fails with the retry off)
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
