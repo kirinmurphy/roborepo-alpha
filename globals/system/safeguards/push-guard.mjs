@@ -721,23 +721,35 @@ function separatorIndex(args) {
 // `=value` kept; or { ambiguous } for a start that fits several, such as `--re`. Git rejects an
 // ambiguous start, so asking about one stops nothing that would have run. Options that only share a
 // few letters with a guarded one (`--follow-tags`) are left alone.
+// One left-to-right pass, as Git reads them: whether a word is an option's value depends on the
+// spelled-out option before it, so `--push-opt --` sends `--` as a push option and ends nothing.
 function spelledOutPushOptions(args) {
-  const end = separatorIndex(args)
   const spelled = []
-  const values = valuePositions(args)
-  for (const [k, arg] of args.entries()) {
+  let isValue = false
+  let ended = false
+  for (const arg of args) {
     // The word after `-o` and the like is that option's value (`-o --force-w` sends a push option),
     // never an option of its own.
-    const isValue = values.has(k)
-    if ((end !== -1 && k >= end) || isValue || !arg.startsWith('--') || arg === '--') {
+    if (ended || isValue || !arg.startsWith('-')) {
+      spelled.push(arg)
+      isValue = false
+      continue
+    }
+    if (arg === '--') {
+      ended = true
       spelled.push(arg)
       continue
     }
-    const equals = arg.indexOf('=')
-    const name = equals === -1 ? arg : arg.slice(0, equals)
-    const fits = GUARDED_PUSH_OPTIONS.includes(name) ? [name] : GUARDED_PUSH_OPTIONS.filter((option) => option.startsWith(name))
-    if (fits.length > 1) return { ambiguous: name }
-    spelled.push(fits.length === 1 ? fits[0] + (equals === -1 ? '' : arg.slice(equals)) : arg)
+    let word = arg
+    if (arg.startsWith('--')) {
+      const equals = arg.indexOf('=')
+      const name = equals === -1 ? arg : arg.slice(0, equals)
+      const fits = GUARDED_PUSH_OPTIONS.includes(name) ? [name] : GUARDED_PUSH_OPTIONS.filter((option) => option.startsWith(name))
+      if (fits.length > 1) return { ambiguous: name }
+      if (fits.length === 1) word = fits[0] + (equals === -1 ? '' : arg.slice(equals))
+    }
+    spelled.push(word)
+    isValue = takesValue(word)
   }
   return spelled
 }

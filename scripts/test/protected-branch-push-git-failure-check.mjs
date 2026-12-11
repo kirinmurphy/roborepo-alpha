@@ -375,6 +375,14 @@ for (const [command, expected] of [
   ["git push -o -- --force-w origin topic", "deny"],
   ["git push -o -- --del origin topic", "ask"],
   ["git push -o -- origin -- topic", "allow"],
+  // A shortened value option claims its value as the full one does.
+  ["git push --push-opt -- --no-verif --al origin", "ask"],
+  ["git push -o -- --push-opt -- --no-verif --al origin", "ask"],
+  ["git push --push-opt -- --force-w origin topic", "deny"],
+  ["git push --push-opt -o --force-w origin topic", "deny"],
+  ["git push --push-o -- --del origin topic", "ask"],
+  ["git push --push-opt -o --del origin topic", "ask"],
+  ["git push --push-opt x origin topic", "allow"],
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
 }
