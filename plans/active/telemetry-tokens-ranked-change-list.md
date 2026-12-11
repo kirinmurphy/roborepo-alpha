@@ -556,6 +556,21 @@ Phase 3: page
 - **A verdict can credit the wrong change.** Two changes recorded close together share their
   after-sessions. Mitigation: the association-only wording stays on every verdict.
 
+## Review
+
+### Findings
+
+- [x] Three icons (`trend-down`, `scissors`, `flask`) left with no user after the old sections were
+      removed — fixed (028c4e3e)
+- [x] `compositionParts` comment described a bar that no longer exists, and its export had no
+      outside caller — fixed (028c4e3e)
+- [x] `ACTION_KINDS` in the marker schema was a second copy of the rules' kinds with no check tying
+      them together — fixed (028c4e3e): a check now fails when they differ
+
+### Verification
+
+- Validation pass 1 at d270f98b (fresh-context subagent): 3 actionable `fix` findings, no blocking
+
 ## Not tested
 
 - [x] The page renders the list on the owner's real report, not only on demo data. — Verified by
