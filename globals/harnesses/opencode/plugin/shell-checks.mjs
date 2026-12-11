@@ -48,10 +48,12 @@ const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
 
 // The repo instructions around `cwd`, each read through one open file. Its text reaches the model, so
 // the file read must be the repo's own, and no secret: an agent can make AGENTS.md a link to `.env`,
-// or swap the link while it is read. So the file is opened first, and then the open file itself must
-// be the one its path leads to now, inside the repo, matched by no secret glob as written or as its
-// links lead, a regular file, and no larger than the limit. A swap at any point fails one of these.
-// The open does not wait for a writer, so a pipe in its place is skipped rather than read.
+// or swap links while it is read. So the file is opened first, and then the open file itself must be
+// the file at the path its links lead to, looked up twice with the same answer, without following a
+// link at that path; that path must be inside the repo and match no secret glob, nor may the path as
+// written. A file is known by its identity on disk, not its name, so the open file must have no other
+// name (a hard link to a secret has the secret's identity), be a regular file, and be no larger than
+// the limit. The open does not wait for a writer, so a pipe in its place is skipped rather than read.
 function readInstructions(cwd, secretGlobs) {
   const files = []
   const skipped = []
@@ -64,10 +66,12 @@ function readInstructions(cwd, secretGlobs) {
       fd = fs.openSync(file.path, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0))
       const stat = fs.fstatSync(fd)
       const real = fs.realpathSync(file.path)
-      const now = fs.statSync(real)
-      if (now.dev !== stat.dev || now.ino !== stat.ino || !inLocation(realPath(root), real)) { skipped.push(`${file.path} (changed while it was read)`); continue }
+      const now = fs.lstatSync(real)
+      const same = !now.isSymbolicLink() && now.dev === stat.dev && now.ino === stat.ino && fs.realpathSync(file.path) === real
+      if (!same || !inLocation(realPath(root), real)) { skipped.push(`${file.path} (changed while it was read)`); continue }
       if (isSecret(file.path) || isSecret(real)) { skipped.push(`${file.path} (a secret file)`); continue }
       if (!stat.isFile()) { skipped.push(`${file.path} (not a file)`); continue }
+      if (stat.nlink > 1) { skipped.push(`${file.path} (has another name on disk)`); continue }
       if (stat.size > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
       const buffer = Buffer.alloc(INSTRUCTIONS_BYTES_LIMIT + 1)
       const length = fs.readSync(fd, buffer, 0, buffer.length, 0)

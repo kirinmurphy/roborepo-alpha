@@ -530,6 +530,12 @@ try {
       putCalls = [];
       await plugin({ cwd: leaky })["session.prompt"]({ sessionID: "s-leaky", prompt: { text: "hi" } });
       assert.ok(!putCalls.some((c) => c.value.includes("walrus")), "an instruction file that links to a secret file is not added");
+      // A hard link is the secret file itself under another name.
+      fs.rmSync(path.join(leaky, "AGENTS.md"));
+      fs.linkSync(path.join(leaky, ".aws", "credentials"), path.join(leaky, "AGENTS.md"));
+      putCalls = [];
+      await plugin({ cwd: leaky })["session.prompt"]({ sessionID: "s-hard", prompt: { text: "hi" } });
+      assert.ok(!putCalls.some((c) => c.value.includes("walrus")), "an instruction file hard linked to a secret file is not added");
     }
     {
       // A child that gives no answer denies a read and a search, and withholds a search's result.

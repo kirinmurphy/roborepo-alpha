@@ -470,9 +470,10 @@ OpenCode's process, where synchronous code cannot be stopped and would stall eve
   with a link to itself repeats the walk for each part);
 - on Linux, the list of secret files bubblewrap covers, which walks the whole repo for each shell (a repo with
   more than 10,000 of them starts no shell);
-- reading the repo instruction files, each through one open file that must still be the file its path leads to,
-  inside the repo, matched by no secret glob, and a regular file of at most 1 MB (an agent can link one to `.env`,
-  swap it while it is read, or swap it for a pipe, which would block a read).
+- reading the repo instruction files, each through one open file that must still be the file its path leads to
+  (looked up twice, the last step not followed), inside the repo, matched by no secret glob, with no other name
+  on disk, and a regular file of at most 1 MB (an agent can link one to `.env`, swap links while it is read, hard
+  link a secret, or swap it for a pipe, which would block a read).
 
 When a child fails or does not finish in time, a request is denied, a search result is withheld, a shell it was
 wrapping does not start, and instruction files are left out. What stays in OpenCode's process is bounded by
