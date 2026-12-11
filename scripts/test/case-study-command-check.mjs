@@ -212,6 +212,17 @@ try {
   setFolder("~/notes/posts/via-home");
   assert.equal(runCaseStudy(["where"], { stateRoot, home: linkedHome, cwd: repo }).ok, true, "a linked home is accepted");
 
+  // ---- a folder set in other letter case, where the disk ignores case, is the same folder
+  const cased = path.join(home, "notes", "cased");
+  fs.mkdirSync(cased);
+  if (fs.existsSync(path.join(home, "notes", "CASED"))) {
+    setFolder(path.join(home, "notes", "CASED"));
+    const casedDraft = draft("cased.md", "# Cased Folder\n");
+    const report = run("save", "case001", casedDraft);
+    assert.equal(report.ok, true, report.reason);
+    assert.deepEqual(fs.readdirSync(cased), ["cased-folder.md"]);
+  }
+
   // ---- saves in separate processes at once: one article per plan, and every entry kept
   const concurrent = path.join(home, "notes", "concurrent");
   setFolder(concurrent);

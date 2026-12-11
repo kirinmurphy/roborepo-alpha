@@ -99,8 +99,22 @@ function linkMessage(folder, real) {
 function enterCheckedFolder(folder, home) {
   process.chdir(folder);
   const real = process.cwd();
-  if (real !== expectedRealPath(folder, home)) throw new Error(linkMessage(folder, real));
+  if (!samePath(real, expectedRealPath(folder, home), folder)) throw new Error(linkMessage(folder, real));
   return real;
+}
+
+// The working directory spells each folder as the disk stores it, while the configured path may use
+// other letter case. Where the disk ignores case, such paths are the same folder, not a link.
+function samePath(real, expected, folder) {
+  if (real === expected) return true;
+  return real.toLowerCase() === expected.toLowerCase() && ignoresCase(folder);
+}
+
+function ignoresCase(folder) {
+  const flipped = folder.replace(/[A-Za-z](?=[^/\\]*$)/, (letter) => (letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase()));
+  if (flipped === folder) return false;
+  const [a, b] = [fs.statSync(folder, { throwIfNoEntry: false }), fs.statSync(flipped, { throwIfNoEntry: false })];
+  return Boolean(a && b && a.ino === b.ino && a.dev === b.dev);
 }
 
 function requireUsableFolder(destination, home) {
