@@ -448,6 +448,11 @@ for (const push of [
 for (const command of ["git push origin topic > out.log", "git push origin topic 2> -f"]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `a plain push writing a file: ${command}`);
 }
+// A subshell's closing `)` is no push word: a plain push inside one keeps its answer.
+{
+  const { decision, reason } = answer(`(cd ${onTopic} && git push -u origin topic)`, { cwd: onTopic });
+  assert.equal(decision, "defer", `a plain push in a subshell: ${reason}`);
+}
 // Any other push asks, naming the first word that is not plain.
 for (const [command, word] of [
   ["git push --set-up origin topic", "--set-up"],
@@ -459,6 +464,8 @@ for (const [command, word] of [
   // zsh with `extendedglob` reads `^` and `~` as glob operators.
   ["git push origin ^x", "^x"],
   ["git push origin HEAD~1:topic", "HEAD~1:topic"],
+  // zsh reads a leading `=` as a program's path.
+  ["git push -o =git origin topic", "=git"],
   ["git push origin topic 2>'log'", "2>log"],
   ["git push origin topic > \"$LOG\"", "$LOG"],
 ]) {

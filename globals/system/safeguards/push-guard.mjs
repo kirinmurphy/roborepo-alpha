@@ -814,12 +814,12 @@ const PLAIN_PUSH_OPTIONS = new Set(['-u', '--set-upstream', '-q', '--quiet', '-v
 // A remote or refspec, and a push option's value, in a plain push: characters the shell passes through
 // unchanged and Git reads as written.
 // No `^` or `~`: a leading `~` is the home folder, and zsh with `extendedglob` reads both as glob
-// operators (`^x` can become `main`).
+// operators (`^x` can become `main`). No leading `=`: zsh reads `=git` as the path of `git`.
 const PLAIN_PUSH_NAME = /^[A-Za-z0-9._/@:][A-Za-z0-9._/@:-]*$/
-const PLAIN_PUSH_VALUE = /^[A-Za-z0-9._/@:=,+][A-Za-z0-9._/@:=,+-]*$/
+const PLAIN_PUSH_VALUE = /^[A-Za-z0-9._/@:,+][A-Za-z0-9._/@:=,+-]*$/
 // A redirect target that is one literal file name, or a descriptor after `>&`.
-const PLAIN_REDIRECT = /^(?:\d*(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,=-]*))|&>>?([A-Za-z0-9._/@:+,=-]*))$/
-const PLAIN_REDIRECT_TARGET = /^[A-Za-z0-9._/@:+,=-]+$/
+const PLAIN_REDIRECT = /^(?:\d*(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*|))|&>>?([A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*|))$/
+const PLAIN_REDIRECT_TARGET = /^[A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*$/
 
 // The first word of a `git push` word list (words after `push`, with splitCommands' per-word flags)
 // that is not plain, or null when the whole push is plain. Only a plain push may run without a prompt:
@@ -2061,8 +2061,10 @@ function classifyCommand(text, startCwd) {
     }
     // The reading's denies and asks stand; anything it would allow, or leave to the harness, asks
     // unless the push is plain, so a spelling the reading gets wrong costs a prompt, not a silent push.
-    const flags = { expands: words.expands.slice(j + 1), redirects: words.redirects.slice(j + 1), quoted: words.quoted.slice(j + 1) }
-    const notPlain = notPlainPushWord(words.slice(j + 1), flags)
+    // The splitter's own `(` and `)` words close a subshell; Git never receives them.
+    const kept = words.map((_, k) => k).filter((k) => k > j && !(['(', ')'].includes(words[k]) && !words.quoted[k]))
+    const pick = (list) => kept.map((k) => list[k])
+    const notPlain = notPlainPushWord(pick(words), { expands: pick(words.expands), redirects: pick(words.redirects), quoted: pick(words.quoted) })
     if (notPlain !== null && pushResult?.decision !== 'deny' && pushResult?.decision !== 'ask') {
       onlyVerifiedPushes = false
       result = stricter(result, notPlainPush(notPlain))
