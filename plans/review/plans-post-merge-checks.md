@@ -426,7 +426,7 @@ The skill files that state these rules are listed under Implementation plan.
 - Base sync after approval: `roborepo plans sync-base` merged main 17225d7781962587865759007439b1e85b19e585 cleanly as a5b70dcdf20272c29c7108681e2fc353c1622480; approval stayed fresh
 - Tests at a5b70dcdf20272c29c7108681e2fc353c1622480: the plan's 11 test scripts and `npm run check:prose` passed
 - Validator at a5b70dcdf20272c29c7108681e2fc353c1622480, scoped to the paths both sides changed (cli-internals.md, config-control-panel.md, roborepo-cli.md): clean
-- CI at a5b70dcdf20272c29c7108681e2fc353c1622480: pending
+- CI at a5b70dcdf20272c29c7108681e2fc353c1622480: passed on macOS, Ubuntu, and the Windows installer
 
 ### Result
 - Status: complete
