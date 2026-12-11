@@ -351,18 +351,22 @@ None.
 
 ## Not tested
 
-- [ ] A repository owned by another user asks for a delete on its main branch, quoting Git's
-      `detected dubious ownership` error. Steps: `git init -b main /tmp/other`, then
-      `sudo chown -R nobody /tmp/other`, then from an agent shell run `rm /tmp/other/x`; expected: a prompt
-      whose reason quotes "detected dubious ownership". The same code path (an unexpected exit 128 inside a
-      repository) is covered by the broken-config case. Needs a person: changing a folder's owner needs
-      root, an account an agent must not use.
+- [x] A repository owned by another user asks for a delete on its main branch, quoting Git's
+      `detected dubious ownership` error. — Verified by agent 2026-12-11 at f8937167:
+      `node scripts/test/protected-branch-push-git-failure-check.mjs`, whose new case sets Git's
+      `GIT_TEST_ASSUME_DIFFERENT_OWNER=1` (the real exit-128 ownership error, no root needed) and runs
+      `rm <repo on main>/x` → ask, reason quotes "detected dubious ownership"; passed.
 
 ## Review
 
 ### Findings
 - [x] User request: retry a timed-out Git read once before denying — fixed (7e398e6e), not yet
   revalidated; a stall-once case proves it (fails with the retry off)
+- [x] Review pass 1 (blocking): a `--` given as `-o`'s value was taken as the end of push options, so
+  `git push -o -- --no-verif --al origin` pushed every branch past the pre-push hook with no prompt —
+  fixed in review (f8937167); the new cases fail on the unfixed guard
+- [x] Review pass 1 (actionable): the dubious-ownership `## Not tested` entry was agent-runnable via
+  `GIT_TEST_ASSUME_DIFFERENT_OWNER=1` — fixed in review (f8937167), entry cleared
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
@@ -380,3 +384,7 @@ None.
   134/135 passed; `package-catalog-check.mjs` failed locally ("tighten should be last in Code
   Conventions"), which reads this machine's workspace packages and passed on ubuntu CI at the same commit
 - CI at 8cf6665e: ubuntu, macOS and windows-installer all passed; the pull request is marked ready.
+- Review: main (4ddb19c1, which also edits `push-guard.mjs`) merged in cleanly at dc7c5289;
+  `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard` → 6/6 passed there.
+  Validator pass 1 at dc7c5289 found the merged result coherent (main's new shared-call code makes no
+  Git read) and raised the two findings above.
