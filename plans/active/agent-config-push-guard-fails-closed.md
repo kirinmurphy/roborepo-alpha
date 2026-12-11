@@ -503,6 +503,10 @@ None.
 - [x] Plain-push pass 3 (actionable): a subshell's closing `)` was counted as a push word, so
   `(cd <topic> && git push -u origin topic)` asked, naming `)` — fixed (bb5f3461): the splitter's `(`
   and `)` words are left out of the plain check; new case defers
+- [x] Plain-push pass 4 (blocking, a regression from bb5f3461): every unquoted `(`/`)` was dropped
+  before the plain check, so zsh glob groups and qualifiers passed as plain (`ma(i)n`, `topic(N)`,
+  and `f(e:./x:)`, which runs code) — fixed (1cf22424): only the `)` words ending the command are
+  dropped; six new cases ask
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
