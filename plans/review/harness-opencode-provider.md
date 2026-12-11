@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: Validator pass at 5834c873, CI, the claude-agent check, then approval
+next_action: /plan-review continues: Validator pass at babef691, CI, the claude-agent check, then approval
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
@@ -649,6 +649,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Review pass 7 (c6e219c6): following links in a read, edit, or search path stayed in OpenCode's process, and a deep folder with a link to itself blocked it 7 s; on Linux, the cover list for each shell walked the repo in-process (100k matching files, 2.7 s) — fixed in review (65999733): both run in the child; repo instruction files over 1 MB are left out
 - [x] Review pass 8 (65999733): a repo instruction file swapped for a pipe between the plugin's check and its read blocked OpenCode's process indefinitely; the Linux cover list had no size bound; no test covered a failing child — fixed in review (555212ef): instructions are read in the child through one open file, the cover list is capped at 10,000 files, and failing-child tests added
 - [x] Review pass 9 (555212ef): no stall remained; a repo instruction file linked to a secret file in the repo (`.aws/credentials`, `.env`) reached the session as instructions, and swapping the link mid-read reached a file outside the repo in about 0.2% of reads — fixed in review (5834c873): the open file must still be the one its path leads to, inside the repo, and matched by no secret glob
+- [x] Review pass 10 (5834c873): the opened-file check followed links, so swapping an inner link (AGENTS.md -> notes.md, notes.md flipping to a link to `.aws/credentials`) still returned the secret; a hard link to a secret was read — fixed in review (babef691): the re-check uses lstat, the path must resolve the same before and after it, and a file with another name on disk is refused
 - [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
@@ -656,6 +657,9 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: at babef691, opencode-plugin (an AGENTS.md hard linked to `.aws/credentials` is not added), opencode-lifecycle, opencode-provider, opencode-secret-files, safeguard-bridge, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and doctor pass; a swap probe that leaked 88 times in 3 s on the 5834c873 reader leaked nothing under three swap orders (outer link, inner link, parent folder)
+- Review: Validator pass 10 at 5834c873 reported 1 blocking, 1 actionable finding and 4 notes (fresh-context subagent)
+- CI: green at 5834c873 (ubuntu, macos, windows-installer)
 - Review: at 5834c873, opencode-plugin (an AGENTS.md linked to `.aws/credentials` is not added) passes; a probe flipping AGENTS.md between an in-repo file and an outside one leaked nothing in 22,412 reads (about 0.2% leaked before). At 555212ef+, opencode-lifecycle, opencode-provider, opencode-secret-files, safeguard-bridge, safeguard-characterization, safeguard-entries, safeguard-floor, `npm run check:prose`, and doctor pass
 - Review: Validator pass 9 at 555212ef reported 1 blocking, 1 actionable finding and 1 note, and no remaining stall in OpenCode's process (fresh-context subagent)
 - Base merge: `main` (1f8db436, #154) merged at c70cf137; OpenCode's permissions regenerated for its `roborepo case-study where` allow (43e8110f), which CI's doctor had reported drifted at 3754f5fc, c6e219c6, and 65999733
