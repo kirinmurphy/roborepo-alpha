@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: Review is complete at eca4ce31; record the owner's approval, then merge PR 154 and run /plan-close, which settles the two post-merge checks by closing this plan.
+next_action: PR 154 merged and every close check passed except the two post-merge checks. Set a case study folder with roborepo case-study config, then rerun /plan-close so the case study is written and judged, and run the Codex save check.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -243,8 +243,8 @@ Also:
 
 ## Post-merge checks
 
-- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder configured, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: installed skills come from the primary checkout on `main`, so the new `/plan-close` step runs only once this lands. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article.
-- [ ] A real `/plan-close` in Codex ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: Codex loads the same installed `/plan-close`, which has the new step only after this lands. Needs a person: the last action is the user's own, outside the agent's sandbox.
+- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder configured, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: installed skills come from the primary checkout on `main`, so the new `/plan-close` step runs only once this lands. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Waiting (2026-12-11, at 1f8db436): no case study folder is set, so `roborepo case-study where` refuses; the owner sets one with `roborepo case-study config`.
+- [ ] A real `/plan-close` in Codex ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: Codex loads the same installed `/plan-close`, which has the new step only after this lands. Needs a person: the last action is the user's own, outside the agent's sandbox. Waiting (2026-12-11): a Codex `/plan-close` run by the owner, after the case study folder is set.
 
 ## Documentation impact
 
@@ -316,6 +316,10 @@ Also:
 - Review: CI green at eca4ce31 (ubuntu, macOS, windows-installer). macOS first got no runner (job ran 15 min with no steps) and passed on one `roborepo delivery retry-ci`
 - Review: approval of eca4ce31 given by the owner on 2026-12-11 in the /plan-review session, answering "Approve … at commit eca4ce31" with "Approve eca4ce31"
 - Review: CodeRabbit's six comments at 08862b2d were already fixed by later commits (one lock per save, creation inside the checked folder, per-repo scratch name, quoted test paths)
+- Close: approval fresh at eca4ce31 (no authored commits after it); main at 1f8db436 has the same tree as eca4ce31
+- Absorbing commit: 1f8db43610e041d72e234f0a158afb04028e0ca8
+- Close: focused checks passed on main at 1f8db436 (case-study-command, delivery-operations, scratch-command, agent-permission-defaults, plan-suite-skills, package-relationships); the first two need git worktrees in temp repos, so they ran outside the agent sandbox
+- Close: post-merge command `roborepo update` ran at 1f8db436 and installed the new plan-close, plan-promote, plan-write and case-study skills
 
 ### Result
 
