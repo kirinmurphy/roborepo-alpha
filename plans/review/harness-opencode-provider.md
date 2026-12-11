@@ -627,6 +627,10 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Review pass 1: nested runners still made the command reader's work grow without bound (n⁴; 4 KB took 97 s in OpenCode's process) — fixed in review (22173798): a work budget, and the plugin refuses an unreadable command
 - [x] Review pass 1: `apply-roborepo-update` and `run-post-merge-commands` said only Codex refuses their guarded runs — fixed in review (83bc1eb0), with a plugin test of a shared post-merge run
 - [ ] Review pass 1 (note): OpenCode captures record no context size or model-call count — left open: OpenCode 2's per-message cache-token fields are not confirmed
+- [x] Review pass 2: a long single word stalled the command reader (backtracking redirect pattern), and the budget counted words, not characters — fixed in review (86bc0959)
+- [x] Review pass 3: steps before the budget still stalled or crashed the reader (a wrapper's options, all runner tails at once, `env -S`, the trailing-word pattern) — fixed in review (cf372daf)
+- [x] Review pass 4: tracking the output's end re-scanned nested substitutions, and `splitCommands` read back each word at `&` — fixed in review (cbae47f4)
+- [ ] Review pass 5: many heredocs in one command stall the reader before its budget (`withoutHeredocBodies`, from `main`): 64 KB takes 15 s in OpenCode's process — held: the requirement drew a blocking finding on passes 2–5; see Open Questions
 - [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
@@ -634,6 +638,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: Validator passes 2–5 (16926d64, 86bc0959, cf372daf, cbae47f4) each reported a blocking stall in the plugin's in-process command reading; passes 4 and 5 fuzzed old against new reader code (300k commands, 0 differences)
 - Review: Validator pass 1 at 40b8dbd0 reported no blocking, 2 actionable findings and 1 note (fresh-context subagent)
 - Review: at 16926d64, doctor (103 checks), opencode-plugin, opencode-provider, opencode-lifecycle, uninstall-leaves-nothing, protected-branch-push, safeguard-characterization, safeguard-bridge, opencode-secret-files, and hook-policy-snapshot pass; the new uninstall and switch assertions fail on the code before their fixes
 - Review: CI at 40b8dbd0 was cancelled by the next push, not passed
@@ -757,7 +762,14 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Open Questions
 
-None. Check 6's live half waits on the owner's sign-in but does not change the design.
+- **Held: reading a command must not stall OpenCode's service.** The plugin calls the core's `readShellCommand` in
+  OpenCode's own process, where no time limit applies (Decision Log 2026-12-10: "it only reads text"). Review passes 2–5
+  each found another step that grows faster than the command's length (a backtracking pattern, wrapper options, runner
+  tails, nested substitutions, and now heredocs in `withoutHeredocBodies`, which is code from `main`). Each was fixed but
+  the next pass found another. Options: (a) keep fixing steps one at a time, with no bound on how many remain; (b) read
+  the command in the bridge child, which already runs the core per request under a 10 s limit that denies on timeout,
+  reversing the 2026-12-10 decision; (c) refuse in-process reading of any command over a small size (about 16 KB), which
+  also refuses large heredoc file writes. Recommended: (b). Check 6's live half also waits on the owner's sign-in.
 
 ## Documentation Impact
 
