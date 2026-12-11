@@ -567,9 +567,17 @@ Phase 3: page
 - [x] `ACTION_KINDS` in the marker schema was a second copy of the rules' kinds with no check tying
       them together — fixed (028c4e3e): a check now fails when they differ
 
+- [x] A session still running when a change was marked made the problem verdict "can't judge", so a
+      problem-watched action fell back to To do right after "Mark as tried" — fixed (f5869d7a):
+      that session is left out and the change collects; a check covers 12 before, 0 after, 1 spanning
+- [x] "Mark as tried" opened the change form and needed a second click, against the goal "Recording
+      a change as tried is one click" — fixed (f5869d7a): it records at once; Edit corrects it
+- [x] The comment describing `actionEvidence` sat above `failingFullSuiteReruns` — fixed (f5869d7a)
+
 ### Verification
 
 - Validation pass 1 at d270f98b (fresh-context subagent): 3 actionable `fix` findings, no blocking
+- Validation pass 2 at 028c4e3e (fresh-context subagent): 1 blocking and 2 actionable findings
 
 ## Not tested
 
@@ -662,3 +670,8 @@ Phase 3: page
   left by the Phase 1 merge; they were merged into one while adding this plan's fields.
 - 2026-12-11: The guide's anchors changed with the page: `the-tokens-page`, `recorded-changes` and
   `findings` replace `where-your-tokens-go`, `do-next`, `did-your-change-work` and `explore`.
+- 2026-12-11: "Mark as tried" records the change in one click, with no form. The validator raised it
+  as a choice: keep the prefilled form so the reader can adjust title, scope and watched problems,
+  or post at once. The plan's goal names one click and its validation says the click saves the
+  change, and Edit under Recorded changes already corrects a recorded change, so posting at once
+  won.
