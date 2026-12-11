@@ -48,66 +48,111 @@ const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
 
 // The repo instructions around `cwd`, each read through one open file. Its text reaches the model, so
 // the file read must be the repo's own, and no secret: an agent can make AGENTS.md a link to `.env`,
-// hard link a secret, or swap links and folders while it is read. Checks made on a path before or
-// after the open can each be raced, so every check runs on the path of the file actually open, as
-// the system reports it (openedFile). That path must be inside the repo and match no secret glob, nor
-// may the path as written; the file must have no other name on disk (a hard link to a secret is the
-// secret), be a regular file, and be no larger than the limit. The open does not wait for a writer,
-// so a pipe in its place is skipped rather than read.
+// hard link a secret, or swap links and folders, the repo folder itself included, while it is read.
+// A check on a path name before or after the open can be raced, so names are not trusted:
+//   - the process enters the repo folder once, which holds that folder however names change around it;
+//   - links in each file's path are followed by hand, and one that leads out of the repo is refused;
+//   - the result is opened relative to that folder, and the system confirms nothing was swapped in
+//     (openInside).
+// The path as written and as opened must match no secret glob, and the file must have exactly one
+// name on disk (a hard link to a secret is the secret), be a regular file, and be at most 1 MB. The
+// open does not wait for a writer, so a pipe in its place is skipped rather than read.
 function readInstructions(cwd, secretGlobs) {
   const files = []
   const skipped = []
+  const root = repositoryRoot(cwd)
+  if (!root) return { files, skipped }
+  const list = repoInstructionFiles(cwd)
   const matchers = secretGlobs.map(globMatcher)
   const isSecret = (file) => matchers.some((match) => match(file.split(path.sep).join('/')))
-  const root = realPath(repositoryRoot(cwd))
-  for (const file of repoInstructionFiles(cwd)) {
-    let opened
-    try {
-      opened = openedFile(file.path)
-      const stat = fs.fstatSync(opened.fd)
-      if (!inLocation(root, opened.real)) { skipped.push(`${file.path} (outside the repo when read)`); continue }
-      if (isSecret(file.path) || isSecret(opened.real)) { skipped.push(`${file.path} (a secret file)`); continue }
-      if (!stat.isFile()) { skipped.push(`${file.path} (not a file)`); continue }
-      if (stat.nlink > 1) { skipped.push(`${file.path} (has another name on disk)`); continue }
-      if (stat.size > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
-      const buffer = Buffer.alloc(INSTRUCTIONS_BYTES_LIMIT + 1)
-      const length = fs.readSync(opened.fd, buffer, 0, buffer.length, 0)
-      if (length > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
-      files.push({ relative: file.relative, text: buffer.subarray(0, length).toString('utf8') })
-    } catch (error) {
-      skipped.push(`${file.path} (${error?.message ?? error})`)
-    } finally {
-      if (opened) fs.closeSync(opened.fd)
+  const rootReal = realPath(root)
+  const before = process.cwd()
+  try {
+    process.chdir(root)
+  } catch (error) {
+    return { files, skipped: [`${root} (${error?.message ?? error})`] }
+  }
+  try {
+    for (const file of list) {
+      let fd
+      try {
+        const written = path.relative(root, file.path)
+        const inside = resolveInside(written, [root, rootReal])
+        if ([file.path, path.join(root, inside), path.join(rootReal, inside)].some(isSecret)) { skipped.push(`${file.path} (a secret file)`); continue }
+        fd = openInside(inside)
+        const stat = fs.fstatSync(fd)
+        if (!stat.isFile()) { skipped.push(`${file.path} (not a file)`); continue }
+        if (stat.nlink !== 1) { skipped.push(`${file.path} (has another name on disk, or none)`); continue }
+        if (stat.size > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
+        const buffer = Buffer.alloc(INSTRUCTIONS_BYTES_LIMIT + 1)
+        const length = fs.readSync(fd, buffer, 0, buffer.length, 0)
+        if (length > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
+        files.push({ relative: file.relative, text: buffer.subarray(0, length).toString('utf8') })
+      } catch (error) {
+        skipped.push(`${file.path} (${error?.message ?? error})`)
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd)
+      }
     }
+  } finally {
+    process.chdir(before)
   }
   return { files, skipped }
+}
+
+// `relative`, a path inside the current folder, with its links followed by hand: the same path with no
+// links in it, relative to the current folder. A link that leads above the folder is refused; one with
+// an absolute target counts only when the target is under one of `roots`, the folder's own names.
+function resolveInside(relative, roots) {
+  let rest = relative.split(path.sep).filter(Boolean)
+  const done = []
+  let links = 0
+  while (rest.length) {
+    const part = rest.shift()
+    if (part === '.') continue
+    if (part === '..') {
+      if (!done.length) throw new Error('leads out of the repo')
+      done.pop()
+      continue
+    }
+    const here = path.join(...done, part)
+    if (!fs.lstatSync(here).isSymbolicLink()) { done.push(part); continue }
+    if (++links > 40) throw new Error('too many links')
+    let target = fs.readlinkSync(here)
+    if (path.isAbsolute(target)) {
+      const base = roots.find((r) => inLocation(r, target))
+      if (!base) throw new Error('links out of the repo')
+      target = path.relative(base, target)
+      done.length = 0
+    }
+    rest = [...target.split(path.sep).filter(Boolean), ...rest]
+  }
+  return done.length ? path.join(...done) : '.'
 }
 
 // macOS's open flag that fails when any part of the path is a link; Node does not name it.
 const O_NOFOLLOW_ANY = 0x20000000
 
-// Opens `file` for reading and returns { fd, real }, where `real` is where the open file is, which no
-// swap can change once it is open.
-//   macOS: resolve the links, then open that path with O_NOFOLLOW_ANY, so a link anywhere in it
-//          (swapped in after the resolve) fails the open instead of leading elsewhere.
-//   Linux: open, then read the open file's path from /proc.
-//   Elsewhere (Windows) the system gives no such answer here, so the path is resolved after the open
-//          and must lead to the same file both before and after: a narrower guard, as Windows needs
-//          rights an agent seldom has to make the links a swap uses.
-function openedFile(file) {
+// Opens `inside` (a path from resolveInside) relative to the current folder, refusing any link that a
+// swap put into it since it was resolved.
+//   macOS: O_NOFOLLOW_ANY fails the open on a link anywhere in the path.
+//   Linux: the open file's path, read from /proc, must be the current folder's plus `inside`.
+//   Elsewhere (Windows) the system gives no such answer here, so the path must not be a link and must
+//          still lead to the open file after the open: narrower, as a swap of a folder in the path
+//          between those steps is not caught, though the links it needs take rights an agent seldom has.
+function openInside(inside) {
   const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)
-  if (process.platform === 'darwin') {
-    const real = fs.realpathSync(file)
-    return { fd: fs.openSync(real, flags | O_NOFOLLOW_ANY), real }
-  }
-  const fd = fs.openSync(file, flags)
+  if (process.platform === 'darwin') return fs.openSync(inside, flags | O_NOFOLLOW_ANY)
+  const fd = fs.openSync(inside, flags | (fs.constants.O_NOFOLLOW ?? 0))
   try {
-    if (process.platform === 'linux') return { fd, real: fs.readlinkSync(`/proc/self/fd/${fd}`) }
-    const real = fs.realpathSync(file)
+    if (process.platform === 'linux') {
+      if (fs.readlinkSync(`/proc/self/fd/${fd}`) !== path.join(fs.readlinkSync('/proc/self/cwd'), inside)) throw new Error('changed while it was read')
+      return fd
+    }
     const stat = fs.fstatSync(fd)
-    const now = fs.lstatSync(real)
-    if (now.isSymbolicLink() || now.dev !== stat.dev || now.ino !== stat.ino || fs.realpathSync(file) !== real) throw new Error('changed while it was read')
-    return { fd, real }
+    const now = fs.lstatSync(inside)
+    if (now.isSymbolicLink() || now.dev !== stat.dev || now.ino !== stat.ino) throw new Error('changed while it was read')
+    return fd
   } catch (error) {
     fs.closeSync(fd)
     throw error
