@@ -158,26 +158,51 @@ try {
   setFolder(path.join(swapped, "deep"));
   refuses(["save", "other001", second], /a link that leads to/, "an existing folder under a linked parent");
   assert.deepEqual(files(guarded), ["deep"], "nothing is written through a link");
-  // Swapped after the first check, just before the file is created.
+  // Swapped after the first check, just before the save enters the folder: refused.
   const racing = path.join(home, "notes", "racing");
   fs.mkdirSync(racing);
   setFolder(racing);
-  const openSync = fs.openSync;
   const ledgerBefore = ledger();
-  fs.openSync = (file, ...rest) => {
-    if (path.dirname(String(file)) === racing) {
+  const chdir = process.chdir;
+  process.chdir = (folder) => {
+    if (folder === racing && !fs.lstatSync(racing).isSymbolicLink()) {
       fs.rmdirSync(racing);
       fs.symlinkSync(guarded, racing);
     }
-    return openSync(file, ...rest);
+    return chdir(folder);
   };
   try {
     assert.match(run("save", "other001", second).reason, /a link that leads to/, "a folder swapped for a link during the save");
   } finally {
-    fs.openSync = openSync;
+    process.chdir = chdir;
   }
   assert.ok(fs.lstatSync(racing).isSymbolicLink(), "the swap happened");
   assert.deepEqual([files(guarded), ledger()], [["deep"], ledgerBefore], "the article is not left behind the link");
+  // Swapped once the save stands in the checked folder, just before the file is created: the file
+  // still lands in that folder, wherever its path now leads.
+  const racingAgain = path.join(home, "notes", "racing-again");
+  const movedAside = path.join(home, "notes", "racing-moved");
+  fs.mkdirSync(racingAgain);
+  setFolder(racingAgain);
+  const filename = caseStudyFilename(fs.readFileSync(second, "utf8"));
+  const openSync = fs.openSync;
+  fs.openSync = (file, ...rest) => {
+    if (file === filename && !fs.existsSync(movedAside)) {
+      fs.renameSync(racingAgain, movedAside);
+      fs.symlinkSync(guarded, racingAgain);
+    }
+    return openSync(file, ...rest);
+  };
+  try {
+    assert.equal(run("save", "other001", second).ok, true, "the save completes in the folder it checked");
+  } finally {
+    fs.openSync = openSync;
+  }
+  assert.ok(fs.lstatSync(racingAgain).isSymbolicLink(), "the second swap happened");
+  assert.deepEqual([files(guarded), files(movedAside)], [["deep"], [filename]], "the article is in the checked folder, never behind the link");
+  fs.unlinkSync(racingAgain);
+  fs.rmSync(movedAside, { recursive: true });
+  fs.writeFileSync(ledgerPathFor(stateRoot), `${JSON.stringify({ schemaVersion: 1, saved: ledgerBefore }, null, 2)}\n`);
   fs.symlinkSync(path.join(home, "absent"), path.join(home, "notes", "dangling"));
   setFolder(path.join(home, "notes", "dangling"));
   refuses(["save", "other001", second], /is not a folder/, "a link that leads nowhere");

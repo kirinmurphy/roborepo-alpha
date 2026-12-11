@@ -3,10 +3,10 @@
 // the folder the user configured.
 import fs from "node:fs";
 import path from "node:path";
+import { acquireExclusiveLock, releaseExclusiveLock } from "../../scripts/cli/exclusive-lock.mjs";
 import { caseStudyFilename } from "./filename.mjs";
 import { findSavedCaseStudy, recordSavedCaseStudy } from "./ledger.mjs";
 import { caseStudyStatePath } from "./state-file.mjs";
-import { acquireExclusiveLock, releaseExclusiveLock } from "../../scripts/cli/exclusive-lock.mjs";
 
 const LOCK_WAIT_MS = 10_000;
 
@@ -30,32 +30,38 @@ export function saveCaseStudy(options) {
 function saveLocked({ stateRoot, home, repositoryId, planId, destination, markdown, now = new Date() }) {
   const existing = findSavedCaseStudy(stateRoot, { repositoryId, planId });
   if (existing) throw new Error(`Plan ${planId} already has a case study: ${existing.path}`);
-  const target = path.join(destination, caseStudyFilename(markdown));
+  const filename = caseStudyFilename(markdown);
+  const target = path.join(destination, filename);
   requireUsableFolder(destination, home);
 
   const entry = { planId, repositoryId, path: target, savedAt: now.toISOString() };
   const undo = [];
+  const startingFolder = process.cwd();
   try {
     if (!isDirectory(destination)) {
-      fs.mkdirSync(destination);
-      undo.push(() => fs.rmdirSync(destination));
+      const parent = enterCheckedFolder(path.dirname(destination), home);
+      fs.mkdirSync(path.basename(destination));
+      const made = fs.lstatSync(path.basename(destination));
+      undo.push(() => removeIfSame(parent, path.basename(destination), made, fs.rmdirSync));
     }
-    const fd = createFile(target);
+    const folder = enterCheckedFolder(destination, home);
+    // Created by its bare name inside the folder the process now stands in, so no link swapped into
+    // the path since the check can move the file elsewhere.
+    const fd = createFile(filename, target);
     try {
       const created = fs.fstatSync(fd);
-      undo.push(() => isSameFile(target, created) && fs.rmSync(target));
-      // Checked again now that the file exists: a folder swapped for a link since the first check
-      // gets an empty file at most, never the article.
-      requireUsableFolder(destination, home);
-      if (!isSameFile(target, created)) throw new Error(`${destination} changed during the save`);
+      undo.push(() => removeIfSame(folder, filename, created, fs.rmSync));
       fs.writeFileSync(fd, markdown);
     } finally {
       fs.closeSync(fd);
     }
+    process.chdir(startingFolder);
     recordSavedCaseStudy(stateRoot, entry);
   } catch (error) {
     for (const step of undo.reverse()) attempt(step);
     throw error;
+  } finally {
+    attempt(() => process.chdir(startingFolder));
   }
   return entry;
 }
@@ -72,11 +78,29 @@ export function folderProblem(destination, home) {
 // The configured folder can sit in a checkout an agent may write, and an agent could swap it for a
 // link to a folder it may not. So the path must hold no link, except on the way to the account's home.
 function linkProblem(folder, home) {
+  const expected = expectedRealPath(folder, home);
+  const real = fs.realpathSync(folder);
+  return real === expected ? null : linkMessage(folder, real);
+}
+
+function expectedRealPath(folder, home) {
   const fromHome = path.relative(home, folder);
   const insideHome = fromHome !== ".." && !fromHome.startsWith(`..${path.sep}`) && !path.isAbsolute(fromHome);
-  const expected = insideHome ? path.join(fs.realpathSync(home), fromHome) : folder;
-  const real = fs.realpathSync(folder);
-  return real === expected ? null : `${folder} is, or is inside, a link that leads to ${real}; if that is intended, set the folder by its real path with roborepo case-study config`;
+  return insideHome ? path.join(fs.realpathSync(home), fromHome) : folder;
+}
+
+function linkMessage(folder, real) {
+  return `${folder} is, or is inside, a link that leads to ${real}; if that is intended, set the folder by its real path with roborepo case-study config`;
+}
+
+// Makes the folder the process's working directory, then checks the folder it actually stands in.
+// The working directory holds that folder itself, not its path, so a later swap of any part of the
+// path cannot change where a bare file name lands. Returns the real path it checked.
+function enterCheckedFolder(folder, home) {
+  process.chdir(folder);
+  const real = process.cwd();
+  if (real !== expectedRealPath(folder, home)) throw new Error(linkMessage(folder, real));
+  return real;
 }
 
 function requireUsableFolder(destination, home) {
@@ -84,23 +108,29 @@ function requireUsableFolder(destination, home) {
   if (problem) throw new Error(problem);
 }
 
-// "wx" creates the file or fails: it never overwrites one and never follows a link.
-function createFile(target) {
+// "wx" creates the file or fails: it never overwrites an existing file and never follows a link at
+// the final name. Links earlier in the path are ruled out by creating the file by its bare name
+// inside a checked working directory.
+function createFile(filename, target) {
   try {
-    return fs.openSync(target, "wx");
+    return fs.openSync(filename, "wx");
   } catch (error) {
     if (error.code === "EEXIST") throw new Error(`${target} already exists; give the draft another title`);
     throw error;
   }
 }
 
-function isDirectory(folder) {
-  return fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false;
+// Undo removes only the entry this save created: it stands in the folder it checked and compares
+// identities first, so a path changed since then never costs anyone else's file.
+function removeIfSame(folder, name, stat, remove) {
+  process.chdir(folder);
+  if (process.cwd() !== folder) return;
+  const current = fs.lstatSync(name, { throwIfNoEntry: false });
+  if (current?.ino === stat.ino && current.dev === stat.dev) remove(name);
 }
 
-function isSameFile(file, stat) {
-  const current = fs.lstatSync(file, { throwIfNoEntry: false });
-  return current?.ino === stat.ino && current.dev === stat.dev;
+function isDirectory(folder) {
+  return fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false;
 }
 
 // A clean-up step that fails must not hide the error that caused it.
