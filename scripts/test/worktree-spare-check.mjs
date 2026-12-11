@@ -9,6 +9,11 @@ import { spawnSync } from "node:child_process";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
 import { isAppManagedWorktreePath, isAppSpareWorktree } from "../../modules/repositories/worktree-spare.mjs";
+import { loadRegistry } from "../../modules/repositories/registry.mjs";
+import { rootId } from "../../modules/repositories/identity.mjs";
+import { recordRepositoryDiscovery } from "../cli/repositories.mjs";
+import { collectKnownWorktrees } from "../cli/worktree-observations.mjs";
+import { addPlansStore } from "./lib/plan-store-fixture.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-worktree-spare-")));
 const restoreGitConfig = isolateGitConfig(root);
@@ -35,7 +40,8 @@ try {
     return dir;
   };
   const inventory = (dir) => linkedWorktrees(path.join(main, ".git")).find((item) => item.path === fs.realpathSync(dir));
-  const spare = (dir, options) => isAppSpareWorktree(inventory(dir), options);
+  const noProcesses = async () => [];
+  const spare = (dir, options = {}) => isAppSpareWorktree(inventory(dir), { workingFolders: noProcesses, ...options });
 
   assert.equal(isAppManagedWorktreePath(path.join(appFolder, "x")), true);
   assert.equal(isAppManagedWorktreePath(path.join(root, "elsewhere", "x")), false);
@@ -54,6 +60,19 @@ try {
   assert.equal(await spare(parked), true, "ignored build output is not work");
 
   assert.equal(await spare(parked, { running: true }), false, "a running worktree is shown");
+  const inFolder = async () => [path.join(fs.realpathSync(parked), "build")];
+  assert.equal(await spare(parked, { workingFolders: inFolder }), false, "a process working in the folder, listening or not, keeps it shown");
+  const unknown = async () => null;
+  assert.equal(await spare(parked, { workingFolders: unknown }), false, "when processes cannot be listed, the worktree is shown");
+  const sibling = async () => [`${fs.realpathSync(parked)}-other`];
+  assert.equal(await spare(parked, { workingFolders: sibling }), true, "a process in a folder that only shares the name prefix does not count");
+
+  // Ignored here so Git status stays clean and only the submodule rule can hide the worktree.
+  fs.appendFileSync(path.join(main, ".git", "info", "exclude"), ".gitmodules\n");
+  fs.writeFileSync(path.join(parked, ".gitmodules"), "");
+  assert.equal(await spare(parked), false, "a worktree with submodules is shown, since submodule edits are not visible");
+  fs.rmSync(path.join(parked, ".gitmodules"));
+  assert.equal(await spare(parked), true);
 
   fs.writeFileSync(path.join(parked, "note.txt"), "draft\n");
   assert.equal(await spare(parked), false, "an untracked file is work");
@@ -69,6 +88,32 @@ try {
   const outside = path.join(root, "outside");
   git(main, "worktree", "add", "-q", "--detach", outside);
   assert.equal(await spare(outside), false, "a detached worktree outside the app's folder is shown");
+
+  // The Runtime survey marks a spare, unless an open plan names it: the plan's row needs it.
+  {
+    const survey = path.join(root, "survey");
+    fs.mkdirSync(survey);
+    git(survey, "init", "-q", "-b", "main");
+    fs.writeFileSync(path.join(survey, "a.txt"), "a\n");
+    git(survey, "add", ".");
+    git(survey, "commit", "-qm", "first");
+    const surveyMain = fs.realpathSync(survey);
+    git(survey, "worktree", "add", "-q", "--detach", path.join(survey, ".claude", "worktrees", "kept-spare"));
+    const stateRoot = path.join(root, "survey-state");
+    const repositoryId = "git:example.com/test/survey";
+    recordRepositoryDiscovery({
+      repositoryId, kind: "git", displayName: "survey", source: "developer-runtime", evidence: "git-remote",
+      confidence: "high", localRoot: rootId(surveyMain), localRootKind: "clone", localRootPath: surveyMain, stateRoot,
+    });
+    let listed = 0;
+    const observe = async () => (await collectKnownWorktrees(loadRegistry({ stateRoot }), {
+      stateRoot, settings: {}, listWorkingFolders: async () => { listed += 1; return []; },
+    })).worktrees.get(repositoryId).find((item) => item.name === "kept-spare");
+    assert.equal((await observe()).spare, true, "an unclaimed spare is marked");
+    assert.equal(listed, 1, "processes are listed once per survey");
+    addPlansStore(survey, { "active/story.md": "---\nid: story1\nworktree: kept-spare\n---\n" });
+    assert.notEqual((await observe()).spare, true, "a spare an open plan names keeps its row");
+  }
 } finally {
   restoreGitConfig();
   fs.rmSync(root, { recursive: true, force: true });
