@@ -1,6 +1,6 @@
 ---
 id: 5c9yallm
-next_action: Read CI on pull request 106 at 6979a0a9 (the local branch-protection browser failures are expected to be settled there); once it passes, run /plan-execute to submit this plan for review. After merge, /plan-close updates the installed build and deletes the old Claude Code captures (user approved, Decision Log 2026-12-05)
+next_action:
 blocked_by: []
 depends_on: []
 related: ["nl40n9vr", "f0j4j8y2", "k8mngttv"]
@@ -887,3 +887,7 @@ Added after the user's review of section 3 (Decision Log, 2026-12-05).
 ## Open questions
 
 None.
+
+## Archived
+
+2026-12-11: Superseded by "Make the Tokens Page a Todo List of Changes Worth Making" (j5rvawzh). The owner treated this branch as an experiment: its counting corrections landed through "Count Tokens Once and Record Context Size on Every Capture" (b0i6t311, pull request 151), and j5rvawzh brings over the rest and replaces the page. Pull request 106 is not merged.
