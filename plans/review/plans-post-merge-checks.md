@@ -1,6 +1,6 @@
 ---
 id: gdmeoy8y
-next_action: Run /plan-review to check the finished work, including the last commit made after validation, and approve it; then merge its pull request.
+next_action: The review is complete; approve the reviewed commit in /plan-review, then merge the pull request and run /plan-close.
 blocked_by: []
 depends_on: []
 related: [1byrqfpb, qkbk9i19, ej2anntt, w4n8tq2d, h7c3pz5k, r39y8kgu, 5c9yallm, b0i6t311]
@@ -422,9 +422,9 @@ The skill files that state these rules are listed under Implementation plan.
   keeping main's new paragraph and this plan's rewording (38df629d)
 - Review: every script under Validation passed locally at 38df629dfa80ff11f810ecb3027cac5ebffc1f49, with `npm run check:prose`,
   `protected-branch-push-check.mjs`, and `safeguard-characterization-check.mjs`
-- CI at 38df629dfa80ff11f810ecb3027cac5ebffc1f49: pending
+- CI at 38df629dfa80ff11f810ecb3027cac5ebffc1f49: passed on macOS, Ubuntu, and the Windows installer
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: 38df629dfa80ff11f810ecb3027cac5ebffc1f49
 - Base commit: df2bb84af3f3e00d498c7bd9829a8991f127c2b1
