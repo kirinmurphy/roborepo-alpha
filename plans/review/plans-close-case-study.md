@@ -14,7 +14,7 @@ case_study: write
 ## Summary
 
 When a user has the case-study skill turned on, `/plan-close` ends by writing a case study about
-the closed plan's main design decision. It saves the case study into a folder the user set up
+the main design decision of each plan that `/plan-promote` marked `case_study: write`. It saves the case study into a folder the user set up
 once, then reports where it went. A new `roborepo case-study` command stores that folder per user,
 with an optional per-repo override. The case study is drafted and revised in a scratch folder,
 then `roborepo case-study save` copies the finished file into the destination: one new file, and no
@@ -45,7 +45,7 @@ without weakening the sandbox or validation.
 
 ## Goals
 
-- A plan closed in a session where `case-study` is listed gets a case study, with no request.
+- A plan marked `case_study: write` and closed in a session where `case-study` is listed gets a case study, with no request.
 - The destination folder is set once per user, and per repo only where the default does not fit.
 - Saving touches only the one new file and does not widen any harness's sandbox.
 - In Claude, saving raises no permission prompt. In Codex, it takes the user one pasted command.
@@ -208,7 +208,7 @@ None of these is a dependency. Whichever lands second rebases.
 - [x] Add `case-study save` and `case-study config` to `ROBOREPO_UNSANDBOXED_SUBCOMMANDS`, each with its reason; add the three permission rules to `manifests/inventory/agent-permissions.json`; in `scripts/test/agent-permission-defaults-check.mjs`, add `save-case-study` to the guarded behaviors and assert each of the three rules in the Claude and Codex renderings; re-render with `node scripts/build/render-agent-permissions.mjs`.
 - [x] Add the last step, the `recommends` row, the retry continuation, and the Final Report placement to plan-close `SKILL.md`, and reword its sentence about unlisted `recommends` skills; add `case-study-pack` to `recommends` in `globals/packages/plan-suite/package.config.json`; update the step order and "recommends nothing" assertions in `scripts/test/plan-suite-skills-check.mjs`, and make `scripts/test/package-relationships-check.mjs` expect `case-study-pack` as the plan suite's one recommendation.
 - [x] Add the "Called from `/plan-close`" section to the case-study skill.
-- [x] Document `case_study: skip` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
+- [x] Document `case_study` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
 - [x] Update the docs listed under Documentation impact.
 - [x] Make case studies opt-in per plan: `/plan-promote` sets `case_study: write` or `skip` and reports it under Confirm or update; `/plan-close` writes only for `write`; the plan validator reports another value (`INVALID_CASE_STUDY`); the schema, guide, CLI reference, package description, and the plan store and plan suite skill checks follow.
 
@@ -299,6 +299,7 @@ Also:
 - [x] No test covered a folder swapped for a link while a save runs — fixed (209a37c6)
 - [x] The guide's /plan-close step list still promised an article for every plan — fixed (96dcc77d)
 - [x] No check covered /plan-promote setting `case_study`, the only way a plan gets a case study — fixed (96dcc77d)
+- [x] No check covered `case_study: skip` validating cleanly, the value most plans carry — fixed (c2c26b4a)
 
 ### Verification
 
