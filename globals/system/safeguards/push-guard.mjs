@@ -650,8 +650,8 @@ function implicitDestination(cwd, pushedRemote) {
   const branch = currentBranch(cwd)
   if (!branch) return ''
   const [remote, tracking] = git(cwd, ['for-each-ref', '--format=%(push:remotename)%00%(push)', `refs/heads/${branch}`]).split('\0')
+  if (remote && remote !== pushedRemote) return null
   if (!tracking) return branch
-  if (remote !== pushedRemote) return null
   // A branch that tracks a local branch (remote `.`) pushes to that branch itself.
   const remoteRef = remote === '.' ? tracking : remoteRefFor(cwd, remote, tracking)
   if (!remoteRef?.startsWith('refs/heads/')) return null
@@ -695,23 +695,34 @@ function isForceOption(arg) {
 // (`--al`, `--no-verif`, `--force-w`), so the guard reads such a start as the option it begins.
 const GUARDED_PUSH_OPTIONS = ['--all', '--branches', '--mirror', '--no-verify', '--force', '--force-with-lease', '--delete', '--repo', '--push-option', '--receive-pack', '--exec']
 
-// `args` with each long option before `--` that starts a guarded option spelled out in full, any
-// `=value` kept; or { ambiguous } for a start that fits several, such as `--re`. Git rejects an
-// ambiguous start, so asking about one stops nothing that would have run. Options that only share a
-// few letters with a guarded one (`--follow-tags`) are left alone.
 // Whether the word after `arg` is its value: `-o --force` sends `--force` as a push option, and so does
 // a short bundle ending in o (`-qo --force`).
 function takesValue(arg) {
   return VALUE_OPTIONS.has(arg) || /^-[A-Za-z]*o$/.test(arg)
 }
 
+// The positions in `args` that are option values, read left to right, so a value is never itself an
+// option: in `-o -o --force` the second `-o` is the first one's value and `--force` is an option.
+function valuePositions(args) {
+  const values = new Set()
+  for (const [k, arg] of args.entries()) {
+    if (!values.has(k) && takesValue(arg)) values.add(k + 1)
+  }
+  return values
+}
+
+// `args` with each long option before `--` that starts a guarded option spelled out in full, any
+// `=value` kept; or { ambiguous } for a start that fits several, such as `--re`. Git rejects an
+// ambiguous start, so asking about one stops nothing that would have run. Options that only share a
+// few letters with a guarded one (`--follow-tags`) are left alone.
 function spelledOutPushOptions(args) {
   const end = args.indexOf('--')
   const spelled = []
+  const values = valuePositions(args)
   for (const [k, arg] of args.entries()) {
     // The word after `-o` and the like is that option's value (`-o --force-w` sends a push option),
     // never an option of its own.
-    const isValue = k > 0 && takesValue(spelled[k - 1])
+    const isValue = values.has(k)
     if ((end !== -1 && k >= end) || isValue || !arg.startsWith('--') || arg === '--') {
       spelled.push(arg)
       continue
@@ -732,7 +743,8 @@ function classifyPush(cwd, written) {
   if (args.ambiguous) return ask(`\`${args.ambiguous}\` can be the start of more than one push option this hook checks`)
   const end = args.indexOf('--')
   const options = end === -1 ? args : args.slice(0, end)
-  const forceOption = options.find((arg, k) => isForceOption(arg) && !(k > 0 && takesValue(options[k - 1])))
+  const values = valuePositions(options)
+  const forceOption = options.find((arg, k) => isForceOption(arg) && !values.has(k))
   if (forceOption) return denyForce(`\`${forceOption}\``)
 
   const words = []

@@ -113,6 +113,14 @@ gitOk(toFork, "config", "branch.feature.remote", "origin");
 gitOk(toFork, "config", "branch.feature.merge", "refs/heads/main");
 gitOk(toFork, "config", "branch.feature.pushRemote", "fork");
 gitOk(toFork, "config", "push.default", "upstream");
+// The same, but origin's fetch refspec stores no main, so Git prints no push destination at all.
+const toForkUnmapped = repository(path.join(tmp, "to-fork-unmapped"), "feature");
+gitOk(toForkUnmapped, "remote", "add", "fork", "https://example.invalid/fork.git");
+gitOk(toForkUnmapped, "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other");
+gitOk(toForkUnmapped, "config", "branch.feature.remote", "origin");
+gitOk(toForkUnmapped, "config", "branch.feature.merge", "refs/heads/main");
+gitOk(toForkUnmapped, "config", "branch.feature.pushRemote", "fork");
+gitOk(toForkUnmapped, "config", "push.default", "upstream");
 const tracksUrl = path.join(tmp, "tracks-url");
 gitOk(onMain, "worktree", "add", "-q", "-b", "tracks-url", tracksUrl);
 gitOk(onMain, "config", "branch.tracks-url.remote", hosted);
@@ -348,6 +356,8 @@ for (const [command, expected] of [
   ["git push -qo --force origin topic", "allow"],
   ["git push --push-option --force origin topic", "allow"],
   ["git push --force -o x origin topic", "deny"],
+  // The second -o is the first one's value, so --force is an option of its own.
+  ["git push -o -o --force origin topic", "deny"],
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), expected, `push option: ${command}`);
 }
@@ -364,6 +374,7 @@ for (const [command, cwd, expected] of [
   ["git push", twoMappings, "deny"],
   // Git's answer is for the branch's push remote; naming another remote leaves the guard unsure.
   ["git push origin", toFork, "ask"],
+  ["git push origin", toForkUnmapped, "ask"],
 ]) {
   assert.equal(decide(command, { cwd }), expected, `push destination: ${command} in ${path.basename(cwd)}`);
 }
