@@ -614,4 +614,3 @@ function testSmallMetricValuesKeepTheirDecimals() {
     policy: { display_band: 0.2 }, excluded_sessions: [], data_quality_issues: [] });
   assert.match(status.detail, /^Full-suite reruns: 0\.5 before → 0\.04 after/);
 }
-
