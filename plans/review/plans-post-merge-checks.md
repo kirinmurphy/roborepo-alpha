@@ -315,12 +315,17 @@ Each task adds or updates its tests from Validation in the same commit.
 
 ## Post-merge checks
 
-- [ ] The installed close flow works on this plan. Steps: after the merge, update `main` and run
+- [x] The installed close flow works on this plan. Steps: after the merge, update `main` and run
       `roborepo update` once by hand, then run `/plan-close` on this plan in a fresh session.
       Expected: it runs `delivery update-main`, then `delivery post-merge`, before its other checks,
       and `roborepo plans close`, run before this entry is checked off, refuses with
       `UNCONFIRMED_POST_MERGE_CHECK`. Needs the merge: the installed skills, hooks, and CLI come from
-      the merged base branch.
+      the merged base branch. — Verified by agent 2026-12-11 at 4ddb19c10154accce22dd0d1a55e1b97273d3dba: a fresh session ran the
+      installed `/plan-close`, which ran `roborepo delivery update-main` (up to date at 4ddb19c1),
+      then `roborepo delivery post-merge --plan gdmeoy8y` (ran `roborepo update`, exit 0, no
+      changes), before tests, approval, and landing; `roborepo plans close gdmeoy8y` with this entry
+      open → refused, `LIFECYCLE_REQUIREMENTS` with only `UNCONFIRMED_POST_MERGE_CHECK`, plan left in
+      `review/`.
 
 ## Documentation impact
 
