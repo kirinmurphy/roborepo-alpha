@@ -473,8 +473,9 @@ OpenCode's process, where synchronous code cannot be stopped and would stall eve
 - reading the repo instruction files. An agent can link one to `.env`, hard link a secret, swap links or folders
   (the repo folder included) while it is read, or swap it for a pipe, which would block a read. So no path name is
   trusted: the child enters the repo folder once, which holds that folder however names change, and asks the
-  system where the entered folder is, which must be the repo's location and hold `.git` (a swap before entering
-  lands elsewhere and is refused); follows links in each path by hand, refusing one that leads out of the repo;
+  system where the entered folder is, which must be the repo's location and hold `.git` (a link swapped in before
+  entering leads elsewhere and is refused; a real folder with `.git` moved into the repo's place is read as the
+  repo, which returns only what the agent put there, and the secret globs still test where it is); follows links in each path by hand, refusing one that leads out of the repo;
   and opens the result relative to that folder with the system confirming no link was swapped in
   (`O_NOFOLLOW_ANY` on macOS, the open file's path from `/proc` on Linux). The path as written, and the entered
   folder's location plus the opened path, must match no secret glob, and the file must have exactly one name

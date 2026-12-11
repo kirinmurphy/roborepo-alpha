@@ -52,8 +52,9 @@ const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
 // A check on a path name before or after the open can be raced, so names are not trusted:
 //   - the process enters the repo folder once, which holds that folder however names change around it,
 //     then asks the system where the folder it entered is: it must be the repo's location, hold `.git`,
-//     and it is the location the secret globs test (a swap before entering lands somewhere else, which
-//     is refused);
+//     and it is the location the secret globs test. A link swapped in before entering leads elsewhere
+//     and is refused; a real folder with `.git` moved into the repo's place is read as the repo, which
+//     returns only what the agent put there, and the globs still test where it is;
 //   - links in each file's path are followed by hand, and one that leads out of the repo is refused;
 //   - the result is opened relative to that folder, and the system confirms nothing was swapped in
 //     (openInside).
