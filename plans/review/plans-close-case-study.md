@@ -304,5 +304,6 @@ Also:
 ### Verification
 
 - Validation: clean on pass 3 at 209a37c6 (fresh-context subagent)
+- Validation: after the opt-in decision, clean on pass 6 at c2c26b4a (fresh-context subagent). The note it raised, reporting a plan marked `skip` as such, was fixed after that pass in f1e465f4 and not revalidated.
 - Base failure: `package-catalog-check.mjs` fails on `main` too when run with this machine's real home ("tighten should be last in Code Conventions"), because the user's own local skills sort after it. It passes with a clean home.
 - Base failure: `cli-surface-integration-check.mjs` fails on some runs on `main` too, at the same assertion ("single-repo refresh should leave other cached ahead repos in the main list"). Twelve alternating runs: `main` failed 1 of 6, this branch 2 of 6.
