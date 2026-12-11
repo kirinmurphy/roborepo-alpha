@@ -8,6 +8,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
+import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { isAppManagedWorktreePath, isAppSpareWorktree } from "../../modules/repositories/worktree-spare.mjs";
 import { loadRegistry } from "../../modules/repositories/registry.mjs";
 import { rootId } from "../../modules/repositories/identity.mjs";
@@ -75,6 +76,8 @@ try {
   assert.equal(await spare(parked), true);
   const deniedStat = { statSync: () => { throw Object.assign(new Error("denied"), { code: "EACCES" }); } };
   assert.equal(await spare(parked, { fsApi: deniedStat }), false, "a .gitmodules check that cannot read the folder counts as a submodule");
+  const failedIndex = (cwd, args, options) => (args[0] === "ls-files" ? { ok: false, stdout: "" } : runGitProcess(cwd, args, options));
+  assert.equal(await spare(parked, { runGit: failedIndex }), false, "an index that cannot be read counts as a submodule");
 
   fs.writeFileSync(path.join(parked, "note.txt"), "draft\n");
   assert.equal(await spare(parked), false, "an untracked file is work");
