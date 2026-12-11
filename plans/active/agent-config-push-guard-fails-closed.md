@@ -480,6 +480,12 @@ None.
   with a case in the failure check
 - [x] Review pass 7 (note): the `redirects` comment in `splitCommands` reads as if bash keeps `a>b` as
   plain text — fixed (4b51079e)
+- [x] Plain-push pass 1 (blocking): an unquoted `&>` mid-push was read as a command separator, so
+  `git push &>/dev/null --no-verify --all origin` deferred while bash sends every word to Git (moved
+  `main` past an always-refusing pre-push hook) — fixed (c2662cac): `&>`/`&>>` are redirect words;
+  eleven new cases
+- [x] Plain-push pass 1 (actionable): hooks-internals said the `&>` split was covered when it was only
+  covered after a non-plain word — fixed (c2662cac)
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
