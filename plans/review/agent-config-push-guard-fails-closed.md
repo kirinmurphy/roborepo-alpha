@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: Run /plan-review on this plan; CI is green on all three runners and the pull request is ready for review.
+next_action: "Run /plan-execute on this plan: add the plain-push allowlist (Proposed design, Allow only plain pushes) and its Validation cases, then /plan-review."
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -18,9 +18,11 @@ Git reads fails or takes longer than 3 seconds, the guard reads the silence as "
 here" and lets the command through. On a loaded computer, that happens at random.
 
 This plan makes a failed read stop the command instead, without adding prompts for ordinary commands.
-It also closes two gaps in how the same file reads a `git push`: some words that the shell fills in are
-never checked, such as a variable after `--`, and a shortened option, such as `--al` for `--all`, is not
-recognized.
+It also changes how the same file reads a `git push`. Today the guard allows any push it does not
+recognize as dangerous, so every shell or Git spelling it misreads becomes a silent push: a variable
+after `--`, a shortened option such as `--al` for `--all`, a quoted `'<'`, a bundled `-oo`. Review found
+seven such spellings. The guard will instead allow without a prompt only a push written in a plain,
+fully understood form, and ask about everything else.
 
 ## Context
 
@@ -39,13 +41,20 @@ delete, or a fast-forward: no Git hook can refuse a checkout, and none sees `rm`
 
 - With a slow or failing Git, every push, merge, branch move, and delete that the guard would stop is
   still stopped.
-- With a working Git, every answer stays the same, with five exceptions: a push with words the shell
-  fills in asks, a shortened push option gets the answer of the full one, a push to a local path from
-  outside any repository is denied instead of asked, a word Git reads as an option's value is no
-  longer judged as an option (`git push -o --force origin topic` sends the push option `--force`, so it
-  is allowed instead of denied), and a redirect target, which Git never receives, is no longer judged
-  as a push word (`git push origin topic 2> -f` writes to a file named `-f` and forces nothing, so it
-  is left to the harness's rules instead of denied).
+- A push is allowed without a prompt only when it is plain (see Allow only plain pushes). Any other
+  push asks, or is denied where it is denied today. A spelling the guard misreads can then cost a
+  prompt, never a silent push.
+- With a working Git, every answer stays the same, with four exceptions:
+  - A push that is not plain asks where it was allowed or deferred before. Examples: a quoted push option
+    (`-o 'title=[WIP]'`), a push option that starts with `-` (`-o --force`, which was denied before), a
+    bundle (`-qu`), or a shortened harmless option (`--set-up`).
+  - A shortened push option that the guard acts on gets the answer of the full one (`--force-w` denies).
+  - A push to a local path from outside any repository is denied instead of asked.
+  - A redirect target, which Git never receives, is no longer judged as a push word.
+    `git push origin topic 2> -f` writes to a file named `-f` and forces nothing, so it is left to the
+    harness's rules instead of denied.
+- The pushes the repository's own workflows run stay unprompted: `git push`, `git push origin <branch>`,
+  `git push -u origin <branch>`, and these with `2>&1` or `2>/dev/null`.
 - A delete, merge, or branch move outside any repository stays unprompted, even when Git is slow.
 - A failed read never softens a deny that needed no Git read.
 - A momentary stall costs the agent a retry, not the person a prompt.
@@ -207,6 +216,42 @@ answer can name it, and joins its answer to the rest through `stricter()`.
 `localTransport` drops its own failed-read branch. Its timeouts then deny instead of asking, so a push
 gets the same answer whichever read stalled.
 
+### Allow only plain pushes
+
+The guard reads a push in two steps. The reading in the next two sections finds what a push does and
+keeps its denies and asks. This step then decides whether the push may run without a prompt at all.
+
+A push is **plain** when every word Git receives is one of these, and every redirect around it is a
+whole, unquoted redirect with a plain target (`2>&1`, `2>/dev/null`, `> out.log`):
+
+| Word | Plain form |
+| --- | --- |
+| Option | Written out in full, as a word of its own, from this list: `-u`, `--set-upstream`, `-q`, `--quiet`, `-v`, `--verbose`, `-n`, `--dry-run`, `--progress`, `--no-progress`, `--follow-tags`, `--no-follow-tags`, `--atomic`, `--no-atomic`, `--porcelain` |
+| Push option | `-o` or `--push-option` followed by a separate plain value, or `--push-option=<value>`, where the value does not start with `-` |
+| Separator | One `--`, after which every word is a remote or refspec |
+| Remote or refspec | Made only of letters, digits, and `. _ / @ ^ ~ : -`, not starting with `-` |
+
+Each of these words must also be literal: `splitCommands` records, per word, whether it held a quote or
+an escape (a `quoted` flag beside `expands` and `redirects`). A literal word with no `$`, backtick, brace,
+glob, `<`, or `>` reads the same to the shell, to Git, and to the guard, so nothing about it can be
+misread.
+
+| The reading says | Plain | Not plain |
+| --- | --- | --- |
+| deny | deny | deny |
+| ask | ask | ask |
+| allow | allow | **ask**, naming the first word that is not plain |
+| defer (a redirect into a file) | defer | **ask** |
+
+Any `git push` word list that is not plain asks, including one the reading leaves alone: in
+`git push -o &>/dev/null -o --all origin` the guard splits the command at `&`, so the push it judges is
+`git push -o`, which is not plain. The ask's reason says that the push is written in a form the guard
+does not read, and to approve it only if expected.
+
+Everything an agent's ordinary workflow runs stays plain: `git push`, `git push origin <branch>`,
+`git push -u origin <branch>`, `git push origin HEAD:<branch>`, `git push -o ci.skip origin <branch>`,
+and these with `2>&1` or `2>/dev/null`.
+
 ### Check every push word
 
 | Change to the `classifyPush` loop | Effect |
@@ -244,6 +289,9 @@ the bundle. `isForceOption` already reads `-f` that way.
 | Always ask | Prompts the person whenever the computer is busy |
 | Always deny | Blocks every delete in a repository whose config Git rejects, with no way to approve one |
 | Raise the 3-second limit | Makes the gap rarer, not closed, and slows every stalled command |
+| Read every push spelling exactly as the shell and Git do, and allow what is not dangerous | Built first. Review found seven spellings it misread, each a silent push; shell grammar has more |
+| A `git` stand-in on the agent's `PATH` that checks the arguments after the shell has expanded them | Sees exactly what Git receives, but is a larger change, and an agent can call `/usr/bin/git` around it |
+| Drop the reading and keep only the plain-push allowlist | Simpler, but a shortened `--force-w` would ask instead of deny, and the reading's denies are already tested |
 | Read `.git/HEAD` directly instead of running Git | Config, includes, and remote defaults still need Git, so failures would still need handling |
 
 ## Implementation plan
@@ -258,6 +306,12 @@ the bundle. `isForceOption` already reads `-f` that way.
 - [x] Check push words after `--`, option values, and globs in the remote, refspec, and option words
 - [x] Read shortened long options as the full ones, and `-d` inside a short bundle as a delete
 - [x] Update the guard's header comment and the docs under Documentation impact
+- [ ] Record a `quoted` flag per word in `splitCommands`, beside `expands` and `redirects`, and reword
+      the `redirects` comment: `a>b` is kept whole so its argument stays in place, not read as plain text
+- [ ] Add the plain-push check to `classifyPush`: an allow or defer becomes an ask unless the push is plain
+- [ ] Make a `git push` word list that is not plain ask even where the reading returns no answer
+- [ ] Add the plain-push cases under Validation, and change the expectations that move from allow to ask
+- [ ] Update the docs under Documentation impact for the plain-push rule
 
 ## Validation
 
@@ -279,8 +333,11 @@ a slow or failing Git put a fake `git` first on `PATH`.
 | Working Git | `git push <URL> main` | deny, as today |
 | Working Git | Each command in the Words the shell fills in table | ask |
 | Working Git | Each command in the Shortened options table | The answer in its Full spelling column |
-| Working Git | `git push --follow-tags origin topic`, `git push --set-up origin topic` | allow, as today |
-| Working Git | `git push origin -- topic`, also with `2>&1`; a push option whose value holds `[` or `?` | allow |
+| Working Git | `git push`, `git push origin topic`, `git push -u origin topic`, `git push --set-upstream origin topic`, `git push --follow-tags origin topic`, `git push -o ci.skip origin topic`, `git push origin -- topic`, each also with `2>&1` and `2>/dev/null` | allow, as today |
+| Working Git | `git push origin topic > out.log`, `git push origin topic 2> -f` | defer |
+| Working Git | `git push --set-up origin topic`, `git push -qu origin topic`, `git push -o 'title=[WIP]' origin topic`, `git push --push-option='title=a?' origin topic`, `git push -o --force origin topic`, `git push origin 'topic'` | ask, naming the word that is not plain |
+| Working Git | Every bypass in `## Review` → `### Findings`, and `git push -o &>/dev/null -o --all origin` | ask or deny, never allow or defer |
+| Working Git | `git push --force-w origin topic`, `git push origin main` | deny, as today |
 
 The sleeping fake makes each case cost the full 3 seconds. Keep those cases few, and use the
 Nth-read fake, which fails at once, for coverage.
@@ -288,7 +345,8 @@ Nth-read fake, which fails at once, for coverage.
 Done when these pass:
 
 - `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard`, with no existing
-  expectation changed
+  expectation changed except those the plain-push rule moves from allow or defer to ask, each listed
+  in the commit that changes it
 - `npm run check:prose`
 - `roborepo doctor`
 - CI on the pull request, which runs the full gate
@@ -297,9 +355,9 @@ Done when these pass:
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/claude-hooks.md`, Protected Branches | What happens when Git is slow or fails, for pushes, merges, branch moves, and deletes; which push words are checked for shell expansion, and that a glob as a separate option value is not; that a shortened option is read as the full one |
+| `docs/user/reference/claude-hooks.md`, Protected Branches | What happens when Git is slow or fails, for pushes, merges, branch moves, and deletes; which push words are checked for shell expansion, and that a glob as a separate option value is not; that a shortened option is read as the full one; the plain-push rule: which pushes run without a prompt, and that every other push asks |
 | `docs/user/reference/codex-hooks.md`, Protected-branch push row | That a command whose Git read failed is denied |
-| `docs/internal/hooks-internals.md` | The rule that a failed Git read throws, and where it becomes an answer |
+| `docs/internal/hooks-internals.md` | The rule that a failed Git read throws, and where it becomes an answer; that a push is allowed only when plain, and why the reading alone is not trusted to allow |
 
 ## Related plans
 
@@ -358,7 +416,15 @@ None.
   receives). Some working-Git answers soften: to allow where Git sends the word as a push option, and
   to defer where the word is a redirect target Git never receives. Alternative: keep judging every
   word as an option, which would leave the value tracking that shortened options need inconsistent
-  with Git's.
+  with Git's. The plain-push rule below then turns the "allow" half of this into "ask".
+- 2026-12-11 (user decision, in review): The guard allows a push without a prompt only when it is
+  plain, and asks about any other push (Allow only plain pushes). Review had found seven spellings the
+  reading misread, each a silent push, and shell grammar has more. With the rule, a misread costs a
+  prompt, never a silent push. Alternatives: keep reading every spelling and allowing what is not
+  dangerous; a `git` stand-in on the agent's `PATH`; or rely on the hosting service's branch rules,
+  which cover only repositories that set them and do not stop `--no-verify` skipping local hooks. Cost:
+  an unusual but harmless push, such as one with a quoted push option, now prompts. The reading stays,
+  for its denies. The plan returns to active for this change.
 
 ## Not tested
 
@@ -400,6 +466,11 @@ None.
 - [x] Review pass 6 (blocking): quoted or escaped descriptor digits (`'2'>x`, `\2>x`) still marked a word
   as a redirect, so `git push -o '2'>/dev/null --no-verify -o '2'>/dev/null --all origin` was allowed —
   fixed in review (95fcb6cf): only unquoted digits before the operator make a redirect
+- [ ] Review pass 7 (outside this plan's cause, same on main): an unquoted `&>` splits the command, so
+  `git push -o &>/dev/null -o --all origin` defers while Git pushes every branch — escalated; the user
+  chose the plain-push rule (Decision Log, 2026-12-11), which covers it; open until that lands
+- [ ] Review pass 7 (note): the `redirects` comment in `splitCommands` reads as if bash keeps `a>b` as
+  plain text — open, folded into the plain-push task list
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
@@ -423,3 +494,11 @@ None.
   Git read) and raised the two findings above.
 - `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard` → 6/6 passed at
   f8937167, 32ce813a, 2c4c4a65, e9cc89a8, and dc5298b7 (local; at dc5298b7 also every suite matching `hook`, 15/15, two of them outside the sandbox, which blocks their Git cache writes); `npm run check:prose` → 5/5 passed at 2c4c4a65
+- At 95fcb6cf the local suites were not trustworthy: the machine's load average was about 60–70, and
+  two timing checks failed on it (the failure check's two-timeout bound, and a characterization hook
+  run that was killed). Validator pass 7 at 95fcb6cf ran the failure check alone, which passed, and
+  found no blocking or actionable finding in the branch's own reading
+- Review stopped before a Result: the user changed the scope (plain-push rule), and the plan returns
+  to active
+- CI at 95fcb6cf: ubuntu, macOS and windows-installer all passed, including the two timing checks
+  that failed on the loaded machine
