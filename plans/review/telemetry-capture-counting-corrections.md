@@ -371,3 +371,29 @@ changed since the read.
 - Decision: approved
 - Reviewed implementation commit: e73c89e912109f47e4c5064d49635e232ee6c253
 - Confirmed by: the user (plan-review approval question, 2026-12-10: "Approve e73c89e9")
+
+## Completion summary
+
+Capture now counts each Claude Code model response once, keeps a separate counter for each agent in
+a session with subagents, and records each capture's context size and model-call count. Loops are
+flagged only when the same command or file read repeats, and a spike with no measured result size
+names its cause as `unknown`. The report gained the token split, session concentration, tokens per
+tool call and startup context. The `main` Tokens page keeps its layout. It merged as pull request 151.
+
+After the merge, the Claude Code captures recorded by the old build were deleted, as the owner
+approved: 12,127 spool lines from 48 sessions and 446 transcript cursors with no `modelCalls`. The
+Codex spool was left alone. A backup taken first is in `~/.roborepo/telemetry-backups/`, dated
+2026-12-11T00:15Z.
+
+## Verification
+
+- CI: passed at 17225d7781962587865759007439b1e85b19e585 (the merge on `main`) on Linux, macOS and Windows
+- CI: passed at 532c61efb09e0293f73d676f01fe5f489f8e5251 (the branch tip, a clean merge of `main` at 9ff79918) on Linux, macOS and Windows
+- Close 2026-12-10: `node scripts/test/run-checks.mjs --filter telemetry` passed 38/38 on `main` at 17225d77. `telemetry-conditions-cache-check.mjs` needs a local port and passed when run outside the sandbox
+- Docs of record checked against the landed code: `docs/user/reference/telemetry.md`, `docs/internal/telemetry-internals.md` and `docs/user/guides/telemetry.md` (the new loop rule and the note on figures recorded before the change)
+- Left-out parts confirmed absent on `main`: `telemetry-insights.mjs` is unchanged, the only change under `portal/` is the demo spool, the four action-list constants are gone, and neither trimmed check imports `portal/tokens/`
+- Approved commit: e73c89e912109f47e4c5064d49635e232ee6c253. Approval is fresh: every commit after it is a clean merge of `main`
+- Absorbing commit: 17225d7781962587865759007439b1e85b19e585
+- Installed `roborepo` runs the `main` checkout at 17225d77. New Claude Code captures carry `counter`, `session.model_calls` and `session.context_tokens`
+- Capture deletion: backup first, then 12,127 Claude Code spool lines from 48 sessions and 446 transcript cursors removed. A second dry run afterwards found nothing left to remove, and the spool kept its file mode
+- Not verified at close: the Tokens page in a browser. Its browser case ran and passed in CI
