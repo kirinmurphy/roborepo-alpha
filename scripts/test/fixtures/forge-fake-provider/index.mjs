@@ -63,6 +63,7 @@ export const fakeRepository = {
     return match ? { host: "forge.example.test", repo: match[1].toLowerCase() } : null;
   },
   repository: unused("repository"),
+  fileUrl: unused("fileUrl"),
 };
 
 // `adapters` replaces adapter groups, so a check can build a provider that lacks a method.

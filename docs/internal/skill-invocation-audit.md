@@ -4,8 +4,8 @@
 
 ## Summary
 
-- Shared skills: 21
-- Package skill resources: 21
+- Shared skills: 22
+- Package skill resources: 22
 - Static findings: 6
 - Unknown manifest entries: none
 
@@ -40,6 +40,7 @@ Keep shared `SKILL.md` frontmatter portable; use package-backed checks before ad
 | `plan-close` | manual | high | true | side-effect keyword | Keep manual-only or command-gated. |
 | `plan-archive` | manual | high | true | none | Keep manual-only or command-gated. |
 | `quick-change-close` | manual | high | true | none | Keep manual-only or command-gated. |
+| `dumb-it-down` | auto | medium | true | none | Keep trigger narrow; add near-miss tests. |
 | `merged-pr-wrapup` | auto | medium | false | none | Keep trigger narrow; add near-miss tests. |
 | `case-study` | auto | medium | true | side-effect keyword | Keep trigger narrow; add near-miss tests. |
 | `technical-writing` | manual | low | true | none | Keep manual-only or command-gated. |
