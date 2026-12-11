@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { deriveInsights, sizeActions, actionLine, actionStatusLabel, changeStatus } from "../cli/telemetry-insights.mjs";
 import { ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
+import { ACTION_KINDS } from "../cli/telemetry-schemas/marker-schema.mjs";
 import { computeMetric } from "../cli/telemetry-metrics.mjs";
 import { setupRows, buildAgentPrompt, groupActions, listHeadline } from "../../portal/tokens/report-model.js";
 
@@ -36,6 +37,7 @@ function capture(session, tokens, extra = {}) {
 const sessionOf = (report, id) => report.sessions.find((row) => row.session_id === id);
 
 testCompositionAndTokensPerToolCall();
+testEveryActionKindCanBeMarkedAsTried();
 testWeekCompositionCountsOnlyTheWeek();
 testCompositionLeavesOutDroppedCaptures();
 testConcentrationMatchesHandComputation();
@@ -253,6 +255,13 @@ function testRetiredInsightsAreNotActions() {
   for (const retired of ["heaviest_tool", "dominant_cost", "midpoint_regression"]) assert.ok(!kinds.has(retired), `${retired} is no longer an action`);
   assert.ok(report.tool_cost.length && report.group_cost.length && report.regression, "their data stays in the report");
   assert.deepEqual(deriveInsights(report), report.insights);
+}
+
+// "Mark as tried" records the action's kind, and the marker schema refuses a kind it does not list,
+// so every rule's kind must be one the schema accepts, and the schema must list no other.
+function testEveryActionKindCanBeMarkedAsTried() {
+  const kinds = analyzeTelemetry(heavyReadSession()).insights.map((action) => action.kind);
+  assert.deepEqual(new Set(kinds), ACTION_KINDS);
 }
 
 function heavyReadSession() {

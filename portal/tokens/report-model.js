@@ -2,9 +2,9 @@
 // no DOM, so the page, the copied agent prompt and the checks all read the same values.
 import { tokShort, shareLabel } from "./token-format.js";
 
-// The three things tokens are spent on, largest first is not assumed: the order is fixed so the
-// bar reads the same on every report. New context is fresh input plus what was written to cache.
-export function compositionParts(totals) {
+// The three things tokens are spent on, in a fixed order rather than largest first, so the copied
+// prompt reads the same on every report. New context is fresh input plus what was written to cache.
+function compositionParts(totals) {
   const total = totals?.total ?? 0;
   const part = (key, label, tokens) => ({ key, label, tokens, share: total > 0 ? tokens / total : 0 });
   return [

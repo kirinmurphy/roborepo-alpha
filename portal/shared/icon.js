@@ -229,15 +229,11 @@ const ICONS = {
     viewBox: "0 0 16 16",
     body: `<path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M2.5 3.5 7 8l-4.5 4.5" /><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M8.5 12.5h5" />`,
   },
-  // Token page glyphs: a rising and a falling trend line, a loop, a document, a wrench, stacked
-  // layers, scissors and a flask, all 16px outline strokes like the icons above.
+  // Token page glyphs: a rising trend line, a loop, a document, a wrench and stacked layers, all
+  // 16px outline strokes like the icons above.
   "trend-up": {
     viewBox: "0 0 16 16",
     body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M2 12l4-4 3 3 5-6M10 5h4v4" />`,
-  },
-  "trend-down": {
-    viewBox: "0 0 16 16",
-    body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M2 4l4 4 3-3 5 6M10 11h4V7" />`,
   },
   repeat: {
     viewBox: "0 0 16 16",
@@ -254,14 +250,6 @@ const ICONS = {
   layers: {
     viewBox: "0 0 16 16",
     body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M8 2 14 5.2 8 8.4 2 5.2zM2 8l6 3.2L14 8M2 10.8 8 14l6-3.2" />`,
-  },
-  scissors: {
-    viewBox: "0 0 16 16",
-    body: `<circle cx="4" cy="4.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3" /><circle cx="4" cy="11.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3" /><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" d="M5.6 5.5 14 12M5.6 10.5 14 4" />`,
-  },
-  flask: {
-    viewBox: "0 0 16 16",
-    body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" d="M6 1.75h4M6.75 1.75v4.5L2.6 12.6a1.1 1.1 0 0 0 .95 1.65h8.9a1.1 1.1 0 0 0 .95-1.65L9.25 6.25v-4.5M4.5 10h7" />`,
   },
 };
 
