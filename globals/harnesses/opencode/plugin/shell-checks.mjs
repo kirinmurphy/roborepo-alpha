@@ -48,42 +48,70 @@ const INSTRUCTIONS_BYTES_LIMIT = 1024 * 1024
 
 // The repo instructions around `cwd`, each read through one open file. Its text reaches the model, so
 // the file read must be the repo's own, and no secret: an agent can make AGENTS.md a link to `.env`,
-// or swap links while it is read. So the file is opened first, and then the open file itself must be
-// the file at the path its links lead to, looked up twice with the same answer, without following a
-// link at that path; that path must be inside the repo and match no secret glob, nor may the path as
-// written. A file is known by its identity on disk, not its name, so the open file must have no other
-// name (a hard link to a secret has the secret's identity), be a regular file, and be no larger than
-// the limit. The open does not wait for a writer, so a pipe in its place is skipped rather than read.
+// hard link a secret, or swap links and folders while it is read. Checks made on a path before or
+// after the open can each be raced, so every check runs on the path of the file actually open, as
+// the system reports it (openedFile). That path must be inside the repo and match no secret glob, nor
+// may the path as written; the file must have no other name on disk (a hard link to a secret is the
+// secret), be a regular file, and be no larger than the limit. The open does not wait for a writer,
+// so a pipe in its place is skipped rather than read.
 function readInstructions(cwd, secretGlobs) {
   const files = []
   const skipped = []
   const matchers = secretGlobs.map(globMatcher)
   const isSecret = (file) => matchers.some((match) => match(file.split(path.sep).join('/')))
-  const root = repositoryRoot(cwd)
+  const root = realPath(repositoryRoot(cwd))
   for (const file of repoInstructionFiles(cwd)) {
-    let fd
+    let opened
     try {
-      fd = fs.openSync(file.path, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0))
-      const stat = fs.fstatSync(fd)
-      const real = fs.realpathSync(file.path)
-      const now = fs.lstatSync(real)
-      const same = !now.isSymbolicLink() && now.dev === stat.dev && now.ino === stat.ino && fs.realpathSync(file.path) === real
-      if (!same || !inLocation(realPath(root), real)) { skipped.push(`${file.path} (changed while it was read)`); continue }
-      if (isSecret(file.path) || isSecret(real)) { skipped.push(`${file.path} (a secret file)`); continue }
+      opened = openedFile(file.path)
+      const stat = fs.fstatSync(opened.fd)
+      if (!inLocation(root, opened.real)) { skipped.push(`${file.path} (outside the repo when read)`); continue }
+      if (isSecret(file.path) || isSecret(opened.real)) { skipped.push(`${file.path} (a secret file)`); continue }
       if (!stat.isFile()) { skipped.push(`${file.path} (not a file)`); continue }
       if (stat.nlink > 1) { skipped.push(`${file.path} (has another name on disk)`); continue }
       if (stat.size > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
       const buffer = Buffer.alloc(INSTRUCTIONS_BYTES_LIMIT + 1)
-      const length = fs.readSync(fd, buffer, 0, buffer.length, 0)
+      const length = fs.readSync(opened.fd, buffer, 0, buffer.length, 0)
       if (length > INSTRUCTIONS_BYTES_LIMIT) { skipped.push(`${file.path} (over ${INSTRUCTIONS_BYTES_LIMIT} bytes)`); continue }
       files.push({ relative: file.relative, text: buffer.subarray(0, length).toString('utf8') })
     } catch (error) {
       skipped.push(`${file.path} (${error?.message ?? error})`)
     } finally {
-      if (fd !== undefined) fs.closeSync(fd)
+      if (opened) fs.closeSync(opened.fd)
     }
   }
   return { files, skipped }
+}
+
+// macOS's open flag that fails when any part of the path is a link; Node does not name it.
+const O_NOFOLLOW_ANY = 0x20000000
+
+// Opens `file` for reading and returns { fd, real }, where `real` is where the open file is, which no
+// swap can change once it is open.
+//   macOS: resolve the links, then open that path with O_NOFOLLOW_ANY, so a link anywhere in it
+//          (swapped in after the resolve) fails the open instead of leading elsewhere.
+//   Linux: open, then read the open file's path from /proc.
+//   Elsewhere (Windows) the system gives no such answer here, so the path is resolved after the open
+//          and must lead to the same file both before and after: a narrower guard, as Windows needs
+//          rights an agent seldom has to make the links a swap uses.
+function openedFile(file) {
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)
+  if (process.platform === 'darwin') {
+    const real = fs.realpathSync(file)
+    return { fd: fs.openSync(real, flags | O_NOFOLLOW_ANY), real }
+  }
+  const fd = fs.openSync(file, flags)
+  try {
+    if (process.platform === 'linux') return { fd, real: fs.readlinkSync(`/proc/self/fd/${fd}`) }
+    const real = fs.realpathSync(file)
+    const stat = fs.fstatSync(fd)
+    const now = fs.lstatSync(real)
+    if (now.isSymbolicLink() || now.dev !== stat.dev || now.ino !== stat.ino || fs.realpathSync(file) !== real) throw new Error('changed while it was read')
+    return { fd, real }
+  } catch (error) {
+    fs.closeSync(fd)
+    throw error
+  }
 }
 
 // The instruction files for a session folder: [{ path, relative }], repo root first.

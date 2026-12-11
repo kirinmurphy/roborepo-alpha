@@ -470,10 +470,14 @@ OpenCode's process, where synchronous code cannot be stopped and would stall eve
   with a link to itself repeats the walk for each part);
 - on Linux, the list of secret files bubblewrap covers, which walks the whole repo for each shell (a repo with
   more than 10,000 of them starts no shell);
-- reading the repo instruction files, each through one open file that must still be the file its path leads to
-  (looked up twice, the last step not followed), inside the repo, matched by no secret glob, with no other name
-  on disk, and a regular file of at most 1 MB (an agent can link one to `.env`, swap links while it is read, hard
-  link a secret, or swap it for a pipe, which would block a read).
+- reading the repo instruction files. An agent can link one to `.env`, hard link a secret, swap links or folders
+  while it is read, or swap it for a pipe, which would block a read. So each check runs on where the open file
+  actually is, as the system reports it: on macOS the resolved path is opened with `O_NOFOLLOW_ANY`, so a link
+  swapped into it fails the open; on Linux the path comes from `/proc/self/fd`. That path must be inside the repo
+  and match no secret glob, and the file must have no other name on disk and be a regular file of at most 1 MB.
+  Windows has no such answer from Node, so there the path is resolved again after the open and must lead to the
+  same file; a swap between those steps is not caught, though making the links it needs takes rights an agent
+  seldom has.
 
 When a child fails or does not finish in time, a request is denied, a search result is withheld, a shell it was
 wrapping does not start, and instruction files are left out. What stays in OpenCode's process is bounded by
