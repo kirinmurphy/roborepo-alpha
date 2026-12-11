@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { runCaseStudy } from "../cli/case-study.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
-import { ledgerPathFor, settingsPathFor } from "../../modules/case-study/index.mjs";
+import { caseStudyScratchName, ledgerPathFor, settingsPathFor } from "../../modules/case-study/index.mjs";
 import { caseStudyFilename } from "../../modules/case-study/filename.mjs";
 import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
 
@@ -78,6 +78,16 @@ try {
   const { repositoryId } = found.repository;
   const validated = fx.json(fx.roborepo(["plans", "validate", "--json"], { cwd: repo }), "validate");
   assert.deepEqual(found.repository, validated.repository, "the repo is the one plans validate reports");
+
+  // The draft's scratch folder is the repo's own, and fits the scratch name rule for any plan id.
+  assert.equal(found.scratch, null, "no scratch name without a plan");
+  const scratchName = run("where", PLAN).scratch;
+  assert.match(scratchName, new RegExp(`^case-study-${PLAN}-[0-9a-f]{12}$`));
+  assert.equal(run("where", PLAN).scratch, scratchName, "the same name on every run");
+  assert.notEqual(caseStudyScratchName({ repositoryId: "git:example.com/other/repo", planId: PLAN }), scratchName, "another repo's plan with the same id gets its own folder");
+  const longName = caseStudyScratchName({ repositoryId, planId: "a".repeat(200) });
+  assert.match(longName, /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, "a long legacy id still makes a valid scratch name");
+  assert.equal(fx.roborepo(["scratch", longName], { cwd: repo }).status, 0, "roborepo scratch accepts it");
 
   assert.equal(configure("--repo", repositoryId, "--anonymize", "false").status, 0);
   assert.deepEqual([run("where").destination, run("where").anonymize], [path.join(posts, "demo-repo"), false], "an override without a folder keeps the default one");

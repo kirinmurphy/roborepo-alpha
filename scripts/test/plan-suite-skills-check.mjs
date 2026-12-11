@@ -736,7 +736,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "nothing here blocks or undoes that",
     "does not have `case_study: write`",
     "`roborepo case-study where <plan-id> --json`",
-    "`roborepo scratch case-study-<plan-id>`",
+    "`roborepo scratch <scratch>`, with the `scratch` name `where` printed",
     "`roborepo case-study save <plan-id> <folder>/case-study.md --json`",
   ]);
   includesAll("plan-close retry reaches the case study", close.slice(close.indexOf("### Idempotent retries"), close.indexOf("## Paired Skills")), ["continue to steps 11 and 12"]);

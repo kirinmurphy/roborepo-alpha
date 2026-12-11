@@ -369,7 +369,8 @@ Stop at the first row that matches, and report its line:
 
 Then, from the primary checkout:
 
-1. Run `roborepo scratch case-study-<plan-id>`. A `case-study.md` in the folder it prints is a finished
+1. Run `roborepo scratch <scratch>`, with the `scratch` name `where` printed: it is the same on every
+   retry for this repo and plan, and no other repo's. A `case-study.md` in the folder it prints is a finished
    article that an earlier run could not save: skip step 2 and run
    `roborepo case-study save <plan-id> <folder>/case-study.md --json` yourself.
 2. Otherwise start one helper, a subagent with a fresh context, because the article's validator loop

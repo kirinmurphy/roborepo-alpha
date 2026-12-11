@@ -375,7 +375,7 @@ commands set that folder and save into it. They work inside a repo that has a pl
 | --- | --- |
 | `roborepo case-study config --destination <path>` | Sets the default folder. `{repo}` in the path becomes the repo's name, the one `roborepo plans validate --json` reports |
 | `roborepo case-study config --repo <repo-id> [--destination <path>] [--anonymize <true\|false>]` | Sets one repo's own folder, or whether its articles hide the project's name (they do by default) |
-| `roborepo case-study where [<plan-id>] [--json]` | Prints the current repo's id, folder, and `anonymize` value, and where that plan's case study was saved, if it was. Exits 1 when no folder is set, its parent does not exist, or its path goes through a link |
+| `roborepo case-study where [<plan-id>] [--json]` | Prints the current repo's id, folder, and `anonymize` value, and, for a plan, its draft's scratch folder name and where its case study was saved, if it was. Exits 1 when no folder is set, its parent does not exist, or its path goes through a link |
 | `roborepo case-study save <plan-id> <draft.md> [--json]` | Copies a finished draft from `~/.roborepo/scratch/` into the folder as one new file, named from the article's title |
 
 ```sh

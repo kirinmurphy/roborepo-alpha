@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import {
+  caseStudyScratchName,
   destinationProblem,
   findSavedCaseStudy,
   folderProblem,
@@ -82,7 +83,8 @@ function where(args, { stateRoot, home: accountHome, cwd }) {
   const { name, repositoryId } = planRepositoryIdentity({ cwd });
   const { destination, anonymize } = resolveDestination(readSettings(stateRoot), { name, repositoryId }, home);
   const saved = planId === undefined ? null : findSavedCaseStudy(stateRoot, { repositoryId, planId });
-  const report = { repository: { name, repositoryId }, destination, anonymize, saved };
+  const scratch = planId === undefined ? null : caseStudyScratchName({ repositoryId, planId });
+  const report = { repository: { name, repositoryId }, destination, anonymize, saved, scratch };
   if (destination === null) return { ok: false, ...report, reason: `No case study folder is set (repo id ${repositoryId})`, command: CONFIGURE_COMMAND };
   // Found here, an unusable folder costs nothing; found by `save`, it costs a finished article its place.
   const problem = folderProblem(destination, home);
@@ -94,6 +96,7 @@ function where(args, { stateRoot, home: accountHome, cwd }) {
       `Repo: ${name} (${repositoryId})`,
       `Folder: ${destination}`,
       `Anonymize: ${anonymize}`,
+      ...(scratch ? [`Scratch name for ${planId}: ${scratch}`] : []),
       ...(saved ? [`Saved for ${planId}: ${saved.path}`] : []),
     ],
   };
