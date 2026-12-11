@@ -1,6 +1,6 @@
 ---
 id: na5ghilt
-next_action: Approved at 45d475a2 and merged to main as 9ff79918 (kirinmurphy/roborepo-alpha#148); run /plan-close on this plan to close it.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["4qzo8h0s", "jdsobwn"]
