@@ -520,11 +520,16 @@ guards, and the [CLI reference](../../../reference/roborepo-cli.md) for each wra
 
 ### Case studies
 
-Turn on the `case-study-pack` package and set a folder once, where `{repo}` becomes the repo's name:
+Turn on the `case-study-pack` package. Turning it on asks for the folder its articles go in, once:
+in a dialog on the portal's Agents page, or at a prompt from `roborepo package enable` in a
+terminal. `{repo}` in the folder becomes the repo's name. Skipped, or turned on where nothing can ask
+(a script, an agent, the setup wizard), it prints the command that sets the folder later:
 
 ```sh
 roborepo case-study config --destination "~/notes/content/posts/{repo}"
 ```
+
+The `/case-study` row on the Agents page shows the folder and changes it.
 
 Not every plan deserves an article. When the skill is on, `/plan-promote` marks each plan it prepares
 with `case_study: write` when the plan centres on a design decision between real alternatives, and

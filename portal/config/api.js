@@ -38,6 +38,12 @@ export function bulkTogglePackages(ids, enabled) {
   return portalPostJson("/api/config/packages/bulk", { ids, enabled });
 }
 
+// The case study folder the case-study package asks for when it turns on. A refused folder throws
+// with the server's reason.
+export function saveCaseStudyFolder(destination) {
+  return portalPostJson("/api/case-study/settings", { destination });
+}
+
 export function applyPermission(payload) {
   return portalPostJson("/api/config/permissions", payload);
 }

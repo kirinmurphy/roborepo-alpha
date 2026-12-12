@@ -473,6 +473,10 @@ try {
     assert(loadedUrls.stdout.trim() === JSON.stringify([docs]), `a loaded package keeps only its web links: ${loadedUrls.stderr}`);
     assert(loadWith({ presentation: { category: "code-conventions", visibility: "secret" } }).stderr.includes("presentation.visibility must be one of"), "an unknown visibility should be rejected");
     assert(loadWith({ recommends: "test-harness" }).stderr.includes("recommends must be an array"), "a non-array recommends should be rejected");
+    // A setup step is code RoboRepo ships, so a package names only one that exists.
+    const withSetup = loadWith({ setup: "case-study-folder" });
+    assert(withSetup.status === 0, `a built-in package may declare an implemented setup: ${withSetup.stderr}`);
+    assert(loadWith({ setup: "token-flow" }).stderr.includes("setup must be one of: case-study-folder"), "an unknown setup should be rejected");
   } finally {
     fs.rmSync(shapeRoot, { recursive: true, force: true });
   }

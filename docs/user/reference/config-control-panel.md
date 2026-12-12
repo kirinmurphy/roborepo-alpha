@@ -361,7 +361,8 @@ The panel renders these sections:
 - **Development Workflows** — **Development Planning Lifecycle** has one toggle that enables all
   seven plan commands, including `/plan-suite-init` for repository setup.
 - **Skills - Code Quality** — skills that check and improve code against project patterns.
-- **Writing Assistants** — long-form writing workflows and structured documentation.
+- **Writing Assistants** — long-form writing workflows and structured documentation. The
+  `/case-study` row asks for a folder when it turns on; see [Case study folder](#case-study-folder).
 - **Integrations** — optional connections between RoboRepo and supported tools.
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
   **Usage Statusline**. Manage Telemetry from **Settings** or **Tokens**.
@@ -371,6 +372,22 @@ The panel renders these sections:
   entries the user customized appear first, each with a delete control, then the box for adding a
   command, then every shipped default, listed open by category. Delete reverts to the manifest
   default, or removes the entry outright when it was user-added and has no default.
+
+### Case study folder
+
+Turning on the case-study package (`/case-study`) while no case study folder is set opens a dialog
+that asks for one: the folder `/plan-close` saves case studies in, where `{repo}` becomes each
+repo's name. It opens after the row's own switch, after a **Select All** that turned the package on,
+and, when the package was switched on inside another package's recommendations dialog, once that
+dialog closes. **Save** stores the folder; a relative path, or one whose folder above `{repo}` does
+not exist, is refused with its reason in the dialog. **Skip** leaves the package on with no folder,
+and the next time it turns on the dialog asks again.
+
+While the package is on, its row shows `Case study folder:` and the folder, or `not set`, with
+**Change** (or **Set**), which opens the same dialog. The dialog sets the default folder only; one
+repo's own folder is set with `roborepo case-study config --repo`. The dialog writes through the
+portal's own token-checked route, the same trust as this page's permission changes, so it does not
+raise the prompt that `case-study config` raises for an agent.
 
 ## Happy Path
 

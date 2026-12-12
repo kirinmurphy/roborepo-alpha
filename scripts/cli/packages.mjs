@@ -24,6 +24,7 @@ import { getHarnessProvider } from "../harnesses/registry.mjs";
 import { hasClaudeCli } from "../harnesses/claude/mcp-claude-cli.mjs";
 import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 import { confirmYesNo, makePrompter } from "./prompts.mjs";
+import { askPackageSetups, mergePackageSetups, pendingPackageSetups } from "./package-setup.mjs";
 
 
 // Lazy: packages.mjs is imported by every CLI command (version, setup, rules, ...), not just ones
@@ -83,12 +84,33 @@ export function packageCommand(args = []) {
 // exits with its error's code, a blocked apply exits 1, a partial apply still exits 0 after its
 // warning). Portal and onboarding changes report their own way, so this sits on the command, not
 // inside enablePackage, which they also call.
-export function enablePackageCommand(rest) {
+//
+// An interactive terminal is asked about each recommendation, then for each setup the enabled
+// packages still need. `prompter` stands in for the terminal in checks.
+export function enablePackageCommand(rest, { prompter = null } = {}) {
+  const dryRun = rest.includes("--dry-run");
+  const interactive = !dryRun && (prompter !== null || (process.stdin.isTTY && process.stdout.isTTY));
+  const ask = interactive ? (prompter ?? lazyPrompter()) : null;
   return withHookReviewHint(rest, async (changed) => {
-    const result = await enablePackage(rest, changed);
-    await offerRecommendations(result, rest, changed);
-    return result;
+    try {
+      const result = await enablePackage(rest, changed);
+      await offerRecommendations(result, changed, ask);
+      // A dry run enabled nothing, so it has nothing to set up.
+      if (result.ok && !dryRun) await askPackageSetups(result.setup, { prompter: ask });
+      return result;
+    } finally {
+      if (ask !== prompter) ask?.close();
+    }
   });
+}
+
+// Opens the terminal only once a question is asked, so an enable that asks nothing leaves stdin alone.
+function lazyPrompter() {
+  let prompter = null;
+  return {
+    ask: (question) => (prompter ??= makePrompter()).ask(question),
+    close: () => prompter?.close(),
+  };
 }
 
 export function disablePackageCommand(rest) {
@@ -115,25 +137,21 @@ async function withHookReviewHint(rest, run) {
 }
 
 // Interactive terminals are asked about each recommendation the enable left off; a pipe, a script,
-// or --dry-run only lists them. A blocked enable offers nothing, as the portal does. The package
+// or --dry-run (no prompter) only lists them. A blocked enable offers nothing, as the portal does.
+// An accepted recommendation's setups join the result's, so they are asked for too. The package
 // engine itself never prompts.
-async function offerRecommendations(result, rest, changed) {
+async function offerRecommendations(result, changed, prompter) {
   if (!result.ok || !result.recommendations?.length) return;
-  const interactive = process.stdin.isTTY && process.stdout.isTTY && !rest.includes("--dry-run");
-  if (!interactive) {
+  if (!prompter) {
     console.log(`recommended (not enabled): ${result.recommendations.map((rec) => rec.id).join(", ")}`);
     return;
   }
-  const prompter = makePrompter();
-  try {
-    for (const rec of result.recommendations) {
-      if (!(await confirmYesNo(prompter, `Also enable recommended package ${rec.label} (${rec.id})?`, false))) continue;
-      const next = await enablePackage([rec.id], changed);
-      result.outcomes.push(...next.outcomes);
-      result.ok &&= next.ok;
-    }
-  } finally {
-    prompter.close();
+  for (const rec of result.recommendations) {
+    if (!(await confirmYesNo(prompter, `Also enable recommended package ${rec.label} (${rec.id})?`, false))) continue;
+    const next = await enablePackage([rec.id], changed);
+    result.outcomes.push(...next.outcomes);
+    result.setup = mergePackageSetups(result.setup, next.setup);
+    result.ok &&= next.ok;
   }
 }
 
@@ -583,7 +601,8 @@ async function applyInOrder(ids, catalog, run) {
 // dependencies first. Dependencies become effective without being recorded as roots, so they
 // turn off with the last selected package that requires them. Re-applying an already-effective
 // dependency is idempotent and repairs a missing resource. Returns:
-//   { ok, outcomes[], recommendations[], changedPackageIds[] }
+//   { ok, outcomes[], recommendations[], setup[], changedPackageIds[] }
+// `setup` lists the setup steps (package-setup.mjs) that the enabled packages still need.
 // `changed` (optional) collects the ids whose resources were applied.
 export async function enablePackage(rest, changed = new Set()) {
   const [pkgId, ...flags] = rest;
@@ -607,7 +626,7 @@ export async function enablePackage(rest, changed = new Set()) {
       if (id !== pkg.id) console.log(`  [dry-run] would enable included package: ${id}`);
       await applyPackageComponents(catalog.find((p) => p.id === id), { dryRun: true });
     }
-    return { ok: true, outcomes: [], recommendations: disabledRecommendations(pkg, catalog, order), changedPackageIds: [] };
+    return { ok: true, outcomes: [], recommendations: disabledRecommendations(pkg, catalog, order), setup: [], changedPackageIds: [] };
   }
 
   console.log(`enabling: ${pkg.label}`);
@@ -624,6 +643,7 @@ export async function enablePackage(rest, changed = new Set()) {
     ok: blocked.size === 0,
     outcomes,
     recommendations: disabledRecommendations(pkg, catalog, effectiveEnabledIds(catalog)),
+    setup: pendingPackageSetups(catalog, order.filter((id) => !blocked.has(id))),
     changedPackageIds: [...changed],
   };
 }

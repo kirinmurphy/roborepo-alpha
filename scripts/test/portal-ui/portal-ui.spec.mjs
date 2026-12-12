@@ -602,6 +602,89 @@ test.describe("Agents page", () => {
     await expect(dialog.locator(".package-deps [data-slot=note]")).toBeHidden();
   });
 
+  test("turning the case-study package on asks for its folder, and its row changes it", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const parentRow = snapshot.behaviorView.flatMap((section) => section.items || [])
+      .find((item) => item.toggle === "package" && !item.active && !["case-study-pack", "telemetry"].includes(item.id));
+    expect(rowOf(snapshot)?.setup?.id, "the case-study row carries its setup").toBe("case-study-folder");
+    expect(parentRow, "fixture needs another disabled package").toBeTruthy();
+    const setup = { id: "case-study-folder", packageId: "case-study-pack", label: rowOf(snapshot).setup.label, reason: rowOf(snapshot).setup.reason, example: rowOf(snapshot).setup.example, command: rowOf(snapshot).setup.command };
+    Object.assign(rowOf(snapshot), { active: false, selection: "off" });
+    let current = structuredClone(snapshot);
+    const withCaseStudy = (on, value = null) => {
+      const next = structuredClone(snapshot);
+      Object.assign(rowOf(next), { active: on, selection: on ? "selected" : "off" });
+      rowOf(next).setup.value = value;
+      return next;
+    };
+    let folder = null;
+    const saves = [];
+    await page.route("**/api/config", (route) => route.fulfill({ json: current }));
+    await page.route("**/api/config/packages", (route) => {
+      const change = route.request().postDataJSON();
+      const caseStudy = change.id === "case-study-pack";
+      if (caseStudy) current = withCaseStudy(change.enabled, folder);
+      route.fulfill({ json: {
+        ok: true, message: `enabled: ${change.id}`, outcomes: [], changedPackageIds: [change.id], config: current,
+        recommendations: change.id === parentRow.id ? [{ id: "case-study-pack", label: "Case study skill" }] : [],
+        setup: caseStudy && change.enabled && folder === null ? [setup] : [],
+      } });
+    });
+    await page.route("**/api/case-study/settings", (route) => {
+      const { destination } = route.request().postDataJSON();
+      saves.push(destination);
+      if (!destination.startsWith("~/")) return route.fulfill({ status: 400, json: { error: "The case study folder must be an absolute path or start with ~/" } });
+      folder = destination;
+      current = withCaseStudy(true, folder);
+      return route.fulfill({ json: { ok: true, destination } });
+    });
+
+    await page.goto("/agents");
+    const caseStudyRow = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+
+    // Skip leaves the package on with no folder; the row then offers Set.
+    await caseStudyRow.getByRole("checkbox").dispatchEvent("click");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#package-setup-title")).toHaveText(`Set ${setup.label}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual([]);
+    await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: not set`);
+
+    // Set: a refused folder keeps the dialog open with its reason; a valid one closes it and the row shows it.
+    await caseStudyRow.getByRole("button", { name: `Set ${setup.label}` }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("textbox").fill("notes/{repo}");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.locator("#package-setup-error")).toContainText("absolute path");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("textbox").fill("~/notes/{repo}");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual(["notes/{repo}", "~/notes/{repo}"]);
+    await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: ~/notes/{repo}`);
+    await caseStudyRow.getByRole("button", { name: `Change ${setup.label}` }).click();
+    await expect(dialog.getByRole("textbox")).toHaveValue("~/notes/{repo}");
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // Turned on from another package's recommendations, the folder is asked for once that dialog closes.
+    folder = null;
+    current = withCaseStudy(false);
+    await page.reload();
+    const parent = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: parentRow.label }) }).first();
+    await parent.getByRole("checkbox").dispatchEvent("click");
+    const recommendations = page.locator("dialog#recommendations-modal");
+    await expect(recommendations).toBeVisible();
+    await recommendations.locator("config-item").getByRole("checkbox").dispatchEvent("click");
+    await expect(recommendations.getByRole("button", { name: "Done" })).toBeVisible();
+    await expect(dialog).not.toBeVisible();
+    await recommendations.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
   test("explains a package whose pieces were installed outside RoboRepo", async ({ page }) => {
     const snapshot = await (await page.request.get("/api/config")).json();
     const shown = new Set(snapshot.behaviorView.flatMap((section) => section.items || []).map((item) => item.id));

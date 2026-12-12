@@ -19,6 +19,7 @@ import {
   createDisableDependentsDialog,
   createPackageActionDialog,
   createRecommendationsDialog,
+  createPackageSetupDialog,
 } from "./panels.js";
 import { snapshotChanged, inspectChipSpecs, contentsEntryChipSpec, setBulkInFlight, isBulkInFlight, packageNeedsInstall } from "./state.js";
 import { clearRepositoryScope, currentRepositoryScope } from "/portal/shared/repository-scope.js";
@@ -27,6 +28,7 @@ import { onRepositoriesChanged } from "/portal/shared/repository-list-change.js"
 
 const modal = createConfigModal();
 const recommendationsDialog = createRecommendationsDialog();
+const packageSetupDialog = createPackageSetupDialog();
 const disableDependentsDialog = createDisableDependentsDialog();
 const packageActionDialog = createPackageActionDialog();
 const addSourceDialog = createAddSourceDialog();
@@ -102,8 +104,9 @@ async function applyBucket(payload, errSlot) {
 }
 
 // `offer: false` is for switches inside the recommendations dialog: a recommendation is offered
-// once, when its parent is turned on, so turning one on there opens no further offer.
-async function handleToggle(item, enabled, { offer = true } = {}) {
+// once, when its parent is turned on, so turning one on there opens no further offer. Its setups
+// go to `deferredSetups` instead, so their dialog waits until the recommendations dialog closes.
+async function handleToggle(item, enabled, { offer = true, deferredSetups = null } = {}) {
   // Switching on a GitHub package not installed yet installs it, then turns it on.
   // Cancelling an unverified package's install preview flips the switch back.
   if (enabled && packageNeedsInstall(item.packageState)) {
@@ -124,7 +127,34 @@ async function handleToggle(item, enabled, { offer = true } = {}) {
   // re-read with it.
   if (data.config) await reloadAll();
   void offerHookReview(data.hookHarnesses);
-  if (offer && enabled && data.recommendations?.length) await offerRecommendations(item, data.recommendations);
+  const setups = enabled ? data.setup || [] : [];
+  if (offer && enabled && data.recommendations?.length) setups.push(...await offerRecommendations(item, data.recommendations));
+  if (deferredSetups) deferredSetups.push(...setups);
+  else await askPackageSetups(setups);
+}
+
+// The setups an enable reported still to do, one dialog each, then the page re-reads the rows so
+// a saved value shows on its package's row. The same setup reported twice is asked once.
+async function askPackageSetups(setups) {
+  const asked = new Set();
+  let saved = false;
+  for (const setup of setups) {
+    // A switch in the recommendations dialog may have turned its package off again before it closed.
+    if (asked.has(setup.id) || !packageRow(setup.packageId)?.active) continue;
+    asked.add(setup.id);
+    saved = (await askPackageSetup(setup)) || saved;
+  }
+  if (saved) await reloadAll();
+}
+
+// Only the case study folder exists as a setup (package-setup.mjs); the dialog saves through its route.
+function askPackageSetup(setup, value = null) {
+  return packageSetupDialog.ask(setup, { value, save: (input) => api.saveCaseStudyFolder(input) });
+}
+
+// A row's Change action: the same dialog, filled with the value it has.
+async function changePackageSetup(item) {
+  if (await askPackageSetup(item.setup, item.setup.value)) await reloadAll();
 }
 
 // Turning off a package that packages the user turned on include asks whether to turn those off
@@ -139,20 +169,22 @@ async function disableWithDependents(item, includedBy) {
 // An enable that left recommended packages off lists them as ordinary rows, whose switches apply
 // at once and re-render the page the same way any toggle does.
 // A recommendation with no row on the page has no switch to show, so it is left out, and the
-// dialog does not open when none remain.
-function offerRecommendations(item, recommendations) {
+// dialog does not open when none remain. Resolves to the setups its switches turned up.
+async function offerRecommendations(item, recommendations) {
   const shown = recommendations.filter((rec) => packageRow(rec.id));
-  if (shown.length === 0) return Promise.resolve();
-  return recommendationsDialog.ask(item.label, shown, {
+  if (shown.length === 0) return [];
+  const deferredSetups = [];
+  await recommendationsDialog.ask(item.label, shown, {
     rowFor: packageRow,
     renderRow: (row) => tmpl.configItemElement(row, {
       onInspect: openSourceModal,
-      onToggle: (target, enabled) => handleToggle(target, enabled, { offer: false }),
+      onToggle: (target, enabled) => handleToggle(target, enabled, { offer: false, deferredSetups }),
       onDependency: openDependency,
       offersOnEnable: false,
       contextCost: lastSnapshot?.contextCost || null,
     }),
   });
+  return deferredSetups;
 }
 
 // A package's row in the latest snapshot, wherever its section is.
@@ -176,6 +208,7 @@ function openDependency(ref) {
 // the error surfaces on the group toggle's own status slot (errSlot) like per-row errors do.
 async function handleBulkToggle(section, items, enabled) {
   setBulkInFlight(true);
+  let setups = [];
   try {
     const data = await api.bulkTogglePackages(
       items.map((item) => item.id),
@@ -184,6 +217,7 @@ async function handleBulkToggle(section, items, enabled) {
     if (data.config) await reloadAll();
     // One read and at most one offer for the whole batch, not one per package.
     void offerHookReview(data.hookHarnesses);
+    setups = data.setup || [];
   } catch (err) {
     console.error(err);
     if (err.status === 409) {
@@ -198,6 +232,8 @@ async function handleBulkToggle(section, items, enabled) {
     // Re-enable controls even when the snapshot didn't change (e.g. rejected no-op batch).
     render(lastSnapshot);
   }
+  // Asked once the batch is over, so the section's switches are usable again behind the dialog.
+  await askPackageSetups(setups);
 }
 
 // --------------------------------------------------------------------------- section renderers
@@ -213,6 +249,7 @@ function renderStandardSection(section, contextCost) {
     onBulkToggle: handleBulkToggle,
     onDependency: openDependency,
     onPackageAction: handlePackageAction,
+    onSetup: changePackageSetup,
     contextCost,
   });
 }
@@ -438,7 +475,7 @@ function renderPackageTabs(packageSections, contextCost, { withoutSnapshot = fal
 // source was removed) get a card of their own; Needs Attention stays on top.
 function renderSourceTab(sections, extra, contextCost, { withoutSnapshot }) {
   const sources = tabSources();
-  const sectionCallbacks = { onInspectClick: openSourceModal, onToggle: handleToggle, onBulkToggle: handleBulkToggle, onDependency: openDependency, onPackageAction: handlePackageAction, contextCost };
+  const sectionCallbacks = { onInspectClick: openSourceModal, onToggle: handleToggle, onBulkToggle: handleBulkToggle, onDependency: openDependency, onPackageAction: handlePackageAction, onSetup: changePackageSetup, contextCost };
   const attention = extra.filter((section) => section.categoryId === "attention");
   const available = extra.find((section) => section.categoryId === "available")?.items || [];
   // Installed rows first, then the ones still to install, each in the page's own order.

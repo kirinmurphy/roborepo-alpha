@@ -9,6 +9,7 @@ import { readPackageLock } from "./package-lock.mjs";
 import { hasHarnessProvider, getHarnessProvider } from "../harnesses/registry.mjs";
 import { requiresCycles } from "./package-graph.mjs";
 import { CONFIG_EDIT_CAPABILITY, configPatchClaims, normalizeConfigPatches } from "./package-config-patches.mjs";
+import { PACKAGE_SETUP_IDS } from "./package-setup.mjs";
 
 export const PACKAGE_CATEGORIES_PATH = path.join(repoRoot, "manifests", "inventory", "package-categories.json");
 export const BUILT_IN_PACKAGES_DIR = path.join(repoRoot, "globals", "packages");
@@ -437,6 +438,7 @@ function normalizePackage(pkg, { file, root, origin }) {
     throw new Error(`${pkg.id}: permissionsRender must be a boolean`);
   }
   const presentation = normalizePresentation(pkg);
+  const setup = normalizeSetup(pkg, origin);
   const resources = normalizeResources(pkg.resources, { pkgId: pkg.id, file, root });
   // Self-declared behavior capabilities (e.g. "doc-lookup", "code-lookup") — how consumers match
   // this package to a telemetry hint WITHOUT hardcoding its id. Optional and unvalidated by
@@ -450,6 +452,7 @@ function normalizePackage(pkg, { file, root, origin }) {
     defaultEnabled: pkg.defaultEnabled === true,
     capabilities,
     presentation,
+    setup,
     selectable: pkg.selectable !== false,
     requires: normalizeRelation(pkg, "requires"),
     recommends: normalizeRelation(pkg, "recommends"),
@@ -489,6 +492,17 @@ function normalizePresentation(pkg) {
     throw new Error(`${pkg.id}: presentation.visibility must be one of: ${[...PACKAGE_VISIBILITIES].join(", ")}`);
   }
   return { category, order, visibility };
+}
+
+// A setup step is code in package-setup.mjs that writes the user's own settings, so a package may
+// name only one RoboRepo implements, and only a package RoboRepo ships may name one.
+function normalizeSetup(pkg, origin) {
+  if (pkg.setup === undefined) return null;
+  if (!PACKAGE_SETUP_IDS.includes(pkg.setup)) {
+    throw new Error(`${pkg.id}: setup must be one of: ${PACKAGE_SETUP_IDS.join(", ")}`);
+  }
+  if (origin !== "built-in") throw new Error(`${pkg.id}: only a built-in package may declare a setup`);
+  return pkg.setup;
 }
 
 function normalizeRelation(pkg, relation) {

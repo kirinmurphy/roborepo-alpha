@@ -2,7 +2,7 @@
 // Commands, Code Conventions, Chat-Time Output), or in the post-enable recommendations dialog. A
 // row's required packages travel with its inspect click, so the source popup can list them, and a
 // row with required or recommended packages gets a Dependencies popover listing both. Set
-// .item (the behaviorView item) and .actions ({onInspect, onToggle, onDependency, offersOnEnable})
+// .item (the behaviorView item) and .actions ({onInspect, onToggle, onDependency, onSetup, offersOnEnable})
 // as properties right after creation. Builds itself from the tpl-config-item template, owns
 // conditional listener wiring (inspect-click, toggle-swap) internally, embeds <config-toggle> in
 // its toggle slot when the item is mutable.
@@ -105,6 +105,23 @@ function renderPackageState(row, item, { onPackageAction }) {
 
 const ACTION_LABELS = { install: "Install", update: "Update", remove: "Remove" };
 
+// What an on package asked for when it turned on (item.setup, from package-setup.mjs): its value,
+// or that it is not set, and the action that opens the same dialog to set or change it. The
+// recommendations dialog's rows pass no onSetup and show none.
+function renderSetup(row, item, { onSetup }) {
+  const setup = item.setup;
+  if (!setup || !item.active || !onSetup) return;
+  const line = row.querySelector('[data-slot="setup"]');
+  line.querySelector('[data-slot="setup-text"]').textContent = setup.problem
+    ? `${setup.label}: ${setup.problem}`
+    : `${setup.label}: ${setup.value ?? "not set"}`;
+  const change = line.querySelector('[data-slot="setup-change"]');
+  change.textContent = setup.value ? "Change" : "Set";
+  change.setAttribute("aria-label", `${change.textContent} ${setup.label}`);
+  change.addEventListener("click", () => onSetup(item));
+  line.hidden = false;
+}
+
 class ConfigItemElement extends HTMLElement {
   connectedCallback() {
     if (this._item && this._actions) this.render();
@@ -191,6 +208,7 @@ class ConfigItemElement extends HTMLElement {
     const statusEl = row.querySelector('[data-slot="status"]');
     const toggleSlot = row.querySelector('[data-slot="toggle"]');
     renderPackageState(row, item, this._actions);
+    renderSetup(row, item, this._actions);
     if (item.toggle) {
       const toggle = document.createElement("config-toggle");
       toggle.item = item;

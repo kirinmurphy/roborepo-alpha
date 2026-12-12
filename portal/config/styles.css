@@ -1208,6 +1208,16 @@ dialog#config-modal .modal-path {
 .package-state-note {
   color: var(--warn);
 }
+/* A package's setup value on its row (the case study folder), with its Change action beside it. */
+.package-setup-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+.package-setup-change {
+  font-size: var(--text-2xs);
+}
 .package-actions {
   display: inline-flex;
   flex-wrap: wrap;

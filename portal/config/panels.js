@@ -559,3 +559,60 @@ export function createRecommendationsDialog() {
 
   return { ask, refresh };
 }
+
+// A value a package needs once it is on (a case study folder): the setup's `label`, `reason`, and
+// `example` from the enable response or the row. `save(value)` stores it and throws with the reason a
+// value is refused, which stays in the dialog so the person can correct it. Resolves true once a
+// value is saved, false on Skip or close.
+export function createPackageSetupDialog() {
+  const dialogEl = document.getElementById("package-setup-modal");
+  const formEl = document.getElementById("package-setup-form");
+  const valueEl = document.getElementById("package-setup-value");
+  const errorEl = document.getElementById("package-setup-error");
+  const saveEl = document.getElementById("package-setup-save");
+  let current = null; // { save, settle }
+
+  function finish(saved) {
+    const settle = current?.settle;
+    current = null;
+    if (dialogEl.open) dialogEl.close();
+    settle?.(saved);
+  }
+
+  document.getElementById("package-setup-close").addEventListener("click", () => finish(false));
+  document.getElementById("package-setup-skip").addEventListener("click", () => finish(false));
+  dialogEl.addEventListener("cancel", () => finish(false));
+  portalWireBackdropClose(dialogEl, () => finish(false));
+  formEl.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!current || saveEl.disabled) return;
+    saveEl.disabled = true;
+    errorEl.hidden = true;
+    try {
+      await current.save(valueEl.value);
+      finish(true);
+    } catch (error) {
+      errorEl.textContent = error.message;
+      errorEl.hidden = false;
+    } finally {
+      saveEl.disabled = false;
+    }
+  });
+
+  function ask(setup, { value = null, save }) {
+    finish(false);
+    document.getElementById("package-setup-title").textContent = value ? `Change ${setup.label}` : `Set ${setup.label}`;
+    document.getElementById("package-setup-reason").textContent = setup.reason;
+    document.getElementById("package-setup-label").textContent = setup.label;
+    valueEl.placeholder = setup.example;
+    valueEl.value = value || "";
+    errorEl.hidden = true;
+    return new Promise((settle) => {
+      current = { save, settle };
+      dialogEl.showModal();
+      valueEl.focus();
+    });
+  }
+
+  return { ask };
+}

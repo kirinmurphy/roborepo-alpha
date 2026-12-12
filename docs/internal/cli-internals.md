@@ -16,6 +16,7 @@ thin composition root; commands are declared as JSON under
 | `scripts/cli/run.mjs` | `run`, `agent-run` |
 | `scripts/cli/scratch.mjs` | `scratch <name>`: hands out a folder in the `scratch` retention store and prunes the store by its policy on every call |
 | `scripts/cli/guarded-file.mjs` | the guarded read behind `delivery pr-body` and `case-study save`, commands agents run unprompted outside the sandbox: accepted folders, the credential denylist, link and swap checks |
+| `scripts/cli/package-setup.mjs` | setup steps a built-in package asks for when it turns on (`"setup"` in its manifest; today only `case-study-folder`): which are still to do after an enable, the terminal prompt, the line printed where nothing can ask, and the value a row shows |
 | `scripts/cli/case-study.mjs` + `modules/case-study/` | `case-study config\|where\|save`. The CLI file owns arguments, the state-root check, reading the draft, and the printed report; the module owns `<stateRoot>/case-study/settings.json`, resolving a repo's folder, the filename, the save, and the `written.json` ledger |
 | `scripts/cli/browser.mjs` + `scripts/cli/browser/` | `browser probe\|run`: package gate, provider contract and validation, Playwright and stub providers, evidence store, local-service lifecycle |
 | `scripts/cli/mcp.mjs` | `mcp add` (registration with every MCP-capable harness) |

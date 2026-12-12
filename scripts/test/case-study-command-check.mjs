@@ -50,6 +50,7 @@ try {
   const unset = fx.roborepo(["case-study", "where"], { cwd: repo });
   assert.equal(unset.status, 1, "where exits non-zero with no folder set");
   assert.match(unset.stderr, /roborepo case-study config --destination/, "and prints the command that sets it");
+  assert.match(unset.stderr, /\/case-study row of the portal's Agents page/, "and the portal row that sets it");
   const unsetSave = refuses(["save", PLAN, draft("a.md")], /No case study folder is set/, "save with no folder set");
   assert.match(unsetSave.command, /case-study config --destination/);
 

@@ -95,6 +95,11 @@ by RoboRepo.
 Validation (skill and command claims, `requires` edges) runs on the resolved set, so a package that
 would claim another package's skill is refused at install time (see The package service).
 
+The manifest's `setup` field is accepted only from the `builtin` source, and only with an id that
+`scripts/cli/package-setup.mjs` implements (`case-study-folder`). A setup is code that writes the
+user's own settings when the package turns on, so a workspace or Git package that declares one is
+refused like any other invalid manifest.
+
 A collection derived from a source (two or more Agent Skills folders in one repo) is computed from
 the source's files when the source is refreshed and carried on each member as
 `collection: { id, title }`. It is cached with the pinned revision (in the source's catalog, and in

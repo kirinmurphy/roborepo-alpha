@@ -78,6 +78,31 @@
         <button type="button" data-btn="secondary" id="recommendations-done">No Thanks</button>
       </div>
     </dialog>
+    <!-- Asks for a value a package needs once it is on (today only the case study folder): after an
+         enable that reports the setup still to do, and from the row's Change action. Skip leaves the
+         package on without it; a refused value shows its reason in the error line. -->
+    <dialog id="package-setup-modal" class="portal-dialog" aria-labelledby="package-setup-title" data-dialog-size="md">
+      <form method="dialog" id="package-setup-form">
+        <div class="modal-head">
+          <div class="modal-head-main">
+            <span class="modal-title" id="package-setup-title"></span>
+            <portal-close-button id="package-setup-close"></portal-close-button>
+          </div>
+        </div>
+        <div class="modal-body add-source-body">
+          <p class="add-source-note" id="package-setup-reason"></p>
+          <label class="add-source-field">
+            <span id="package-setup-label"></span>
+            <input type="text" id="package-setup-value" name="value" autocomplete="off" spellcheck="false" />
+          </label>
+          <p class="package-action-error" id="package-setup-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-btn="secondary" id="package-setup-skip">Skip</button>
+          <button type="submit" data-btn="cta" id="package-setup-save">Save</button>
+        </div>
+      </form>
+    </dialog>
     <!-- Shown when a package the user turns off is included in packages they turned on: it names
          them and offers to turn them off too. Leave them enabled changes nothing. -->
     <dialog id="disable-dependents-modal" class="portal-dialog" aria-labelledby="disable-dependents-title" data-dialog-size="md">
@@ -593,6 +618,11 @@
           <div class="item-note" data-slot="note"></div>
           <div class="item-note package-state-note" data-slot="package-note" hidden></div>
           <div class="item-hint" data-slot="hint"></div>
+          <!-- What the package asked for when it turned on (a case study folder), with Change. -->
+          <div class="item-note package-setup-line" data-slot="setup" hidden>
+            <span data-slot="setup-text"></span>
+            <button type="button" class="package-setup-change" data-btn="text" data-slot="setup-change"></button>
+          </div>
           <div class="item-status" data-slot="status"></div>
         </div>
         <span class="package-actions" data-slot="package-actions" hidden></span>
