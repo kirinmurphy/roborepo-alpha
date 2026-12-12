@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: "Answer the Open Question on brace lists that spell a push (`{git,push}`): the user picks refuse-any-list, keep-reading, or accept. Then /plan-execute applies it, reruns the two push checks, and submits for /plan-review."
+next_action: "Run /plan-review: review the branch at the head commit, including the brace-list refusal (ab448ae3), which no validator pass has seen."
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -393,27 +393,16 @@ change; whichever lands later merges the other.
 
 ## Open questions
 
-- **How should the guard treat a brace list that spells a push?** Held after review passes 9, 10, and 11
-  each found a blocking brace bypass (the loop's three-in-a-row rule). The guard expands lists in
-  command position and behind runners, nested lists included, and refuses one that may spell git.
-  These still defer, and bash runs `git push` for each (checked with a fake `git`):
-  - a git word past the 64-word cap, `{env,A1=1,…,A65=1,git,push}`;
-  - a substitution inside a list, `{git,$(echo push)}` and `{git,`echo push`}`;
-  - a double-quoted parameter inside a list, `{git,"$x"push}`.
-
-  Options:
-  - **Refuse any brace list in command position or behind a runner (recommended).** Closes the whole
-    class with one rule and no expansion to get wrong. Costs a refusal on commands nobody types as a
-    command (`{ls,-la}`, `{a,b}`); argument lists (`cp f{,.bak}`, `echo {a,b}`) are unaffected.
-  - **Keep reading lists exactly, and close the three cases.** Keeps those rare commands working, but
-    each pass so far has found a new spelling, so more passes are likely.
-  - **Accept the three cases as limits.** No more work; a brace-spelled push to a protected branch can
-    still run without a prompt.
-
-  Blocks: the unchecked brace finding under Review, and resubmission.
+None.
 
 ## Decision Log
 
+- 2026-12-12 (user decision): Any brace list used as the program or behind a runner is refused
+  outright, whatever it holds. Alternatives: keep expanding lists exactly and close the three
+  remaining spellings (a git word past the word cap, a substitution or a quoted parameter in a list),
+  or accept them as limits. Exact reading had a new gap on three passes in a row; an agent's ordinary
+  commands never start with a brace list, and lists in arguments are read as before. The expander,
+  its word cap and nesting limit were removed (ab448ae3).
 - 2026-12-10: A timeout denies and an unexpected Git error asks. Chosen while writing the plan, to keep
   prompts few without leaving an agent unable to work in a repository Git rejects.
 - 2026-12-10: Globs and option values joined the scope. They are the same gap as the
@@ -558,8 +547,8 @@ change; whichever lands later merges the other.
 - [x] Globbed-word pass 12 (blocking): a `#` inside a glob qualifier (`x*(#qN)`) was read as a comment,
   hiding later commands; a null glob before the program; a quadratic null-glob pattern — fixed
   (1d0b573a), not revalidated (the loop's last pass)
-- [ ] Globbed-word passes 9–11 (blocking, held): brace lists that spell a push — escalated to Open
-  questions; three spellings still defer
+- [x] Globbed-word passes 9–11 (blocking, held): brace lists that spell a push — escalated; the user
+  chose to refuse any brace list used as a command (Decision Log), fixed (ab448ae3), not revalidated
 - [x] Plain-push pass 6 (blocking): a plain redirect allowed a multi-digit descriptor, but zsh passes
   `12` in `git push 12>/dev/null` to Git as an argument (pushed into a local repo `12`, its hook ran)
   — fixed (960d974b): at most one descriptor digit; three new cases ask
@@ -627,3 +616,7 @@ change; whichever lands later merges the other.
 - Accepted limits found by the loop: a spelled git behind a program outside the runner list is not
   found; a literal `git` counts in non-inert commands (`ls git p*` is refused); deep `$(` nesting
   fails closed to ask; a heredoc body kept for a possible script reader is read as code
+- Brace-list refusal at ab448ae3, after the loop ended, not revalidated: `protected-branch-push-git-failure-check`
+  and `protected-branch-push-check` passed; `npm run check:prose` → 5/5; `roborepo doctor` → passed
+  (104 checks) on push. The regression sweep changed only brace lists used as commands, now refused,
+  including `{a,b}`, `{git,status}`, `xargs {a,b}`, and an unclosed `{git,push`
