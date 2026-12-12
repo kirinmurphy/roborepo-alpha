@@ -1,11 +1,11 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: CI at 0183a9a9, then the owner's approval
+next_action: Review is complete at 964b5d93; the owner approves that commit in /plan-review, then merges PR 149 and runs /plan-close.
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
 related: ["7k3m9qd", "harness-capability-derived-resource-targeting", "96r9wbj0", "f0jwe76j", "antigravity-cli-provider-integration", "gemini-cli-provider-integration"]
-reviewed_commit: 465010e5
+reviewed_commit: 964b5d93
 worktree: harness-opencode-provider
 ---
 
@@ -663,9 +663,20 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
 - [x] With the plugin failed to load, `opencode run --auto` approves the static asks for push, delete, and outside-repo access — owner kept it, documented (Decision Log, 2026-12-11)
+- [x] The owner's branch portal showed "couldn't finish setting up OpenCode… exit 1": the installer's reason was discarded, and a branch portal's setup is refused because the `roborepo` command runs another RoboRepo folder — fixed in review (eb631b0f, a302055a, 964b5d93), on the owner's decision to fix it in this pull request with copy only: the banner names the folder to open and drops the terminal advice; other failures show the installer's own line
+- [x] While the portal set up a newly found harness, the bot's Git check briefly warned "Agents' git pushes still go out as you" — fixed in review (eb631b0f): a harness being set up is skipped until its setup ends
+- [x] Review pass 19 (a302055a): a `roborepo` command that is not RoboRepo's got advice to open the portal from its folder (`/usr`, `~/.local`), and the folder to open came last, past the banner's 200-character cut — fixed in review (964b5d93), with tests of the command link and the portal banner
 
 ### Verification
 
+- CI: green at 964b5d93 (ubuntu, macos, windows-installer)
+- Review: Validator pass 20 at 964b5d93 is clean: 0 blocking, 0 actionable, 2 notes (fresh-context subagent)
+- Review: at 964b5d93, harness-refresh-simulation (fails without the Git-check skip), config-onboarding-state, harness-portal-api, and the two portal UI setup-failure tests pass; the explained reason, read for this machine's real folders, names `~/projects/activedev/roborepo` first
+- Review: Validator pass 19 at a302055a reported 1 blocking and 2 actionable findings; pass 18 at eb631b0f is clean (2 notes) (fresh-context subagents)
+- Review: the branch portal's setup failure was reproduced as the installer's command-link refusal (`install-global-commands.sh` `preflight_commands`); installs from the branch into a throwaway home, with and without the owner's package set, exit 0. Nothing was written to the owner's `~/.config/opencode`
+- Review: Validator pass 17 at 8a90a0b7 is clean: 0 blocking, 0 actionable, 1 note; opencode-provider, telemetry-capture-v3, telemetry-correctness, and telemetry-token-report pass (fresh-context subagent)
+- CI: green at 8a90a0b7 (ubuntu, macos, windows-installer), the clean merge of `main` (42c5e096)
+- Review request: `roborepo delivery request-review` — CodeRabbit gave no answer within 60 s; it skips this pull request (over 100 files)
 - Review: Validator pass 16 at 8c7422db reported 1 actionable finding and 1 note (ordering by rowid, kept: OpenCode updates messages in place); at 0183a9a9, opencode-provider, telemetry-capture-v3, telemetry-correctness, and telemetry-token-report pass (fresh-context subagent)
 - Review: a real `opencode run` on `opencode/big-pickle` in a throwaway home (one `echo hello` shell call) parsed at 8c7422db → 2 model calls, context 5,043 tokens (179 input + 4,864 cache reads on the latest call), tools `{Bash: 1}` (before: no tools); opencode-provider, telemetry-capture-v3, telemetry-correctness, telemetry-token-report, the other OpenCode and safeguard checks, prose, and doctor pass (the earlier local timeouts did not recur once the machine's load fell to about 4)
 - Base merge: `main` (0df0a4c1, #161, portal and worktree listing only) merged at 465010e5 with no conflicts; regenerated permissions and commands unchanged; the pre-push doctor passed (104 checks)
@@ -720,9 +731,9 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 ### Result
 
 - Status: complete
-- Reviewed implementation commit: 465010e5a8a671f1d3862720de9a4aa6cd985c03
-- Base commit: 0df0a4c1d4efca4326858befb159dff18585a478
-- Validator loop: passes 6–14 found and fixed a new defect each time; pass 14 was clean, and pass 15 (after the base merge) found one actionable gap, fixed at fe6bbc2c
+- Reviewed implementation commit: 964b5d9305d35679ec73b30b9b8af93bd14ab7cd
+- Base commit: 42c5e096bdd7a4cf4878663202a40bb092d993bf
+- Validator loop: passes 6–14 found and fixed a new defect each time; pass 14 was clean; passes 15, 16 and 19 found gaps that were fixed; passes 17, 18 and 20 are clean, and pass 20 covers the tip
 
 ## Decision Log
 
