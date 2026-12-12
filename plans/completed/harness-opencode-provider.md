@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Approved at 964b5d93; merge PR 149 on GitHub, then run /plan-close on this plan.
+next_action:
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
