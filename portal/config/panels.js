@@ -631,10 +631,10 @@ export function createPackageSetupDialog() {
     });
   }
 
-  // A saved folder that is gone leaves the picker on its error; home gives the person a place to start.
+  // A saved folder that is gone would leave the picker on the folder an earlier dialog chose; home
+  // gives the person a place to start.
   async function openAt(start) {
-    await pickerEl.open(start);
-    if (!pickerEl.value && start !== "~") await pickerEl.open("~");
+    if ((await pickerEl.open(start)) === false && start !== "~") await pickerEl.open("~");
   }
 
   return { ask };

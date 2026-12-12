@@ -76,7 +76,8 @@ class FolderPicker extends HTMLElement {
   }
 
   // Shows `path` (`~` when empty). A folder that can't be opened leaves the current one chosen and
-  // says why.
+  // says why. Resolves true once it shows `path`, false when it can't, and null when a later open
+  // took over first.
   async open(path = "") {
     const current = ++this.#request;
     this.#setLoading(true);
@@ -86,13 +87,13 @@ class FolderPicker extends HTMLElement {
     try {
       data = await portalGetJson(`/api/folders?path=${encodeURIComponent(path || "~")}${this.#hidden ? "&hidden=1" : ""}`);
     } catch (error) {
-      if (current !== this.#request) return;
+      if (current !== this.#request) return null;
       this.#status.textContent = error.message;
       this.#status.classList.add("error");
       this.#setLoading(false);
-      return;
+      return false;
     }
-    if (current !== this.#request) return;
+    if (current !== this.#request) return null;
     this.#parent = data.parent;
     this.#up.disabled = !data.parent;
     this.#renderCrumbs(data);
@@ -105,6 +106,7 @@ class FolderPicker extends HTMLElement {
     this.#value = data.path;
     if (changed) this.dispatchEvent(new Event("change", { bubbles: true }));
     this.#setLoading(false);
+    return true;
   }
 
   #setLoading(loading) {
