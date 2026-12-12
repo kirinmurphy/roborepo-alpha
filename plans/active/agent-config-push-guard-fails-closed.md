@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: "Validate the globbed git/push word refusal (added 2026-12-12), push, and resubmit for /plan-review."
+next_action: "Answer the Open Question on brace lists that spell a push (`{git,push}`): the user picks refuse-any-list, keep-reading, or accept. Then /plan-execute applies it, reruns the two push checks, and submits for /plan-review."
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -393,7 +393,24 @@ change; whichever lands later merges the other.
 
 ## Open questions
 
-None.
+- **How should the guard treat a brace list that spells a push?** Held after review passes 9, 10, and 11
+  each found a blocking brace bypass (the loop's three-in-a-row rule). The guard expands lists in
+  command position and behind runners, nested lists included, and refuses one that may spell git.
+  These still defer, and bash runs `git push` for each (checked with a fake `git`):
+  - a git word past the 64-word cap, `{env,A1=1,…,A65=1,git,push}`;
+  - a substitution inside a list, `{git,$(echo push)}` and `{git,`echo push`}`;
+  - a double-quoted parameter inside a list, `{git,"$x"push}`.
+
+  Options:
+  - **Refuse any brace list in command position or behind a runner (recommended).** Closes the whole
+    class with one rule and no expansion to get wrong. Costs a refusal on commands nobody types as a
+    command (`{ls,-la}`, `{a,b}`); argument lists (`cp f{,.bak}`, `echo {a,b}`) are unaffected.
+  - **Keep reading lists exactly, and close the three cases.** Keeps those rare commands working, but
+    each pass so far has found a new spelling, so more passes are likely.
+  - **Accept the three cases as limits.** No more work; a brace-spelled push to a protected branch can
+    still run without a prompt.
+
+  Blocks: the unchecked brace finding under Review, and resubmission.
 
 ## Decision Log
 
@@ -451,6 +468,11 @@ None.
   same goal (a push the guard cannot read is never silent), and it reuses this branch's word flags.
   The matcher errs toward yes: any glob part may match anything, so an unusual spelling of an
   unrelated subcommand (`git p*`) is refused too. The plan returned to active for this change.
+- 2026-12-12: The globbed-word review loop ended at the hard limit (12 passes). Passes 1–8 and 12 found
+  defects in other spellings, each fixed; the brace-list requirement was held after three blocking
+  passes in a row (Open questions). The pass-12 fixes (1d0b573a) were not revalidated. Alternatives at
+  each pass were to widen the refusal or keep reading exactly; exact reading won while each gap had a
+  clear fix that left everyday commands deferring.
 - 2026-12-11: On Codex, a push that is not plain is denied (Codex turns every ask into a deny). The
   permission-request check `git push origin "feat"` moves from defer to deny accordingly; this follows
   from the plain-push rule and the Context table, so it was not escalated.
@@ -522,6 +544,22 @@ None.
   dropped; six new cases ask
 - [x] Plain-push pass 5 (actionable): the `splitCommands` header still listed `&` as a plain separator
   and left `&>` out of `redirects` — fixed (f042c4cb)
+- [x] Globbed-word passes 1–8 (blocking and actionable): false refusals from two glob words, xargs and
+  other runners, partial and empty quotes, newlines, POSIX classes, redirects and their targets,
+  process and zsh `=(…)` substitutions, catastrophic regex backtracking, `$(…)` in double quotes,
+  functions and case arms, ANSI-C escapes, expanded heredoc bodies, and an empty `[]` that looped the
+  guard — fixed (faa67f20 through 927a4cc1), each with deny, defer, or timing cases
+- [x] Globbed-word passes 9–10 (blocking): nested brace lists, lists behind runners, a list past the
+  word cap or holding `$x`, and `${IFS}` inside a list — fixed (d83d660f, 1bedd8a8). d83d660f's
+  message repeats 927a4cc1's subject by mistake; 1bedd8a8's message records it
+- [x] Globbed-word pass 11 (blocking): `git${IFS}push`, runners split by `${IFS}` (a regression), zsh
+  null globs (`git x*(N) push`), a quadratic `${IFS:` pattern, and `${…}` read as a list — fixed
+  (6bfa6977)
+- [x] Globbed-word pass 12 (blocking): a `#` inside a glob qualifier (`x*(#qN)`) was read as a comment,
+  hiding later commands; a null glob before the program; a quadratic null-glob pattern — fixed
+  (1d0b573a), not revalidated (the loop's last pass)
+- [ ] Globbed-word passes 9–11 (blocking, held): brace lists that spell a push — escalated to Open
+  questions; three spellings still defer
 - [x] Plain-push pass 6 (blocking): a plain redirect allowed a multi-digit descriptor, but zsh passes
   `12` in `git push 12>/dev/null` to Git as an argument (pushed into a local repo `12`, its hook ran)
   — fixed (960d974b): at most one descriptor digit; three new cases ask
@@ -576,3 +614,16 @@ None.
   drops an inherited GIT_CONFIG; two doc wordings. Failure check, main push check, and
   `npm run check:prose` passed there
 - CI at 1668dbbb: ubuntu, macOS and windows-installer all passed
+- Globbed-word refusal, 2026-12-12: the review loop ended at the hard limit (12 passes), not clean; the
+  brace-list requirement is held (Open questions) and the pass-12 fixes at 1d0b573a were not
+  revalidated
+- At 1d0b573a: `protected-branch-push-git-failure-check` and `protected-branch-push-check` passed;
+  `npm run check:prose` → 5/5 at 6bfa6977 (only code and tests changed after it); `roborepo doctor` →
+  passed (105 checks) on push. The failure check ran with its one wall-clock assertion (a stalled read
+  costs two timeouts) recorded rather than enforced, because the machine's load average was 40–50;
+  CI runs it enforced
+- Regression sweep at every pass: every earlier reviewer case set rerun and compared with the
+  previous run; only intended decisions changed
+- Accepted limits found by the loop: a spelled git behind a program outside the runner list is not
+  found; a literal `git` counts in non-inert commands (`ls git p*` is refused); deep `$(` nesting
+  fails closed to ask; a heredoc body kept for a possible script reader is read as code
