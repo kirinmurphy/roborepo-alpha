@@ -552,15 +552,19 @@ None.
 - [x] Plain-push pass 6 (blocking): a plain redirect allowed a multi-digit descriptor, but zsh passes
   `12` in `git push 12>/dev/null` to Git as an argument (pushed into a local repo `12`, its hook ran)
   — fixed (960d974b): at most one descriptor digit; three new cases ask
-- [ ] Human review pass 1 (blocking): `spelledGitPush` skips a zsh null-glob word after `git` without
+- [x] Human review pass 1 (blocking): `spelledGitPush` skips a zsh null-glob word after `git` without
   testing it, so `git pus*(N) --all origin` (and `pu?h(N)`, `pu[s]h(N)`, `-C . pus*(N)`) defers while
-  zsh expands it to `git push --all origin` when a file named `push` exists
-- [ ] Human review pass 1 (actionable): where a command can run a script, `scanPushes` reads each
+  zsh expands it to `git push --all origin` when a file named `push` exists — fixed in review
+  (92518286); five new deny cases
+- [x] Human review pass 1 (actionable): where a command can run a script, `scanPushes` reads each
   argument word alone in `'all'` mode, so an argument brace list is refused as an unread push:
-  `rm -f {a,b}.txt && bash run.sh`, `ls | xargs -I{} cp {} {},bak` deny (were ask or defer)
-- [ ] Human review pass 1 (actionable): claude-hooks.md's "cannot see" list omits that a glob, brace
+  `rm -f {a,b}.txt && bash run.sh`, `ls | xargs -I{} cp {} {},bak` deny (were ask or defer) — fixed
+  in review (92518286): that reading refuses only a list that can form `git` or holds a glob or `$`;
+  five new defer cases
+- [x] Human review pass 1 (actionable): claude-hooks.md's "cannot see" list omits that a glob, brace
   list, or `=git` program behind a launcher outside the runner list (`arch`, `xcrun`, `gtimeout`) is
-  not found, which hooks-internals.md already says
+  not found, which hooks-internals.md already says — fixed in review (92518286), which also adds
+  `arch`, `xcrun`, `gtimeout`, `gstdbuf`, and `gnice` as launchers, with three deny cases
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
@@ -640,3 +644,13 @@ None.
   start (`LC_ALL=C` before 2,000 heredocs went from 1.2 s to 0.1 s); `--abort`/`--quit` skip the
   checkout read; fixtures pass `--template=`. The 15 suites and `npm run check:prose` (5/5) passed
 - CI at 7f39761b: ubuntu, macOS and windows-installer passed
+- Human review, 2026-12-12: main (d78c239a, a README line) merged in cleanly at 154a1d00.
+  `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard,hook` → 15/15 passed
+  there. Validator pass 1 at 154a1d00 (fresh-context subagent, covering ab448ae3, 1d0b573a, 7f39761b,
+  and the 4e9ad136 merge) found one blocking and two actionable findings, fixed in 92518286
+- At 92518286: the same 15 suites → 15/15 passed; `npm run check:prose` → 5/5. Validator pass 2 at
+  92518286 clean, with one note (a comment overstated which argument lists are still refused), fixed
+  in 5caa609c (comment only)
+- Known limits the validators saw, not fixed: `echo {g..g}it push --all origin | bash`, and a brace
+  list inside a push built in a `node -e` string (`git p{u,x}sh --all origin`) defer, as before this
+  review
