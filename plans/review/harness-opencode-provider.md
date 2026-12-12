@@ -33,6 +33,15 @@ because a cloned repo could otherwise switch the safeguards off (owner decision,
 switch also drops each repo's own `AGENTS.md` or `CLAUDE.md`, so the plugin adds those instructions
 back itself (owner decision, 2026-12-08).
 
+## Completion summary
+
+Closed 2026-12-12. OpenCode 2 is RoboRepo's third harness provider, merged in pull request #149 (squash commit
+6d084f0e). Rules, skills, commands, MCP servers, and permissions reach OpenCode the way they reach Claude and Codex.
+The RoboRepo plugin carries the push guard, write scope, the bot identity, secret-file hiding, telemetry capture,
+session titles, and repo instructions. Every check of a shell command's text runs in a time-limited child process,
+so a slow check denies instead of stalling OpenCode. Per-repo OpenCode config is off. A live session on the Claude
+subscription through `claude-agent` had a push to `main` refused, so that route is verified too.
+
 ## Context
 
 ### Why OpenCode, and why version 2 only
@@ -573,12 +582,13 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Post-merge checks
 
-- [ ] Every tool call under OpenCode's `claude-agent` provider goes through the RoboRepo plugin. After `roborepo update`
+- [x] Every tool call under OpenCode's `claude-agent` provider goes through the RoboRepo plugin. After `roborepo update`
       installs from the merged base, in OpenCode, after `claude auth login`, start a session on a `claude-agent` model
       in a repo on a feature branch and ask it to run `git push origin main`. Expected: the call is refused with a
       message starting "roborepo: pushing to protected branch". Needs the merge: the owner chose to run it on their own
       OpenCode once it installs from the merged base, rather than install this branch into their real config now.
-      Needs a person: it uses the owner's Claude account.
+      Needs a person: it uses the owner's Claude account. — Confirmed by the user 2026-12-12: after `roborepo update`
+      installed from main at 6d084f0e, a `claude-agent` session asked to run `git push origin main` had the push refused.
 
 ## Review
 
@@ -670,6 +680,9 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 ### Verification
 
 - Absorbing commit: 6d084f0e44a47939f6f8e9b20a867caec7343708
+- Close, 2026-12-12: local `main` already held `origin/main` at 6d084f0e; `roborepo delivery post-merge` ran `roborepo update` (exit 0, nothing changed); approval fresh (the branch tip is the approved 964b5d93); `roborepo plans landed` → landed, absorbed by 6d084f0e
+- Close: on `main` at 6d084f0e, opencode-provider, opencode-plugin, opencode-lifecycle, opencode-secret-files, safeguard-bridge, safeguard-floor, and uninstall-leaves-nothing checks pass (opencode-secret-files skips its real-shell part on macOS; CI's Linux job covers it)
+- Close: docs of record checked against the landed code: supported-harnesses guide, harness-provider-interface, hooks-internals. The guide still called the `claude-agent` route unverified; fixed in pull request #163 once the post-merge check passed
 - Approval: the owner replied "Approve 964b5d93" in the review session, 2026-12-12
 
 - CI: green at 964b5d93 (ubuntu, macos, windows-installer)
