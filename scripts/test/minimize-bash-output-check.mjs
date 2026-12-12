@@ -8,6 +8,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+// The rewrite both hooks give a noisy command: the last 120 lines, a trim marker, and the
+// command's own exit status.
+const minimized = c =>
+  `{ ${c}; echo "__rr_exit=$?"; } 2>&1 | awk -v n=120 'BEGIN{m=n+1} {l[NR%m]=$0} END{last=l[NR%m]; code=0; if(match(last,/__rr_exit=[0-9]+$/)){code=substr(last,RSTART+10)+0; last=substr(last,1,RSTART-1)}; t=NR; if(last=="")t--; else l[NR%m]=last; if(t>n)printf "[output trimmed: last %d of %d lines shown]\\n",n,t; for(i=(t>n?t-n+1:1);i<=t;i++)print l[i%m]; exit code}'`;
 const hooks = [
   ["Claude", path.join(repoRoot, "globals/system/hooks/claude/minimize-bash-output.mjs"), "Bash", "command"],
   ["Codex", path.join(repoRoot, "globals/harnesses/codex/hooks/minimize-bash-output.mjs"), "exec_command", "cmd"],
@@ -62,7 +66,7 @@ for (const [name, hook, toolName, key] of hooks) {
 for (const [name, hook, toolName, key] of hooks.filter(([name]) => name.startsWith("Codex"))) {
   const output = runHook(hook, toolName, key, "npm run lint");
   assert.equal(output.permissionDecision, "allow", `${name} approves the rewritten lint command`);
-  assert.deepEqual(output.updatedInput, { [key]: "npm run lint 2>&1 | tail -n 120" }, `${name} preserves the command field`);
+  assert.deepEqual(output.updatedInput, { [key]: minimized("npm run lint") }, `${name} preserves the command field`);
   assert.equal(decide(hook, toolName, key, "ls; npm run lint"), "defer", `${name} leaves a compound lint command unchanged`);
 }
 // The Claude hook auto-approves a short list of read-only commands. The approval covers the whole
@@ -165,15 +169,15 @@ const mentionsOnly = [
   "npm run build:prod",
 ];
 const rewritten = {
-  "pnpm build": "pnpm build 2>&1 | tail -n 120",
-  "pnpm -r --filter web build": "pnpm -r --filter web build 2>&1 | tail -n 120",
-  "npm run lint": "npm run lint 2>&1 | tail -n 120",
-  "yarn typecheck": "yarn typecheck 2>&1 | tail -n 120",
-  "bun run build": "bun run build 2>&1 | tail -n 120",
-  "next build": "next build 2>&1 | tail -n 120",
-  "vite build": "vite build 2>&1 | tail -n 120",
-  "npx tsc --noEmit": "npx tsc --pretty false --noEmit 2>&1 | tail -n 120",
-  "tsc -p .": "tsc --pretty false -p . 2>&1 | tail -n 120",
+  "pnpm build": minimized("pnpm build"),
+  "pnpm -r --filter web build": minimized("pnpm -r --filter web build"),
+  "npm run lint": minimized("npm run lint"),
+  "yarn typecheck": minimized("yarn typecheck"),
+  "bun run build": minimized("bun run build"),
+  "next build": minimized("next build"),
+  "vite build": minimized("vite build"),
+  "npx tsc --noEmit": minimized("npx tsc --pretty false --noEmit"),
+  "tsc -p .": minimized("tsc --pretty false -p ."),
 };
 // How each tool input asks to leave the sandbox. No hook approval may cover such a call.
 const escapes = [{ dangerouslyDisableSandbox: true }, { with_escalated_permissions: true }, { sandbox_permissions: "require_escalated" }];

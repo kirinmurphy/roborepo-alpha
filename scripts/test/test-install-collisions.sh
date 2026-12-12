@@ -1428,6 +1428,20 @@ test_write_guard_root_config_message() {
   assert_file_contains "$root_out" "mutable active root config" "write guard identifies root config as local"
   assert_file_contains "$root_out" "not a repo symlink" "write guard does not call root config a symlink"
   assert_file_contains "$skill_out" "Create it in the repo" "write guard still redirects new symlinked assets"
+
+  # Rendered rules are overwritten by update; session memory is a plain local file with no reminder.
+  local rules_out memory_out
+  rules_out="$home_dir/rules-guard.out"
+  memory_out="$home_dir/memory-guard.out"
+  printf 'rendered\n' >"$home_dir/.claude/CLAUDE.md"
+  printf '{"tool_input":{"file_path":"%s/.claude/CLAUDE.md"}}\n' "$home_dir" \
+    | HOME="$home_dir" node "$repo_root/globals/system/hooks/claude/write-guard.mjs" >"$rules_out"
+  printf '{"tool_input":{"file_path":"%s/.claude/projects/p/memory/note.md"}}\n' "$home_dir" \
+    | HOME="$home_dir" node "$repo_root/globals/system/hooks/claude/write-guard.mjs" >"$memory_out"
+  assert_file_contains "$rules_out" "can replace edits made here" "write guard says rendered rules are replaced on update"
+  [[ ! -s "$memory_out" ]] \
+    && pass "write guard stays silent for session memory files" \
+    || fail "write guard stays silent for session memory files" "$(cat "$memory_out")"
 }
 
 test_fresh_managed

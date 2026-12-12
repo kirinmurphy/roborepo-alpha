@@ -46,7 +46,9 @@ Copy its `statusLine`, `nextSteps`, and `record` unchanged. The status line mark
 and names its plan by H1 title, id when it has one, and path, as in
 ``Work with plan "<title>" (`<id>`) at `plans/<folder>/<file>.md` ``. Copy the whole prompt: never
 shorten it to the command and an id such as `/plan-promote <id>`, which leaves the reader to look
-up which plan it means. The record holds the plan's path when no prompt carries it, and its branch.
+up which plan it means. The record holds a link to the plan's file on its Git host when a shipped provider serves that host
+and the remote plans branch already holds the file (otherwise the plan's path, when no prompt
+carries it), and its branch.
 The only addition is the needs-you line under the status line. When the command exits 1 because the
 plan does not resolve, write the ⛔ status line yourself, with the reason and the path of any draft file.
 
@@ -63,7 +65,7 @@ The response output rules' closing report, with these plan columns:
 | Needs you | Only what must be settled before the next step, each as an action. A decision names its options and a recommendation |
 | Confirm or update | Defaults the run chose that the reader may change, such as a priority or filename prefix |
 | Next step | Each of the command's `nextSteps`, whole and fenced, under its label |
-| Record | The command's `record`, plus one line for each fact the reader needs that no other section shows, such as a pull request link or a server left running |
+| Record | The command's `record` (its `Plan doc:` line links the plan), plus one line for each fact the reader needs that no other section shows: `Pull request:` its link, and `Server:` the URL where the project is running. Leave out `Plan doc:` when there is no plan, and `Server:` when no server is running and none failed to start (a failed start keeps its line, with the command and error) |
 
 Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.
 Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.

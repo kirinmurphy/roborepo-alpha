@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "dumb-it-down",
+  "label": "Dumb It Down",
+  "description": "Re-explain a verbose or jargon-heavy answer in plain terms: fill in the missing context, define terms, and use analogies for hard-to-picture relationships.",
+  "lifecycle": "optional",
+  "presentation": {
+    "category": "skills-dev-lifecycle",
+    "order": 30
+  },
+  "resources": [
+    {
+      "type": "skill",
+      "id": "dumb-it-down",
+      "source": "skills/dumb-it-down",
+      "invocation": "auto",
+      "risk": "medium",
+      "entrypoints": [
+        {
+          "type": "slash-command",
+          "name": "dumb-it-down",
+          "description": "Re-explain the last answer in plain terms, with the missing context and analogies.",
+          "harnesses": [
+            "claude",
+            "codex"
+          ]
+        }
+      ]
+    }
+  ]
+}
