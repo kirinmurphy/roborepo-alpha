@@ -24,6 +24,11 @@
       "harness": "codex"
     },
     {
+      "type": "hooks",
+      "source": "hooks-opencode.json",
+      "harness": "opencode"
+    },
+    {
       "type": "skill",
       "id": "telemetry-marker",
       "source": "skills/telemetry-marker",
@@ -34,7 +39,7 @@
           "type": "slash-command",
           "name": "telemetry-marker",
           "description": "Record a telemetry marker or manage an experiment.",
-          "harnesses": ["claude", "codex"]
+          "harnesses": ["claude", "codex", "opencode"]
         }
       ]
     }

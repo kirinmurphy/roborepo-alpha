@@ -34,7 +34,15 @@ const DEFAULT_TIME_LIMIT_MS = 10000
 //   harness, acceptsAsk   as for harnessAnswer
 //   timeLimitMs how long the core may run
 //   coreDir     the safeguards folder holding bridge-child.mjs and the core (default: this folder)
-export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here }) {
+//   env         variables laid over the child's environment: the ones the host adds to the agent
+//               shell this request runs in. The host's own environment is not the agent shell's
+//               where the host sets shell variables per call, and `shellIdentity: 'environment'`
+//               and the core's git calls read the child's. An empty string reads as unset to the
+//               core, so a variable the shell clears is passed as ''.
+//   nodePath    the Node executable that runs the core (default: this process's). A host whose own
+//               runtime is not Node (OpenCode is a compiled Bun binary, so its process.execPath is
+//               opencode itself) passes one.
+export async function bridgeDecision(event, { toRequest, context, harness, acceptsAsk, timeLimitMs = DEFAULT_TIME_LIMIT_MS, coreDir = here, env = {}, nodePath = process.execPath }) {
   let request
   try {
     request = toRequest(event)
@@ -42,14 +50,15 @@ export async function bridgeDecision(event, { toRequest, context, harness, accep
     return refuse(`could not read this ${harness} event (${describeError(error)})`)
   }
   if (!request) return null
-  const decision = await runCore({ request, context }, { coreDir, timeLimitMs })
-  if (decision.error) return refuse(decision.error)
+  const decision = await runCore({ request, context }, { coreDir, timeLimitMs, env, nodePath })
+  if (decision.error) return refuse(decision.error, decision.advice)
   return harnessAnswer(decision, { harness, acceptsAsk })
 }
 
-function refuse(why) {
-  return { decision: 'deny', reason: `roborepo: ${why}, so this call cannot be checked and is blocked. Run \`roborepo update\` if it persists.` }
+function refuse(why, advice = 'Run `roborepo update` if it persists.') {
+  return { decision: 'deny', reason: `roborepo: ${why}, so this call cannot be checked and is blocked. ${advice}` }
 }
+
 
 // Text for a thrown value. A host can throw anything, and some values (a Symbol, an object whose
 // getters throw) cannot be put in a template string; formatting one must not turn a deny into a
@@ -62,15 +71,29 @@ function describeError(error) {
   }
 }
 
-// The core's decision from a child process, or { error } when it did not give one.
-function runCore(input, { coreDir, timeLimitMs }) {
+// The core's decision from a child process, or { error, advice? } when it did not give one.
+async function runCore(input, { coreDir, timeLimitMs, env, nodePath }) {
+  const result = await runNodeScript(path.join(coreDir, 'bridge-child.mjs'), input, { name: 'the safeguards core', timeLimitMs, env, nodePath })
+  if (result.error) return result
+  if (!['allow', 'ask', 'deny', 'defer'].includes(result.output?.decision)) return { error: 'the safeguards core printed no readable decision' }
+  return result.output
+}
+
+// Runs a Node script in a child process with `input` as JSON on stdin, and resolves { output }: the
+// JSON it printed. Resolves { error, advice? } instead when the child could not start, exited
+// non-zero, ran past the limit (then stopped with its process group), or printed no JSON. Never
+// rejects. A host runs here any work whose time grows with what an agent sends: synchronous code in
+// the host's own process cannot be stopped, and would stall everything the host runs.
+//   name        what the script is, for the error ("the safeguards core")
+//   timeLimitMs, env, nodePath   as for bridgeDecision
+export function runNodeScript(script, input, { name, timeLimitMs = DEFAULT_TIME_LIMIT_MS, env = {}, nodePath = process.execPath }) {
   // Serialized before the spawn, so a request the host built with something JSON cannot carry (a
   // circular reference) denies instead of throwing inside the promise.
   let payload
   try {
     payload = JSON.stringify(input)
   } catch (error) {
-    return Promise.resolve({ error: `the request could not be handed to the safeguards core (${describeError(error)})` })
+    return Promise.resolve({ error: `the request could not be handed to ${name} (${describeError(error)})` })
   }
   return new Promise((resolve) => {
     let settled = false
@@ -84,27 +107,25 @@ function runCore(input, { coreDir, timeLimitMs }) {
     }
     let child
     try {
-      child = spawn(process.execPath, [path.join(coreDir, 'bridge-child.mjs')], { stdio: ['pipe', 'pipe', 'ignore'], detached: ownProcessGroup })
+      child = spawn(nodePath, [script], { stdio: ['pipe', 'pipe', 'ignore'], detached: ownProcessGroup, env: { ...process.env, ...env } })
     } catch (error) {
-      finish({ error: `the safeguards core could not start (${describeError(error)})` })
+      finish({ error: `${name} could not start (${describeError(error)})` })
       return
     }
     timer = setTimeout(() => {
       stopCore(child)
-      finish({ error: `the safeguards core ran past its ${timeLimitMs} ms limit` })
+      finish({ error: `${name} ran past its ${timeLimitMs} ms limit`, advice: 'A very long or deeply nested command can take that long: split it into simpler commands, or run it yourself.' })
     }, timeLimitMs)
     let stdout = ''
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk) => { stdout += chunk })
-    child.on('error', (error) => finish({ error: `the safeguards core could not start (${describeError(error)})` }))
+    child.on('error', (error) => finish({ error: `${name} could not start (${describeError(error)})` }))
     child.on('close', (code) => {
-      if (code !== 0) return finish({ error: `the safeguards core exited with ${code ?? 'a signal'}` })
+      if (code !== 0) return finish({ error: `${name} exited with ${code ?? 'a signal'}` })
       try {
-        const decision = JSON.parse(stdout)
-        if (!['allow', 'ask', 'deny', 'defer'].includes(decision?.decision)) throw new Error('no decision')
-        finish(decision)
+        finish({ output: JSON.parse(stdout) })
       } catch {
-        finish({ error: 'the safeguards core printed no readable decision' })
+        finish({ error: `${name} printed no readable answer` })
       }
     })
     child.stdin.on('error', () => {})

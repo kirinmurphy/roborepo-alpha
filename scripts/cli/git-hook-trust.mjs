@@ -13,12 +13,13 @@ import { harnessHome } from "./paths.mjs";
 export const TRUST_FILE_NAME = "roborepo-trusted-git-hooks";
 
 // One trust file per harness whose home has the agent Git hooks installed: chain.sh reads the file
-// beside its own folder.
+// beside its own folder, which the provider's manifest names.
 export function trustFiles({ homes = harnessHome } = {}) {
   return listHarnessProviders()
-    .map((provider) => homes[provider.manifest.id])
-    .filter((home) => home && fs.existsSync(path.join(home, "git-hooks")))
-    .map((home) => path.join(home, TRUST_FILE_NAME));
+    .filter((provider) => homes[provider.id] && provider.manifest.paths.gitHooks)
+    .map(({ id, manifest }) => path.join(homes[id], path.relative(manifest.paths.home.path, manifest.paths.gitHooks.path)))
+    .filter((hooksDir) => fs.existsSync(hooksDir))
+    .map((hooksDir) => path.join(path.dirname(hooksDir), TRUST_FILE_NAME));
 }
 
 // The real path of the repository's Git common directory, shared by its primary checkout and every

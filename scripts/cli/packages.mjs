@@ -24,6 +24,7 @@ import { getHarnessProvider } from "../harnesses/registry.mjs";
 import { hasClaudeCli } from "../harnesses/claude/mcp-claude-cli.mjs";
 import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 import { confirmYesNo, makePrompter } from "./prompts.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 
 
 // Lazy: packages.mjs is imported by every CLI command (version, setup, rules, ...), not just ones
@@ -687,6 +688,10 @@ async function applyPackageComponents(pkg, { dryRun = false } = {}) {
         break;
       case "hooks": {
         const hooksPath = path.join(repoRoot, component.source);
+        if (!harnessInstalled(component.harness)) {
+          console.log(`  skip: hooks for ${component.harness} (not installed on this machine)`);
+          break;
+        }
         if (dryRun) {
           console.log(`  [dry-run] merge hooks from ${component.source} (${component.harness})`);
           if (component.scripts?.length) installHookScripts(component.harness, component.scripts, repoRoot, { dryRun: true });
@@ -706,18 +711,22 @@ async function applyPackageComponents(pkg, { dryRun = false } = {}) {
         installPackageRuntimeAsset(pkg, component, { dryRun });
         break;
       case "config-patch":
+        if (!harnessInstalled(component.harness)) {
+          console.log(`  skip: ${component.harness} settings (not installed on this machine)`);
+          break;
+        }
         applyConfigPatches(pkg, component, { dryRun });
         break;
       case "skill":
         if (dryRun) {
           console.log(`  [dry-run] install skill ${component.id}`);
-          for (const harnessName of knownHarnessIds()) {
+          for (const harnessName of knownHarnessIds().filter(harnessInstalled)) {
             installPackageCommands(pkg, harnessHome[harnessName], harnessName, { dryRun: true });
           }
           break;
         }
         servicePromises.push(setSkillComponent(component.id, true));
-        for (const harnessName of knownHarnessIds()) {
+        for (const harnessName of knownHarnessIds().filter(harnessInstalled)) {
           installPackageCommands(pkg, harnessHome[harnessName], harnessName);
         }
         break;
@@ -1086,6 +1095,41 @@ async function removePackageComponents(pkg, { dryRun = false, partial = false } 
     await renderPermissionsAfterPackageChange(pkg);
   }
   return leftInPlace;
+}
+
+// Take every applied package's hooks, hook scripts, config settings, and MCP servers out of the live
+// harness files, for uninstall, or for one harness when `harness` names it. Each package is undone
+// from the copy recorded when it was applied, so this also reaches one that has left the catalog.
+// Skills, commands, and rules are swept by their own uninstall steps.
+export function removeAppliedPackageRegistrations({ dryRun = false, harness = null } = {}) {
+  const catalog = loadPackageCatalog({ includeUnavailable: true });
+  const ids = [...new Set([...effectiveEnabledIds(catalog), ...readAppliedPackageIds()])].reverse();
+  for (const id of ids) {
+    const pkg = registrationsForRetiredPackage(id) ?? catalog.find((entry) => entry.id === id);
+    for (const component of pkg?.components ?? []) {
+      if (!REGISTERED_COMPONENT_TYPES.has(component.type)) continue;
+      if (harness && component.type !== "mcp" && component.harness !== harness) continue;
+      try {
+        removeRegistration(pkg, component, { dryRun, harness });
+      } catch (error) {
+        console.warn(`  warn: ${id} left a ${component.type} entry in place: ${error.message}`);
+      }
+    }
+  }
+}
+
+function removeRegistration(pkg, component, { dryRun, harness }) {
+  if (component.type === "config-patch") {
+    if (fs.existsSync(rootConfigActive[component.harness])) removeConfigPatches(pkg, component, { dryRun });
+  } else if (component.type === "mcp") {
+    if (!harness) removeMcpPreset(component.preset, dryRun);
+    else for (const provider of configFileMcpProviders()) if (provider.id === harness) removeConfigFileMcp(provider, component.preset, { dryRun });
+  } else {
+    const fragment = component.fragment || JSON.parse(fs.readFileSync(path.join(repoRoot, component.source), "utf8"));
+    const target = hookFilePath(component.harness, { rootConfigPath: rootConfigActive[component.harness] });
+    if (target && fs.existsSync(target)) unmergeHooksFrom(component.harness, target, fragment, { dryRun });
+    if (component.scripts?.length) removeHookScripts(component.harness, component.scripts, repoRoot, { dryRun });
+  }
 }
 
 // --------------------------------------------------------------------------- service component

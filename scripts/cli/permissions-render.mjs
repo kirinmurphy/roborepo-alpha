@@ -15,6 +15,7 @@ import {
   renderClaudeSettings,
 } from "../harnesses/permissions-render.mjs";
 import { loadPermissionWorkspaceRootsForCwd } from "../harnesses/permission-workspace-roots.mjs";
+import { runsUnsupportedVersion } from "../harnesses/discovery.mjs";
 
 // Orchestration + manifest loading for agent-permission rendering. The pure render core
 // (resolveBehaviors, renderClaudeSettings, renderCodexConfig, ...) lives in
@@ -193,7 +194,7 @@ export function renderPermissionsTo(
   const touched = [];
 
   for (const provider of listHarnessProviders()) {
-    if (!provider.manifest.capabilities.includes("permissions")) continue;
+    if (!provider.manifest.capabilities.includes("permissions") || runsUnsupportedVersion(provider.manifest)) continue;
     const target = permissionsTargetFor(provider.manifest, baseDir);
     if (!target) continue;
 
@@ -234,7 +235,7 @@ export function previewPermissionRenders(
 ) {
   const previews = [];
   for (const provider of listHarnessProviders()) {
-    if (!provider.manifest.capabilities.includes("permissions")) continue;
+    if (!provider.manifest.capabilities.includes("permissions") || runsUnsupportedVersion(provider.manifest)) continue;
     const target = permissionsTargetFor(provider.manifest, baseDir);
     if (!target) continue;
     const fileExists = fs.existsSync(target.file);

@@ -23,10 +23,11 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # (scripts/harnesses/) the way the bash installers are (see harness_detected_rows in
 # scripts/lib/manifests-data.sh). Every harness home is `~`-relative on Windows too (Claude Code
 # reads %USERPROFILE%\.claude), so deriving this list from the manifests is follow-up work.
-$KnownHarnessIds = @("claude", "codex")
+$KnownHarnessIds = @("claude", "codex", "opencode")
 $adoptRootConfig = @{
   claude = $false
   codex = $false
+  opencode = $false
 }
 
 # Kept in sync with globals/harnesses/*/provider.json by scripts/test/windows-installer-check.ps1,
@@ -37,6 +38,7 @@ function Resolve-ManifestHomeRoot {
   switch ($HomeRoot) {
     "claude" { return (Join-Path $env:USERPROFILE ".claude") }
     "codex"  { return (Join-Path $env:USERPROFILE ".codex") }
+    "opencode" { return (Join-Path (Join-Path $env:USERPROFILE ".config") "opencode") }
     default { throw "manifest: unknown home_root '$HomeRoot'" }
   }
 }
@@ -648,9 +650,19 @@ $HarnessPresence = @{}
 foreach ($id in $KnownHarnessIds) {
   $HarnessPresence[$id] = Test-Path (Resolve-ManifestHomeRoot $id)
 }
+# A home can belong to a version RoboRepo does not support; the provider registry knows.
+if (Get-Command node -ErrorAction SilentlyContinue) {
+  foreach ($line in (& node (Join-Path $repoRoot "scripts\cli\main.mjs") harness detected)) {
+    $cols = $line -split "`t"
+    if ($cols.Count -ge 3 -and $cols[2] -eq "0" -and $HarnessPresence[$cols[0]]) {
+      Write-Warning "$($cols[3]): the installed version is not supported, so it is not managed."
+      $HarnessPresence[$cols[0]] = $false
+    }
+  }
+}
 
 if (-not ($HarnessPresence.Values -contains $true)) {
-  Write-Warning "No supported harness found (Claude Code: ~AppData\Roaming\Claude, Codex: ~\.codex)."
+  Write-Warning "No supported harness found (Claude Code: ~AppData\Roaming\Claude, Codex: ~\.codex, OpenCode: ~\.config\opencode)."
   Write-Warning "Install one of them first, then re-run this script."
   exit 1
 }
@@ -659,7 +671,7 @@ Invoke-CleanTargetPreflight
 Invoke-RootConfigPreflight
 
 # Per-harness managed links, root config export, and per-skill links.
-$HarnessDisplayNames = @{ claude = "Claude"; codex = "Codex" }
+$HarnessDisplayNames = @{ claude = "Claude"; codex = "Codex"; opencode = "OpenCode" }
 foreach ($id in $KnownHarnessIds) {
   if ($HarnessPresence[$id]) {
     Invoke-ManifestRows $HarnessDisplayNames[$id] @($id)
@@ -675,6 +687,13 @@ foreach ($id in $KnownHarnessIds) {
       & node @migrateArgs
     }
     Render-HomeRules $id
+    # Settings a harness keeps in its background service; prints nothing for one that has none.
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+      $serviceArgs = @((Join-Path $repoRoot "scripts\cli\harness-host-service.mjs"), "install", $id)
+      if ($DryRun) { $serviceArgs += "--dry-run" }
+      & node @serviceArgs
+      if ($LASTEXITCODE -ne 0) { Write-Warning "could not apply $id service settings" }
+    }
     $harnessHome = Resolve-ManifestHomeRoot $id
     Copy-GlobalSkills $harnessHome @("roborepo-support")
   } else {

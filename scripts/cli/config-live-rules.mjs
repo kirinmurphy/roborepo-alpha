@@ -1,12 +1,11 @@
 import fs from "node:fs";
-import path from "node:path";
-import { harnessHome } from "./paths.mjs";
+import { listHarnessProviders } from "../harnesses/registry.mjs";
+import { hasHarnessPath, resolveHarnessPath } from "../harnesses/paths.mjs";
 import { renderMarkdown } from "./markdown-render.mjs";
 
-export const LIVE_RULE_FILES = {
-  claude: path.join(harnessHome.claude, "CLAUDE.md"),
-  codex: path.join(harnessHome.codex, "AGENTS.md"),
-};
+export const LIVE_RULE_FILES = Object.fromEntries(listHarnessProviders()
+  .filter((provider) => hasHarnessPath(provider.manifest, "rules"))
+  .map((provider) => [provider.id, resolveHarnessPath(provider.manifest, "rules")]));
 
 function readText(filePath, fallback = "") {
   try { return fs.readFileSync(filePath, "utf8"); } catch { return fallback; }

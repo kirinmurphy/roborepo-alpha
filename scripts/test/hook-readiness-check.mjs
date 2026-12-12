@@ -273,7 +273,7 @@ try {
       { type: "hooks", harness: "codex", source: "globals/packages/telemetry/hooks-codex.json" },
     ] };
     const hookRecords = new Map([["claude", records("claude", "not-required")], ["codex", records("codex", "trusted")]]);
-    const [[, summary]] = buildPackageLiveState([pkg], { hookRecords });
+    const [[, summary]] = buildPackageLiveState([pkg], { hookRecords, isInstalled: () => true });
     const [claudeHooks, codexHooks] = summary.components;
     assert.match(claudeHooks.detail, /, configured$/);
     assert.match(codexHooks.detail, /, active$/);

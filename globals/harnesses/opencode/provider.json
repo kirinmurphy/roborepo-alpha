@@ -1,0 +1,51 @@
+{
+  "$schema": "../../../scripts/harnesses/provider-manifest.schema.json",
+  "schemaVersion": 1,
+  "id": "opencode",
+  "displayName": "OpenCode",
+  "commandName": "opencode",
+  "adapter": "opencode",
+  "detection": {
+    "executables": ["opencode"],
+    "executableValidation": { "args": ["--version"], "timeoutMs": 5000, "minimumVersion": "2.0.0" },
+    "homeCandidates": ["~/.config/opencode"],
+    "configCandidates": ["~/.config/opencode/opencode.json", "~/.config/opencode/opencode.jsonc"],
+    "minimumConfidence": "confirmed"
+  },
+  "paths": {
+    "home": { "path": "~/.config/opencode", "kind": "directory" },
+    "rootConfig": { "path": "~/.config/opencode/opencode.json", "kind": "file" },
+    "rootConfigAlternate": { "path": "~/.config/opencode/opencode.jsonc", "kind": "file" },
+    "rules": { "path": "~/.config/opencode/AGENTS.md", "kind": "file" },
+    "skills": { "path": "~/.config/opencode/skills", "kind": "directory" },
+    "commands": { "path": "~/.config/opencode/commands", "kind": "directory" },
+    "roborepo": { "path": "~/.config/opencode/roborepo", "kind": "directory" },
+    "hooks": { "path": "~/.config/opencode/roborepo/hooks.json", "kind": "file" },
+    "plugin": { "path": "~/.config/opencode/roborepo/plugin", "kind": "directory" },
+    "gitHooks": { "path": "~/.config/opencode/roborepo/git-hooks", "kind": "directory" },
+    "safeguards": { "path": "~/.config/opencode/roborepo/safeguards", "kind": "directory" },
+    "pluginStatus": { "path": "~/.config/opencode/roborepo/status.json", "kind": "file" }
+  },
+  "capabilities": [
+    "root-config",
+    "rules",
+    "permissions",
+    "skills",
+    "slash-commands",
+    "hooks",
+    "mcp",
+    "config-edit",
+    "telemetry-capture",
+    "telemetry-transcripts",
+    "session-title"
+  ],
+  "extensions": {
+    "app": {
+      "rootConfigFormat": "json",
+      "hooksStorage": "dedicated-json-sidecar",
+      "mcpStorage": "json-mcp-servers-key",
+      "transcriptFormat": "sqlite",
+      "projectSkills": false
+    }
+  }
+}

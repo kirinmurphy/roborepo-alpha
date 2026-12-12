@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {
   appRoot,
@@ -15,8 +14,9 @@ import { isMainModule } from "./roots.mjs";
 import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 import { hasHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
 import { resolveHarnessPath } from "../harnesses/paths.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 
-// Providers that declare a capability, paired with the path that capability writes to. Workspace
+// Installed providers that declare a capability, paired with the path that capability writes to. Workspace
 // resource delivery iterates these rather than a fixed id list, so registering a new provider
 // delivers its workspace skills/commands without editing this file. Resolving the path through the
 // manifest (not `~/.${id}`) keeps it correct for providers whose home dir is not named after their
@@ -24,7 +24,7 @@ import { resolveHarnessPath } from "../harnesses/paths.mjs";
 function providersWith(capability, pathKey) {
   const targets = [];
   for (const provider of listHarnessProviders()) {
-    if (!provider.manifest.capabilities.includes(capability)) continue;
+    if (!provider.manifest.capabilities.includes(capability) || !harnessInstalled(provider.id)) continue;
     let resolved = null;
     try {
       resolved = resolveHarnessPath(provider.manifest, pathKey);
@@ -38,7 +38,7 @@ function providersWith(capability, pathKey) {
 
 // Read where it is used: the workspace can move while a process runs (roots.mjs useWorkspaceRoot).
 const overridesFile = () => path.join(workspaceOverridesDir, "resources.json");
-const WORKSPACE_COMMAND_MARKER = "<!-- managed-workspace-command -->";
+export const WORKSPACE_COMMAND_MARKER = "<!-- managed-workspace-command -->";
 const MANAGED_MARKER = ".builtin-managed";
 const SUPPORTED_REPLACE_TYPES = new Set(["package", "mcp-server"]);
 
@@ -171,17 +171,15 @@ function applyWorkspaceSkills({ dryRun }) {
       fs.cpSync(src, cache, { recursive: true, dereference: true });
       fs.closeSync(fs.openSync(path.join(cache, MANAGED_MARKER), "w"));
     }
-    for (const { id } of providersWith("skills", "skills")) {
-      linkHarnessSkill(id, name, cache, dryRun);
+    for (const { path: skillsDir } of providersWith("skills", "skills")) {
+      linkHarnessSkill(skillsDir, name, cache, dryRun);
     }
     count += 1;
   }
   return count;
 }
 
-function linkHarnessSkill(harness, name, cache, dryRun) {
-  const skillsDir = path.join(os.homedir(), `.${harness}`, "skills");
-  if (!fs.existsSync(path.dirname(skillsDir))) return;
+function linkHarnessSkill(skillsDir, name, cache, dryRun) {
   const target = path.join(skillsDir, name);
   const current = readlinkSafe(target);
   if (current === cache) return;
@@ -211,7 +209,6 @@ function applyWorkspaceCommands({ dryRun }) {
     const text = fs.readFileSync(file, "utf8");
     const rendered = `${WORKSPACE_COMMAND_MARKER}\n${text.trimEnd()}\n`;
     for (const { path: commandDir } of providersWith("slash-commands", "commands")) {
-      if (!fs.existsSync(path.dirname(commandDir))) continue;
       const target = path.join(commandDir, name);
       writeManagedCommand(target, rendered, dryRun);
     }

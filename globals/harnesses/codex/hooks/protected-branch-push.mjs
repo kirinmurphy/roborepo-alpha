@@ -43,7 +43,7 @@ export function decideHookInput(input) {
       backstopWired: true,
       shellsActAsBot: (entry, botDir) => core.identity.codexShellsActAsBot(entry, botDir, { defaultCodexHome: path.dirname(here), sessionFolders }),
       // The harness homes: no temporary location may hold or sit inside one.
-      harnessHomes: [path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.codex')],
+      harnessHomes: [path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.codex'), path.join(os.homedir(), '.config', 'opencode')],
     }), SETTINGS)
   } catch (error) {
     return failClosed(input, `the push guard failed (${error?.message ?? error})`)

@@ -115,7 +115,7 @@ try {
     const slots = new Map();
     for (const patch of patches) {
       const [first, second, third] = patch.path;
-      const variable = first === "env" ? second : first === "shell_environment_policy" && second === "set" ? third : null;
+      const variable = first === "env" || first === "agentShellEnv" ? second : first === "shell_environment_policy" && second === "set" ? third : null;
       if (variable !== null) {
         const slot = /^GIT_CONFIG_(KEY|VALUE)_(\d+)$/.exec(variable);
         if (slot) {

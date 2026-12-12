@@ -1,0 +1,8 @@
+{
+  "name": "roborepo-opencode-plugin",
+  "private": true,
+  "description": "RoboRepo's OpenCode plugin: safeguards, agent-shell environment, repo instructions, and RoboRepo's command hooks. Installed and owned by RoboRepo.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs"
+}

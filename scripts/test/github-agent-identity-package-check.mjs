@@ -29,6 +29,9 @@ const { listHarnessProviders } = await import("../harnesses/registry.mjs");
 const { resolveHarnessPath } = await import("../harnesses/paths.mjs");
 fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
 fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
+// Packages configure only harnesses whose home exists.
+fs.mkdirSync(path.join(home, ".config", "opencode"), { recursive: true });
+fs.copyFileSync(path.join(repoRoot, "generated", "opencode", "opencode.json"), path.join(home, ".config", "opencode", "opencode.json"));
 // The baseline's own Git pair (the hooks path) is already there, as after any install.
 const baselineGitEnv = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: "~/.claude/git-hooks" };
 fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ env: baselineGitEnv }));

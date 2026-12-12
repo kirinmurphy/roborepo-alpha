@@ -19,6 +19,7 @@ import { listHarnessProviders } from "../harnesses/registry.mjs";
 import { isProviderEnabled, readHarnessState } from "../harnesses/state.mjs";
 import { resolveHarnessPath } from "../harnesses/paths.mjs";
 import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 
 // Shared mutation core for the interactive config controls (terminal `onboard` + web POST endpoints).
 // Every function here is harness-agnostic and returns a plain { ok, message } result instead of
@@ -34,7 +35,7 @@ const SKILLS_DIR = stateSkillsDir;
 // reads/writes, so the expanded absolute path (not the raw "~/..." string) is correct here, unlike
 // skill-command-config.mjs's skillFilePath which renders that same path as portable text into a
 // repo-committed generated file. Only present roots are touched below.
-const HARNESS_SKILL_DIRS = listHarnessProviders().map((provider) => resolveHarnessPath(provider.manifest, "skills"));
+const HARNESS_SKILLS = listHarnessProviders().map(({ id, manifest }) => ({ id, dir: resolveHarnessPath(manifest, "skills") }));
 // Ownership marker written inside each builtin-managed skill copy. Copies (not symlinks) carry no
 // intrinsic "this is ours" signal, so the marker is how prune / native-skill detection tell a
 // roborepo copy apart from a user's native skill of the same name.
@@ -210,8 +211,8 @@ function applySkillInstalled(id, enabled, { dryRun, touched }) {
   if (enabled) {
     const cacheResult = ensureSkillCache(id, { dryRun });
     touched.push(cacheResult.message);
-    for (const dir of HARNESS_SKILL_DIRS) {
-      if (!fs.existsSync(path.dirname(dir))) continue;
+    for (const { id: harness, dir } of HARNESS_SKILLS) {
+      if (!harnessInstalled(harness)) continue;
       const target = path.join(dir, id);
       const view = linkSkillView(cacheAbs, target, { dryRun });
       if (view.state === "conflict") {
@@ -221,9 +222,8 @@ function applySkillInstalled(id, enabled, { dryRun, touched }) {
       touched.push(view.state === "linked" ? `link: ${target} -> ${cacheAbs}` : `ok: ${target}`);
     }
   } else {
-    const targets = HARNESS_SKILL_DIRS
-      .filter((dir) => fs.existsSync(path.dirname(dir)))
-      .map((dir) => path.join(dir, id))
+    const targets = HARNESS_SKILLS
+      .map(({ dir }) => path.join(dir, id))
       .filter((target) => isManagedSkill(target));
     // Check every harness entry before deleting the cache: a refusal after the delete would leave
     // links pointing at nothing.

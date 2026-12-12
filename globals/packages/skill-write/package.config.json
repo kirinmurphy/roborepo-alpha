@@ -22,7 +22,8 @@
           "description": "Save what this session worked out as your own skill.",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]

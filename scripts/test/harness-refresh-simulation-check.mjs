@@ -40,7 +40,9 @@ const probe = `
   import { refreshHarnessState } from "./scripts/harnesses/refresh.mjs";
   import { readHarnessState, setProviderEnabled, writeHarnessState } from "./scripts/harnesses/state.mjs";
   import { harnessStatePath } from "./scripts/cli/state-paths.mjs";
-  import { refreshHarnessesAndApply } from "./scripts/cli/portal-harness-refresh.mjs";
+  import { applyFailureReason, explainApplyFailure, installedCommandRoot, refreshHarnessesAndApply } from "./scripts/cli/portal-harness-refresh.mjs";
+  import { agentGitRoutingGaps } from "./scripts/cli/agent-identity-package.mjs";
+  import { forgeProviderById } from "./modules/forge/index.mjs";
   import { configSnapshotHarnessGuidance } from "./scripts/cli/config.mjs";
   const readyGuidance = () => configSnapshotHarnessGuidance().find((entry) => entry.id === "claude")?.ready ?? false;
 
@@ -117,6 +119,74 @@ const probe = `
   release();
   assert.equal(await first, await second);
   assert.equal(applies, 2);
+
+  // While its setup runs, a newly enabled harness has no RoboRepo config yet. The bot's Git check
+  // skips it, so the portal does not briefly warn that agents' pushes go out as you; the gap counts
+  // again once setup is over.
+  const github = forgeProviderById("github");
+  const disableForSetup = () => {
+    writeHarnessState(setProviderEnabled(readHarnessState(), "claude", false));
+    writeHarnessState({ ...readHarnessState(), providers: { ...readHarnessState().providers, claude: { ...readHarnessState().providers.claude, selectionSource: "discovery" } } });
+  };
+  disableForSetup();
+  let gapsDuringSetup;
+  const watchedApply = (result) => () => refreshHarnessesAndApply({ apply: async () => {
+    assert.equal(readHarnessState().providers.claude.enabled, true, "config apply renders only enabled harnesses");
+    gapsDuringSetup = agentGitRoutingGaps(github);
+    return result;
+  } });
+  await callRefresh(watchedApply({ ok: true }));
+  assert.deepEqual(gapsDuringSetup, [], "no Git gap is reported for a harness being set up");
+  assert.deepEqual(agentGitRoutingGaps(github), ["Claude Code"], "after setup, a config without the bot's Git settings is a gap again");
+  disableForSetup();
+  await callRefresh(watchedApply({ ok: false, error: "installer exited 1" }));
+  assert.deepEqual(gapsDuringSetup, []);
+  assert.deepEqual(agentGitRoutingGaps(github), [], "a harness whose setup failed is off, so it has no gap");
+
+  // The installer reports refusals on stdout; the banner shows that line rather than an exit code.
+  assert.equal(applyFailureReason({ stdout: "copy: a\\nrefused: opencode.json has comments\\nreconcile: done\\n", stderr: "", code: 1 }),
+    "refused: opencode.json has comments (exit 1)");
+  assert.equal(applyFailureReason({ stdout: "copy: a\\nlast line\\n", stderr: "", code: 2 }), "last line (exit 2)");
+  assert.equal(applyFailureReason({ stdout: "out error\\n", stderr: "boom\\n", code: 1 }), "boom", "stderr still comes first");
+  assert.equal(applyFailureReason({ stdout: "", stderr: "", code: 1 }), "exit 1");
+
+  // A portal started from a second copy of RoboRepo hits the installer's command-link refusal,
+  // whose wording points at a terminal prompt. The banner gets a reason written for the portal.
+  const conflictErr = "conflict: ~/.local/bin/roborepo already exists\\nInstall has global command conflicts. No command links were changed.\\nUse the merge prompt above, or move/merge these commands before re-running.\\n";
+  const home = process.env.HOME;
+  const wrongFolder = explainApplyFailure({ stdout: "", stderr: conflictErr, code: 1, appRoot: home + "/worktrees/branch", installedRoot: home + "/roborepo" });
+  assert.deepEqual(wrongFolder, {
+    error: "Open the portal from ~/roborepo to finish setup; your roborepo command runs that folder, and this portal runs ~/worktrees/branch.",
+    explained: true,
+  });
+  // The banner shows the first 197 characters of the line; the folder to open is never what is cut.
+  const longBranch = explainApplyFailure({ stdout: "", stderr: conflictErr, code: 1, appRoot: "/srv/" + "a-very-long-branch-name-".repeat(8), installedRoot: home + "/roborepo" });
+  assert.ok(longBranch.error.slice(0, 197).includes("Open the portal from ~/roborepo to finish setup"));
+  const sameFolder = explainApplyFailure({ stdout: "", stderr: conflictErr, code: 1, appRoot: home + "/roborepo", installedRoot: home + "/roborepo" });
+  assert.equal(sameFolder.explained, false, "a conflict from the installed folder keeps the installer's words");
+  assert.deepEqual(explainApplyFailure({ stdout: "refused: x\\n", stderr: "", code: 1, appRoot: "/a", installedRoot: null }),
+    { error: "refused: x (exit 1)", explained: false });
+
+  // The installed folder comes from the command's link, and only a RoboRepo checkout's bin/roborepo
+  // counts: a person's own command of that name keeps the installer's words.
+  const linkHome = fs.mkdtempSync(path.join(process.env.HOME, "link-home-"));
+  const command = path.join(linkHome, ".local", "bin", "roborepo");
+  fs.mkdirSync(path.dirname(command), { recursive: true });
+  assert.equal(installedCommandRoot(linkHome), null, "no command");
+  fs.writeFileSync(command, "#!/bin/sh\\n");
+  assert.equal(installedCommandRoot(linkHome), null, "a plain file is the person's own command");
+  fs.rmSync(command);
+  fs.symlinkSync("/usr/bin/env", command);
+  assert.equal(installedCommandRoot(linkHome), null, "a link to another program");
+  fs.rmSync(command);
+  const checkout = fs.realpathSync(fs.mkdtempSync(path.join(process.env.HOME, "checkout-")));
+  fs.mkdirSync(path.join(checkout, "bin"));
+  fs.writeFileSync(path.join(checkout, "bin", "roborepo"), "#!/bin/sh\\n");
+  fs.symlinkSync(path.join(checkout, "bin", "roborepo"), command);
+  assert.equal(installedCommandRoot(linkHome), null, "a bin/roborepo outside a RoboRepo checkout");
+  fs.mkdirSync(path.join(checkout, "scripts", "cli"), { recursive: true });
+  fs.writeFileSync(path.join(checkout, "scripts", "cli", "main.mjs"), "");
+  assert.equal(installedCommandRoot(linkHome), checkout, "a RoboRepo checkout's command");
 
   // A failed apply leaves the harness not set up, so the portal offers setup again.
   writeHarnessState(setProviderEnabled(readHarnessState(), "claude", false));

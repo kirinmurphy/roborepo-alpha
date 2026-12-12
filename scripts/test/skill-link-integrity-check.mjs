@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hostHarnessIsolationEnv } from "./portal-ui/host-harness-isolation.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const configMutate = path.join(repoRoot, "scripts", "cli", "config-mutate.mjs");
@@ -50,9 +51,13 @@ function seedHarnessHomes(home) {
   return home;
 }
 
+// A real harness program would create its own home in the throwaway one when asked for its version.
+const hostIsolation = hostHarnessIsolationEnv(makeTempDir("roborepo-skill-link-stubs-"));
+
 function envFor(home, stateRoot, extra = {}) {
   return {
     ...process.env,
+    ...hostIsolation,
     HOME: home,
     ROBOREPO_STATE_ROOT: stateRoot,
     ROBOREPO_WORKSPACE_ROOT: path.join(home, "workspace"),

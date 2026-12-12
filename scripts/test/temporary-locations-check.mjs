@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { getHarnessProvider } from "../harnesses/registry.mjs";
+import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
 import { resolveBehaviors, temporaryLocationGlobs } from "../harnesses/permissions-render.mjs";
 import { codexSandboxWritablePaths } from "../harnesses/codex/index.mjs";
 import { FOLDER_SET_SHAPE, retentionStores } from "../../modules/retention/index.mjs";
@@ -22,6 +22,7 @@ import { FOLDER_SET_SHAPE, retentionStores } from "../../modules/retention/index
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifests/inventory/agent-permissions.json"), "utf8"));
 const locations = manifest.temporaryLocations;
+const knownHarnesses = listHarnessProviders().map((provider) => provider.id);
 
 // --- Every entry is well formed and cleaned up. ---
 assert.ok(Array.isArray(locations) && locations.length > 0, "temporaryLocations is declared");
@@ -30,7 +31,7 @@ const stores = retentionStores(path.join(home, ".roborepo"), { home });
 for (const location of locations) {
   assert.ok(location.id && location.label, "every location has an id and a label");
   assert.ok(location.paths?.length, `${location.id} lists folders`);
-  assert.ok(location.harnesses?.every((h) => ["claude", "codex"].includes(h)), `${location.id} names known harnesses`);
+  assert.ok(location.harnesses?.every((h) => knownHarnesses.includes(h)), `${location.id} names known harnesses`);
   for (const folder of location.paths) {
     assert.ok(folder.startsWith("/") || folder.startsWith("~/"), `${folder} is absolute or ~/-anchored`);
     // `*` may stand for one whole folder name (the macOS per-user temp folders); no other glob.

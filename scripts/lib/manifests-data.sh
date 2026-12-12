@@ -213,6 +213,9 @@ repo_internal_skill_dirs() {
     import(process.argv[1] + "/scripts/harnesses/registry.mjs").then(({ listHarnessProviders }) => {
       const dirs = listHarnessProviders()
         .filter((p) => p.manifest.capabilities.includes("skills"))
+        // A harness that loads no project config (OpenCode, as RoboRepo configures it) reads no
+        // project-scope skills folder, so none is linked for it.
+        .filter((p) => p.manifest.extensions?.app?.projectSkills !== false)
         .map((p) => p.manifest.paths?.home?.path)
         .filter((home) => typeof home === "string" && home.startsWith("~/"))
         .map((home) => home.slice(2) + "/skills");

@@ -40,7 +40,7 @@ export function decideHookInput(input) {
     return core.protocol.hookAnswer(core.scope.decideFileRequest(request, {
       temporaryLocationsFor: 'claude',
       // The harness homes: write-guard.mjs already annotates writes there.
-      harnessHomes: [path.join(home, '.claude'), path.join(home, '.codex')],
+      harnessHomes: [path.join(home, '.claude'), path.join(home, '.codex'), path.join(home, '.config', 'opencode')],
       // Files in a checkout that decide what Claude may do: its project settings and MCP server
       // definitions. A write to one is left to Claude's own rules and protected-path prompts.
       guardedProjectFiles: ['\\.claude/settings[^/]*\\.json', '\\.mcp\\.json'],

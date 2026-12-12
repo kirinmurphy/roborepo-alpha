@@ -39,6 +39,7 @@
     "rules": { "path": "~/.claude/CLAUDE.md", "kind": "file" },
     "skills": { "path": "~/.claude/skills", "kind": "directory" },
     "commands": { "path": "~/.claude/commands", "kind": "directory" },
+    "gitHooks": { "path": "~/.claude/git-hooks", "kind": "directory" },
     "mcpLiveStore": { "path": "~/.claude.json", "kind": "file" }
   },
   "worktreeScratch": [".claude/launch.json", ".claude/.cc-writes"],

@@ -70,7 +70,7 @@ test.describe("Agents page", () => {
     const modal = page.locator("dialog#config-modal");
     await expect(modal).toBeVisible();
     await expect(modal.locator("#modal-title")).toHaveText("Development Planning Lifecycle");
-    await expect(modal.locator(".package-contents-summary")).toHaveText("7 skills · 1 rules fragment · 2 hooks files");
+    await expect(modal.locator(".package-contents-summary")).toHaveText("7 skills · 1 rules fragment · 3 hooks files");
     await expect(modal.locator(".package-contents-label")).toHaveText(["/plan-suite-init", "/plan-write", "/plan-promote", "/plan-execute", "/plan-review", "/plan-close", "/plan-archive", "Rules", "Hooks"]);
     // Every row that loads context shows its own cost: a skill's when-loaded size, the rules
     // fragment's startup size. A hooks file loads nothing into context, so its row shows none.
@@ -2254,6 +2254,28 @@ test.describe("repository-first portal Home", () => {
     await expect(banner.locator("[data-slot=result]")).toHaveText("installer exited 1");
     await expect(banner.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(checks).toBe(1);
+  });
+
+  test("a setup failure the portal explains shows the reason without sending the user to a terminal", async ({ page }) => {
+    await page.route("**/api/settings", (route) => route.fulfill({ json: {
+      repositories: { knownCount: 1, visibleCount: 1, autoDiscoveryEnabled: false, hasConfiguredSources: false },
+      harnesses: {
+        supported: [{ id: "claude", displayName: "Claude Code" }],
+        detected: [],
+        active: [],
+        guidance: [{ id: "claude", displayName: "Claude Code", confidence: "confirmed", ready: true, warnings: [] }],
+      },
+      telemetry: { enabled: false, captureAvailable: false },
+    } }));
+    const reason = "Open the portal from ~/roborepo to finish setup; your roborepo command runs that folder, and this portal runs ~/worktrees/branch.";
+    await page.route("**/api/config/harnesses/refresh", (route) => route.fulfill({ json: {
+      ok: true, detected: ["claude"], newlyEnabled: [{ id: "claude", displayName: "Claude Code" }], applied: { ok: false, error: reason, explained: true },
+    } }));
+    await page.goto("/");
+    const banner = page.locator("#home-harness-banner portal-notice");
+    await expect(banner.locator("[data-slot=copy]")).toHaveText("RoboRepo couldn't finish setting up Claude Code.");
+    await expect(banner.locator("[data-slot=result]")).toHaveText(reason);
+    await expect(banner.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
   test("a harness waiting on the user names it, and a check that finds nothing says why", async ({ page }) => {

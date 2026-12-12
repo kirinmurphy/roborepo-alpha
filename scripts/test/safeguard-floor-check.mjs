@@ -116,8 +116,30 @@ assert.throws(() => validateCapabilityAdapters([], { safeguards: {} }), /safegua
   assert.ok(claudePermissions(manifest, { behaviors: { "sandbox-shell": "deny" } }, { provider: claude }).ask.includes("Bash(rm:*)"), "the rendered rules ask for rm");
 }
 
+// OpenCode runs the push guard and write scope only through its plugin's bridge and has no OS
+// sandbox, so on its defaults the floor keeps push, delete, and GitHub writes at ask whatever the
+// identity, with a note on each; nothing renders looser than the plain default.
+{
+  const opencode = getHarnessProvider("opencode");
+  assert.equal(safeguardCoverageError(opencode, resolveBehaviors(manifest, {})), null, "OpenCode's external_directory rule covers repo-write-boundary");
+  for (const agentIdentityProviders of [[], IDENTITY]) {
+    const rows = resolveBehaviors(manifest, {}, { agentIdentityProviders, provider: opencode });
+    assert.equal(rowOf(rows, "push-code").bucket, "ask", "OpenCode push-code stays ask");
+    assert.equal(rowOf(rows, "push-code").askDecidedByHook, false, "OpenCode push-code ask is a real static rule");
+    assert.equal(rowOf(rows, "post-to-github").bucket, "ask", "OpenCode post-to-github gets no identity lift");
+    assert.equal(rowOf(rows, "read-and-reply-on-github").bucket, "deny", "OpenCode read-and-reply-on-github gets no identity lift");
+    assert.equal(rowOf(rows, "delete-files").bucket, "ask", "OpenCode delete-files is at least ask without a sandbox");
+    assert.match(rowOf(rows, "delete-files").safeguardNote, /^OpenCode: at least ask/, "with a note naming OpenCode");
+    assert.equal(rowOf(rows, "merge-pull-requests").bucket, "deny", "merge-pull-requests keeps its deny");
+    assert.equal(rowOf(rows, "rewrite-history").bucket, "deny", "rewrite-history keeps its deny");
+  }
+  const lowered = resolveBehaviors(manifest, { "merge-pull-requests": "allow", "rewrite-history": "allow" }, { provider: opencode });
+  assert.equal(rowOf(lowered, "merge-pull-requests").bucket, "ask", "a person's allow on merge-pull-requests is floored to ask on OpenCode");
+  assert.equal(rowOf(lowered, "rewrite-history").bucket, "ask", "a person's allow on rewrite-history is floored to ask on OpenCode");
+}
+
 // Claude and Codex, on their defaults with and without the identity, are not tightened.
-for (const provider of listHarnessProviders()) {
+for (const provider of listHarnessProviders().filter((p) => p.id === "claude" || p.id === "codex")) {
   for (const agentIdentityProviders of [[], IDENTITY]) {
     const floored = resolveBehaviors(manifest, {}, { agentIdentityProviders, provider });
     const plain = resolveBehaviors(manifest, {}, { agentIdentityProviders });

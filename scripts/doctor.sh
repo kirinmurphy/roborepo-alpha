@@ -896,6 +896,18 @@ if [[ "${check_installed}" -eq 1 ]] && command -v node >/dev/null 2>&1; then
   done < <(node "${repo_root}/scripts/cli/hook-readiness-doctor.mjs" 2>/dev/null)
 fi
 
+# Settings a harness keeps in its background service, and whether its RoboRepo plugin loaded
+# (OpenCode): a missing one leaves a safeguard off, so each is a failure, not a hint.
+if [[ "${check_installed}" -eq 1 ]] && command -v node >/dev/null 2>&1; then
+  while IFS=$'\t' read -r service_level service_message; do
+    case "${service_level}" in
+      ok) ok "${service_message}" ;;
+      fail) fail "${service_message}" ;;
+      warn) hint "${service_message}" ;;
+    esac
+  done < <(node "${repo_root}/scripts/cli/harness-host-service.mjs" check 2>/dev/null)
+fi
+
 if [[ "${failed}" -ne 0 ]]; then
   if [[ "${drift_detected}" -eq 1 ]]; then
     echo "hint: managed links resolve to a different path than this checkout — the repo was likely" >&2
