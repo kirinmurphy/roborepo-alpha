@@ -40,7 +40,9 @@ const probe = `
   import { refreshHarnessState } from "./scripts/harnesses/refresh.mjs";
   import { readHarnessState, setProviderEnabled, writeHarnessState } from "./scripts/harnesses/state.mjs";
   import { harnessStatePath } from "./scripts/cli/state-paths.mjs";
-  import { refreshHarnessesAndApply } from "./scripts/cli/portal-harness-refresh.mjs";
+  import { applyFailureReason, refreshHarnessesAndApply } from "./scripts/cli/portal-harness-refresh.mjs";
+  import { agentGitRoutingGaps } from "./scripts/cli/agent-identity-package.mjs";
+  import { forgeProviderById } from "./modules/forge/index.mjs";
   import { configSnapshotHarnessGuidance } from "./scripts/cli/config.mjs";
   const readyGuidance = () => configSnapshotHarnessGuidance().find((entry) => entry.id === "claude")?.ready ?? false;
 
@@ -117,6 +119,36 @@ const probe = `
   release();
   assert.equal(await first, await second);
   assert.equal(applies, 2);
+
+  // While its setup runs, a newly enabled harness has no RoboRepo config yet. The bot's Git check
+  // skips it, so the portal does not briefly warn that agents' pushes go out as you; the gap counts
+  // again once setup is over.
+  const github = forgeProviderById("github");
+  const disableForSetup = () => {
+    writeHarnessState(setProviderEnabled(readHarnessState(), "claude", false));
+    writeHarnessState({ ...readHarnessState(), providers: { ...readHarnessState().providers, claude: { ...readHarnessState().providers.claude, selectionSource: "discovery" } } });
+  };
+  disableForSetup();
+  let gapsDuringSetup;
+  const watchedApply = (result) => () => refreshHarnessesAndApply({ apply: async () => {
+    assert.equal(readHarnessState().providers.claude.enabled, true, "config apply renders only enabled harnesses");
+    gapsDuringSetup = agentGitRoutingGaps(github);
+    return result;
+  } });
+  await callRefresh(watchedApply({ ok: true }));
+  assert.deepEqual(gapsDuringSetup, [], "no Git gap is reported for a harness being set up");
+  assert.deepEqual(agentGitRoutingGaps(github), ["Claude Code"], "after setup, a config without the bot's Git settings is a gap again");
+  disableForSetup();
+  await callRefresh(watchedApply({ ok: false, error: "installer exited 1" }));
+  assert.deepEqual(gapsDuringSetup, []);
+  assert.deepEqual(agentGitRoutingGaps(github), [], "a harness whose setup failed is off, so it has no gap");
+
+  // The installer reports refusals on stdout; the banner shows that line rather than an exit code.
+  assert.equal(applyFailureReason({ stdout: "copy: a\\nrefused: opencode.json has comments\\nreconcile: done\\n", stderr: "", code: 1 }),
+    "refused: opencode.json has comments (exit 1)");
+  assert.equal(applyFailureReason({ stdout: "copy: a\\nlast line\\n", stderr: "", code: 2 }), "last line (exit 2)");
+  assert.equal(applyFailureReason({ stdout: "out error\\n", stderr: "boom\\n", code: 1 }), "boom", "stderr still comes first");
+  assert.equal(applyFailureReason({ stdout: "", stderr: "", code: 1 }), "exit 1");
 
   // A failed apply leaves the harness not set up, so the portal offers setup again.
   writeHarnessState(setProviderEnabled(readHarnessState(), "claude", false));

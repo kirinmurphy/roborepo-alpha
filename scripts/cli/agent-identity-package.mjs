@@ -14,6 +14,7 @@ import { enabledPackagesPath, stateDir } from "./state-paths.mjs";
 import { resolveHarnessPath } from "../harnesses/paths.mjs";
 import { listHarnessProviders } from "../harnesses/registry.mjs";
 import { isProviderEnabled, readHarnessState } from "../harnesses/state.mjs";
+import { isHarnessSettingUp } from "../harnesses/setup-in-progress.mjs";
 
 // The forge providers that have an agent account. `providers` replaces the shipped list (tests).
 export const agentIdentityProviders = ({ providers } = {}) => providersWithCapability("agent-identity", providers ? { providers } : {});
@@ -68,7 +69,9 @@ function enabledAgentShellProviders() {
   } catch {
     return [];
   }
-  return listHarnessProviders().filter((provider) => provider.adapters.agentShell && isProviderEnabled(state, provider.id));
+  // A harness still being set up has no RoboRepo config yet; the setup banner covers it.
+  return listHarnessProviders().filter((provider) => provider.adapters.agentShell && isProviderEnabled(state, provider.id)
+    && !isHarnessSettingUp(provider.id));
 }
 
 // Every harness that gives its agents a RoboRepo-rendered shell environment, enabled or not: a
