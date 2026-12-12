@@ -101,7 +101,8 @@ branches and force pushes.
 
 A `git` or `push` word the shell can fill in is refused the same way, since the hook cannot read the
 push it becomes: a glob such as `git pus?` or `gi? push` (which runs as `git push` when a file of
-that name exists), a zsh glob group such as `git pu(sh|ll)`, and zsh's `=git`, which becomes the
+that name exists), a zsh glob group such as `git pu(sh|ll)`, a brace list such as `{git,push}`, a word split
+by `${IFS}` such as `git${IFS}push`, and zsh's `=git`, which becomes the
 path of `git`.
 
 Some pushes the hook cannot see at all, so it neither asks nor allows them, and the decision falls

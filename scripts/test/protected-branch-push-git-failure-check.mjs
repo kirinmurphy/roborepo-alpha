@@ -607,6 +607,10 @@ for (const command of [
   "find . -exec {git,push} \\;",
   "coproc {git,push}",
   "gi?${IFS:0:1}pus? origin main",
+  "{git,{--no-pager,--no-pager}{,}{,}{,}{,}{,}{,},push}",
+  "{git,$x,push}",
+  "{git,push${IFS}origin}",
+  "g${IFS:0:0}it pus?",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -646,6 +650,8 @@ for (const command of [
   "{git,status}",
   "cp file{,.bak}",
   "find . -exec {echo,x} \\;",
+  "echo {a,$x}",
+  'printf %s "${IFS}"',
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }

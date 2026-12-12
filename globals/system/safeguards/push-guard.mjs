@@ -2530,6 +2530,8 @@ const RUNNERS_WITH_ARGUMENT = new Set(['flock', 'taskset', 'coproc'])
 // so a redirect to `'@'` still has a target and `git -C '' pus?` still has its `''` argument, and it
 // is dropped from a word that has other text (`pu''sh` reads as `push`).
 const EMPTY_QUOTE = '\u0001'
+// Stands for an unquoted `${IFS}` inside a word, so a brace list is read before the word splits there.
+const IFS_MARK = '\u0002'
 
 // The text of an ANSI-C string (`$'…'`) after the shell decodes its escapes: `\x73`, `\163`,
 // `\u0073`, `\cA`, `\n`, and a backslash before any other character.
@@ -2550,7 +2552,7 @@ function decodeAnsiC(raw) {
 // as code. A `${…}` is kept whole, without its parentheses. Approximate: it is read only for git and
 // push words.
 function unquotedShellText(text) {
-  const reduce = (quoted) => quoted.replace(/^=/, 'x').replace(/[*?[\]{}()^~#|&;<>!@+$`'"\\\s]/g, 'x')
+  const reduce = (quoted) => quoted.replace(/^=/, 'x').replace(/[*?[\]{}()^~#|&;<>!@+$`'"\\\s\u0002]/g, 'x')
   let i = 0
   // A `${…}` ends at the first `}` outside its own quotes (`${x:-"}"}`).
   const parameter = () => {
@@ -2707,6 +2709,7 @@ const BRACKET_EXPRESSION = /^[!^]?\]?[^\s\];|&<>]*\]/
 
 // The words a brace list spells, nested lists included (`{git,{push,x}}` → `git push x`), for up to
 // 64 of them; null for a word with no comma list. One pass pairs the braces, so the reading is linear.
+// The result's `truncated` is true when the cap cut words off, so a caller cannot trust what is missing.
 const MAX_BRACE_WORDS = 64
 const MAX_BRACE_NESTING = 16
 
@@ -2728,6 +2731,7 @@ function braceWords(word) {
   if (![...commasOf.keys()].some(isList)) return null
   // The commas of a list are the ones its own braces hold, not a nested list's.
   const listCommas = (i) => commasOf.get(i).filter((k) => k < closeOf.get(i))
+  let truncated = false
   const expand = (start, end, depth) => {
     if (depth > MAX_BRACE_NESTING) throw new Error('brace lists nested too deep')
     let out = ['']
@@ -2737,10 +2741,15 @@ function braceWords(word) {
         const parts = []
         let from = i + 1
         for (const k of [...listCommas(i), closeOf.get(i)]) {
-          for (const part of expand(from, k, depth + 1)) if (parts.length < MAX_BRACE_WORDS) parts.push(part)
+          for (const part of expand(from, k, depth + 1)) {
+            if (parts.length < MAX_BRACE_WORDS) parts.push(part)
+            else truncated = true
+          }
           from = k + 1
         }
-        out = out.flatMap((head) => parts.map((part) => head + part)).slice(0, MAX_BRACE_WORDS)
+        out = out.flatMap((head) => parts.map((part) => head + part))
+        if (out.length > MAX_BRACE_WORDS) truncated = true
+        out = out.slice(0, MAX_BRACE_WORDS)
         i = closeOf.get(i) + 1
       } else {
         let j = i + 1
@@ -2752,13 +2761,31 @@ function braceWords(word) {
     }
     return out
   }
-  return expand(0, word.length, 0).flatMap((spelled) => spelled.split(/\s+/).filter(Boolean)).slice(0, MAX_BRACE_WORDS)
+  // An empty word a list spells is dropped, as the shell drops it (`{git,,push}` runs `git push`).
+  const spelled = expand(0, word.length, 0).flatMap((each) => each.split(/[\s\u0002]+/).filter(Boolean))
+  if (spelled.length > MAX_BRACE_WORDS) truncated = true
+  return Object.assign(spelled.slice(0, MAX_BRACE_WORDS), { truncated })
 }
 
+// The words a word becomes where an `${IFS}` or a blank splits it. A word with neither stays whole,
+// even an empty one (`-C ''`), since it is still an argument.
+function splitAtIfs(word) {
+  return /[\s\u0002]/.test(word) ? word.split(/[\s\u0002]+/).filter(Boolean) : [word]
+}
+
+// `${IFS}` splits a word where it stands (`gi?${IFS}pus?`). An operator form (`${IFS:0:0}`,
+// `${IFS:+git}`) may instead be empty or any text, so the command is read a second time with it as `*`.
+const IFS_PLAIN = /\$\{IFS\}|\$IFS(?![A-Za-z0-9_])/g
+const IFS_OPERATOR = /\$\{IFS[^A-Za-z0-9_}][^}]*\}/g
+
 function globbedGitPushIn(text) {
-  // `${IFS}` and its expansions (`${IFS:0:1}`) split a word where they stand (`gi?${IFS}pus?`).
-  const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '')
-    .replace(/\$\{IFS(?:[^A-Za-z0-9_}][^}]*)?\}|\$IFS(?![A-Za-z0-9_])/g, ' ')))
+  const marked = text.replace(IFS_PLAIN, IFS_MARK)
+  return globbedGitPushRead(marked.replace(IFS_OPERATOR, IFS_MARK))
+    ?? (/\$\{IFS[^A-Za-z0-9_}]/.test(text) ? globbedGitPushRead(marked.replace(IFS_OPERATOR, '*')) : null)
+}
+
+function globbedGitPushRead(text) {
+  const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '')))
   const commands = [[]]
   let word = ''
   let depth = 0
@@ -2819,19 +2846,27 @@ function globbedGitPushIn(text) {
   }
   endWord()
   for (const all of commands) {
-    const named = all[0] === 'function' ? all.slice(2) : all
-    const found = spelledGitPush(named, new Set())
+    const named = (all[0] === 'function' ? all.slice(2) : all)
+    const found = spelledGitPush(named.flatMap((word) => splitAtIfs(word)), new Set())
     if (found) return found
     // A brace list in command position or behind a runner spells the words it runs
     // (`{git,push,origin,main}`, `find . -exec {git,push} \;`).
     const first = programIndex(named)
     const words = []
     const braced = new Set()
+    let unreadable = null
     named.forEach((word, g) => {
       const spelled = (g === first || (word.includes('{') && followsRunner(named, g))) && braceWords(word)
-      if (!spelled) return void words.push(word)
+      if (!spelled) return void words.push(...splitAtIfs(word))
+      // Words cut off by the cap, or a parameter the shell may drop or fill (`{git,$x,push}`), leave a
+      // list that may spell git unreadable.
+      if ((spelled.truncated || /[$`]/.test(word))
+        && spelled.some((part) => path.basename(part) === 'git' || mayExpandTo(part, 'git') || /[$`]/.test(part))) {
+        unreadable ??= word
+      }
       for (const part of spelled) braced.add(words.push(part) - 1)
     })
+    if (unreadable) return unreadable
     if (braced.size) {
       const inBraces = spelledGitPush(words, braced)
       if (inBraces) return inBraces
