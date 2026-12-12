@@ -80,9 +80,11 @@ and `push`. A program word the shell can turn into `git` (`gi?`, zsh `=git`) or 
 turn into `push` (`pus?`, `pu[s]h`, zsh `pu(sh|ll)`, `^pull`) is matched by `mayExpandTo`. Two
 readers use it. `mayPush` counts an unquoted such word as an unread push. `globbedGitPush` reads the
 raw text, because the command readers split a zsh glob group at its parenthesis and drop which part
-of a word was quoted. `unquotedShellText` first takes the quoting away: quoted text keeps its
-letters, digits, and dots, joined to its word (`"pu"[s]h` globs, `'pus?'` does not), and a `$(…)`
-inside double quotes stays code. The reader then splits commands at newlines, `;`, `&`, `|`,
+of a word was quoted. `unquotedShellText` first takes the quoting away: quoted text stays joined to
+its word with each glob or shell metacharacter turned into a plain `x` (`"pu"[s]h` globs, `'pus?'`
+does not, `'-C'` stays an option), `$'…'` honours its escapes, and a `$(…)` inside double quotes
+stays code. Heredoc bodies are read apart from the code after them, so an apostrophe in a body
+cannot hide that code. The reader then splits commands at newlines, `;`, `&`, `|`,
 command and process substitutions (`$(…)`, `<(…)`, zsh `=(…)`), function definitions, and case
 patterns, and drops a redirect's target (`>log gi? push`, `>'@' gi? push`, `{fd}>log gi? push`). A
 spelled git word counts only as the program or right after a program that runs its arguments
@@ -90,8 +92,8 @@ spelled git word counts only as the program or right after a program that runs i
 `ls src/* lib/*` is not a push; a literal `git` counts anywhere except in what an inert program such
 as `echo` prints. Either way the command gets the unread-push refusal. The quick keyword gate in
 `decide` sends a command to the full check when `globbedGitPush` finds one, reading the command as
-written and again with each quoted string as a command of its own, so a `sh -c 'git pus?'` gets
-there too. A spelled git word behind a program that is not in `COMMAND_RUNNERS` is not found.
+written, with each quoted string as a command of its own, and with the quotes deleted, so a script
+string such as `sh -c 'git pus?'` or `sh -c "git 'pu'[s]h"` gets there too. A spelled git word behind a program that is not in `COMMAND_RUNNERS` is not found.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is

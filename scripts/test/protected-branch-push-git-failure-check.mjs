@@ -582,6 +582,12 @@ for (const command of [
   "case x in (x) g''i? push origin main;; esac",
   "coproc N { gi? push origin main; }",
   "echo ${x:-(}; git pu''s? origin main",
+  "echo $'it\\'s' ; git \"pu\"[s]h origin main",
+  "git pu$'s'? origin main",
+  "cat <<EOF\nit's\nEOF\ngit \"pu\"[s]h origin main",
+  "git '-C' . pus? origin main",
+  "'/usr/bin/git' pus? origin main",
+  "sh -c \"git 'pu'[s]h origin main\"",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -609,6 +615,9 @@ for (const command of [
   "f() { ls *; }; f",
   "case $x in (a) ls p* ;; esac",
   "x=\"it's\"; ls g* p*",
+  "git $'pus?'",
+  "cat > notes.md <<EOF\nrun git pus? later\nEOF",
+  "echo $'a\\'b' && ls g* p*",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
@@ -619,6 +628,7 @@ for (const command of [
   `ls ${"*".repeat(200)}z`,
   `ls ${"-n * ".repeat(10000)}`,
   `cat > notes.md <<EOF\n${"~".repeat(5000)}\nEOF`,
+  `ls ${"-/git ".repeat(20000)}`,
 ]) {
   const started = Date.now();
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command.slice(0, 20)}…`);

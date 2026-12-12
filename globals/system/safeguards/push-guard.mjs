@@ -2535,13 +2535,14 @@ const RUNNERS_WITH_ARGUMENT = new Set(['flock', 'taskset', 'coproc'])
 // is dropped from a word that has other text (`pu''sh` reads as `push`).
 const EMPTY_QUOTE = '\u0001'
 
-// The text with its quoting taken away the way globbedGitPush reads it. Quoted and escaped text keeps
-// only its letters, digits, and dots, joined to its word (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is
-// the text `pus`; `'5'` stays `5`). A `$(…)` or backtick inside double quotes is code, so it is kept
+// The text with its quoting taken away the way globbedGitPush reads it. Quoted and escaped text stays
+// joined to its word, with each glob or shell metacharacter in it turned into a plain `x`
+// (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is the text `pusx`; `'-C'` and `'/usr/bin/git'` keep
+// their meaning). `$'…'` honours its backslash escapes, and `$"…"` reads as `"…"`. A `$(…)` or backtick inside double quotes is code, so it is kept
 // as code. A `${…}` is kept whole, without its parentheses. Approximate: it is read only for git and
 // push words.
 function unquotedShellText(text) {
-  const reduce = (quoted) => quoted.replace(/[^A-Za-z0-9.]/g, '')
+  const reduce = (quoted) => quoted.replace(/[*?[\]{}()^~#|&;<>=!@+$`'"\\\s]/g, 'x')
   let i = 0
   const parameter = () => {
     const close = text.indexOf('}', i)
@@ -2558,7 +2559,20 @@ function unquotedShellText(text) {
       const ch = text[i]
       if (end === '`' && ch === '`') break
       if (end === ')' && ch === ')' && parens === 0) break
-      if (ch === "'") {
+      if (ch === '$' && text[i + 1] === "'") {
+        // An ANSI-C string: a backslash escapes the next character, `\'` included.
+        let content = ''
+        i += 2
+        while (i < text.length && text[i] !== "'") {
+          content += text[i] === '\\' ? (text[i + 1] ?? '') : text[i]
+          i += text[i] === '\\' ? 2 : 1
+        }
+        out += reduce(content) || EMPTY_QUOTE
+        i += 1
+      } else if (ch === '$' && text[i + 1] === '"') {
+        i += 2
+        out += doubleQuoted()
+      } else if (ch === "'") {
         const close = text.indexOf("'", i + 1)
         const stop = close === -1 ? text.length : close
         out += reduce(text.slice(i + 1, stop)) || EMPTY_QUOTE
@@ -2627,7 +2641,15 @@ function unquotedShellText(text) {
 // right after a program that runs its arguments (`xargs -n 1`, `timeout 5`, `find -exec`, `coproc`),
 // so `ls g* p*` is not a push. A literal `git` counts anywhere except as text an inert program prints
 // (`echo git pus?`).
+//
+// A heredoc body is read apart from the code after it: an apostrophe in a body would otherwise
+// open a quote that hides that code. The code is read without any body, then with the bodies a
+// shell may run kept (`sh <<EOF`).
 function globbedGitPush(text) {
+  return globbedGitPushIn(withoutHeredocBodies(text, true)) ?? globbedGitPushIn(withoutHeredocBodies(text))
+}
+
+function globbedGitPushIn(text) {
   const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '')))
   const commands = [[]]
   let word = ''
@@ -2688,6 +2710,7 @@ function globbedGitPush(text) {
     const p = programIndex(words)
     const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
     for (let g = 0; g < words.length; g += 1) {
+      if (words[g].startsWith('-')) continue
       const literal = path.basename(words[g]) === 'git'
       if (literal ? inert && g !== p : !(mayExpandTo(words[g], 'git') && (g === p || followsRunner(words, g)))) continue
       let k = g + 1
@@ -3003,12 +3026,13 @@ function decide(request, requestContext) {
   // check also reads the text with its commas kept.
   // Every provider's CLI is a keyword, so a second host's commands reach the checks too. A word the
   // shell can turn into `git` or `push` in a git command (`git pus?`, zsh `=git push`) is one as well,
-  // read once as written and once with each quoted string as a command of its own, which finds
-  // one in a script string (`sh -c '…'`).
+  // read as written, with each quoted string as a command of its own, and with the quotes deleted;
+  // the last two find one in a script string (`sh -c 'git pus?'`, `sh -c "git 'pu'[s]h"`).
   if (request.kind !== 'shell' || typeof command !== 'string'
     || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
       || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command)
-      || globbedGitPush(command) || globbedGitPush(command.replace(/['"]/g, ' ; ')))) return null
+      || globbedGitPush(command) || globbedGitPush(command.replace(/['"]/g, ' ; '))
+      || globbedGitPush(command.replace(/['"\\]/g, '')))) return null
 
   // Every walk reads the command without the heredoc bodies that are plainly data.
   const text = withoutHeredocBodies(command)
