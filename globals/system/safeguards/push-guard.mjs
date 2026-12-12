@@ -2719,7 +2719,11 @@ function braceWords(word) {
   const commasOf = new Map()
   const open = []
   for (let i = 0; i < word.length; i += 1) {
-    if (word[i] === '{') open.push(i)
+    if (word[i] === '$' && word[i + 1] === '{') {
+      // A parameter's braces are no list (`${x//,/ }`).
+      const close = word.indexOf('}', i)
+      i = close === -1 ? word.length : close
+    } else if (word[i] === '{') open.push(i)
     else if (word[i] === '}' && open.length) closeOf.set(open.pop(), i)
     else if (word[i] === ',' && open.length) {
       const at = open[open.length - 1]
@@ -2776,7 +2780,7 @@ function splitAtIfs(word) {
 // `${IFS}` splits a word where it stands (`gi?${IFS}pus?`). An operator form (`${IFS:0:0}`,
 // `${IFS:+git}`) may instead be empty or any text, so the command is read a second time with it as `*`.
 const IFS_PLAIN = /\$\{IFS\}|\$IFS(?![A-Za-z0-9_])/g
-const IFS_OPERATOR = /\$\{IFS[^A-Za-z0-9_}][^}]*\}/g
+const IFS_OPERATOR = /\$\{IFS[^A-Za-z0-9_}][^}]{0,256}\}/g // bounded, so an unclosed run stays linear
 
 function globbedGitPushIn(text) {
   const marked = text.replace(IFS_PLAIN, IFS_MARK)
@@ -2847,16 +2851,30 @@ function globbedGitPushRead(text) {
   endWord()
   for (const all of commands) {
     const named = (all[0] === 'function' ? all.slice(2) : all)
-    const found = spelledGitPush(named.flatMap((word) => splitAtIfs(word)), new Set())
+    // A literal `git push` that `${IFS}` splits out of one word (`git${IFS}push`) counts: the command
+    // readers see only the one word.
+    const split = []
+    const fromIfs = new Set()
+    for (const word of named) {
+      const parts = splitAtIfs(word)
+      for (const part of parts) {
+        const at = split.push(part) - 1
+        if (parts.length > 1 || word.includes(IFS_MARK)) fromIfs.add(at)
+      }
+    }
+    const found = spelledGitPush(split, fromIfs)
     if (found) return found
     // A brace list in command position or behind a runner spells the words it runs
     // (`{git,push,origin,main}`, `find . -exec {git,push} \;`).
-    const first = programIndex(named)
+    // The program and runners are found on words `${IFS}` has split (`env${IFS}X=1 {git,push}`); a
+    // brace word stays whole until its list is read.
+    const listed = named.flatMap((word) => (word.includes('{') ? [word] : splitAtIfs(word)))
+    const first = programIndex(listed)
     const words = []
     const braced = new Set()
     let unreadable = null
-    named.forEach((word, g) => {
-      const spelled = (g === first || (word.includes('{') && followsRunner(named, g))) && braceWords(word)
+    listed.forEach((word, g) => {
+      const spelled = (g === first || (word.includes('{') && followsRunner(listed, g))) && braceWords(word)
       if (!spelled) return void words.push(...splitAtIfs(word))
       // Words cut off by the cap, or a parameter the shell may drop or fill (`{git,$x,push}`), leave a
       // list that may spell git unreadable.
@@ -2878,6 +2896,9 @@ function globbedGitPushRead(text) {
 // The first `git <subcommand>` in one command's words that the shell can turn into a push it does
 // not spell out. `braced` holds the indexes of words a brace list spelled: a literal `git push` among
 // them counts too, because the command readers see only the brace word.
+// A glob word with zsh's `N` qualifier: `x*(N)`, `x*(#qN)`, `x*(.N)`.
+const NULL_GLOB = /\((?:#q)?[^()]*N[^()]*\)$/
+
 function spelledGitPush(words, braced) {
   const p = programIndex(words)
   const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
@@ -2886,9 +2907,15 @@ function spelledGitPush(words, braced) {
     const literal = path.basename(words[g]) === 'git'
     if (literal ? inert && g !== p : !(mayExpandTo(words[g], 'git') && (g === p || followsRunner(words, g)))) continue
     let k = g + 1
-    while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
+    // zsh's null-glob qualifier (`zzq*(N)`) removes a word that matches nothing, which can bring the
+    // next word into the subcommand's place.
+    let removable = false
+    while (words[k]?.startsWith('-') || NULL_GLOB.test(words[k] ?? '')) {
+      if (!words[k].startsWith('-')) removable = true
+      k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
+    }
     const subcommand = words[k] ?? ''
-    if (subcommand === 'push' ? !literal || braced.has(g) || braced.has(k) : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
+    if (subcommand === 'push' ? !literal || removable || braced.has(g) || braced.has(k) : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
     g = Math.max(g, k - 1) // the git options and their values are not program words
   }
   return null
