@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: Review is complete at 964b5d93; the owner approves that commit in /plan-review, then merges PR 149 and runs /plan-close.
+next_action: Approved at 964b5d93; merge PR 149 on GitHub, then run /plan-close on this plan.
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
@@ -668,6 +668,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Review pass 19 (a302055a): a `roborepo` command that is not RoboRepo's got advice to open the portal from its folder (`/usr`, `~/.local`), and the folder to open came last, past the banner's 200-character cut — fixed in review (964b5d93), with tests of the command link and the portal banner
 
 ### Verification
+
+- Approval: the owner replied "Approve 964b5d93" in the review session, 2026-12-12
 
 - CI: green at 964b5d93 (ubuntu, macos, windows-installer)
 - Review: Validator pass 20 at 964b5d93 is clean: 0 blocking, 0 actionable, 2 notes (fresh-context subagent)
