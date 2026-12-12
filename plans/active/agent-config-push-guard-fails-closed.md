@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: "Run /plan-review: the plain-push rule is built and validated (clean on pass 7); its Validator should cover the review fixes at 1668dbbb, which were made after validation."
+next_action: "Validate the globbed git/push word refusal (added 2026-12-12), push, and resubmit for /plan-review."
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -318,6 +318,8 @@ the bundle. `isForceOption` already reads `-f` that way.
 - [x] Make a `git push` word list that is not plain ask even where the reading returns no answer
 - [x] Add the plain-push cases under Validation, and change the expectations that move from allow to ask
 - [x] Update the docs under Documentation impact for the plain-push rule
+- [x] Refuse a `git` program word or `push` subcommand word the shell can fill in (`git pus?`,
+      `gi? push`, zsh `git pu(sh|ll)` and `=git push`) as an unread push, with cases and docs
 
 ## Validation
 
@@ -344,6 +346,8 @@ a slow or failing Git put a fake `git` first on `PATH`.
 | Working Git | `git push --set-up origin topic`, `git push -qu origin topic`, `git push -o 'title=[WIP]' origin topic`, `git push --push-option='title=a?' origin topic`, `git push -o --force origin topic`, `git push origin 'topic'` | ask, naming the word that is not plain |
 | Working Git | Every bypass in `## Review` → `### Findings`, and `git push -o &>/dev/null -o --all origin` | ask or deny, never allow or defer |
 | Working Git | `git push --force-w origin topic`, `git push origin main` | deny, as today |
+| Working Git | `git pus? --no-verify --all origin`, `git pu[s]h …`, `git pu(sh|ll) …`, `git p* origin main`, `gi? push …`, `=git push …`, `/usr/bin/gi? push …` | deny (unread push) |
+| Working Git | `git sta?`, `git l?g`, `git add *.js` | defer, as today |
 
 The sleeping fake makes each case cost the full 3 seconds. Keep those cases few, and use the
 Nth-read fake, which fails at once, for coverage.
@@ -440,6 +444,13 @@ None.
   Alternatives: keep them, or allow them except first and after `:`. Under zsh with `extendedglob`
   both are glob operators anywhere in a word (`ma^x` can become `main`), and no workflow push needs
   them; the rule's point is that a plain word cannot be misread.
+- 2026-12-12 (user decision): A `git` or `push` word the shell can fill in is refused as an unread
+  push, and this joins this plan rather than a separate one. Validation found it outside the plan's
+  first scope (same on main): `git pus? --no-verify --all origin`, with a file named `push` present,
+  moved `main` past an always-refusing pre-push hook, and zsh `=git push …` needs no file. It is the
+  same goal (a push the guard cannot read is never silent), and it reuses this branch's word flags.
+  The matcher errs toward yes: any glob part may match anything, so an unusual spelling of an
+  unrelated subcommand (`git p*`) is refused too. The plan returned to active for this change.
 - 2026-12-11: On Codex, a push that is not plain is denied (Codex turns every ask into a deny). The
   permission-request check `git push origin "feat"` moves from defer to deny accordingly; this follows
   from the plain-push rule and the Context table, so it was not escalated.
