@@ -129,9 +129,10 @@ try {
   // --- shell.create.before: environment and the minimizer, past a failing hook ---------------
   {
     const { create } = await shell(plugin(), "npm run lint", { effect: "allow" });
-    assert.equal(create.command, "npm run lint 2>&1 | tail -n 120", "the minimizer rewrites the command, after a failing hook is skipped");
+    // The rewrite's exact text is the minimizer's own (its check pins it); here it only has to be applied.
+    assert.match(create.command, /^\{ npm run lint; echo "__rr_exit=\$\?"; \} 2>&1 \| /, "the minimizer rewrites the command, after a failing hook is skipped");
     assert.equal(create.env.GIT_CONFIG_KEY_0, "core.hooksPath", "the agent shell gets the backstop variables");
-    await assert.rejects(plugin()["shell.create.before"]({ command: "vitest --watch", cwd: work, env: {} }), /watch, verbose, or debug/, "a minimizer deny stops the command");
+    await assert.rejects(plugin()["shell.create.before"]({ command: "vitest --watch", cwd: work, env: {} }), /--watch, --verbose and --debug are blocked/, "a minimizer deny stops the command");
   }
 
   // --- core answers -----------------------------------------------------------------------------
