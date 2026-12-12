@@ -33,6 +33,8 @@ const gitEnv = {
 for (const key of Object.keys(gitEnv)) {
   if (/^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(key)) delete gitEnv[key];
 }
+// An inherited GIT_CONFIG would take the fixtures' unscoped `git config` writes.
+delete gitEnv.GIT_CONFIG;
 // Repository-location overrides from a caller (a hook, or Git running this check) would point fixture
 // Git at the caller's repository or index.
 for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"]) {
@@ -248,6 +250,12 @@ for (const command of ["rm f", "git merge side", "git switch side"]) {
 }
 // A Git that is missing from PATH cannot read the branch either.
 assert.equal(decide("rm f", { env: { PATH: noGitDir } }), "ask", "missing Git asks");
+// A `.git` file whose Git folder name ends in a space still marks a repository, as Git reads it.
+const spacedGitdir = path.join(tmp, "spaced-gitdir");
+fs.mkdirSync(path.join(tmp, "separate-git "), { recursive: true });
+fs.mkdirSync(spacedGitdir);
+fs.writeFileSync(path.join(spacedGitdir, ".git"), `gitdir: ${path.join(tmp, "separate-git ")}\n`);
+assert.equal(decide("git merge side", { cwd: spacedGitdir, env: { PATH: noGitDir } }), "ask", "a gitdir ending in a space is a repository");
 // A repository owned by another user: Git refuses to read it. Git's own test switch gives the real
 // error without changing a folder's owner, which needs root.
 const dubious = answer(`rm ${path.join(onMain, "x")}`, { env: { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" } });
@@ -461,6 +469,9 @@ for (const [command, word] of [
   ["git push --push-option='title=a?' origin topic", "--push-option=title=a?"],
   ["git push -o --force origin topic", "--force"],
   ["git push origin 'topic'", "topic"],
+  // The program and subcommand words count too.
+  ['git "push" origin topic', "push"],
+  ["\\git push origin topic", "git"],
   // zsh with `extendedglob` reads `^` and `~` as glob operators.
   ["git push origin ^x", "^x"],
   ["git push origin HEAD~1:topic", "HEAD~1:topic"],

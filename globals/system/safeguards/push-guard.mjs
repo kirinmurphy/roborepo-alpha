@@ -588,11 +588,13 @@ function inRepository(cwd) {
 }
 
 // Whether the folder a `.git` file names (`gitdir: <path>`, relative to the file's folder) exists. A
-// file that names none counts as existing, so an unreadable one still stops the command.
+// file that names none counts as existing, so an unreadable one still stops the command. As Git does,
+// only the line ending is removed: a folder name can end in a space.
 function gitfileTargetExists(dir, dotGit) {
   let target
   try {
-    target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'))?.[1]
+    const line = fs.readFileSync(dotGit, 'utf8').split('\n')[0].replace(/\r$/, '')
+    target = line.startsWith('gitdir: ') ? line.slice('gitdir: '.length) : null
   } catch {
     return true
   }
@@ -2070,7 +2072,9 @@ function classifyCommand(text, startCwd) {
     while (last > j + 1 && words[last - 1] === ')' && !words.quoted[last - 1]) last -= 1
     const kept = words.map((_, k) => k).filter((k) => k > j && k < last)
     const pick = (list) => kept.map((k) => list[k])
-    const notPlain = notPlainPushWord(pick(words), { expands: pick(words.expands), redirects: pick(words.redirects), quoted: pick(words.quoted) })
+    // `git`, its global options, and `push` must be literal too: `git "push"` is no plain push.
+    const quotedPrefix = words.slice(i, j + 1).find((_, k) => words.quoted[i + k] || words.expands[i + k])
+    const notPlain = quotedPrefix ?? notPlainPushWord(pick(words), { expands: pick(words.expands), redirects: pick(words.redirects), quoted: pick(words.quoted) })
     if (notPlain !== null && pushResult?.decision !== 'deny' && pushResult?.decision !== 'ask') {
       onlyVerifiedPushes = false
       result = stricter(result, notPlainPush(notPlain))
