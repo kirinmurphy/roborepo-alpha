@@ -86,10 +86,10 @@ temporary folder while it runs.
    each with **Restore**.
 3. **Add a folder to find more repos** — a folder picker. Where the portal can show one, your
    computer's own folder window opens at once, at your home folder the first time; **Choose
-   Another Folder…** opens it again. Where it can't, the picker browses in the page from your
-   home folder, and the folder in view is the one added. Then each added folder with its state, kind, repository
-   count, and **Refresh**, **Disable**, and **Remove**. **How folder scanning works** explains the
-   walk.
+   Folder…** (**Choose Another Folder…** once one is chosen) opens it again. Where it can't, the
+   picker browses in the page from your home folder, and the folder in view is the one added. Then
+   each added folder with its state, kind, repository count, and **Refresh**, **Disable**, and
+   **Remove**. **How folder scanning works** explains the walk.
 
 A path RoboRepo can read is classified for you: a folder with `.git` is a repository,
 any other folder is a folder of repositories. A path that is missing or unreadable when you add it
