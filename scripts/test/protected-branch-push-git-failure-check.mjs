@@ -573,6 +573,15 @@ for (const command of [
   "cat =(git pus? origin main)",
   "{fd}>log gi? push origin main",
   "coproc gi? push origin main",
+  "git -C '' pus? origin main",
+  "echo \"$(git pu''s? origin main)\"",
+  "x=\"`g''i? push origin main`\"",
+  "timeout '5' gi? push origin main",
+  "f() { g''i? push origin main; }; f",
+  "function f { g''i? push origin main; }; f",
+  "case x in (x) g''i? push origin main;; esac",
+  "coproc N { gi? push origin main; }",
+  "echo ${x:-(}; git pu''s? origin main",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -596,6 +605,10 @@ for (const command of [
   "flock /tmp/l cp g* p*",
   "diff <(ls) <(ls p*)",
   "make 2>&1 | tee build.log",
+  'x="$(git status)"; echo "$x"',
+  "f() { ls *; }; f",
+  "case $x in (a) ls p* ;; esac",
+  "x=\"it's\"; ls g* p*",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }

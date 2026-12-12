@@ -2526,35 +2526,115 @@ const RUNNER_VALUE_OPTIONS = new Set([
   ...XARGS_VALUE_OPTIONS, ...Object.values(WRAPPER_VALUE_OPTIONS).flatMap((set) => [...set]),
   '-s', '--signal', '-k', '--kill-after', '-c', '--class', '--classdata', '--cpu-list', '-w', '--timeout', '-E', '--conflict-exit-code',
 ])
-// Runners that take one positional argument before the command: `flock <file>`, `taskset <mask>`.
-const RUNNERS_WITH_ARGUMENT = new Set(['flock', 'taskset'])
+// Runners that take one positional argument before the command: `flock <file>`, `taskset <mask>`,
+// `coproc <name>`.
+const RUNNERS_WITH_ARGUMENT = new Set(['flock', 'taskset', 'coproc'])
+
+// Stands for quoted text with nothing left once reduced (`''`, `'@'`, `\ `): it keeps a word a word,
+// so a redirect to `'@'` still has a target and `git -C '' pus?` still has its `''` argument, and it
+// is dropped from a word that has other text (`pu''sh` reads as `push`).
+const EMPTY_QUOTE = '\u0001'
+
+// The text with its quoting taken away the way globbedGitPush reads it. Quoted and escaped text keeps
+// only its letters, digits, and dots, joined to its word (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is
+// the text `pus`; `'5'` stays `5`). A `$(…)` or backtick inside double quotes is code, so it is kept
+// as code. A `${…}` is kept whole, without its parentheses. Approximate: it is read only for git and
+// push words.
+function unquotedShellText(text) {
+  const reduce = (quoted) => quoted.replace(/[^A-Za-z0-9.]/g, '')
+  let i = 0
+  const parameter = () => {
+    const close = text.indexOf('}', i)
+    const end = close === -1 ? text.length : close + 1
+    const out = text.slice(i, end).replace(/[()]/g, '')
+    i = end
+    return out
+  }
+  // Reads code until `end` (`)` or a backtick; null for the whole text).
+  const code = (end) => {
+    let out = ''
+    let parens = 0
+    while (i < text.length) {
+      const ch = text[i]
+      if (end === '`' && ch === '`') break
+      if (end === ')' && ch === ')' && parens === 0) break
+      if (ch === "'") {
+        const close = text.indexOf("'", i + 1)
+        const stop = close === -1 ? text.length : close
+        out += reduce(text.slice(i + 1, stop)) || EMPTY_QUOTE
+        i = stop + 1
+      } else if (ch === '\\') {
+        out += reduce(text[i + 1] ?? '') || EMPTY_QUOTE
+        i += 2
+      } else if (ch === '"') {
+        i += 1
+        out += doubleQuoted()
+      } else if (ch === '$' && text[i + 1] === '{') out += parameter()
+      else {
+        if (ch === '(') parens += 1
+        if (ch === ')') parens -= 1
+        out += ch
+        i += 1
+      }
+    }
+    return out
+  }
+  const doubleQuoted = () => {
+    let out = ''
+    let run = ''
+    const flush = () => {
+      out += reduce(run)
+      run = ''
+    }
+    while (i < text.length && text[i] !== '"') {
+      const ch = text[i]
+      if (ch === '\\') {
+        run += text[i + 1] ?? ''
+        i += 2
+      } else if ((ch === '$' && text[i + 1] === '(') || ch === '`') {
+        flush()
+        const open = ch === '$' ? '$(' : '`'
+        const close = ch === '$' ? ')' : '`'
+        i += open.length
+        out += `${open}${code(close)}${close}`
+        i += 1
+      } else if (ch === '$' && text[i + 1] === '{') {
+        flush()
+        out += parameter()
+      } else {
+        run += ch
+        i += 1
+      }
+    }
+    i += 1
+    flush()
+    return out || EMPTY_QUOTE
+  }
+  return code(null)
+}
 
 // The first `git <subcommand>` in `text` that the shell can turn into a push it does not spell out,
 // or null: a subcommand word such as `pus?`, `pu[s]h`, or zsh `pu(sh|ll)`, or a program word such as
 // `gi?` or zsh `=git` followed by `push`.
 //
 // The command readers split a zsh glob group at its parenthesis and bar, and drop which part of a
-// word was quoted, so this reads the raw text. Quoted and escaped text keeps only its letters, joined
-// to its word (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is the text `pus`). Commands end at a newline,
-// `;`, `&`, `|`, `$(`, `<(`, `>(`, zsh `=(`, a backtick, or a parenthesis outside a word's own glob group;
-// words end at blanks and at a redirect, whose target is dropped (`>log gi? push`).
+// word was quoted, so this reads the raw text, unquoted by unquotedShellText. Commands end at a
+// newline, `;`, `&`, `|`, `$(`, `<(`, `>(`, zsh `=(`, a backtick, a parenthesis outside a word's own
+// glob group, a function's `name()`, and a case pattern's `(…)`. Words end at blanks and at a
+// redirect, whose target is dropped (`>log gi? push`).
 //
-// A spelled git word counts only where it runs: as the program, or right after a program that runs
-// its arguments (`xargs -n 1`, `timeout 5`, `find -exec`), so `ls g* p*` is not a push. A literal
-// `git` counts anywhere except as text an inert program prints (`echo git pus?`).
-// Stands for quoted text with no letters (`''`, `'@'`, `\ `): it keeps a word a word, so a redirect
-// to `'@'` still has a target, and is dropped from the word itself (`pu''sh` reads as `push`).
-const EMPTY_QUOTE = '\u0001'
+// A spelled git word counts only where it runs: as the program (past `function name` and `{`), or
+// right after a program that runs its arguments (`xargs -n 1`, `timeout 5`, `find -exec`, `coproc`),
+// so `ls g* p*` is not a push. A literal `git` counts anywhere except as text an inert program prints
+// (`echo git pus?`).
 function globbedGitPush(text) {
-  const plain = withoutComments(text.replace(/\\\n/g, ''))
-    .replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, (quoted) => quoted.replace(/[^A-Za-z0-9._/-]/g, '').replace(/[^A-Za-z]/g, 'x') || EMPTY_QUOTE)
+  const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '')))
   const commands = [[]]
   let word = ''
   let depth = 0
   let target = false // the next word is a redirect's target, not an argument
   const endWord = () => {
-    const text = word.replaceAll(EMPTY_QUOTE, '')
-    if (text && !target) commands.at(-1).push(text)
+    if (word && !target) commands.at(-1).push(word.replaceAll(EMPTY_QUOTE, ''))
     if (word) target = false
     word = ''
     depth = 0
@@ -2566,13 +2646,23 @@ function globbedGitPush(text) {
   }
   for (let i = 0; i < plain.length; i += 1) {
     const ch = plain[i]
-    if (ch === '(' && word === '' && commands.at(-1).length === 0) endCommand()
+    const startsCommand = word === '' && (commands.at(-1).length === 0 || commands.at(-1).at(-1) === 'in')
+    if (ch === '(' && startsCommand) endCommand() // a subshell, or a case pattern's `(`
     else if (ch === '(' && word === '=' && depth === 0) {
       word = ''
       endCommand() // zsh's process substitution, `=(…)`
-    }    else if ((ch === '$' && plain[i + 1] === '(') || ch === '`') {
+    } else if ((ch === '$' && plain[i + 1] === '(') || ch === '`') {
       endCommand()
       if (ch === '$') i += 1
+    } else if (ch === '$' && plain[i + 1] === '{') {
+      const close = plain.indexOf('}', i)
+      const end = close === -1 ? plain.length - 1 : close
+      word += plain.slice(i, end + 1)
+      i = end
+    } else if (ch === '(' && depth === 0 && plain[i + 1] === ')' && /^[\w.:-]+$/.test(word)) {
+      word = ''
+      endCommand() // a function definition, `name()`
+      i += 1
     } else if (ch === '(') {
       depth += 1
       word += ch
@@ -2593,7 +2683,8 @@ function globbedGitPush(text) {
     else word += ch
   }
   endWord()
-  for (const words of commands) {
+  for (const all of commands) {
+    const words = all[0] === 'function' ? all.slice(2) : all
     const p = programIndex(words)
     const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
     for (let g = 0; g < words.length; g += 1) {
@@ -2609,15 +2700,15 @@ function globbedGitPush(text) {
 }
 
 // Whether the word at `g` is the command a runner runs: the nearest word before it, past options,
-// their values, counts or durations (`xargs -n 1`, `timeout 5s`), and the one argument `flock` and
-// `taskset` take, is a runner. The walk stops after a few words: a runner's own arguments are few.
+// their values, counts or durations (`xargs -n 1`, `timeout 5s`), a `{` (`coproc { … }`), and the
+// one argument `flock`, `taskset`, and `coproc` take, is a runner. The walk stops after a few words: a runner's own arguments are few.
 function followsRunner(words, g) {
   let positional = false
   for (let k = g - 1, steps = 0; k >= 0 && steps < 12; steps += 1) {
     const name = path.basename(words[k])
     if (COMMAND_RUNNERS.has(name)) return !positional || RUNNERS_WITH_ARGUMENT.has(name)
     if (k > 0 && RUNNER_VALUE_OPTIONS.has(words[k - 1])) k -= 2
-    else if (words[k].startsWith('-') || /^\d+(\.\d+)?[smhd]?$/.test(words[k])) k -= 1
+    else if (words[k].startsWith('-') || words[k] === '{' || /^\d+(\.\d+)?[smhd]?$/.test(words[k])) k -= 1
     else if (!positional) {
       positional = true
       k -= 1
