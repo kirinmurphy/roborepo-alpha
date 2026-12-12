@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: Validator pass and CI at 633d01e6, review request, then the owner's approval
+next_action: /plan-review continues: CI at fe6bbc2c, then the owner's approval
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
@@ -657,6 +657,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Review pass 11 (babef691): an atomic swap of a parent folder for a link to `~/.aws` let the open reach the secret while the path checks saw the repo's file (about 0.14% of reads) — fixed in review (8c8c180a): every check runs on where the open file is, from the system (macOS `O_NOFOLLOW_ANY` on the resolved path, Linux `/proc/self/fd`); Windows keeps the narrower re-resolve guard, documented
 - [x] Review pass 12 (8c8c180a): the repo root's location was resolved from its name once, so swapping the repo folder with a link to another git repo widened "inside the repo" (3 leaks in 80,000 reads) — fixed in review (4e56c7e6): the child enters the repo folder once, follows links by hand refusing any that lead out, and opens relative to that folder with the system confirming no link was swapped in; a file must have exactly one name on disk
 - [x] Review pass 13 (4e56c7e6): swapping the repo folder for a link before the child entered it made the child read another folder while the secret globs tested the repo's old name (32 leaks in 40,000 calls); an absolute in-repo link written with another spelling of the repo path was refused — fixed in review (a95a1f98): after entering, the child's location from the system must be the repo's and hold `.git`, and the globs test that location; other spellings are followed again
+- [x] Review pass 15 (633d01e6): `main`'s new `/dumb-it-down` command (#160) was rendered for Claude and Codex only, the one command package without OpenCode — fixed in review (fe6bbc2c): OpenCode added to its harnesses and the command rendered
 - [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
@@ -664,6 +665,9 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: Validator pass 15 at 633d01e6 reported 1 actionable finding and no blocking ones; main's exit-keeping minimizer rewrite runs through the macOS secret-file sandbox with its exit code kept (status 3 from a failing body) and `cat .env` refused (fresh-context subagent)
+- Review: at fe6bbc2c, doctor passes (the rendered OpenCode command is current); opencode-plugin, opencode-provider and safeguard-characterization timed out locally under a machine load average of 40–58 from unrelated programs, after passing on the same merged code at 633d01e6 locally and in CI, so CI at fe6bbc2c is the evidence for them
+- Review request: CodeRabbit skipped the review because the pull request changes 119 files, over its 100-file limit; the Validator passes are this review's code review
 - Base merge: `main` (038aa2ef, #158 and #160) merged at f1857f1c with no conflicts; CI at f79a335c had failed because the plugin check pinned the output minimizer's old rewrite and deny wording, which #158 changed; the check now asserts the rewrite is applied and the deny reaches the caller (633d01e6), and the eight OpenCode and safeguard checks, prose, and doctor pass on the merged tree
 - Review: Validator pass 14 at a95a1f98 is clean: 0 blocking, 0 actionable, 2 notes; no secret or outside text in 270,000 raced calls across eight swap attacks; the note that docs overstated a pre-entry swap as refused is fixed at f79a335c (wording only; prose check passes) (fresh-context subagent)
 - Review: at a95a1f98, the eight OpenCode and safeguard checks, `npm run check:prose`, and doctor pass; a pre-entry repo-folder swap that leaked 6,672 times in 40,000 calls against the 4e56c7e6 reader leaked nothing, root, parent-folder and file swaps leaked nothing in 40,000 calls each, and linked, absolute-linked (both spellings), `/tmp`, and worktree setups are read with the working folder restored
