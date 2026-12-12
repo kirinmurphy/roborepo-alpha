@@ -395,7 +395,8 @@ function withoutComments(text) {
       wordStart = false
       continue
     }
-    if (ch === '#' && wordStart && !inBrackets && top !== '"' && top !== '${' && top !== '$((') {
+    // Inside an in-word group (`x*(#qN)`, `@(#x)`) a `#` is glob pattern text.
+    if (ch === '#' && wordStart && !inBrackets && top !== '"' && top !== '${' && top !== '$((' && top !== '(g') {
       let end = text.indexOf('\n', i)
       if (end === -1) end = text.length
       const tick = top === '`' ? text.indexOf('`', i) : -1
@@ -2332,7 +2333,9 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null) {
     else if (ch === '`') top === '`' ? open.pop() : open.push('`')
     else if (ch === '(') open.push('(')
     else if (ch === ')' && (top === '$(' || top === '(')) open.pop()
-    else if (ch === '#' && (i === 0 || /[\s;&|(]/.test(text[i - 1]))) {
+    // A `#` right after an in-word `(` (`x*(#qN)`) is glob pattern text, not a comment.
+    else if (ch === '#' && (i === 0 || /[\s;&|]/.test(text[i - 1])
+      || (text[i - 1] === '(' && (i < 2 || /[\s;&|(<>$]/.test(text[i - 2]))))) {
       const end = text.indexOf('\n', i)
       out += text.slice(i, end === -1 ? text.length : end)
       i = end === -1 ? text.length : end
@@ -2897,15 +2900,20 @@ function globbedGitPushRead(text) {
 // not spell out. `braced` holds the indexes of words a brace list spelled: a literal `git push` among
 // them counts too, because the command readers see only the brace word.
 // A glob word with zsh's `N` qualifier: `x*(N)`, `x*(#qN)`, `x*(.N)`.
-const NULL_GLOB = /\((?:#q)?[^()]*N[^()]*\)$/
+const NULL_GLOB = /\((?:#q)?[^()N]*N[^()]*\)$/ // `[^()N]` keeps the match linear
 
 function spelledGitPush(words, braced) {
   const p = programIndex(words)
+  // Null globs before the program may vanish, so each word after them may be the program
+  // (`zz*(N) =git push`).
+  let lastProgram = p
+  while (NULL_GLOB.test(words[lastProgram] ?? '')) lastProgram += 1
   const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
   for (let g = 0; g < words.length; g += 1) {
     if (words[g].startsWith('-')) continue
     const literal = path.basename(words[g]) === 'git'
-    if (literal ? inert && g !== p : !(mayExpandTo(words[g], 'git') && (g === p || followsRunner(words, g)))) continue
+    const program = g >= p && g <= lastProgram
+    if (literal ? inert && !program : !(mayExpandTo(words[g], 'git') && (program || followsRunner(words, g)))) continue
     let k = g + 1
     // zsh's null-glob qualifier (`zzq*(N)`) removes a word that matches nothing, which can bring the
     // next word into the subcommand's place.

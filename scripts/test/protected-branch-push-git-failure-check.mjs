@@ -614,6 +614,9 @@ for (const command of [
   "env${IFS}X=1 {git,push}",
   "git${IFS}push origin main",
   "git zzq*(N) push origin main",
+  "git zz*(#qN) push origin main",
+  "zz*(N) =git push origin main",
+  "zz*(N) gi? push origin main",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -658,6 +661,8 @@ for (const command of [
   "${PAGER:-less,more} f",
   "git${IFS}status",
   "git add zzq*(N)",
+  "git log -- x*(N) push",
+  "ls # gi? pus? later",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
@@ -678,6 +683,7 @@ for (const command of [
   `{${"a,".repeat(20000)}`,
   "{a,b}".repeat(16000),
   `echo ${"${IFS:".repeat(20000)}`,
+  `x(${"N".repeat(160000)}`, // the null-glob pattern on a long unclosed group
 ]) {
   const started = Date.now();
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command.slice(0, 20)}…`);
