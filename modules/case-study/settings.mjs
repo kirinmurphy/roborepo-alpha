@@ -1,5 +1,6 @@
 // Where each repository's case studies are saved, and whether they hide its name. Kept per user,
 // because the destination is a path on this machine.
+import fs from "node:fs";
 import path from "node:path";
 import { caseStudyStatePath, readStateFile, writeStateFile } from "./state-file.mjs";
 
@@ -24,6 +25,31 @@ export function updateSettings(stateRoot, { repositoryId = null, changes }) {
   writeStateFile(settingsPathFor(stateRoot), updated);
 }
 
+// Sets the default destination when the case-study package turns on. The folder that will hold
+// each repo's folder must already exist (for `~/notes/posts/{repo}`, `~/notes/posts`), so a mistyped
+// path is refused now rather than at a close. Without `{repo}`, every repo shares one folder, whose
+// parent must exist. Returns the destination saved.
+export function setDefaultDestination(stateRoot, destination, { home }) {
+  const problem = destinationProblem(destination);
+  if (problem) throw new Error(problem);
+  const expanded = expandHome(destination, home);
+  const at = expanded.indexOf(REPO_PLACEHOLDER);
+  // A placeholder that starts a name leaves the folder above it; one inside a name (`cs-{repo}`)
+  // leaves the folder that name is in.
+  const head = at < 0 ? expanded : expanded.slice(0, at);
+  const base = at >= 0 && /[\\/]$/.test(head) ? path.resolve(head) : path.dirname(path.resolve(head));
+  if (!fs.statSync(base, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`The folder ${base} does not exist`);
+  updateSettings(stateRoot, { changes: { destination } });
+  return destination;
+}
+
+// The default destination as a setting a package's setup asks for (scripts/cli/package-setup.mjs
+// lists it as `case-study.destination`).
+export const destinationSetting = {
+  read: (stateRoot) => readSettings(stateRoot).destination ?? null,
+  write: (stateRoot, value, { home }) => setDefaultDestination(stateRoot, value, { home }),
+};
+
 // Why a configured destination cannot be used, or null.
 export function destinationProblem(destination) {
   if (typeof destination === "string" && (path.isAbsolute(destination) || /^~[\\/]/.test(destination))) return null;
@@ -44,6 +70,10 @@ export function resolveDestination(settings, { name, repositoryId }, home) {
   if (configured.includes(REPO_PLACEHOLDER) && (!name || name.startsWith("."))) {
     throw new Error(`The repo name ${JSON.stringify(name)} cannot fill {repo}; set this repo's folder with: roborepo case-study config --repo ${repositoryId} --destination <path>`);
   }
-  const expanded = configured.replaceAll(REPO_PLACEHOLDER, () => name);
-  return { destination: path.resolve(expanded.startsWith("~") ? path.join(home, expanded.slice(1)) : expanded), anonymize };
+  return { destination: path.resolve(expandHome(configured.replaceAll(REPO_PLACEHOLDER, () => name), home)), anonymize };
+}
+
+// `destinationProblem` has already refused a `~` that no separator follows.
+function expandHome(destination, home) {
+  return destination.startsWith("~") ? path.join(home, destination.slice(1)) : destination;
 }

@@ -391,6 +391,8 @@ export function createWorkspaceMoveDialog() {
     submitEl.disabled = true;
     previewEl.classList.remove("error");
     previewEl.textContent = "";
+    // A folder window cancelled before any folder was chosen leaves nothing to describe.
+    if (!pickerEl.value) return;
     try {
       const plan = await api.previewWorkspaceMove(pickerEl.value);
       if (current !== preview) return;
@@ -427,8 +429,8 @@ export function createWorkspaceMoveDialog() {
     return new Promise((resolve) => {
       settle = resolve;
       dialogEl.showModal();
-      // The picker keeps its folder between opens; opening it again describes it again.
-      pickerEl.open(pickerEl.value || "~");
+      // The picker keeps its folder between opens; choosing again starts from it.
+      pickerEl.choose(pickerEl.value || "~");
     });
   }
 
@@ -558,4 +560,105 @@ export function createRecommendationsDialog() {
   }
 
   return { ask, refresh };
+}
+
+// A folder a package's setup asks for once it is on (from the enable response or the row): its
+// `label`, `reason`, and the `suffix` added to the chosen folder (`{repo}` for the case study
+// folder). The person picks the folder that holds the package's folders; the picker opens the
+// system's folder window at once where it can. The preview shows the value Save stores.
+// `save(value)` stores it and throws with the reason a value is refused, which stays in the dialog
+// so the person can correct it. Resolves true once a value is saved, false on Skip or close.
+export function createPackageSetupDialog() {
+  const dialogEl = document.getElementById("package-setup-modal");
+  const formEl = document.getElementById("package-setup-form");
+  const pickerEl = document.getElementById("package-setup-picker");
+  const previewEl = document.getElementById("package-setup-preview");
+  const errorEl = document.getElementById("package-setup-error");
+  const saveEl = document.getElementById("package-setup-save");
+  let current = null; // { setup, save, settle }
+  let saving = false;
+
+  function finish(saved) {
+    const settle = current?.settle;
+    current = null;
+    if (dialogEl.open) dialogEl.close();
+    settle?.(saved);
+  }
+
+  function chosenValue() {
+    return current && pickerEl.value && !pickerEl.loading ? withSuffix(pickerEl.value, current.setup.suffix) : "";
+  }
+
+  // Save stays off while a folder is being chosen or opened, so it never stores the one just left.
+  function showChoice() {
+    if (!current) return;
+    const value = chosenValue();
+    previewEl.textContent = value ? `${current.setup.label}: ${value}` : "";
+    saveEl.disabled = saving || !value;
+  }
+
+  pickerEl.addEventListener("loadingchange", showChoice);
+  pickerEl.addEventListener("change", showChoice);
+  document.getElementById("package-setup-close").addEventListener("click", () => finish(false));
+  document.getElementById("package-setup-skip").addEventListener("click", () => finish(false));
+  dialogEl.addEventListener("cancel", () => finish(false));
+  portalWireBackdropClose(dialogEl, () => finish(false));
+  formEl.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const value = current && !saveEl.disabled ? chosenValue() : "";
+    if (!value) return;
+    saving = true;
+    saveEl.disabled = true;
+    errorEl.hidden = true;
+    try {
+      await current.save(value);
+      finish(true);
+    } catch (error) {
+      errorEl.textContent = error.message;
+      errorEl.hidden = false;
+    } finally {
+      saving = false;
+      showChoice();
+    }
+  });
+
+  function ask(setup, { value = null, save }) {
+    finish(false);
+    document.getElementById("package-setup-title").textContent = value ? `Change ${setup.label}` : `Set ${setup.label}`;
+    document.getElementById("package-setup-reason").textContent = setup.reason;
+    errorEl.hidden = true;
+    // The picker keeps its folder between dialogs; this one starts with none chosen.
+    pickerEl.clear();
+    return new Promise((settle) => {
+      current = { setup, save, settle };
+      showChoice();
+      dialogEl.showModal();
+      void chooseFrom(value ? folderAbove(value, setup.suffix) : "~");
+    });
+  }
+
+  // A saved folder that is gone can't be browsed from; home gives the person a place to start.
+  async function chooseFrom(start) {
+    if ((await pickerEl.choose(start)) === false && !pickerEl.value && start !== "~") await pickerEl.open("~");
+  }
+
+  return { ask };
+}
+
+// The chosen folder with `suffix` as a folder inside it, in the folder's own separator (the server
+// gives Windows paths with `\`). A setup without `suffix` stores the folder itself.
+function withSuffix(folder, suffix) {
+  if (!suffix) return folder;
+  const separator = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
+  return `${folder.replace(/[\\/]+$/, "")}${separator}${suffix}`;
+}
+
+// The folder a saved value keeps its package's folders in: the part before `suffix`, without a
+// partial name (`~/notes/cs-{repo}` is in `~/notes`). A value without `suffix` is itself that folder.
+function folderAbove(value, suffix) {
+  const at = suffix ? value.indexOf(suffix) : -1;
+  if (at < 0) return value;
+  const head = value.slice(0, at);
+  const cut = Math.max(head.lastIndexOf("/"), head.lastIndexOf("\\"));
+  return cut === 0 ? head.slice(0, 1) : head.slice(0, cut);
 }

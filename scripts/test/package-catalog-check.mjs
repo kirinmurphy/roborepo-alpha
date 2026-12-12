@@ -473,6 +473,16 @@ try {
     assert(loadedUrls.stdout.trim() === JSON.stringify([docs]), `a loaded package keeps only its web links: ${loadedUrls.stderr}`);
     assert(loadWith({ presentation: { category: "code-conventions", visibility: "secret" } }).stderr.includes("presentation.visibility must be one of"), "an unknown visibility should be rejected");
     assert(loadWith({ recommends: "test-harness" }).stderr.includes("recommends must be an array"), "a non-array recommends should be rejected");
+    // The manifest describes the setup; only the setting it writes is code RoboRepo ships.
+    const setup = {
+      kind: "folder", setting: "case-study.destination", label: "Folder", reason: "Why.", command: "roborepo case-study config",
+    };
+    const withSetup = loadWith({ setup });
+    assert(withSetup.status === 0, `a built-in package may declare a setup with a known setting: ${withSetup.stderr}`);
+    assert(loadWith({ setup: "case-study-folder" }).stderr.includes("setup must be an object"), "a setup that is not an object should be rejected");
+    assert(loadWith({ setup: { ...setup, setting: "token-flow" } }).stderr.includes("setup.setting must be one of: case-study.destination"), "an unknown setting should be rejected");
+    assert(loadWith({ setup: { ...setup, kind: "text" } }).stderr.includes("setup.kind must be one of: folder"), "an unknown kind should be rejected");
+    assert(loadWith({ setup: { ...setup, reason: "" } }).stderr.includes("setup.reason must be a non-empty string"), "a setup without its reason should be rejected");
   } finally {
     fs.rmSync(shapeRoot, { recursive: true, force: true });
   }

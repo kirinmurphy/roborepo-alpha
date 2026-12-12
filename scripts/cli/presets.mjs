@@ -22,6 +22,7 @@ import { requiresCycles } from "./package-graph.mjs";
 import { loadPackageCatalog } from "./package-catalog.mjs";
 import { effectiveEnabledIds } from "./package-state.mjs";
 import { disabledRecommendations } from "./packages.mjs";
+import { packageSetupCommandLine, pendingPackageSetups } from "./package-setup.mjs";
 import { SHARED_TARGET_KINDS, SharedTargetConflictAbort, applySharedTargetRow, removeSharedTargetRow, sharedTargetInstalled } from "./shared-target-rows.mjs";
 
 const PRESET_MANIFEST = path.join(repoRoot, "manifests", "platform", "presets.json");
@@ -263,6 +264,7 @@ export async function applyWizardChanges(steps) {
     if (row.active && result.ok) enabled.push(row.item.id);
   }
   printRecommendationsStillOff(enabled);
+  printSetupsStillToDo(enabled);
   return { applied: true, changed: true, failed };
 }
 
@@ -280,6 +282,17 @@ function printRecommendationsStillOff(enabledIds) {
     return pkg ? disabledRecommendations(pkg, catalog, effective).map((dep) => dep.id) : [];
   }))];
   if (off.length) console.log(`recommended (not enabled): ${off.join(", ")} — enable with: roborepo package enable <id>`);
+}
+
+// The wizard asks nothing past its own toggles, so a package it turned on that still needs a setup
+// gets the command that does it, on its own line. A package a later toggle turned off again is left out.
+function printSetupsStillToDo(enabledIds) {
+  if (enabledIds.length === 0) return;
+  const catalog = loadPackageCatalog();
+  const effective = new Set(effectiveEnabledIds(catalog));
+  for (const setup of pendingPackageSetups(catalog, enabledIds.filter((id) => effective.has(id)))) {
+    console.log(packageSetupCommandLine(setup));
+  }
 }
 
 async function runInteractiveOnboard({ launchPortal = false, source = "library" } = {}) {

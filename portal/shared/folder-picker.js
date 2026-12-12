@@ -1,14 +1,16 @@
-// <folder-picker>: browse this computer's folders and choose one. The browser's own picker never
-// hands a page a folder's full path, so the portal server lists folders (GET /api/folders) and this
-// element shows them. The folder being viewed is the choice: open a folder to go into it, use the
-// path's segments or Up to go back. `value` is the chosen folder's full path; a "change" event
-// fires each time it moves. `loading` is true while a folder is being opened, when `value` may be
-// about to move, and a "loadingchange" event fires as it turns on and off: a form that submits
-// `value` waits for it. Styles live in base.css under "Folder picker".
+// <folder-picker>: choose a folder on this computer. The browser's own picker never hands a page a
+// folder's full path, so the portal server does the choosing: it opens the operating system's own
+// folder window (POST /api/folders/native), or lists folders (GET /api/folders) for this element to
+// show. `value` is the chosen folder's full path; a "change" event fires each time it moves.
+// `loading` is true while a folder is being chosen or opened, when `value` may be about to move, and
+// a "loadingchange" event fires as it turns on and off: a form that submits `value` waits for it.
+// Styles live in base.css under "Folder picker".
 //
-// Where the portal's machine can show one, Browse… opens the operating system's own folder window
-// (POST /api/folders/native) and moves the picker to the folder chosen there. Where it can't (over
-// SSH, or with no desktop), the button stays hidden and the in-page browsing is the whole picker.
+// A dialog calls choose(start) as it opens. Where the portal's machine can show a folder window,
+// that window opens at once and this element shows only the folder chosen there, with Choose
+// Folder… to open the window again. Where it can't (over SSH, or with no desktop), or once the
+// window has failed to open on this page, the element browses in the page instead: open a folder to
+// go into it, use the path's segments or Up to go back, and the folder being viewed is the choice.
 import { portalGetJson, portalPostJson } from "/portal/shared/api.js";
 
 // Asked once per page: whether this machine can open a folder window doesn't change while it runs.
@@ -18,22 +20,42 @@ function nativeDialogAvailable() {
   return nativeAvailable;
 }
 
+// A window that failed to open once on this page fails the same way again, so every picker on the
+// page browses in the page from then on.
+let nativeFailed = false;
+
 class FolderPicker extends HTMLElement {
   #value = "";
+  #display = "";
   #parent = null;
   #hidden = false;
   #request = 0;
+  // The "already open" message shown while an earlier ask's window is up, cleared when it closes.
+  #alreadyOpenNotice = "";
   #loading = false;
+  #native = false;
+  #inPage = [];
+  #nativeBox;
+  #chosen;
+  #choose;
   #crumbs;
   #up;
   #list;
   #status;
   #hiddenToggle;
-  #browse;
 
   connectedCallback() {
     if (this.#list) return;
     this.classList.add("folder-picker");
+    this.#nativeBox = document.createElement("div");
+    this.#nativeBox.className = "folder-picker-native";
+    this.#nativeBox.hidden = true;
+    this.#chosen = document.createElement("span");
+    this.#chosen.className = "folder-picker-chosen";
+    this.#choose = button("Choose Folder…", "folder-picker-choose");
+    this.#choose.addEventListener("click", () => this.#chooseNatively(this.#value || "~"));
+    this.#nativeBox.append(this.#chosen, this.#choose);
+
     const nav = document.createElement("div");
     nav.className = "folder-picker-nav";
     this.#up = button("Up", "folder-picker-up");
@@ -41,12 +63,7 @@ class FolderPicker extends HTMLElement {
     this.#up.addEventListener("click", () => this.#parent && this.open(this.#parent));
     this.#crumbs = document.createElement("div");
     this.#crumbs.className = "folder-picker-crumbs";
-    this.#browse = button("Browse…", "folder-picker-browse");
-    this.#browse.title = "Choose in your computer's own folder window";
-    this.#browse.hidden = true;
-    this.#browse.addEventListener("click", () => this.#browseNatively());
-    nav.append(this.#up, this.#crumbs, this.#browse);
-    nativeDialogAvailable().then((available) => { this.#browse.hidden = !available; });
+    nav.append(this.#up, this.#crumbs);
 
     this.#list = document.createElement("ul");
     this.#list.className = "folder-picker-list";
@@ -64,7 +81,8 @@ class FolderPicker extends HTMLElement {
       this.open(this.#value);
     });
     foot.append(this.#hiddenToggle, " Show hidden folders");
-    this.append(nav, this.#list, this.#status, foot);
+    this.#inPage = [nav, this.#list, foot];
+    this.append(this.#nativeBox, nav, this.#list, this.#status, foot);
   }
 
   get value() {
@@ -75,8 +93,34 @@ class FolderPicker extends HTMLElement {
     return this.#loading;
   }
 
+  // Lets the person choose a folder, starting at `start` (`~` when empty): in the folder window,
+  // which opens at once, where this machine can show one; otherwise by browsing in the page from
+  // `start`. Resolves as open() does; a cancelled window, or a folder chosen there that can't be
+  // opened, resolves null and leaves `value` as it was.
+  // A folder opened while it is still asking whether the window can open wins, and it does nothing.
+  async choose(start = "") {
+    const asked = ++this.#request;
+    const native = !nativeFailed && await nativeDialogAvailable();
+    if (asked !== this.#request) return null;
+    this.#showMode(native);
+    return native ? this.#chooseNatively(start || "~") : this.open(start);
+  }
+
+  // Forgets the chosen folder, for a dialog that must not offer the one an earlier dialog chose. A
+  // folder window or listing still pending from that earlier dialog no longer changes the picker.
+  clear() {
+    this.#request += 1;
+    this.#setLoading(false);
+    if (!this.#value) return;
+    this.#value = "";
+    this.#display = "";
+    this.#renderChosen();
+    this.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
   // Shows `path` (`~` when empty). A folder that can't be opened leaves the current one chosen and
-  // says why.
+  // says why. Resolves true once it shows `path`, false when it can't, and null when a later open
+  // took over first.
   async open(path = "") {
     const current = ++this.#request;
     this.#setLoading(true);
@@ -86,25 +130,28 @@ class FolderPicker extends HTMLElement {
     try {
       data = await portalGetJson(`/api/folders?path=${encodeURIComponent(path || "~")}${this.#hidden ? "&hidden=1" : ""}`);
     } catch (error) {
-      if (current !== this.#request) return;
+      if (current !== this.#request) return null;
       this.#status.textContent = error.message;
       this.#status.classList.add("error");
       this.#setLoading(false);
-      return;
+      return false;
     }
-    if (current !== this.#request) return;
+    if (current !== this.#request) return null;
     this.#parent = data.parent;
     this.#up.disabled = !data.parent;
     this.#renderCrumbs(data);
     this.#list.replaceChildren(...data.folders.map((folder) => this.#row(folder)));
-    this.#status.textContent = data.folders.length
+    this.#status.textContent = this.#native ? "" : data.folders.length
       ? (data.truncated ? `Showing the first ${data.folders.length} folders.` : "")
       : "No folders inside.";
     this.#list.scrollTop = 0;
     const changed = this.#value !== data.path;
     this.#value = data.path;
+    this.#display = data.display;
+    this.#renderChosen();
     if (changed) this.dispatchEvent(new Event("change", { bubbles: true }));
     this.#setLoading(false);
+    return true;
   }
 
   #setLoading(loading) {
@@ -114,26 +161,67 @@ class FolderPicker extends HTMLElement {
     this.dispatchEvent(new Event("loadingchange", { bubbles: true }));
   }
 
-  // The window opens on the portal's machine, usually in front of this browser. A cancel leaves the
-  // picker where it was; a failure says why and leaves the in-page browsing to finish the job. The
-  // picker is loading while the window is open, since `value` may be about to move.
-  async #browseNatively() {
-    this.#browse.disabled = true;
+  #showMode(native) {
+    this.#native = native;
+    this.#nativeBox.hidden = !native;
+    for (const node of this.#inPage) node.hidden = native;
+    this.#renderChosen();
+  }
+
+  #renderChosen() {
+    this.#chosen.textContent = this.#display || "No folder chosen";
+    this.#choose.textContent = this.#value ? "Choose Another Folder…" : "Choose Folder…";
+  }
+
+  // An earlier ask's window closed after a later ask took over: its answer is dropped, and the
+  // "already open" message it caused no longer holds.
+  #settleSuperseded() {
+    if (this.#alreadyOpenNotice && this.#status.textContent === this.#alreadyOpenNotice) this.#status.textContent = "";
+    this.#alreadyOpenNotice = "";
+    return null;
+  }
+
+  // The window opens on the portal's machine, usually in front of this browser, and the picker is
+  // loading while it is open, since `value` may be about to move. A cancel leaves `value` as it was.
+  // A window that can't open says why and hands the choice to the in-page browsing, from `start`.
+  // A window answered after a later choose(), open() or clear() changes nothing: the person moved on.
+  async #chooseNatively(start) {
+    const asked = ++this.#request;
+    this.#choose.disabled = true;
     this.#setLoading(true);
     this.#status.classList.remove("error");
     this.#status.textContent = "Choose a folder in the window that opened.";
     try {
-      const data = await portalPostJson("/api/folders/native", { start: this.#value });
-      if (!this.isConnected) return;
+      const data = await portalPostJson("/api/folders/native", { start });
+      if (!this.isConnected) return null;
+      if (asked !== this.#request) return this.#settleSuperseded();
       this.#status.textContent = "";
-      if (data.path) return await this.open(data.path);
+      // A folder chosen in the window that can't be opened keeps its reason on screen, and resolves
+      // null rather than false: the person chose, so no caller should swap in a start of its own.
+      if (data.path) {
+        const opened = await this.open(data.path);
+        return opened === false ? null : opened;
+      }
+      this.#setLoading(false);
+      return null;
     } catch (error) {
+      if (asked !== this.#request) return this.#settleSuperseded();
+      // A window left open by an earlier ask is no failure: say so, and Choose Folder… tries again.
+      if (error.body?.alreadyOpen) {
+        this.#status.textContent = error.message;
+        this.#alreadyOpenNotice = error.message;
+        this.#setLoading(false);
+        return null;
+      }
+      nativeFailed = true;
+      this.#showMode(false);
+      const opened = await this.open(start);
       this.#status.textContent = error.message;
       this.#status.classList.add("error");
+      return opened;
     } finally {
-      this.#browse.disabled = false;
+      this.#choose.disabled = false;
     }
-    this.#setLoading(false);
   }
 
   // Each segment of the path (from the server, so Windows drives split right) opens that folder.

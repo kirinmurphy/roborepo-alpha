@@ -259,7 +259,8 @@ hand-maintained. Each domain's table:
 
 | File | Export | Routes |
 | --- | --- | --- |
-| `portal-routes-config.mjs` | `configRoutes` | `/api/config`, `/api/config/source`, `/api/config/packages`, `/api/config/skills`, `/api/config/permissions` |
+| `portal-routes-config.mjs` | `configRoutes` | `/api/config`, `/api/config/source`, `/api/config/packages`, `/api/config/packages/bulk`, `/api/config/skills`, `/api/config/permissions`. A package enable's response carries `setup`: the setup steps (`scripts/cli/package-setup.mjs`) the enabled packages still need, which the page asks for in a dialog |
+| `portal-routes-package-setup.mjs` | `packageSetupRoutes` | `/api/config/packages/setup` (POST `{ packageId, value }`) — the value a package's setup asks for, from the Agents page's setup dialog after an enable or from the package's row, saved through `savePackageSetup`; 404 for a package without a setup, 400 with the setting's reason for a refused value |
 | `portal-routes-packages.mjs` | `packagesRoutes` | `/api/packages`, `/api/packages/sources` (GET/POST), `/api/packages/sources/:id` (GET/DELETE), `/api/packages/sources/:id/refresh` (POST), `/api/packages/sources/:id/enabled` (POST), `/api/packages/source-id`, `/api/packages/install-preview`, `/api/packages/install` (POST), `/api/packages/update` (POST), `/api/packages/installed/:ref` (DELETE) — the package service's portal client. Calls that run Git go through `package-service-runner.mjs`, a child Node process, so the server keeps answering; see `docs/internal/package-sources.md` |
 | `portal-routes-settings.mjs` | `settingsRoutes` | `/api/settings` — path-free derived repository, harness, and telemetry setup state |
 | `portal-routes-plans.mjs` | `plansRoutes` | `/api/plans`, `/api/plans/document`, `/api/plans/prompt`, `/api/plans/order`, `/api/plans/namespace-pin`, `/api/plans/archive`, `/api/plans/refresh` |
