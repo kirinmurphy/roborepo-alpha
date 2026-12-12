@@ -12,6 +12,7 @@
 
 import { mcpServerOf } from "../harnesses/transcript-parse.mjs";
 import { shellOperation } from "./telemetry-classify.mjs";
+import { rollupSessions } from "./telemetry-analysis/sessions.mjs";
 
 export const METRIC_UNITS = new Set(["count", "ratio", "percent", "tokens", "ms", "tokens_per_task"]);
 export const METRIC_DIRECTIONS_GOOD = new Set(["lower", "higher", "neutral"]);
@@ -28,6 +29,21 @@ export function isTestOperation(event) {
 
 export function isFullSuite(event) {
   return isTestOperation(event) && event.operation.scope === "full";
+}
+
+// Full-suite runs that failed with the same failure as before, after an earlier failing full-suite
+// run in the same session. The capture compares a failure with the last failing test of any scope,
+// so a session's first failing full suite never counts: it repeats no suite run. The repeated
+// failing runs action sizes these and its metric counts them, so both read this one rule.
+export function repeatedFailingFullSuiteRuns(captures) {
+  const failedBefore = new Set(), repeated = new Set();
+  for (const event of [...captures].sort((a, b) => String(a.ts).localeCompare(String(b.ts)))) {
+    if (!isFullSuite(event) || event.operation?.exit_status !== "fail") continue;
+    const session = JSON.stringify([event.harness ?? null, event.session_id || "unknown"]);
+    if (failedBefore.has(session) && event.intervening?.failure_signature_changed === false) repeated.add(event);
+    failedBefore.add(session);
+  }
+  return repeated;
 }
 
 function isTargetedOrAffected(event) {
@@ -102,7 +118,7 @@ export function percentile(values, p) {
 // --- registry --------------------------------------------------------------------------------
 
 // Each entry: { id, label, unit, direction_good ("lower"|"higher"|"neutral" — which direction of
-// the raw value counts as an improvement), summary ("mean"|"median"|"trimmed_mean"|"rate"),
+// the raw value counts as an improvement), summary ("mean"|"median"|"trimmed_mean"|"rate"|"pooled"),
 // minimum_sample (below this many contributing sessions/calls the value is still returned but
 // callers should treat it as low-confidence — enforced by telemetry-compare.mjs, not here),
 // compute(captures) -> number|null.
@@ -162,6 +178,42 @@ register({
     const sized = captures.filter((e) => e.last_result && typeof e.last_result.chars === "number");
     if (!sized.length) return null;
     return trimmedMean(sized.map((e) => Math.round(e.last_result.chars / 4)));
+  },
+});
+
+// Tokens per tool call across the cohort: its tokens over its tool calls, pooled, so the figure
+// falls when the expensive sessions get cheaper. Sessions whose tool-call count cannot be trusted
+// are left out, by the same rule the report's sessions use.
+register({
+  id: "tokens.per_tool_call",
+  label: "Tokens per tool call",
+  unit: "tokens",
+  direction_good: "lower",
+  summary: "pooled",
+  minimum_sample: 10,
+  measuredSessions(captures) {
+    return rollupSessions(captures).filter((session) => session.tokens_per_tool_call != null).length;
+  },
+  compute(captures) {
+    const trusted = rollupSessions(captures).filter((session) => session.tokens_per_tool_call != null);
+    const toolCalls = trusted.reduce((sum, session) => sum + session.tool_calls, 0);
+    return toolCalls > 0 ? trusted.reduce((sum, session) => sum + session.total_tokens, 0) / toolCalls : null;
+  },
+});
+
+register({
+  id: "context.startup",
+  label: "Startup context",
+  unit: "tokens",
+  direction_good: "lower",
+  summary: "median",
+  minimum_sample: 10,
+  measuredSessions(captures) {
+    return rollupSessions(captures).filter((session) => session.startup_context > 0).length;
+  },
+  compute(captures) {
+    const measured = rollupSessions(captures).map((session) => session.startup_context).filter((value) => value > 0);
+    return measured.length ? median(measured) : null;
   },
 });
 
@@ -332,8 +384,7 @@ register({
   summary: "mean",
   minimum_sample: 5,
   compute(captures) {
-    const perSession = [...bySession(captures).values()].map((events) =>
-      events.filter((e) => isFullSuite(e) && e.intervening && e.intervening.failure_signature_changed === false && e.operation?.exit_status === "fail").length);
+    const perSession = [...bySession(captures).values()].map((events) => repeatedFailingFullSuiteRuns(events).size);
     return perSession.length ? mean(perSession) : null;
   },
 });

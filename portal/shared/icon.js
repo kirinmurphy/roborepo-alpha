@@ -229,6 +229,28 @@ const ICONS = {
     viewBox: "0 0 16 16",
     body: `<path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M2.5 3.5 7 8l-4.5 4.5" /><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M8.5 12.5h5" />`,
   },
+  // Token page glyphs: a rising trend line, a loop, a document, a wrench and stacked layers, all
+  // 16px outline strokes like the icons above.
+  "trend-up": {
+    viewBox: "0 0 16 16",
+    body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M2 12l4-4 3 3 5-6M10 5h4v4" />`,
+  },
+  repeat: {
+    viewBox: "0 0 16 16",
+    body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M3 7V6a2 2 0 0 1 2-2h8l-2-2M13 9v1a2 2 0 0 1-2 2H3l2 2" />`,
+  },
+  file: {
+    viewBox: "0 0 16 16",
+    body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M4 1.75h5l3 3v9.5H4zM9 1.75v3h3M6 8.5h4M6 11h4" />`,
+  },
+  tool: {
+    viewBox: "0 0 16 16",
+    body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M10.5 2.2a3.2 3.2 0 0 0-3.9 4.1L2.4 10.5a1.4 1.4 0 0 0 2 2l4.2-4.2a3.2 3.2 0 0 0 4.1-3.9l-2 2-1.6-.4-.4-1.6z" />`,
+  },
+  layers: {
+    viewBox: "0 0 16 16",
+    body: `<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M8 2 14 5.2 8 8.4 2 5.2zM2 8l6 3.2L14 8M2 10.8 8 14l6-3.2" />`,
+  },
 };
 
 // A fixed scale, not free-form pixel values. Call sites pick a step (`size="sm"`); they do not get

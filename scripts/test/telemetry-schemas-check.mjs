@@ -46,6 +46,10 @@ function testMarkerValidation() {
   assert.throws(() => validateMarker({ ...base, type: "bogus" }), /unknown marker type/);
   assert.throws(() => validateMarker({ ...base, title: "" }), /marker title is required/);
   assert.throws(() => validateMarker({ ...base, unknown_field: 1 }), /unknown marker field/);
+  // A change recorded from an action names the action, so its status can find the change later.
+  const tried = { ...base, marker_id: generateMarkerId(), action_kind: "long_sessions", metric: "tokens.per_tool_call", watching_kinds: [] };
+  assert.deepEqual(validateMarker(tried), tried);
+  assert.throws(() => validateMarker({ ...tried, action_kind: "bogus" }), /unknown marker action_kind/);
 
   const outcome = { ...base, marker_id: generateMarkerId(), type: "outcome", status: "successful" };
   assert.deepEqual(validateMarker(outcome), outcome);

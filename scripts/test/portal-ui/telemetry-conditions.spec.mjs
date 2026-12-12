@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { spikeCause } from "../../cli/telemetry-analyze.mjs";
 
 async function routeReadySetup(page) {
   await page.route("**/api/settings", async (route) => {
@@ -8,6 +7,12 @@ async function routeReadySetup(page) {
     setup.harnesses.active = [{ id: "claude", displayName: "Claude Code", enabled: true, confidence: "confirmed" }];
     await route.fulfill({ json: setup });
   });
+}
+
+// The comparison cards, recorded changes and problem sessions all sit inside the collapsed All data.
+async function openAllData(page) {
+  const allData = page.locator("#all-data");
+  if (await allData.getAttribute("open") === null) await allData.locator("> summary").click();
 }
 
 for (const theme of ["light", "dark"]) {
@@ -19,6 +24,8 @@ for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto("/tokens");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await openAllData(page);
+    await page.locator("#all-data .fulldata > summary").click();
     await expect(page.locator("#condition-report")).toBeVisible();
     await expect(page.locator("#condition-cards h3").first()).toBeVisible();
     const recent = page.getByText("Recent problem sessions", { exact: true });
@@ -72,6 +79,7 @@ test("mark change records backdated scope and keeps editing history", async ({ p
     await route.fulfill({ json: { ok: true, marker: posted.at(-1) } });
   });
   await page.goto("/tokens");
+  await openAllData(page);
   await page.locator("#condition-mark-change").click();
   await page.locator('#condition-change-form [name="title"]').fill("Reduce repeated reads");
   await page.locator('#condition-change-form [name="intent"]').selectOption("suspected");
@@ -81,7 +89,7 @@ test("mark change records backdated scope and keeps editing history", async ({ p
   expect(posted[0].scope).toBe("all");
   expect(posted[0].watching_kinds).toEqual(["spike", "loop", "read-warning"]);
   expect(Number.isFinite(Date.parse(posted[0].effective_at))).toBe(true);
-  await page.locator("#condition-changes button").first().click();
+  await page.locator("#condition-changes").getByRole("button", { name: "Edit change", exact: true }).first().click();
   await page.locator('#condition-change-form [name="title"]').fill("Corrected change title");
   await page.locator('#condition-change-form [type="submit"]').click();
   await expect(page.locator("#condition-change-dialog")).not.toBeVisible();
@@ -92,7 +100,7 @@ test("mark change records backdated scope and keeps editing history", async ({ p
   expect(posted[1].tags).toEqual(original.tags ?? []);
   expect(Date.parse(posted[1].effective_at)).toBe(Date.parse(original.effective_at ?? original.ts));
   // Relocating an existing change to "now" needs explicit confirmation; declining posts nothing.
-  await page.locator("#condition-changes button").first().click();
+  await page.locator("#condition-changes").getByRole("button", { name: "Edit change", exact: true }).first().click();
   await page.locator('#condition-change-form [name="intent"]').selectOption("response");
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.locator('#condition-change-form [type="submit"]').click();
@@ -103,24 +111,30 @@ test("mark change records backdated scope and keeps editing history", async ({ p
 
 test("condition signals lead to compact session evidence", async ({ page }) => {
   await page.goto("/tokens");
+  await openAllData(page);
   const conditions = page.locator("#condition-cards");
   await expect(conditions).toContainText("fewer read warnings");
   await expect(conditions).toContainText("more read warnings");
   await expect(conditions).toContainText("More evidence needed");
-  await expect(conditions).toContainText("loops: collecting");
-  await expect(conditions).toContainText("claude-opus-4-8");
+  await expect(conditions).toContainText("loops: Can't judge");
+  await expect(conditions).toContainText("spikes: Worked");
+  await expect(conditions).toContainText("demo-context-rules");
+  // Harness and model are compared in the rows above the cards, so they have no card here.
+  await expect(conditions).not.toContainText("claude-opus-4-8");
   await expect(conditions).not.toContainText("Fewer with condition");
   await expect(conditions).toContainText("Cheaper");
   await expect(conditions).toContainText("More expensive");
-  await page.getByRole("button", { name: "Inspect read-warning sessions with claude-opus-4-8", exact: true }).click();
+  await page.getByRole("button", { name: "Inspect read-warning sessions with payments-api", exact: true }).click();
   const dialog = page.locator("#condition-sessions-dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("claude-opus-4-8");
-  await expect(dialog).not.toContainText("gpt-5-codex");
+  await expect(dialog).toContainText("payments-api");
+  await expect(dialog).not.toContainText("marketing-site");
   await expect(dialog.getByRole("button", { name: "Session details", exact: true }).first()).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  // The full list is one scroll layer (the Investigate body), not a nested scroller.
+  // The full list is one scroll layer (the panel body), not a nested scroller.
+  await openAllData(page);
+  await page.locator("#all-data .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const list = page.getByRole("region", { name: "Problem sessions" });
   expect(await list.evaluate((element) => getComputedStyle(element).overflowY)).toBe("visible");
@@ -150,9 +164,10 @@ test("polling preserves an open comparison and a change draft", async ({ page, r
   let version = 0;
   await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, version: String(++version) } }));
   await page.goto("/tokens");
+  await openAllData(page);
   await page.getByRole("button", { name: "Full outcomes →", exact: true }).first().click();
   await pollUntil(page, () => version > 1);
-  await expect(page.getByRole("dialog", { name: "Models full outcomes", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Repos full outcomes", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "+ Mark a change", exact: true }).click();
   await page.getByLabel("What changed").fill("Keep this draft");
@@ -162,51 +177,6 @@ test("polling preserves an open comparison and a change draft", async ({ page, r
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
-test("a new report version keeps the Investigate section the user opened", async ({ page, request }) => {
-  await page.clock.install();
-  const demo = await (await request.get("/api/tokens/mock")).json();
-  const config = await (await request.get("/api/config")).json();
-  config.telemetry = { ...config.telemetry, enabled: true };
-  config.machineHarnesses = [{ id: "claude", enabled: true, confidence: "confirmed" }];
-  await page.route("**/api/config", (route) => route.fulfill({ json: config }));
-  await routeReadySetup(page);
-  let version = 0;
-  await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, version: String(++version) } }));
-  await page.goto("/tokens");
-  const opened = page.locator("#invest-sections details[data-sec-key]").first();
-  await opened.locator("summary").click();
-  await expect(opened).toHaveAttribute("open", "");
-  // Tag the current element so the assertion below runs against the rebuilt one: each new version
-  // replaces every section, and the replacement must carry the user's state, not the default.
-  await opened.evaluate((node) => { node.dataset.beforePoll = ""; });
-  await expect(async () => {
-    await page.clock.runFor(TOKENS_POLL_MS);
-    await expect(page.locator("#invest-sections details[data-before-poll]")).toHaveCount(0, { timeout: 200 });
-  }).toPass({ intervals: [200] });
-  await expect(opened).toHaveAttribute("open", "");
-});
-
-
-// A spike whose tool result has no recorded size has no nameable cause; the page must say so
-// instead of leaving the row blank or blaming a tool.
-test("a spike with no measured cause shows as unknown with its hint", async ({ page, request }) => {
-  const demo = await (await request.get("/api/tokens/mock")).json();
-  const config = await (await request.get("/api/config")).json();
-  config.telemetry = { ...config.telemetry, enabled: true };
-  config.machineHarnesses = [{ id: "claude", enabled: true, confidence: "confirmed" }];
-  await page.route("**/api/config", (route) => route.fulfill({ json: config }));
-  await routeReadySetup(page);
-  const { hint } = spikeCause({ tool: { name: "Bash" }, last_result: null });
-  const spike_causes = [{ ...demo.spike_causes[0], cause: "unknown", hint, spikes: 2 }];
-  await page.route("**/api/data", (route) => route.fulfill({ json: { ...demo, spike_causes } }));
-  await page.goto("/tokens");
-  const section = page.locator("#invest-sections details").filter({ hasText: "What made tokens jump" });
-  await section.locator("summary").click();
-  await expect(section.getByText("unknown (2 spikes)")).toBeVisible();
-  await page.getByRole("button", { name: "Show suggested fixes", exact: true }).click();
-  await expect(section.getByText(hint)).toBeVisible();
-});
-
 test("a delayed session response cannot overwrite the next session", async ({ page }) => {
   let firstRoute;
   await page.route("**/api/session**", async (route) => {
@@ -214,6 +184,8 @@ test("a delayed session response cannot overwrite the next session", async ({ pa
     await route.fulfill({ json: { found: false, findings: [{ summary: "Second session evidence", hint: "Second session next step" }], analysis_prompt: "Second session", heavy_turns: [] } });
   });
   await page.goto("/tokens");
+  await openAllData(page);
+  await page.locator("#all-data .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const actions = page.getByRole("region", { name: "Problem sessions" }).getByRole("button", { name: "Session details", exact: true });
   await actions.nth(0).click();

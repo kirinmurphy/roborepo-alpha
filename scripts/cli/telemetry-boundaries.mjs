@@ -38,7 +38,9 @@ export function compareObservationBoundary(observations, marker, affectedIds, { 
   return { marker_id: marker.marker_id, observation_unit: "session", before, after,
     ambiguous_boundary: split.ambiguous.length, spanning_boundary: split.spanning.length, unknown_condition: unknownCondition,
     state: !scopeKnown ? "can't compare fairly" : !scoped.length ? "recorded" : (!before.observations || !after.observations) && (split.ambiguous.length || split.spanning.length) ? "can't compare fairly" : enough ? "comparison available" : "collecting",
-    relative_delta: enough && before.rate > 0 && Math.min(before.affected, after.affected) >= policy.minimum_events ? (after.rate - before.rate) / before.rate : null,
+    // Only the before side needs affected sessions: a change that removes the problem leaves none
+    // after it, and that reads as fewer problems.
+    relative_delta: enough && before.affected >= policy.minimum_events ? (after.rate - before.rate) / before.rate : null,
     condition, policy, correlation_only: true };
 }
 

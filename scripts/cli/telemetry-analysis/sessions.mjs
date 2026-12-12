@@ -93,8 +93,6 @@ function sessionConcentration(sessions) {
     largest_tokens: largestTokens,
     largest_share: all > 0 ? largestTokens / all : 0,
     median_session_tokens: medianTotal,
-    // What the largest sessions spent beyond a typical session's total.
-    excess_over_median: largest.reduce((sum, total) => sum + Math.max(0, total - medianTotal), 0),
   };
 }
 

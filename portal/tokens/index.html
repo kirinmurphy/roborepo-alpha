@@ -36,94 +36,76 @@
       </section>
       <div id="tokens-scope-unavailable" hidden></div>
       <div id="tokenscontent" hidden>
-        <!-- Frame-of-reference meta line (v1 renderMeta contract): sessions · captures · period,
-             with the Codex rate limit riding along as a dim clause when the provider reports one. -->
-        <div id="tokensmeta" class="t2-meta"></div>
-        <!-- Section: waste stats — the dashboard header. One card per range (this week /
-             all time): color-graded % badge, tokens context, top-3 violators, and a
-             "[more]" tooltip with the full violator table. -->
-        <section class="t2-section">
-          <header class="t2-sec-head">
-            <h2 class="tier-head">Identifiable waste</h2><portal-info-icon data-doc-anchor="identifiable-waste" aria-label="About Identifiable waste" title="About this section"></portal-info-icon>
-          </header>
-          <div class="t2-sec-body">
-            <div class="waste-grid" id="waste-grid"></div>
-          </div>
-        </section>
-        <section class="t2-section">
-          <header class="t2-sec-head">
-            <h2 class="tier-head">Action items</h2>
-          </header>
-          <div class="t2-sec-body">
-            <div class="findings" id="findings"></div>
-          </div>
-        </section>
-        <section class="t2-section">
-          <header class="t2-sec-head">
-            <h2 class="tier-head">Investigate</h2>
-            <button type="button" class="hint-toggle" id="hint-toggle" aria-pressed="false">Show suggested fixes</button>
-          </header>
-          <div class="t2-sec-body">
-            <div id="invest-sections"></div>
-            <details id="condition-investigate-events" class="invest-section" hidden>
-              <summary><span class="chev">▸</span><span class="invest-head"><span class="invest-title">Recent problem sessions</span><span class="invest-framing">One row per session</span></span><span class="invest-badge" data-count></span></summary>
-              <div class="invest-body">
-                <div class="condition-events" data-events role="region" aria-label="Problem sessions"></div>
-                <details class="condition-coverage-details"><summary>What context was captured?</summary><div id="investigation-condition-coverage" class="condition-coverage-band" hidden></div><p>Unknown context is excluded from comparisons.</p></details>
+        <!-- The headline, then the period and the token total it is drawn from. -->
+        <header class="changes-top">
+          <p id="changes-headline" class="changes-headline"></p>
+          <div id="tokensmeta" class="t2-meta"></div>
+        </header>
+        <!-- To do and Trying rows, then one line each for the other statuses: change-list.js. -->
+        <div id="change-list" class="change-list" aria-label="Changes worth making"></div>
+        <div class="change-list-foot">
+          <portal-copy-button id="agent-prompt-copy" label="Copy agent prompt" title="Copy a prompt that lists the To do and Trying changes"></portal-copy-button>
+          <portal-info-icon data-doc-anchor="the-tokens-page" aria-label="About the Tokens page" title="About this page"></portal-info-icon>
+        </div>
+        <!-- Everything behind the list, closed until asked for. -->
+        <details class="explore" id="all-data" data-sec-key="all-data">
+          <summary class="explore-summary"><span class="chev">▸</span><span class="explore-title">All data</span><span class="explore-framing" id="explore-framing">The tables, comparisons and recorded changes behind the list</span></summary>
+          <div class="explore-body">
+            <p id="rate-limit-line" class="rate-limit-line" hidden></p>
+            <section class="explore-block" id="condition-changes-section">
+              <header class="explore-head"><h3>Recorded changes</h3><portal-info-icon data-doc-anchor="recorded-changes" aria-label="About Recorded changes" title="About this section"></portal-info-icon><button type="button" id="condition-mark-change">+ Mark a change</button></header>
+              <div id="condition-changes"></div>
+            </section>
+            <section class="explore-block" id="condition-report">
+              <header class="explore-head"><h3>Do problems follow a condition?</h3><portal-info-icon data-doc-anchor="do-problems-follow-a-condition" aria-label="About Do problems follow a condition?" title="About this section"></portal-info-icon></header>
+              <div id="condition-cards" class="condition-grid"></div><p class="condition-ledger-note">Rates compare affected sessions with and without a condition. Unknown context is excluded; overlapping categories don't add up.</p>
+            </section>
+            <section class="explore-block">
+              <header class="explore-head"><h3>Findings</h3><portal-info-icon data-doc-anchor="findings" aria-label="About Findings" title="About this section"></portal-info-icon></header>
+              <div id="invest-sections" class="show-hints"></div>
+            </section>
+            <details class="fulldata">
+              <summary>Full data: every table behind the findings</summary>
+            <section class="explore-block" id="compare-setups" hidden>
+              <header class="explore-head"><h3>Compare setups</h3><portal-info-icon data-doc-anchor="compare-setups" aria-label="About Compare setups" title="About this section"></portal-info-icon></header>
+              <div class="panel setups-panel">
+                <table class="setups-table">
+                  <thead><tr><th scope="col">Kind</th><th scope="col">Setup</th><th scope="col">Sessions</th><th scope="col">Median tokens per session</th><th scope="col">Tokens per tool call</th><th scope="col">Evidence</th></tr></thead>
+                  <tbody id="compare-setups-rows"></tbody>
+                </table>
+                <p class="condition-ledger-note">Association only: setups do different work, so a lower figure is not proof that a setup is cheaper.</p>
               </div>
+            </section>
+            <section class="explore-block" id="explore-waste-block">
+              <header class="explore-head"><h3>Flagged tokens</h3><portal-info-icon data-doc-anchor="flagged-tokens" aria-label="About Flagged tokens" title="About this section"></portal-info-icon></header>
+              <div id="explore-waste"></div>
+            </section>
+            <section class="explore-block" id="explore-problem-sessions">
+              <details id="condition-investigate-events" class="invest-section" hidden>
+                <summary><span class="chev">▸</span><span class="invest-head"><span class="invest-title">Recent problem sessions</span><span class="invest-framing">One row per session</span></span><span class="invest-badge" data-count></span></summary>
+                <div class="invest-body">
+                  <div class="condition-events" data-events role="region" aria-label="Problem sessions"></div>
+                  <details class="condition-coverage-details"><summary>What context was captured?</summary><div id="investigation-condition-coverage" class="condition-coverage-band" hidden></div><p>Unknown context is excluded from comparisons.</p></details>
+                </div>
+              </details>
+            </section>
+            <section class="explore-block" id="condition-ledger-section" hidden>
+              <header class="explore-head"><h3>What happened, in order</h3><portal-info-icon data-doc-anchor="what-happened-in-order" aria-label="About What happened, in order" title="About this section"></portal-info-icon></header>
+              <div class="panel condition-ledger-panel">
+                <div id="condition-ledger"></div>
+                <button id="condition-ledger-more" type="button" hidden>Show more ledger rows</button>
+                <p class="condition-ledger-note"><strong>Scope:</strong> automatic rows reflect observed package resource changes; skills-only changes and content revisions aren't detected.</p>
+              </div>
+            </section>
+            <!-- Marks only: each is a flagged event (spike or loop) and opens that session. -->
+            <section class="explore-block" id="timeline-section" hidden>
+              <header class="explore-head"><h3>When did problems happen</h3></header>
+              <div id="timeline-strip" class="timeline-strip"></div>
+              <p class="timeline-legend" id="timeline-legend"></p>
+            </section>
+              <div class="fulldata-content" id="fulldata-content"></div>
             </details>
-            
           </div>
-        </section>
-        <section class="t2-section" id="condition-report" hidden>
-          <header class="t2-sec-head"><h2 class="tier-head">Do problems follow a condition?</h2><portal-info-icon data-doc-anchor="do-problems-follow-a-condition" aria-label="About Do problems follow a condition?" title="About this section"></portal-info-icon></header>
-          <div class="t2-sec-body">
-            <div id="condition-cards" class="condition-grid"></div><p class="condition-ledger-note">Rates compare affected sessions with and without a condition. Unknown context is excluded; overlapping categories don't add up.</p>
-          </div>
-        </section>
-        <section class="t2-section" id="condition-ledger-section" hidden>
-          <header class="t2-sec-head"><h2 class="tier-head">What happened, in order</h2><portal-info-icon data-doc-anchor="what-happened-in-order" aria-label="About What happened, in order" title="About this section"></portal-info-icon></header>
-          <div class="t2-sec-body">
-            
-            <div class="panel condition-ledger-panel">
-              <div id="condition-ledger"></div>
-              <button id="condition-ledger-more" type="button" hidden>Show more ledger rows</button>
-              <p class="condition-ledger-note"><strong>Scope:</strong> automatic rows reflect observed package resource changes; skills-only changes and content revisions aren't detected.</p>
-            </div>
-          </div>
-        </section>
-        <!-- Timeline strip: WHEN did flagged things happen. Marks only — no day totals, no volume.
-             Each mark is a flagged event (spike/loop/read-warning) and opens that session's popup. -->
-        <section class="t2-section" id="timeline-section" hidden>
-          <header class="t2-sec-head">
-            <h2 class="tier-head">When did problems happen</h2>
-          </header>
-          <div class="t2-sec-body">
-            <div id="timeline-strip" class="timeline-strip"></div>
-            <p class="timeline-legend" id="timeline-legend"></p>
-          </div>
-        </section>
-        <section class="t2-section" id="condition-changes-section">
-          <header class="t2-sec-head"><h2 class="tier-head">Your changes</h2><portal-info-icon data-doc-anchor="your-changes" aria-label="About Your changes" title="About this section"></portal-info-icon></header><p class="condition-help">Record a change, then check whether problems drop.</p>
-          <div class="t2-sec-body"><div id="condition-changes"></div><button type="button" id="condition-mark-change">+ Mark a change</button></div>
-        </section>
-        <!-- Agent-ready prompt: distilled from the Investigate evidence above -->
-        <section class="t2-section">
-          <header class="t2-sec-head">
-            <h2 class="tier-head">Agent-ready prompt</h2>
-          </header>
-          <div class="t2-sec-body">
-            <div class="panel distilled-panel">
-              <div class="distilled-toolbar">
-                <portal-copy-button id="agent-prompt-copy" label="Copy"></portal-copy-button>
-              </div>
-              <pre id="agent-prompt-text" class="agent-prompt-text"></pre>
-            </div>
-          </div>
-        </section>
-        <details class="fulldata">
-          <summary>Full data — top-N lists, sessions, data quality</summary>
-          <div class="fulldata-content" id="fulldata-content"></div>
         </details>
       </div>
     </main>
@@ -160,6 +142,23 @@
     <script src="/portal/shared/harness-warning.js" type="module"></script>
     <script src="/portal/shared/notice.js" type="module"></script>
     <script src="/portal/tokens/app.js" type="module"></script>
+    <template id="change-row-template">
+      <details class="change-row">
+        <summary><span class="chev" aria-hidden="true">▸</span><span class="change-title" data-title></span><span class="change-stake" data-stake></span><span class="change-status" data-status></span><button type="button" class="change-tried" data-tried>Mark as tried</button></summary>
+        <div class="change-detail">
+          <p class="change-evidence" data-evidence></p>
+          <p class="change-instruction"><strong>Change:</strong> <span data-change></span></p>
+          <div class="change-sessions" data-sessions><h3>Sessions behind it</h3><ol></ol></div>
+          <div class="change-inventory" data-inventory hidden></div>
+          <div class="change-verdict" data-verdict hidden><strong data-verdict-label></strong><p data-verdict-detail></p></div>
+          <button type="button" class="change-hide" data-hide>Not for me</button>
+        </div>
+      </details>
+    </template>
+    <template id="change-session-template"><li><button type="button"><span class="change-session-date" data-date></span> <span data-session-title></span> <span class="change-session-tokens" data-tokens></span></button></li></template>
+    <template id="setup-row-template"><tr><td data-kind></td><th scope="row" data-setup></th><td class="num" data-sessions></td><td class="num" data-median></td><td class="num" data-per-call></td><td data-evidence></td></tr></template>
+    <template id="startup-inventory-template"><div class="startup-inventory"><p class="startup-inventory-summary" data-summary></p><ol class="startup-inventory-rows" data-rows></ol><p class="startup-inventory-mcp" data-mcp hidden></p></div></template>
+    <template id="startup-inventory-row-template"><li><a></a><span class="num" data-tokens></span></li></template>
     <template id="condition-card-template">
       <article class="panel condition-card"><header class="condition-card-head"><h3></h3></header>
         <div class="condition-columns"><div class="condition-fewer"><h4>Cheaper</h4><ul data-fewer></ul></div><div class="condition-more"><h4>More expensive</h4><ul data-more></ul></div></div>
@@ -209,7 +208,7 @@
     <template id="condition-outcome-line-template"><div class="condition-outcome-line"><span class="condition-outcome-pill"></span><portal-info-icon></portal-info-icon><button class="condition-inspect" type="button">Sessions</button></div></template>
     <template id="condition-marked-changes-template"><article class="panel condition-card condition-marked-change"><h3>Marked changes</h3><div data-changes></div></article></template>
     <template id="condition-marked-change-entry-template"><section class="condition-change-link"><a></a><span></span></section></template>
-    <template id="condition-change-verdict-template"><div class="condition-change-verdict"><strong></strong><span></span><p></p></div></template>
+    <template id="condition-change-verdict-template"><div class="condition-change-verdict"><span class="change-bars" data-bars hidden aria-hidden="true"><span data-before></span><span data-after></span></span><strong></strong><p></p></div></template>
     <template id="condition-session-context-template"><section class="condition-session-context"><dl class="condition-session-facts" data-facts></dl></section></template>
     <template id="condition-session-fact-template"><div><dt></dt><dd></dd></div></template>
     {{REPOSITORY_SOURCES}}

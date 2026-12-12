@@ -9,18 +9,21 @@ export function createConditionsReport({ openSession, getData, onSaved }) {
   const evidence = createEvidenceList(openSession);
   const ledger = createConditionLedger(openSession);
   const form = createChangeForm(getData, onSaved);
-  return { render(data, enabled) {
-    const report = data.conditions;
-    document.getElementById("condition-report").hidden = !report;
-    document.getElementById("condition-changes-section").hidden = !report;
-    evidence.render(report);
-    ledger.render(report);
-    renderCoverage(report);
-    if (!report) return;
-    renderConditionCards(report, evidence.show);
-    renderConditionChanges(report, form, enabled);
-    document.getElementById("timeline-section").hidden = true;
-  } };
+  return {
+    // Records a change for an action the reader marked as tried.
+    markTried: (draft) => form.record(draft),
+    render(data, enabled) {
+      const report = data.conditions;
+      document.getElementById("condition-report").hidden = !report;
+      document.getElementById("condition-changes-section").hidden = !report;
+      evidence.render(report);
+      ledger.render(report);
+      renderCoverage(report);
+      if (!report) return;
+      renderConditionCards(report, evidence.show);
+      renderConditionChanges(report, form, enabled);
+    },
+  };
 }
 
 function renderCoverage(report) {

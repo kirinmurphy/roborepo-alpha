@@ -69,7 +69,8 @@ export function changeRows(sessions, snapshots, markers, affectedByKind) {
       const state = !scopeKnown ? "can't compare fairly" : !scoped.length ? "recorded"
         : (!before.observations || !after.observations) && (split.ambiguous.length || split.spanning.length) ? "can't compare fairly"
           : enough ? "comparison available" : "collecting";
-      const relativeDelta = enough && before.rate > 0 && Math.min(before.affected, after.affected) >= POLICY.minimum_events
+      // Zero affected sessions after the change is a result, not missing evidence.
+      const relativeDelta = enough && before.affected >= POLICY.minimum_events
         ? (after.rate - before.rate) / before.rate : null;
       const presentationState = state !== "comparison available" ? "collecting" : relativeDelta == null ? "collecting"
         : Math.abs(relativeDelta) < POLICY.display_band ? "neutral" : relativeDelta < 0 ? "fewer" : "more";

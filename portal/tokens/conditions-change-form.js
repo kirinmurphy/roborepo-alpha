@@ -6,8 +6,11 @@ export function createChangeForm(getData, onSaved) {
   const dialog = document.getElementById("condition-change-dialog");
   const form = document.getElementById("condition-change-form");
   let editing = null;
+  // The action a change tries and the metric that judges it, kept when a change is corrected.
+  let tried = { action_kind: null, metric: null };
   const open = (marker = null) => {
     editing = marker;
+    tried = { action_kind: marker?.action_kind ?? null, metric: marker?.metric ?? null };
     const data = getData();
     form.reset();
     setText(form, "h2", marker ? "Edit change" : "Mark a change");
@@ -27,7 +30,8 @@ export function createChangeForm(getData, onSaved) {
     finding.replaceChildren(new Option("None", ""));
     for (const row of data.conditions?.ledger ?? []) if (PROBLEM_KINDS.includes(row.kind)) finding.add(new Option(`${row.kind} · ${row.repository_label ?? repositoryLabel(row.context.repository_id)} · ${row.ts}`, row.id));
     finding.value = marker?.finding_id ?? "";
-    if (marker) for (const input of form.querySelectorAll('[name="watching"]')) input.checked = marker.watching_kinds?.includes(input.value) ?? false;
+    const watching = marker?.watching_kinds;
+    if (watching) for (const input of form.querySelectorAll('[name="watching"]')) input.checked = watching.includes(input.value);
     form.querySelector("[data-change-error]").textContent = "";
     dialog.showModal();
   };
@@ -51,7 +55,8 @@ export function createChangeForm(getData, onSaved) {
         scope: form.elements.repository.value === "all" ? "all" : "repository",
         repository_id: form.elements.repository.value === "all" ? null : form.elements.repository.value,
         watching_kinds: [...form.querySelectorAll('[name="watching"]:checked')].map((input) => input.value),
-        finding_id: form.elements.finding_id.value || null, supersedes: form.elements.supersedes.value || null });
+        finding_id: form.elements.finding_id.value || null, supersedes: form.elements.supersedes.value || null,
+        ...(tried.action_kind ? { action_kind: tried.action_kind } : {}), ...(tried.metric ? { metric: tried.metric } : {}) });
       if (result.ok === false) throw new Error(result.error);
       dialog.close();
       await onSaved();
@@ -59,7 +64,18 @@ export function createChangeForm(getData, onSaved) {
     finally { submit.disabled = false; }
   };
 
-  return { open, setEnabled(enabled) {
+  // "Mark as tried" records a change from an action in one click, effective now:
+  // { title, action_kind, metric, repository_id, watching_kinds }. A wrong guess is corrected with
+  // Edit under Recorded changes. Throws with the server's message when the change is refused.
+  const record = async (draft) => {
+    await portalPostJson("/api/telemetry/markers", { type: "change", title: draft.title, packages: [], skills: [], tags: [],
+      effective_at: new Date().toISOString(), scope: draft.repository_id ? "repository" : "all",
+      repository_id: draft.repository_id ?? null, watching_kinds: draft.watching_kinds ?? [], finding_id: null, supersedes: null,
+      ...(draft.action_kind ? { action_kind: draft.action_kind } : {}), ...(draft.metric ? { metric: draft.metric } : {}) });
+    await onSaved();
+  };
+
+  return { open, record, setEnabled(enabled) {
     newButton.disabled = !enabled;
     newButton.title = enabled ? "Record a change boundary" : "Enable live telemetry to record changes";
   } };

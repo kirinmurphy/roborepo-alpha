@@ -148,6 +148,10 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   const recomputedOf = new Map(operations.map((row, index) => [row, recomputed[index]]));
   const withDeltas = (rows) => rows.map((row) => recomputedOf.get(row)).filter(Boolean);
   const before = withDeltas(split.before), after = withDeltas(split.after), excluded = split.excluded;
+  // Trimming below hides how many sessions each side had; a status needs both counts. A metric that
+  // only some sessions can measure counts those, so a median of one measurement is not judged.
+  const counted = getMetric(metricId)?.measuredSessions ?? ((rows) => sessionIdsOf(rows).size);
+  const eligible = { before: counted(before), after: counted(after) };
   const { before: eqBefore, after: eqAfter, window_mode, window_value } = equalizeCohorts(before, after, { mode: equalize });
 
   const beforeSessions = sessionIdsOf(eqBefore).size;
@@ -193,6 +197,8 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
     marker: { marker_id: marker.marker_id, ts: marker.ts, title: marker.title },
     window_mode,
     window_value,
+    minimum_sessions: minimumSessionsPerCohort,
+    eligible,
     before: { sessions: beforeSessions, value: beforeValue },
     after: { sessions: afterSessions, value: afterValue },
     effect_size: effectSize,

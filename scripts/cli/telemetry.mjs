@@ -8,7 +8,7 @@ import { spawnSync, spawn } from "node:child_process";
 import { deselectTelemetryBundle } from "./presets.mjs";
 import { repoRoot, stateRoot, harnessHome, rootConfigActive } from "./paths.mjs";
 import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, telemetryMarkersPath, telemetryExperimentsDir, telemetrySnapshotsDir, repositoriesRegistryPath } from "./state-paths.mjs";
-import { conditionDemoEvidence } from "./telemetry-conditions-demo.mjs";
+import { conditionDemoEvidence, DEMO_MARKERS } from "./telemetry-conditions-demo.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
 import { readMarkers, readSnapshot, readSnapshots, readExperiments } from "./telemetry-schemas/persistence.mjs";
 import { readSourceFile } from "./config-source-lookup.mjs";
@@ -61,7 +61,7 @@ import {
 } from "./repository-agent-identity.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
 import { buildAnalysisPrompt } from "../harnesses/transcript-locate.mjs";
-import { insightsSummary } from "./telemetry-insights.mjs";
+import { insightsSummary, actionLine, actionStatusLabel } from "./telemetry-insights.mjs";
 import { formatCount } from "./telemetry-format.mjs";
 import { deriveSessionFindings } from "./telemetry-session-findings.mjs";
 import { hookFilePath, writeHooksFile } from "./hook-composition.mjs";
@@ -457,7 +457,7 @@ function telemetryReport(args) {
   const markers = readMarkers();
   const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots() });
   if (args.includes("--conditions")) console.log(JSON.stringify(report.conditions, null, 2));
-  // Headline first: the deterministic "what this means" conclusions, before any raw table.
+  // The ranked actions come first, before any raw table.
   printInsights(report.insights);
   printDataQualityWarnings(report.data_quality_warnings);
   printReadWarnings(report.read_warnings);
@@ -589,16 +589,15 @@ function printSpikeCauses(causes) {
   }
 }
 
-// The headline: deterministic conclusions, before any raw table. Severity-marked so the high-signal
-// findings (tail risk, loops) stand out.
+// Every action, largest first, with the status the Tokens page shows for it.
 function printInsights(insights) {
   if (!insights || insights.length === 0) return;
-  const mark = { high: "▲", warn: "△", info: "·" };
-  console.log("\n══ what this means ══");
-  for (const f of insights) {
-    console.log(`  ${mark[f.severity] || "·"} ${f.headline}`);
-    console.log(`      ${f.detail}`);
-  }
+  console.log("\n══ changes worth making ══");
+  insights.forEach((action, index) => {
+    console.log(`  ${index + 1}. ${actionLine(action)} · ${actionStatusLabel(action)}`);
+    console.log(`      ${action.evidence}`);
+    if (action.status === "todo") console.log(`      change: ${action.change}`);
+  });
 }
 
 // Optional LLM "deeper read": send the computed summary (not raw spool) to `claude -p` for a written
@@ -1417,18 +1416,6 @@ export function loadTelemetryRepositoryProjection() {
 // repeated requests don't re-parse the file.
 let _mockAnalysisJson = null;
 const MOCK_SPOOL_PATH = path.join(repoRoot, "portal", "tokens", "mock-spool.jsonl");
-// Demo marker for the mock report: the mock spool is seeded with sessions on both sides of
-// this timestamp so the "Before vs after your change" section has real pipeline output.
-const MOCK_MARKER = {
-  schema: 2,
-  marker_id: "mark_0000000000000001",
-  effective_at: "2026-06-13T12:00:00.000Z",
-  scope: "all",
-  watching_kinds: ["spike", "loop", "read-warning"],
-  type: "change",
-  title: "Prefer section-level document reads (demo)",
-  ts: "2026-06-13T12:00:00.000Z",
-};
 // Rows of a committed .jsonl file. A missing file reads as no rows and a corrupt line is skipped,
 // so a bad fixture file degrades to an empty view instead of failing the page.
 function readJsonlFile(file) {
@@ -1456,9 +1443,7 @@ function loadMockAnalysisJson() {
   if (_mockAnalysisJson) return _mockAnalysisJson;
   const events = readJsonlFile(MOCK_SPOOL_PATH);
   const evidence = conditionDemoEvidence(events);
-  const collectingMarker = { ...MOCK_MARKER, marker_id: "mark_0000000000000002", title: "Limit retry loops (demo)",
-    ts: "2026-06-15T11:59:00.000Z", effective_at: "2026-06-15T11:59:00.000Z", watching_kinds: ["loop"] };
-  const report = analyzeTelemetry(evidence.events, { markers: [MOCK_MARKER, collectingMarker], markerId: MOCK_MARKER.marker_id, snapshots: evidence.snapshots });
+  const report = analyzeTelemetry(evidence.events, { markers: DEMO_MARKERS, markerId: DEMO_MARKERS[0].marker_id, snapshots: evidence.snapshots });
   report.available_harnesses = [...new Set(evidence.events.map((e) => e.harness).filter(Boolean))].sort();
   report.harness_display_names = Object.fromEntries(
     (report.available_harnesses || []).map((id) => [id, hasHarnessProvider(id) ? getHarnessProvider(id).manifest.displayName : id]),
@@ -1641,7 +1626,6 @@ function sessionReportRows({ id, harness }) {
       spikes: harnessMatch(report.spikes),
       loops: harnessMatch(report.loops),
       read_warnings: harnessMatch(report.read_warnings),
-      testing_efficiency: report.testing_efficiency || null,
     };
   } catch {
     return null;
@@ -1651,7 +1635,7 @@ function sessionReportRows({ id, harness }) {
 // Resolve a flagged event to its chat: find the transcript, surface the heaviest turns, and build a
 // paste-ready analysis prompt. Best-effort — a missing transcript returns found:false, never throws.
 // `reportRows` (optional) carries the session's own rows from the analyzed report (spikes, loops,
-// read warnings) plus the report-global testing summary, so deriveSessionFindings() can emit the
+// read warnings), so deriveSessionFindings() can emit the
 // deterministic "what happened" prose alongside the transcript facts. When a caller has no report
 // in scope, findings are simply omitted — the transcript path still works unchanged.
 function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRows = null }) {
@@ -1750,6 +1734,7 @@ function createMarkerFromPortalRequest(body) {
       scope: body.scope,
       watching_kinds: body.watching_kinds,
       finding_id: body.finding_id,
+      action_kind: typeof body.action_kind === "string" ? body.action_kind : null,
       type: body.type,
       title: body.title,
       description: typeof body.description === "string" ? body.description : null,

@@ -13,6 +13,15 @@ assert.equal(splitObservationBoundary(ordered, { ...marker, sequence_domain: "co
 assert.equal(splitObservationBoundary(ordered, { ...marker, sequence_domain: "separate", sequence: 5 }).ambiguous.length, 1);
 assert.equal(compareObservationBoundary(observations, { ...marker, scope: "unknown" }, new Set()).state, "can't compare fairly");
 assert.equal(compareObservationBoundary(observations, marker, new Set(), { condition: { dimension: "harness", value: "codex" } }).state, "recorded");
+// A change that removes the problem leaves no affected session after it, which still reads as fewer
+// problems once the before side had enough affected sessions; too few before stays unjudged.
+const cohortRows = (prefix, ts, count) => Array.from({ length: count }, (_, i) => row(`${prefix}${i}`, ts));
+const tenEach = normalizeObservations([...cohortRows("b", "2026-09-01T00:00:00Z", 10), ...cohortRows("a", "2026-09-03T00:00:00Z", 10)]).sessions;
+const affectedBefore = (count) => new Set(tenEach.filter((item) => item.session_id.startsWith("b")).slice(0, count).map((item) => item.id));
+const removed = compareObservationBoundary(tenEach, marker, affectedBefore(3));
+assert.equal(removed.after.affected, 0);
+assert.equal(removed.relative_delta, -1, "3 of 10 before and 0 of 10 after reads as fewer problems");
+assert.equal(compareObservationBoundary(tenEach, marker, affectedBefore(2)).relative_delta, null, "2 of 10 before is still too little evidence");
 const config = (enabled, resources = ["hooks"]) => ({ packages: [{ id: "pkg", enabled, resources }], tools: [] });
 const a = buildEffectiveSnapshot(config(false), { harness: "claude", appVersion: "1" });
 const b = buildEffectiveSnapshot(config(true), { harness: "claude", appVersion: "2" });

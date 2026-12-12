@@ -2,6 +2,26 @@
 import { buildEffectiveSnapshot } from "./telemetry-schemas/snapshot-schema.mjs";
 import { privacyHash } from "./telemetry-schemas/hash.mjs";
 
+// Changes marked as tried on the demo report, one per action status the Tokens page can show: the
+// demo sessions on each side of these moments give each its verdict through the real pipeline.
+const DEMO_CHANGE_AT = "2026-06-13T12:00:00.000Z";
+const DEMO_LATE_AT = "2026-06-15T11:59:00.000Z";
+const demoMarker = (id, title, fields, at = DEMO_CHANGE_AT) => ({ schema: 2, marker_id: `mark_00000000000000${id}`, type: "change", title: `${title} (demo)`,
+  ts: at, effective_at: at, scope: "all", watching_kinds: [], ...fields });
+export const DEMO_MARKERS = Object.freeze([
+  // Worked, and the action is below the floor: Done.
+  demoMarker("01", "Bound large tool output", { action_kind: "oversized_tool_output", watching_kinds: ["spike"] }),
+  // Worked, still at the floor: back in To do with its note.
+  demoMarker("02", "Trim startup rules", { action_kind: "startup_context", metric: "context.startup" }),
+  // No clear change: back in To do with its note.
+  demoMarker("03", "Compact before steps get expensive", { action_kind: "long_sessions", metric: "tokens.per_tool_call" }),
+  // Got worse, then tried again later and still collecting: Trying.
+  demoMarker("04", "Run targeted tests between edits", { action_kind: "redundant_test_runs", metric: "test.full_suite_without_intervening_edit" }),
+  demoMarker("05", "Keep the full suite for the end", { action_kind: "redundant_test_runs", metric: "test.full_suite_without_intervening_edit" }, DEMO_LATE_AT),
+  // Too few sessions with the problem before it: can't judge.
+  demoMarker("06", "Limit retry loops", { action_kind: "repeated_commands", watching_kinds: ["loop"] }),
+]);
+
 export function conditionDemoEvidence(records) {
   records = [...records, ...comparisonSessions()];
   const snapshots = [];

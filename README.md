@@ -158,7 +158,7 @@ flowchart LR
   Portal -->|shows| Compare["Before / After"]
 ```
 
-![The Tokens page: identifiable waste this week and all time, and a ranked action item](docs/images/tokens.png)
+![The Tokens page: a headline naming the largest saving, then the changes worth making grouped as To do, Trying, Done, Checked and Not measured, each with its tokens at stake](docs/images/tokens.png)
 
 [Tokens page user guide →](docs/user/guides/telemetry.md)
 
