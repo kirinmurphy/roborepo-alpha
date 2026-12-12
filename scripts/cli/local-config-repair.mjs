@@ -164,9 +164,10 @@ function repairPlan(harness, activePath, repaired, issues) {
 // Structural diff (parsed keys, not raw text) so hook/section reordering that mergeRootConfig
 // re-serializes differently from the active file doesn't get reported as a real setting change.
 function diffConfigKeys(harness, activeText, repairedText) {
-  if (harness === "codex") return diffTomlKeys(activeText, repairedText);
-  if (harness === "claude") return diffJsonKeys(activeText, repairedText);
-  throw new Error(`unsupported harness: ${harness}`);
+  const format = getHarnessProvider(harness).manifest.extensions?.app?.rootConfigFormat;
+  if (format === "toml") return diffTomlKeys(activeText, repairedText);
+  if (format === "json") return diffJsonKeys(activeText, repairedText);
+  throw new Error(`no setting comparison for ${harness}'s root config format: ${format}`);
 }
 
 function flattenObject(value, prefix = "", out = new Map()) {

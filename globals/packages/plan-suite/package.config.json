@@ -34,7 +34,8 @@
           "description": "Set up the plan store and its namespaces in a repo.",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]
@@ -52,7 +53,8 @@
           "description": "Create, revise, or sync a repository plan document.",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]
@@ -69,7 +71,8 @@
           "name": "plan-promote",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]
@@ -86,7 +89,8 @@
           "name": "plan-execute",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]
@@ -103,7 +107,8 @@
           "name": "plan-review",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]
@@ -120,7 +125,8 @@
           "name": "plan-close",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]
@@ -137,7 +143,8 @@
           "name": "plan-archive",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]
@@ -157,6 +164,11 @@
       "source": "hooks-codex.json",
       "harness": "codex",
       "scripts": ["hooks/plan-skill-gate.mjs"]
+    },
+    {
+      "type": "hooks",
+      "source": "hooks-opencode.json",
+      "harness": "opencode"
     }
   ]
 }

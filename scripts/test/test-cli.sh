@@ -1543,8 +1543,7 @@ assert "install: Codex-only links the base skill into .codex" \
 # ---------------------------------------------------------------------------
 # `roborepo harness withdraw <id>`: actively unmerges RoboRepo's content from ONE
 # provider's live config, distinct from `harness disable` (state-bit only). Verifies the sibling
-# harness is left untouched, unsupported capabilities (Codex hooks/mcp) are reported rather than
-# silently skipped, dry-run makes no change, and an unknown id is rejected.
+# harness is left untouched, Codex's hooks and settings go too, dry-run makes no change, and an unknown id is rejected.
 # ---------------------------------------------------------------------------
 wd_home="${reloc_root}/withdraw/home"
 mkdir -p "${wd_home}/.claude" "${wd_home}/.codex" "${wd_home}/.local/bin"
@@ -1571,10 +1570,10 @@ assert "harness withdraw: removes the target provider's linked base skill" \
 assert "harness withdraw: leaves the sibling provider's linked base skill untouched" \
   bash -c "test -e '${wd_home}/.codex/skills/roborepo-support'"
 withdraw_codex_out="$(HOME="${wd_home}" ROBOREPO_STATE_ROOT="${wd_home}/.roborepo" node "${cli}" harness withdraw codex --yes 2>&1)"
-assert "harness withdraw: unsupported hooks.write capability is reported for codex" \
-  bash -c "echo '${withdraw_codex_out}' | grep -q 'unsupported: hooks.write has no codex adapter'"
-assert "harness withdraw: unsupported mcp.remove capability is reported for codex" \
-  bash -c "echo '${withdraw_codex_out}' | grep -q 'unsupported: mcp.remove has no codex adapter'"
+assert "harness withdraw: removes codex's root config and hooks" \
+  bash -c "! test -e '${wd_home}/.codex/config.toml' && ! test -e '${wd_home}/.codex/hooks.json'"
+assert "harness withdraw: says which MCP servers stay in codex" \
+  grep -q "roborepo mcp add" <<< "${withdraw_codex_out}"
 
 # --------------------------------------------------------------------------- onboarding / defaults
 # Minimal default: install seeds only the `base` bundle; everything else is opt-in via the wizard.

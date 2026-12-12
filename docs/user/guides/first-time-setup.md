@@ -3,7 +3,7 @@
 Use this guide to install RoboRepo, run it for the first time, and choose which behaviors it
 manages.
 
-Works with Claude Code and Codex — either one, or both. RoboRepo
+Works with Claude Code, Codex, and OpenCode 2 — any one, or several. RoboRepo
 discovers whichever are installed and manages those; see
 [Supported Harnesses](harnesses/supported-harnesses.md) for what each one receives. Requires
 **Node.js 22+**. Supports macOS and Linux; Windows is available but less tested — see
@@ -31,7 +31,7 @@ initialization completed. Later runs only start the portal.
 Prefer the terminal? Run `roborepo init` instead. It runs the same setup, then asks whether to
 configure in the browser or in the CLI.
 
-Setup itself leaves your existing Claude and Codex config alone; behaviors you turn on afterwards
+Setup itself leaves your existing harness config alone; behaviors you turn on afterwards
 are merged into it. Setup is safe to re-run: once complete it reports that and exits, and an
 interrupted run resumes instead of starting over. Zero detected harnesses is fine; install or launch
 a harness later. The portal's setup banner finishes setting it up on its own, or open
@@ -51,7 +51,7 @@ The installer puts `roborepo` on your `PATH`; open a new shell afterwards so it 
 with a welcome menu that can open the behavior chooser. Then use `roborepo web` or `roborepo` as
 above.
 
-On its first run the installer asks what to do with Claude or Codex files you already have — keep
+On its first run the installer asks what to do with harness files you already have — keep
 them, overwrite them, or stop — see
 [Collision Policy](install-workflows.md#collision-policy).
 
@@ -96,7 +96,7 @@ roborepo doctor --installed  # verify the installed harness paths
 ```
 
 There is no separate `install` verb; `roborepo update` re-applies configuration. On a package
-install, the first `roborepo update` asks what to do with Claude or Codex files you already have —
+install, the first `roborepo update` asks what to do with harness files you already have —
 keep them, overwrite them, or stop — see [Collision Policy](install-workflows.md#collision-policy).
 
 ## Windows
@@ -121,6 +121,7 @@ Harness config lives under your user profile, as on other platforms:
 | --- | --- |
 | Claude Code | `%USERPROFILE%\.claude\` |
 | Codex | `%USERPROFILE%\.codex\` |
+| OpenCode | `%USERPROFILE%\.config\opencode\` |
 
 After a checkout install, add `~/.local/bin` to your `PATH` to call `roborepo` from PowerShell — see
 [Install and PATH](../reference/roborepo-cli.md#install-and-path).

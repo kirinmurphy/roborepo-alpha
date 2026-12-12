@@ -52,16 +52,22 @@ export const POLICY_ENTRIES = Object.freeze([
   "globals/system/safeguards",
   "globals/harnesses/claude/hooks",
   "globals/harnesses/codex/hooks",
-  // Which hooks Claude and Codex run: update merges these into each harness's settings, so an
+  // OpenCode's RoboRepo plugin: it makes OpenCode's safeguard decisions, so a change to it is a
+  // policy change like a hook's.
+  "globals/harnesses/opencode/plugin",
+  // Which hooks each harness runs: update merges these into each harness's settings, so an
   // entry added here would install a hook as surely as a new hook file.
   "globals/harnesses/claude/hooks-claude.json",
   "globals/harnesses/codex/hooks-codex.json",
+  "globals/harnesses/opencode/hooks-opencode.json",
   // The pre-rendered harness config the installer merges or copies into each harness home
   // (manifests/platform/manifest.tsv): permission rules and hook entries.
   "generated/claude/settings.json",
   "generated/codex/config.toml",
   "generated/codex/hooks.json",
   "generated/codex/rules",
+  "generated/opencode/opencode.json",
+  "generated/opencode/hooks.json",
 ]);
 // The record of what the snapshot's writer applied: { appRoot, files: { <relative path>: sha256 } }.
 export const APPLIED_POLICY_FILENAME = "applied-policy.json";

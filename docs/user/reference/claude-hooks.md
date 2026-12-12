@@ -48,7 +48,8 @@ an unlisted `git push` still prompts in Claude's default permission mode. Settin
 Claude: `push-code` keeps its ask there, so Claude gains no `git push` rule and the hook still
 decides. Only Codex's `git push` rule becomes allow under the identity.
 
-Two checks enforce this, for Claude and Codex alike:
+Two checks enforce this in Claude, Codex, and OpenCode. Where the table says the hook asks, Codex and
+OpenCode refuse:
 
 | Check | When it runs | What it does |
 | --- | --- | --- |
@@ -170,7 +171,7 @@ Your own terminal is unaffected.
 ### Branch moves in a protected checkout
 
 Agents leave the checkouts other sessions read and branch from where they are. The same hook denies
-(Claude and Codex alike) two kinds of `git switch` and `git checkout`, following `cd`, `git -C`,
+(in Claude, Codex, and OpenCode) two kinds of `git switch` and `git checkout`, following `cd`, `git -C`,
 subshells, and `sh -c` as for deletes:
 
 | Agent command | Where | Result |
@@ -200,7 +201,7 @@ which on `main` is the one you most want intact. The same hook adds that check:
 | Delete target | Result |
 | --- | --- |
 | A temporary location (`/tmp`, `/private/tmp`, `~/.roborepo/scratch`, the Claude app's side-session notes) or `$TMPDIR` (unless the command may set `TMPDIR` itself: it names `TMPDIR` other than as `$TMPDIR` or `${TMPDIR}`, holds a `$'…'` string, runs `eval`, `source`, or `.`, or gives a command such as `export`, `read`, or `printf -v` a variable name the shell builds) | Runs, no prompt |
-| The macOS per-user temp folder `/var/folders/<xx>/<id>/T`, which every app shares, even as `$TMPDIR` | Codex: temporary, as above. Claude: not temporary; its sandbox refuses the delete, and outside the sandbox the hook asks |
+| The macOS per-user temp folder `/var/folders/<xx>/<id>/T`, which every app shares, even as `$TMPDIR` | Codex: temporary, as above. OpenCode: temporary when the path is written out; a delete that names `$TMPDIR` or any other variable is refused. Claude: not temporary; its sandbox refuses the delete, and outside the sandbox the hook asks |
 | A checkout or worktree on a feature branch | Runs, no prompt |
 | A checkout with a protected branch checked out, including its `.git` folder | Asks (Codex: denied) |
 | A folder holding such a checkout up to two levels down | Asks (Codex: denied) |
@@ -322,7 +323,7 @@ pushes and deletion, and does not let administrators bypass it (`roborepo protec
 That is the guard that holds if a local rule is too broad.
 
 The optional **GitHub Agent Identity** package (`github-agent-identity`, off by default) gives agents
-their own GitHub account instead. Claude and Codex shells then push, open pull requests, and post as
+their own GitHub account instead. Claude, Codex, and OpenCode shells then push, open pull requests, and post as
 a bot you create. The bot is a plain collaborator with write access, not an
 administrator, and is not on a ruleset's bypass list, so GitHub itself rejects an agent push to
 `main` and an agent merge without a person's approval. Your own terminal, `gh`, and SSH pushes keep

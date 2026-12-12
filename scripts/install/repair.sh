@@ -95,11 +95,11 @@ repair_skill_links() {
   link_global_skills "${1%/skills}" roborepo-support
 }
 
-# Iterates every registered provider instead of a fixed Claude/Codex pair. home_path is always the resolved manifest location
-# regardless of presence, so the -d guard still decides whether repair touches this machine's copy.
-while IFS=$'\t' read -r id home_path _present _display_name _root_config_path _confidence; do
+# Iterates every registered provider instead of a fixed Claude/Codex pair. home_path is always the resolved manifest location,
+# so the presence column decides whether repair touches this machine's copy.
+while IFS=$'\t' read -r id home_path present _display_name _root_config_path _confidence; do
   [[ -z "${id}" ]] && continue
-  [[ -d "${home_path}" ]] && repair_skill_links "${home_path}/skills"
+  [[ "${present}" == "1" ]] && repair_skill_links "${home_path}/skills"
 done < <(harness_detected_rows)
 
 # Bin command: install-global-commands.sh now self-heals a dangling link. Pass --dry-run

@@ -15,6 +15,7 @@ flowchart LR
   XE["Codex entry<br/>hooks/protected-branch-push.mjs<br/>+ codex-shell-identity.mjs"] --> P
   P["claude-pretooluse.mjs<br/>hook input → request<br/>decision → answer"] --> C1[push-guard.mjs]
   P --> C2[write-scope.mjs]
+  OE["OpenCode plugin<br/>roborepo/plugin"] --> B
   B["bridge.mjs<br/>(in-process hosts)"] --> K[bridge-child.mjs] --> C1
   K --> C2
 ```
@@ -29,6 +30,7 @@ flowchart LR
 | `globals/system/hooks/claude/protected-branch-push.mjs` | Claude's push entry |
 | `globals/harnesses/claude/hooks/repo-write-scope.mjs` | Claude's write-scope entry |
 | `globals/harnesses/codex/hooks/protected-branch-push.mjs`, `codex-shell-identity.mjs` | Codex's push entry, and its reader for whether Codex's shells act as a Git host's bot |
+| `globals/harnesses/opencode/plugin/` | OpenCode's plugin, which calls the core through the bridge (see [OpenCode Plugin](#opencode-plugin)) |
 
 The core is one source, installed as `safeguards/` beside `hooks/` in each harness home
 (`manifests/platform/manifest.tsv`, `manifests/platform/presets.json`): by the `base` bundle for
@@ -415,6 +417,123 @@ the link rather than deleting through it.
 symlink, and can diverge the same way. Existing machines need the root config merge/export
 workflow before new baseline session defaults appear in active Codex sessions.
 
+## OpenCode Plugin
+
+OpenCode 2 runs hooks only as in-process plugins, so RoboRepo ships one:
+`globals/harnesses/opencode/plugin/` (`index.mjs` wires OpenCode's plugin API into
+`roborepo-plugin.mjs`, which holds the logic), installed to `~/.config/opencode/roborepo/plugin/`
+with the safeguards core beside it in `roborepo/safeguards/`, the agent git hooks in
+`roborepo/git-hooks/`, and the hooks sidecar `roborepo/hooks.json`. `opencode.json` lists it as
+`{ "package": "./roborepo/plugin", "options": { ... } }`. Packages' config patches fill `options.env`;
+the permission render fills the rest (`opencodePluginOptions`).
+
+| OpenCode event | What the plugin does |
+| --- | --- |
+| `tool.execute.before` | Records the call id and tool, for `external_directory`; runs sidecar `PreToolUse` hooks |
+| `shell.create.before` | Adds `options.env` to the shell; runs sidecar `ShellRewrite` hooks (the minimizer) with `Bash` input and applies `updatedInput.command`, or stops the command on a `deny`; swaps `shell` for a wrapper that hides secret files (below); records the command and folder for the permission check that follows |
+| `permission.evaluate` `shell` | The core's push decision on the whole command, then the guarded-request conditions below |
+| `permission.evaluate` `read`, `edit` | Only refuses: a file a denied row names (by its real path, so a link does not pass), a core `deny` or `ask`, and a write the core leaves alone inside the repo (`opencode.json(c)`, `.opencode/`, `.git/`), an edit of an existing secret file (an edit shows its text, a patch can move it), and a change to the repo folder itself. A core `allow` means "inside the repo", not permission, so an ask OpenCode or the person set stands |
+| `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
+| `permission.evaluate` `grep` | Refuses a search of one secret file or folder |
+| `tool.execute.after` | Drops matches in secret files from a `grep` result; sidecar `PostToolUse` hooks |
+| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |
+| `session.experimental.idle` | Sidecar `Stop` (not for background sessions) |
+
+**Raise rules.** The plugin never answers `ask`: it cannot tell a person from an unattended
+`opencode run --auto`, which approves any ask a policy does not require. It never loosens a
+`deny`. The core runs through `bridgeDecision` with `acceptsAsk: false` and `env` set to the shell
+variables, so a core `ask` is a `deny` and the bot check reads the agent shell's variables.
+
+| Core answers | Plugin answers |
+| --- | --- |
+| `deny`, or `ask` | `deny`, on any request |
+| `allow` or `defer` | On a guarded request (a command of the `push-code`, `post-to-github`, or `delete-files` row while the person has it at `ask`, or outside-repo access), `allow` only when its condition holds, else `deny`, even where a saved "always allow" made OpenCode's own answer `allow`. On any other shell request, `allow` for a core `allow` and nothing for `defer` |
+
+| Guarded request | Condition for `allow` |
+| --- | --- |
+| `git push` | The core allowed it (a verified push with `core.hooksPath` pointing at `roborepo/git-hooks` in the shell variables) |
+| `gh` writes (`post-to-github`) | The shell variables carry the identity package's full set: `GIT_CONFIG_KEY_1=include.path` and its value, `GH_CONFIG_DIR`, and empty `GH_TOKEN` and `GITHUB_TOKEN`. The command itself names none of them and is a plain `gh …` |
+| `rm`, `git rm` | Every path can be placed exactly (`delete-targets.mjs`) and lands, links followed, inside the repo the session works in or a temporary location. A word the shell still has to expand (`$HOME`, `{a,b}`, a pattern anywhere but the last part) is refused. So is the repo's own folder, a folder that holds it, and anything in its `.git`. The command is a plain `rm …`, `/bin/rm …`, or `git rm …` |
+| Any of these beside another command | Never, except `cd` beside a push or `gh`; a delete after a `cd` is refused, because its paths move |
+
+**Other spellings.** OpenCode matches its rules on a command's text, so `\rm`, `sudo -n rm`, or
+`command gh api` passes them. The plugin therefore finds guarded commands, and those of denied rows
+(`options.deniedCommands`), with the core's own reader: `readShellCommand` in `push-guard.mjs`, which sees
+through quotes, wrappers, options before the verb, substitutions, `sh -c`, here-strings, and text echoed into
+a shell.
+
+**Where the checks run.** Work whose time grows with what an agent sends runs in a child process
+(`checks-child.mjs`, started through the bridge's `runNodeScript` under the same time limit), never in
+OpenCode's process, where synchronous code cannot be stopped and would stall every session the service runs:
+
+- for a shell command, beside the core's decision: reading what it runs, the secret-name check, and placing
+  delete paths (`shell-checks.mjs`);
+- following the links in the paths of read, edit, and search requests and of search results (a deep folder
+  with a link to itself repeats the walk for each part);
+- on Linux, the list of secret files bubblewrap covers, which walks the whole repo for each shell (a repo with
+  more than 10,000 of them starts no shell);
+- reading the repo instruction files. An agent can link one to `.env`, hard link a secret, swap links or folders
+  (the repo folder included) while it is read, or swap it for a pipe, which would block a read. So no path name is
+  trusted: the child enters the repo folder once, which holds that folder however names change, and asks the
+  system where the entered folder is, which must be the repo's location and hold `.git` (a link swapped in before
+  entering leads elsewhere and is refused; a real folder with `.git` moved into the repo's place is read as the
+  repo, which returns only what the agent put there, and the secret globs still test where it is); follows links in each path by hand, refusing one that leads out of the repo;
+  and opens the result relative to that folder with the system confirming no link was swapped in
+  (`O_NOFOLLOW_ANY` on macOS, the open file's path from `/proc` on Linux). The path as written, and the entered
+  folder's location plus the opened path, must match no secret glob, and the file must have exactly one name
+  on disk and be a regular file of at most 1 MB. Windows has no such confirmation from Node, so there the opened
+  path must still lead to the open file after the open; a folder swapped between those steps is not caught,
+  though making the links it needs takes rights an agent seldom has.
+
+When a child fails or does not finish in time, a request is denied, a search result is withheld, a shell it was
+wrapping does not start, and instruction files are left out. What stays in OpenCode's process is bounded by
+size: a file path longer than 4096 characters is refused unchecked, globs match without backtracking, and
+matching sub-commands to started shells has a fixed work limit. A denied command is refused in any
+spelling it sees, and a guarded `gh` write or delete in any but a plain one, also inside `find -exec` or `xargs`.
+It reads text as well as text can be read, so some spelling always passes. Examples: a script file, an alias,
+a program name held in a variable, code for another interpreter (`python3 -c`), and text a program computes
+for a shell (`base64 -d … | sh`).
+
+**Secret files.** `secret-files.mjs` keeps the files of denied `Read` rows (`options.deniedFiles.read`,
+`secretFolders`) out of agent shells. OpenCode builds a shell's arguments from the shell's file name and
+runs its permission check on the command text, so the plugin changes only `event.shell`, to a wrapper
+with the same file name in `roborepo/shells/<hash>/`, and the check still sees the command as written.
+
+| `method` | Wrapper | Notes |
+| --- | --- | --- |
+| `sandbox-exec` | A Seatbelt profile: allow everything, deny `file-read-data`, `file-write-unlink`, and `file-link` on these files | Seatbelt checks a rename as an unlink, so both are denied, except to `/bin/rm`. Parents of credential folders cannot be moved, and neither they nor any folder above can be cloned (`file-clone`), which would copy the credentials without reading them. `/usr/bin/ssh` alone may read `~/.ssh`, in every command |
+| `bwrap` | `--dev-bind / /`, `--tmpfs` over credential folders, `/dev/null` over each secret file in the outermost repo around the command, listed at each command | bubblewrap covers paths, not patterns |
+| `names` | None | The fallback: `namedSecret` refuses a command whose text names such a file. It runs in the shell-check child, since each word costs lookups on disk |
+
+Setup tries the wrapper once and records the method as `secretFiles` in `status.json`; doctor warns on
+`names`. `signInProgram` recognizes a plain `git` transfer or `gh` command: alone, every word as written, and
+for Git only listed options, since others (`--upload-pack`, `-c`, or any shortening) run a program. On macOS
+both may read the keychain. On Linux the Git ones run without bubblewrap, where `ssh` refuses its config.
+`publicFiles` re-allows certificate bundles the `*.pem` pattern hides. OpenCode runs ripgrep itself, outside
+any agent shell, so `grep` results are filtered afterwards, without saying that anything was dropped: a
+count would let an agent guess a secret piece by piece. A result of an unknown shape is withheld.
+`scripts/test/opencode-secret-files-check.mjs` runs real shells against dummy secrets where it can.
+
+**Own rules.** `own-rules.mjs` tells RoboRepo's `permissions` and `policies` entries from the person's by
+hashes in `options.renderedRules`. A merge adds a hash only for a rule it takes from the baseline. OpenCode applies the last match in both lists, so the person's
+`permissions` go last, and RoboRepo's `policies`, which are all denies, go last.
+
+**Failures.** A safeguards folder that cannot load, a core that crashes, runs past its limit, or
+prints no decision, and a throw inside `permission.evaluate` all deny. A sidecar hook that cannot
+start, times out (10 s), or prints nothing readable is skipped: those hooks guard nothing.
+
+**Repo instructions.** With project config off OpenCode loads no repo `AGENTS.md` or `CLAUDE.md`.
+On a session's first prompt the plugin reads, in each folder from the repo root down to the
+session's folder, `AGENTS.md` or else `CLAUDE.md` (never a link out of the repo), and adds each with
+`session.instructions.entry.put({ sessionID, key, value })`, nearest folder last. The key is `roborepo-` and the path, lower-cased with other characters as `-`, since OpenCode accepts only `^[a-z0-9][a-z0-9._-]*$`.
+That API is experimental: setup records in `roborepo/status.json` whether it exists, and doctor
+warns when it does not.
+
+The core runs in the first `node` on OpenCode's `PATH`, because OpenCode is a compiled Bun binary whose
+own executable cannot run it; with no `node` there, every checked call is denied.
+
+`scripts/test/opencode-plugin-check.mjs` drives the plugin against a stub host and the real core.
+
 ## Codex native names and contextual help
 
 Codex hook fragments keep native names and approval explanations beside their definitions.
@@ -439,8 +558,8 @@ descriptions. This check runs in the CI gate.
 
 ## Agent git hooks and the repository pre-push hook
 
-Agent shells set `core.hooksPath` to RoboRepo's agent hooks (`~/.claude/git-hooks` or
-`~/.codex/git-hooks`, from `globals/system/git-hooks/`) in git's `command` config scope. An agent
+Agent shells set `core.hooksPath` to RoboRepo's agent hooks (`~/.claude/git-hooks`,
+`~/.codex/git-hooks`, or `~/.config/opencode/roborepo/git-hooks`, from `globals/system/git-hooks/`) in git's `command` config scope. An agent
 hook runs its own check, if it has one, then calls `roborepo_chain_hook`
 (`globals/system/git-hooks/chain.sh`). The
 chain resolves the repository's own hooks directory from `core.hooksPath` in every scope except
@@ -455,7 +574,7 @@ edits. So for the ten hooks those commands fire (`pre-push`, `pre-merge-commit`,
 
 | Check | Why |
 | --- | --- |
-| The real path of the Git common directory is a line of `roborepo-trusted-git-hooks` beside the agent hooks folder (`~/.claude/roborepo-trusted-git-hooks`) | `roborepo git trust` writes it, outside the sandbox and behind a prompt; agents cannot write a harness home. One entry covers every worktree |
+| The real path of the Git common directory is a line of `roborepo-trusted-git-hooks` beside the agent hooks folder (`~/.claude/roborepo-trusted-git-hooks`, `~/.config/opencode/roborepo/roborepo-trusted-git-hooks`) | `roborepo git trust` writes it, outside the sandbox and behind a prompt; agents cannot write a harness home. One entry covers every worktree |
 | The checkout's top level is a `worktree` entry of `git worktree list --porcelain -z` (real paths compared), and neither side holds a newline | A `.git` file or link can name any Git directory; Git builds that list only from the common directory and each worktree's own record |
 | The top level is outside the folders every session's sandbox may write: `/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `<home>/.roborepo/scratch`, `<home>/Library/Application Support/Claude/side-session-notes` | An agent in another session could create or recreate a recorded worktree there. `agent-git-hook-trust-check.mjs` keeps the list covering the manifest's `temporaryLocations` |
 

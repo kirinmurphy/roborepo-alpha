@@ -9,7 +9,7 @@ For what the supported harnesses do from a user's point of view, read
 ## Why the Interface Exists
 
 Every harness stores the same *ideas* in a different *shape*. Rules are Markdown in
-`~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`. Permissions are a JSON key in Claude's
+`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or `~/.config/opencode/AGENTS.md`. Permissions are a JSON key in Claude's
 `settings.json` and a marker block inside Codex's `config.toml`. MCP servers are a CLI call for
 Claude and a TOML table for Codex.
 
@@ -108,7 +108,9 @@ keys layer over the base detection object; unmentioned executable and home candi
 force. On macOS, `platforms.darwin.detection.desktopCandidates` declares bounded app roots and
 layouts, a bundle ID, and an executable inside the bundle. Desktop roots may be absolute or
 `~/`-relative; home and config candidates remain `~/`-relative. See the Claude and Codex manifests
-for the two supported layouts. The resolver validates bundle identity and `--version`, then retains
+for the two supported layouts. `executableValidation.minimumVersion` (`major.minor.patch`) refuses an
+older executable: its version line must name that version or a later one, or discovery skips it and
+warns (OpenCode declares `2.0.0`, since 1.x has another config format). The resolver validates bundle identity and `--version`, then retains
 the newest working desktop runtime alongside any CLI observation. A moved app outside the declared
 roots is not found.
 
@@ -140,7 +142,7 @@ Each capability maps to a required adapter group and method set, defined in
 
 | Capability | Group | Required methods |
 | --- | --- | --- |
-| `root-config` | `rootConfig` | `merge`, `render` |
+| `root-config` | `rootConfig` | `merge`, `render`; optional `withdraw(current, { ours, original, applied })`, which takes RoboRepo's settings back out for uninstall (text, `""` when nothing is left, `null` when unreadable) |
 | `rules` | `rules` | `render` |
 | `permissions` | `permissions` | `render` |
 | `skills` | `skills` | `link` |
@@ -166,6 +168,7 @@ them; a provider may omit one, and one it supplies must have every method.
 | `projectInventory` | `classify(relPath, { symlink })`, `describe(entry, text)`, optional `startupEntries(entries)` | The Agents repo inspector |
 | `agentShell` | `envValue(rootConfigText, name)` | The bot account's "Agents use the bot" check, which loops over enabled providers with this group to find live configs missing the bot's Git settings; the safeguard floor, which treats a provider without it as having no agent-shell environment |
 | `safeguards` | `describe(rows)` | The safeguard floor (below) |
+| `hostService` | `install({ dryRun })`, `remove({ dryRun })`, `check()` | Settings a harness keeps in a background service, reached only through its own CLI (OpenCode's service environment). Bundle apply calls `install` with the `base` bundle; uninstall and withdraw call `remove` through `scripts/cli/harness-host-service.mjs`; `doctor --installed` prints `check()`'s findings, each `{ level: ok \| warn \| fail, message }` |
 
 `agentShell.envValue` reads one variable from the environment the harness gives its agents' shell
 commands, in the harness's own config layout (Claude: `env`; Codex:
@@ -185,7 +188,12 @@ supplying a hook protocol, never by forking the decision logic:
   shells act as a Git host's bot.
 - **In-process bridge.** A harness whose hooks are code modules loaded into its own process ships a
   RoboRepo-owned module that maps its events to requests and calls `bridgeDecision` from
-  `globals/system/safeguards/bridge.mjs`. The bridge runs the core in a child process with a time
+  `globals/system/safeguards/bridge.mjs`. Its `env` option lays variables over the child's
+  environment: a host that adds shell variables per call (OpenCode's plugin, in
+  `shell.create.before`) passes them, so the core reads the bot identity and runs `git` with exactly
+  what the agent shell will see. An empty string reads as unset. `runNodeScript`, from the same file, runs any
+  other host work whose time grows with what an agent sends (OpenCode's plugin runs its shell checks, path links, Linux cover list, and instruction reads there):
+  synchronous code in the host's own process cannot be stopped, and would stall the host. The bridge runs the core in a child process with a time
   limit, and denies, naming RoboRepo, on an event it cannot read, a child that exits non-zero, runs
   past the limit, or prints no decision. On macOS and Linux a child past the limit is stopped with
   its whole process group, so a `git` it was waiting on stops too. The bridge is RoboRepo code installed from RoboRepo files;
@@ -249,6 +257,7 @@ trust key and definition hash into it); it is never trust material itself.
 | Provider | `read` | Trust source |
 | --- | --- | --- |
 | Claude | Reads the `hooks` key of `settings.json` | Always `not-required`: Claude has no per-hook approval. It is not proof a hook runs: an interactive session holds settings hooks until the user trusts the workspace, while `-p` and SDK sessions treat it as trusted. Package status says "configured" rather than "active" for these hooks |
+| OpenCode | Reads the hooks sidecar `~/.config/opencode/roborepo/hooks.json` | Always `not-required`: the RoboRepo plugin runs every listed hook. Whether the plugin itself loaded is doctor's check (`opencode plugin list`), not readiness's |
 | Codex | Asks `codex app-server` for `hooks/list`, using the executable `selectedHarnessExecutable` picks (a `PATH` CLI first) | Codex's own `trustStatus`; `isManaged` maps to `managed`. A missing, old, or slow runtime returns the file's entries with `trust: "unknown"` instead of throwing |
 
 Two optional `hooks` methods feed the readiness comparison: `core()` returns the harness's core hook
@@ -322,6 +331,7 @@ Claude and Codex actually do rather than the table above, which describes the de
 const PROVIDERS = new Map([
   [claudeProvider.id, claudeProvider],
   [codexProvider.id, codexProvider],
+  [opencodeProvider.id, opencodeProvider],
 ]);
 ```
 
@@ -395,6 +405,34 @@ Two constraints worth knowing before editing these scripts:
    roborepo harness inspect <id>  # manifest and capabilities as roborepo sees them
    ```
 
+## OpenCode: a plugin as the hooks runner
+
+OpenCode 2 runs hooks only as plugins loaded into its own process, so the provider ships one
+RoboRepo plugin (`globals/harnesses/opencode/plugin/`, installed to
+`~/.config/opencode/roborepo/plugin/` and listed in `opencode.json` with its options) and no command
+hook entries. The plugin:
+
+- answers safeguard requests through the in-process bridge (the push guard and write scope), with
+  `acceptsAsk: false`, and the guarded-request conditions described in
+  [Hooks Internals](hooks-internals.md#opencode-plugin);
+- adds the agent-shell environment from its options. The provider's `agentShell` and `configEdit`
+  map the virtual key path `["agentShellEnv", NAME]` onto that plugin entry's `options.env.NAME`,
+  so a package's `config-patch` reaches agent shells the way it reaches Claude's `env`;
+- runs the command hooks in the hooks sidecar, which uses Claude's event names plus the
+  RoboRepo-only `ShellRewrite` event (the output minimizer), with Claude-shaped input on stdin.
+  So `session-title` and `telemetry-capture` reuse the existing commands unchanged.
+
+Other provider-specific pieces:
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Permissions | `scripts/harnesses/opencode/permissions.mjs` | `permissions` rules (last match wins) and `policies` (`tool.use` denies no later layer loosens) |
+| Root config | `scripts/harnesses/opencode/config.mjs` | Strict JSON: a file with comments is left unchanged with a message, never rewritten |
+| Commands | `commands.validate(content)` | An optional adapter method `scripts/cli/slash-commands.mjs` calls for every rendered wrapper; OpenCode's refuses a ``!`cmd` `` line, which OpenCode runs outside its permissions |
+| Transcripts | `scripts/harnesses/opencode/transcripts.mjs` | Reads `opencode.db` with `node:sqlite`, read-only; empty stats on any schema drift. `extensions.app.transcriptFormat: "sqlite"` makes `telemetry capture` read stats through the provider when hook input names no transcript file |
+| Service environment | `scripts/harnesses/opencode/host-service.mjs` | The `hostService` group: `OPENCODE_CONFIG_PROJECT_DISABLE` and `OPENCODE_DISABLE_CLAUDE_CODE`, set through `opencode service set env` |
+| Project skills | `extensions.app.projectSkills: false` | With project config off OpenCode reads no project skills folder, so `repo_internal_skill_dirs` links none for it |
+
 ## How Genericness Is Enforced
 
 Because the real providers always exist together, a two-provider assumption can hide indefinitely.
@@ -427,7 +465,9 @@ The `policy-engine-toml-directory` permissions storage mode went with it.
 
 - [Supported Harnesses](../user/guides/harnesses/supported-harnesses.md) — the user-facing view
 - `scripts/harnesses/contract.mjs` — capability vocabulary and validation
-- `scripts/harnesses/codex/` — the most recently added provider, and a worked example
+- `scripts/harnesses/opencode/` — the most recently added provider, and the worked example of a
+  harness whose hooks are an in-process plugin
+- `scripts/harnesses/codex/` — a worked example of a shell-hook provider with a hooks sidecar
 
 ### Optional headless summary arguments
 

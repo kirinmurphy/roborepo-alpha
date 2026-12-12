@@ -210,6 +210,12 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   let words = []
   let expands = []
   let word = null
+  // The last character of `word`: reading it back would copy a word built by appending each time.
+  let wordLast = ''
+  const append = (piece) => {
+    word = (word ?? '') + piece
+    if (piece) wordLast = piece[piece.length - 1]
+  }
   let expanding = false
   let quote = null
   let redirect = null // the operator whose target is the next word
@@ -223,6 +229,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       expands.push(expanding)
     }
     word = null
+    wordLast = ''
     expanding = false
   }
   const endCommand = () => {
@@ -239,21 +246,21 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     if ((ch === '$' || ch === '`') && quote !== "'" && quote !== "$'" && !opensQuote) expanding = true
     if (quote === "'") {
       if (ch === "'") quote = null
-      else word += ch
+      else append(ch)
     } else if (quote === "$'") {
       if (ch === "'") quote = null
       else if (ch === '\\') {
         const [decoded, used] = ansiCEscape(text, i + 1)
-        word += decoded
+        append(decoded)
         i += used
-      } else word += ch
+      } else append(ch)
     } else if (quote === '"') {
       if (ch === '"') quote = null
       else if (ch === '\\' && text[i + 1] === '\n') i += 1
       // Inside double quotes a backslash escapes only $, `, ", \, and newline; before anything else
       // it stays, so `sh -c "echo a\ #b; …"` hands the inner shell an escaped blank, not a comment.
-      else if (ch === '\\' && i + 1 < text.length && '$`"\\'.includes(text[i + 1])) word += text[++i]
-      else word += ch
+      else if (ch === '\\' && i + 1 < text.length && '$`"\\'.includes(text[i + 1])) append(text[++i])
+      else append(ch)
     } else if (ch === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) {
       // `$'…'` is a quoted string with escapes, and `$"…"` a double-quoted one.
       quote = text[i + 1] === "'" ? "$'" : '"'
@@ -265,15 +272,18 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     } else if (ch === '\\' && text[i + 1] === '\n') {
       i += 1
     } else if (ch === '\\' && i + 1 < text.length) {
-      word = (word ?? '') + text[++i]
+      append(text[++i])
     } else if (dropRedirects && (ch === '<' || ch === '>')) {
       // `2>` and `{fd}>` name the descriptor, which is no argument.
-      if (/^(?:\d+|\{\w+\})$/.test(word ?? '')) word = null
+      if (/^(?:\d+|\{\w+\})$/.test(word ?? '')) {
+        word = null
+        wordLast = ''
+      }
       endWord()
       redirect = /^(?:<<<|<<-?|<>|>>|[<>])/.exec(text.slice(i, i + 3))[0]
       i += redirect.length - 1
-    } else if (!dropRedirects && ch === '&' && word !== null && /[<>]$/.test(word)) {
-      word += ch // `2>&1`: a redirection, not a separator
+    } else if (!dropRedirects && ch === '&' && word !== null && (wordLast === '<' || wordLast === '>')) {
+      append(ch) // `2>&1`: a redirection, not a separator
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
       endCommand()
     } else if (ch === ' ' || ch === '\t') {
@@ -283,7 +293,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       words.push(ch)
       expands.push(false)
     } else {
-      word = (word ?? '') + ch
+      append(ch)
     }
   }
   endCommand()
@@ -771,14 +781,19 @@ function apiLiftRefusal(args) {
   return null
 }
 
-// A provider's CLI with its options removed, matched against that entry's denied list.
-// `expands` holds, per argument, whether the shell expands anything in it (see splitCommands).
-function classifyHostCli(entry, args, expands) {
+function withoutHostCliOptions(entry, args) {
   const words = []
   for (let i = 0; i < args.length; i += 1) {
     if (entry.valueOptions.includes(args[i])) i += 1
     else if (!args[i].startsWith('-')) words.push(args[i])
   }
+  return words
+}
+
+// A provider's CLI with its options removed, matched against that entry's denied list.
+// `expands` holds, per argument, whether the shell expands anything in it (see splitCommands).
+function classifyHostCli(entry, args, expands) {
+  const words = withoutHostCliOptions(entry, args)
   const denied = entry.denied.find((prefix) => prefix.every((word, k) => words[k] === word))
   if (!denied) return null
   if (entry.allowedAsAgent.some((prefix) => prefix.join(' ') === denied.join(' ')) && agentIdentityActive(entry)) {
@@ -841,10 +856,19 @@ function manifestTemporaryLocations() {
 function usableTemporaryLocations(folders, home) {
   const bases = [home, realDirectory(home)]
   const under = (names) => bases.flatMap((base) => names.map((name) => path.join(base, name)))
-  const harnessHomes = (context.harnessHomes ?? []).map((dir) => path.basename(dir))
+  // Each harness home as given and through the real home folder, since a home need not sit
+  // directly in the home folder (~/.config/opencode).
+  const harnessHomes = (context.harnessHomes ?? [])
+    .filter((dir) => typeof dir === 'string' && path.isAbsolute(dir))
+    .flatMap((dir) => {
+      const resolved = path.resolve(dir).replace(/\/+$/, '')
+      const relative = path.relative(home, resolved)
+      const insideHome = relative && !relative.startsWith('..') && !path.isAbsolute(relative)
+      return insideHome ? bases.map((base) => path.join(base, relative)) : [resolved]
+    })
   // Folders an entry must not hold, and folders an entry must not sit inside.
-  const homes = [...bases, ...under(['.ssh', ...harnessHomes, '.roborepo'])].map((dir) => dir.split('/'))
-  const closed = under(['.ssh', ...harnessHomes])
+  const homes = [...bases, ...under(['.ssh', '.roborepo']), ...harnessHomes].map((dir) => dir.split('/'))
+  const closed = [...under(['.ssh']), ...harnessHomes]
   const managed = under(['.roborepo'])
   return folders
     .filter((folder) => typeof folder === 'string')
@@ -1305,34 +1329,48 @@ function exposeNestedCommands(text) {
   // Reads until `end` (`)` or a backtick; null for the whole text) and returns the rewritten text.
   const parse = (end) => {
     let out = ''
+    // How `out` ends, kept as it grows: reading the end of a string built by appending copies all of it.
+    let last = ''
+    let tail = TAIL_BOUNDARY
+    // `ending` is the end of `piece` when it is long; only text after its last blank, `;`, `&`, or `|`
+    // can change how `out` ends.
+    const add = (piece, ending = piece) => {
+      out += piece
+      if (!ending) return
+      let from = ending.length
+      while (from > 0 && !/[\s;&|]/.test(ending[from - 1])) from -= 1
+      if (from > 0) tail = TAIL_BOUNDARY
+      for (const c of ending.slice(from)) tail = nextTail(tail, c)
+      last = ending[ending.length - 1]
+    }
     let quote = null
     let depth = 0
     let pending = []
     const flush = () => {
       // The newline ends a comment inside the substitution (`` `#x` ``) where the substitution ends.
-      for (const inner of pending) out += ` ; ${SCOPE_OPEN} ; ${inner}\n ; ${SCOPE_CLOSE} ; `
+      for (const inner of pending) add(` ; ${SCOPE_OPEN} ; ${inner}\n ; ${SCOPE_CLOSE} ; `, ` ; ${SCOPE_CLOSE} ; `)
       pending = []
     }
     while (i < text.length) {
       const ch = text[i]
       if (quote === "'") {
         if (ch === "'") quote = null
-        out += ch
+        add(ch)
         i += 1
       } else if (quote === "$'") {
         // A `$'…'` string runs nothing either; its `\'` does not close it.
         if (ch === "'") quote = null
         const escaped = ch === '\\' && i + 1 < text.length
-        out += escaped ? ch + text[i + 1] : ch
+        add(escaped ? ch + text[i + 1] : ch)
         i += escaped ? 2 : 1
       } else if (ch === '\\' && text[i + 1] === '\n') {
         i += 2 // a backslash-newline joins the lines
       } else if (ch === '$' && text[i + 1] === "'" && quote === null) {
         quote = "$'"
-        out += "$'"
+        add("$'")
         i += 2
       } else if (ch === '\\' && i + 1 < text.length) {
-        out += ch + text[i + 1]
+        add(ch + text[i + 1])
         i += 2
       } else if (ch === '`' && end === '`') {
         i += 1
@@ -1343,32 +1381,31 @@ function exposeNestedCommands(text) {
         pending.push(parse(ch === '$' ? ')' : '`'))
         // The placeholder joins the word it is part of (`$TMPDIR/$(date)`), except after a bare
         // name or option, so `rm$(…)` and `-delete$(…)` still read as `rm` and `-delete`.
-        const word = /[^\s;&|]*$/.exec(out)[0]
-        out += quote === null && /^-*[A-Za-z]+$/.test(word) ? ` ${JOINED_SUBSTITUTION_PLACEHOLDER}` : SUBSTITUTION_PLACEHOLDER
+        add(quote === null && tail === TAIL_NAME ? ` ${JOINED_SUBSTITUTION_PLACEHOLDER}` : SUBSTITUTION_PLACEHOLDER)
       } else if (ch === '"' || (ch === "'" && quote === null)) {
         quote = quote === ch ? null : quote ?? ch
-        out += ch
+        add(ch)
         i += 1
       } else if (quote === '"') {
-        out += ch
+        add(ch)
         i += 1
       } else if (ch === '(') {
         depth += 1
         flush()
-        out += ` ; ${SCOPE_OPEN} ; `
+        add(` ; ${SCOPE_OPEN} ; `)
         i += 1
       } else if (ch === ')') {
         i += 1
         flush()
         if (depth === 0 && end === ')') return out
         if (depth > 0) depth -= 1
-        out += ` ; ${SCOPE_CLOSE} ; `
-      } else if (';|\n'.includes(ch) || (ch === '&' && !/[<>]$/.test(out))) {
-        out += ch
+        add(` ; ${SCOPE_CLOSE} ; `)
+      } else if (';|\n'.includes(ch) || (ch === '&' && last !== '<' && last !== '>')) {
+        add(ch)
         i += 1
         flush()
       } else {
-        out += ch
+        add(ch)
         i += 1
       }
     }
@@ -1740,7 +1777,7 @@ function programName(word) {
 // Text the launched program at `at` runs as a script: the string a shell gets with `-c` or `<<<`,
 // what `eval` or `watch` runs, and an `env -S` string before it. An argument that only spells one
 // of these (`printf '%s' sh -c '…'`) runs nothing.
-function launchScripts(words, at) {
+function launchScripts(words, at, spend = () => {}) {
   const name = programName(words[at])
   const scripts = []
   if (SHELLS.has(name)) {
@@ -1753,12 +1790,18 @@ function launchScripts(words, at) {
     })
   }
   if (name === 'eval' || name === 'watch') scripts.push(words.slice(at + 1).join(' '))
-  words.slice(0, at).forEach((word, k) => {
-    const rest = words.slice(k + 1, at + 1)
-    if (path.basename(word) === 'env' && rest.some((w) => /^(-S|--split-string)/.test(w))) {
-      scripts.push(words.slice(k + 1).map((w) => w.replace(/^(-S|--split-string=?)/, '')).join(' '))
-    }
-  })
+  // From the right, so whether an `env` has `-S` among its later words up to the program is one pass.
+  let splitLater = false
+  // Characters of the words after `k`, which each script below is built from.
+  let after = words.slice(at + 1).reduce((n, word) => n + word.length + 1, 0)
+  for (let k = Math.min(at, words.length) - 1; k >= 0; k -= 1) {
+    const next = words[k + 1] ?? ''
+    if (/^(-S|--split-string)/.test(next)) splitLater = true
+    after += next.length + 1
+    if (!splitLater || path.basename(words[k]) !== 'env') continue
+    spend(after)
+    scripts.push(words.slice(k + 1).map((w) => w.replace(/^(-S|--split-string=?)/, '')).join(' '))
+  }
   return scripts
 }
 
@@ -1779,6 +1822,289 @@ function classifyLaunches(text) {
     for (const script of launchScripts(words, at)) result = stricter(result, classifyLaunches(script))
   }
   return result
+}
+
+// Programs that run another one named somewhere in their own words (`sudo -Eu root rm`,
+// `find . -exec rm`). Their options are not all known, so any later word may be that program.
+const RUNS_NAMED_PROGRAM = new Set([
+  'sudo', 'doas', 'env', 'nice', 'ionice', 'nohup', 'setsid', 'stdbuf', 'time', 'exec', 'command', 'builtin', 'timeout', 'caffeinate', 'arch',
+  'busybox', 'xargs', 'parallel', 'find', 'fd', 'npx', 'bunx', 'function', 'coproc', 'flock', 'script', 'unbuffer', 'su', 'runuser', 'pkexec',
+  'systemd-run', 'setpriv', 'unshare', 'chroot', 'taskset', 'chrt', 'strace', 'ltrace', 'nsenter', 'entr', 'sg', 'noglob', 'nocorrect', 'repeat',
+  // GNU tools under their Homebrew names.
+  'gtimeout', 'genv', 'gnice', 'gnohup', 'gstdbuf', 'gxargs', 'gfind', 'gchroot',
+])
+// Shells whose scripts readShellCommand reads, and the other programs that take one with `-c`.
+const READ_SHELLS = new Set([...SHELLS, 'dash', 'ash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh'])
+const TAKES_SCRIPT = new Set([...READ_SHELLS, 'su', 'runuser', 'sg', 'flock', 'script', 'npx', 'npm', 'pnpm'])
+// Subcommands that run another program. The package managers' take options with values before it
+// (`npm exec -p pkg gh …`), so without a `--` any later word may be that program; RoboRepo's and git's
+// run the next word.
+const RUNNER_SUBCOMMANDS = {
+  roborepo: [['run'], ['agent-run']],
+  npm: [['exec'], ['x']],
+  pnpm: [['exec'], ['dlx']],
+  yarn: [['exec'], ['dlx']],
+  bun: [['x'], ['exec']],
+  corepack: [['npm'], ['pnpm'], ['yarn']],
+  git: [['bisect', 'run']],
+}
+const EXACT_RUNNERS = new Set(['roborepo', 'git', 'corepack'])
+
+// What a shell command runs, for a harness that matches its own command rules by their first words
+// and would miss another spelling of them:
+//   commands             every command, nested ones included, as plain words from its program on:
+//                        quotes, backslashes, redirects, assignments, and the program's folder are
+//                        gone, and so are the options between `git` or a host's CLI and its
+//                        subcommand. One command gives several when it may run a later word.
+//   changesHostIdentity  whether it could make a host's CLI act as another account
+//   unreadable           true when reading it took more than READ_BUDGET characters of work: each
+//                        word after a runner may start a command, and runners nested inside runners
+//                        multiply the word lists to read, so a long enough command would hold up the
+//                        caller for minutes. `commands` is then incomplete, and a caller that guards
+//                        by them refuses the command.
+// It reads text, as well as text can be read: a shell always has another spelling. Examples that pass are a
+// script file, an alias, a program name held in a variable, code for another interpreter
+// (`python3 -c`), and text a shell reads from a program that computes it (`base64 -d`).
+export function readShellCommand(command) {
+  const commands = []
+  const visited = new Set()
+  const visitedWords = new Set()
+  // A command longer than this is not parsed at all: some steps before the budget is charged grow
+  // faster than its length.
+  if (command.length > READ_MAX_CHARS) return { commands: [], changesHostIdentity: true, unreadable: true }
+  let budget = READ_BUDGET
+  // Characters of a word list, or a count already worked out.
+  const spend = (cost) => {
+    if (typeof cost === 'number') budget -= cost
+    else for (const word of cost) budget -= word.length + 1
+    if (budget < 0) throw OVER_BUDGET
+  }
+  const visit = (script) => {
+    if (visited.has(script)) return
+    visited.add(script)
+    const printed = []
+    let runsPrinted = false
+    // Each word list once: runners inside runners would otherwise read the same tails again and again.
+    const visitWords = (words) => {
+      // Charged before the duplicate check, which costs as much as the list is long.
+      spend(words)
+      const key = JSON.stringify(words)
+      if (visitedWords.has(key)) return
+      visitedWords.add(key)
+      const at = launchedProgram(words)
+      const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
+      const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
+      const scripts = launchScripts(words, at, spend)
+      if (runner !== -1 && TAKES_SCRIPT.has(path.basename(words[runner]))) scripts.push(...optionScripts(words.slice(runner + 1)))
+      for (const start of starts) {
+        if (start >= words.length) continue
+        const named = ruleWords(words.slice(start))
+        spend(named)
+        commands.push(named)
+        const name = programName(words[start])
+        const args = words.slice(start + 1)
+        if (TAKES_SCRIPT.has(name)) scripts.push(...optionScripts(args))
+        if (name === 'git') scripts.push(...gitScripts(args, named.slice(1)))
+        if (name === 'trap') scripts.push(args.find((arg) => !arg.startsWith('-')) ?? '')
+        if (readsInputAsScript(name, args) || (name === 'eval' && args.some((arg) => arg.includes('$')))) runsPrinted = true
+        if (PRINTERS.has(name)) printed.push(...printedTexts(name, args))
+        for (const launched of afterRunnerSubcommand(named)) visitWords(launched)
+        scripts.push(...sessionScripts(name, args))
+      }
+      for (const nested of scripts) {
+        // A script made of another command's output, or of what `xargs` reads.
+        if (nested.includes(SUBSTITUTION_PLACEHOLDER) || nested.includes('{}')) runsPrinted = true
+        visit(nested)
+      }
+    }
+    for (const parsed of splitCommands(exposeNestedCommands(withoutComments(script)))) {
+      if (parsed[0] === SCOPE_OPEN || parsed[0] === SCOPE_CLOSE) continue
+      const { rest, strings } = takeHereStrings(parsed)
+      printed.push(...strings)
+      // `{rm,-rf,x}` is three words to the shell.
+      const words = withoutRedirects(rest.flatMap(splitAttachedRedirect))
+        .flatMap((word) => (/^\{\S*,\S*\}$/.test(word) ? word.slice(1, -1).split(',') : [word]))
+      if (words.length) visitWords(words)
+    }
+    // Which command feeds which is not followed: with a shell that runs its input, all printed text
+    // counts as its script.
+    if (runsPrinted) for (const text of printed) visit(text)
+  }
+  const text = withoutHeredocBodies(command)
+  try {
+    visit(text)
+  } catch (error) {
+    if (error !== OVER_BUDGET) throw error
+    // Not worked out: that reading is not budgeted, and a caller refuses an unreadable command anyway.
+    return { commands, changesHostIdentity: true, unreadable: true }
+  }
+  return { commands, changesHostIdentity: changesHostIdentity(text), unreadable: false }
+}
+
+// Characters of work readShellCommand does before it gives up on a command: an ordinary one, wrappers
+// and all, takes hundreds.
+const READ_BUDGET = 2_000_000
+const READ_MAX_CHARS = 256 * 1024
+const OVER_BUDGET = Symbol('over budget')
+
+const PRINTERS = new Set(['echo', 'printf', 'print'])
+
+// What a printing command may write: its words together and each alone, as written and with escapes
+// (`\n`) and `printf`'s placeholders filled in.
+function printedTexts(name, args) {
+  const first = args.findIndex((arg) => !arg.startsWith('-'))
+  if (first === -1) return []
+  const [format, ...values] = args.slice(first)
+  const texts = [[format, ...values].join(' '), format, ...values]
+  if (name === 'printf') {
+    let next = 0
+    texts.push(format.replace(/%[-+ #0-9.]*[a-zA-Z]/g, () => values[next++] ?? ''))
+  }
+  return [...new Set(texts.flatMap((text) => [text, decodeEscapes(text)]))]
+}
+
+function decodeEscapes(text) {
+  let out = ''
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== '\\') {
+      out += text[i]
+      continue
+    }
+    const [decoded, used] = ansiCEscape(text, i + 1)
+    out += decoded
+    i += used
+  }
+  return out
+}
+
+// The scripts a program is given with `-c`, alone or among other letters (`-ce`, `-Ec`, fish's `-C`),
+// or with a long option. Other options may stand between `-c` and its script (`bash -c -e '…'`).
+function optionScripts(args) {
+  const long = /^--(?:init-command|command|call)(?:=([^]*))?$/
+  return args.flatMap((arg, i) => {
+    const option = long.exec(arg)
+    if (option) return [option[1] ?? args[i + 1] ?? '']
+    if (/^-c\S*\s/.test(arg)) return [arg.slice(2)]
+    if (!/^-[A-Za-z]*[cC][A-Za-z]*$/.test(arg)) return []
+    let at = i + 1
+    while (/^[-+]/.test(args[at] ?? '')) at += /^[-+][a-z]*[oO]$/.test(args[at]) ? 2 : 1
+    return args[at] ? [args[at]] : []
+  })
+}
+
+// The commands git itself runs: an alias set for this call, `submodule foreach`, and `rebase --exec`.
+function gitScripts(args, [verb, ...rest]) {
+  const scripts = args.flatMap((arg) => /^alias\.[^=]*=!([^]*)$/.exec(arg)?.[1] ?? [])
+  // Settings git runs as a command.
+  scripts.push(...args.flatMap((arg) => /^(?:core\.(?:editor|sshCommand|fsmonitor|pager|hooksPath)|diff\.external|sequence\.editor|gpg\.program|credential\.helper)=!?([^]*)$/i.exec(arg)?.[1] ?? []))
+  if (verb === 'submodule' && rest.includes('foreach')) {
+    const words = rest.slice(rest.indexOf('foreach') + 1)
+    scripts.push(words.slice(Math.max(0, words.findIndex((word) => !word.startsWith('-')))).join(' '))
+  }
+  if (verb === 'rebase') {
+    rest.forEach((arg, i) => {
+      if (arg === '-x' || arg === '--exec') scripts.push(rest[i + 1] ?? '')
+      else if (arg.startsWith('--exec=')) scripts.push(arg.slice('--exec='.length))
+    })
+  }
+  return scripts
+}
+
+// The word lists a runner's subcommand may start (`pnpm -C . exec gh …`), each from its program on.
+// Global options may come before the subcommand, with values that are not marked. Given one at a
+// time, so a reader that stops at its budget never builds the rest.
+function* afterRunnerSubcommand([name, ...args]) {
+  const prefixes = Object.hasOwn(RUNNER_SUBCOMMANDS, name) ? RUNNER_SUBCOMMANDS[name] : []
+  for (let at = 0; at < args.length; at += 1) {
+    const prefix = prefixes.find((candidate) => candidate.every((word, i) => args[at + i] === word))
+    if (!prefix) continue
+    const rest = args.slice(at + prefix.length)
+    if (rest.includes('--')) {
+      yield rest.slice(rest.indexOf('--') + 1)
+      return
+    }
+    const program = rest.findIndex((word) => !word.startsWith('-'))
+    if (program === -1) return
+    if (EXACT_RUNNERS.has(name)) {
+      yield rest.slice(program)
+      return
+    }
+    for (let i = 0; i < rest.length; i += 1) if (!rest[i].startsWith('-')) yield rest.slice(i)
+    return
+  }
+}
+
+// Whether text so far ends in a bare name or option (`rm`, `-delete`): letters, after any dashes, at
+// the start or after a blank, `;`, `&`, or `|`. One character at a time.
+const TAIL_BOUNDARY = 0
+const TAIL_DASHES = 1
+const TAIL_NAME = 2
+const TAIL_OTHER = 3
+function nextTail(tail, c) {
+  if (/[\s;&|]/.test(c)) return TAIL_BOUNDARY
+  if (c === '-') return tail === TAIL_BOUNDARY || tail === TAIL_DASHES ? TAIL_DASHES : TAIL_OTHER
+  if (/[A-Za-z]/.test(c)) return tail === TAIL_OTHER ? TAIL_OTHER : TAIL_NAME
+  return TAIL_OTHER
+}
+
+// The shell command `watch`, `tmux` or `screen` is given to run.
+function sessionScripts(name, args) {
+  const operands = []
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i].startsWith('-')) i += /^-[ntscxS]$|^--interval$/.test(args[i]) ? 1 : 0
+    else operands.push(args[i])
+  }
+  if (name === 'watch' || name === 'screen') return operands.length ? [operands.join(' ')] : []
+  if (name !== 'tmux') return []
+  const command = operands.findIndex((word) => ['new-session', 'new', 'new-window', 'neww', 'split-window', 'splitw', 'run-shell', 'run', 'respawn-pane', 'send-keys', 'send'].includes(word))
+  return command === -1 ? [] : operands.slice(command + 1)
+}
+
+// Whether a shell takes its script from its input (`… | sh`, `bash -s`, `bash <<< …`, `bash <(…)`)
+// rather than from a file or `-c`.
+function readsInputAsScript(name, args) {
+  const input = (arg) => arg === '-' || arg === '/dev/stdin' || arg === '/dev/fd/0' || arg.startsWith('<(')
+  if (name === 'source' || name === '.') return args.length === 0 || args.some(input)
+  if (!READ_SHELLS.has(name)) return false
+  const operands = args.filter((arg, i) => !/^[-+]/.test(arg) && !/^[-+][a-z]*[oO]$/.test(args[i - 1] ?? ''))
+  return operands.length === 0 || args.some((arg) => input(arg) || /^-[a-z]*s[a-z]*$/.test(arg))
+}
+
+// A command's words without its here-strings (`<<< text`, `<<<text`), and their texts.
+function takeHereStrings(words) {
+  const rest = []
+  const strings = []
+  for (let i = 0; i < words.length; i += 1) {
+    const at = words[i].indexOf('<<<')
+    if (at === -1) {
+      rest.push(words[i])
+      continue
+    }
+    if (at > 0) rest.push(words[i].slice(0, at))
+    strings.push(words[i].slice(at + 3) || words[(i += 1)] || '')
+  }
+  return { rest, strings }
+}
+
+// `rm>log` is `rm` and a redirect. A word with a blank was quoted, so its `>` is text.
+// Found by index, not one regular expression: that one backtracked on a long word without a redirect.
+function splitAttachedRedirect(word) {
+  const at = word.search(/[<>]/)
+  if (at <= 0 || /\s/.test(word)) return [word]
+  const program = word.slice(0, at)
+  // `2>log` is a redirect of its own, not a word with one attached.
+  return /[^\d&]/.test(program) ? [program, word.slice(at)] : [word]
+}
+
+// In any letter case, as macOS and Windows find programs. What a `$` adds to the name is unknown
+// (`rm$IFS-rf`), so the name ends there.
+function ruleWords([program, ...args]) {
+  const name = programName(program).split(/[$`]/)[0].toLowerCase().replace(/\.exe$/, '')
+  const host = hostCliFor(name)
+  if (host) return [name, ...withoutHostCliOptions(host, args)]
+  let verb = 0
+  if (name === 'git') while (args[verb]?.startsWith('-')) verb += GIT_VALUE_OPTIONS.has(args[verb]) ? 2 : 1
+  return [name, ...args.slice(verb)]
 }
 
 // Programs that run text they are given, or a file written earlier in the command.
@@ -2200,12 +2526,16 @@ const POLICY_ENTRIES = [
   'globals/system/safeguards',
   'globals/harnesses/claude/hooks',
   'globals/harnesses/codex/hooks',
+  'globals/harnesses/opencode/plugin',
   'globals/harnesses/claude/hooks-claude.json',
   'globals/harnesses/codex/hooks-codex.json',
+  'globals/harnesses/opencode/hooks-opencode.json',
   'generated/claude/settings.json',
   'generated/codex/config.toml',
   'generated/codex/hooks.json',
   'generated/codex/rules',
+  'generated/opencode/opencode.json',
+  'generated/opencode/hooks.json',
 ]
 const POLICY_GUARDED_COMMANDS = [['roborepo', 'update'], ['roborepo', 'delivery', 'post-merge']]
 

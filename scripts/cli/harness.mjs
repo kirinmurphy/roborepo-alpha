@@ -7,7 +7,7 @@ import { refreshHarnessState, setHarnessEnabled } from "../harnesses/service.mjs
 import { readHarnessState } from "../harnesses/state.mjs";
 import { resolveHarnessPath, hasHarnessPath } from "../harnesses/paths.mjs";
 import { detectHarnessProvider } from "../harnesses/discovery.mjs";
-import fs from "node:fs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 
 function requireProviderId(rest, label) {
   const id = rest[0];
@@ -67,11 +67,9 @@ export function harnessDisable(rest) {
 //
 // "present" here is deliberately narrower than discovery's "detected" (which also counts an
 // executable on PATH with no home dir yet as present, useful for `harness list`/`refresh` signal).
-// Shell install/uninstall/repair actions gate on home-dir existence only, matching the exact
-// semantics of the harness_present() function this replaces, so swapping the source is
-// behavior-preserving. Install-time writes stay home-gated so RoboRepo never creates a home
-// directory the harness itself has not created.
-// One row per provider: id, home path, "1"/"0" home-dir presence, display name, root-config home
+// Shell install, repair, and doctor steps write or check only where it is "1" (harnessInstalled).
+// Uninstall reads the home path and ignores it.
+// One row per provider: id, home path, "1"/"0" presence, display name, root-config home
 // path, discovery confidence. The root-config
 // path's basename follows the same convention as this repo's generated/<id>/<basename> build
 // output, so shell installers can derive their generated-source path from it instead of
@@ -79,7 +77,7 @@ export function harnessDisable(rest) {
 export function harnessDetected() {
   for (const provider of listHarnessProviders()) {
     const homePath = resolveHarnessPath(provider.manifest, "home");
-    const present = fs.existsSync(homePath) ? "1" : "0";
+    const present = harnessInstalled(provider.id) ? "1" : "0";
     const rootConfigPath = hasHarnessPath(provider.manifest, "rootConfig")
       ? resolveHarnessPath(provider.manifest, "rootConfig")
       : "";

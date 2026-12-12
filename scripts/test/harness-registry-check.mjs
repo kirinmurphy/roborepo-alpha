@@ -29,10 +29,11 @@ function assertThrows(fn, label) {
   throw new Error(`${label}: expected to throw`);
 }
 
-// --- Real registry: exactly claude + codex, all constructible and passing contract validation. ---
+// --- Real registry: exactly claude, codex, and opencode, all constructible and passing contract
+// validation. ---
 const providers = listHarnessProviders();
-assert(providers.length === 2, `expected 2 registered providers, got ${providers.length}`);
-assert(hasHarnessProvider("claude") && hasHarnessProvider("codex"), "registry must know claude and codex");
+assert(providers.length === 3, `expected 3 registered providers, got ${providers.length}`);
+assert(hasHarnessProvider("claude") && hasHarnessProvider("codex") && hasHarnessProvider("opencode"), "registry must know claude, codex, and opencode");
 assert(!hasHarnessProvider("gemini"), "a retired provider id is not registered");
 assertThrows(() => getHarnessProvider("nonexistent"), "getHarnessProvider unknown id");
 

@@ -988,7 +988,7 @@ test_uninstall_stops_repo_owned_processes() {
     return
   fi
 
-  bash -c "exec -a '$process_root/scripts/cli/main.mjs web --no-open --port 19999' sleep 30" &
+  bash -c "exec -a '$process_root/scripts/cli/main.mjs web --no-open --port 19999' sleep 600" &
   pid=$!
   ROBOREPO_UNINSTALL_PROCESS_ROOT="$process_root" HOME="$home_dir" "$repo_root/scripts/install/uninstall.sh" >"$home_dir/uninstall.out"
   sleep 0.3
@@ -1011,7 +1011,7 @@ test_uninstall_ignores_stale_portal_pid_file() {
     return
   fi
 
-  sleep 30 &
+  sleep 600 &
   pid=$!
   mkdir -p "$home_dir/.roborepo/portal"
   printf '%s\n' "$pid" > "$home_dir/.roborepo/portal/server-4317.pid"
@@ -1281,8 +1281,8 @@ test_uninstall_preserves_drifted_root_config() {
     || fail "install records a clean root-config baseline"
 
   # User edits the installed Claude config after install — real drift against the sidecar hash. The
-  # edit keeps a roborepo marker so is_builtin_authored still matches, isolating the drift gate as
-  # the only reason the file survives. Codex config is left untouched (stays clean) as the control.
+  # edit keeps a roborepo marker, which uninstall takes out while the user's own key stays. Codex
+  # config is left untouched (stays clean) as the control.
   printf '{"MANAGED_BY_ROBOREPO":true,"user":"edited after install"}\n' > "$home_dir/.claude/settings.json"
   HOME="$home_dir" node "$repo_root/scripts/cli/root-config-state.mjs" check claude "$home_dir/.claude/settings.json" \
     | grep -q "^drifted$" \
@@ -1293,12 +1293,13 @@ test_uninstall_preserves_drifted_root_config() {
 
   [[ -f "$home_dir/.claude/settings.json" ]] \
     && grep -q "edited after install" "$home_dir/.claude/settings.json" \
-    && pass "uninstall preserves a drifted root config" \
-    || fail "uninstall preserves a drifted root config" "$home_dir/uninstall.out"
-  assert_file_contains "$home_dir/uninstall.out" "skip drifted root_config.*$home_dir/.claude/settings.json" \
-    "uninstall reports the drifted root config path it left in place"
-  # The clean Codex config (never edited) is still removed — drift-awareness must not block ordinary
-  # cleanup of files roborepo's own last write still owns.
+    && pass "uninstall keeps the user's settings in a drifted root config" \
+    || fail "uninstall keeps the user's settings in a drifted root config" "$home_dir/uninstall.out"
+  assert_file_not_contains "$home_dir/.claude/settings.json" "MANAGED_BY_ROBOREPO" \
+    "uninstall takes roborepo's own settings out of a drifted root config"
+  assert_file_contains "$home_dir/uninstall.out" "took RoboRepo's settings out of $home_dir/.claude/settings.json" \
+    "uninstall reports the root config it cleaned"
+  # The Codex config holds nothing of the user's, so the whole file goes.
   assert_absent "$home_dir/.codex/config.toml" "uninstall still removes a clean roborepo root config"
 }
 

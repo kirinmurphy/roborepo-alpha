@@ -25,7 +25,8 @@
           "name": "technical-writing",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]

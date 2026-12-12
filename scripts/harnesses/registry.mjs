@@ -4,10 +4,12 @@
 
 import { claudeProvider } from "./claude/index.mjs";
 import { codexProvider } from "./codex/index.mjs";
+import { opencodeProvider } from "./opencode/index.mjs";
 
 const PROVIDERS = new Map([
   [claudeProvider.id, claudeProvider],
   [codexProvider.id, codexProvider],
+  [opencodeProvider.id, opencodeProvider],
 ]);
 
 export function listHarnessProviders() {

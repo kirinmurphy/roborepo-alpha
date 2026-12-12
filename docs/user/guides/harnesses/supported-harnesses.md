@@ -10,7 +10,7 @@ behavior, not the extension mechanism.
 ## What a Harness Is
 
 A harness is a coding agent that reads its configuration from a directory in your home folder —
-Claude Code reading `~/.claude`, Codex reading `~/.codex`.
+Claude Code reading `~/.claude`, Codex reading `~/.codex`, OpenCode reading `~/.config/opencode`.
 
 Each of these tools stores broadly the same kinds of things: rules the agent should follow, skills
 it can load, slash commands you can invoke, permission policy for what it may do without asking,
@@ -32,8 +32,10 @@ knows how to talk to one — see the interface guide for that distinction.
 | --- | --- | --- | --- |
 | Claude Code | `claude` | `~/.claude` | JSON (`settings.json`) |
 | Codex | `codex` | `~/.codex` | TOML (`config.toml`) |
+| OpenCode 2 | `opencode` | `~/.config/opencode` | JSON (`opencode.json`) |
 
-You do not need both. RoboRepo manages whichever it finds and ignores the rest.
+You do not need all of them. RoboRepo manages whichever it finds and ignores the rest. OpenCode
+1.x is not supported: RoboRepo reports its version and writes nothing to its config folder.
 
 ## What Each Harness Receives
 
@@ -41,24 +43,25 @@ Support is not all-or-nothing. Each harness declares which capabilities it can a
 delivers exactly those. A blank cell means the harness has no native equivalent, not that support is
 missing or broken.
 
-| Capability | What it delivers | Claude | Codex |
-| --- | --- | :---: | :---: |
-| `root-config` | The harness's main settings file | ✅ | ✅ |
-| `rules` | Generated global rules the agent reads every session | ✅ | ✅ |
-| `permissions` | Allow/ask/deny policy for tools and commands | ✅ | ✅ |
-| `skills` | Shared skill folders, linked into the harness | ✅ | ✅ |
-| `slash-commands` | `/command` wrappers | ✅ | ✅ |
-| `hooks` | Scripts that run on agent lifecycle events | ✅ | ✅ |
-| `mcp` | MCP server registrations | ✅ | ✅ |
-| `package-config` | Package-owned config fragments (e.g. the usage status line) | ✅ | ✅ |
-| `telemetry-capture` | Session cost/tool-call capture | ✅ | ✅ |
-| `telemetry-rate-limits` | Rate-limit windows parsed from session data | — | ✅ |
-| `telemetry-transcripts` | Reading past session transcripts | ✅ | ✅ |
-| `session-launch` | Reserved for starting a session from RoboRepo; adapter pending | ⚠️ | ⚠️ |
-| `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — |
-| `paired-skill-gate` | A shell hook that holds a plan-store write until the plan command's always-required skills are loaded (plan-suite) | ✅ | ✅ |
+| Capability | What it delivers | Claude | Codex | OpenCode |
+| --- | --- | :---: | :---: | :---: |
+| `root-config` | The harness's main settings file | ✅ | ✅ | ✅ |
+| `rules` | Generated global rules the agent reads every session | ✅ | ✅ | ✅ |
+| `permissions` | Allow/ask/deny policy for tools and commands | ✅ | ✅ | ✅ |
+| `skills` | Shared skill folders, linked into the harness | ✅ | ✅ | ✅ |
+| `slash-commands` | `/command` wrappers | ✅ | ✅ | ✅ |
+| `hooks` | Scripts that run on agent lifecycle events | ✅ | ✅ | ✅ |
+| `mcp` | MCP server registrations | ✅ | ✅ | ✅ |
+| `package-config` | Package-owned config fragments (e.g. the usage status line) | ✅ | ✅ | ✅ |
+| `telemetry-capture` | Session cost/tool-call capture | ✅ | ✅ | ✅ |
+| `telemetry-rate-limits` | Rate-limit windows parsed from session data | — | ✅ | — |
+| `telemetry-transcripts` | Reading past session transcripts | ✅ | ✅ | ✅ |
+| `session-launch` | Reserved for starting a session from RoboRepo; adapter pending | ⚠️ | ⚠️ | — |
+| `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — | ✅ |
+| `paired-skill-gate` | A shell hook that holds a plan-store write until the plan command's always-required skills are loaded (plan-suite) | ✅ | ✅ | — |
 
-Only Codex reports rate-limit windows.
+Only Codex reports rate-limit windows. OpenCode keeps no Claude-style transcript of loaded skills,
+so it has no paired-skill gate.
 Claude and Codex declare `session-launch`, but its adapter is still a stub; discovery does not add
 a session-launch control.
 
@@ -85,7 +88,7 @@ evidence it finds becomes a confidence level:
 Each provider declares the minimum confidence it will accept. Meeting that bar makes the harness
 eligible; RoboRepo then manages it on the next `roborepo update`.
 
-Claude Code and Codex require `confirmed` — a validated runtime **plus** a home dir or config file.
+Every supported harness requires `confirmed` — a validated runtime **plus** a home dir or config file.
 A config directory left behind by another tool is only `possible` and does not enable a provider.
 If a runtime exists but its home does not, launch the coding agent once. With the portal open on a
 page that shows the setup banner, RoboRepo finishes setting it up within a few seconds and confirms
@@ -112,6 +115,103 @@ As a result:
 - **Discovery cannot invent a harness.** Only providers RoboRepo ships can be discovered. A provider
   is executable code, so configuration cannot point RoboRepo at an arbitrary module and have it run.
 
+## OpenCode
+
+OpenCode reaches Google's Gemini models through an API key, your ChatGPT subscription, your Claude
+subscription through its Claude Agent provider (which drives your local Claude Code), and
+open-weight models. RoboRepo manages what it manages for the other harnesses, and leaves models,
+providers, and sign-ins to you:
+
+| You set up in OpenCode | How |
+| --- | --- |
+| Gemini | The `google` provider with `GEMINI_API_KEY` |
+| ChatGPT | Sign in with the `openai` provider |
+| Claude | The `claude-agent` provider; run `claude auth login` first. Anthropic does not allow signing in to Claude directly in third-party tools |
+| Open-weight models | Their APIs, OpenRouter, or OpenCode's Go plan |
+
+OpenCode keeps sign-ins in its own database and accepts `{env:NAME}` in config, so no secret
+enters a file RoboRepo writes.
+
+What is different about OpenCode:
+
+- **Safeguards run in a plugin.** OpenCode runs hooks only as plugins loaded into its own process,
+  so RoboRepo installs one, `~/.config/opencode/roborepo/plugin/`, listed in `opencode.json`.
+  It runs the same push guard and write-scope check as on Claude, and answers pushes, deletes, gh
+  writes, and outside-repo access itself: allowed when they check out, refused otherwise. It never
+  leaves one of them to an unattended approval.
+- **If the plugin fails to load**, OpenCode carries on without it. Pushes, deletes, and outside-repo
+  access then ask you, and the hard denies still hold, but commands only the push guard catches
+  (`git reset --hard`, `git clean -f`, `git merge` or `git rebase` in a checkout on `main`)
+  run without a prompt. `roborepo doctor --installed` reports a plugin OpenCode did not load.
+- **`opencode run --auto` relies on the plugin.** `--auto` approves every ask a policy does not
+  require, so with the plugin missing it would approve those asks too.
+- **Repo-level OpenCode config is ignored.** RoboRepo sets `OPENCODE_CONFIG_PROJECT_DISABLE=1` in
+  OpenCode's background service, so a cloned repo cannot loosen permissions or remove the plugin.
+  OpenCode then ignores repos' `opencode.json`, `.opencode/`, `.claude/`, and `.agents/`
+  folders. Each repo's own `AGENTS.md` (or `CLAUDE.md` where a folder has none) still reaches the
+  session: the plugin adds it.
+- **Claude's global files stay out.** RoboRepo also sets `OPENCODE_DISABLE_CLAUDE_CODE=1`, so
+  `~/.claude/CLAUDE.md` and `~/.claude/skills` do not load into OpenCode; OpenCode gets its own
+  rules and skills.
+- **Launches that skip the service skip the switch.** Every launch that goes through OpenCode's
+  background service carries these settings, T3 Code's included. A `--standalone` run, or a server
+  you start by hand, does not, and loads a repo's own config: do not use `--standalone` in a repo
+  you do not trust.
+- **Keep `opencode.json` plain JSON.** OpenCode accepts comments, but RoboRepo cannot rewrite them;
+  it leaves a file with comments or trailing commas unchanged and says so. An `opencode.jsonc`
+  beside it gets a warning, since OpenCode reads both.
+- **Your own permission rules stay.** `permissions` and `policies` you write in `opencode.json` survive
+  every install and update. Your `permissions` win over RoboRepo's, so an `allow` of yours can turn off
+  one of its prompts. RoboRepo's hard denies hold whatever you allow.
+- **Agents may not delete the repo folder or anything in `.git`.** The plugin refuses an `rm` that
+  reaches them.
+- **Deletes and GitHub comments must be plain commands.** The plugin refuses `sudo rm`, `find -exec rm`,
+  `xargs rm`, or a `gh` comment behind a wrapper, because it cannot tell what they reach or which account
+  they use. This check reads the command's text and cannot catch everything: a delete inside a script
+  file, in Python or other code, or in downloaded text passes, for example.
+- **Secret files are hidden from agents.** `.env` files, private keys, and credential folders such as
+  `~/.ssh` and `~/.aws` are blocked for OpenCode's file and search tools and for every program an agent's
+  shell starts. See [Secret files in OpenCode](#secret-files-in-opencode).
+- **Session titles** follow the plan stage on the first plan command in a session. Once OpenCode has
+  titled a session itself, RoboRepo leaves that title alone.
+- **The Claude Agent route is not yet verified live.** OpenCode's source gives Claude Code only
+  OpenCode's own tools, so every call passes through OpenCode's permissions and the plugin; a live
+  session through `claude-agent` has not been run yet.
+
+### Secret files in OpenCode
+
+OpenCode has no shell sandbox of its own, so RoboRepo starts each agent shell under one that only hides
+secret files. Nothing else is restricted.
+
+| System | How files are hidden | What is hidden |
+| --- | --- | --- |
+| macOS | `sandbox-exec`, built in | Every file the rule names, anywhere on the disk |
+| Linux with bubblewrap (`bwrap`) | Covered by empty files | The current repo, with any repo around it (except `node_modules`), and the credential folders |
+| Linux without it, Windows | Not hidden: a command that names one is refused | A script that opens the file itself can still read it. `roborepo doctor --installed` warns |
+
+What you may notice:
+
+- A program that loads `.env` (a dev server, `docker compose`) fails in an agent's shell with "Operation
+  not permitted". Run it yourself.
+- On macOS only `rm` can delete a hidden file. `npm ci` fails when an installed package ships a `.pem`
+  file; run `rm -rf node_modules` first.
+- On macOS, programs that start a sandbox of their own (`swift build`, Codex) fail inside an agent's shell.
+- Git over SSH works in every command on macOS. Git over HTTPS and `gh` can use a sign-in saved in your
+  keychain only when the command is alone on its line and has no unusual options.
+
+What is still exposed:
+
+- Secrets that are not in those files: environment variables, or a `.env` committed to Git.
+- A copy or hard link of a secret file that already has another name.
+- On Linux, a plain `git push`, `pull`, `fetch`, `clone`, or `ls-remote` runs without the covers, because
+  `ssh` does not work under them. Git itself sends no secret file, but a program named in Git's settings
+  could read one.
+- An agent that sets out to get around this: by handing a key to `ssh` as its config file, changing
+  Git's settings before a plain `git fetch`, or asking a program outside its shell (Docker, OpenCode's own
+  service) to read the file.
+
+To turn this off, set "Read credential files" to allow in RoboRepo's permissions.
+
 ## Commands
 
 ```bash
@@ -128,7 +228,8 @@ roborepo harness withdraw <id>     # strip builtin-managed artifacts from that h
 shows their paths, versions, and any setup warnings.
 
 `disable` and `withdraw` differ: `disable` stops future delivery and leaves existing files alone;
-`withdraw` actively removes what RoboRepo put there. Run `withdraw --dry-run` first — it prints
+`withdraw` actively removes what RoboRepo put there, except, in Codex and OpenCode, MCP servers you
+added with `roborepo mcp add`. Run `withdraw --dry-run` first — it prints
 exactly what it would remove and touches nothing.
 
 An explicit `disable` survives `refresh`. Re-running discovery will not silently re-enable a harness
@@ -142,12 +243,12 @@ have edited are kept. The CLI commands remain available for scripted workflows.
 ## Platform Support
 
 macOS and Linux are the primary platforms and share the same install path. Windows has its own
-PowerShell installer covering both harnesses — see [Windows](../first-time-setup.md#windows).
+PowerShell installer covering every supported harness — see [Windows](../first-time-setup.md#windows).
 
 ## Gemini CLI support was retired
 
 - **What changed:** RoboRepo no longer supports Gemini CLI. Google moved individual Gemini CLI access to the Antigravity CLI (`agy`) on 2026-06-18, and RoboRepo does not support Antigravity as a harness.
-- **Google models:** reached through OpenCode with a Gemini API key (planned) and a Claude Code helper (planned).
+- **Google models:** reached through OpenCode with a Gemini API key, and a Claude Code helper (planned).
 - **What RoboRepo did before:** linked skills into `~/.gemini/skills`, wrote `~/.gemini/MANAGED_BY_ROBOREPO.md` and `~/.gemini/policies/generated-permissions.toml`, possibly wrote `~/.gemini/GEMINI.md`, and merged `hooks` and `mcpServers` entries into `~/.gemini/settings.json`.
 - **After upgrading:** RoboRepo never reads or writes `~/.gemini`. Nothing is deleted automatically.
 - **Recommended order, before upgrading:** run `roborepo harness withdraw gemini --dry-run` to preview, then `roborepo harness withdraw gemini --yes`. The command no longer exists after the upgrade.

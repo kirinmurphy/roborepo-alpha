@@ -78,7 +78,7 @@ function recordOutcome(step, response) {
     at: Date.now(),
     step,
     setUp: failed ? [] : enabled.map((harness) => harness.displayName),
-    failed: failed ? { ids: enabled.map((harness) => harness.id), error: response.applied.error } : null,
+    failed: failed ? { ids: enabled.map((harness) => harness.id), error: response.applied.error, explained: Boolean(response.applied.explained) } : null,
     noChange: !enabled.length && !failed,
   };
   try { sessionStorage.setItem(OUTCOME_KEY, JSON.stringify(outcome)); } catch { /* storage unavailable */ }

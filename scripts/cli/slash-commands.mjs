@@ -10,6 +10,7 @@ import {
   skillFilePath,
 } from "./skill-command-config.mjs";
 import { resolvesIntoRepo } from "./repo-links.mjs";
+import { getHarnessProvider } from "../harnesses/registry.mjs";
 
 function readText(relPath) {
   return fs.readFileSync(path.join(repoRoot, relPath), "utf8").replace(/\r\n/g, "\n");
@@ -172,6 +173,13 @@ function expectedCommands(commands) {
   for (const command of commands) {
     for (const harnessName of command.harnesses) {
       const content = command.kind === "skill-backed" ? skillBackedCommand(command, harnessName) : standaloneCommand(command);
+      // A harness may refuse command text it would run unsafely (OpenCode runs !`...` lines
+      // outside its permissions); the optional commands.validate adapter throws with the reason.
+      try {
+        getHarnessProvider(harnessName).adapters.commands?.validate?.(content);
+      } catch (error) {
+        throw new Error(`${command.packageId}: /${command.name} for ${harnessName}: ${error.message}`);
+      }
       const key = `${harnessName}::${command.packageId}`;
       if (!byKey.has(key)) byKey.set(key, new Map());
       byKey.get(key).set(commandTarget(command.name), content);

@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hostHarnessIsolationEnv } from "./portal-ui/host-harness-isolation.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const checker = path.join(repoRoot, "scripts", "cli", "install-drift.mjs");
@@ -19,6 +20,8 @@ const settingsPath = path.join(claude, "settings.json");
 const pushHook = path.join(claude, "hooks", "protected-branch-push.mjs");
 const env = {
   ...process.env,
+  // A real harness program writes its own logs and folders into the fixture home.
+  ...hostHarnessIsolationEnv(root),
   HOME: home,
   USERPROFILE: home,
   ROBOREPO_STATE_ROOT: path.join(root, "state"),

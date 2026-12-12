@@ -13,7 +13,7 @@ import { isHooksMap, unmergeHooksMap } from "../hooks-merge.mjs";
 import { readCodexHooks } from "./hooks-read.mjs";
 import { mergeCodexHooks } from "./hooks-merge.mjs";
 import { codexHookGuidance } from "./hook-guidance.mjs";
-import { mergeCodexConfig, normalizeRootConfigContent } from "../../cli/root-config-merge.mjs";
+import { mergeCodexConfig, normalizeRootConfigContent, withdrawCodexConfig } from "../../cli/root-config-merge.mjs";
 import { resolveBehaviors, resolveArbitraryCommands, renderCodexConfig, temporaryLocationGlobs } from "../permissions-render.mjs";
 import { codexPlansStoreWritablePaths } from "./plans-store-grants.mjs";
 import { codexDeliveryGitGrants } from "./delivery-grants.mjs";
@@ -172,6 +172,7 @@ export const codexProvider = defineHarnessProvider({
     rootConfig: {
       merge: (repoText, localText) => mergeCodexConfig(repoText, localText),
       render: (content) => normalizeRootConfigContent("codex", content),
+      withdraw: withdrawCodexConfig,
     },
     configEdit: tomlConfigEdit,
     // Agent shells read config.toml's [shell_environment_policy.set] table.
