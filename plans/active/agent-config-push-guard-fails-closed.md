@@ -548,3 +548,11 @@ None.
 - Plain-push rule at 4b51079e: `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard`
   → 6/6 passed; `npm run check:prose` → 5/5 passed; `roborepo doctor` → passed (105 checks). Only the
   expectations the plain-push rule moves changed, each listed in the commit message
+- Plain-push validation: clean on pass 7 at 960d974b (fresh-context subagent; passes 1–6 each found
+  and fixed a finding, recorded above). Pass 7 reran the failure check, the main push check, and
+  `npm run check:prose`, all passed, and probed about 150 commands under bash 3.2 and zsh.
+- At c2662cac: `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard,hook` → 15/15
+  (agent-git-hook-trust-check and worktree-entry-trust-hook-check rerun outside the sandbox, which
+  blocks their Git cache and plans-init writes)
+- Behavior change noted by validation, intended by the plain-push rule: `git push --tags`, `--thin`,
+  `--signed`, `-4`, `--recurse-submodules=check`, and `--prune` now ask (they were allowed)
