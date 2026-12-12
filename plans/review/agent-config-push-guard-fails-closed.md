@@ -552,6 +552,15 @@ None.
 - [x] Plain-push pass 6 (blocking): a plain redirect allowed a multi-digit descriptor, but zsh passes
   `12` in `git push 12>/dev/null` to Git as an argument (pushed into a local repo `12`, its hook ran)
   — fixed (960d974b): at most one descriptor digit; three new cases ask
+- [ ] Human review pass 1 (blocking): `spelledGitPush` skips a zsh null-glob word after `git` without
+  testing it, so `git pus*(N) --all origin` (and `pu?h(N)`, `pu[s]h(N)`, `-C . pus*(N)`) defers while
+  zsh expands it to `git push --all origin` when a file named `push` exists
+- [ ] Human review pass 1 (actionable): where a command can run a script, `scanPushes` reads each
+  argument word alone in `'all'` mode, so an argument brace list is refused as an unread push:
+  `rm -f {a,b}.txt && bash run.sh`, `ls | xargs -I{} cp {} {},bak` deny (were ask or defer)
+- [ ] Human review pass 1 (actionable): claude-hooks.md's "cannot see" list omits that a glob, brace
+  list, or `=git` program behind a launcher outside the runner list (`arch`, `xcrun`, `gtimeout`) is
+  not found, which hooks-internals.md already says
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
