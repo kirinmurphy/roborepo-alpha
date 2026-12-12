@@ -77,10 +77,14 @@ remembered.
 
 **A push the shell spells.** `classifyCommand` reads a push only when the words are literally `git`
 and `push`. A program word the shell can turn into `git` (`gi?`, zsh `=git`) or a subcommand it can
-turn into `push` (`pus?`, `pu[s]h`, zsh `pu(sh|ll)`) is caught by `mayExpandTo`, which `mayPush`
-counts as an unread push, and by `globbedGitPush`, which reads raw words on blanks because the
-command readers split a zsh glob group at its parenthesis. Either way the command gets the
-unread-push refusal. The quick keyword gate in `decide` also passes such a word on to the full check.
+turn into `push` (`pus?`, `pu[s]h`, zsh `pu(sh|ll)`, `^pull`) is matched by `mayExpandTo`. Two
+readers use it. `mayPush` counts an unquoted such word as an unread push. `globbedGitPush` reads the
+raw text, because the command readers split a zsh glob group at its parenthesis and drop which part
+of a word was quoted: it keeps quoted text joined to its word as plain letters (`"pu"[s]h` globs,
+`'pus?'` does not) and looks only at the program word and the word after `xargs`, so `ls src/* lib/*`
+is not a push. Either way the command gets the unread-push refusal. The quick keyword gate in
+`decide` runs `globbedGitPush` too, once more with each quoted string read as a command, so a
+`sh -c 'git pus?'` reaches the full check.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is

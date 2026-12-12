@@ -2448,9 +2448,13 @@ const INERT_GIT_SUBCOMMANDS = new Set([
 function mayPush(words, mentionsOnly = false) {
   const p = programIndex(words)
   if (mentionsOnly && INERT_PROGRAMS.has(path.basename(words[p] ?? ''))) return false
-  // A program word the shell can turn into git counts as git: `gi?`, zsh `=git`.
+  // A program word the shell can turn into git counts as git: `gi?`, zsh `=git`, also after `xargs`.
   const literalGit = words.findIndex((word) => path.basename(word) === 'git')
-  const g = literalGit !== -1 ? literalGit : (mayExpandTo(words[p] ?? '', 'git') ? p : -1)
+  const xargs = words.findIndex((word) => path.basename(word) === 'xargs')
+  let afterXargs = xargs + 1
+  while (xargs !== -1 && words[afterXargs]?.startsWith('-')) afterXargs += 1
+  const spelledGit = [p, xargs === -1 ? -1 : afterXargs].find((k) => k >= 0 && !words.quoted?.[k] && mayExpandTo(words[k] ?? '', 'git'))
+  const g = literalGit !== -1 ? literalGit : spelledGit ?? -1
   if (g !== -1) {
     const after = words.slice(g + 1)
     if (words.some((word) => word.startsWith('alias.'))) return true
@@ -2461,8 +2465,9 @@ function mayPush(words, mentionsOnly = false) {
     // message or paths say.
     const stashPush = words[j] === 'stash' && words[j + 1] === 'push'
     if (!stashPush && after.some((word, k) => word === 'push' && !(words[j] === 'stash' && g + 1 + k === j + 1))) return true
-    // A subcommand the shell can turn into push: `pus?`, `pu[s]h`, zsh `pu(sh|ll)`.
-    if (words[j] !== 'push' && mayExpandTo(words[j] ?? '', 'push')) return true
+    // A subcommand the shell can turn into push: `pus?`, `pu[s]h`, zsh `pu(sh|ll)`. A word with any quoting
+    // is left to globbedGitPush, which sees which part was quoted (`'pus?'` is text, `"pu"[s]h` a glob).
+    if (words[j] !== 'push' && !words.quoted?.[j] && mayExpandTo(words[j] ?? '', 'push')) return true
     if (after.some((word) => !word.startsWith('-') && word.includes('{') && word.replace(/[{},]/g, '').includes('push'))) return true
     if (/[$`]/.test(words[j] ?? '') || words[j + 1]?.startsWith(JOINED_SUBSTITUTION_PLACEHOLDER)) return true
     if (words.slice(0, g).some((word) => path.basename(word) === 'xargs') && !/^[a-z][a-z0-9-]*$/.test(words[j] ?? '')) return true
@@ -2472,12 +2477,15 @@ function mayPush(words, mentionsOnly = false) {
 
 // Whether the shell can turn `word` into the command name `name`: a glob that can match it (`gi?`,
 // `pu[s]h`, `*`), a zsh glob group, qualifier, or extendedglob operator (`pu(sh|ll)`, `^x`), a brace
-// list, or zsh's `=name`, which becomes the program's path. Approximate on the side of yes: every
-// pattern part may match anything, so a match only costs a refusal of an unusual spelling.
+// list, or zsh's `=name`, which becomes the program's path. Approximate on the side of yes: a glob
+// group, brace list, bracket, or `*` matches anything; a leading `^` (zsh: anything but the rest)
+// matches everything; and a `(#` flag such as `(#i)` makes the match ignore case. A match only costs
+// a refusal of an unusual spelling.
 function mayExpandTo(word, name) {
   const base = path.basename(word.startsWith('=') ? word.slice(1) : word)
   if (base === name) return word !== name
   if (!/[*?[(){}^~#]/.test(base)) return false
+  if (base.startsWith('^')) return true
   let pattern = ''
   for (let i = 0; i < base.length; i += 1) {
     const ch = base[i]
@@ -2493,22 +2501,50 @@ function mayExpandTo(word, name) {
     } else if ('*^~#)}'.includes(ch)) pattern += '.*'
     else pattern += ch.replace(/[.+$|\\]/g, '\\$&')
   }
-  return new RegExp(`^${pattern}$`).test(name)
+  return new RegExp(`^${pattern}$`, base.includes("(#") ? "i" : "").test(name)
 }
 
-// The first `git <subcommand>` pair in `text` whose subcommand the shell can turn into push, read
-// word by word on blanks, or null. The command readers split a zsh glob group (`pu(sh|ll)`) at its
-// parenthesis and bar, so this reads the raw words instead. Quoted text is left out: a commit message
-// that mentions `git pus?` runs nothing.
+// The first `git <subcommand>` pair in `text` whose subcommand the shell can turn into push, or null.
+// The command readers split a zsh glob group (`pu(sh|ll)`) at its parenthesis and bar, so this reads
+// the raw text: words on blanks, and a `;`, `&`, `|`, or a word-leading `(` outside a word's own
+// parentheses starts a new command. Quoted text becomes plain letters joined to its word, so
+// `"pu"[s]h` still globs as `pu[s]h` while `'pus?'` and a commit message mentioning `git pus?` do not.
+// Only a program word counts as git: after assignments and wrappers (`env`, `sudo`), or after `xargs`.
 function globbedGitPush(text) {
-  const words = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, ' _ ').split(/\s+/)
-  for (let i = 0; i < words.length; i += 1) {
-    const program = words[i].replace(/^[;&|(]+/, '')
-    if (path.basename(program) !== 'git' && !mayExpandTo(program, 'git')) continue
-    let k = i + 1
-    while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
-    const subcommand = (words[k] ?? '').replace(/[;&]+$/, '')
-    if (subcommand !== 'push' && mayExpandTo(subcommand, 'push')) return `${program} ${subcommand}`
+  const plain = withoutComments(text)
+    .replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, (quoted) => quoted.replace(/[^A-Za-z0-9._/-]/g, '').replace(/[^A-Za-z]/g, 'x') || 'x')
+  const commands = [[]]
+  for (const raw of plain.split(/\s+/)) {
+    let word = ''
+    let depth = 0
+    for (const ch of raw) {
+      if (ch === '(' && word === '' && commands.at(-1).length === 0) { commands.push([]); continue }
+      if (ch === '(') depth += 1
+      if (ch === ')' && depth > 0) depth -= 1
+      else if (ch === ')') continue
+      if (depth === 0 && ';&|'.includes(ch)) {
+        if (word) commands.at(-1).push(word)
+        word = ''
+        commands.push([])
+        continue
+      }
+      word += ch
+    }
+    if (word) commands.at(-1).push(word)
+  }
+  for (const words of commands) {
+    const xargs = words.findIndex((word) => path.basename(word) === 'xargs')
+    let afterXargs = xargs + 1
+    while (xargs !== -1 && words[afterXargs]?.startsWith('-')) afterXargs += 1
+    for (const g of [programIndex(words), xargs === -1 ? -1 : afterXargs]) {
+      const program = words[g] ?? ''
+      if (path.basename(program) !== 'git' && !mayExpandTo(program, 'git')) continue
+      let k = g + 1
+      while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
+      const subcommand = words[k] ?? ''
+      if (subcommand !== 'push' && mayExpandTo(subcommand, 'push')) return `${program} ${subcommand}`
+      if (path.basename(program) !== 'git' && subcommand === 'push') return `${program} ${subcommand}`
+    }
   }
   return null
 }
@@ -2557,7 +2593,10 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
       if (changesGitConfig(words[j], words.slice(j + 1))) found.environmentChanged = true
     }
     const scripts = nestedScripts(words)
-    for (const script of scripts) scanPushes(script, found)
+    for (const script of scripts) {
+      if (globbedGitPush(script)) found.pushes += 1
+      scanPushes(script, found)
+    }
     // Where something can run text as a script, a quoted word may be that text
     // (`echo 'git push origin main' | bash`), or code that builds it (`os.system("git push …")`).
     if (!mentionsOnly) {
@@ -2795,11 +2834,13 @@ function decide(request, requestContext) {
   // the command to the full check. Interpreter code lists words with commas (`['git','push']`), so the
   // check also reads the text with its commas kept.
   // Every provider's CLI is a keyword, so a second host's commands reach the checks too. A word the
-  // shell can turn into `git` or `push` (`pus?`, zsh `=git`) is one as well.
+  // shell can turn into `git` or `push` in a git command (`git pus?`, zsh `=git push`) is one as well,
+  // read once as written and once with each quoted string as a command of its own, which finds
+  // one in a script string (`sh -c '…'`).
   if (request.kind !== 'shell' || typeof command !== 'string'
     || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
       || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command)
-      || command.split(/[\s;&|]+/).some((word) => mayExpandTo(word, 'git') || mayExpandTo(word, 'push')))) return null
+      || globbedGitPush(command) || globbedGitPush(command.replace(/['"]/g, ' ; ')))) return null
 
   // Every walk reads the command without the heredoc bodies that are plainly data.
   const text = withoutHeredocBodies(command)

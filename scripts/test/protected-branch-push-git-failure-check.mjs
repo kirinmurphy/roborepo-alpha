@@ -537,12 +537,29 @@ for (const command of [
   "=git push --no-verify --all origin",
   "/usr/bin/gi? push origin topic",
   "touch push; git pus? --no-verify --all origin",
+  "xargs gi? push --all origin < /dev/null",
+  'git "pu"[s]h --no-verify --all origin',
+  "git ^pull --no-verify --all origin",
+  "ls && git pu(sh|ll) --all origin",
+  "sh -c 'git pu(sh|ll) --all origin'",
+  "bash -c 'git pus? --all origin'",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
 }
-// Globbed subcommands that cannot become push are not pushes.
-for (const command of ["git sta? ", "git l?g", "git add *.js"]) {
+// Globs that cannot become a git push, in or out of a git command, and quoted globs, are not pushes.
+for (const command of [
+  "git sta? ",
+  "git l?g",
+  "git add *.js",
+  "git add * src/*",
+  "git 'pus?'",
+  'git commit -m "run git pus? later"',
+  "ls src/* lib/*",
+  "du -sh * */",
+  "ls -d g* p*",
+  "echo git pus?",
+]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
 // The reading's denies stand on a push that is not plain.
