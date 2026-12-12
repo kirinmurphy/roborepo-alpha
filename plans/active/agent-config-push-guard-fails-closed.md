@@ -630,3 +630,4 @@ None.
   form `git` (`python3 -c 'print("{a,b}")'` defers); the gate reads globs on `=` only at a word's
   start (`LC_ALL=C` before 2,000 heredocs went from 1.2 s to 0.1 s); `--abort`/`--quit` skip the
   checkout read; fixtures pass `--template=`. The 15 suites and `npm run check:prose` (5/5) passed
+- CI at 7f39761b: ubuntu, macOS and windows-installer passed
