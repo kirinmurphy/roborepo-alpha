@@ -29,6 +29,8 @@ const USAGE = {
   where: "Usage: roborepo case-study where [<plan-id>] [--json]",
   save: "Usage: roborepo case-study save <plan-id> <draft.md> [--json]",
 };
+// The same line is the case-study package's setup `command` in its package.config.json; this copy
+// serves `where` and `save`, which do not load the package catalog. Change both together.
 const CONFIGURE_COMMAND = 'roborepo case-study config --destination "<folder>/{repo}"';
 // The portal's way in is named too: it sets the folder without the prompt the command raises for an agent.
 const noFolderReason = (repositoryId) =>

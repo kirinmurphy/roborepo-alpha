@@ -103,8 +103,11 @@ class FolderPicker extends HTMLElement {
     return native ? this.#chooseNatively(start || "~") : this.open(start);
   }
 
-  // Forgets the chosen folder, for a dialog that must not offer the one an earlier dialog chose.
+  // Forgets the chosen folder, for a dialog that must not offer the one an earlier dialog chose. A
+  // folder window or listing still pending from that earlier dialog no longer changes the picker.
   clear() {
+    this.#request += 1;
+    this.#setLoading(false);
     if (!this.#value) return;
     this.#value = "";
     this.#display = "";
@@ -170,19 +173,28 @@ class FolderPicker extends HTMLElement {
   // The window opens on the portal's machine, usually in front of this browser, and the picker is
   // loading while it is open, since `value` may be about to move. A cancel leaves `value` as it was.
   // A window that can't open says why and hands the choice to the in-page browsing, from `start`.
+  // A window answered after a later choose(), open() or clear() changes nothing: the person moved on.
   async #chooseNatively(start) {
+    const asked = ++this.#request;
     this.#choose.disabled = true;
     this.#setLoading(true);
     this.#status.classList.remove("error");
     this.#status.textContent = "Choose a folder in the window that opened.";
     try {
       const data = await portalPostJson("/api/folders/native", { start });
-      if (!this.isConnected) return null;
+      if (!this.isConnected || asked !== this.#request) return null;
       this.#status.textContent = "";
       if (data.path) return await this.open(data.path);
       this.#setLoading(false);
       return null;
     } catch (error) {
+      if (asked !== this.#request) return null;
+      // A window left open by an earlier ask is no failure: say so, and Choose Folder… tries again.
+      if (error.body?.alreadyOpen) {
+        this.#status.textContent = error.message;
+        this.#setLoading(false);
+        return null;
+      }
       nativeFailed = true;
       this.#showMode(false);
       const opened = await this.open(start);

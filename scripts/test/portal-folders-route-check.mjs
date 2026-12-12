@@ -109,7 +109,7 @@ try {
   };
   const first = openNativeFolderDialog(path.join(projects, "not-there"), { home, command, run });
   const second = await openNativeFolderDialog("~", { home, command, run });
-  assert.deepEqual(second, { status: 409, body: { error: "A folder window is already open." } });
+  assert.deepEqual(second, { status: 409, body: { error: "A folder window is already open. Choose there, or close it and try again.", alreadyOpen: true } });
   assert.deepEqual(await first, { status: 200, body: { path: projects } });
   assert.deepEqual(opened, [home], "a folder that doesn't exist opens the window at home");
   const cancelled = await openNativeFolderDialog("~/projects", { home, command, run: async () => ({ status: "cancelled" }) });

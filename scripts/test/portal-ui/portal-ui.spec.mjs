@@ -811,6 +811,53 @@ test.describe("Agents page", () => {
     await dialog.getByRole("button", { name: "Skip" }).click();
   });
 
+  test("a folder window left open by a dismissed dialog does not choose for the next one", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    Object.assign(rowOf(snapshot), { active: true, selection: "selected" });
+    rowOf(snapshot).setup.value = null;
+    let answerFirstWindow;
+    const firstWindow = new Promise((resolve) => { answerFirstWindow = resolve; });
+    let asks = 0;
+    await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
+    await page.route("**/api/folders/native", async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      asks += 1;
+      // The first window stays open until the test answers it; the server refuses a second one.
+      if (asks === 1) return route.fulfill({ json: await firstWindow });
+      return route.fulfill({ status: 409, json: { error: "A folder window is already open. Choose there, or close it and try again.", alreadyOpen: true } });
+    });
+    // The folder the stale window answers exists, so only the picker's own guard keeps it out.
+    await page.route(/\/api\/folders\?/, (route) => route.fulfill({ json: {
+      path: "/home/me/notes", display: "~/notes", home: "/home/me", parent: "/home/me", truncated: false,
+      crumbs: [{ name: "~", path: "/home/me" }, { name: "notes", path: "/home/me/notes" }], folders: [],
+    } }));
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect.poll(() => asks).toBe(1);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // The next dialog says the earlier window is still open, and stays in window mode.
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect(picker.locator("[role=status]")).toHaveText("A folder window is already open. Choose there, or close it and try again.");
+    await expect(picker.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
+
+    // A folder chosen in the earlier window changes nothing in this one.
+    const answered = page.waitForResponse((response) => response.url().endsWith("/api/folders/native") && response.status() === 200);
+    answerFirstWindow({ path: "/home/me/notes" });
+    await answered;
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(await picker.evaluate((el) => el.value)).toBe("");
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
   test("explains a package whose pieces were installed outside RoboRepo", async ({ page }) => {
     const snapshot = await (await page.request.get("/api/config")).json();
     const shown = new Set(snapshot.behaviorView.flatMap((section) => section.items || []).map((item) => item.id));

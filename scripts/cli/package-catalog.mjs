@@ -494,7 +494,6 @@ function normalizePresentation(pkg) {
   return { category, order, visibility };
 }
 
-
 function normalizeRelation(pkg, relation) {
   if (pkg[relation] === undefined) return [];
   if (!Array.isArray(pkg[relation])) throw new Error(`${pkg.id}: ${relation} must be an array of package ids`);
