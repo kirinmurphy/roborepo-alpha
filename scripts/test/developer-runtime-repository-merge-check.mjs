@@ -420,7 +420,6 @@ assert.equal(withPersisted.repositories.length, 3);
 assert.equal(idle.lifecycle.state, "idle");
 assert.equal(idle.members.length, 0);
 assert.equal(idle.roots.length, 1, "a deleted worktree and an app's spare worktree are hidden from the dashboard");
-assert.equal(idle.hiddenSpareWorktrees, 1, "the hidden spare is counted so Home can say it exists");
 assert.equal(idle.roots[0].git.branch, "main");
 assert.equal(idle.lastSeenAt, "2026-08-01T00:00:00.000Z");
 // A checkout that is not on disk carries that as a fact about the directory, so the card can say

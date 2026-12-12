@@ -160,13 +160,6 @@ main.home-main { padding-top: var(--space-xl); padding-bottom: var(--space-2xl);
 }
 /* The panel's actions use the shared dropdown item (base.css), set off from the facts above them. */
 .worktree-details-actions { display: grid; border-top: 1px solid var(--popover-border); }
-/* A quiet line under the checkout rows, counting spare app worktrees left out of the list. */
-.hidden-spare-worktrees {
-  margin: 0;
-  padding: var(--space-2xs) var(--space-md);
-  color: var(--dim);
-  font-size: var(--text-sm);
-}
 /* Card footer: the last raised band of the card. */
 .worktree-cleanup-notice {
   display: flex;
