@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: The onboarding tasks are built and pushed in draft PR 162 (branch case-study-folder-onboarding). Next, /plan-execute runs the Validation Loop over that diff, checks whether the 13 portal UI failures outside the Agents page also fail on main, then submits the plan for review.
+next_action: In the worktree case-study-folder-onboarding (draft PR 162), replace the portal folder dialog's text field with the shared folder picker (the last open task), then run Validation Loop pass 2 over the whole diff, read PR 162's CI to settle whether the 13 local portal UI failures outside the Agents page are local-only, hand off, and submit the plan for review.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -121,12 +121,12 @@ flowchart TD
 | Package manifest | `plan-suite` lists `case-study-pack` under `recommends`, which the row requires. Turning on the plan suite then offers the case-study skill; it is never turned on for the user. |
 | Setting scope | Per user, in `~/.roborepo/case-study/settings.json`: a default `destination` with a `{repo}` placeholder, plus `repos.<repositoryId>` overrides for `destination` and `anonymize`. |
 | `{repo}` | The repository name that `roborepo plans validate --json` reports. Folders that don't match (the owner's `pretty_good_universe`, `visa_planner`) use an override. |
-| Nothing configured | Skip, and name the package row on the Config page and the exact `roborepo case-study config` command. Never guess a path. |
+| Nothing configured | Skip, and name the `/case-study` row on the portal's Agents page and the exact `roborepo case-study config` command. Never guess a path. |
 | Onboarding | Turning `case-study-pack` on, while no default destination is set, asks for one. The package declares `"setup": "case-study-folder"` in its `package.config.json`, and the package validator accepts only setup ids RoboRepo implements, so only this built-in package can declare one. `enablePackage` returns a `setup` list naming each newly enabled package whose setup is not done; `mutatePackage` (`scripts/cli/config-mutate.mjs`) and `applyBulkPackageChange` (`scripts/cli/config-bulk.mjs`) pass it on in the `/api/config/packages` and `/bulk` responses, as they pass on `recommendations`. The engine itself never prompts. |
 | Onboarding in the portal | A dialog: one folder field with a `{repo}` example, the reason it is asked, Save and Skip. Save calls a new `POST /api/case-study/settings`, which calls `setDefaultDestination` (below); its error shows in the dialog. The package row shows the folder and a Change action, which opens the same dialog. It opens after any portal enable whose response lists the setup: the package's own switch, a switch in the recommendations dialog, and a section's Select All. A switch in the recommendations dialog keeps its response's `setup`, and the folder dialog opens when the recommendations dialog closes. |
 | Onboarding in the CLI | `enablePackageCommand` (`scripts/cli/packages.mjs`) gathers `setup` from the first enable and from each recommendation the user accepts (`offerRecommendations` merges it with the outcomes), because the plan suite recommends `case-study-pack`. After the offer it asks, once per setup, `Case study folder (blank to skip):` in an interactive terminal, reasks on a refused path, and saves through `setDefaultDestination`. A pipe, a script, or an agent asks nothing and prints the `roborepo case-study config` command. `--dry-run` enables nothing, so it neither asks nor prints. The first-run wizard (`scripts/cli/presets.mjs`) prints the same command on its own line, after any `recommended (not enabled)` line, when the run turned `case-study-pack` on and no default folder is set. `roborepo add` and the portal's install-then-turn-on path enable only added packages, which cannot declare a setup, so they need nothing. |
 | `setDefaultDestination` | One function in `modules/case-study/` that both onboarding paths call. It runs `destinationProblem` (absolute or `~/`), then requires the folder above the first `{repo}` segment to exist (for `~/notes/posts/{repo}`, `~/notes/posts`), or, with no `{repo}`, the folder's parent; then `updateSettings`. A value without `{repo}` is allowed and puts every repo's case studies in one folder. |
-| Skip | The package stays on with no folder. The next enable asks again while no default is set. `/plan-close` step 12 keeps its one line, which now names both the package row and the `config` command. |
+| Skip | The package stays on with no folder. The next enable asks again while no default is set. `/plan-close` step 12 keeps its one line, which now names both the `/case-study` row and the `config` command. |
 | Agent access | An agent's own route is unchanged: `case-study config`, which asks. The portal route adds a second way in, at the same trust level as the portal's other config writes: it has the same origin and token check as `/api/config/permissions`, which already changes what agents may run. |
 | Anonymize | Per-repo `anonymize`, default `true`. The skill's per-article question is answered from this value, so the step asks nothing. |
 | Topic | The plan's main design decision, read from its Decision Log and design. One plan gives one article; the skill's candidate-list and split questions are not asked. |
@@ -236,6 +236,7 @@ None of these is a dependency. Whichever lands second rebases.
 - [x] Ask for the folder in `enablePackageCommand` in an interactive terminal, including when `case-study-pack` turned on as an accepted recommendation; print the `config` command instead when not interactive, and on its own line in the first-run wizard.
 - [x] Add `GET`/`POST /api/case-study/settings`, the portal folder dialog after an enable that lists the setup (including from the recommendations dialog and a bulk enable), and the package row's folder and Change action; the dialog also opens after the recommendations dialog when a switch there turned `case-study-pack` on.
 - [x] Make `case-study where`'s missing-folder reason, and `/plan-close` step 12's line, name the package row as well as the `config` command.
+- [ ] Replace the portal folder dialog's text field with the shared `<folder-picker>` (`portal/shared/folder-picker.js`, the one Settings uses to add repos, with its Browse… button for the operating system's own folder window). The person picks the folder that holds the case studies; Save stores `<chosen folder>/{repo}` through `POST /api/case-study/settings`, and the dialog shows the resulting path before saving. Change opens the picker at the folder above `{repo}` in the current value. The terminal prompt stays a typed path. Update the browser test, `config-control-panel.md#case-study-folder`, and this plan's Onboarding in the portal decision.
 
 ## Validation
 
@@ -276,15 +277,15 @@ Also:
 - `POST /api/case-study/settings` saves a valid folder and refuses a relative path, a folder whose
   parent is missing, and a malformed body, writing nothing on refusal; it refuses a request without
   the portal's origin and token, as `/api/config/permissions` does.
-- A browser check of the Config page: turning the package on opens the folder dialog, Save stores
+- A browser check of the Agents page: turning the package on opens the folder dialog, Save stores
   the folder and the row shows it, Skip leaves the package on with no folder, and turning it on
   from the plan suite's recommendations dialog opens it too.
 - `npm run check:prose` and `roborepo doctor` pass. CI runs the full gate.
 
 ## Post-merge checks
 
-- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder set through the onboarding dialog or prompt, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: installed skills come from the primary checkout on `main`, so the new `/plan-close` step runs only once this lands. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Waiting (2026-12-11, at 1f8db436): no case study folder is set, so `roborepo case-study where` refuses; the owner sets one with `roborepo case-study config`.
-- [ ] A real `/plan-close` in Codex ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: Codex loads the same installed `/plan-close`, which has the new step only after this lands. Needs a person: the last action is the user's own, outside the agent's sandbox. Waiting (2026-12-11): a Codex `/plan-close` run by the owner, after the case study folder is set.
+- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder set through the onboarding dialog or prompt, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: the folder is set through the onboarding, which the installed portal and CLI (from `main`) have only once this lands, and closing this plan, which can only happen after the merge, is the check. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Waiting (2026-12-11, at 1f8db436): no case study folder is set, so `roborepo case-study where` refuses; the owner sets one with `roborepo case-study config`.
+- [ ] A real `/plan-close` in Codex, with the folder set through the terminal onboarding (`roborepo package enable case-study-pack` asking for it), ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: the installed CLI (from `main`) asks for the folder on enable only once this lands. Needs a person: the last action is the user's own, outside the agent's sandbox. Waiting (2026-12-11): a Codex `/plan-close` run by the owner, after the case study folder is set.
 
 ## Documentation impact
 
@@ -339,6 +340,7 @@ Also:
 - 2026-12-11: A workspace or Git package that declares `setup` is refused at catalog load, like any other invalid manifest field, over ignoring the field. A setup writes the user's own settings, and a silently dropped field would hide a manifest error from its author.
 - 2026-12-11: `case-study config --destination` keeps accepting a folder whose parent is missing, over routing it through `setDefaultDestination`. The plan scopes the parent check to the onboarding paths, and `where` already refuses such a folder before any article is written.
 - 2026-12-11: The terminal prompt is checked through an injected prompter in `package-setup-check.mjs`, over a pseudo-terminal. A pseudo-terminal needs a different command on each CI platform (`script` differs between macOS and Linux and is missing on Windows), while the injected prompter runs the same `enablePackageCommand` path.
+- 2026-12-12: User decision: the portal sets the case study folder with a folder picker, not a typed field. It reuses the shared `<folder-picker>` that Settings uses to add repos, so the native folder window comes with it.
 - 2026-12-11: The row's folder line shows only while the package is on and only on page rows, not in the recommendations dialog, over always. An off package asks for nothing, and the dialog's rows are there to switch packages on.
 
 ## Review
@@ -353,6 +355,8 @@ Also:
 - [x] No check covered /plan-promote setting `case_study`, the only way a plan gets a case study — fixed (96dcc77d)
 - [x] No check covered `case_study: skip` validating cleanly, the value most plans carry — fixed (c2c26b4a)
 - [x] Review: the ledger-failure test locked the state folder, so the save stopped at its lock and never exercised the undo after a failed ledger write — fixed in review (bff0314f)
+- [x] Onboarding: no browser test showed the folder dialog opening after a section's Select All — fixed (e96cf6b9)
+- [x] Onboarding: the Post-merge checks' "Needs the merge" reasons named the `/plan-close` step, which landed in PR 154 — reworded to the onboarding this branch adds
 
 ### Verification
 
@@ -371,6 +375,8 @@ Also:
 - Absorbing commit: 1f8db43610e041d72e234f0a158afb04028e0ca8
 - Close: focused checks passed on main at 1f8db436 (case-study-command, delivery-operations, scratch-command, agent-permission-defaults, plan-suite-skills, package-relationships); the first two need git worktrees in temp repos, so they ran outside the agent sandbox
 - Close: post-merge command `roborepo update` ran at 1f8db436 and installed the new plan-close, plan-promote, plan-write and case-study skills
+- Onboarding: Validator pass 1 at 56a56dc1 (fresh-context subagent): 2 actionable findings, both fixed; its note that a partly blocked enable skipped the folder question was fixed too (e96cf6b9). Not yet revalidated.
+- Onboarding: `npm run test:portal-ui` locally at 56a56dc1: 316 passed, 13 failed, none on the Agents page (branch-protection 10, plans-backlog:674, repository-scope:419, repository-sources:245). A rerun of those four files at e96cf6b9 fails the branch-protection tests again. CI runs the same suite and is green on `main`; PR 162's CI decides whether they are local-only.
 
 ### Result
 
