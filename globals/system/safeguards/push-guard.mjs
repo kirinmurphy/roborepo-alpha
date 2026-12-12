@@ -2701,21 +2701,64 @@ function bodySubstitutions(body) {
 }
 
 // The rest of a bracket expression after its `[`: an optional `!` or `^`, an optional leading `]`, then
-// anything but a blank, a separator, or `]`, up to its closing `]`. `[]` alone is no bracket.
+// anything but a blank, a separator, or `]`, up to its closing `]`. `[]` with no `]` after it is read
+// as just those two characters.
 const BRACKET_EXPRESSION = /^[!^]?\]?[^\s\];|&<>]*\]/
 
-// The words a brace list spells (`{git,push}` → `git push`), for up to 64 of them; null for a word
-// with no comma list. Nested lists are read as text.
+// The words a brace list spells, nested lists included (`{git,{push,x}}` → `git push x`), for up to
+// 64 of them; null for a word with no comma list. One pass pairs the braces, so the reading is linear.
+const MAX_BRACE_WORDS = 64
+const MAX_BRACE_NESTING = 16
+
 function braceWords(word) {
-  const m = /^([^{}]*)\{([^{}]*,[^{}]*)\}(.*)$/.exec(word)
-  if (!m) return null
-  const rest = braceWords(m[3]) ?? [m[3]]
-  return m[2].split(',').flatMap((part) => rest.map((tail) => m[1] + part + tail)).slice(0, 64)
+  if (!word.includes('{') || !word.includes(',')) return null
+  const closeOf = new Map()
+  const commasOf = new Map()
+  const open = []
+  for (let i = 0; i < word.length; i += 1) {
+    if (word[i] === '{') open.push(i)
+    else if (word[i] === '}' && open.length) closeOf.set(open.pop(), i)
+    else if (word[i] === ',' && open.length) {
+      const at = open[open.length - 1]
+      if (!commasOf.has(at)) commasOf.set(at, [])
+      commasOf.get(at).push(i)
+    }
+  }
+  const isList = (i) => closeOf.has(i) && commasOf.has(i)
+  if (![...commasOf.keys()].some(isList)) return null
+  // The commas of a list are the ones its own braces hold, not a nested list's.
+  const listCommas = (i) => commasOf.get(i).filter((k) => k < closeOf.get(i))
+  const expand = (start, end, depth) => {
+    if (depth > MAX_BRACE_NESTING) throw new Error('brace lists nested too deep')
+    let out = ['']
+    let i = start
+    while (i < end) {
+      if (word[i] === '{' && isList(i) && closeOf.get(i) < end && listCommas(i).length) {
+        const parts = []
+        let from = i + 1
+        for (const k of [...listCommas(i), closeOf.get(i)]) {
+          for (const part of expand(from, k, depth + 1)) if (parts.length < MAX_BRACE_WORDS) parts.push(part)
+          from = k + 1
+        }
+        out = out.flatMap((head) => parts.map((part) => head + part)).slice(0, MAX_BRACE_WORDS)
+        i = closeOf.get(i) + 1
+      } else {
+        let j = i + 1
+        while (j < end && word[j] !== '{') j += 1
+        const text = word.slice(i, j)
+        out = out.map((head) => head + text)
+        i = j
+      }
+    }
+    return out
+  }
+  return expand(0, word.length, 0).flatMap((spelled) => spelled.split(/\s+/).filter(Boolean)).slice(0, MAX_BRACE_WORDS)
 }
 
 function globbedGitPushIn(text) {
-  // `${IFS}` splits a word where it stands (`gi?${IFS}pus?`).
-  const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '').replace(/\$\{IFS\}|\$IFS(?![A-Za-z0-9_])/g, ' ')))
+  // `${IFS}` and its expansions (`${IFS:0:1}`) split a word where they stand (`gi?${IFS}pus?`).
+  const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '')
+    .replace(/\$\{IFS(?:[^A-Za-z0-9_}][^}]*)?\}|\$IFS(?![A-Za-z0-9_])/g, ' ')))
   const commands = [[]]
   let word = ''
   let depth = 0
@@ -2777,13 +2820,20 @@ function globbedGitPushIn(text) {
   endWord()
   for (const all of commands) {
     const named = all[0] === 'function' ? all.slice(2) : all
-    const found = spelledGitPush(named, false)
+    const found = spelledGitPush(named, new Set())
     if (found) return found
-    // A brace list in command position spells the command's words (`{git,push,origin,main}`).
+    // A brace list in command position or behind a runner spells the words it runs
+    // (`{git,push,origin,main}`, `find . -exec {git,push} \;`).
     const first = programIndex(named)
-    const spelled = braceWords(named[first] ?? '')
-    if (spelled) {
-      const inBraces = spelledGitPush([...named.slice(0, first), ...spelled, ...named.slice(first + 1)], true)
+    const words = []
+    const braced = new Set()
+    named.forEach((word, g) => {
+      const spelled = (g === first || (word.includes('{') && followsRunner(named, g))) && braceWords(word)
+      if (!spelled) return void words.push(word)
+      for (const part of spelled) braced.add(words.push(part) - 1)
+    })
+    if (braced.size) {
+      const inBraces = spelledGitPush(words, braced)
       if (inBraces) return inBraces
     }
   }
@@ -2791,8 +2841,8 @@ function globbedGitPushIn(text) {
 }
 
 // The first `git <subcommand>` in one command's words that the shell can turn into a push it does
-// not spell out. With `braced`, the words came from a brace list, so a literal `git push` among them
-// counts too: the command readers see only the brace word.
+// not spell out. `braced` holds the indexes of words a brace list spelled: a literal `git push` among
+// them counts too, because the command readers see only the brace word.
 function spelledGitPush(words, braced) {
   const p = programIndex(words)
   const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
@@ -2803,7 +2853,7 @@ function spelledGitPush(words, braced) {
     let k = g + 1
     while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
     const subcommand = words[k] ?? ''
-    if (subcommand === 'push' ? !literal || braced : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
+    if (subcommand === 'push' ? !literal || braced.has(g) || braced.has(k) : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
     g = Math.max(g, k - 1) // the git options and their values are not program words
   }
   return null

@@ -602,6 +602,11 @@ for (const command of [
   "gi?${IFS}pus? origin main",
   "{g,}it push origin main",
   "python -c \"import os; os.system('gi? pus? origin main')\"",
+  "{git,{push,origin}}",
+  "{git,pus{h,}} origin main",
+  "find . -exec {git,push} \\;",
+  "coproc {git,push}",
+  "gi?${IFS:0:1}pus? origin main",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -638,6 +643,9 @@ for (const command of [
   "[ -f x ] && ls p*",
   "echo {a,b}",
   "git add [abc].txt",
+  "{git,status}",
+  "cp file{,.bak}",
+  "find . -exec {echo,x} \\;",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
@@ -655,6 +663,8 @@ for (const command of [
   "echo []",
   "jq '.[]' f.json",
   'python3 -c "print([])"',
+  `{${"a,".repeat(20000)}`,
+  "{a,b}".repeat(16000),
 ]) {
   const started = Date.now();
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command.slice(0, 20)}…`);

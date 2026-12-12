@@ -89,7 +89,8 @@ readers split a zsh glob group at its parenthesis and drop which part of a word 
   read only for its `$(…)` and backticks.
 - Commands end at newlines, `;`, `&`, `|`, command and process substitutions (`$(…)`, `<(…)`, zsh
   `=(…)`), function definitions, and case patterns; `${IFS}` splits a word, and a brace list in
-  command position spells its words (`{git,push,origin,main}`). A redirect's target is not a word (`>log gi?
+  command position or behind a runner spells its words, nested lists included
+  (`{git,push,origin,main}`, `{git,{push,x}}`). A redirect's target is not a word (`>log gi?
   push`, `>'@' gi? push`, `{fd}>log gi? push`).
 - A spelled git word counts only as the program or right after a program that runs its arguments
   (`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `flock <file>`, `coproc`, `find -exec`), so
