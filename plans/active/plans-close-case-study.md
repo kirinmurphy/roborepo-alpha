@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: In the worktree case-study-folder-onboarding (draft PR 162, head 5585dc93), read CI at the head, hand off, run the completion preflight, and submit the plan for review.
+next_action: Review the case study folder onboarding and the window-first folder pickers (PR 162, worktree case-study-folder-onboarding) with /plan-review.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -404,6 +404,7 @@ Also:
 - Onboarding: Validator pass 6 at 3ead90f9 (fresh-context subagent): 1 actionable finding (the home fallback after a refused window choice), fixed in 4e6a7af7; its notes fixed too: plan-suite.md now says the portal row offers Set after a skip, config-control-panel.md names Choose Another Folder…, and case-study-command-check holds the two copies of the config command equal.
 - Onboarding: Validator pass 7 at 4e6a7af7 (fresh-context subagent): clean; the loop ended there. Its two notes were fixed after it: the Claude Post-merge check's reason and Waiting line now name only the close and the onboarding, and repositories.md names Choose Folder… as well as Choose Another Folder…. Not revalidated: those two wording edits.
 - Onboarding: `roborepo doctor` at 4e6a7af7 → passed (104 checks; one warning that Node is behind the latest v26 security release, a machine setting).
+- Onboarding: CI green at 5585dc93 (ubuntu, macOS, windows-installer, CodeRabbit).
 
 ### Result
 
