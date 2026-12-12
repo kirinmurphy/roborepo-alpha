@@ -1966,7 +1966,10 @@ function judgeCommand(cwd, program, args) {
     }
     const deletes = args[j] && gitDeletes(args[j], args.slice(j + 1))
     if (deletes) result = stricter(result, judged(() => classifyDelete(gitCwd, deletes, [])))
-    if (args[j] && INTEGRATING_SUBCOMMANDS.includes(args[j])) {
+    // Stopping an integration in progress brings nothing in, so it needs no checkout read, which
+    // could fail and turn the recovery command into an ask.
+    const stops = args.slice(j + 1).some((arg) => arg === '--abort' || arg === '--quit')
+    if (args[j] && INTEGRATING_SUBCOMMANDS.includes(args[j]) && !stops) {
       result = stricter(result, judged(() => {
         const checkout = checkoutAt(gitCwd)
         const integrates = checkout && gitIntegrates(gitCwd, args[j], args.slice(j + 1), checkout.branch, configured)
@@ -2847,7 +2850,7 @@ function mayExpandTo(word, name) {
 // Programs that run a command named in their arguments (`timeout 5 git …`, `find -exec git …`).
 const COMMAND_RUNNERS = new Set([
   'xargs', 'eval', 'watch', 'timeout', 'stdbuf', 'nohup', 'nice', 'ionice', 'chrt', 'taskset', 'flock',
-  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', 'coproc', 'caffeinate', '-exec', '-execdir', '-ok', '-okdir',
+  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', 'coproc', 'caffeinate', 'setsid', '-exec', '-execdir', '-ok', '-okdir',
 ])
 // Options that take a value, for any runner. Shared and approximate: `-s` takes a value for
 // `timeout` but not for `sudo`. A miscount only makes the walk treat a word as a runner argument.
@@ -2998,10 +3001,13 @@ function unquotedShellText(text) {
 // open a quote that hides that code. The code is read without any body, then with the bodies a
 // script reader runs (`sh <<EOF`). A body the shell expands is read only for its `$(…)` and
 // backticks, where quotes mean what they do in code; elsewhere in the body they are plain text.
-function globbedGitPush(text) {
+// `braces: 'all'` refuses every brace list as a command. Callers that rewrite a command first (quotes or
+// parentheses turned into breaks) pass `'git'`: there a list may be data (`print("{a,b}")`), so only a
+// list whose letters can form `git` in order, or that holds a glob, `$`, backtick, or `=`, is refused.
+function globbedGitPush(text, braces = 'all') {
   const expanded = []
-  const found = globbedGitPushIn(withoutHeredocBodies(text, true, expanded))
-    ?? globbedGitPushIn(withoutHeredocBodies(text, false, []))
+  const found = globbedGitPushIn(withoutHeredocBodies(text, true, expanded), braces)
+    ?? globbedGitPushIn(withoutHeredocBodies(text, false, []), braces)
   if (found) return found
   for (const body of expanded) {
     for (const code of bodySubstitutions(body)) {
@@ -3015,8 +3021,14 @@ function globbedGitPush(text) {
 // The code inside each `$(…)` and backtick of an expanded heredoc body.
 function bodySubstitutions(body) {
   const found = []
+  let escaped = false // the character before is an unescaped backslash: `\$(…)` is text
   for (let i = 0; i < body.length; i += 1) {
-    if (body[i] === '$' && body[i + 1] === '(') {
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (body[i] === '\\') escaped = true
+    else if (body[i] === '$' && body[i + 1] === '(') {
       let depth = 1
       let k = i + 2
       for (; k < body.length && depth > 0; k += 1) {
@@ -3058,13 +3070,22 @@ function splitAtIfs(word) {
 const IFS_PLAIN = /\$\{IFS\}|\$IFS(?![A-Za-z0-9_])/g
 const IFS_OPERATOR = /\$\{IFS[^A-Za-z0-9_}][^}]{0,256}\}/g // bounded, so an unclosed run stays linear
 
-function globbedGitPushIn(text) {
+function globbedGitPushIn(text, braces = 'all') {
   const marked = text.replace(IFS_PLAIN, IFS_MARK)
-  return globbedGitPushRead(marked.replace(IFS_OPERATOR, IFS_MARK))
-    ?? (/\$\{IFS[^A-Za-z0-9_}]/.test(text) ? globbedGitPushRead(marked.replace(IFS_OPERATOR, '*')) : null)
+  return globbedGitPushRead(marked.replace(IFS_OPERATOR, IFS_MARK), braces)
+    ?? (/\$\{IFS[^A-Za-z0-9_}]/.test(text) ? globbedGitPushRead(marked.replace(IFS_OPERATOR, '*'), braces) : null)
 }
 
-function globbedGitPushRead(text) {
+// Whether a brace list's letters can form `git`, in order, or it holds a glob or something the shell
+// fills in. Every word a list expands to is a subsequence of the list's own text.
+function mayFormGit(word) {
+  if (/[*?[$`=]/.test(word)) return true
+  const g = word.indexOf('g')
+  const i = g === -1 ? -1 : word.indexOf('i', g + 1)
+  return i !== -1 && word.indexOf('t', i + 1) !== -1
+}
+
+function globbedGitPushRead(text, braces) {
   const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '')))
   const commands = [[]]
   let word = ''
@@ -3145,7 +3166,8 @@ function globbedGitPushRead(text) {
     // commands never start with one. The program and runners are found on IFS-split words
     // (`env${IFS}X=1 {git,push}`).
     const first = programIndex(split)
-    const list = split.find((word, g) => holdsBraceList(word) && (g === first || followsRunner(split, g)))
+    const list = split.find((word, g) => holdsBraceList(word) && (braces === 'all' || mayFormGit(word))
+      && (g === first || followsRunner(split, g)))
     if (list) return list.replaceAll(IFS_MARK, "${IFS}")
   }
   return null
@@ -3257,8 +3279,8 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
         if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) {
           // As written for a shell script, and for code that builds one: with quotes and parentheses
           // blanked (`['git','pus?']`), and as command breaks (`os.system('gi? pus? …')`).
-          if (globbedGitPush(word) || globbedGitPush(word.replace(/[(){},"'`]/g, ' '))
-            || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '))) found.pushes += 1
+          if (globbedGitPush(word) || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), 'git')
+            || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '), 'git')) found.pushes += 1
           scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
         }
       }
@@ -3500,13 +3522,14 @@ function decide(request, requestContext) {
   // shell can turn into `git` or `push` in a git command (`git pus?`, zsh `=git push`) is one as well,
   // read as written, with each quoted or parenthesized string as a command of its own, and with the
   // quotes deleted; the last two find one in a script string (`sh -c 'git pus?'`,
-  // `sh -c "git 'pu'[s]h"`, `os.system("git pus?")`). Only a command holding a glob character or `=`
-  // can spell one, so no other pays for the reading.
+  // `sh -c "git 'pu'[s]h"`, `os.system("git pus?")`). Only a command holding a glob character or a word
+  // starting with `=` can spell one, so no other (`LC_ALL=C cat <<E …`) pays for the reading.
   if (request.kind !== 'shell' || typeof command !== 'string'
     || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
       || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command)
-      || (/[*?[(){}^~#=]/.test(command) && (globbedGitPush(command) || globbedGitPush(command.replace(/['"()]/g, ' ; '))
-        || globbedGitPush(command.replace(/['"\\]/g, '')))))) return null
+      || (/[*?[(){}^~#]|(?:^|[\s;&|(])=/.test(command) && (globbedGitPush(command)
+        || globbedGitPush(command.replace(/['"()]/g, ' ; '), 'git')
+        || globbedGitPush(command.replace(/['"\\]/g, ''), 'git'))))) return null
 
   // Every walk reads the command without the heredoc bodies that are plainly data.
   const text = withoutHeredocBodies(command)

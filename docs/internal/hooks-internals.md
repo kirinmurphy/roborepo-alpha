@@ -101,16 +101,19 @@ readers split a zsh glob group at its parenthesis and drop which part of a word 
   (`x*(N)`) between git and `push` counts as a word that may vanish. A redirect's target is not a
   word (`>log gi? push`, `>'@' gi? push`, `{fd}>log gi? push`).
 - A spelled git word counts only as the program or right after a program that runs its arguments
-  (`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `flock <file>`, `coproc`, `find -exec`), so
+  (`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `flock <file>`, `coproc`, `setsid`, `find -exec`), so
   `ls src/* lib/*` is not a push. A literal `git` counts anywhere except in what an inert program
   such as `echo` prints. A spelled git word behind a program that is not in `COMMAND_RUNNERS` is not
   found.
 
 What `globbedGitPush` finds is denied: `decide` names the spelled words ("the shell can turn `git pus?`
-into one"), and `scanPushes` counts it as an unread push. The quick keyword gate in `decide` sends a command holding a
-glob character or `=` to the full check when `globbedGitPush` finds one, reading it as written, with
-each quoted or parenthesized string as a command of its own, and with the quotes deleted, so a
-script string such as `sh -c 'git pus?'` or `sh -c "git 'pu'[s]h"` gets there too. `scanPushes` runs
+into one"), and `scanPushes` counts it as an unread push. The quick keyword gate in `decide` sends a
+command holding a glob character or a word starting with `=` to the full check when `globbedGitPush`
+finds one, reading it as written, with each quoted or parenthesized string as a command of its own,
+and with the quotes deleted, so a script string such as `sh -c 'git pus?'` or
+`sh -c "git 'pu'[s]h"` gets there too. In those rewritten readings a brace list may be data
+(`print("{a,b}")`), so only one whose letters can form `git` in order, or that holds a glob, `$`,
+backtick, or `=`, is refused. A heredoc body's `\$(…)` is text, not a substitution. `scanPushes` runs
 it on nested scripts and on quoted words a script may run (`echo 'gi? push' | sh`).
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option

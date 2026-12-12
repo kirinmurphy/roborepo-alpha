@@ -59,7 +59,7 @@ function gitOk(cwd, ...args) {
 const hosted = "https://example.invalid/remote.git";
 // A primary checkout on main whose origin is hosted and whose default branch is recorded.
 function repository(dir, branch, { defaultBranch = "main" } = {}) {
-  gitOk(tmp, "init", "-q", "-b", branch, dir);
+  gitOk(tmp, "init", "-q", "--template=", "-b", branch, dir); // no hooks from a personal template
   fs.writeFileSync(path.join(dir, "f"), "f");
   gitOk(dir, "add", "f");
   gitOk(dir, "commit", "-q", "-m", "init");
@@ -86,7 +86,7 @@ const leftover = path.join(tmp, "leftover-worktree");
 fs.mkdirSync(leftover);
 fs.writeFileSync(path.join(leftover, ".git"), `gitdir: ${path.join(tmp, "gone", ".git", "worktrees", "x")}\n`);
 const bare = path.join(tmp, "bare.git");
-gitOk(tmp, "init", "-q", "--bare", "-b", "main", bare);
+gitOk(tmp, "init", "-q", "--template=", "--bare", "-b", "main", bare);
 const missing = path.join(tmp, "not-made-yet");
 // A repository whose config Git refuses to read.
 const broken = repository(path.join(tmp, "broken"), "feature");
@@ -244,6 +244,10 @@ for (const command of ["git push origin main", "git push origin HEAD:master", "g
   assert.equal(decide(command, { env: failing }), "deny", `failing Git keeps the deny: ${command}`);
 }
 assert.equal(decide("git push origin release", { env: { ...failing, ROBOREPO_PROTECTED_BRANCHES: "release" } }), "deny", "failing Git keeps the deny for a configured protected name");
+// Stopping an integration in progress needs no Git read, so a failing Git does not turn it into an ask.
+for (const command of ["git merge --abort", "git rebase --quit"]) {
+  assert.equal(decide(command, { env: failing }), "defer", `failing Git, a recovery command: ${command}`);
+}
 // A leftover worktree folder is no repository, whatever words a Git version uses for it.
 for (const command of ["rm f", "git merge side", "git switch side"]) {
   assert.equal(decide(command, { cwd: leftover, env: failing }), "defer", `failing Git in a leftover worktree folder: ${command}`);
@@ -614,6 +618,9 @@ for (const command of [
   "{git,\"$x\"push}",
   `{env,${Array.from({ length: 70 }, (_, i) => `A${i}=1`).join(",")},git,push}`,
   "{git,status}",
+  "setsid gi? push origin main",
+  "sh -c '{gi?,pus?} origin main'",
+  "cat <<EOF\nnote \\$(date) and $(git pus? origin main)\nEOF",
   "find . -exec {echo,x} \\;",
   "{git,push${IFS}origin}",
   "g${IFS:0:0}it pus?",
@@ -668,6 +675,9 @@ for (const command of [
   "git${IFS}status",
   "git add zzq*(N)",
   "git log -- x*(N) push",
+  "python3 -c 'print(\"{a,b}\")'",
+  "cat <<EOF\nnote \\$(git pus? origin main) later\nEOF",
+  "LC_ALL=C ls *.md",
   "ls # gi? pus? later",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
@@ -686,6 +696,7 @@ for (const command of [
   "echo []",
   "jq '.[]' f.json",
   'python3 -c "print([])"',
+  `LC_ALL=C cat ${"<<E ".repeat(2000)}\n${"E\n".repeat(2000)}ls`,
   `echo {${"a,".repeat(20000)}`,
   `echo ${"{a,b}".repeat(16000)}`,
   `echo ${"${IFS:".repeat(20000)}`,
