@@ -3284,7 +3284,8 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
           // As written for a shell script, and for code that builds one: with quotes and parentheses
           // blanked (`['git','pus?']`), and as command breaks (`os.system('gi? pus? …')`).
           // Every reading passes `'git'`: a word here is often an ordinary argument
-          // (`rm -f {a,b}.txt && bash run.sh`), so only a list that can form `git` is refused.
+          // (`rm -f {a,b}.txt && bash run.sh`), so only a list that can form `git`, or that holds a
+          // glob or `$`, is refused.
           if (globbedGitPush(word, 'git') || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), 'git')
             || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '), 'git')) found.pushes += 1
           scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
