@@ -95,21 +95,28 @@ export function explainApplyFailure({ stdout = "", stderr = "", code, appRoot = 
   // one the command runs; the installer's wording refers to a terminal prompt the portal cannot show.
   if (/global command conflicts/.test(`${stdout}\n${stderr}`) && installedRoot && installedRoot !== appRoot) {
     return {
-      // One line: the banner shows only the first, up to 200 characters.
-      error: `This portal runs from ${tilde(appRoot)}, not the RoboRepo folder your roborepo command uses. Open it from ${tilde(installedRoot)} to finish setup.`,
+      // One line, and the folder to open comes first: the banner shows only the first line, cut at
+      // 200 characters.
+      error: `Open the portal from ${tilde(installedRoot)} to finish setup; your roborepo command runs that folder, and this portal runs ${tilde(appRoot)}.`,
       explained: true,
     };
   }
   return { error: applyFailureReason({ stdout, stderr, code }), explained: false };
 }
 
-// The RoboRepo folder the installed `roborepo` command runs, from its link; null when there is none.
-function installedCommandRoot() {
+// The RoboRepo folder the installed `roborepo` command runs, from its link. Null when the command is
+// missing or is not a RoboRepo checkout's `bin/roborepo` (a person's own command of that name), so
+// the installer's own words are shown for it instead.
+export function installedCommandRoot(home = os.homedir()) {
+  let target;
   try {
-    return path.dirname(path.dirname(fs.realpathSync(path.join(os.homedir(), ".local", "bin", "roborepo"))));
+    target = fs.realpathSync(path.join(home, ".local", "bin", "roborepo"));
   } catch {
     return null;
   }
+  if (path.basename(target) !== "roborepo" || path.basename(path.dirname(target)) !== "bin") return null;
+  const root = path.dirname(path.dirname(target));
+  return fs.existsSync(path.join(root, "scripts", "cli", "main.mjs")) ? root : null;
 }
 
 const tilde = (folder) => (folder.startsWith(`${os.homedir()}${path.sep}`) ? `~${folder.slice(os.homedir().length)}` : folder);

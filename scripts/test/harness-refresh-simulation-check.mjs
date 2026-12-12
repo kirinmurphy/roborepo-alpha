@@ -40,7 +40,7 @@ const probe = `
   import { refreshHarnessState } from "./scripts/harnesses/refresh.mjs";
   import { readHarnessState, setProviderEnabled, writeHarnessState } from "./scripts/harnesses/state.mjs";
   import { harnessStatePath } from "./scripts/cli/state-paths.mjs";
-  import { applyFailureReason, explainApplyFailure, refreshHarnessesAndApply } from "./scripts/cli/portal-harness-refresh.mjs";
+  import { applyFailureReason, explainApplyFailure, installedCommandRoot, refreshHarnessesAndApply } from "./scripts/cli/portal-harness-refresh.mjs";
   import { agentGitRoutingGaps } from "./scripts/cli/agent-identity-package.mjs";
   import { forgeProviderById } from "./modules/forge/index.mjs";
   import { configSnapshotHarnessGuidance } from "./scripts/cli/config.mjs";
@@ -156,14 +156,37 @@ const probe = `
   const home = process.env.HOME;
   const wrongFolder = explainApplyFailure({ stdout: "", stderr: conflictErr, code: 1, appRoot: home + "/worktrees/branch", installedRoot: home + "/roborepo" });
   assert.deepEqual(wrongFolder, {
-    error: "This portal runs from ~/worktrees/branch, not the RoboRepo folder your roborepo command uses. Open it from ~/roborepo to finish setup.",
+    error: "Open the portal from ~/roborepo to finish setup; your roborepo command runs that folder, and this portal runs ~/worktrees/branch.",
     explained: true,
   });
-  assert.ok(wrongFolder.error.length <= 200, "the banner shows up to 200 characters");
+  // The banner shows the first 197 characters of the line; the folder to open is never what is cut.
+  const longBranch = explainApplyFailure({ stdout: "", stderr: conflictErr, code: 1, appRoot: "/srv/" + "a-very-long-branch-name-".repeat(8), installedRoot: home + "/roborepo" });
+  assert.ok(longBranch.error.slice(0, 197).includes("Open the portal from ~/roborepo to finish setup"));
   const sameFolder = explainApplyFailure({ stdout: "", stderr: conflictErr, code: 1, appRoot: home + "/roborepo", installedRoot: home + "/roborepo" });
   assert.equal(sameFolder.explained, false, "a conflict from the installed folder keeps the installer's words");
   assert.deepEqual(explainApplyFailure({ stdout: "refused: x\\n", stderr: "", code: 1, appRoot: "/a", installedRoot: null }),
     { error: "refused: x (exit 1)", explained: false });
+
+  // The installed folder comes from the command's link, and only a RoboRepo checkout's bin/roborepo
+  // counts: a person's own command of that name keeps the installer's words.
+  const linkHome = fs.mkdtempSync(path.join(process.env.HOME, "link-home-"));
+  const command = path.join(linkHome, ".local", "bin", "roborepo");
+  fs.mkdirSync(path.dirname(command), { recursive: true });
+  assert.equal(installedCommandRoot(linkHome), null, "no command");
+  fs.writeFileSync(command, "#!/bin/sh\\n");
+  assert.equal(installedCommandRoot(linkHome), null, "a plain file is the person's own command");
+  fs.rmSync(command);
+  fs.symlinkSync("/usr/bin/env", command);
+  assert.equal(installedCommandRoot(linkHome), null, "a link to another program");
+  fs.rmSync(command);
+  const checkout = fs.realpathSync(fs.mkdtempSync(path.join(process.env.HOME, "checkout-")));
+  fs.mkdirSync(path.join(checkout, "bin"));
+  fs.writeFileSync(path.join(checkout, "bin", "roborepo"), "#!/bin/sh\\n");
+  fs.symlinkSync(path.join(checkout, "bin", "roborepo"), command);
+  assert.equal(installedCommandRoot(linkHome), null, "a bin/roborepo outside a RoboRepo checkout");
+  fs.mkdirSync(path.join(checkout, "scripts", "cli"), { recursive: true });
+  fs.writeFileSync(path.join(checkout, "scripts", "cli", "main.mjs"), "");
+  assert.equal(installedCommandRoot(linkHome), checkout, "a RoboRepo checkout's command");
 
   // A failed apply leaves the harness not set up, so the portal offers setup again.
   writeHarnessState(setProviderEnabled(readHarnessState(), "claude", false));

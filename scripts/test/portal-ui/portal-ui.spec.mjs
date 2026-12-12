@@ -2256,6 +2256,28 @@ test.describe("repository-first portal Home", () => {
     expect(checks).toBe(1);
   });
 
+  test("a setup failure the portal explains shows the reason without sending the user to a terminal", async ({ page }) => {
+    await page.route("**/api/settings", (route) => route.fulfill({ json: {
+      repositories: { knownCount: 1, visibleCount: 1, autoDiscoveryEnabled: false, hasConfiguredSources: false },
+      harnesses: {
+        supported: [{ id: "claude", displayName: "Claude Code" }],
+        detected: [],
+        active: [],
+        guidance: [{ id: "claude", displayName: "Claude Code", confidence: "confirmed", ready: true, warnings: [] }],
+      },
+      telemetry: { enabled: false, captureAvailable: false },
+    } }));
+    const reason = "Open the portal from ~/roborepo to finish setup; your roborepo command runs that folder, and this portal runs ~/worktrees/branch.";
+    await page.route("**/api/config/harnesses/refresh", (route) => route.fulfill({ json: {
+      ok: true, detected: ["claude"], newlyEnabled: [{ id: "claude", displayName: "Claude Code" }], applied: { ok: false, error: reason, explained: true },
+    } }));
+    await page.goto("/");
+    const banner = page.locator("#home-harness-banner portal-notice");
+    await expect(banner.locator("[data-slot=copy]")).toHaveText("RoboRepo couldn't finish setting up Claude Code.");
+    await expect(banner.locator("[data-slot=result]")).toHaveText(reason);
+    await expect(banner.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
   test("a harness waiting on the user names it, and a check that finds nothing says why", async ({ page }) => {
     await page.route("**/api/settings", (route) => route.fulfill({ json: {
       repositories: { knownCount: 1, visibleCount: 1, autoDiscoveryEnabled: false, hasConfiguredSources: false },
