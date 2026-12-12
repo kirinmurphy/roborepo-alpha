@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: The owner approves 465010e5 in /plan-review, then merges pull request 149 and runs /plan-close
+next_action: /plan-review continues: Validator pass and CI at 8c7422db, then the owner's approval
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
@@ -643,7 +643,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] After merging `main`, OpenCode's rendered permissions lacked the new `run-post-merge-commands` row and two close commands were stale — fixed in review (2cc46369)
 - [x] Review pass 1: nested runners still made the command reader's work grow without bound (n⁴; 4 KB took 97 s in OpenCode's process) — fixed in review (22173798): a work budget, and the plugin refuses an unreadable command
 - [x] Review pass 1: `apply-roborepo-update` and `run-post-merge-commands` said only Codex refuses their guarded runs — fixed in review (83bc1eb0), with a plugin test of a shared post-merge run
-- [ ] Review pass 1 (note): OpenCode captures record no context size or model-call count — left open: OpenCode 2's per-message cache-token fields are not confirmed
+- [x] Review pass 1 (note): OpenCode captures record no context size or model-call count — fixed in review (8c7422db), on the owner's decision to fix it now: a real `opencode run` showed one assistant message per model call with `tokens.input` and `tokens.cache.read`/`write`, and tool calls stored as `session_part` rows, so the reader now reports `model_calls` and `context_tokens` and counts tools from `session_part` (before, every real session showed no tools)
 - [x] Review pass 2: a long single word stalled the command reader (backtracking redirect pattern), and the budget counted words, not characters — fixed in review (86bc0959)
 - [x] Review pass 3: steps before the budget still stalled or crashed the reader (a wrapper's options, all runner tails at once, `env -S`, the trailing-word pattern) — fixed in review (cf372daf)
 - [x] Review pass 4: tracking the output's end re-scanned nested substitutions, and `splitCommands` read back each word at `&` — fixed in review (cbae47f4)
@@ -665,6 +665,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: a real `opencode run` on `opencode/big-pickle` in a throwaway home (one `echo hello` shell call) parsed at 8c7422db → 2 model calls, context 5,043 tokens (179 input + 4,864 cache reads on the latest call), tools `{Bash: 1}` (before: no tools); opencode-provider, telemetry-capture-v3, telemetry-correctness, telemetry-token-report, the other OpenCode and safeguard checks, prose, and doctor pass (the earlier local timeouts did not recur once the machine's load fell to about 4)
 - Base merge: `main` (0df0a4c1, #161, portal and worktree listing only) merged at 465010e5 with no conflicts; regenerated permissions and commands unchanged; the pre-push doctor passed (104 checks)
 - CI: green at fe6bbc2c (ubuntu, macos, windows-installer); 465010e5 adds only that clean merge
 - Review: Validator pass 15 at 633d01e6 reported 1 actionable finding and no blocking ones; main's exit-keeping minimizer rewrite runs through the macOS secret-file sandbox with its exit code kept (status 3 from a failing body) and `cat .env` refused (fresh-context subagent)
@@ -723,6 +724,8 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Decision Log
 
+- 2026-12-12 (owner): OpenCode's token captures report context size and model calls now, in this plan, rather than as a
+  follow-up.
 - 2026-12-12 (owner): The live `claude-agent` check (a session on the Claude subscription must refuse `git push origin
   main`) runs after the merge, on the owner's own OpenCode once `roborepo update` installs from the merged base, rather
   than by installing this branch into their real `~/.config/opencode` during review. Source review already shows Claude
