@@ -380,10 +380,12 @@ that asks for one: the folder `/plan-close` saves case studies in. It opens afte
 switch, after a **Select All** that turned the package on, and, when the package was switched on
 inside another package's recommendations dialog, once that dialog closes.
 
-The dialog holds the same folder picker that adds repos in Settings, starting at your home folder,
-with **Browse…** for your computer's own folder window where the portal's machine can show one. Pick
-the folder that holds your case studies; each repo gets its own folder inside, so the dialog shows
-the folder **Save** stores with `/{repo}` added (`{repo}` becomes each repo's name). A folder the
+Where the portal's machine can show one, your computer's own folder window opens with the dialog,
+starting at your home folder; **Choose Folder…** opens it again. Where it can't (over SSH, or with no
+desktop), or when the window fails to open, the dialog holds the folder picker that adds repos in
+Settings instead. Pick the folder that holds your case studies; each repo gets its own folder
+inside, so the dialog shows the folder **Save** stores with `/{repo}` added (`{repo}` becomes each
+repo's name). A folder the
 service refuses keeps the dialog open with the reason. **Skip** leaves the package on with no
 folder, and the next time it turns on the dialog asks again. The terminal asks for a typed path
 instead; see `roborepo package enable`.

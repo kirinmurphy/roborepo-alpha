@@ -12,10 +12,19 @@
 import { portalGetJson, portalPostJson } from "/portal/shared/api.js";
 
 // Asked once per page: whether this machine can open a folder window doesn't change while it runs.
+// Exported, with chooseFolderNatively, for a dialog that opens the window first and keeps this
+// element as the fallback.
 let nativeAvailable = null;
-function nativeDialogAvailable() {
+export function nativeDialogAvailable() {
   nativeAvailable ??= portalGetJson("/api/folders/native").then((data) => data.available, () => false);
   return nativeAvailable;
+}
+
+// Opens the operating system's folder window at `start` and waits for it to close. Resolves the
+// chosen folder's full path, or null on cancel; throws when the window can't open.
+export async function chooseFolderNatively(start = "") {
+  const data = await portalPostJson("/api/folders/native", { start });
+  return data.path || null;
 }
 
 class FolderPicker extends HTMLElement {
@@ -125,10 +134,10 @@ class FolderPicker extends HTMLElement {
     this.#status.classList.remove("error");
     this.#status.textContent = "Choose a folder in the window that opened.";
     try {
-      const data = await portalPostJson("/api/folders/native", { start: this.#value });
+      const chosen = await chooseFolderNatively(this.#value);
       if (!this.isConnected) return;
       this.#status.textContent = "";
-      if (data.path) return await this.open(data.path);
+      if (chosen) return await this.open(chosen);
     } catch (error) {
       this.#status.textContent = error.message;
       this.#status.classList.add("error");

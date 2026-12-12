@@ -4,7 +4,7 @@
 // panel-factory (like createInfoModal in plans/panels.js), not a custom element: the modal is a
 // page singleton referenced by id, never declaratively instantiated or cloned.
 
-import "/portal/shared/folder-picker.js";
+import { chooseFolderNatively, nativeDialogAvailable } from "/portal/shared/folder-picker.js";
 import { portalWireBackdropClose } from "/portal/shared/api.js";
 import { renderMermaidBlocks } from "/portal/shared/markdown-mermaid.js";
 import * as api from "./api.js";
@@ -562,17 +562,24 @@ export function createRecommendationsDialog() {
 
 // A folder a package needs once it is on (a case study folder): the setup's `label` and `folder`
 // (its `reason`, and the `suffix` added to the chosen folder) from the enable response or the row.
-// The person picks the folder that holds the package's folders; the preview shows the value Save
-// stores. `save(value)` stores it and throws with the reason a value is refused, which stays in the
-// dialog so the person can correct it. Resolves true once a value is saved, false on Skip or close.
+// The person picks the folder that holds the package's folders: in the operating system's own
+// folder window, which opens with the dialog where the portal's machine can show one, or else in the
+// in-page picker. The preview shows the value Save stores. `save(value)` stores it and throws with
+// the reason a value is refused, which stays in the dialog so the person can correct it. Resolves
+// true once a value is saved, false on Skip or close.
 export function createPackageSetupDialog() {
   const dialogEl = document.getElementById("package-setup-modal");
   const formEl = document.getElementById("package-setup-form");
+  const nativeEl = document.getElementById("package-setup-native");
+  const chooseEl = document.getElementById("package-setup-choose");
+  const browseEl = document.getElementById("package-setup-browse");
   const pickerEl = document.getElementById("package-setup-picker");
   const previewEl = document.getElementById("package-setup-preview");
   const errorEl = document.getElementById("package-setup-error");
   const saveEl = document.getElementById("package-setup-save");
-  let current = null; // { setup, save, settle }
+  // { setup, save, settle, start, native, folder, choosing }: `native` while the folder window is the
+  // way to choose; `folder` is the one chosen there; `choosing` while that window is open.
+  let current = null;
   let saving = false;
 
   function finish(saved) {
@@ -583,17 +590,56 @@ export function createPackageSetupDialog() {
   }
 
   function chosenValue() {
-    return pickerEl.value && !pickerEl.loading ? withSuffix(pickerEl.value, current.setup.folder.suffix) : "";
+    if (!current) return "";
+    const folder = current.native
+      ? (current.choosing ? null : current.folder)
+      : (pickerEl.loading ? null : pickerEl.value);
+    return folder ? withSuffix(folder, current.setup.folder.suffix) : "";
   }
 
-  // Save stays off while the picker is opening a folder, so it never stores the one just left.
+  // Save stays off while a folder is being chosen or opened, so it never stores the one just left.
   function showChoice() {
     if (!current) return;
     const value = chosenValue();
-    previewEl.textContent = value ? `${current.setup.label}: ${value}` : "";
+    previewEl.textContent = current.choosing
+      ? "Choose a folder in the window that opened."
+      : value ? `${current.setup.label}: ${value}` : "";
     saveEl.disabled = saving || !value;
+    chooseEl.disabled = current.choosing;
+    chooseEl.textContent = current.folder ? "Choose Another Folder…" : "Choose Folder…";
   }
 
+  function showMode(native) {
+    current.native = native;
+    nativeEl.hidden = !native;
+    browseEl.hidden = native;
+    showChoice();
+  }
+
+  // The window opens on the portal's machine, usually in front of this browser. Cancel keeps the
+  // folder chosen before; a window that can't open hands the choice to the in-page picker.
+  async function chooseNatively(start) {
+    const asking = current;
+    asking.choosing = true;
+    errorEl.hidden = true;
+    showChoice();
+    try {
+      const folder = await chooseFolderNatively(start);
+      if (current !== asking) return;
+      if (folder) asking.folder = folder;
+    } catch (error) {
+      if (current !== asking) return;
+      asking.choosing = false;
+      errorEl.textContent = error.message;
+      errorEl.hidden = false;
+      showMode(false);
+      return void openAt(start);
+    }
+    asking.choosing = false;
+    showChoice();
+  }
+
+  chooseEl.addEventListener("click", () => current && !current.choosing && chooseNatively(current.folder || current.start));
   pickerEl.addEventListener("loadingchange", showChoice);
   document.getElementById("package-setup-close").addEventListener("click", () => finish(false));
   document.getElementById("package-setup-skip").addEventListener("click", () => finish(false));
@@ -618,16 +664,19 @@ export function createPackageSetupDialog() {
     }
   });
 
-  function ask(setup, { value = null, save }) {
+  async function ask(setup, { value = null, save }) {
     finish(false);
+    const native = await nativeDialogAvailable();
     document.getElementById("package-setup-title").textContent = value ? `Change ${setup.label}` : `Set ${setup.label}`;
     document.getElementById("package-setup-reason").textContent = setup.folder.reason;
     errorEl.hidden = true;
+    const start = value ? folderAbove(value, setup.folder.suffix) : "~";
     return new Promise((settle) => {
-      current = { setup, save, settle };
-      showChoice();
+      current = { setup, save, settle, start, native, folder: null, choosing: false };
+      showMode(native);
       dialogEl.showModal();
-      void openAt(value ? folderAbove(value, setup.folder.suffix) : "~");
+      if (native) void chooseNatively(start);
+      else void openAt(start);
     });
   }
 

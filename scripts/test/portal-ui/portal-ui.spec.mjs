@@ -737,6 +737,74 @@ test.describe("Agents page", () => {
     await expect(dialog).not.toBeVisible();
   });
 
+  test("the case study folder dialog opens the system's folder window first, and browses in the page when it can't", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    const withFolder = (value) => {
+      const next = structuredClone(snapshot);
+      Object.assign(rowOf(next), { active: true, selection: "selected" });
+      rowOf(next).setup.value = value;
+      return next;
+    };
+    let current = withFolder(null);
+    const saves = [];
+    const windowStarts = [];
+    // Each POST answers with the next result: a cancel, a chosen folder, then a window that fails.
+    const windowResults = [
+      { json: { cancelled: true } },
+      { json: { path: "/home/me/notes" } },
+      { status: 500, json: { error: "The folder window didn't open: no display" } },
+    ];
+    await page.route("**/api/config", (route) => route.fulfill({ json: current }));
+    await page.route("**/api/case-study/settings", (route) => {
+      const { destination } = route.request().postDataJSON();
+      saves.push(destination);
+      current = withFolder(destination);
+      return route.fulfill({ json: { ok: true, destination } });
+    });
+    await page.route("**/api/folders/native", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      windowStarts.push(route.request().postDataJSON().start);
+      return route.fulfill(windowResults.shift());
+    });
+    await page.route(/\/api\/folders\?/, (route) => route.fulfill({ json: {
+      path: "/home/me/notes", display: "~/notes", home: "/home/me", parent: "/home/me", truncated: false,
+      crumbs: [{ name: "~", path: "/home/me" }, { name: "notes", path: "/home/me/notes" }], folders: [],
+    } }));
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const preview = dialog.locator("#package-setup-preview");
+
+    // Set opens the window at once, with no in-page picker; a cancel leaves nothing to save.
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => windowStarts).toEqual(["~"]);
+    await expect(dialog.locator("folder-picker")).toBeHidden();
+    await expect(dialog.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
+    await expect(preview).toHaveText("");
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    // Choose Folder… opens it again; the folder chosen there is previewed with {repo} and saved.
+    await dialog.getByRole("button", { name: "Choose Folder…" }).click();
+    await expect(preview).toHaveText(`${label}: /home/me/notes/{repo}`);
+    await expect(dialog.getByRole("button", { name: "Choose Another Folder…" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual(["/home/me/notes/{repo}"]);
+
+    // Change opens the window at the folder above {repo}; when it fails, the in-page picker takes over there.
+    await row.getByRole("button", { name: `Change ${label}` }).click();
+    await expect(dialog.locator("#package-setup-error")).toHaveText("The folder window didn't open: no display");
+    expect(windowStarts.at(-1)).toBe("/home/me/notes");
+    await expect(dialog.locator("folder-picker")).toBeVisible();
+    await expect(dialog.locator("folder-picker [aria-current=location]")).toHaveText("notes");
+    await expect(preview).toHaveText(`${label}: /home/me/notes/{repo}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
   test("explains a package whose pieces were installed outside RoboRepo", async ({ page }) => {
     const snapshot = await (await page.request.get("/api/config")).json();
     const shown = new Set(snapshot.behaviorView.flatMap((section) => section.items || []).map((item) => item.id));
