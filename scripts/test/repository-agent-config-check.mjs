@@ -206,7 +206,7 @@ try {
   }
 
   // Providers: listed without enablement; a provider without an inventory is unsupported, not empty.
-  assert.deepEqual(inventory.providers.map((p) => [p.id, p.supported, p.enabled]), [["claude", true, false], ["codex", true, false], ["acme", false, false]]);
+  assert.deepEqual(inventory.providers.map((p) => [p.id, p.supported, p.enabled]), [["claude", true, false], ["codex", true, false], ["opencode", false, false], ["acme", false, false]]);
 
   // Instructions.
   assert.equal(byPath("CLAUDE.md").loading, "root-level");

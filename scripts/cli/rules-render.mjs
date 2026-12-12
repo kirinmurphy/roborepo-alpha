@@ -7,6 +7,7 @@ import { effectiveEnabledIds, ensureEnabledPackagesRegistry } from "./package-st
 import { loadPackageCatalog } from "./package-catalog.mjs";
 import { listHarnessProviders, getHarnessProvider } from "../harnesses/registry.mjs";
 import { resolveHarnessPath, hasHarnessPath } from "../harnesses/paths.mjs";
+import { runsUnsupportedVersion } from "../harnesses/discovery.mjs";
 
 // Rule fragment source directories per harness, in render order. "shared" (harness-agnostic) is
 // always first; each provider's own fragments live at globals/system/rules/<id> — a uniform,
@@ -275,7 +276,7 @@ export function renderHomeRules({ dryRun = false, harness: targetHarness } = {})
   for (const harness of harnesses) {
     const homeFile = homeRulesPath(harness);
     const homeDir = path.dirname(homeFile);
-    if (!fs.existsSync(homeDir)) continue;
+    if (!fs.existsSync(homeDir) || runsUnsupportedVersion(getHarnessProvider(harness).manifest)) continue;
 
     // Never write through a symlink into the checkout.
     let linkTarget = null;
@@ -321,7 +322,7 @@ export function checkHomeRules({ quiet = false } = {}) {
   let ok = true;
   for (const harness of knownHarnessIds()) {
     const homeFile = homeRulesPath(harness);
-    if (!fs.existsSync(path.dirname(homeFile))) continue;
+    if (!fs.existsSync(path.dirname(homeFile)) || runsUnsupportedVersion(getHarnessProvider(harness).manifest)) continue;
     if (!fs.existsSync(homeFile)) {
       console.error(`fail: ${homeFile} missing`);
       ok = false;

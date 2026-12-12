@@ -14,6 +14,7 @@ import { rootConfigActive } from "./paths.mjs";
 import { displayPath } from "./mcp-config.mjs";
 import { writeRootConfig } from "./root-config-writes.mjs";
 import { listHarnessProviders } from "../harnesses/registry.mjs";
+import { runsUnsupportedVersion } from "../harnesses/discovery.mjs";
 import { validateAdapterComputeResult } from "../harnesses/schemas.mjs";
 
 export function configFileMcpProviders() {
@@ -31,6 +32,10 @@ export function capitalize(id) {
 
 export function ensureConfigFileMcp(provider, spec, { dryRun = false, configPath = rootConfigActive[provider.id] } = {}) {
   const label = capitalize(provider.id);
+  if (runsUnsupportedVersion(provider.manifest)) {
+    console.log(`skip: ${label} MCP ${spec.name} (RoboRepo does not manage the installed version)`);
+    return;
+  }
   if (provider.adapters.mcp.list({ configPath }).includes(spec.name)) {
     console.log(`${provider.id} MCP already present: ${spec.name}`);
     return;

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveWorktreeFolder } from "../../modules/repositories/worktree-folder.mjs";
+import { isAppManagedWorktreePath } from "../../modules/repositories/worktree-spare.mjs";
 import { parseFrontmatter } from "../../modules/plan-suite/index.mjs";
 import { LIFECYCLE_MODEL } from "../../modules/plan-suite/lifecycle-manifest.mjs";
 import { recordedAbsorbingCommit } from "../../modules/plan-suite/landing-gate.mjs";
@@ -35,7 +36,7 @@ function existingFolder(folder) {
 // that holds the main checkout (worktrees kept beside it) is never proposed: the opt-in refuses it,
 // because the worktree folder resolver skips it.
 export function proposedWorktreeFolder(worktrees, mainPath = null) {
-  const paths = worktrees.filter((worktree) => !worktree.prunable && !isToolOwned(worktree.path)).map((worktree) => worktree.path);
+  const paths = worktrees.filter((worktree) => !worktree.prunable && !isAppManagedWorktreePath(worktree.path)).map((worktree) => worktree.path);
   if (!paths.length) return null;
   let common = path.dirname(paths[0]);
   for (const candidate of paths.slice(1)) {
@@ -45,10 +46,6 @@ export function proposedWorktreeFolder(worktrees, mainPath = null) {
   const main = mainPath ? existingFolder(mainPath) || path.resolve(mainPath) : null;
   if (main && (common === main || isInside(main, common))) return null;
   return common;
-}
-
-function isToolOwned(worktreePath) {
-  return worktreePath.split(path.sep).join("/").includes("/.claude/worktrees/");
 }
 
 function isInside(candidate, root) {

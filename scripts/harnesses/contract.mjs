@@ -80,10 +80,15 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
 //     { push, writeScope, nativeWriteBoundary, staticAsk, osSandbox }: push and writeScope are
 //     "shell-hook", "bridge", or null; the rest are booleans. A harness without the group is
 //     treated as enforcing none of them.
+//   hostService: settings a harness keeps outside its config files, in a background service
+//     RoboRepo reaches only through the harness's own CLI (OpenCode's service environment).
+//     install({ dryRun }) and remove({ dryRun }) return one line per setting; check() returns
+//     doctor findings [{ level: "ok" | "warn" | "fail", message }].
 export const OPTIONAL_ADAPTER_GROUPS = Object.freeze({
   projectInventory: ["classify", "describe"],
   agentShell: ["envValue"],
   safeguards: ["describe"],
+  hostService: ["install", "remove", "check"],
 });
 
 const PLATFORMS = new Set(["darwin", "linux", "win32"]);
@@ -127,7 +132,7 @@ function validateDetection(detection, label, errors, { partial = false } = {}) {
       fail(errors, `${label} detection.executableValidation must be an object`);
     } else {
       for (const key of Object.keys(validation)) {
-        if (key !== "args" && key !== "timeoutMs") {
+        if (key !== "args" && key !== "timeoutMs" && key !== "minimumVersion") {
           fail(errors, `${label} detection.executableValidation has unknown key: ${key}`);
         }
       }
@@ -147,6 +152,9 @@ function validateDetection(detection, label, errors, { partial = false } = {}) {
         && (!Number.isInteger(validation.timeoutMs) || validation.timeoutMs < 1)
       ) {
         fail(errors, `${label} detection.executableValidation.timeoutMs must be a positive integer`);
+      }
+      if (validation.minimumVersion !== undefined && !/^\d+\.\d+\.\d+$/.test(validation.minimumVersion)) {
+        fail(errors, `${label} detection.executableValidation.minimumVersion must be major.minor.patch`);
       }
     }
   }

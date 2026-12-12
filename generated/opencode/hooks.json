@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "ShellRewrite": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.config/opencode/roborepo/hooks/minimize-bash-output.mjs\"",
+            "statusMessage": "RoboRepo: concise command output"
+          }
+        ]
+      }
+    ]
+  }
+}

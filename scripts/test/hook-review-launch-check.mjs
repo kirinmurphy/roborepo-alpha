@@ -128,7 +128,7 @@ async function statusCacheFollowsHookChanges() {
   assert.notEqual(afterChange, fresh, "a hook change drops the cached read, even one still in flight");
 
   const reported = reportPackageHookChange({ ok: true }, ["telemetry"]);
-  assert.deepEqual(reported.hookHarnesses.sort(), ["claude", "codex"]);
+  assert.deepEqual(reported.hookHarnesses.sort(), ["claude", "codex", "opencode"]);
   assert.notEqual(loadHookReadiness("claude", { now: 20_002 }), afterChange, "a package change with hooks invalidates");
   const unchanged = loadHookReadiness("claude", { now: 20_003 });
   assert.deepEqual(reportPackageHookChange({ ok: true }, ["code-style"]).hookHarnesses, [], "a package without hooks names no harness");

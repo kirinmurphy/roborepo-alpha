@@ -6,13 +6,15 @@ import { inspectBranchLanding } from "../../modules/repositories/worktree-landed
 import { deriveWorktreeState, resolveWorktreeStaleDays } from "../../modules/repositories/worktree-state.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
+import { isAppSpareWorktree } from "../../modules/repositories/worktree-spare.mjs";
+import { processWorkingFolders } from "../../modules/developer-runtime/process-folders.mjs";
 import { activeWorktreeNames, configuredRoot, proposedWorktreeFolder, worktreeFolder } from "./worktree-policy.mjs";
 import { inspectWorktreeHook } from "./worktree-hook.mjs";
 
 // Only live admin entries are registered. Keep prunable entries in the survey so Runtime can
 // mark their checkout paths absent. Drop a registered worktree once both its Git entry and folder
 // are gone.
-export async function collectKnownWorktrees(registry, { stateRoot, settings, now = new Date(), readGit = async () => null, runningRootIds = new Set(), sessionActivity = new Map() } = {}) {
+export async function collectKnownWorktrees(registry, { stateRoot, settings, now = new Date(), readGit = async () => null, runningRootIds = new Set(), sessionActivity = new Map(), listWorkingFolders = processWorkingFolders } = {}) {
   const raw = new Map();
   const departed = [];
   for (const repositoryId of Object.keys(registry?.repositories || {})) {
@@ -50,11 +52,19 @@ export async function collectKnownWorktrees(registry, { stateRoot, settings, now
     });
   }
   const byRepository = new Map();
+  // Listed once per survey, and only if some worktree reaches that check.
+  let folders = null;
+  const workingFolders = () => (folders ??= listWorkingFolders());
   for (const [repositoryId, worktrees] of raw) {
     const observations = await Promise.all(worktrees.map(async (worktree) => {
       const rootId = computeRootId(worktree.path);
       const root = registry.repositories?.[repositoryId]?.localRoots?.find((item) => item.rootId === rootId);
       if (worktree.prunable) return { ...worktree, rootId, projectRoot: worktree.path, git: null, state: null, reason: "prunable worktree" };
+      // A worktree a plan names keeps its row so the plan still matches it; an unreadable plans
+      // store counts as a claim.
+      const plans = policy.get(worktree.mainPath)?.activePlans;
+      const claimed = !plans || plans.unreadable || plans.has(worktree.name);
+      if (!claimed && await isAppSpareWorktree(worktree, { running: runningRootIds.has(rootId), workingFolders })) return { ...worktree, rootId, projectRoot: worktree.path, git: null, state: null, reason: null, spare: true };
       const [git, landing, lastCommit] = await Promise.all([
         readGit(worktree.path, repositoryId),
         worktree.branch ? inspectBranchLanding(worktree.path, worktree.branch) : Promise.resolve({ landed: false }),

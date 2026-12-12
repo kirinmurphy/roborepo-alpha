@@ -76,11 +76,16 @@ try {
     ok = checkOrWrite(target, rendered, path.relative(repoRoot, target)) && ok;
   }
 
-  const codexHooksSource = path.join(repoRoot, "globals", "harnesses", "codex", "hooks-codex.json");
-  const codexHooksPath = path.join(repoRoot, "generated", "codex", "hooks.json");
-  const codexHooks = JSON.parse(fs.readFileSync(codexHooksSource, "utf8"));
-  codexHooks.hooks = Object.fromEntries(Object.entries(codexHooks.hooks).filter(([event]) => !event.startsWith("_")));
-  ok = checkOrWrite(codexHooksPath, `${JSON.stringify(codexHooks, null, 2)}\n`, "Codex core hooks") && ok;
+  // A provider whose hooks live in a sidecar file (not its root config) installs its core hooks from
+  // generated/<id>/<sidecar name>, the source's map without its source-only `_` metadata.
+  for (const provider of listHarnessProviders()) {
+    if (provider.manifest.extensions?.app?.hooksStorage !== "dedicated-json-sidecar") continue;
+    const source = path.join(repoRoot, "globals", "harnesses", provider.id, `hooks-${provider.id}.json`);
+    const target = path.join(repoRoot, "generated", provider.id, path.basename(provider.manifest.paths.hooks.path));
+    const core = JSON.parse(fs.readFileSync(source, "utf8"));
+    core.hooks = Object.fromEntries(Object.entries(core.hooks).filter(([event]) => !event.startsWith("_")));
+    ok = checkOrWrite(target, `${JSON.stringify(core, null, 2)}\n`, `${provider.manifest.displayName} core hooks`) && ok;
+  }
 
   const codexRulesPath = path.join(repoRoot, "generated", "codex", "rules", "roborepo.rules");
   ok = checkOrWrite(codexRulesPath, renderCodexRules(manifest, {}, { provider: getHarnessProvider("codex") }), "generated/codex/rules/roborepo.rules") && ok;

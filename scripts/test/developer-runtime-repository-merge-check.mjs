@@ -407,6 +407,7 @@ const withPersisted = buildDeveloperRuntimeSnapshot({
   ],
   knownWorktrees: new Map([[IDLE, [
     { rootId: "unregistered-gone-wt", name: "gone", projectRoot: "/tmp/idle-one-gone", git: null, prunable: true },
+    { rootId: "app-spare-wt", name: "spare", projectRoot: "/tmp/idle-one/.claude/worktrees/spare", git: null, spare: true },
   ]]]),
 });
 const idle = withPersisted.repositories.find((r) => r.repositoryId === IDLE);
@@ -418,7 +419,7 @@ assert.equal(withPersisted.repositories.length, 3);
 // branches, its identity — and has no members, which is the entire difference.
 assert.equal(idle.lifecycle.state, "idle");
 assert.equal(idle.members.length, 0);
-assert.equal(idle.roots.length, 1, "a deleted worktree is hidden from the dashboard");
+assert.equal(idle.roots.length, 1, "a deleted worktree and an app's spare worktree are hidden from the dashboard");
 assert.equal(idle.roots[0].git.branch, "main");
 assert.equal(idle.lastSeenAt, "2026-08-01T00:00:00.000Z");
 // A checkout that is not on disk carries that as a fact about the directory, so the card can say

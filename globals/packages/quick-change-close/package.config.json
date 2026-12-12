@@ -25,7 +25,8 @@
           "description": "Wrap up a merged quick change: update main, prove the merge, settle its post-merge checks, clean up.",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]

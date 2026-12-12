@@ -7,6 +7,9 @@ import { compareHookReadiness, fragmentHooks } from "../harnesses/hook-readiness
 import { hookRecordsFromFile } from "../harnesses/root-config-hooks.mjs";
 import { getHarnessProvider, listHarnessProviders } from "../harnesses/registry.mjs";
 import { hasHarnessPath, resolveHarnessPath } from "../harnesses/paths.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
+import { LIVE_RULE_FILES } from "./config-live-rules.mjs";
+import { slashCommandLiveDir } from "./skill-command-config.mjs";
 import { stateSkillsDir, telemetryDir } from "./state-paths.mjs";
 import { packageRuntimeAssetDestination } from "./package-runtime-assets.mjs";
 import { probeConfigPatches } from "./package-config-patches.mjs";
@@ -16,10 +19,6 @@ import { requiredClosure } from "./package-graph.mjs";
 
 const CLAUDE_SETTINGS = path.join(os.homedir(), ".claude", "settings.json");
 const CODEX_CONFIG = path.join(os.homedir(), ".codex", "config.toml");
-const LIVE_RULE_FILES = {
-  claude: path.join(os.homedir(), ".claude", "CLAUDE.md"),
-  codex: path.join(os.homedir(), ".codex", "AGENTS.md"),
-};
 
 function readJson(filePath, fallback = {}) {
   try {
@@ -192,7 +191,7 @@ function probePackageRuntimeAsset(component, desired, pkg) {
 // componentResource() strips entrypoints down to { type, id } for the generic component list, so
 // the probe must read them from the package's raw (pre-normalization) resources instead.
 function skillCommandNamesByHarness(pkg, skillId) {
-  const byHarness = { claude: [], codex: [] };
+  const byHarness = Object.fromEntries(knownHarnessIds().map((id) => [id, []]));
   const resource = (pkg?.resources || []).find((r) => r.type === "skill" && r.id === skillId);
   for (const entrypoint of resource?.entrypoints || []) {
     if (entrypoint.type !== "slash-command") continue;
@@ -259,8 +258,9 @@ function probeSkill(component, desired, pkg) {
   const commandsByHarness = skillCommandNamesByHarness(pkg, component.id);
   const commandChecks = [];
   for (const [harness, names] of Object.entries(commandsByHarness)) {
+    if (!harnessInstalled(harness)) continue;
     for (const name of names) {
-      const wrapperPath = path.join(os.homedir(), `.${harness}`, "commands", `${name}.md`);
+      const wrapperPath = path.join(harnessHome[harness], slashCommandLiveDir(harness), `${name}.md`);
       commandChecks.push(fs.existsSync(wrapperPath));
     }
   }
@@ -324,7 +324,7 @@ function packageStatus({ desired, components }) {
 
 // `effectiveIds` is for callers probing a subset of the catalog: the subset cannot see a selected
 // root outside it, so a dependency that root requires would read as not desired.
-export function buildPackageLiveState(packages, { hookRecords = null, effectiveIds = effectiveEnabledIds(packages) } = {}) {
+export function buildPackageLiveState(packages, { hookRecords = null, isInstalled = harnessInstalled, effectiveIds = effectiveEnabledIds(packages) } = {}) {
   const enabledIds = new Set(effectiveIds);
   const settings = readJson(CLAUDE_SETTINGS, {});
   const telemetryState = readJson(path.join(telemetryDir, "state.json"), null);
@@ -335,6 +335,9 @@ export function buildPackageLiveState(packages, { hookRecords = null, effectiveI
     const components = [];
 
     for (const component of pkg.components || []) {
+      // A harness this machine does not have receives nothing (applyPackageComponents skips it),
+      // so its components are not part of the package's state here.
+      if ((component.type === "hooks" || component.type === "config-patch") && !isInstalled(component.harness)) continue;
       const componentDesired = baseDesired;
       if (component.type === "rules") components.push(probeRules(component, componentDesired));
       else if (component.type === "command") components.push(probeCommand(component, componentDesired));

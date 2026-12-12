@@ -22,7 +22,8 @@
           "description": "Re-explain the last answer in plain terms, with the missing context and analogies.",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]

@@ -6,7 +6,7 @@ import net from "node:net";
 import { createHash } from "node:crypto";
 import { spawnSync, spawn } from "node:child_process";
 import { deselectTelemetryBundle } from "./presets.mjs";
-import { repoRoot, stateRoot, harnessHome, rootConfigActive } from "./paths.mjs";
+import { repoRoot, stateRoot, rootConfigActive } from "./paths.mjs";
 import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, telemetryMarkersPath, telemetryExperimentsDir, telemetrySnapshotsDir, repositoriesRegistryPath } from "./state-paths.mjs";
 import { conditionDemoEvidence } from "./telemetry-conditions-demo.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
@@ -72,6 +72,7 @@ import { isValidHeadlessPromptArgs } from "../harnesses/contract.mjs";
 import { setHarnessEnabled } from "../harnesses/service.mjs";
 import { loadSetupState } from "./portal-setup.mjs";
 import { ensureInitialized, finalizeInitialization, describeNewerSchemaRefusal } from "./initialization-bootstrap.mjs";
+import { harnessInstalled } from "../harnesses/installed.mjs";
 
 export async function telemetryCommand(rest) {
   const [sub, ...args] = rest;
@@ -348,7 +349,7 @@ function telemetryInstall(args) {
   // Wire capture hooks into whichever registered providers are actually installed on this machine.
   for (const provider of listHarnessProviders()) {
     if (!provider.manifest.capabilities.includes("telemetry-capture")) continue;
-    if (!fs.existsSync(harnessHome[provider.id])) continue;
+    if (!harnessInstalled(provider.id)) continue;
     wireCaptureHooks(provider.id);
   }
   console.log("telemetry-only install complete.");
@@ -1551,7 +1552,7 @@ function cachedTranscriptTitle(sessionId, harness) {
   if (!hasHarnessProvider(harness)) return null;
   const adapters = getHarnessProvider(harness).adapters;
   const p = adapters.transcripts.locate(sessionId);
-  const t = p ? adapters.transcripts.parse(p, { includeHeavyTurns: true }).title : null;
+  const t = p ? adapters.transcripts.parse(p, { sessionId, includeHeavyTurns: true }).title : null;
   if (t) _titleCache.set(sessionId, t);
   return t;
 }
@@ -1654,7 +1655,7 @@ function sessionReportRows({ id, harness }) {
 // read warnings) plus the report-global testing summary, so deriveSessionFindings() can emit the
 // deterministic "what happened" prose alongside the transcript facts. When a caller has no report
 // in scope, findings are simply omitted — the transcript path still works unchanged.
-function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRows = null }) {
+export function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRows = null }) {
   const adapters = getHarnessProvider(harness).adapters;
   const transcriptPath = adapters.transcripts.locate(id);
   const findings = reportRows
@@ -1670,7 +1671,7 @@ function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRo
       spool_context: spoolContext,
     };
   }
-  const { heavyTurns, title } = adapters.transcripts.parse(transcriptPath, { includeHeavyTurns: true });
+  const { heavyTurns, title } = adapters.transcripts.parse(transcriptPath, { sessionId: id, includeHeavyTurns: true });
   return {
     found: true,
     session_id: id,

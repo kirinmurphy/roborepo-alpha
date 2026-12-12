@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
-import { expandHome } from "./paths.mjs";
+import { expandHome, resolveHarnessPath } from "./paths.mjs";
 import { resolveDesktopRuntimes } from "./desktop-runtime.mjs";
 
 const DEFAULT_EXECUTABLE_VALIDATION_ARGS = Object.freeze(["--version"]);
@@ -26,7 +26,27 @@ function executableValidation(detection) {
   return {
     args: detection.executableValidation?.args ?? DEFAULT_EXECUTABLE_VALIDATION_ARGS,
     timeoutMs: detection.executableValidation?.timeoutMs ?? DEFAULT_EXECUTABLE_VALIDATION_TIMEOUT_MS,
+    minimumVersion: detection.executableValidation?.minimumVersion ?? null,
   };
+}
+
+// The first major.minor.patch in a version line ("opencode v2.4.6" -> [2, 4, 6]), or null.
+export function parseVersion(text) {
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(text ?? "");
+  return match ? match.slice(1, 4).map(Number) : null;
+}
+
+// Whether a version line meets a manifest's minimumVersion. A line naming no version fails: a
+// harness whose format changed between major versions cannot be assumed to be the supported one.
+export function meetsMinimumVersion(versionText, minimumVersion) {
+  if (!minimumVersion) return true;
+  const have = parseVersion(versionText);
+  const want = parseVersion(minimumVersion);
+  if (!have || !want) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (have[i] !== want[i]) return have[i] > want[i];
+  }
+  return true;
 }
 
 function executableVersion(resolvedPath, validation) {
@@ -52,11 +72,15 @@ function collectEvidence(manifest, { platform = process.platform, desktopRootPat
   const validation = executableValidation(detection);
   const evidence = [];
   const warnings = [];
+  let unsupported = false;
 
   for (const executable of detection.executables ?? []) {
     const resolvedPath = resolveExecutable(executable);
     const version = resolvedPath && executableVersion(resolvedPath, validation);
-    if (version) {
+    if (version && !meetsMinimumVersion(version, validation.minimumVersion)) {
+      unsupported = true;
+      warnings.push(`${manifest.displayName} at ${resolvedPath} reports "${version}"; RoboRepo supports ${validation.minimumVersion} and later, so it is not managed. Upgrade it, then run roborepo update.`);
+    } else if (version) {
       evidence.push({ kind: "executable", value: executable, source: "cli", resolvedPath, version });
     }
   }
@@ -77,7 +101,7 @@ function collectEvidence(manifest, { platform = process.platform, desktopRootPat
   if (evidence.some((item) => item.kind === "executable") && !evidence.some((item) => item.kind === "home" || item.kind === "config")) {
     warnings.push(`Launch ${manifest.displayName} once, then run roborepo update.`);
   }
-  return { evidence, warnings };
+  return { evidence, warnings, unsupported };
 }
 
 function testDesktopRootPath() {
@@ -118,6 +142,25 @@ export function detectHarnessProvider(manifest, options = {}) {
     evidence,
     warnings,
   };
+}
+
+// Whether the only program found for this harness is older than its manifest's minimumVersion. Its home
+// may be shared with the supported version, so a home alone does not show that RoboRepo may write there.
+// No program, or one that does not answer, is not a refusal. Without a home the program is not started:
+// there is nothing to protect, and OpenCode creates its home even for --version. One command asks this many times, and each
+// answer starts the program, so an answer is kept for a few seconds.
+const VERSION_ANSWER_MS = 5000;
+const versionAnswers = new Map();
+export function runsUnsupportedVersion(manifest) {
+  if (!executableValidation(effectiveDetection(manifest)).minimumVersion) return false;
+  if (!fs.existsSync(resolveHarnessPath(manifest, "home"))) return false;
+  const key = `${manifest.id}\n${process.env.PATH}`;
+  const known = versionAnswers.get(key);
+  if (known && Date.now() - known.at < VERSION_ANSWER_MS) return known.refused;
+  const { evidence, unsupported } = collectEvidence(manifest);
+  const refused = unsupported && !evidence.some((item) => item.kind === "executable");
+  versionAnswers.set(key, { refused, at: Date.now() });
+  return refused;
 }
 
 export function discoverHarnessProviders(providers) {
