@@ -2850,7 +2850,9 @@ function mayExpandTo(word, name) {
 // Programs that run a command named in their arguments (`timeout 5 git …`, `find -exec git …`).
 const COMMAND_RUNNERS = new Set([
   'xargs', 'eval', 'watch', 'timeout', 'stdbuf', 'nohup', 'nice', 'ionice', 'chrt', 'taskset', 'flock',
-  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', 'coproc', 'caffeinate', 'setsid', '-exec', '-execdir', '-ok', '-okdir',
+  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', 'coproc', 'caffeinate', 'setsid',
+  // macOS launchers and the GNU tools Homebrew installs with a `g` prefix.
+  'arch', 'xcrun', 'gtimeout', 'gstdbuf', 'gnice', '-exec', '-execdir', '-ok', '-okdir',
 ])
 // Options that take a value, for any runner. Shared and approximate: `-s` takes a value for
 // `timeout` but not for `sudo`. A miscount only makes the walk treat a word as a runner argument.
@@ -3196,6 +3198,8 @@ function spelledGitPush(words, hidden) {
     // next word into the subcommand's place.
     let removable = false
     while (words[k]?.startsWith('-') || NULL_GLOB.test(words[k] ?? '')) {
+      // The null glob may also match a file named `push` and be the subcommand itself (`git pus*(N)`).
+      if (!words[k].startsWith('-') && mayExpandTo(words[k], 'push')) return `${words[g]} ${words[k]}`
       if (!words[k].startsWith('-')) removable = true
       k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
     }
@@ -3279,7 +3283,9 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
         if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) {
           // As written for a shell script, and for code that builds one: with quotes and parentheses
           // blanked (`['git','pus?']`), and as command breaks (`os.system('gi? pus? …')`).
-          if (globbedGitPush(word) || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), 'git')
+          // Every reading passes `'git'`: a word here is often an ordinary argument
+          // (`rm -f {a,b}.txt && bash run.sh`), so only a list that can form `git` is refused.
+          if (globbedGitPush(word, 'git') || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), 'git')
             || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '), 'git')) found.pushes += 1
           scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
         }

@@ -114,6 +114,8 @@ to the permission rules and the `pre-push` hook below:
   script, Makefile, or npm script;
 - a push on another machine through `ssh`;
 - a shell function or alias defined in an earlier command;
+- a glob, brace list, or `=git` used as the command behind a launcher the hook does not know, such
+  as `npx {git,push}` or `uv run gi? push` (a plain `git` behind any launcher is still read);
 - a subcommand that comes from a variable or file the command never spells out, such as
   `git $CMD` with no `push` anywhere in the command;
 - any other form the hook does not parse.

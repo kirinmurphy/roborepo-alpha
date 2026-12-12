@@ -630,6 +630,16 @@ for (const command of [
   "git zz*(#qN) push origin main",
   "zz*(N) =git push origin main",
   "zz*(N) gi? push origin main",
+  // A null glob in the subcommand's place can itself become `push` when a file has that name.
+  "git pus*(N) --all origin",
+  "git pu?h(N) --all origin",
+  "git pu[s]h(N) --all origin",
+  "git -C . pus*(N) --all origin",
+  "git zz*(N) pus*(N) --all origin",
+  // macOS launchers run the command they name.
+  "arch -arm64 {git,push} --all origin",
+  "xcrun gi? push --all origin",
+  "gtimeout 5 {git,push} --all origin",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -679,6 +689,12 @@ for (const command of [
   "cat <<EOF\nnote \\$(git pus? origin main) later\nEOF",
   "LC_ALL=C ls *.md",
   "ls # gi? pus? later",
+  // A brace list among the arguments of a command line that also runs a script stays an argument.
+  "rm -rf dist/{a,b} && node scripts/build.mjs",
+  "rm -f {a,b}.txt && bash run.sh",
+  "git checkout -- {a,b}.js && node build.js",
+  "ls | xargs -I{} cp {} {},bak",
+  "xargs echo {},x",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
