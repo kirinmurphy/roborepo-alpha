@@ -522,8 +522,9 @@ guards, and the [CLI reference](../../../reference/roborepo-cli.md) for each wra
 
 Turn on the `case-study-pack` package. Turning it on asks for the folder its articles go in, once:
 in a dialog on the portal's Agents page, or at a prompt from `roborepo package enable` in a
-terminal. `{repo}` in the folder becomes the repo's name. Skipped, or turned on where nothing can ask
-(a script, an agent, the setup wizard), it prints the command that sets the folder later:
+terminal. `{repo}` in the folder becomes the repo's name. Skipped in the portal, the package's
+row offers **Set**; skipped in the terminal, or turned on where nothing can ask (a script, an
+agent, the setup wizard), it prints the command that sets the folder later:
 
 ```sh
 roborepo case-study config --destination "~/notes/content/posts/{repo}"

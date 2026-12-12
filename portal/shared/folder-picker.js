@@ -95,7 +95,8 @@ class FolderPicker extends HTMLElement {
 
   // Lets the person choose a folder, starting at `start` (`~` when empty): in the folder window,
   // which opens at once, where this machine can show one; otherwise by browsing in the page from
-  // `start`. Resolves as open() does; a cancelled window resolves null and leaves `value` as it was.
+  // `start`. Resolves as open() does; a cancelled window, or a folder chosen there that can't be
+  // opened, resolves null and leaves `value` as it was.
   // A folder opened while it is still asking whether the window can open wins, and it does nothing.
   async choose(start = "") {
     const asked = ++this.#request;
@@ -195,7 +196,12 @@ class FolderPicker extends HTMLElement {
       if (!this.isConnected) return null;
       if (asked !== this.#request) return this.#settleSuperseded();
       this.#status.textContent = "";
-      if (data.path) return await this.open(data.path);
+      // A folder chosen in the window that can't be opened keeps its reason on screen, and resolves
+      // null rather than false: the person chose, so no caller should swap in a start of its own.
+      if (data.path) {
+        const opened = await this.open(data.path);
+        return opened === false ? null : opened;
+      }
       this.#setLoading(false);
       return null;
     } catch (error) {

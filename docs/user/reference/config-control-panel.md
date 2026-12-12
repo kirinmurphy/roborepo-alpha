@@ -382,13 +382,13 @@ inside another package's recommendations dialog, once that dialog closes.
 
 The dialog uses the same folder picker as every folder choice in the portal: where the portal's
 machine can show one, your computer's own folder window opens with the dialog, starting at your
-home folder, and **Choose Folder…** opens it again. Where it can't (over SSH, or with no desktop),
-or when the window fails to open, the picker browses folders in the page instead. Pick the folder that holds your case studies; each repo gets its own folder
-inside, so the dialog shows the folder **Save** stores with `/{repo}` added (`{repo}` becomes each
-repo's name). A folder the
-service refuses keeps the dialog open with the reason. **Skip** leaves the package on with no
-folder, and the next time it turns on the dialog asks again. The terminal asks for a typed path
-instead; see `roborepo package enable`.
+home folder; **Choose Folder…** (**Choose Another Folder…** once one is chosen) opens it again.
+Where it can't (over SSH, or with no desktop), or when the window fails to open, the picker browses
+folders in the page instead. Pick the folder that holds your case studies; each repo gets its own
+folder inside, so the dialog shows the folder **Save** stores with `/{repo}` added (`{repo}`
+becomes each repo's name). A folder the service refuses keeps the dialog open with the reason.
+**Skip** leaves the package on with no folder, and the next time it turns on the dialog asks again.
+The terminal asks for a typed path instead; see `roborepo package enable`.
 
 While the package is on, its row shows `Case study folder:` and the folder, or `not set`, with
 **Change** (or **Set**), which opens the same dialog at the folder above `{repo}` in the current

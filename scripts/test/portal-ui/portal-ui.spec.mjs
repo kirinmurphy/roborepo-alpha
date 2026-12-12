@@ -859,6 +859,36 @@ test.describe("Agents page", () => {
     await dialog.getByRole("button", { name: "Skip" }).click();
   });
 
+  test("a folder chosen in the window that can't be opened keeps its reason, and Change does not offer home instead", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    Object.assign(rowOf(snapshot), { active: true, selection: "selected" });
+    rowOf(snapshot).setup.value = "/home/me/notes/{repo}";
+    await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
+    await page.route("**/api/folders/native", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      return route.fulfill({ json: { path: "/home/me/private" } });
+    });
+    const listed = [];
+    await page.route(/\/api\/folders\?/, (route) => {
+      listed.push(new URL(route.request().url()).searchParams.get("path"));
+      return route.fulfill({ status: 403, json: { error: "The portal can't read /home/me/private" } });
+    });
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
+    await row.getByRole("button", { name: `Change ${label}` }).click();
+    await expect(picker.locator("[role=status]")).toHaveText("The portal can't read /home/me/private");
+    expect(listed).toEqual(["/home/me/private"]);
+    expect(await picker.evaluate((el) => el.value)).toBe("");
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
   test("explains a package whose pieces were installed outside RoboRepo", async ({ page }) => {
     const snapshot = await (await page.request.get("/api/config")).json();
     const shown = new Set(snapshot.behaviorView.flatMap((section) => section.items || []).map((item) => item.id));
