@@ -81,9 +81,10 @@ turn into `push` (`pus?`, `pu[s]h`, zsh `pu(sh|ll)`, `^pull`) is matched by `may
 readers use it. `mayPush` counts an unquoted such word as an unread push. `globbedGitPush` reads the
 raw text, because the command readers split a zsh glob group at its parenthesis and drop which part
 of a word was quoted: it keeps only the letters of quoted text, joined to its word (`"pu"[s]h`
-globs, `'pus?'` does not), and splits commands at newlines, `;`, `&`, `|`, and substitutions. A
-spelled git word counts only as the program or right after a program that runs its arguments
-(`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `find -exec`), so `ls src/* lib/*` is not a push; a
+globs, `'pus?'` does not), splits commands at newlines, `;`, `&`, `|`, and command and process
+substitutions (`$(…)`, `<(…)`), and drops a redirect's target (`>log gi? push`). A spelled git word
+counts only as the program or right after a program that runs its arguments (`COMMAND_RUNNERS`:
+`xargs -n 1`, `timeout 5`, `flock <file>`, `find -exec`), so `ls src/* lib/*` is not a push; a
 literal `git` counts anywhere except in what an inert program such as `echo` prints. Either way the
 command gets the unread-push refusal. The quick keyword gate in `decide` sends a command to the full
 check when `globbedGitPush` finds one, reading the command as written and again with each quoted

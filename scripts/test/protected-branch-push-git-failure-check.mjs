@@ -553,6 +553,21 @@ for (const command of [
   "git pu''s? origin main",
   "git pus?>log",
   "git pu[[:alpha:]]h origin main",
+  'git pu""s? origin main',
+  ">log gi? push origin main",
+  "2>&1 gi? push origin main",
+  "cat <(git pus? origin main)",
+  "tee >(git pus? origin main)",
+  "timeout --signal KILL 5 gi? push origin main",
+  "flock /tmp/lock gi? push origin main",
+  "taskset 0x3 gi? push origin main",
+  "eval gi? push origin main",
+  "watch gi? push origin main",
+  "env gi? push origin main",
+  "sudo gi? push origin main",
+  "{g,}it push origin main",
+  "git p{u,x}sh origin main",
+  "git @(push|pull) origin main",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -573,8 +588,23 @@ for (const command of [
   "echo git pus?",
   "git pu'sh'?",
   "git add *.js\ngit status",
+  "flock /tmp/l cp g* p*",
+  "diff <(ls) <(ls p*)",
+  "make 2>&1 | tee build.log",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
+}
+// Long runs of glob characters are read in linear time. A backtracking match took minutes on these;
+// the bound leaves room for a busy runner.
+for (const command of [
+  `ls ${"(".repeat(2000)}x`,
+  `ls ${"*".repeat(200)}z`,
+  `ls ${"-n * ".repeat(10000)}`,
+  `cat > notes.md <<EOF\n${"~".repeat(5000)}\nEOF`,
+]) {
+  const started = Date.now();
+  assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command.slice(0, 20)}…`);
+  assert.ok(Date.now() - started < 5000, `a long glob word is read quickly: ${command.slice(0, 20)}…`);
 }
 // The reading's denies stand on a push that is not plain.
 for (const command of ["git push --force-w origin topic", "git push origin main", "git push -o 'x' origin main", "FOO=1 git push origin topic"]) {

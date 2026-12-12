@@ -2477,19 +2477,24 @@ function mayPush(words, mentionsOnly = false) {
 
 // Whether the shell can turn `word` into the command name `name`: a glob that can match it (`gi?`,
 // `pu[s]h`, `*`), a zsh glob group, qualifier, or extendedglob operator (`pu(sh|ll)`, `^x`), a brace
-// list, or zsh's `=name`, which becomes the program's path. Approximate on the side of yes: a glob
-// group, brace list, bracket, or `*` matches anything; a leading `^` (zsh: anything but the rest)
-// matches everything; and a `(#` flag such as `(#i)` makes the match ignore case. A match only costs
-// a refusal of an unusual spelling.
+// list, bash extglob (`@(push)`), or zsh's `=name`, which becomes the program's path. Approximate on
+// the side of yes: a bracket matches any one character; a glob group, brace list, or `*` matches any
+// run; a leading `^` (zsh: anything but the rest) matches everything; a `(#` flag such as `(#i)`
+// makes the match ignore case; and a word too long to read cheaply may match. A match only costs a
+// refusal of an unusual spelling. Runs of `.*` collapse to one, so the match takes linear time.
 function mayExpandTo(word, name) {
   const base = path.basename(word.startsWith('=') ? word.slice(1) : word)
   if (base === name) return word !== name
   if (!/[*?[(){}^~#]/.test(base)) return false
-  if (base.startsWith('^')) return true
+  if (base.startsWith('^') || base.length > 256) return true
   let pattern = ''
+  const any = () => {
+    if (!pattern.endsWith('.*')) pattern += '.*'
+  }
   for (let i = 0; i < base.length; i += 1) {
     const ch = base[i]
     if (ch === '?') pattern += '.'
+    else if ('@+!'.includes(ch) && base[i + 1] === '(') continue // bash extglob: the group follows
     else if (ch === '[') {
       // A bracket ends at the first `]` after its first character, past any `[:class:]` inside it.
       let close = i + 2
@@ -2502,9 +2507,9 @@ function mayExpandTo(word, name) {
       if (close !== -1) i = close
     } else if (ch === '(' || ch === '{') {
       const close = base.indexOf(ch === '(' ? ')' : '}', i + 1)
-      pattern += '.*'
+      any()
       if (close !== -1) i = close
-    } else if ('*^~#)}'.includes(ch)) pattern += '.*'
+    } else if ('*^~#)}'.includes(ch)) any()
     else pattern += ch.replace(/[.+$|\\]/g, '\\$&')
   }
   return new RegExp(`^${pattern}$`, base.includes("(#") ? "i" : "").test(name)
@@ -2515,7 +2520,12 @@ const COMMAND_RUNNERS = new Set([
   'xargs', 'eval', 'watch', 'timeout', 'stdbuf', 'nohup', 'nice', 'ionice', 'chrt', 'taskset', 'flock',
   'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', '-exec', '-execdir', '-ok', '-okdir',
 ])
-const RUNNER_VALUE_OPTIONS = new Set([...XARGS_VALUE_OPTIONS, ...Object.values(WRAPPER_VALUE_OPTIONS).flatMap((set) => [...set])])
+const RUNNER_VALUE_OPTIONS = new Set([
+  ...XARGS_VALUE_OPTIONS, ...Object.values(WRAPPER_VALUE_OPTIONS).flatMap((set) => [...set]),
+  '-s', '--signal', '-k', '--kill-after', '-c', '--class', '--classdata', '--cpu-list', '-w', '--timeout', '-E', '--conflict-exit-code',
+])
+// Runners that take one positional argument before the command: `flock <file>`, `taskset <mask>`.
+const RUNNERS_WITH_ARGUMENT = new Set(['flock', 'taskset'])
 
 // The first `git <subcommand>` in `text` that the shell can turn into a push it does not spell out,
 // or null: a subcommand word such as `pus?`, `pu[s]h`, or zsh `pu(sh|ll)`, or a program word such as
@@ -2524,8 +2534,8 @@ const RUNNER_VALUE_OPTIONS = new Set([...XARGS_VALUE_OPTIONS, ...Object.values(W
 // The command readers split a zsh glob group at its parenthesis and bar, and drop which part of a
 // word was quoted, so this reads the raw text. Quoted and escaped text keeps only its letters, joined
 // to its word (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is the text `pus`). Commands end at a newline,
-// `;`, `&`, `|`, `$(`, a backtick, or a parenthesis outside a word's own glob group; words end at
-// blanks and at `<` or `>`.
+// `;`, `&`, `|`, `$(`, `<(`, `>(`, a backtick, or a parenthesis outside a word's own glob group;
+// words end at blanks and at a redirect, whose target is dropped (`>log gi? push`).
 //
 // A spelled git word counts only where it runs: as the program, or right after a program that runs
 // its arguments (`xargs -n 1`, `timeout 5`, `find -exec`), so `ls g* p*` is not a push. A literal
@@ -2536,13 +2546,16 @@ function globbedGitPush(text) {
   const commands = [[]]
   let word = ''
   let depth = 0
+  let target = false // the next word is a redirect's target, not an argument
   const endWord = () => {
-    if (word) commands.at(-1).push(word)
+    if (word && !target) commands.at(-1).push(word)
+    if (word) target = false
     word = ''
     depth = 0
   }
   const endCommand = () => {
     endWord()
+    target = false
     commands.push([])
   }
   for (let i = 0; i < plain.length; i += 1) {
@@ -2557,8 +2570,17 @@ function globbedGitPush(text) {
     } else if (ch === ')' && depth > 0) {
       depth -= 1
       word += ch
+    } else if (depth === 0 && (ch === '<' || ch === '>') && plain[i + 1] === '(') {
+      endCommand() // a process substitution, `<(…)` or `>(…)`
+      i += 1
+    } else if (depth === 0 && (ch === '<' || ch === '>')) {
+      // A redirect (`>log`, `2>&1`, `<<EOF`): its descriptor digits and its target are not words.
+      if (/^\d+$/.test(word)) word = ''
+      else endWord()
+      while (/[<>&|]/.test(plain[i + 1] ?? '') && plain[i + 2] !== '(') i += 1
+      target = true
     } else if (depth === 0 && /[\n;&|)]/.test(ch)) endCommand()
-    else if (depth === 0 && /[\s<>]/.test(ch)) endWord()
+    else if (depth === 0 && /\s/.test(ch)) endWord()
     else word += ch
   }
   endWord()
@@ -2578,14 +2600,19 @@ function globbedGitPush(text) {
 }
 
 // Whether the word at `g` is the command a runner runs: the nearest word before it, past options,
-// their values, and counts or durations (`xargs -n 1`, `timeout 5s`), is a runner.
+// their values, counts or durations (`xargs -n 1`, `timeout 5s`), and the one argument `flock` and
+// `taskset` take, is a runner. The walk stops after a few words: a runner's own arguments are few.
 function followsRunner(words, g) {
-  let k = g - 1
-  while (k >= 0) {
-    if (COMMAND_RUNNERS.has(path.basename(words[k]))) return true
+  let positional = false
+  for (let k = g - 1, steps = 0; k >= 0 && steps < 12; steps += 1) {
+    const name = path.basename(words[k])
+    if (COMMAND_RUNNERS.has(name)) return !positional || RUNNERS_WITH_ARGUMENT.has(name)
     if (k > 0 && RUNNER_VALUE_OPTIONS.has(words[k - 1])) k -= 2
     else if (words[k].startsWith('-') || /^\d+(\.\d+)?[smhd]?$/.test(words[k])) k -= 1
-    else return false
+    else if (!positional) {
+      positional = true
+      k -= 1
+    } else return false
   }
   return false
 }
