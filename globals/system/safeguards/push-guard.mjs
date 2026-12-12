@@ -2700,8 +2700,22 @@ function bodySubstitutions(body) {
   return found
 }
 
+// The rest of a bracket expression after its `[`: an optional `!` or `^`, an optional leading `]`, then
+// anything but a blank, a separator, or `]`, up to its closing `]`. `[]` alone is no bracket.
+const BRACKET_EXPRESSION = /^[!^]?\]?[^\s\];|&<>]*\]/
+
+// The words a brace list spells (`{git,push}` → `git push`), for up to 64 of them; null for a word
+// with no comma list. Nested lists are read as text.
+function braceWords(word) {
+  const m = /^([^{}]*)\{([^{}]*,[^{}]*)\}(.*)$/.exec(word)
+  if (!m) return null
+  const rest = braceWords(m[3]) ?? [m[3]]
+  return m[2].split(',').flatMap((part) => rest.map((tail) => m[1] + part + tail)).slice(0, 64)
+}
+
 function globbedGitPushIn(text) {
-  const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '')))
+  // `${IFS}` splits a word where it stands (`gi?${IFS}pus?`).
+  const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '').replace(/\$\{IFS\}|\$IFS(?![A-Za-z0-9_])/g, ' ')))
   const commands = [[]]
   let word = ''
   let depth = 0
@@ -2732,9 +2746,9 @@ function globbedGitPushIn(text) {
       const end = close === -1 ? plain.length - 1 : close
       word += plain.slice(i, end + 1)
       i = end
-    } else if (ch === '[' && /^[^\s\]]*\]/.test(plain.slice(i + 1, i + 260))) {
-      // A bracket expression is one part of a word, so a `(` or `;` inside it (`[(]`) is text.
-      const close = plain.indexOf(']', i + 2)
+    } else if (ch === '[' && BRACKET_EXPRESSION.test(plain.slice(i + 1, i + 260))) {
+      // A bracket expression is one part of a word, so a `(` inside it (`[(]`) opens no group.
+      const close = i + BRACKET_EXPRESSION.exec(plain.slice(i + 1, i + 260))[0].length
       word += plain.slice(i, close + 1)
       i = close
     } else if (ch === '(' && depth === 0 && plain[i + 1] === ')' && /^[\w.:-]+$/.test(word)) {
@@ -2762,19 +2776,35 @@ function globbedGitPushIn(text) {
   }
   endWord()
   for (const all of commands) {
-    const words = all[0] === 'function' ? all.slice(2) : all
-    const p = programIndex(words)
-    const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
-    for (let g = 0; g < words.length; g += 1) {
-      if (words[g].startsWith('-')) continue
-      const literal = path.basename(words[g]) === 'git'
-      if (literal ? inert && g !== p : !(mayExpandTo(words[g], 'git') && (g === p || followsRunner(words, g)))) continue
-      let k = g + 1
-      while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
-      const subcommand = words[k] ?? ''
-      if (subcommand === 'push' ? !literal : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
-      g = Math.max(g, k - 1) // the git options and their values are not program words
+    const named = all[0] === 'function' ? all.slice(2) : all
+    const found = spelledGitPush(named, false)
+    if (found) return found
+    // A brace list in command position spells the command's words (`{git,push,origin,main}`).
+    const first = programIndex(named)
+    const spelled = braceWords(named[first] ?? '')
+    if (spelled) {
+      const inBraces = spelledGitPush([...named.slice(0, first), ...spelled, ...named.slice(first + 1)], true)
+      if (inBraces) return inBraces
     }
+  }
+  return null
+}
+
+// The first `git <subcommand>` in one command's words that the shell can turn into a push it does
+// not spell out. With `braced`, the words came from a brace list, so a literal `git push` among them
+// counts too: the command readers see only the brace word.
+function spelledGitPush(words, braced) {
+  const p = programIndex(words)
+  const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
+  for (let g = 0; g < words.length; g += 1) {
+    if (words[g].startsWith('-')) continue
+    const literal = path.basename(words[g]) === 'git'
+    if (literal ? inert && g !== p : !(mayExpandTo(words[g], 'git') && (g === p || followsRunner(words, g)))) continue
+    let k = g + 1
+    while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
+    const subcommand = words[k] ?? ''
+    if (subcommand === 'push' ? !literal || braced : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
+    g = Math.max(g, k - 1) // the git options and their values are not program words
   }
   return null
 }
@@ -2850,9 +2880,10 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
     if (!mentionsOnly) {
       for (const word of words) {
         if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) {
-          // As written for a shell script, and with quotes and parentheses blanked for code that
-          // builds one (`os.system("git pus? …")`).
-          if (globbedGitPush(word) || globbedGitPush(word.replace(/[(){},"'`]/g, ' '))) found.pushes += 1
+          // As written for a shell script, and for code that builds one: with quotes and parentheses
+          // blanked (`['git','pus?']`), and as command breaks (`os.system('gi? pus? …')`).
+          if (globbedGitPush(word) || globbedGitPush(word.replace(/[(){},"'`]/g, ' '))
+            || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '))) found.pushes += 1
           scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
         }
       }

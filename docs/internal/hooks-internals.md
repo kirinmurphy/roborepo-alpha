@@ -88,7 +88,8 @@ readers split a zsh glob group at its parenthesis and drop which part of a word 
   that code. A body a script reader runs (`sh <<EOF`) is read as code; a body the shell expands is
   read only for its `$(…)` and backticks.
 - Commands end at newlines, `;`, `&`, `|`, command and process substitutions (`$(…)`, `<(…)`, zsh
-  `=(…)`), function definitions, and case patterns. A redirect's target is not a word (`>log gi?
+  `=(…)`), function definitions, and case patterns; `${IFS}` splits a word, and a brace list in
+  command position spells its words (`{git,push,origin,main}`). A redirect's target is not a word (`>log gi?
   push`, `>'@' gi? push`, `{fd}>log gi? push`).
 - A spelled git word counts only as the program or right after a program that runs its arguments
   (`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `flock <file>`, `coproc`, `find -exec`), so
@@ -96,7 +97,8 @@ readers split a zsh glob group at its parenthesis and drop which part of a word 
   such as `echo` prints. A spelled git word behind a program that is not in `COMMAND_RUNNERS` is not
   found.
 
-A find gets the unread-push refusal. The quick keyword gate in `decide` sends a command holding a
+What `globbedGitPush` finds is denied: `decide` names the spelled words ("the shell can turn `git pus?`
+into one"), and `scanPushes` counts it as an unread push. The quick keyword gate in `decide` sends a command holding a
 glob character or `=` to the full check when `globbedGitPush` finds one, reading it as written, with
 each quoted or parenthesized string as a command of its own, and with the quotes deleted, so a
 script string such as `sh -c 'git pus?'` or `sh -c "git 'pu'[s]h"` gets there too. `scanPushes` runs

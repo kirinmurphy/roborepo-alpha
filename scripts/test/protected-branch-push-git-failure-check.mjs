@@ -596,6 +596,12 @@ for (const command of [
   "env 'GIT_DIR=x' gi? push origin main",
   'echo "${x:-"}"}" ; gi? push origin main',
   "python3 -c 'import os; os.system(\"git pus? origin main\")'",
+  "true || echo []; git pus? origin feature; echo ]",
+  "{git,push,origin,main}",
+  "{gi?,pus?,origin,feature}",
+  "gi?${IFS}pus? origin main",
+  "{g,}it push origin main",
+  "python -c \"import os; os.system('gi? pus? origin main')\"",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -630,6 +636,8 @@ for (const command of [
   "cat > f <<'EOF'\n$(git pus? origin main)\nEOF",
   "git -C git status",
   "[ -f x ] && ls p*",
+  "echo {a,b}",
+  "git add [abc].txt",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
@@ -643,6 +651,10 @@ for (const command of [
   `ls ${"-/git ".repeat(20000)}`,
   `echo hi; ${"git -C ".repeat(20000)}`,
   `cat ${"<<E ".repeat(2000)}\n${"E\n".repeat(2000)}ls`,
+  // An empty bracket pair once restarted the scan forever.
+  "echo []",
+  "jq '.[]' f.json",
+  'python3 -c "print([])"',
 ]) {
   const started = Date.now();
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command.slice(0, 20)}…`);
