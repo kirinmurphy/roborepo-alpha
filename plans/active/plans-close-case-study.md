@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: In the worktree case-study-folder-onboarding (draft PR 162), run Validation Loop pass 3 over the whole diff, read PR 162's CI to settle whether the 13 local portal UI failures outside the Agents page are local-only, hand off, and submit the plan for review.
+next_action: Review the case study folder onboarding (PR 162, worktree case-study-folder-onboarding) with /plan-review: turning on the case-study package in the portal now asks for the folder with the folder picker, and in the terminal with a typed path.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -384,6 +384,8 @@ Also:
 - Onboarding: `npm run test:portal-ui` locally at 56a56dc1: 316 passed, 13 failed, none on the Agents page (branch-protection 10, plans-backlog:674, repository-scope:419, repository-sources:245). A rerun of those four files at e96cf6b9 fails the branch-protection tests again. CI runs the same suite and is green on `main`; PR 162's CI decides whether they are local-only.
 - Onboarding: Validator pass 2 at 7cfc8e49 (fresh-context subagent): 2 actionable findings, both fixed in 88f8985a; its note that the folder picker kept an earlier dialog's folder when a saved folder was gone is fixed there too (`open()` resolves whether it showed the folder, with a browser assertion); its note that only a check calls `GET /api/case-study/settings` is left, since the plan names that route
 - Onboarding: at 88f8985a, the folder dialog test and the repo dialog's folder-picker tests passed (8/8, `npm run test:portal-ui` filtered), and `package-setup-check.mjs` passed
+- Onboarding: Validator pass 3 at 88f8985a (fresh-context subagent): clean; the loop ended there. Its notes, left as they are: Change on a saved folder without `{repo}` stores that folder with `/{repo}` added (the preview shows it first), and a partly blocked enable in the portal does not ask for the folder, which no package can reach today since `case-study-pack` has no `requires` edges
+- Onboarding: CI green at 88f8985a (ubuntu, macOS, windows-installer), so the 13 local `npm run test:portal-ui` failures are local-only: branch-protection's 10 fail on this machine's GitHub state (panel reads "unavailable" where the test expects "missing"), and plans-backlog:674, repository-scope:419 and repository-sources:245 passed on a local rerun at e96cf6b9
 
 ### Result
 
