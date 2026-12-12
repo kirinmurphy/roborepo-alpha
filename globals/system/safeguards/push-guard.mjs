@@ -2451,9 +2451,9 @@ function mayPush(words, mentionsOnly = false) {
   // A program word the shell can turn into git counts as git: `gi?`, zsh `=git`, also after `xargs`.
   const literalGit = words.findIndex((word) => path.basename(word) === 'git')
   const xargs = words.findIndex((word) => path.basename(word) === 'xargs')
-  let afterXargs = xargs + 1
-  while (xargs !== -1 && words[afterXargs]?.startsWith('-')) afterXargs += 1
-  const spelledGit = [p, xargs === -1 ? -1 : afterXargs].find((k) => k >= 0 && !words.quoted?.[k] && mayExpandTo(words[k] ?? '', 'git'))
+  const xargsRuns = xargs === -1 ? null : xargsProgram(words.slice(xargs + 1))
+  const afterXargs = xargsRuns ? words.length - xargsRuns.args.length - 1 : -1
+  const spelledGit = [p, afterXargs].find((k) => k >= 0 && !words.quoted?.[k] && mayExpandTo(words[k] ?? '', 'git'))
   const g = literalGit !== -1 ? literalGit : spelledGit ?? -1
   if (g !== -1) {
     const after = words.slice(g + 1)
@@ -2491,7 +2491,13 @@ function mayExpandTo(word, name) {
     const ch = base[i]
     if (ch === '?') pattern += '.'
     else if (ch === '[') {
-      const close = base.indexOf(']', i + 2)
+      // A bracket ends at the first `]` after its first character, past any `[:class:]` inside it.
+      let close = i + 2
+      while (close !== -1 && close < base.length && base[close] !== ']') {
+        close = base.startsWith('[:', close) ? base.indexOf(':]', close + 2) : close + 1
+        if (close !== -1 && base[close] === ':') close += 2
+      }
+      if (close >= base.length) close = -1
       pattern += close === -1 ? '\\[' : '.'
       if (close !== -1) i = close
     } else if (ch === '(' || ch === '{') {
@@ -2504,49 +2510,84 @@ function mayExpandTo(word, name) {
   return new RegExp(`^${pattern}$`, base.includes("(#") ? "i" : "").test(name)
 }
 
-// The first `git <subcommand>` pair in `text` whose subcommand the shell can turn into push, or null.
-// The command readers split a zsh glob group (`pu(sh|ll)`) at its parenthesis and bar, so this reads
-// the raw text: words on blanks, and a `;`, `&`, `|`, or a word-leading `(` outside a word's own
-// parentheses starts a new command. Quoted text becomes plain letters joined to its word, so
-// `"pu"[s]h` still globs as `pu[s]h` while `'pus?'` and a commit message mentioning `git pus?` do not.
-// Only a program word counts as git: after assignments and wrappers (`env`, `sudo`), or after `xargs`.
+// Programs that run a command named in their arguments (`timeout 5 git …`, `find -exec git …`).
+const COMMAND_RUNNERS = new Set([
+  'xargs', 'eval', 'watch', 'timeout', 'stdbuf', 'nohup', 'nice', 'ionice', 'chrt', 'taskset', 'flock',
+  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', '-exec', '-execdir', '-ok', '-okdir',
+])
+const RUNNER_VALUE_OPTIONS = new Set([...XARGS_VALUE_OPTIONS, ...Object.values(WRAPPER_VALUE_OPTIONS).flatMap((set) => [...set])])
+
+// The first `git <subcommand>` in `text` that the shell can turn into a push it does not spell out,
+// or null: a subcommand word such as `pus?`, `pu[s]h`, or zsh `pu(sh|ll)`, or a program word such as
+// `gi?` or zsh `=git` followed by `push`.
+//
+// The command readers split a zsh glob group at its parenthesis and bar, and drop which part of a
+// word was quoted, so this reads the raw text. Quoted and escaped text keeps only its letters, joined
+// to its word (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is the text `pus`). Commands end at a newline,
+// `;`, `&`, `|`, `$(`, a backtick, or a parenthesis outside a word's own glob group; words end at
+// blanks and at `<` or `>`.
+//
+// A spelled git word counts only where it runs: as the program, or right after a program that runs
+// its arguments (`xargs -n 1`, `timeout 5`, `find -exec`), so `ls g* p*` is not a push. A literal
+// `git` counts anywhere except as text an inert program prints (`echo git pus?`).
 function globbedGitPush(text) {
-  const plain = withoutComments(text)
-    .replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, (quoted) => quoted.replace(/[^A-Za-z0-9._/-]/g, '').replace(/[^A-Za-z]/g, 'x') || 'x')
+  const plain = withoutComments(text.replace(/\\\n/g, ''))
+    .replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, (quoted) => quoted.replace(/[^A-Za-z0-9._/-]/g, '').replace(/[^A-Za-z]/g, 'x'))
   const commands = [[]]
-  for (const raw of plain.split(/\s+/)) {
-    let word = ''
-    let depth = 0
-    for (const ch of raw) {
-      if (ch === '(' && word === '' && commands.at(-1).length === 0) { commands.push([]); continue }
-      if (ch === '(') depth += 1
-      if (ch === ')' && depth > 0) depth -= 1
-      else if (ch === ')') continue
-      if (depth === 0 && ';&|'.includes(ch)) {
-        if (word) commands.at(-1).push(word)
-        word = ''
-        commands.push([])
-        continue
-      }
-      word += ch
-    }
+  let word = ''
+  let depth = 0
+  const endWord = () => {
     if (word) commands.at(-1).push(word)
+    word = ''
+    depth = 0
   }
+  const endCommand = () => {
+    endWord()
+    commands.push([])
+  }
+  for (let i = 0; i < plain.length; i += 1) {
+    const ch = plain[i]
+    if (ch === '(' && word === '' && commands.at(-1).length === 0) endCommand()
+    else if ((ch === '$' && plain[i + 1] === '(') || ch === '`') {
+      endCommand()
+      if (ch === '$') i += 1
+    } else if (ch === '(') {
+      depth += 1
+      word += ch
+    } else if (ch === ')' && depth > 0) {
+      depth -= 1
+      word += ch
+    } else if (depth === 0 && /[\n;&|)]/.test(ch)) endCommand()
+    else if (depth === 0 && /[\s<>]/.test(ch)) endWord()
+    else word += ch
+  }
+  endWord()
   for (const words of commands) {
-    const xargs = words.findIndex((word) => path.basename(word) === 'xargs')
-    let afterXargs = xargs + 1
-    while (xargs !== -1 && words[afterXargs]?.startsWith('-')) afterXargs += 1
-    for (const g of [programIndex(words), xargs === -1 ? -1 : afterXargs]) {
-      const program = words[g] ?? ''
-      if (path.basename(program) !== 'git' && !mayExpandTo(program, 'git')) continue
+    const p = programIndex(words)
+    const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
+    for (let g = 0; g < words.length; g += 1) {
+      const literal = path.basename(words[g]) === 'git'
+      if (literal ? inert && g !== p : !(mayExpandTo(words[g], 'git') && (g === p || followsRunner(words, g)))) continue
       let k = g + 1
       while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
       const subcommand = words[k] ?? ''
-      if (subcommand !== 'push' && mayExpandTo(subcommand, 'push')) return `${program} ${subcommand}`
-      if (path.basename(program) !== 'git' && subcommand === 'push') return `${program} ${subcommand}`
+      if (subcommand === 'push' ? !literal : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
     }
   }
   return null
+}
+
+// Whether the word at `g` is the command a runner runs: the nearest word before it, past options,
+// their values, and counts or durations (`xargs -n 1`, `timeout 5s`), is a runner.
+function followsRunner(words, g) {
+  let k = g - 1
+  while (k >= 0) {
+    if (COMMAND_RUNNERS.has(path.basename(words[k]))) return true
+    if (k > 0 && RUNNER_VALUE_OPTIONS.has(words[k - 1])) k -= 2
+    else if (words[k].startsWith('-') || /^\d+(\.\d+)?[smhd]?$/.test(words[k])) k -= 1
+    else return false
+  }
+  return false
 }
 
 // Text a command hands to a shell to run: `sh -c` strings, `eval` and `watch` arguments, `env -S`

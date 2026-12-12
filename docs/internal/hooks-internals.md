@@ -80,11 +80,15 @@ and `push`. A program word the shell can turn into `git` (`gi?`, zsh `=git`) or 
 turn into `push` (`pus?`, `pu[s]h`, zsh `pu(sh|ll)`, `^pull`) is matched by `mayExpandTo`. Two
 readers use it. `mayPush` counts an unquoted such word as an unread push. `globbedGitPush` reads the
 raw text, because the command readers split a zsh glob group at its parenthesis and drop which part
-of a word was quoted: it keeps quoted text joined to its word as plain letters (`"pu"[s]h` globs,
-`'pus?'` does not) and looks only at the program word and the word after `xargs`, so `ls src/* lib/*`
-is not a push. Either way the command gets the unread-push refusal. The quick keyword gate in
-`decide` runs `globbedGitPush` too, once more with each quoted string read as a command, so a
-`sh -c 'git pus?'` reaches the full check.
+of a word was quoted: it keeps only the letters of quoted text, joined to its word (`"pu"[s]h`
+globs, `'pus?'` does not), and splits commands at newlines, `;`, `&`, `|`, and substitutions. A
+spelled git word counts only as the program or right after a program that runs its arguments
+(`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `find -exec`), so `ls src/* lib/*` is not a push; a
+literal `git` counts anywhere except in what an inert program such as `echo` prints. Either way the
+command gets the unread-push refusal. The quick keyword gate in `decide` sends a command to the full
+check when `globbedGitPush` finds one, reading the command as written and again with each quoted
+string as a command of its own, so a `sh -c 'git pus?'` gets there too. A spelled git word behind a
+program that is not in `COMMAND_RUNNERS` is not found.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is

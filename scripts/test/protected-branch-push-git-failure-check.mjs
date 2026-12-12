@@ -543,6 +543,16 @@ for (const command of [
   "ls && git pu(sh|ll) --all origin",
   "sh -c 'git pu(sh|ll) --all origin'",
   "bash -c 'git pus? --all origin'",
+  "true\ngit pus? origin main",
+  "git pus?\\\n origin main",
+  "find . -exec git pus? origin main \\;",
+  "timeout 5 gi? push origin main",
+  "stdbuf -o0 git pus? origin main",
+  "xargs -n 1 gi? push origin main",
+  "xargs --max-procs 4 gi? push origin main",
+  "git pu''s? origin main",
+  "git pus?>log",
+  "git pu[[:alpha:]]h origin main",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -558,7 +568,11 @@ for (const command of [
   "ls src/* lib/*",
   "du -sh * */",
   "ls -d g* p*",
+  "sudo cp g* p*",
+  "timeout 5 ls p*",
   "echo git pus?",
+  "git pu'sh'?",
+  "git add *.js\ngit status",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
