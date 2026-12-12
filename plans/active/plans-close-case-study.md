@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: In the worktree case-study-folder-onboarding (draft PR 162, head 4e6a7af7), run Validation Loop pass 7, read CI at the head, hand off, and submit the plan for review.
+next_action: In the worktree case-study-folder-onboarding (draft PR 162, head 5585dc93), read CI at the head, hand off, run the completion preflight, and submit the plan for review.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -288,7 +288,7 @@ Also:
 
 ## Post-merge checks
 
-- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder set through the onboarding dialog or prompt, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: the folder is set through the onboarding, which the installed portal and CLI (from `main`) have only once this lands, and closing this plan, which can only happen after the merge, is the check. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Waiting (2026-12-11, at 1f8db436): no case study folder is set, so `roborepo case-study where` refuses; the owner sets one with `roborepo case-study config`.
+- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder set through the onboarding dialog or prompt, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: closing this plan, which can only happen after the merge, is the check. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Waiting (2026-12-11, at 1f8db436): no case study folder is set, so `roborepo case-study where` refuses; the owner sets one through the onboarding: turning the case-study package on in the portal, or the row's Set.
 - [ ] A real `/plan-close` in Codex, with the folder set through the terminal onboarding (`roborepo package enable case-study-pack` asking for it), ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: the check is a close, and a close needs a merged plan marked `case_study: write`. The two such plans, this one and `harness-opencode-provider` (in review), can each be closed only once they merge. Needs a person: the last action is the user's own, outside the agent's sandbox. Waiting (2026-12-11): a Codex `/plan-close` run by the owner, after the case study folder is set.
 
 ## Documentation impact
@@ -402,6 +402,8 @@ Also:
 - Onboarding: Validator pass 4 at c8ac1112 (fresh-context subagent), over the native-first pickers and the manifest-described setup: 1 actionable finding (the stale folder window), fixed; notes fixed: a stray blank line in `package-catalog.mjs`, a comment linking the two copies of the case study config command, and plan rows still naming the old setup id and route. Its note that no browser test opens the workspace move dialog with the window available is left: all three dialogs share `choose()`, which the repo and case study tests cover.
 - Onboarding: Validator pass 5 at 1401fc57 (fresh-context subagent): 2 actionable findings (the refusal's wording, the testing doc), fixed in 3ead90f9; its note that `setDefaultDestination` returned an unread `settingsPath` was fixed too.
 - Onboarding: Validator pass 6 at 3ead90f9 (fresh-context subagent): 1 actionable finding (the home fallback after a refused window choice), fixed in 4e6a7af7; its notes fixed too: plan-suite.md now says the portal row offers Set after a skip, config-control-panel.md names Choose Another Folder…, and case-study-command-check holds the two copies of the config command equal.
+- Onboarding: Validator pass 7 at 4e6a7af7 (fresh-context subagent): clean; the loop ended there. Its two notes were fixed after it: the Claude Post-merge check's reason and Waiting line now name only the close and the onboarding, and repositories.md names Choose Folder… as well as Choose Another Folder…. Not revalidated: those two wording edits.
+- Onboarding: `roborepo doctor` at 4e6a7af7 → passed (104 checks; one warning that Node is behind the latest v26 security release, a machine setting).
 
 ### Result
 
