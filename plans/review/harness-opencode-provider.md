@@ -669,6 +669,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Absorbing commit: 6d084f0e44a47939f6f8e9b20a867caec7343708
 - Approval: the owner replied "Approve 964b5d93" in the review session, 2026-12-12
 
 - CI: green at 964b5d93 (ubuntu, macos, windows-installer)
@@ -857,11 +858,6 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
   holds. The floor's rule that no OS sandbox means `delete-files` at least `ask` was proposed from
   this plan and adopted by "Safeguards Run on Every Harness".
 - 2026-12-05: OpenCode 2 only; Antigravity and oh-my-pi are not built now (exploration).
-
-## Open Questions
-
-- **The `claude-agent` route check needs the owner's Claude sign-in** (Not tested, first entry). Either install this
-  branch into the owner's real `~/.config/opencode` and run it before merge, or record it as a post-merge check.
 
 ## Follow-ups
 
