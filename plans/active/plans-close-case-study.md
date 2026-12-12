@@ -193,7 +193,7 @@ Permissions:
 
 | Code | Owns |
 | --- | --- |
-| `modules/case-study/` | Settings read and write, destination resolution, filename, save, ledger. Each function takes the state root as a parameter, as `modules/retention/` does |
+| `modules/case-study/` | Settings read and write, destination resolution, filename, save, ledger. `destinationSetting` registers `case-study.destination` for the package setup. Each function takes the state root as a parameter, as `modules/retention/` does |
 | `scripts/cli/case-study.mjs` | Argument parsing, the state-root check, reading the draft, output, and exit codes |
 | A shared file beside `scripts/cli/delivery.mjs` | The guarded file reader, moved out of `delivery.mjs` now that a second command needs it. It takes the accepted roots and a label for its messages, so `pr-body` keeps its behavior and wording |
 | `manifests/platform/cli/command-definitions/case-study/` | A `namespace.json` and three command definitions (`config`, `where`, `save`) |
@@ -203,7 +203,6 @@ Permissions:
 | `scripts/cli/packages.mjs` | `enablePackage`'s `setup` list, from each newly enabled package's declaration and whether its setup is done (its setting has a value: for `case-study.destination`, a default destination exists); the prompt in `enablePackageCommand` |
 | `scripts/cli/config-mutate.mjs`, `scripts/cli/config-bulk.mjs` | Passing `setup` on to the portal's enable responses |
 | `scripts/cli/presets.mjs` | The wizard's own `config` command line, after `printRecommendationsStillOff` |
-| `modules/case-study/` | `setDefaultDestination` |
 | `scripts/cli/portal-routes-package-setup.mjs` | `POST /api/config/packages/setup`, for any package's setup |
 | `portal/shared/folder-picker.js` | `choose(start)`: the system's folder window first for every picker, browsing in the page as the fallback |
 | `portal/config/` | The folder dialog, opening it after an enable that lists the setup, and the package row's folder and Change action |
@@ -232,12 +231,12 @@ None of these is a dependency. Whichever lands second rebases.
 - [x] Document `case_study` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
 - [x] Update the docs listed under Documentation impact.
 - [x] Make case studies opt-in per plan: `/plan-promote` sets `case_study: write` or `skip` and reports it under Confirm or update; `/plan-close` writes only for `write`; the plan validator reports another value (`INVALID_CASE_STUDY`); the schema, guide, CLI reference, package description, and the plan store and plan suite skill checks follow.
-- [x] Add a `setup` field to the package schema and validator, accepting only implemented setup ids; declare `"setup": "case-study-folder"` on `case-study-pack`; return a `setup` list from `enablePackage` and pass it through `mutatePackage` and `applyBulkPackageChange` to the `/api/config/packages` and `/bulk` responses.
+- [x] Add a `setup` field to the package schema and validator, accepting only implemented setup ids; declare `"setup": "case-study-folder"` on `case-study-pack`; return a `setup` list from `enablePackage` and pass it through `mutatePackage` and `applyBulkPackageChange` to the `/api/config/packages` and `/bulk` responses. (Superseded by the manifest-described setup below.)
 - [x] Add `setDefaultDestination` to `modules/case-study/`, with checks that a folder whose parent is missing, or a relative path, is refused and writes nothing.
 - [x] Ask for the folder in `enablePackageCommand` in an interactive terminal, including when `case-study-pack` turned on as an accepted recommendation; print the `config` command instead when not interactive, and on its own line in the first-run wizard.
-- [x] Add `GET`/`POST /api/case-study/settings`, the portal folder dialog after an enable that lists the setup (including from the recommendations dialog and a bulk enable), and the package row's folder and Change action; the dialog also opens after the recommendations dialog when a switch there turned `case-study-pack` on.
+- [x] Add `GET`/`POST /api/case-study/settings`, the portal folder dialog after an enable that lists the setup (including from the recommendations dialog and a bulk enable), and the package row's folder and Change action; the dialog also opens after the recommendations dialog when a switch there turned `case-study-pack` on. (The route was replaced by `POST /api/config/packages/setup` below.)
 - [x] Make `case-study where`'s missing-folder reason, and `/plan-close` step 12's line, name the package row as well as the `config` command.
-- [x] Replace the portal folder dialog's text field with the shared `<folder-picker>` (`portal/shared/folder-picker.js`, the one Settings uses to add repos, with its Browse… button for the operating system's own folder window). The person picks the folder that holds the case studies; Save stores `<chosen folder>/{repo}` through `POST /api/case-study/settings`, and the dialog shows the resulting path before saving. Change opens the picker at the folder above `{repo}` in the current value. The terminal prompt stays a typed path. Update the browser test, `config-control-panel.md#case-study-folder`, and this plan's Onboarding in the portal decision.
+- [x] Replace the portal folder dialog's text field with the shared `<folder-picker>` (`portal/shared/folder-picker.js`, the one Settings uses to add repos, with its Browse… button for the operating system's own folder window). The person picks the folder that holds the case studies; Save stores `<chosen folder>/{repo}` through `POST /api/case-study/settings`, and the dialog shows the resulting path before saving. Change opens the picker at the folder above `{repo}` in the current value. The terminal prompt stays a typed path. Update the browser test, `config-control-panel.md#case-study-folder`, and this plan's Onboarding in the portal decision. (Browse… and the case-study route were replaced below.)
 - [x] Make every portal folder picker open the system's folder window first (`<folder-picker>`'s `choose(start)`, used by the repo folders, workspace move, and case study dialogs), browsing in the page only where the window can't open or has failed; remove Browse…; turn the window off in the portal UI suite (`ROBOREPO_FOLDER_WINDOW=off`).
 - [x] Describe the setup in the package manifest (kind, setting, wording, suffix, command), with a settings registry the case-study module fills (`case-study.destination`) and one route, `POST /api/config/packages/setup`, replacing `/api/case-study/settings`.
 
@@ -301,7 +300,7 @@ Also:
 | `docs/user/reference/config-control-panel.md` | The folder dialog when the case-study package turns on, and the row's Change action. The `save-case-study` behavior, `case-study config` among the commands that ask, and the example that says `plan-suite` has nothing left to recommend |
 | `docs/internal/config-panel-internals.md` | The guarded allow behaviors and the unsandboxed subcommands it lists |
 | `docs/internal/cli-internals.md` | Module rows for `scripts/cli/case-study.mjs` and the shared file reader |
-| `docs/internal/package-sources.md` | The `setup` field in `package.config.json` and the setup ids it accepts |
+| `docs/internal/package-sources.md` | The `setup` field in `package.config.json`: its fields and the registered settings it may name |
 | `docs/internal/portal-architecture.md` | The `/api/config/packages/setup` route and the `setup` list in enable responses |
 | `docs/user/reference/repositories.md`, `config-control-panel.md` (workspace move) | Folder pickers open the system's folder window first |
 | `globals/packages/plan-suite/skills/plan-close/SKILL.md` | The last step, the Paired Skills row, and the retry path |
@@ -372,6 +371,7 @@ Also:
 - [x] Onboarding: the Post-merge checks' "Needs the merge" reasons named the `/plan-close` step, which landed in PR 154 — reworded to the onboarding this branch adds
 - [x] Onboarding: the folder dialog's browser test refused the home folder, a rule the server does not have — now refuses a folder removed after the picker listed it, with the server's own reason (88f8985a)
 - [x] Onboarding: the Codex Post-merge check's "Needs the merge" reason named the installed CLI, which a person can run from the branch — reworded to the real dependency, a merged plan marked `case_study: write` to close
+- [x] Onboarding: a folder window left open by a dismissed dialog could choose the folder for the next dialog, or switch it to in-page browsing when it failed — the picker now ignores a window answered after a later choose, open or clear, and a second window refused because one is open is shown as such, not as a failure (browser test fails without the guard)
 
 ### Verification
 
@@ -396,6 +396,7 @@ Also:
 - Onboarding: at 88f8985a, the folder dialog test and the repo dialog's folder-picker tests passed (8/8, `npm run test:portal-ui` filtered), and `package-setup-check.mjs` passed
 - Onboarding: Validator pass 3 at 88f8985a (fresh-context subagent): clean; the loop ended there. Its notes, left as they are: Change on a saved folder without `{repo}` stores that folder with `/{repo}` added (the preview shows it first), and a partly blocked enable in the portal does not ask for the folder, which no package can reach today since `case-study-pack` has no `requires` edges
 - Onboarding: CI green at 88f8985a (ubuntu, macOS, windows-installer), so the 13 local `npm run test:portal-ui` failures are local-only: branch-protection's 10 fail on this machine's GitHub state (panel reads "unavailable" where the test expects "missing"), and plans-backlog:674, repository-scope:419 and repository-sources:245 passed on a local rerun at e96cf6b9
+- Onboarding: Validator pass 4 at c8ac1112 (fresh-context subagent), over the native-first pickers and the manifest-described setup: 1 actionable finding (the stale folder window), fixed; notes fixed: a stray blank line in `package-catalog.mjs`, a comment linking the two copies of the case study config command, and plan rows still naming the old setup id and route. Its note that no browser test opens the workspace move dialog with the window available is left: all three dialogs share `choose()`, which the repo and case study tests cover.
 
 ### Result
 
