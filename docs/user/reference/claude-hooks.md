@@ -153,10 +153,10 @@ prompt, never a silent push. Denies stay denies.
 | --- | --- |
 | Every word other than a redirect | It has no quote, escape, `$`, backtick, brace, glob, parenthesis, `<`, or `>` |
 | An option | Written out in full, as a word of its own: `-u`, `--set-upstream`, `-q`, `--quiet`, `-v`, `--verbose`, `-n`, `--dry-run`, `--progress`, `--no-progress`, `--follow-tags`, `--no-follow-tags`, `--atomic`, `--no-atomic`, `--porcelain` |
-| A push option | `-o <value>`, `--push-option <value>`, or `--push-option=<value>`, where the value is letters, digits, and `. _ / @ : = , + -`, not starting with `-` or `=` |
+| A push option | `-o <value>`, `--push-option <value>`, or `--push-option=<value>`, where the value is ASCII letters, digits, and `. _ / @ : = , + -`, not starting with `-` or `=` |
 | `--` | Once; every word after it is a remote or refspec |
-| A remote or refspec | Letters, digits, and `. _ / @ : -`, not starting with `-`. No `^` or `~`, which zsh can read as glob characters, so `HEAD~1:topic` asks |
-| A redirect | A whole, unquoted redirect with a literal target that does not start with `=`: `2>&1`, `2>/dev/null`, `> out.log`, `&>/dev/null`. The words after a redirect are still part of the push |
+| A remote or refspec | ASCII letters, digits, and `. _ / @ : -`, not starting with `-`. No `^` or `~`, which zsh can read as glob characters, so `HEAD~1:topic` asks |
+| A redirect | A whole, unquoted redirect, with at most a single-digit descriptor and a literal target that does not start with `=`: `2>&1`, `2>/dev/null`, `> out.log`, `&>/dev/null`. The words after a redirect are still part of the push |
 
 The pushes agents' workflows run stay plain: `git push`, `git push origin <branch>`,
 `git push -u origin <branch>`, `git push origin HEAD:<branch>`, `git push -o ci.skip origin <branch>`,

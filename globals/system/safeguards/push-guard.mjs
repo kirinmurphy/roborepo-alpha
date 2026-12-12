@@ -819,8 +819,9 @@ const PLAIN_PUSH_OPTIONS = new Set(['-u', '--set-upstream', '-q', '--quiet', '-v
 // operators (`^x` can become `main`). No leading `=`: zsh reads `=git` as the path of `git`.
 const PLAIN_PUSH_NAME = /^[A-Za-z0-9._/@:][A-Za-z0-9._/@:-]*$/
 const PLAIN_PUSH_VALUE = /^[A-Za-z0-9._/@:,+][A-Za-z0-9._/@:=,+-]*$/
-// A redirect target that is one literal file name, or a descriptor after `>&`.
-const PLAIN_REDIRECT = /^(?:\d*(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*|))|&>>?([A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*|))$/
+// A redirect target that is one literal file name, or a descriptor after `>&`. At most one digit names
+// the descriptor: zsh passes `12` in `12>x` to the program as an argument, where bash reads fd 12.
+const PLAIN_REDIRECT = /^(?:\d?(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*|))|&>>?([A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*|))$/
 const PLAIN_REDIRECT_TARGET = /^[A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*$/
 
 // The first word of a `git push` word list (words after `push`, with splitCommands' per-word flags)

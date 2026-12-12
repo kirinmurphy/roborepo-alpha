@@ -471,6 +471,10 @@ for (const [command, word] of [
   ["git push origin topic (x)", "("],
   ["git push origin topic ( )", "("],
   ["git push origin topic >out(e:./x:)", "("],
+  // zsh reads only one digit as a descriptor: in `12>x`, Git receives `12`.
+  ["git push 12>/dev/null", "12>/dev/null"],
+  ["git push origin topic 12>&1", "12>&1"],
+  ["git push 0012>/dev/null origin topic", "0012>/dev/null"],
   // zsh reads a leading `=` as a program's path.
   ["git push -o =git origin topic", "=git"],
   ["git push origin topic 2>'log'", "2>log"],
