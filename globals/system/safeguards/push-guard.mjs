@@ -2518,8 +2518,10 @@ function mayExpandTo(word, name) {
 // Programs that run a command named in their arguments (`timeout 5 git …`, `find -exec git …`).
 const COMMAND_RUNNERS = new Set([
   'xargs', 'eval', 'watch', 'timeout', 'stdbuf', 'nohup', 'nice', 'ionice', 'chrt', 'taskset', 'flock',
-  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', '-exec', '-execdir', '-ok', '-okdir',
+  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', 'coproc', '-exec', '-execdir', '-ok', '-okdir',
 ])
+// Options that take a value, for any runner. Shared and approximate: `-s` takes a value for
+// `timeout` but not for `sudo`. A miscount only makes the walk treat a word as a runner argument.
 const RUNNER_VALUE_OPTIONS = new Set([
   ...XARGS_VALUE_OPTIONS, ...Object.values(WRAPPER_VALUE_OPTIONS).flatMap((set) => [...set]),
   '-s', '--signal', '-k', '--kill-after', '-c', '--class', '--classdata', '--cpu-list', '-w', '--timeout', '-E', '--conflict-exit-code',
@@ -2534,21 +2536,25 @@ const RUNNERS_WITH_ARGUMENT = new Set(['flock', 'taskset'])
 // The command readers split a zsh glob group at its parenthesis and bar, and drop which part of a
 // word was quoted, so this reads the raw text. Quoted and escaped text keeps only its letters, joined
 // to its word (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is the text `pus`). Commands end at a newline,
-// `;`, `&`, `|`, `$(`, `<(`, `>(`, a backtick, or a parenthesis outside a word's own glob group;
+// `;`, `&`, `|`, `$(`, `<(`, `>(`, zsh `=(`, a backtick, or a parenthesis outside a word's own glob group;
 // words end at blanks and at a redirect, whose target is dropped (`>log gi? push`).
 //
 // A spelled git word counts only where it runs: as the program, or right after a program that runs
 // its arguments (`xargs -n 1`, `timeout 5`, `find -exec`), so `ls g* p*` is not a push. A literal
 // `git` counts anywhere except as text an inert program prints (`echo git pus?`).
+// Stands for quoted text with no letters (`''`, `'@'`, `\ `): it keeps a word a word, so a redirect
+// to `'@'` still has a target, and is dropped from the word itself (`pu''sh` reads as `push`).
+const EMPTY_QUOTE = '\u0001'
 function globbedGitPush(text) {
   const plain = withoutComments(text.replace(/\\\n/g, ''))
-    .replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, (quoted) => quoted.replace(/[^A-Za-z0-9._/-]/g, '').replace(/[^A-Za-z]/g, 'x'))
+    .replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, (quoted) => quoted.replace(/[^A-Za-z0-9._/-]/g, '').replace(/[^A-Za-z]/g, 'x') || EMPTY_QUOTE)
   const commands = [[]]
   let word = ''
   let depth = 0
   let target = false // the next word is a redirect's target, not an argument
   const endWord = () => {
-    if (word && !target) commands.at(-1).push(word)
+    const text = word.replaceAll(EMPTY_QUOTE, '')
+    if (text && !target) commands.at(-1).push(text)
     if (word) target = false
     word = ''
     depth = 0
@@ -2561,7 +2567,10 @@ function globbedGitPush(text) {
   for (let i = 0; i < plain.length; i += 1) {
     const ch = plain[i]
     if (ch === '(' && word === '' && commands.at(-1).length === 0) endCommand()
-    else if ((ch === '$' && plain[i + 1] === '(') || ch === '`') {
+    else if (ch === '(' && word === '=' && depth === 0) {
+      word = ''
+      endCommand() // zsh's process substitution, `=(…)`
+    }    else if ((ch === '$' && plain[i + 1] === '(') || ch === '`') {
       endCommand()
       if (ch === '$') i += 1
     } else if (ch === '(') {
@@ -2575,7 +2584,7 @@ function globbedGitPush(text) {
       i += 1
     } else if (depth === 0 && (ch === '<' || ch === '>')) {
       // A redirect (`>log`, `2>&1`, `<<EOF`): its descriptor digits and its target are not words.
-      if (/^\d+$/.test(word)) word = ''
+      if (/^(\d+|\{[A-Za-z_]\w*\})$/.test(word)) word = '' // `2>`, bash's `{fd}>`
       else endWord()
       while (/[<>&|]/.test(plain[i + 1] ?? '') && plain[i + 2] !== '(') i += 1
       target = true

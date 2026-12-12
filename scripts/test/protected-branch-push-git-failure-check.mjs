@@ -568,6 +568,11 @@ for (const command of [
   "{g,}it push origin main",
   "git p{u,x}sh origin main",
   "git @(push|pull) origin main",
+  ">'@' gi? push origin main",
+  ">\\  gi? push origin main",
+  "cat =(git pus? origin main)",
+  "{fd}>log gi? push origin main",
+  "coproc gi? push origin main",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);

@@ -82,7 +82,8 @@ readers use it. `mayPush` counts an unquoted such word as an unread push. `globb
 raw text, because the command readers split a zsh glob group at its parenthesis and drop which part
 of a word was quoted: it keeps only the letters of quoted text, joined to its word (`"pu"[s]h`
 globs, `'pus?'` does not), splits commands at newlines, `;`, `&`, `|`, and command and process
-substitutions (`$(…)`, `<(…)`), and drops a redirect's target (`>log gi? push`). A spelled git word
+substitutions (`$(…)`, `<(…)`, zsh `=(…)`), and drops a redirect's target (`>log gi? push`,
+`>'@' gi? push`, `{fd}>log gi? push`). A spelled git word
 counts only as the program or right after a program that runs its arguments (`COMMAND_RUNNERS`:
 `xargs -n 1`, `timeout 5`, `flock <file>`, `find -exec`), so `ls src/* lib/*` is not a push; a
 literal `git` counts anywhere except in what an inert program such as `echo` prints. Either way the
