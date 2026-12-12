@@ -683,6 +683,22 @@ test.describe("Agents page", () => {
     await recommendations.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // A section's Select All asks once the batch is over.
+    const sectionOf = (snap) => snap.behaviorView.find((section) => (section.items || []).some((item) => item.id === "case-study-pack"));
+    const withBulk = (snap) => { sectionOf(snap).bulkToggle = true; return snap; };
+    current = withBulk(withCaseStudy(false));
+    await page.route("**/api/config/packages/bulk", (route) => {
+      current = withBulk(withCaseStudy(true));
+      route.fulfill({ json: { ok: true, status: 200, results: [], config: current, hookHarnesses: [], setup: [setup] } });
+    });
+    await page.reload();
+    const escaped = sectionOf(current).category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await expect(dialog).not.toBeVisible();
+    await page.getByRole("checkbox", { name: new RegExp(`^${escaped}: Select All$`) }).dispatchEvent("click");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+    await expect(dialog).not.toBeVisible();
   });
 
   test("explains a package whose pieces were installed outside RoboRepo", async ({ page }) => {
