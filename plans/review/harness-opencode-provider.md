@@ -735,6 +735,11 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - Base commit: 42c5e096bdd7a4cf4878663202a40bb092d993bf
 - Validator loop: passes 6–14 found and fixed a new defect each time; pass 14 was clean; passes 15, 16 and 19 found gaps that were fixed; passes 17, 18 and 20 are clean, and pass 20 covers the tip
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: 964b5d9305d35679ec73b30b9b8af93bd14ab7cd
+- Confirmed by: human
+
 ## Decision Log
 
 - 2026-12-12 (owner): OpenCode's token captures report context size and model calls now, in this plan, rather than as a
