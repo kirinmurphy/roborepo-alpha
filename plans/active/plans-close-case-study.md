@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: Scope grew after PR 154 merged: turning on the case-study package must ask for the case study folder. Run /plan-review to return the plan to active, then /plan-execute builds the onboarding tasks on a new branch from main.
+next_action: The onboarding tasks are built and pushed in draft PR 162 (branch case-study-folder-onboarding). Next, /plan-execute runs the Validation Loop over that diff, checks whether the 13 portal UI failures outside the Agents page also fail on main, then submits the plan for review.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -231,11 +231,11 @@ None of these is a dependency. Whichever lands second rebases.
 - [x] Document `case_study` in plan-write's `references/plan-schema.md`, and add a check that a plan carrying it validates with no finding and keeps the line through `plans save`.
 - [x] Update the docs listed under Documentation impact.
 - [x] Make case studies opt-in per plan: `/plan-promote` sets `case_study: write` or `skip` and reports it under Confirm or update; `/plan-close` writes only for `write`; the plan validator reports another value (`INVALID_CASE_STUDY`); the schema, guide, CLI reference, package description, and the plan store and plan suite skill checks follow.
-- [ ] Add a `setup` field to the package schema and validator, accepting only implemented setup ids; declare `"setup": "case-study-folder"` on `case-study-pack`; return a `setup` list from `enablePackage` and pass it through `mutatePackage` and `applyBulkPackageChange` to the `/api/config/packages` and `/bulk` responses.
-- [ ] Add `setDefaultDestination` to `modules/case-study/`, with checks that a folder whose parent is missing, or a relative path, is refused and writes nothing.
-- [ ] Ask for the folder in `enablePackageCommand` in an interactive terminal, including when `case-study-pack` turned on as an accepted recommendation; print the `config` command instead when not interactive, and on its own line in the first-run wizard.
-- [ ] Add `GET`/`POST /api/case-study/settings`, the portal folder dialog after an enable that lists the setup (including from the recommendations dialog and a bulk enable), and the package row's folder and Change action; the dialog also opens after the recommendations dialog when a switch there turned `case-study-pack` on.
-- [ ] Make `case-study where`'s missing-folder reason, and `/plan-close` step 12's line, name the package row as well as the `config` command.
+- [x] Add a `setup` field to the package schema and validator, accepting only implemented setup ids; declare `"setup": "case-study-folder"` on `case-study-pack`; return a `setup` list from `enablePackage` and pass it through `mutatePackage` and `applyBulkPackageChange` to the `/api/config/packages` and `/bulk` responses.
+- [x] Add `setDefaultDestination` to `modules/case-study/`, with checks that a folder whose parent is missing, or a relative path, is refused and writes nothing.
+- [x] Ask for the folder in `enablePackageCommand` in an interactive terminal, including when `case-study-pack` turned on as an accepted recommendation; print the `config` command instead when not interactive, and on its own line in the first-run wizard.
+- [x] Add `GET`/`POST /api/case-study/settings`, the portal folder dialog after an enable that lists the setup (including from the recommendations dialog and a bulk enable), and the package row's folder and Change action; the dialog also opens after the recommendations dialog when a switch there turned `case-study-pack` on.
+- [x] Make `case-study where`'s missing-folder reason, and `/plan-close` step 12's line, name the package row as well as the `config` command.
 
 ## Validation
 
@@ -334,6 +334,12 @@ Also:
 - 2026-12-10: User decision: the plan's author decides whether it gets a case study, through `/plan-promote` setting `case_study: write` or `skip`, instead of `/plan-close` judging whether the plan records a choice between real alternatives. Nearly every promoted plan logs such a choice, so the old gate let small fixes through. A plan with no line gets none, over falling back to the old judgment, so the rule stays one a person can see and change. Plans prepared before the skill was on need the line added by hand or a `/plan-promote` refinement.
 - 2026-12-11: User decision: the two real `/plan-close` checks move from Not tested to Post-merge checks, over installing this branch's skills locally to run them now. Both need the new `/plan-close` step, which is installed from `main` only after the merge, and closing this plan exercises the Claude check itself.
 - 2026-12-11: User decision: setting the case study folder is part of opting in, asked when the case-study package turns on in the portal or an interactive CLI enable, over leaving it to `roborepo case-study config` after a refused close. Added to this plan rather than a new one. The package declares its setup step, but only the case-study folder is built: `github-agent-identity`'s token setup does not fit a one-field dialog.
+- 2026-12-11: The onboarding work goes on a new branch, `case-study-folder-onboarding`, from `main`, over the plan's old branch. PR 154 merged that branch, so new commits there would have no open pull request.
+- 2026-12-11: Setup steps live in one registry, `scripts/cli/package-setup.mjs`, keyed by setup id, over case-study code inside `packages.mjs` and the portal. The validator, the enable result, the terminal prompt, the wizard line, and the row view all need the same id list and the same "is it done" test, and a second setup would add one entry.
+- 2026-12-11: A workspace or Git package that declares `setup` is refused at catalog load, like any other invalid manifest field, over ignoring the field. A setup writes the user's own settings, and a silently dropped field would hide a manifest error from its author.
+- 2026-12-11: `case-study config --destination` keeps accepting a folder whose parent is missing, over routing it through `setDefaultDestination`. The plan scopes the parent check to the onboarding paths, and `where` already refuses such a folder before any article is written.
+- 2026-12-11: The terminal prompt is checked through an injected prompter in `package-setup-check.mjs`, over a pseudo-terminal. A pseudo-terminal needs a different command on each CI platform (`script` differs between macOS and Linux and is missing on Windows), while the injected prompter runs the same `enablePackageCommand` path.
+- 2026-12-11: The row's folder line shows only while the package is on and only on page rows, not in the recommendations dialog, over always. An off package asks for nothing, and the dialog's rows are there to switch packages on.
 
 ## Review
 
