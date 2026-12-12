@@ -73,6 +73,13 @@ const catalog = [
   assert.equal(failed.body, "RoboRepo couldn't finish setting up Claude Code. Run roborepo update in a terminal to see why.");
   assert.equal(failed.detail, "installer exited 1");
   assert.equal(failed.action, "Try again");
+
+  // A reason the portal explains in its own words drops the advice to go to a terminal.
+  const explained = configHarnessWarning(snap, { at: Date.now(), step: settingUp.body, setUp: [], noChange: false,
+    failed: { ids: ["claude"], error: "Open it from ~/roborepo to finish setup.", explained: true } });
+  assert.equal(explained.body, "RoboRepo couldn't finish setting up Claude Code.");
+  assert.equal(explained.detail, "Open it from ~/roborepo to finish setup.");
+  assert.equal(explained.action, "Try again");
 }
 
 {

@@ -5,6 +5,8 @@
 // `roborepo config apply` — the same install path `roborepo update` takes — to write that config.
 // Without a TTY the installer keeps user-edited files on conflict, so this never overwrites the
 // user's own changes.
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { getHarnessProvider } from "../harnesses/registry.mjs";
@@ -78,14 +80,41 @@ function runConfigApply() {
     child.stdout.on("data", (chunk) => { stdout = (stdout + chunk).slice(-OUTPUT_TAIL); });
     child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-OUTPUT_TAIL); });
     child.on("error", (error) => resolve({ ok: false, error: error.message }));
-    child.on("close", (code) => resolve(code === 0 ? { ok: true } : { ok: false, error: applyFailureReason({ stdout, stderr, code }) }));
+    child.on("close", (code) => resolve(code === 0 ? { ok: true } : { ok: false, ...explainApplyFailure({ stdout, stderr, code }) }));
   });
 }
 
 const OUTPUT_TAIL = 8000;
 const FAILURE_WORDS = /\b(error|fail(ed|s|ure)?|refus(e|ed|es)|cannot|can't|couldn't|denied|not found|missing|invalid)\b/i;
 
-// The reason to show when `config apply` fails. The installer reports most refusals on stdout, so
+// A failed `config apply`, for the setup banner. `explained` marks a reason written for the portal;
+// otherwise `error` is the installer's own line, which may speak to a terminal.
+export function explainApplyFailure({ stdout = "", stderr = "", code, appRoot = repoRoot, installedRoot = installedCommandRoot() }) {
+  // The installer refuses to point the `roborepo` command at another folder. That happens when this
+  // portal was started from a second copy of RoboRepo (a branch worktree, another clone), not the
+  // one the command runs; the installer's wording refers to a terminal prompt the portal cannot show.
+  if (/global command conflicts/.test(`${stdout}\n${stderr}`) && installedRoot && installedRoot !== appRoot) {
+    return {
+      // One line: the banner shows only the first, up to 200 characters.
+      error: `This portal runs from ${tilde(appRoot)}, not the RoboRepo folder your roborepo command uses. Open it from ${tilde(installedRoot)} to finish setup.`,
+      explained: true,
+    };
+  }
+  return { error: applyFailureReason({ stdout, stderr, code }), explained: false };
+}
+
+// The RoboRepo folder the installed `roborepo` command runs, from its link; null when there is none.
+function installedCommandRoot() {
+  try {
+    return path.dirname(path.dirname(fs.realpathSync(path.join(os.homedir(), ".local", "bin", "roborepo"))));
+  } catch {
+    return null;
+  }
+}
+
+const tilde = (folder) => (folder.startsWith(`${os.homedir()}${path.sep}`) ? `~${folder.slice(os.homedir().length)}` : folder);
+
+// The installer's own reason when `config apply` fails. The installer reports most refusals on stdout, so
 // stderr alone often leaves only an exit code. Stderr still comes first when it says anything; then
 // the last stdout line that reads as a failure; then the last stdout line.
 export function applyFailureReason({ stdout = "", stderr = "", code }) {

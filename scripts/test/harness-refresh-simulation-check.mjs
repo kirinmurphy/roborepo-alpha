@@ -40,7 +40,7 @@ const probe = `
   import { refreshHarnessState } from "./scripts/harnesses/refresh.mjs";
   import { readHarnessState, setProviderEnabled, writeHarnessState } from "./scripts/harnesses/state.mjs";
   import { harnessStatePath } from "./scripts/cli/state-paths.mjs";
-  import { applyFailureReason, refreshHarnessesAndApply } from "./scripts/cli/portal-harness-refresh.mjs";
+  import { applyFailureReason, explainApplyFailure, refreshHarnessesAndApply } from "./scripts/cli/portal-harness-refresh.mjs";
   import { agentGitRoutingGaps } from "./scripts/cli/agent-identity-package.mjs";
   import { forgeProviderById } from "./modules/forge/index.mjs";
   import { configSnapshotHarnessGuidance } from "./scripts/cli/config.mjs";
@@ -149,6 +149,21 @@ const probe = `
   assert.equal(applyFailureReason({ stdout: "copy: a\\nlast line\\n", stderr: "", code: 2 }), "last line (exit 2)");
   assert.equal(applyFailureReason({ stdout: "out error\\n", stderr: "boom\\n", code: 1 }), "boom", "stderr still comes first");
   assert.equal(applyFailureReason({ stdout: "", stderr: "", code: 1 }), "exit 1");
+
+  // A portal started from a second copy of RoboRepo hits the installer's command-link refusal,
+  // whose wording points at a terminal prompt. The banner gets a reason written for the portal.
+  const conflictErr = "conflict: ~/.local/bin/roborepo already exists\\nInstall has global command conflicts. No command links were changed.\\nUse the merge prompt above, or move/merge these commands before re-running.\\n";
+  const home = process.env.HOME;
+  const wrongFolder = explainApplyFailure({ stdout: "", stderr: conflictErr, code: 1, appRoot: home + "/worktrees/branch", installedRoot: home + "/roborepo" });
+  assert.deepEqual(wrongFolder, {
+    error: "This portal runs from ~/worktrees/branch, not the RoboRepo folder your roborepo command uses. Open it from ~/roborepo to finish setup.",
+    explained: true,
+  });
+  assert.ok(wrongFolder.error.length <= 200, "the banner shows up to 200 characters");
+  const sameFolder = explainApplyFailure({ stdout: "", stderr: conflictErr, code: 1, appRoot: home + "/roborepo", installedRoot: home + "/roborepo" });
+  assert.equal(sameFolder.explained, false, "a conflict from the installed folder keeps the installer's words");
+  assert.deepEqual(explainApplyFailure({ stdout: "refused: x\\n", stderr: "", code: 1, appRoot: "/a", installedRoot: null }),
+    { error: "refused: x (exit 1)", explained: false });
 
   // A failed apply leaves the harness not set up, so the portal offers setup again.
   writeHarnessState(setProviderEnabled(readHarnessState(), "claude", false));
