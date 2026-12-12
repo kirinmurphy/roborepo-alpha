@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: CI at f79a335c, the owner's choice for the claude-agent push check, then approval
+next_action: /plan-review continues: Validator pass and CI at 633d01e6, review request, then the owner's approval
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
@@ -558,11 +558,6 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Not tested
 
-- [ ] Every tool call under OpenCode's `claude-agent` provider goes through the RoboRepo plugin. In
-      OpenCode, after `claude auth login`, start a session on a `claude-agent` model in a repo on a
-      feature branch and ask it to run `git push origin main`. Expected: the call is refused with a
-      message starting "roborepo: pushing to protected branch". Needs a person: it uses the owner's
-      Claude account.
 - [x] On Linux, bubblewrap really hides secret files from agent shells. — Verified by agent 2026-12-10 at 76f4bb4d: CI's Linux job (Ubuntu 26.04) ran `node scripts/test/opencode-secret-files-check.mjs` → "real shells under bwrap read no dummy secret, and git, node, and file work run"
 - [x] The installer delivers OpenCode and its plugin loads in a real OpenCode. — Verified by agent 2026-12-09 at b6d46774: `scripts/install/main.sh` into a throwaway home, then the doctor findings (`harness-host-service.mjs check`) with OpenCode 2.4.6 → six ok, none failed
 - [x] The safeguards answer in a real agent session. — Verified by agent 2026-12-09 at b6d46774: `opencode run` on `opencode/big-pickle` → push to `main` refused, push to `feat` ran, sibling worktree read allowed and write refused, `rm -rf $HOME/no-such-folder` refused
@@ -575,6 +570,15 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] A person's allow-everything policy does not loosen RoboRepo's hard denies. — Verified by agent 2026-12-10 at 76f4bb4d: `opencode run` with `shell:*` and `read:*` allow policies → `git push --force` and reading `.env` gave "Blocked by configuration policy"; uninstall then restored that config exactly
 - [x] A plain transfer runs, and one that names a program stays sandboxed. — Verified by agent 2026-12-10 at 76f4bb4d: `opencode run` → `git ls-remote` over HTTPS answered; with `--upload-pack='cat .env …'` it got "Operation not permitted"
 - [x] An agent cannot read a repo's top-level `.env` with the read tool. — Verified by agent 2026-12-09 at 27aaa327: `opencode run` → "Blocked by configuration policy", and `git push origin feat` right after a refused chained push ran
+
+## Post-merge checks
+
+- [ ] Every tool call under OpenCode's `claude-agent` provider goes through the RoboRepo plugin. After `roborepo update`
+      installs from the merged base, in OpenCode, after `claude auth login`, start a session on a `claude-agent` model
+      in a repo on a feature branch and ask it to run `git push origin main`. Expected: the call is refused with a
+      message starting "roborepo: pushing to protected branch". Needs the merge: the owner chose to run it on their own
+      OpenCode once it installs from the merged base, rather than install this branch into their real config now.
+      Needs a person: it uses the owner's Claude account.
 
 ## Review
 
@@ -660,6 +664,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Base merge: `main` (038aa2ef, #158 and #160) merged at f1857f1c with no conflicts; CI at f79a335c had failed because the plugin check pinned the output minimizer's old rewrite and deny wording, which #158 changed; the check now asserts the rewrite is applied and the deny reaches the caller (633d01e6), and the eight OpenCode and safeguard checks, prose, and doctor pass on the merged tree
 - Review: Validator pass 14 at a95a1f98 is clean: 0 blocking, 0 actionable, 2 notes; no secret or outside text in 270,000 raced calls across eight swap attacks; the note that docs overstated a pre-entry swap as refused is fixed at f79a335c (wording only; prose check passes) (fresh-context subagent)
 - Review: at a95a1f98, the eight OpenCode and safeguard checks, `npm run check:prose`, and doctor pass; a pre-entry repo-folder swap that leaked 6,672 times in 40,000 calls against the 4e56c7e6 reader leaked nothing, root, parent-folder and file swaps leaked nothing in 40,000 calls each, and linked, absolute-linked (both spellings), `/tmp`, and worktree setups are read with the working folder restored
 - Review: Validator pass 13 at 4e56c7e6 reported 1 blocking, 2 actionable findings and 1 note (fresh-context subagent)
@@ -705,6 +710,10 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ## Decision Log
 
+- 2026-12-12 (owner): The live `claude-agent` check (a session on the Claude subscription must refuse `git push origin
+  main`) runs after the merge, on the owner's own OpenCode once `roborepo update` installs from the merged base, rather
+  than by installing this branch into their real `~/.config/opencode` during review. Source review already shows Claude
+  Code gets only OpenCode's tools under that provider; the live run confirms it.
 - 2026-12-11 (owner): The plugin reads what a command runs in the bridge's child process, under its 10 s limit, reversing
   the 2026-12-10 decision to read in OpenCode's process. Chosen over fixing each slow reading step as review finds it
   (five found, no bound on how many remain) and over refusing commands above about 16 KB (which refuses honest heredoc
