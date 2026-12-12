@@ -620,3 +620,13 @@ None.
   and `protected-branch-push-check` passed; `npm run check:prose` → 5/5; `roborepo doctor` → passed
   (104 checks) on push. The regression sweep changed only brace lists used as commands, now refused,
   including `{a,b}`, `{git,status}`, `xargs {a,b}`, and an unclosed `{git,push`
+- Base: main (6d084f0e, OpenCode harness) merged at 4e9ad136; its new word builder in `splitCommands`
+  conflicted with this branch's redirect rules, which now use it. After the merge:
+  `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard,hook` → 15/15 (two hook
+  suites outside the sandbox); the regression sweep matched the pre-merge decisions. CI at 4e9ad136:
+  ubuntu, macOS and windows-installer passed
+- After CI, pull-request review fixes at 7f39761b, not revalidated: `setsid` is a runner; an escaped
+  `\$(…)` in a heredoc body is text; the gate's rewritten readings refuse only a brace list that can
+  form `git` (`python3 -c 'print("{a,b}")'` defers); the gate reads globs on `=` only at a word's
+  start (`LC_ALL=C` before 2,000 heredocs went from 1.2 s to 0.1 s); `--abort`/`--quit` skip the
+  checkout read; fixtures pass `--template=`. The 15 suites and `npm run check:prose` (5/5) passed
