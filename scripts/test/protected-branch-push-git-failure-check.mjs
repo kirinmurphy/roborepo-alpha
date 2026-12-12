@@ -526,6 +526,25 @@ for (const command of [
 ]) {
   assert.ok(["ask", "deny"].includes(decide(command, { cwd: onTopic })), `a bypass is stopped: ${command}`);
 }
+// A program or subcommand word the shell can turn into `git` or `push` is a push the walk cannot
+// read, so it is refused. With a file named `push` here, bash runs `git pus?` as `git push`.
+for (const command of [
+  "git pus? --no-verify --all origin",
+  "git pu[s]h --no-verify --all origin",
+  "git pu(sh|ll) --no-verify --all origin",
+  "git p* origin main",
+  "gi? push --no-verify --all origin",
+  "=git push --no-verify --all origin",
+  "/usr/bin/gi? push origin topic",
+  "touch push; git pus? --no-verify --all origin",
+]) {
+  const { decision, reason } = answer(command, { cwd: onTopic });
+  assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
+}
+// Globbed subcommands that cannot become push are not pushes.
+for (const command of ["git sta? ", "git l?g", "git add *.js"]) {
+  assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
+}
 // The reading's denies stand on a push that is not plain.
 for (const command of ["git push --force-w origin topic", "git push origin main", "git push -o 'x' origin main", "FOO=1 git push origin topic"]) {
   assert.equal(decide(command, { cwd: onTopic }), "deny", `still denied: ${command}`);

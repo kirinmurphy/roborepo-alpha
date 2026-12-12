@@ -75,6 +75,13 @@ The first stall or kill is remembered for the rest of the decision (`stalledGit`
 `decide()`), and later reads inside a repository throw it without running Git; error exits are not
 remembered.
 
+**A push the shell spells.** `classifyCommand` reads a push only when the words are literally `git`
+and `push`. A program word the shell can turn into `git` (`gi?`, zsh `=git`) or a subcommand it can
+turn into `push` (`pus?`, `pu[s]h`, zsh `pu(sh|ll)`) is caught by `mayExpandTo`, which `mayPush`
+counts as an unread push, and by `globbedGitPush`, which reads raw words on blanks because the
+command readers split a zsh glob group at its parenthesis. Either way the command gets the
+unread-push refusal. The quick keyword gate in `decide` also passes such a word on to the full check.
+
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
 not trusted to allow on its own: shell grammar has more spellings than it models, and each one it

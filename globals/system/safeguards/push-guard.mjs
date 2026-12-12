@@ -2448,7 +2448,9 @@ const INERT_GIT_SUBCOMMANDS = new Set([
 function mayPush(words, mentionsOnly = false) {
   const p = programIndex(words)
   if (mentionsOnly && INERT_PROGRAMS.has(path.basename(words[p] ?? ''))) return false
-  const g = words.findIndex((word) => path.basename(word) === 'git')
+  // A program word the shell can turn into git counts as git: `gi?`, zsh `=git`.
+  const literalGit = words.findIndex((word) => path.basename(word) === 'git')
+  const g = literalGit !== -1 ? literalGit : (mayExpandTo(words[p] ?? '', 'git') ? p : -1)
   if (g !== -1) {
     const after = words.slice(g + 1)
     if (words.some((word) => word.startsWith('alias.'))) return true
@@ -2459,11 +2461,56 @@ function mayPush(words, mentionsOnly = false) {
     // message or paths say.
     const stashPush = words[j] === 'stash' && words[j + 1] === 'push'
     if (!stashPush && after.some((word, k) => word === 'push' && !(words[j] === 'stash' && g + 1 + k === j + 1))) return true
+    // A subcommand the shell can turn into push: `pus?`, `pu[s]h`, zsh `pu(sh|ll)`.
+    if (words[j] !== 'push' && mayExpandTo(words[j] ?? '', 'push')) return true
     if (after.some((word) => !word.startsWith('-') && word.includes('{') && word.replace(/[{},]/g, '').includes('push'))) return true
     if (/[$`]/.test(words[j] ?? '') || words[j + 1]?.startsWith(JOINED_SUBSTITUTION_PLACEHOLDER)) return true
     if (words.slice(0, g).some((word) => path.basename(word) === 'xargs') && !/^[a-z][a-z0-9-]*$/.test(words[j] ?? '')) return true
   }
   return /[$`]/.test(words[p] ?? '') && words.slice(p + 1).includes('push')
+}
+
+// Whether the shell can turn `word` into the command name `name`: a glob that can match it (`gi?`,
+// `pu[s]h`, `*`), a zsh glob group, qualifier, or extendedglob operator (`pu(sh|ll)`, `^x`), a brace
+// list, or zsh's `=name`, which becomes the program's path. Approximate on the side of yes: every
+// pattern part may match anything, so a match only costs a refusal of an unusual spelling.
+function mayExpandTo(word, name) {
+  const base = path.basename(word.startsWith('=') ? word.slice(1) : word)
+  if (base === name) return word !== name
+  if (!/[*?[(){}^~#]/.test(base)) return false
+  let pattern = ''
+  for (let i = 0; i < base.length; i += 1) {
+    const ch = base[i]
+    if (ch === '?') pattern += '.'
+    else if (ch === '[') {
+      const close = base.indexOf(']', i + 2)
+      pattern += close === -1 ? '\\[' : '.'
+      if (close !== -1) i = close
+    } else if (ch === '(' || ch === '{') {
+      const close = base.indexOf(ch === '(' ? ')' : '}', i + 1)
+      pattern += '.*'
+      if (close !== -1) i = close
+    } else if ('*^~#)}'.includes(ch)) pattern += '.*'
+    else pattern += ch.replace(/[.+$|\\]/g, '\\$&')
+  }
+  return new RegExp(`^${pattern}$`).test(name)
+}
+
+// The first `git <subcommand>` pair in `text` whose subcommand the shell can turn into push, read
+// word by word on blanks, or null. The command readers split a zsh glob group (`pu(sh|ll)`) at its
+// parenthesis and bar, so this reads the raw words instead. Quoted text is left out: a commit message
+// that mentions `git pus?` runs nothing.
+function globbedGitPush(text) {
+  const words = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, ' _ ').split(/\s+/)
+  for (let i = 0; i < words.length; i += 1) {
+    const program = words[i].replace(/^[;&|(]+/, '')
+    if (path.basename(program) !== 'git' && !mayExpandTo(program, 'git')) continue
+    let k = i + 1
+    while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
+    const subcommand = (words[k] ?? '').replace(/[;&]+$/, '')
+    if (subcommand !== 'push' && mayExpandTo(subcommand, 'push')) return `${program} ${subcommand}`
+  }
+  return null
 }
 
 // Text a command hands to a shell to run: `sh -c` strings, `eval` and `watch` arguments, `env -S`
@@ -2747,10 +2794,12 @@ function decide(request, requestContext) {
   // backtick can build a word the quick check cannot see (`$'pu\x73h'`, `pu$(true)sh`), so it sends
   // the command to the full check. Interpreter code lists words with commas (`['git','push']`), so the
   // check also reads the text with its commas kept.
-  // Every provider's CLI is a keyword, so a second host's commands reach the checks too.
+  // Every provider's CLI is a keyword, so a second host's commands reach the checks too. A word the
+  // shell can turn into `git` or `push` (`pus?`, zsh `=git`) is one as well.
   if (request.kind !== 'shell' || typeof command !== 'string'
     || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
-      || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command))) return null
+      || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command)
+      || command.split(/[\s;&|]+/).some((word) => mayExpandTo(word, 'git') || mayExpandTo(word, 'push')))) return null
 
   // Every walk reads the command without the heredoc bodies that are plainly data.
   const text = withoutHeredocBodies(command)
@@ -2783,6 +2832,8 @@ function decide(request, requestContext) {
       ? refuseHeredocScript(interpreter, 'its body mentions a push the hook cannot check')
       : refusePush('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
   }
+  const globbed = globbedGitPush(text)
+  if (globbed) result = stricter(result, refusePush(`cannot check this \`git push\`: the shell can turn \`${globbed}\` into one`))
   // The hook reads git's configuration and environment as they are before the command runs.
   if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
     result = stricter(result, refusePush('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))

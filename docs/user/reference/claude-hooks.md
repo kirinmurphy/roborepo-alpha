@@ -99,6 +99,11 @@ These denials replace prompts, so an agent restates the push instead of waiting 
 The hook does not read script files. Inside one, the `pre-push` hook below still refuses protected
 branches and force pushes.
 
+A `git` or `push` word the shell can fill in is refused the same way, since the hook cannot read the
+push it becomes: a glob such as `git pus?` or `gi? push` (which runs as `git push` when a file of
+that name exists), a zsh glob group such as `git pu(sh|ll)`, and zsh's `=git`, which becomes the
+path of `git`.
+
 Some pushes the hook cannot see at all, so it neither asks nor allows them, and the decision falls
 to the permission rules and the `pre-push` hook below:
 
