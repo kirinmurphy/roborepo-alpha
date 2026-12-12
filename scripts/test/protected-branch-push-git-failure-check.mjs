@@ -588,6 +588,14 @@ for (const command of [
   "git '-C' . pus? origin main",
   "'/usr/bin/git' pus? origin main",
   "sh -c \"git 'pu'[s]h origin main\"",
+  "cat <<EOF\n$(date) it's\nEOF\ngit \"pu\"[s]h origin main",
+  "cat <<EOF\nit's $(git pus? origin main)\nEOF",
+  "git pu$'\\x73'? origin main",
+  "git pu$'\\163'? origin main",
+  "echo [(] ; gi? push origin main",
+  "env 'GIT_DIR=x' gi? push origin main",
+  'echo "${x:-"}"}" ; gi? push origin main',
+  "python3 -c 'import os; os.system(\"git pus? origin main\")'",
 ]) {
   const { decision, reason } = answer(command, { cwd: onTopic });
   assert.equal(decision, "deny", `a shell-filled git or push word is refused: ${command} (${reason})`);
@@ -618,6 +626,10 @@ for (const command of [
   "git $'pus?'",
   "cat > notes.md <<EOF\nrun git pus? later\nEOF",
   "echo $'a\\'b' && ls g* p*",
+  "cat <<EOF\nit's $(date)\nEOF\nls *",
+  "cat > f <<'EOF'\n$(git pus? origin main)\nEOF",
+  "git -C git status",
+  "[ -f x ] && ls p*",
 ]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
@@ -629,6 +641,8 @@ for (const command of [
   `ls ${"-n * ".repeat(10000)}`,
   `cat > notes.md <<EOF\n${"~".repeat(5000)}\nEOF`,
   `ls ${"-/git ".repeat(20000)}`,
+  `echo hi; ${"git -C ".repeat(20000)}`,
+  `cat ${"<<E ".repeat(2000)}\n${"E\n".repeat(2000)}ls`,
 ]) {
   const started = Date.now();
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command.slice(0, 20)}…`);

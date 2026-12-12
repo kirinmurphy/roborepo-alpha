@@ -75,25 +75,32 @@ The first stall or kill is remembered for the rest of the decision (`stalledGit`
 `decide()`), and later reads inside a repository throw it without running Git; error exits are not
 remembered.
 
-**A push the shell spells.** `classifyCommand` reads a push only when the words are literally `git`
-and `push`. A program word the shell can turn into `git` (`gi?`, zsh `=git`) or a subcommand it can
-turn into `push` (`pus?`, `pu[s]h`, zsh `pu(sh|ll)`, `^pull`) is matched by `mayExpandTo`. Two
-readers use it. `mayPush` counts an unquoted such word as an unread push. `globbedGitPush` reads the
-raw text, because the command readers split a zsh glob group at its parenthesis and drop which part
-of a word was quoted. `unquotedShellText` first takes the quoting away: quoted text stays joined to
-its word with each glob or shell metacharacter turned into a plain `x` (`"pu"[s]h` globs, `'pus?'`
-does not, `'-C'` stays an option), `$'…'` honours its escapes, and a `$(…)` inside double quotes
-stays code. Heredoc bodies are read apart from the code after them, so an apostrophe in a body
-cannot hide that code. The reader then splits commands at newlines, `;`, `&`, `|`,
-command and process substitutions (`$(…)`, `<(…)`, zsh `=(…)`), function definitions, and case
-patterns, and drops a redirect's target (`>log gi? push`, `>'@' gi? push`, `{fd}>log gi? push`). A
-spelled git word counts only as the program or right after a program that runs its arguments
-(`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `flock <file>`, `coproc`, `find -exec`), so
-`ls src/* lib/*` is not a push; a literal `git` counts anywhere except in what an inert program such
-as `echo` prints. Either way the command gets the unread-push refusal. The quick keyword gate in
-`decide` sends a command to the full check when `globbedGitPush` finds one, reading the command as
-written, with each quoted string as a command of its own, and with the quotes deleted, so a script
-string such as `sh -c 'git pus?'` or `sh -c "git 'pu'[s]h"` gets there too. A spelled git word behind a program that is not in `COMMAND_RUNNERS` is not found.
+**A push the shell spells.** `classifyCommand` and `mayPush` read a push only when the words are
+literally `git` and `push`. `globbedGitPush` finds the rest: a program word the shell can turn into
+`git` (`gi?`, zsh `=git`) or a subcommand it can turn into `push` (`pus?`, `pu[s]h`, zsh
+`pu(sh|ll)`, `^pull`), as `mayExpandTo` matches them. It reads the raw text, because the command
+readers split a zsh glob group at its parenthesis and drop which part of a word was quoted.
+
+- `unquotedShellText` takes the quoting away. Quoted text stays joined to its word, with each glob or
+  shell metacharacter turned into a plain `x` (`"pu"[s]h` globs, `'pus?'` does not, `'-C'` stays an
+  option). `$'…'` is decoded (`\x73` is `s`), and a `$(…)` inside double quotes stays code.
+- Heredoc bodies are read apart from the code after them, so an apostrophe in a body cannot hide
+  that code. A body a script reader runs (`sh <<EOF`) is read as code; a body the shell expands is
+  read only for its `$(…)` and backticks.
+- Commands end at newlines, `;`, `&`, `|`, command and process substitutions (`$(…)`, `<(…)`, zsh
+  `=(…)`), function definitions, and case patterns. A redirect's target is not a word (`>log gi?
+  push`, `>'@' gi? push`, `{fd}>log gi? push`).
+- A spelled git word counts only as the program or right after a program that runs its arguments
+  (`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `flock <file>`, `coproc`, `find -exec`), so
+  `ls src/* lib/*` is not a push. A literal `git` counts anywhere except in what an inert program
+  such as `echo` prints. A spelled git word behind a program that is not in `COMMAND_RUNNERS` is not
+  found.
+
+A find gets the unread-push refusal. The quick keyword gate in `decide` sends a command holding a
+glob character or `=` to the full check when `globbedGitPush` finds one, reading it as written, with
+each quoted or parenthesized string as a command of its own, and with the quotes deleted, so a
+script string such as `sh -c 'git pus?'` or `sh -c "git 'pu'[s]h"` gets there too. `scanPushes` runs
+it on nested scripts and on quoted words a script may run (`echo 'gi? push' | sh`).
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is

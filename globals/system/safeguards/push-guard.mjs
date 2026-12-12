@@ -2282,8 +2282,9 @@ function readsHeredocAsData(words) {
 // backtick in the body). Every other body is kept. Quotes, `$(…)`, backticks, and comments are
 // tracked so a `<<` inside a string is not taken for a heredoc, and a body whose closing line never
 // appears is kept. With `skeleton`, every body is dropped except one the shell expands, leaving the
-// commands around them for `mayRunScripts`.
-function withoutHeredocBodies(text, skeleton = false) {
+// commands around them for `mayRunScripts`. With an `expanded` list, every body is dropped but one
+// kept for a script reader (with `skeleton`, none), and each body the shell expands goes on the list.
+function withoutHeredocBodies(text, skeleton = false, expanded = null) {
   let out = ''
   const open = [] // quotes and substitutions still open: ' $' " $( ( `
   let pending = []
@@ -2390,7 +2391,11 @@ function withoutHeredocBodies(text, skeleton = false) {
         if (closing === -1) break // no closing line: keep the rest as it is
         const body = text.slice(i, closing)
         // The shell runs `$(…)` and backticks in a body whose delimiter is unquoted.
-        if (heredoc.kept || (!heredoc.literal && /\$\(|`/.test(body))) out += body
+        const expands = !heredoc.literal && /\$\(|`/.test(body)
+        if (expanded) {
+          if (heredoc.kept) out += body
+          if (expands) expanded.push(body)
+        } else if (heredoc.kept || expands) out += body
         i = closing
       }
       pending = []
@@ -2448,13 +2453,7 @@ const INERT_GIT_SUBCOMMANDS = new Set([
 function mayPush(words, mentionsOnly = false) {
   const p = programIndex(words)
   if (mentionsOnly && INERT_PROGRAMS.has(path.basename(words[p] ?? ''))) return false
-  // A program word the shell can turn into git counts as git: `gi?`, zsh `=git`, also after `xargs`.
-  const literalGit = words.findIndex((word) => path.basename(word) === 'git')
-  const xargs = words.findIndex((word) => path.basename(word) === 'xargs')
-  const xargsRuns = xargs === -1 ? null : xargsProgram(words.slice(xargs + 1))
-  const afterXargs = xargsRuns ? words.length - xargsRuns.args.length - 1 : -1
-  const spelledGit = [p, afterXargs].find((k) => k >= 0 && !words.quoted?.[k] && mayExpandTo(words[k] ?? '', 'git'))
-  const g = literalGit !== -1 ? literalGit : spelledGit ?? -1
+  const g = words.findIndex((word) => path.basename(word) === 'git')
   if (g !== -1) {
     const after = words.slice(g + 1)
     if (words.some((word) => word.startsWith('alias.'))) return true
@@ -2465,9 +2464,6 @@ function mayPush(words, mentionsOnly = false) {
     // message or paths say.
     const stashPush = words[j] === 'stash' && words[j + 1] === 'push'
     if (!stashPush && after.some((word, k) => word === 'push' && !(words[j] === 'stash' && g + 1 + k === j + 1))) return true
-    // A subcommand the shell can turn into push: `pus?`, `pu[s]h`, zsh `pu(sh|ll)`. A word with any quoting
-    // is left to globbedGitPush, which sees which part was quoted (`'pus?'` is text, `"pu"[s]h` a glob).
-    if (words[j] !== 'push' && !words.quoted?.[j] && mayExpandTo(words[j] ?? '', 'push')) return true
     if (after.some((word) => !word.startsWith('-') && word.includes('{') && word.replace(/[{},]/g, '').includes('push'))) return true
     if (/[$`]/.test(words[j] ?? '') || words[j + 1]?.startsWith(JOINED_SUBSTITUTION_PLACEHOLDER)) return true
     if (words.slice(0, g).some((word) => path.basename(word) === 'xargs') && !/^[a-z][a-z0-9-]*$/.test(words[j] ?? '')) return true
@@ -2518,7 +2514,7 @@ function mayExpandTo(word, name) {
 // Programs that run a command named in their arguments (`timeout 5 git …`, `find -exec git …`).
 const COMMAND_RUNNERS = new Set([
   'xargs', 'eval', 'watch', 'timeout', 'stdbuf', 'nohup', 'nice', 'ionice', 'chrt', 'taskset', 'flock',
-  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', 'coproc', '-exec', '-execdir', '-ok', '-okdir',
+  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', 'coproc', 'caffeinate', '-exec', '-execdir', '-ok', '-okdir',
 ])
 // Options that take a value, for any runner. Shared and approximate: `-s` takes a value for
 // `timeout` but not for `sudo`. A miscount only makes the walk treat a word as a runner argument.
@@ -2535,19 +2531,40 @@ const RUNNERS_WITH_ARGUMENT = new Set(['flock', 'taskset', 'coproc'])
 // is dropped from a word that has other text (`pu''sh` reads as `push`).
 const EMPTY_QUOTE = '\u0001'
 
+// The text of an ANSI-C string (`$'…'`) after the shell decodes its escapes: `\x73`, `\163`,
+// `\u0073`, `\cA`, `\n`, and a backslash before any other character.
+function decodeAnsiC(raw) {
+  const named = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' }
+  return raw.replace(/\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|[\s\S])/g, (_, e) => {
+    if (/^[xuU]/.test(e)) return String.fromCodePoint(Math.min(parseInt(e.slice(1), 16), 0x10ffff))
+    if (/^[0-7]/.test(e)) return String.fromCharCode(parseInt(e, 8) & 0xff)
+    if (e[0] === 'c' && e.length === 2) return String.fromCharCode(e.charCodeAt(1) & 0x1f)
+    return named[e] ?? e
+  })
+}
+
 // The text with its quoting taken away the way globbedGitPush reads it. Quoted and escaped text stays
 // joined to its word, with each glob or shell metacharacter in it turned into a plain `x`
 // (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is the text `pusx`; `'-C'` and `'/usr/bin/git'` keep
-// their meaning). `$'…'` honours its backslash escapes, and `$"…"` reads as `"…"`. A `$(…)` or backtick inside double quotes is code, so it is kept
+// their meaning). `$'…'` is decoded as the shell decodes it, and `$"…"` reads as `"…"`. A `$(…)` or backtick inside double quotes is code, so it is kept
 // as code. A `${…}` is kept whole, without its parentheses. Approximate: it is read only for git and
 // push words.
 function unquotedShellText(text) {
-  const reduce = (quoted) => quoted.replace(/[*?[\]{}()^~#|&;<>=!@+$`'"\\\s]/g, 'x')
+  const reduce = (quoted) => quoted.replace(/^=/, 'x').replace(/[*?[\]{}()^~#|&;<>!@+$`'"\\\s]/g, 'x')
   let i = 0
+  // A `${…}` ends at the first `}` outside its own quotes (`${x:-"}"}`).
   const parameter = () => {
-    const close = text.indexOf('}', i)
-    const end = close === -1 ? text.length : close + 1
-    const out = text.slice(i, end).replace(/[()]/g, '')
+    let close = i + 2
+    for (let quote = null; close < text.length; close += 1) {
+      const c = text[close]
+      if (c === '\\') close += 1
+      else if (quote) {
+        if (c === quote) quote = null
+      } else if (c === "'" || c === '"') quote = c
+      else if (c === '}') break
+    }
+    const end = Math.min(close + 1, text.length)
+    const out = text.slice(i, end).replace(/[()'"]/g, '')
     i = end
     return out
   }
@@ -2560,14 +2577,14 @@ function unquotedShellText(text) {
       if (end === '`' && ch === '`') break
       if (end === ')' && ch === ')' && parens === 0) break
       if (ch === '$' && text[i + 1] === "'") {
-        // An ANSI-C string: a backslash escapes the next character, `\'` included.
-        let content = ''
+        // An ANSI-C string ends at the first `'` no backslash escapes; its escapes are decoded.
+        let raw = ''
         i += 2
         while (i < text.length && text[i] !== "'") {
-          content += text[i] === '\\' ? (text[i + 1] ?? '') : text[i]
+          raw += text[i] === '\\' ? text.slice(i, i + 2) : text[i]
           i += text[i] === '\\' ? 2 : 1
         }
-        out += reduce(content) || EMPTY_QUOTE
+        out += reduce(decodeAnsiC(raw)) || EMPTY_QUOTE
         i += 1
       } else if (ch === '$' && text[i + 1] === '"') {
         i += 2
@@ -2644,9 +2661,43 @@ function unquotedShellText(text) {
 //
 // A heredoc body is read apart from the code after it: an apostrophe in a body would otherwise
 // open a quote that hides that code. The code is read without any body, then with the bodies a
-// shell may run kept (`sh <<EOF`).
+// script reader runs (`sh <<EOF`). A body the shell expands is read only for its `$(…)` and
+// backticks, where quotes mean what they do in code; elsewhere in the body they are plain text.
 function globbedGitPush(text) {
-  return globbedGitPushIn(withoutHeredocBodies(text, true)) ?? globbedGitPushIn(withoutHeredocBodies(text))
+  const expanded = []
+  const found = globbedGitPushIn(withoutHeredocBodies(text, true, expanded))
+    ?? globbedGitPushIn(withoutHeredocBodies(text, false, []))
+  if (found) return found
+  for (const body of expanded) {
+    for (const code of bodySubstitutions(body)) {
+      const inner = globbedGitPushIn(code)
+      if (inner) return inner
+    }
+  }
+  return null
+}
+
+// The code inside each `$(…)` and backtick of an expanded heredoc body.
+function bodySubstitutions(body) {
+  const found = []
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] === '$' && body[i + 1] === '(') {
+      let depth = 1
+      let k = i + 2
+      for (; k < body.length && depth > 0; k += 1) {
+        if (body[k] === '(') depth += 1
+        if (body[k] === ')') depth -= 1
+      }
+      found.push(body.slice(i + 2, k - 1))
+      i = k - 1
+    } else if (body[i] === '`') {
+      const close = body.indexOf('`', i + 1)
+      const end = close === -1 ? body.length : close
+      found.push(body.slice(i + 1, end))
+      i = end
+    }
+  }
+  return found
 }
 
 function globbedGitPushIn(text) {
@@ -2681,6 +2732,11 @@ function globbedGitPushIn(text) {
       const end = close === -1 ? plain.length - 1 : close
       word += plain.slice(i, end + 1)
       i = end
+    } else if (ch === '[' && /^[^\s\]]*\]/.test(plain.slice(i + 1, i + 260))) {
+      // A bracket expression is one part of a word, so a `(` or `;` inside it (`[(]`) is text.
+      const close = plain.indexOf(']', i + 2)
+      word += plain.slice(i, close + 1)
+      i = close
     } else if (ch === '(' && depth === 0 && plain[i + 1] === ')' && /^[\w.:-]+$/.test(word)) {
       word = ''
       endCommand() // a function definition, `name()`
@@ -2717,6 +2773,7 @@ function globbedGitPushIn(text) {
       while (words[k]?.startsWith('-')) k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
       const subcommand = words[k] ?? ''
       if (subcommand === 'push' ? !literal : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
+      g = Math.max(g, k - 1) // the git options and their values are not program words
     }
   }
   return null
@@ -2792,7 +2849,12 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
     // (`echo 'git push origin main' | bash`), or code that builds it (`os.system("git push …")`).
     if (!mentionsOnly) {
       for (const word of words) {
-        if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
+        if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) {
+          // As written for a shell script, and with quotes and parentheses blanked for code that
+          // builds one (`os.system("git pus? …")`).
+          if (globbedGitPush(word) || globbedGitPush(word.replace(/[(){},"'`]/g, ' '))) found.pushes += 1
+          scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
+        }
       }
     }
   }
@@ -3026,13 +3088,15 @@ function decide(request, requestContext) {
   // check also reads the text with its commas kept.
   // Every provider's CLI is a keyword, so a second host's commands reach the checks too. A word the
   // shell can turn into `git` or `push` in a git command (`git pus?`, zsh `=git push`) is one as well,
-  // read as written, with each quoted string as a command of its own, and with the quotes deleted;
-  // the last two find one in a script string (`sh -c 'git pus?'`, `sh -c "git 'pu'[s]h"`).
+  // read as written, with each quoted or parenthesized string as a command of its own, and with the
+  // quotes deleted; the last two find one in a script string (`sh -c 'git pus?'`,
+  // `sh -c "git 'pu'[s]h"`, `os.system("git pus?")`). Only a command holding a glob character or `=`
+  // can spell one, so no other pays for the reading.
   if (request.kind !== 'shell' || typeof command !== 'string'
     || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
       || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command)
-      || globbedGitPush(command) || globbedGitPush(command.replace(/['"]/g, ' ; '))
-      || globbedGitPush(command.replace(/['"\\]/g, '')))) return null
+      || (/[*?[(){}^~#=]/.test(command) && (globbedGitPush(command) || globbedGitPush(command.replace(/['"()]/g, ' ; '))
+        || globbedGitPush(command.replace(/['"\\]/g, '')))))) return null
 
   // Every walk reads the command without the heredoc bodies that are plainly data.
   const text = withoutHeredocBodies(command)
@@ -3065,7 +3129,7 @@ function decide(request, requestContext) {
       ? refuseHeredocScript(interpreter, 'its body mentions a push the hook cannot check')
       : refusePush('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
   }
-  const globbed = globbedGitPush(text)
+  const globbed = globbedGitPush(command) // it reads heredoc bodies itself
   if (globbed) result = stricter(result, refusePush(`cannot check this \`git push\`: the shell can turn \`${globbed}\` into one`))
   // The hook reads git's configuration and environment as they are before the command runs.
   if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
