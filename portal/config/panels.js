@@ -560,17 +560,20 @@ export function createRecommendationsDialog() {
   return { ask, refresh };
 }
 
-// A value a package needs once it is on (a case study folder): the setup's `label`, `reason`, and
-// `example` from the enable response or the row. `save(value)` stores it and throws with the reason a
-// value is refused, which stays in the dialog so the person can correct it. Resolves true once a
-// value is saved, false on Skip or close.
+// A folder a package needs once it is on (a case study folder): the setup's `label` and `folder`
+// (its `reason`, and the `suffix` added to the chosen folder) from the enable response or the row.
+// The person picks the folder that holds the package's folders; the preview shows the value Save
+// stores. `save(value)` stores it and throws with the reason a value is refused, which stays in the
+// dialog so the person can correct it. Resolves true once a value is saved, false on Skip or close.
 export function createPackageSetupDialog() {
   const dialogEl = document.getElementById("package-setup-modal");
   const formEl = document.getElementById("package-setup-form");
-  const valueEl = document.getElementById("package-setup-value");
+  const pickerEl = document.getElementById("package-setup-picker");
+  const previewEl = document.getElementById("package-setup-preview");
   const errorEl = document.getElementById("package-setup-error");
   const saveEl = document.getElementById("package-setup-save");
-  let current = null; // { save, settle }
+  let current = null; // { setup, save, settle }
+  let saving = false;
 
   function finish(saved) {
     const settle = current?.settle;
@@ -579,40 +582,77 @@ export function createPackageSetupDialog() {
     settle?.(saved);
   }
 
+  function chosenValue() {
+    return pickerEl.value && !pickerEl.loading ? withSuffix(pickerEl.value, current.setup.folder.suffix) : "";
+  }
+
+  // Save stays off while the picker is opening a folder, so it never stores the one just left.
+  function showChoice() {
+    if (!current) return;
+    const value = chosenValue();
+    previewEl.textContent = value ? `${current.setup.label}: ${value}` : "";
+    saveEl.disabled = saving || !value;
+  }
+
+  pickerEl.addEventListener("loadingchange", showChoice);
   document.getElementById("package-setup-close").addEventListener("click", () => finish(false));
   document.getElementById("package-setup-skip").addEventListener("click", () => finish(false));
   dialogEl.addEventListener("cancel", () => finish(false));
   portalWireBackdropClose(dialogEl, () => finish(false));
   formEl.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!current || saveEl.disabled) return;
+    const value = current && !saveEl.disabled ? chosenValue() : "";
+    if (!value) return;
+    saving = true;
     saveEl.disabled = true;
     errorEl.hidden = true;
     try {
-      await current.save(valueEl.value);
+      await current.save(value);
       finish(true);
     } catch (error) {
       errorEl.textContent = error.message;
       errorEl.hidden = false;
     } finally {
-      saveEl.disabled = false;
+      saving = false;
+      showChoice();
     }
   });
 
   function ask(setup, { value = null, save }) {
     finish(false);
     document.getElementById("package-setup-title").textContent = value ? `Change ${setup.label}` : `Set ${setup.label}`;
-    document.getElementById("package-setup-reason").textContent = setup.reason;
-    document.getElementById("package-setup-label").textContent = setup.label;
-    valueEl.placeholder = setup.example;
-    valueEl.value = value || "";
+    document.getElementById("package-setup-reason").textContent = setup.folder.reason;
     errorEl.hidden = true;
     return new Promise((settle) => {
-      current = { save, settle };
+      current = { setup, save, settle };
+      showChoice();
       dialogEl.showModal();
-      valueEl.focus();
+      void openAt(value ? folderAbove(value, setup.folder.suffix) : "~");
     });
   }
 
+  // A saved folder that is gone leaves the picker on its error; home gives the person a place to start.
+  async function openAt(start) {
+    await pickerEl.open(start);
+    if (!pickerEl.value && start !== "~") await pickerEl.open("~");
+  }
+
   return { ask };
+}
+
+// The chosen folder with `suffix` as a folder inside it, in the folder's own separator (the server
+// gives Windows paths with `\`).
+function withSuffix(folder, suffix) {
+  const separator = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
+  return `${folder.replace(/[\\/]+$/, "")}${separator}${suffix}`;
+}
+
+// The folder a saved value keeps its package's folders in: the part before `suffix`, without a
+// partial name (`~/notes/cs-{repo}` is in `~/notes`). A value without `suffix` is itself that folder.
+function folderAbove(value, suffix) {
+  const at = value.indexOf(suffix);
+  if (at < 0) return value;
+  const head = value.slice(0, at);
+  const cut = Math.max(head.lastIndexOf("/"), head.lastIndexOf("\\"));
+  return cut === 0 ? head.slice(0, 1) : head.slice(0, cut);
 }

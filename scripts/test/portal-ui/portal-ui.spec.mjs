@@ -609,7 +609,7 @@ test.describe("Agents page", () => {
       .find((item) => item.toggle === "package" && !item.active && !["case-study-pack", "telemetry"].includes(item.id));
     expect(rowOf(snapshot)?.setup?.id, "the case-study row carries its setup").toBe("case-study-folder");
     expect(parentRow, "fixture needs another disabled package").toBeTruthy();
-    const setup = { id: "case-study-folder", packageId: "case-study-pack", label: rowOf(snapshot).setup.label, reason: rowOf(snapshot).setup.reason, example: rowOf(snapshot).setup.example, command: rowOf(snapshot).setup.command };
+    const setup = { id: "case-study-folder", packageId: "case-study-pack", label: rowOf(snapshot).setup.label, reason: rowOf(snapshot).setup.reason, example: rowOf(snapshot).setup.example, command: rowOf(snapshot).setup.command, folder: rowOf(snapshot).setup.folder };
     Object.assign(rowOf(snapshot), { active: false, selection: "off" });
     let current = structuredClone(snapshot);
     const withCaseStudy = (on, value = null) => {
@@ -634,10 +634,23 @@ test.describe("Agents page", () => {
     await page.route("**/api/case-study/settings", (route) => {
       const { destination } = route.request().postDataJSON();
       saves.push(destination);
-      if (!destination.startsWith("~/")) return route.fulfill({ status: 400, json: { error: "The case study folder must be an absolute path or start with ~/" } });
+      if (destination === "/home/me/{repo}") return route.fulfill({ status: 400, json: { error: "Choose a folder other than your home folder" } });
       folder = destination;
       current = withCaseStudy(true, folder);
       return route.fulfill({ json: { ok: true, destination } });
+    });
+    // A home folder holding one folder, `notes`; the operating system's folder window is unavailable.
+    const listing = (target) => ({
+      path: target, display: target.replace("/home/me", "~"), home: "/home/me",
+      parent: target === "/home/me" ? "/home" : "/home/me", truncated: false,
+      crumbs: [{ name: "~", path: "/home/me" }, ...(target === "/home/me" ? [] : [{ name: "notes", path: target }])],
+      folders: target === "/home/me" ? [{ name: "notes", path: "/home/me/notes", git: false }] : [],
+    });
+    await page.route("**/api/folders/native", (route) => route.fulfill({ json: { available: false } }));
+    await page.route(/\/api\/folders\?/, (route) => {
+      const asked = new URL(route.request().url()).searchParams.get("path");
+      const target = asked === "~" ? "/home/me" : asked.replace(/^~/, "/home/me");
+      route.fulfill({ json: listing(target) });
     });
 
     await page.goto("/agents");
@@ -653,20 +666,27 @@ test.describe("Agents page", () => {
     expect(saves).toEqual([]);
     await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: not set`);
 
-    // Set: a refused folder keeps the dialog open with its reason; a valid one closes it and the row shows it.
+    // Set: the picker starts at home and the preview shows the folder Save stores, with {repo} added.
+    // A refused folder keeps the dialog open with its reason; a valid one closes it and the row shows it.
     await caseStudyRow.getByRole("button", { name: `Set ${setup.label}` }).click();
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("textbox").fill("notes/{repo}");
+    const picker = dialog.locator("folder-picker");
+    await expect(picker.locator("[aria-current=location]")).toHaveText("~");
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/{repo}`);
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(dialog.locator("#package-setup-error")).toContainText("absolute path");
+    await expect(dialog.locator("#package-setup-error")).toHaveText("Choose a folder other than your home folder");
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("textbox").fill("~/notes/{repo}");
+    await picker.getByRole("button", { name: "notes" }).click();
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).not.toBeVisible();
-    expect(saves).toEqual(["notes/{repo}", "~/notes/{repo}"]);
-    await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: ~/notes/{repo}`);
+    expect(saves).toEqual(["/home/me/{repo}", "/home/me/notes/{repo}"]);
+    await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
+
+    // Change opens the picker at the folder above {repo}.
     await caseStudyRow.getByRole("button", { name: `Change ${setup.label}` }).click();
-    await expect(dialog.getByRole("textbox")).toHaveValue("~/notes/{repo}");
+    await expect(picker.locator("[aria-current=location]")).toHaveText("notes");
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
     await dialog.getByRole("button", { name: "Skip" }).click();
 
     // Turned on from another package's recommendations, the folder is asked for once that dialog closes.

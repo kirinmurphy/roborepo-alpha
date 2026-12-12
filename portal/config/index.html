@@ -78,9 +78,10 @@
         <button type="button" data-btn="secondary" id="recommendations-done">No Thanks</button>
       </div>
     </dialog>
-    <!-- Asks for a value a package needs once it is on (today only the case study folder): after an
-         enable that reports the setup still to do, and from the row's Change action. Skip leaves the
-         package on without it; a refused value shows its reason in the error line. -->
+    <!-- Asks for a folder a package needs once it is on (today only the case study folder): after an
+         enable that reports the setup still to do, and from the row's Change action. The person
+         picks a folder; the preview shows the value Save stores. Skip leaves the package on without
+         it; a refused value shows its reason in the error line. -->
     <dialog id="package-setup-modal" class="portal-dialog" aria-labelledby="package-setup-title" data-dialog-size="md">
       <form method="dialog" id="package-setup-form">
         <div class="modal-head">
@@ -91,10 +92,11 @@
         </div>
         <div class="modal-body add-source-body">
           <p class="add-source-note" id="package-setup-reason"></p>
-          <label class="add-source-field">
-            <span id="package-setup-label"></span>
-            <input type="text" id="package-setup-value" name="value" autocomplete="off" spellcheck="false" />
-          </label>
+          <div class="add-source-field">
+            <span id="package-setup-picker-label">Folder</span>
+            <folder-picker id="package-setup-picker" aria-labelledby="package-setup-picker-label"></folder-picker>
+          </div>
+          <p class="package-setup-preview" id="package-setup-preview" role="status"></p>
           <p class="package-action-error" id="package-setup-error" role="alert" hidden></p>
         </div>
         <div class="modal-footer">

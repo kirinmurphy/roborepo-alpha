@@ -376,15 +376,21 @@ The panel renders these sections:
 ### Case study folder
 
 Turning on the case-study package (`/case-study`) while no case study folder is set opens a dialog
-that asks for one: the folder `/plan-close` saves case studies in, where `{repo}` becomes each
-repo's name. It opens after the row's own switch, after a **Select All** that turned the package on,
-and, when the package was switched on inside another package's recommendations dialog, once that
-dialog closes. **Save** stores the folder; a relative path, or one whose folder above `{repo}` does
-not exist, is refused with its reason in the dialog. **Skip** leaves the package on with no folder,
-and the next time it turns on the dialog asks again.
+that asks for one: the folder `/plan-close` saves case studies in. It opens after the row's own
+switch, after a **Select All** that turned the package on, and, when the package was switched on
+inside another package's recommendations dialog, once that dialog closes.
+
+The dialog holds the same folder picker that adds repos in Settings, starting at your home folder,
+with **Browse…** for your computer's own folder window where the portal's machine can show one. Pick
+the folder that holds your case studies; each repo gets its own folder inside, so the dialog shows
+the folder **Save** stores with `/{repo}` added (`{repo}` becomes each repo's name). A folder the
+service refuses keeps the dialog open with the reason. **Skip** leaves the package on with no
+folder, and the next time it turns on the dialog asks again. The terminal asks for a typed path
+instead; see `roborepo package enable`.
 
 While the package is on, its row shows `Case study folder:` and the folder, or `not set`, with
-**Change** (or **Set**), which opens the same dialog. The dialog sets the default folder only; one
+**Change** (or **Set**), which opens the same dialog at the folder above `{repo}` in the current
+value. The dialog sets the default folder only; one
 repo's own folder is set with `roborepo case-study config --repo`. The dialog writes through the
 portal's own token-checked route, the same trust as this page's permission changes, so it does not
 raise the prompt that `case-study config` raises for an agent.

@@ -14,6 +14,12 @@ const SETUPS = {
     question: "Case study folder (blank to skip): ",
     reason: "Closing a plan marked for a case study saves its article here. {repo} becomes each repo's name.",
     example: "~/notes/case-studies/{repo}",
+    // The portal asks with a folder picker: the person picks the folder that holds the case
+    // studies, and the stored value is that folder with `suffix` added.
+    folder: {
+      suffix: "{repo}",
+      reason: "Closing a plan marked for a case study saves its article here. Choose the folder that holds them: each repo gets its own folder inside, named after the repo.",
+    },
     command: 'roborepo case-study config --destination "<folder>/{repo}"',
     current: (stateRoot) => readSettings(stateRoot).destination ?? null,
     save: (stateRoot, value, home) => setDefaultDestination(stateRoot, value, { home }).destination,
@@ -23,7 +29,7 @@ const SETUPS = {
 export const PACKAGE_SETUP_IDS = Object.freeze(Object.keys(SETUPS));
 
 // The setups still to do among `packageIds`, one entry per setup id:
-// [{ id, packageId, label, reason, example, command }].
+// [{ id, packageId, label, reason, example, command, folder }].
 export function pendingPackageSetups(catalog, packageIds, { stateRoot = STATE_ROOT } = {}) {
   const pending = [];
   for (const packageId of packageIds) {
@@ -101,6 +107,6 @@ function isPending(id, stateRoot) {
 }
 
 function describe(id, packageId) {
-  const { label, reason, example, command } = SETUPS[id];
-  return { id, packageId, label, reason, example, command };
+  const { label, reason, example, command, folder = null } = SETUPS[id];
+  return { id, packageId, label, reason, example, command, folder };
 }
