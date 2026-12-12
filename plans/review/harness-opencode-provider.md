@@ -1,6 +1,6 @@
 ---
 id: 8tmvbh4c
-next_action: /plan-review continues: Validator pass and CI at 8c7422db, then the owner's approval
+next_action: /plan-review continues: CI at 0183a9a9, then the owner's approval
 case_study: write
 blocked_by: []
 depends_on: ["cngtkkqx"]
@@ -658,6 +658,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 - [x] Review pass 12 (8c8c180a): the repo root's location was resolved from its name once, so swapping the repo folder with a link to another git repo widened "inside the repo" (3 leaks in 80,000 reads) — fixed in review (4e56c7e6): the child enters the repo folder once, follows links by hand refusing any that lead out, and opens relative to that folder with the system confirming no link was swapped in; a file must have exactly one name on disk
 - [x] Review pass 13 (4e56c7e6): swapping the repo folder for a link before the child entered it made the child read another folder while the secret globs tested the repo's old name (32 leaks in 40,000 calls); an absolute in-repo link written with another spelling of the repo path was refused — fixed in review (a95a1f98): after entering, the child's location from the system must be the repo's and hold `.git`, and the globs test that location; other spellings are followed again
 - [x] Review pass 15 (633d01e6): `main`'s new `/dumb-it-down` command (#160) was rendered for Claude and Codex only, the one command package without OpenCode — fixed in review (fe6bbc2c): OpenCode added to its harnesses and the command rendered
+- [x] Review pass 16 (8c7422db): an assistant message OpenCode has written before its call finishes, tokens still zero, counted as a model call and set the context size to 0 mid-turn — fixed in review (0183a9a9): a message counts only once its input size is above zero
 - [x] Uninstall treated a command's argument list as a set, so a person's reordered or repeated arguments came back wrong — fixed in review (1d057929)
 - [x] Uninstall reset an OpenCode service switch the person changed after install — fixed in review (ab2f899c)
 - [x] The refusal of a commented `opencode.json` did not say the safeguards are then off — fixed in review (16926d64)
@@ -665,6 +666,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 ### Verification
 
+- Review: Validator pass 16 at 8c7422db reported 1 actionable finding and 1 note (ordering by rowid, kept: OpenCode updates messages in place); at 0183a9a9, opencode-provider, telemetry-capture-v3, telemetry-correctness, and telemetry-token-report pass (fresh-context subagent)
 - Review: a real `opencode run` on `opencode/big-pickle` in a throwaway home (one `echo hello` shell call) parsed at 8c7422db → 2 model calls, context 5,043 tokens (179 input + 4,864 cache reads on the latest call), tools `{Bash: 1}` (before: no tools); opencode-provider, telemetry-capture-v3, telemetry-correctness, telemetry-token-report, the other OpenCode and safeguard checks, prose, and doctor pass (the earlier local timeouts did not recur once the machine's load fell to about 4)
 - Base merge: `main` (0df0a4c1, #161, portal and worktree listing only) merged at 465010e5 with no conflicts; regenerated permissions and commands unchanged; the pre-push doctor passed (104 checks)
 - CI: green at fe6bbc2c (ubuntu, macos, windows-installer); 465010e5 adds only that clean merge
