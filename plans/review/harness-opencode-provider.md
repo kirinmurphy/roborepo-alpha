@@ -681,6 +681,7 @@ The probes also confirmed that `permission.evaluate`'s `source.id` matches the c
 
 - Absorbing commit: 6d084f0e44a47939f6f8e9b20a867caec7343708
 - Close, 2026-12-12: local `main` already held `origin/main` at 6d084f0e; `roborepo delivery post-merge` ran `roborepo update` (exit 0, nothing changed); approval fresh (the branch tip is the approved 964b5d93); `roborepo plans landed` → landed, absorbed by 6d084f0e
+- CI: green on `main` at 6d084f0e (ubuntu, macos, windows-installer; run 49010122805)
 - Close: on `main` at 6d084f0e, opencode-provider, opencode-plugin, opencode-lifecycle, opencode-secret-files, safeguard-bridge, safeguard-floor, and uninstall-leaves-nothing checks pass (opencode-secret-files skips its real-shell part on macOS; CI's Linux job covers it)
 - Close: docs of record checked against the landed code: supported-harnesses guide, harness-provider-interface, hooks-internals. The guide still called the `claude-agent` route unverified; fixed in pull request #163 once the post-merge check passed
 - Approval: the owner replied "Approve 964b5d93" in the review session, 2026-12-12
