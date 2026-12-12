@@ -97,7 +97,7 @@ export function enablePackageCommand(rest, { prompter = null } = {}) {
       await offerRecommendations(result, changed, ask);
       // A dry run enabled nothing, so it has nothing to set up. A partly blocked enable still asks:
       // result.setup lists only packages that did turn on.
-      if (!dryRun) await askPackageSetups(result.setup, { prompter: ask });
+      if (!dryRun) await askPackageSetups(result.setup, loadPackageCatalog(), { prompter: ask });
       return result;
     } finally {
       if (ask !== prompter) ask?.close();

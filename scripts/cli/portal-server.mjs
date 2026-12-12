@@ -8,7 +8,7 @@ import { runWithWriteActor } from "./write-log.mjs";
 import { send } from "./portal-routes-http.mjs";
 import { dispatchRoutes, matchSegments, validateRouteTables } from "./portal-router.mjs";
 import { configRoutes } from "./portal-routes-config.mjs";
-import { caseStudyRoutes } from "./portal-routes-case-study.mjs";
+import { packageSetupRoutes } from "./portal-routes-package-setup.mjs";
 import { packagesRoutes } from "./portal-routes-packages.mjs";
 import { maintenanceRoutes } from "./portal-routes-maintenance.mjs";
 import { plansRoutes } from "./portal-routes-plans.mjs";
@@ -26,7 +26,7 @@ import { handleMetadataAsset } from "./portal-routes-metadata.mjs";
 // this array instead of hand-maintained, since nothing routes outside it.
 const API_ROUTE_TABLES = [
   configRoutes,
-  caseStudyRoutes,
+  packageSetupRoutes,
   packagesRoutes,
   maintenanceRoutes,
   plansRoutes,

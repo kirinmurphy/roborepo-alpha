@@ -1756,14 +1756,32 @@ option-dropdown {
   font-size: inherit;
 }
 
-/* Folder picker (folder-picker.js): the path as segments with Up, the folders inside as rows, and
- * a hidden-folders switch. The folder being viewed is the one chosen. */
+/* Folder picker (folder-picker.js): with the system's folder window, the chosen folder and Choose
+ * Folder…; browsing in the page, the path as segments with Up, the folders inside as rows, and a
+ * hidden-folders switch, where the folder being viewed is the one chosen. */
 .folder-picker {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
   min-width: 0;
 }
+.folder-picker-native[hidden],
+.folder-picker-nav[hidden],
+.folder-picker-list[hidden],
+.folder-picker-hidden[hidden] { display: none; }
+.folder-picker-native {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.folder-picker-chosen {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+.folder-picker-choose { margin-left: auto; }
 .folder-picker-nav {
   display: flex;
   align-items: center;
@@ -1771,7 +1789,7 @@ option-dropdown {
   min-width: 0;
 }
 .folder-picker-up,
-.folder-picker-browse {
+.folder-picker-choose {
   flex: none;
   padding: var(--space-3xs) var(--space-sm);
   border: 1px solid var(--btn-secondary-line);
@@ -1781,9 +1799,8 @@ option-dropdown {
   font-size: var(--text-xs);
   cursor: pointer;
 }
-.folder-picker-browse { margin-left: auto; }
 .folder-picker-up:hover:not(:disabled),
-.folder-picker-browse:hover:not(:disabled) { background: var(--btn-secondary-hover-bg); }
+.folder-picker-choose:hover:not(:disabled) { background: var(--btn-secondary-hover-bg); }
 .folder-picker-crumbs {
   display: flex;
   flex-wrap: wrap;

@@ -4,7 +4,7 @@
 // panel-factory (like createInfoModal in plans/panels.js), not a custom element: the modal is a
 // page singleton referenced by id, never declaratively instantiated or cloned.
 
-import { chooseFolderNatively, nativeDialogAvailable } from "/portal/shared/folder-picker.js";
+import "/portal/shared/folder-picker.js";
 import { portalWireBackdropClose } from "/portal/shared/api.js";
 import { renderMermaidBlocks } from "/portal/shared/markdown-mermaid.js";
 import * as api from "./api.js";
@@ -391,6 +391,8 @@ export function createWorkspaceMoveDialog() {
     submitEl.disabled = true;
     previewEl.classList.remove("error");
     previewEl.textContent = "";
+    // A folder window cancelled before any folder was chosen leaves nothing to describe.
+    if (!pickerEl.value) return;
     try {
       const plan = await api.previewWorkspaceMove(pickerEl.value);
       if (current !== preview) return;
@@ -427,8 +429,8 @@ export function createWorkspaceMoveDialog() {
     return new Promise((resolve) => {
       settle = resolve;
       dialogEl.showModal();
-      // The picker keeps its folder between opens; opening it again describes it again.
-      pickerEl.open(pickerEl.value || "~");
+      // The picker keeps its folder between opens; choosing again starts from it.
+      pickerEl.choose(pickerEl.value || "~");
     });
   }
 
@@ -560,26 +562,20 @@ export function createRecommendationsDialog() {
   return { ask, refresh };
 }
 
-// A folder a package needs once it is on (a case study folder): the setup's `label` and `folder`
-// (its `reason`, and the `suffix` added to the chosen folder) from the enable response or the row.
-// The person picks the folder that holds the package's folders: in the operating system's own
-// folder window, which opens with the dialog where the portal's machine can show one, or else in the
-// in-page picker. The preview shows the value Save stores. `save(value)` stores it and throws with
-// the reason a value is refused, which stays in the dialog so the person can correct it. Resolves
-// true once a value is saved, false on Skip or close.
+// A folder a package's setup asks for once it is on (from the enable response or the row): its
+// `label`, `reason`, and the `suffix` added to the chosen folder (`{repo}` for the case study
+// folder). The person picks the folder that holds the package's folders; the picker opens the
+// system's folder window at once where it can. The preview shows the value Save stores.
+// `save(value)` stores it and throws with the reason a value is refused, which stays in the dialog
+// so the person can correct it. Resolves true once a value is saved, false on Skip or close.
 export function createPackageSetupDialog() {
   const dialogEl = document.getElementById("package-setup-modal");
   const formEl = document.getElementById("package-setup-form");
-  const nativeEl = document.getElementById("package-setup-native");
-  const chooseEl = document.getElementById("package-setup-choose");
-  const browseEl = document.getElementById("package-setup-browse");
   const pickerEl = document.getElementById("package-setup-picker");
   const previewEl = document.getElementById("package-setup-preview");
   const errorEl = document.getElementById("package-setup-error");
   const saveEl = document.getElementById("package-setup-save");
-  // { setup, save, settle, start, native, folder, choosing }: `native` while the folder window is the
-  // way to choose; `folder` is the one chosen there; `choosing` while that window is open.
-  let current = null;
+  let current = null; // { setup, save, settle }
   let saving = false;
 
   function finish(saved) {
@@ -590,57 +586,19 @@ export function createPackageSetupDialog() {
   }
 
   function chosenValue() {
-    if (!current) return "";
-    const folder = current.native
-      ? (current.choosing ? null : current.folder)
-      : (pickerEl.loading ? null : pickerEl.value);
-    return folder ? withSuffix(folder, current.setup.folder.suffix) : "";
+    return current && pickerEl.value && !pickerEl.loading ? withSuffix(pickerEl.value, current.setup.suffix) : "";
   }
 
   // Save stays off while a folder is being chosen or opened, so it never stores the one just left.
   function showChoice() {
     if (!current) return;
     const value = chosenValue();
-    previewEl.textContent = current.choosing
-      ? "Choose a folder in the window that opened."
-      : value ? `${current.setup.label}: ${value}` : "";
+    previewEl.textContent = value ? `${current.setup.label}: ${value}` : "";
     saveEl.disabled = saving || !value;
-    chooseEl.disabled = current.choosing;
-    chooseEl.textContent = current.folder ? "Choose Another Folder…" : "Choose Folder…";
   }
 
-  function showMode(native) {
-    current.native = native;
-    nativeEl.hidden = !native;
-    browseEl.hidden = native;
-    showChoice();
-  }
-
-  // The window opens on the portal's machine, usually in front of this browser. Cancel keeps the
-  // folder chosen before; a window that can't open hands the choice to the in-page picker.
-  async function chooseNatively(start) {
-    const asking = current;
-    asking.choosing = true;
-    errorEl.hidden = true;
-    showChoice();
-    try {
-      const folder = await chooseFolderNatively(start);
-      if (current !== asking) return;
-      if (folder) asking.folder = folder;
-    } catch (error) {
-      if (current !== asking) return;
-      asking.choosing = false;
-      errorEl.textContent = error.message;
-      errorEl.hidden = false;
-      showMode(false);
-      return void openAt(start);
-    }
-    asking.choosing = false;
-    showChoice();
-  }
-
-  chooseEl.addEventListener("click", () => current && !current.choosing && chooseNatively(current.folder || current.start));
   pickerEl.addEventListener("loadingchange", showChoice);
+  pickerEl.addEventListener("change", showChoice);
   document.getElementById("package-setup-close").addEventListener("click", () => finish(false));
   document.getElementById("package-setup-skip").addEventListener("click", () => finish(false));
   dialogEl.addEventListener("cancel", () => finish(false));
@@ -664,34 +622,33 @@ export function createPackageSetupDialog() {
     }
   });
 
-  async function ask(setup, { value = null, save }) {
+  function ask(setup, { value = null, save }) {
     finish(false);
-    const native = await nativeDialogAvailable();
     document.getElementById("package-setup-title").textContent = value ? `Change ${setup.label}` : `Set ${setup.label}`;
-    document.getElementById("package-setup-reason").textContent = setup.folder.reason;
+    document.getElementById("package-setup-reason").textContent = setup.reason;
     errorEl.hidden = true;
-    const start = value ? folderAbove(value, setup.folder.suffix) : "~";
+    // The picker keeps its folder between dialogs; this one starts with none chosen.
+    pickerEl.clear();
     return new Promise((settle) => {
-      current = { setup, save, settle, start, native, folder: null, choosing: false };
-      showMode(native);
+      current = { setup, save, settle };
+      showChoice();
       dialogEl.showModal();
-      if (native) void chooseNatively(start);
-      else void openAt(start);
+      void chooseFrom(value ? folderAbove(value, setup.suffix) : "~");
     });
   }
 
-  // A saved folder that is gone would leave the picker on the folder an earlier dialog chose; home
-  // gives the person a place to start.
-  async function openAt(start) {
-    if ((await pickerEl.open(start)) === false && start !== "~") await pickerEl.open("~");
+  // A saved folder that is gone can't be browsed from; home gives the person a place to start.
+  async function chooseFrom(start) {
+    if ((await pickerEl.choose(start)) === false && !pickerEl.value && start !== "~") await pickerEl.open("~");
   }
 
   return { ask };
 }
 
 // The chosen folder with `suffix` as a folder inside it, in the folder's own separator (the server
-// gives Windows paths with `\`).
+// gives Windows paths with `\`). A setup without `suffix` stores the folder itself.
 function withSuffix(folder, suffix) {
+  if (!suffix) return folder;
   const separator = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
   return `${folder.replace(/[\\/]+$/, "")}${separator}${suffix}`;
 }
@@ -699,7 +656,7 @@ function withSuffix(folder, suffix) {
 // The folder a saved value keeps its package's folders in: the part before `suffix`, without a
 // partial name (`~/notes/cs-{repo}` is in `~/notes`). A value without `suffix` is itself that folder.
 function folderAbove(value, suffix) {
-  const at = value.indexOf(suffix);
+  const at = suffix ? value.indexOf(suffix) : -1;
   if (at < 0) return value;
   const head = value.slice(0, at);
   const cut = Math.max(head.lastIndexOf("/"), head.lastIndexOf("\\"));

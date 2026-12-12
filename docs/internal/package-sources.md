@@ -95,10 +95,15 @@ by RoboRepo.
 Validation (skill and command claims, `requires` edges) runs on the resolved set, so a package that
 would claim another package's skill is refused at install time (see The package service).
 
-The manifest's `setup` field is accepted only from the `builtin` source, and only with an id that
-`scripts/cli/package-setup.mjs` implements (`case-study-folder`). A setup is code that writes the
-user's own settings when the package turns on, so a workspace or Git package that declares one is
-refused like any other invalid manifest.
+The manifest's `setup` field describes what a package asks for when it turns on: its `kind` (today
+only `folder`), the words a person reads (`label`, `reason`, `example`, and the `command` printed
+where nothing can ask), an optional `suffix` added inside the chosen folder, and the `setting` the
+answer is stored in. The terminal, the portal, and the package engine read only these fields. A
+setting is code: the feature that uses it registers how its value is read, checked, and stored in
+`scripts/cli/package-setup.mjs` (today `case-study.destination`), and a manifest may name only a
+registered one. A setting writes the user's own configuration, so `setup` is accepted only from
+the `builtin` source; a workspace or Git package that declares one is refused like any other
+invalid manifest.
 
 A collection derived from a source (two or more Agent Skills folders in one repo) is computed from
 the source's files when the source is refreshed and carried on each member as

@@ -79,11 +79,10 @@
       </div>
     </dialog>
     <!-- Asks for a folder a package needs once it is on (today only the case study folder): after an
-         enable that reports the setup still to do, and from the row's Change action. Where the
-         portal's machine can show one, the operating system's folder window opens as the dialog
-         does, and Choose Folder… opens it again; elsewhere the in-page picker browses instead. The
-         preview shows the value Save stores. Skip leaves the package on without it; a refused value
-         shows its reason in the error line. -->
+         enable that reports the setup still to do, and from the row's Change action. The folder
+         picker opens the system's folder window as the dialog opens, where it can. The preview
+         shows the value Save stores. Skip leaves the package on without it; a refused value shows
+         its reason in the error line. -->
     <dialog id="package-setup-modal" class="portal-dialog" aria-labelledby="package-setup-title" data-dialog-size="md">
       <form method="dialog" id="package-setup-form">
         <div class="modal-head">
@@ -94,10 +93,7 @@
         </div>
         <div class="modal-body add-source-body">
           <p class="add-source-note" id="package-setup-reason"></p>
-          <div id="package-setup-native" hidden>
-            <button type="button" data-btn="secondary" id="package-setup-choose">Choose Folder…</button>
-          </div>
-          <div class="add-source-field" id="package-setup-browse" hidden>
+          <div class="add-source-field">
             <span id="package-setup-picker-label">Folder</span>
             <folder-picker id="package-setup-picker" aria-labelledby="package-setup-picker-label"></folder-picker>
           </div>

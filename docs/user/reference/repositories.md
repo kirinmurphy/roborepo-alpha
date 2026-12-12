@@ -84,9 +84,10 @@ temporary folder while it runs.
    repository**, whatever found it. A quiet `Found by:` line explains the sources, for example
    `Found by: auto-discovery, ~/projects`. Ignored repositories sit in a collapsed **Ignored** group,
    each with **Restore**.
-3. **Add a folder to find more repos** — a folder picker that opens at your home folder; the
-   folder in view is the one added. **Browse…** opens your computer's own folder window instead,
-   where the portal can show one. Then each added folder with its state, kind, repository
+3. **Add a folder to find more repos** — a folder picker. Where the portal can show one, your
+   computer's own folder window opens at once, at your home folder the first time; **Choose
+   Another Folder…** opens it again. Where it can't, the picker browses in the page from your
+   home folder, and the folder in view is the one added. Then each added folder with its state, kind, repository
    count, and **Refresh**, **Disable**, and **Remove**. **How folder scanning works** explains the
    walk.
 

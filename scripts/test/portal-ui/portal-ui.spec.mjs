@@ -607,9 +607,9 @@ test.describe("Agents page", () => {
     const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
     const parentRow = snapshot.behaviorView.flatMap((section) => section.items || [])
       .find((item) => item.toggle === "package" && !item.active && !["case-study-pack", "telemetry"].includes(item.id));
-    expect(rowOf(snapshot)?.setup?.id, "the case-study row carries its setup").toBe("case-study-folder");
+    expect(rowOf(snapshot)?.setup?.id, "the case-study row carries its setup").toBe("case-study.destination");
     expect(parentRow, "fixture needs another disabled package").toBeTruthy();
-    const setup = { id: "case-study-folder", packageId: "case-study-pack", label: rowOf(snapshot).setup.label, reason: rowOf(snapshot).setup.reason, example: rowOf(snapshot).setup.example, command: rowOf(snapshot).setup.command, folder: rowOf(snapshot).setup.folder };
+    const { value: _value, problem: _problem, ...setup } = rowOf(snapshot).setup;
     Object.assign(rowOf(snapshot), { active: false, selection: "off" });
     let current = structuredClone(snapshot);
     const withCaseStudy = (on, value = null) => {
@@ -631,14 +631,15 @@ test.describe("Agents page", () => {
         setup: caseStudy && change.enabled && folder === null ? [setup] : [],
       } });
     });
-    await page.route("**/api/case-study/settings", (route) => {
-      const { destination } = route.request().postDataJSON();
+    await page.route("**/api/config/packages/setup", (route) => {
+      const { packageId, value: destination } = route.request().postDataJSON();
+      expect(packageId).toBe("case-study-pack");
       saves.push(destination);
       // `drafts` was removed after the picker listed it: the server refuses it as it does any missing folder.
       if (destination === "/home/me/drafts/{repo}") return route.fulfill({ status: 400, json: { error: "The folder /home/me/drafts does not exist" } });
       folder = destination;
       current = withCaseStudy(true, folder);
-      return route.fulfill({ json: { ok: true, destination } });
+      return route.fulfill({ json: { ok: true, value: destination } });
     });
     // A home folder holding `drafts` and `notes`; the operating system's folder window is unavailable.
     const listing = (target) => {
@@ -737,7 +738,7 @@ test.describe("Agents page", () => {
     await expect(dialog).not.toBeVisible();
   });
 
-  test("the case study folder dialog opens the system's folder window first, and browses in the page when it can't", async ({ page }) => {
+  test("the case study folder dialog's picker opens the system's folder window first, and browses in the page when it can't", async ({ page }) => {
     const snapshot = await (await page.request.get("/api/config")).json();
     const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
     const label = rowOf(snapshot).setup.label;
@@ -757,11 +758,12 @@ test.describe("Agents page", () => {
       { status: 500, json: { error: "The folder window didn't open: no display" } },
     ];
     await page.route("**/api/config", (route) => route.fulfill({ json: current }));
-    await page.route("**/api/case-study/settings", (route) => {
-      const { destination } = route.request().postDataJSON();
+    await page.route("**/api/config/packages/setup", (route) => {
+      const { packageId, value: destination } = route.request().postDataJSON();
+      expect(packageId).toBe("case-study-pack");
       saves.push(destination);
       current = withFolder(destination);
-      return route.fulfill({ json: { ok: true, destination } });
+      return route.fulfill({ json: { ok: true, value: destination } });
     });
     await page.route("**/api/folders/native", (route) => {
       if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
@@ -776,31 +778,35 @@ test.describe("Agents page", () => {
     await page.goto("/agents");
     const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
     const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
     const preview = dialog.locator("#package-setup-preview");
 
-    // Set opens the window at once, with no in-page picker; a cancel leaves nothing to save.
+    // Set opens the window at once and shows no in-page browsing; a cancel leaves nothing to save.
     await row.getByRole("button", { name: `Set ${label}` }).click();
     await expect(dialog).toBeVisible();
     await expect.poll(() => windowStarts).toEqual(["~"]);
-    await expect(dialog.locator("folder-picker")).toBeHidden();
-    await expect(dialog.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
+    await expect(picker.getByRole("button", { name: "Up one folder" })).toBeHidden();
+    await expect(picker.getByRole("list", { name: "Folders" })).toBeHidden();
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(picker.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
     await expect(preview).toHaveText("");
     await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
 
-    // Choose Folder… opens it again; the folder chosen there is previewed with {repo} and saved.
-    await dialog.getByRole("button", { name: "Choose Folder…" }).click();
+    // Choose Folder… opens it again; the folder chosen there is shown, previewed with {repo}, and saved.
+    await picker.getByRole("button", { name: "Choose Folder…" }).click();
+    await expect(picker.locator(".folder-picker-chosen")).toHaveText("~/notes");
     await expect(preview).toHaveText(`${label}: /home/me/notes/{repo}`);
-    await expect(dialog.getByRole("button", { name: "Choose Another Folder…" })).toBeVisible();
+    await expect(picker.getByRole("button", { name: "Choose Another Folder…" })).toBeVisible();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).not.toBeVisible();
     expect(saves).toEqual(["/home/me/notes/{repo}"]);
 
-    // Change opens the window at the folder above {repo}; when it fails, the in-page picker takes over there.
+    // Change opens the window at the folder above {repo}; when it fails, browsing in the page takes over there.
     await row.getByRole("button", { name: `Change ${label}` }).click();
-    await expect(dialog.locator("#package-setup-error")).toHaveText("The folder window didn't open: no display");
+    await expect(picker.locator("[role=status]")).toHaveText("The folder window didn't open: no display");
     expect(windowStarts.at(-1)).toBe("/home/me/notes");
-    await expect(dialog.locator("folder-picker")).toBeVisible();
-    await expect(dialog.locator("folder-picker [aria-current=location]")).toHaveText("notes");
+    await expect(picker.locator("[aria-current=location]")).toHaveText("notes");
+    await expect(picker.getByRole("button", { name: /^Choose/ })).toBeHidden();
     await expect(preview).toHaveText(`${label}: /home/me/notes/{repo}`);
     await dialog.getByRole("button", { name: "Skip" }).click();
   });

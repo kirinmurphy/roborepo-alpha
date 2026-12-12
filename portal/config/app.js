@@ -147,9 +147,9 @@ async function askPackageSetups(setups) {
   if (saved) await reloadAll();
 }
 
-// Only the case study folder exists as a setup (package-setup.mjs); the dialog saves through its route.
+// Every setup kind today is a folder (package-setup.mjs), which the folder dialog asks for.
 function askPackageSetup(setup, value = null) {
-  return packageSetupDialog.ask(setup, { value, save: (input) => api.saveCaseStudyFolder(input) });
+  return packageSetupDialog.ask(setup, { value, save: (input) => api.savePackageSetup(setup.packageId, input) });
 }
 
 // A row's Change action: the same dialog, filled with the value it has.

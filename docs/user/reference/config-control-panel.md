@@ -231,9 +231,9 @@ folders became workspace-only also shows as a card, with **Remove**; no new one 
 The workspace is RoboRepo's folder for what you make: your skills (`packages/`), your edits to
 built-in packages (`overrides/`), and your MCP list. It starts at `~/.roborepo/workspace`, only on
 this computer. Moving it into a synced folder (Dropbox, iCloud Drive) or a Git repo you push backs
-it up. The move dialog browses folders (**Browse…** opens your computer's own folder window
-instead; it is hidden when the portal can't show one, as over SSH, or on Linux with no display or
-without zenity or kdialog) and, before you confirm, says where the workspace will land:
+it up. The move dialog opens your computer's own folder window at once (where the portal can't
+show one, as over SSH, or on Linux with no display or without zenity or kdialog, it browses folders
+in the page instead) and, before you confirm, says where the workspace will land:
 
 - An empty or new folder becomes the workspace.
 - A folder holding other things gets a `roborepo-workspace` folder inside it.
@@ -380,10 +380,10 @@ that asks for one: the folder `/plan-close` saves case studies in. It opens afte
 switch, after a **Select All** that turned the package on, and, when the package was switched on
 inside another package's recommendations dialog, once that dialog closes.
 
-Where the portal's machine can show one, your computer's own folder window opens with the dialog,
-starting at your home folder; **Choose Folder…** opens it again. Where it can't (over SSH, or with no
-desktop), or when the window fails to open, the dialog holds the folder picker that adds repos in
-Settings instead. Pick the folder that holds your case studies; each repo gets its own folder
+The dialog uses the same folder picker as every folder choice in the portal: where the portal's
+machine can show one, your computer's own folder window opens with the dialog, starting at your
+home folder, and **Choose Folder…** opens it again. Where it can't (over SSH, or with no desktop),
+or when the window fails to open, the picker browses folders in the page instead. Pick the folder that holds your case studies; each repo gets its own folder
 inside, so the dialog shows the folder **Save** stores with `/{repo}` added (`{repo}` becomes each
 repo's name). A folder the
 service refuses keeps the dialog open with the reason. **Skip** leaves the package on with no

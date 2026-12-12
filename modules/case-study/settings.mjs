@@ -43,6 +43,13 @@ export function setDefaultDestination(stateRoot, destination, { home }) {
   return { destination, settingsPath: settingsPathFor(stateRoot) };
 }
 
+// The default destination as a setting a package's setup asks for (scripts/cli/package-setup.mjs
+// lists it as `case-study.destination`).
+export const destinationSetting = {
+  read: (stateRoot) => readSettings(stateRoot).destination ?? null,
+  write: (stateRoot, value, { home }) => setDefaultDestination(stateRoot, value, { home }).destination,
+};
+
 // Why a configured destination cannot be used, or null.
 export function destinationProblem(destination) {
   if (typeof destination === "string" && (path.isAbsolute(destination) || /^~[\\/]/.test(destination))) return null;

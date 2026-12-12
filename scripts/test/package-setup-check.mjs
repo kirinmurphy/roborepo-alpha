@@ -56,7 +56,8 @@ function parentChecks() {
     fs.mkdirSync(path.join(workspace, "packages", "local-setup"), { recursive: true });
     fs.writeFileSync(path.join(workspace, "packages", "local-setup", "package.config.json"), JSON.stringify({
       schemaVersion: 1, id: "local-setup", label: "Local Setup", description: "Declares a setup.",
-      setup: "case-study-folder", presentation: { category: "code-conventions" }, resources: [],
+      setup: { kind: "folder", setting: "case-study.destination", label: "Folder", reason: "Why.", command: "roborepo case-study config" },
+      presentation: { category: "code-conventions" }, resources: [],
     }));
     const local = spawnSync(process.execPath, [cli, "package", "list"], { env: { ...env, ROBOREPO_WORKSPACE_ROOT: workspace }, encoding: "utf8" });
     assert.match(local.stderr, /local-setup: only a built-in package may declare a setup/, `a workspace package's setup is refused\n${local.stdout}`);
@@ -110,17 +111,17 @@ async function childChecks() {
   // ---- the enable result's setup list
   let result;
   await quietly(async () => { result = await enablePackage(["case-study-pack"]); });
-  assert.deepEqual(setupIds(result), ["case-study-pack:case-study-folder"], "enabling case-study-pack with no folder lists its setup");
+  assert.deepEqual(setupIds(result), ["case-study-pack:case-study.destination"], "enabling case-study-pack with no folder lists its setup");
   await quietly(async () => { result = await enablePackage(["case-study-pack", "--dry-run"]); });
   assert.deepEqual(setupIds(result), [], "a dry run lists none");
   await quietly(async () => { result = await enablePackage(["technical-writing"]); });
   assert.deepEqual(setupIds(result), [], "a package without a setup lists none");
   await quietly(() => disablePackage(["case-study-pack"]));
   await quietly(async () => { result = await mutatePackage("case-study-pack", true); });
-  assert.deepEqual(setupIds(result), ["case-study-pack:case-study-folder"], "the portal's single enable passes it on");
+  assert.deepEqual(setupIds(result), ["case-study-pack:case-study.destination"], "the portal's single enable passes it on");
   await quietly(() => disablePackage(["case-study-pack"]));
   await quietly(async () => { result = await applyBulkPackageChange(["case-study-pack", "skill-write"], true); });
-  assert.deepEqual(setupIds(result), ["case-study-pack:case-study-folder"], "a bulk enable passes it on once");
+  assert.deepEqual(setupIds(result), ["case-study-pack:case-study.destination"], "a bulk enable passes it on once");
   setDefaultDestination(stateRoot, FOLDER, { home });
   await quietly(async () => { result = await enablePackage(["case-study-pack"]); });
   assert.deepEqual(setupIds(result), [], "with a folder set, enabling lists none");
@@ -189,27 +190,29 @@ async function portalRouteChecks({ stored, settingsFile }) {
     const page = await request("/agents");
     const token = /name="cli-portal-token" content="([^"]+)"/.exec(page.text)?.[1];
     assert.ok(token, "the Agents page carries the portal token");
-    const post = (body, headers = { "X-Cli-Portal-Token": token }) => request("/api/case-study/settings", { method: "POST", headers, body });
+    const post = (body, headers = { "X-Cli-Portal-Token": token }) => request("/api/config/packages/setup", { method: "POST", headers, body });
+    const save = (value, packageId = "case-study-pack") => JSON.stringify({ packageId, value });
 
-    const untokened = await post(JSON.stringify({ destination: FOLDER }), {});
+    const untokened = await post(save(FOLDER), {});
     assert.equal(untokened.status, 403, "a POST without the portal token is refused");
-    const foreign = await post(JSON.stringify({ destination: FOLDER }), { "X-Cli-Portal-Token": token, Origin: "https://example.com" });
+    const foreign = await post(save(FOLDER), { "X-Cli-Portal-Token": token, Origin: "https://example.com" });
     assert.equal(foreign.status, 403, "a POST from another origin is refused");
-    for (const [body, pattern] of [
-      [JSON.stringify({ destination: "notes/{repo}" }), /absolute path/],
-      [JSON.stringify({ destination: "~/missing/{repo}" }), /does not exist/],
-      [JSON.stringify({ folder: FOLDER }), /expected \{ destination: string \}/],
-      ["{not json", /invalid JSON body/],
+    for (const [body, status, pattern] of [
+      [save("notes/{repo}"), 400, /absolute path/],
+      [save("~/missing/{repo}"), 400, /does not exist/],
+      [save(FOLDER, "code-style"), 404, /code-style has no setup/],
+      [JSON.stringify({ destination: FOLDER }), 400, /expected \{ packageId: string, value: string \}/],
+      ["{not json", 400, /invalid JSON body/],
     ]) {
       const refused = await post(body);
-      assert.equal(refused.status, 400, `${body} is refused`);
+      assert.equal(refused.status, status, `${body} is refused`);
       assert.match(JSON.parse(refused.text).error, pattern, `${body}: the reason`);
       assert.equal(fs.existsSync(settingsFile), false, `${body}: nothing written`);
     }
-    const saved = await post(JSON.stringify({ destination: FOLDER }));
+    const saved = await post(save(FOLDER));
     assert.equal(saved.status, 200, saved.text);
+    assert.equal(JSON.parse(saved.text).value, FOLDER, "the response gives the stored value");
     assert.equal(stored(), FOLDER, "a valid folder is saved");
-    assert.deepEqual(JSON.parse((await request("/api/case-study/settings")).text), { destination: FOLDER }, "GET reads it back");
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

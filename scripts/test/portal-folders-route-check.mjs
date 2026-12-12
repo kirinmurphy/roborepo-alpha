@@ -86,6 +86,9 @@ try {
   assert.match(nativeDialogCommand({ start: projects, platform: "linux", env: linuxEnv, which: has() }).reason, /zenity nor kdialog/);
   assert.match(nativeDialogCommand({ start: projects, platform: "linux", env: {}, which: has("zenity") }).reason, /no desktop display/);
   assert.match(nativeDialogCommand({ start: projects, platform: "darwin", env: { SSH_CONNECTION: "1 2 3 4" }, which: has("osascript") }).reason, /SSH/);
+  const off = nativeDialogCommand({ start: projects, platform: "darwin", env: { ROBOREPO_FOLDER_WINDOW: "off" }, which: has("osascript") });
+  assert.equal(off.available, false, "ROBOREPO_FOLDER_WINDOW=off turns the window off");
+  assert.match(off.reason, /turned off/);
 
   // What a finished window answers.
   const spec = { command: "dialog", args: [] };
