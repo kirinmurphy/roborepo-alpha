@@ -9,8 +9,8 @@ import fs from 'node:fs'
 // codex 0.141 wire schema), and pass the same tool_name / tool_input fields the telemetry capture
 // hook already relies on.
 //
-// Behavior mirrors the Claude hook's output-minimization half EXACTLY: append `2>&1 | tail -n 120`
-// to noisy build/lint/typecheck commands, force `tsc --pretty false`, and deny watch/verbose/debug
+// Behavior mirrors the Claude hook's output-minimization half EXACTLY: keep the last 120 lines of
+// noisy build/lint/typecheck commands, with a trim marker and the command's own exit status, force `tsc --pretty false`, and deny watch/verbose/debug
 // flags. It deliberately does NOT include the Claude SAFE_PREFIXES cd-normalization branch — that
 // targets Claude's settings.json literal-prefix permission matching and is Claude-specific.
 
@@ -47,7 +47,10 @@ if (!SHELL_TOOLS.has(toolName) || typeof command !== 'string' || !command) {
 }
 
 const hasTail = s => /\|\s*tail\b/.test(s)
-const addTail = s => hasTail(s) ? s : `${s} 2>&1 | tail -n 120`
+// Same rewrite as the Claude hook: see the comment there.
+const TAIL_LINES = 120
+const KEEP_TAIL = `awk -v n=${TAIL_LINES} 'BEGIN{m=n+1} {l[NR%m]=$0} END{last=l[NR%m]; code=0; if(match(last,/__rr_exit=[0-9]+$/)){code=substr(last,RSTART+10)+0; last=substr(last,1,RSTART-1)}; t=NR; if(last=="")t--; else l[NR%m]=last; if(t>n)printf "[output trimmed: last %d of %d lines shown]\\n",n,t; for(i=(t>n?t-n+1:1);i<=t;i++)print l[i%m]; exit code}'`
+const addTail = s => hasTail(s) ? s : `{ ${s}; echo "__rr_exit=$?"; } 2>&1 | ${KEEP_TAIL}`
 
 // A rewrite is also an allow, and the pattern only describes part of the command: anything chained,
 // piped, redirected, or substituted beside it would be approved too, so those are left alone.
@@ -97,7 +100,7 @@ if (
   /(^|\s)--(watch|verbose|debug)(?=[\s=]|$)/.test(shellWords) ||
   /\b(vitest|jest|tsx|ts-node)\b.*(^|\s)(--watch|watch)(?=\s|$)/.test(shellWords)
 ) {
-  deny('Do not use watch, verbose, or debug flags unless explicitly requested.')
+  deny('roborepo: --watch, --verbose and --debug are blocked in agent shells, even when the user asks for them: watch mode never exits, and verbose or debug output floods the context. Run the command without them. If the user wants that output, tell them this hook blocks it so they can run the command in their own terminal.')
   process.exit(0)
 }
 
