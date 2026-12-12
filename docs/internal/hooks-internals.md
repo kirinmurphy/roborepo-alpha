@@ -58,6 +58,68 @@ executable the core defers, so the harness's static rules decide; when it is ins
 permission manifest only from the hook snapshot in `~/.roborepo/hook-snapshot/`
 (`scripts/cli/hook-snapshot.mjs`), never from the application folder, which agents may be editing.
 
+**Failed Git reads.** The push guard's one Git helper, `git()`, returns Git's output, or `''` when
+Git said it found nothing (exit 1 by default, 2 for `git remote get-url`, and the messages
+`not a git repository`, `must be run in a work tree`, `cannot use bare repository`, `No such ref`,
+read with `LC_ALL=C`), or when the folder is missing or lies in no repository (a walk up the real
+path for `.git` or a bare repository's `HEAD`, `objects`, and `refs`; `GIT_DIR` counts as one, and a
+`.git` file whose `gitdir:` target is gone does not, since Git versions word that error differently). Any
+other failure throws `GitReadFailure`, so a caller that forgets about failure stops the command. The
+throw is caught only where a simple command is judged: around `classifyPush` in `classifyCommand`,
+and around each Git-reading judgment in `judgeCommand`. There `gitReadFailed` turns it into that
+command's answer (deny with a retry for a timeout or kill, ask quoting the error otherwise), joined
+to the rest through `stricter()`, so a deny found elsewhere in the command survives. `classifyPush`
+keeps a deny that needs no read (a refspec naming a fixed protected name) before rethrowing. A read
+that times out inside a repository runs once more (`TIMEOUT_RETRIES`) before it counts as stalled.
+The first stall or kill is remembered for the rest of the decision (`stalledGit`, cleared by
+`decide()`), and later reads inside a repository throw it without running Git; error exits are not
+remembered.
+
+**A push the shell spells.** `classifyCommand` and `mayPush` read a push only when the words are
+literally `git` and `push`. `globbedGitPush` finds the rest: a program word the shell can turn into
+`git` (`gi?`, zsh `=git`) or a subcommand it can turn into `push` (`pus?`, `pu[s]h`, zsh
+`pu(sh|ll)`, `^pull`), as `mayExpandTo` matches them. It reads the raw text, because the command
+readers split a zsh glob group at its parenthesis and drop which part of a word was quoted.
+
+- `unquotedShellText` takes the quoting away. Quoted text stays joined to its word, with each glob or
+  shell metacharacter turned into a plain `x` (`"pu"[s]h` globs, `'pus?'` does not, `'-C'` stays an
+  option). `$'…'` is decoded (`\x73` is `s`), and a `$(…)` inside double quotes stays code.
+- Heredoc bodies are read apart from the code after them, so an apostrophe in a body cannot hide
+  that code. A body a script reader runs (`sh <<EOF`) is read as code; a body the shell expands is
+  read only for its `$(…)` and backticks.
+- Commands end at newlines, `;`, `&`, `|`, command and process substitutions (`$(…)`, `<(…)`, zsh
+  `=(…)`), function definitions, and case patterns; `${IFS}` splits a word, and a brace list in
+  command position or behind a runner spells its words, nested lists included
+  (`{git,push,origin,main}`, `{git,{push,x}}`). A list whose first 64 words may spell git is
+  refused outright when its expansion passes 64 words or it holds a `$` or backtick; `${…}` is no
+  list. `${IFS}` splits only after the list is read, and a literal `git push` it splits out counts;
+  an operator form such as `${IFS:0:0}` is read both as a split and as any text. A zsh null glob
+  (`x*(N)`) between git and `push` counts as a word that may vanish. A redirect's target is not a
+  word (`>log gi? push`, `>'@' gi? push`, `{fd}>log gi? push`).
+- A spelled git word counts only as the program or right after a program that runs its arguments
+  (`COMMAND_RUNNERS`: `xargs -n 1`, `timeout 5`, `flock <file>`, `coproc`, `find -exec`), so
+  `ls src/* lib/*` is not a push. A literal `git` counts anywhere except in what an inert program
+  such as `echo` prints. A spelled git word behind a program that is not in `COMMAND_RUNNERS` is not
+  found.
+
+What `globbedGitPush` finds is denied: `decide` names the spelled words ("the shell can turn `git pus?`
+into one"), and `scanPushes` counts it as an unread push. The quick keyword gate in `decide` sends a command holding a
+glob character or `=` to the full check when `globbedGitPush` finds one, reading it as written, with
+each quoted or parenthesized string as a command of its own, and with the quotes deleted, so a
+script string such as `sh -c 'git pus?'` or `sh -c "git 'pu'[s]h"` gets there too. `scanPushes` runs
+it on nested scripts and on quoted words a script may run (`echo 'gi? push' | sh`).
+
+**Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
+spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
+not trusted to allow on its own: shell grammar has more spellings than it models, and each one it
+misreads would be a silent push. So `classifyCommand` also runs `notPlainPushWord` over the same words
+with `splitCommands`' per-word `expands`, `redirects`, and `quoted` flags. When the push is not plain
+and the reading would allow it or leave it to the harness (a redirect into a file), the push asks,
+naming the first word that is not plain. A deny or ask from the reading, a failed Git read, or the
+refusal for a `git -c` or environment prefix stands unchanged. `splitCommands` reads `&>` and `&>>`
+as redirects that can sit mid-command, not as separators, so in `git push &>/dev/null --all origin`
+the words after the redirect stay part of the push, as bash passes them to Git.
+
 **Entries keep their paths.** Each entry is installed at the same path, with the same hook command,
 label, and order as before the core existed, so Codex's hook review, keyed by command text, label,
 and position, still holds. An entry finds the core beside its harness home's `hooks/` folder, or, run

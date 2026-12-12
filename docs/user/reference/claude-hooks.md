@@ -52,7 +52,7 @@ Two checks enforce this, for Claude and Codex alike:
 
 | Check | When it runs | What it does |
 | --- | --- | --- |
-| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the whole command is pushes and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` anywhere, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a `$VARIABLE` (the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. Denies a push to a repo in a folder on this machine (a path, a `file:` URL, or an `insteadOf` rewrite to one), whose own hooks would run outside the sandbox; the denial says to run it from a script file, which needs no approval (see below). Asks before deleting any remote branch (`--delete`, `:branch`). A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
+| Protected-branch push hook | Before the shell command runs | Allows a push it verified lands on non-protected branches, when the push is plain ([Which pushes run without a prompt](#which-pushes-run-without-a-prompt)), the whole command is pushes, and the `pre-push` hook is installed. Denies protected destinations and every force spelling (`--force` as an option, `--force-with-lease=<ref>`, `-uf`, a `+` refspec). Asks when it cannot tell: `--all`, `:`, a word the shell fills in (a `$VARIABLE`, backticks, braces, or a glob such as `mai?` or `--no-verif?`, anywhere in the push, after `--` and in an option's value too; the ask names `roborepo delivery retry-ci <run-id>` for restarting CI), `--no-verify`, an unrecorded remote default branch, or a source-only refspec under `remote.<name>.push`. A glob as an option's separate value (`-o *`) is not read as a refspec or option, but the push is not plain, so it still asks. A shortened option counts as the full one, as Git reads it: `--al` is `--all`, `--no-verif` is `--no-verify`, `--force-w` is `--force-with-lease`, and `-d` in a bundle (`-qd`) is `--delete`; a start that fits more than one option the hook checks (`--re`) asks. Denies a push to a repo in a folder on this machine (a path, a `file:` URL, or an `insteadOf` rewrite to one), whose own hooks would run outside the sandbox; the denial says to run it from a script file, which needs no approval (see below). Asks before deleting any remote branch (`--delete`, `:branch`). A redirect into a file keeps the push from being approved silently; `2>/dev/null` does not |
 | Git `pre-push` hook | When git pushes | Checks the exact refs git sends, including through aliases and scripts. Refuses protected destinations and any update that is not a fast-forward. Looks up the remote's default branch from the remote when it is not recorded locally, and refuses when it cannot |
 
 Anything else in the same command (`git push origin feat && npm publish`) keeps the hook from
@@ -99,6 +99,12 @@ These denials replace prompts, so an agent restates the push instead of waiting 
 The hook does not read script files. Inside one, the `pre-push` hook below still refuses protected
 branches and force pushes.
 
+A `git` or `push` word the shell can fill in is refused the same way, since the hook cannot read the
+push it becomes: a glob such as `git pus?` or `gi? push` (which runs as `git push` when a file of
+that name exists), a zsh glob group such as `git pu(sh|ll)`, a brace list such as `{git,push}`, a word split
+by `${IFS}` such as `git${IFS}push`, and zsh's `=git`, which becomes the
+path of `git`.
+
 Some pushes the hook cannot see at all, so it neither asks nor allows them, and the decision falls
 to the permission rules and the `pre-push` hook below:
 
@@ -141,6 +147,46 @@ Trust only repos where that is acceptable.
 
 A push from your own terminal is never blocked. Pair this with branch protection on the remote for
 a guard that does not depend on the local machine.
+
+### Which pushes run without a prompt
+
+The hook allows a push without a prompt only when it is plain: written so that the shell, Git, and the
+hook all read it the same way. Any other push that the hook would allow, or leave to Claude's own
+rules, asks instead, naming the first word that is not plain. A spelling the hook misreads then costs a
+prompt, never a silent push. Denies stay denies.
+
+| Word | Plain when |
+| --- | --- |
+| Every word other than a redirect | It has no quote, escape, `$`, backtick, brace, glob, parenthesis, `<`, or `>` |
+| An option | Written out in full, as a word of its own: `-u`, `--set-upstream`, `-q`, `--quiet`, `-v`, `--verbose`, `-n`, `--dry-run`, `--progress`, `--no-progress`, `--follow-tags`, `--no-follow-tags`, `--atomic`, `--no-atomic`, `--porcelain` |
+| A push option | `-o <value>`, `--push-option <value>`, or `--push-option=<value>`, where the value is ASCII letters, digits, and `. _ / @ : = , + -`, not starting with `-` or `=` |
+| `--` | Once; every word after it is a remote or refspec |
+| A remote or refspec | ASCII letters, digits, and `. _ / @ : -`, not starting with `-`. No `^` or `~`, which zsh can read as glob characters, so `HEAD~1:topic` asks |
+| A redirect | A whole, unquoted redirect, with at most a single-digit descriptor and a literal target that does not start with `=`: `2>&1`, `2>/dev/null`, `> out.log`, `&>/dev/null`. The words after a redirect are still part of the push |
+
+The pushes agents' workflows run stay plain: `git push`, `git push origin <branch>`,
+`git push -u origin <branch>`, `git push origin HEAD:<branch>`, `git push -o ci.skip origin <branch>`,
+and these with `2>&1` or `2>/dev/null`. A quoted push option (`-o 'title=[WIP]'`), a bundle
+(`-qu`), or a shortened option (`--set-up`) asks.
+
+### When Git is slow or fails
+
+The hook learns which branch a push, merge, branch move, or delete involves by running Git. It tells
+a Git read that has not answered after 3 seconds to stop; that counts as a timeout. When a read inside a repo fails, the hook stops the command instead of
+guessing that no protected branch is involved:
+
+| Git read | Result |
+| --- | --- |
+| Timed out | Read once more first, so a momentary stall passes with no change. If it times out again: denied, with a message to run the same command again, and to stop and tell you if it is refused twice. Nobody is prompted. After that the hook runs no more Git for that command, so a stall costs about 6 seconds, more when Git is slow to stop |
+| Was killed | Denied, as for a second timeout |
+| Failed otherwise: an unexpected error, a repo Git refuses to read (a broken config, another user's repo), output too large, or no `git` on `PATH` | Asks, quoting Git's error (Codex: denied) |
+
+Git saying it found nothing is not a failure: a missing config key or branch, a detached `HEAD`, a
+folder outside any repo, an empty `.git`, a leftover worktree folder, a bare repo, or a folder that
+does not exist yet. Outside a repo a slow Git changes nothing, so a delete, merge, or branch move
+there stays unprompted. A deny that needs no Git read still wins: a push naming `main`, `master`,
+`repo-plans`, or a `ROBOREPO_PROTECTED_BRANCHES` name is denied, and so is anything else in the same
+command that is denied, such as `gh pr merge`.
 
 ### Merges into a protected branch
 
