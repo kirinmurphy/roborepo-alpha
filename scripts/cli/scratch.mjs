@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { stateDir } from "./state-paths.mjs";
-import { isBodyLocation } from "./delivery.mjs";
+import { isBodyLocation } from "./guarded-file.mjs";
 import {
   SCRATCH_STORE_ID,
   findRetentionStore,

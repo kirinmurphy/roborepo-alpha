@@ -1,0 +1,9 @@
+{
+  "path": [
+    "case-study"
+  ],
+  "kind": "namespace",
+  "title": "Case studies",
+  "description": "Choose where case studies are saved, and save one",
+  "order": 460
+}

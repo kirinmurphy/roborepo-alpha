@@ -323,7 +323,7 @@ printout, and onboarding label those rows "Claude only".
 
 `excludedCommands` names individual `roborepo` subcommands rather than the whole CLI: the plans
 store, delivery, the read-only GitHub identity check (`git github status`, and its alias `github status`), linked worktrees, the web
-portal, telemetry commands that write capture state,
+portal, `case-study save` and `case-study config`, telemetry commands that write capture state,
 and the commands that write harness config. Commands that launch other programs (`agent-run`, `run`,
 `browser`) stay sandboxed, so a wrapper cannot carry a test suite, scenario or script out of the
 sandbox. `sandbox-settings.mjs` gives the
@@ -353,10 +353,18 @@ every provider renders them; `delete-files` and `switch-branches` depend on the 
 sandbox refuses so that an agent cannot trust a repository by itself. The read-only
 `roborepo git trusted` is listed by name in `inspect-install` (allow).
 
+The `roborepo case-study` commands split the same way. `case-study config` sets the folder `case-study save`
+may write, so it sits in `mutate-harness-config` (ask). `case-study save` has its own guarded behavior,
+`save-case-study` (allow): it takes no target path, reads only Markdown from the scratch store, refuses
+a moved state root, and never overwrites. Both run outside Claude's sandbox. `case-study where` only
+reads, so it stays sandboxed and is listed in `inspect-install`. Codex keeps an allowed command inside
+its sandbox and is granted no destination folder, so there `save` prints the command for the user's
+terminal.
+
 `plan-store-commands` (which includes `plans validate` and `plans repair`) and `plan-lifecycle`
 (`roborepo plans sync-base` and `stop-servers`) together pre-approve every plans subcommand a plan
-workflow runs. They are two of the four guarded allow behaviors whose commands run outside the shell
-sandbox; `guarded-delivery` and `check-github-identity` are the others.
+workflow runs. They are two of the five guarded allow behaviors whose commands run outside the shell
+sandbox; `guarded-delivery`, `check-github-identity`, and `save-case-study` are the others.
 `agent-permission-defaults-check.mjs` fails when any other allowed `roborepo` command overlaps the
 sandbox exclusion list (`ROBOREPO_UNSANDBOXED_SUBCOMMANDS`) without being a read-only command it
 lists by name, so a new unsandboxed command prompts until someone reviews it. A plans command that is piped or redirected stays sandboxed, cannot

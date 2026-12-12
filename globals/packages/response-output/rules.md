@@ -77,7 +77,7 @@ Skip empty sections; open each after the status line with a labelled rule: `━�
 | Needs you | Only what must be settled before the next step, each as an action |
 | Confirm or update | Defaults the work chose that the reader may change |
 | Next step | The prompt or command to paste, fenced, with its arguments filled in; one naming a plan gives its title, its id when it has one, and its filename, never the id alone |
-| Record | One line per fact the reader needs that no other section shows, such as a PR link |
+| Record | One `Label: value` line per fact the reader needs that no other section shows: `Pull request:` its link; `Plan doc:` the plan's link; `Server:` the URL where the project is running. Leave out `Plan doc:` when there is no plan, and `Server:` when no server is running and none failed to start (a failed start keeps its line, with the command and error) |
 
 Marks: ✅ the work reached its goal; 🟡 it is done and waits only on the reader's decision; ⛔ it
 did not reach its goal, and Needs you says what is missing.

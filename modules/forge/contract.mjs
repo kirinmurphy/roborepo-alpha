@@ -9,7 +9,8 @@ export const FORGE_CAPABILITIES = Object.freeze(["repository", "agent-identity",
 export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // parseRemote(url) -> { host, repo } for a remote URL on one of the provider's hosts, else null.
   // repository(context, repo) -> the host's record of the repo.
-  repository: { group: "repository", methods: ["parseRemote", "repository"] },
+  // fileUrl({ host, repo }, ref, filePath) -> the web page showing one file at a branch or commit.
+  repository: { group: "repository", methods: ["parseRemote", "repository", "fileUrl"] },
   // The bot account agents act as on this provider, and the guided setup that creates it.
   // readRepoAccess(bot, repo, botLogin, { userAdmin, host }) gets the repo's host, since one provider
   // may serve several. The group also carries `setupOnlyWarnings`, a Set of finding ids.

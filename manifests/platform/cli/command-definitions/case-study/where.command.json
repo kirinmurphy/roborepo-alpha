@@ -1,0 +1,19 @@
+{
+  "path": [
+    "case-study",
+    "where"
+  ],
+  "kind": "command",
+  "title": "where",
+  "description": "Show the folder the current repo's case studies are saved in",
+  "order": 10,
+  "usage": "roborepo case-study where [<plan-id>] [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/case-study.mjs",
+    "export": "caseStudyCommand",
+    "prependArgs": [
+      "where"
+    ]
+  }
+}

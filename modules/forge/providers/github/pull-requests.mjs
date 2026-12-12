@@ -21,7 +21,14 @@ function parseRemote(url) {
 export const githubRepository = {
   parseRemote,
   repository: (context, repo) => githubClient.repository(context, repo),
+  fileUrl: ({ host, repo }, ref, filePath) => `https://${host}/${repo}/blob/${encodeSegments(ref)}/${encodeSegments(filePath)}`,
 };
+
+// Escapes each `/`-separated part on its own, so a `#` or `?` in a name stays part of the path
+// instead of starting a fragment or query, while the separators stay readable.
+function encodeSegments(value) {
+  return String(value).split("/").map(encodeURIComponent).join("/");
+}
 
 const json = async (cwd, args) => JSON.parse(await runGh(cwd, args));
 

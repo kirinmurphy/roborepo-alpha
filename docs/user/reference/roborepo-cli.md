@@ -365,6 +365,53 @@ When the printed folder is outside what `roborepo delivery pr-body` reads (an ov
 `ROBOREPO_STATE_ROOT` moved it), the command also prints a note on stderr: write a pull request body
 in the system temp folder instead.
 
+## Case Studies
+
+With the case-study skill turned on, `/plan-close` writes an article about the main design decision
+of each closed plan marked `case_study: write`, and saves it in a folder you choose once. These
+commands set that folder and save into it. They work inside a repo that has a plan store.
+
+| Command | What it does |
+| --- | --- |
+| `roborepo case-study config --destination <path>` | Sets the default folder. `{repo}` in the path becomes the repo's name, the one `roborepo plans validate --json` reports |
+| `roborepo case-study config --repo <repo-id> [--destination <path>] [--anonymize <true\|false>]` | Sets one repo's own folder, or whether its articles hide the project's name (they do by default) |
+| `roborepo case-study where [<plan-id>] [--json]` | Prints the current repo's id, folder, and `anonymize` value, and, for a plan, its draft's scratch folder name and where its case study was saved, if it was. Exits 1 when no folder is set, its parent does not exist, or its path goes through a link |
+| `roborepo case-study save <plan-id> <draft.md> [--json]` | Copies a finished draft from `~/.roborepo/scratch/` into the folder as one new file, named from the article's title |
+
+```sh
+roborepo case-study config --destination "~/notes/content/posts/{repo}"
+```
+
+The settings live in `~/.roborepo/case-study/settings.json`, on this machine only:
+
+```json
+{
+  "schemaVersion": 1,
+  "destination": "~/notes/content/posts/{repo}",
+  "repos": {
+    "git:github.com/<owner>/<repo>": { "destination": "~/notes/content/posts/<folder>", "anonymize": false }
+  }
+}
+```
+
+A destination is an absolute path or starts with `~/`. `save` creates its last folder when that is
+missing, and records each saved plan in `~/.roborepo/case-study/written.json`. It never commits the
+file it writes. Agents run it without a prompt, so it refuses:
+
+- a plan that already has a saved case study, or a malformed plan id;
+- a draft outside the scratch folder, one that links out of it, or a file that is not `.md`;
+- a filename already taken, by a file or a link: it never overwrites;
+- a destination whose parent folder does not exist, or that is a file;
+- a repo whose folder name starts with `.`, when the destination uses `{repo}`;
+- a destination that is a link or sits under one, unless the link is your home folder itself or above
+  it: set the folder by its real path instead;
+- a missing or one-word English title, because agents read some one-word files, such as `claude.md`, as
+  instructions;
+- a `ROBOREPO_STATE_ROOT` or `HOME` that points anywhere but your account's own `~/.roborepo`.
+
+When the session may not write the folder, as in Codex, `save` writes nothing, exits 1, and prints the
+same command to run in your own terminal.
+
 ## Worktree preservation and recovery
 
 Use `git worktrees cleanup` to inspect committed landing and local preservation separately.

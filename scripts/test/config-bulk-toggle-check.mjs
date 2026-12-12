@@ -83,8 +83,8 @@ async function snapshotSection() {
   const lifecycle = (snap.behaviorView || []).find((s) => s.categoryId === "skills-dev-lifecycle");
   assert.ok(lifecycle, "skills-dev-lifecycle section should be in behaviorView");
   assert.equal(lifecycle.bulkToggle, false, "Development Workflows ships no Select All switch");
-  assert.deepEqual(lifecycle.items.map((item) => item.id), [...BANNER_IDS, "quick-change-close"],
-    "the Development Workflows section holds the onboarding banner's packages and quick-change-close");
+  assert.deepEqual(lifecycle.items.map((item) => item.id), [...BANNER_IDS, "quick-change-close", "dumb-it-down"],
+    "the Development Workflows section holds the onboarding banner's packages, quick-change-close, and dumb-it-down");
   const section = (snap.behaviorView || []).find((s) => s.categoryId === "skills-writing");
   assert.deepEqual(section.items.map((item) => item.id).sort(), [...SECTION_IDS].sort(),
     "the Writing Assistants section holds the batch's packages");

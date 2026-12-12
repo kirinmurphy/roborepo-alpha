@@ -543,7 +543,7 @@
     {
       "id": "inspect-install",
       "label": "Inspect roborepo state",
-      "description": "Read-only roborepo commands (doctor, index, runtime, version, telemetry status/report/oracle, git inventory, git worktrees archives, git trusted, package list/inspect/status/validate). Safe to run unattended: none of them changes config, data, or a checkout. Each telemetry and git command is listed by name, so one that changes state is never covered by its namespace.",
+      "description": "Read-only roborepo commands (doctor, index, runtime, version, telemetry status/report/oracle, git inventory, git worktrees archives, git trusted, case-study where, package list/inspect/status/validate). Safe to run unattended: none of them changes config, data, or a checkout. Each telemetry and git command is listed by name, so one that changes state is never covered by its namespace.",
       "kind": "commands",
       "commands": [
         [
@@ -612,6 +612,11 @@
           "roborepo",
           "git",
           "trusted"
+        ],
+        [
+          "roborepo",
+          "case-study",
+          "where"
         ]
       ],
       "bucket": "allow",
@@ -839,7 +844,7 @@
     {
       "id": "mutate-harness-config",
       "label": "Change harness configuration",
-      "description": "roborepo commands that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage, package dev create/add-skill, the skill, config, and workspace commands that write, dev start/stop, dev fixture start/stop, git trust/untrust). Prompts. Their read-only checks are in Check harness configuration. A writing form that shares its prefix with an allowed check (skill audit, skill triggers, skill render-commands, and config rules without --check) is listed nowhere, so it prompts by default: an ask rule on it would outrank the check's allow. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
+      "description": "roborepo commands that rewrite generated config or installed state (maintenance, mcp, package enable/disable/reconcile/adopt-live/manage, package dev create/add-skill, the skill, config, and workspace commands that write, dev start/stop, dev fixture start/stop, git trust/untrust, case-study config). Prompts. Their read-only checks are in Check harness configuration. A writing form that shares its prefix with an allowed check (skill audit, skill triggers, skill render-commands, and config rules without --check) is listed nowhere, so it prompts by default: an ask rule on it would outrank the check's allow. Anything NOT listed here — including namespaces added later — falls through to a prompt by default, so new subcommands never silently gain access.",
       "kind": "commands",
       "commands": [
         [
@@ -1026,6 +1031,11 @@
         [
           "roborepo",
           "uninstall"
+        ],
+        [
+          "roborepo",
+          "case-study",
+          "config"
         ]
       ],
       "bucket": "ask",
@@ -1136,6 +1146,21 @@
         [
           "roborepo",
           "scratch"
+        ]
+      ],
+      "bucket": "allow",
+      "category": "files"
+    },
+    {
+      "id": "save-case-study",
+      "label": "Save a case study",
+      "description": "Copy one finished Markdown draft from ~/.roborepo/scratch into the case study folder you set with roborepo case-study config. The command takes no target path, creates one new file, and never overwrites.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "case-study",
+          "save"
         ]
       ],
       "bucket": "allow",

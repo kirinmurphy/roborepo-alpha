@@ -1,0 +1,30 @@
+{
+  "tests": [
+    {
+      "skill": "dumb-it-down",
+      "match": [
+        "/dumb-it-down",
+        "can you dumb it down for me",
+        "I don't follow, explain that simpler",
+        "ELI5 what you just said"
+      ],
+      "nearMiss": [
+        "go deeper into the technical details",
+        "make this README shorter",
+        "explain how React hooks work"
+      ],
+      "triggerPhrases": [
+        "/dumb-it-down",
+        "dumb it down",
+        "explain that simpler",
+        "ELI5",
+        "I don't follow"
+      ],
+      "skipPhrases": [
+        "more technical depth",
+        "rewrite of a document",
+        "first explanation of a new topic"
+      ]
+    }
+  ]
+}
