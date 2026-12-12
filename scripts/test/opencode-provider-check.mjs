@@ -369,10 +369,17 @@ if (!sqlite) {
   db.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, title text, model text, cost real DEFAULT 0 NOT NULL,
     tokens_input integer DEFAULT 0 NOT NULL, tokens_output integer DEFAULT 0 NOT NULL, tokens_reasoning integer DEFAULT 0 NOT NULL,
     tokens_cache_read integer DEFAULT 0 NOT NULL, tokens_cache_write integer DEFAULT 0 NOT NULL);
-    CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);`);
+    CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+    CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL, type text NOT NULL, data text NOT NULL);`);
   db.prepare("INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("ses_1", "Fix the thing", JSON.stringify({ id: "big-pickle", providerID: "opencode" }), 0.25, 1000, 200, 50, 300, 40);
-  db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m1", "ses_1", "assistant", JSON.stringify({ tokens: { output: 120 }, content: [{ type: "tool", name: "shell" }, { type: "tool", name: "docs_find" }, { type: "text", text: "x" }] }));
-  db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m2", "ses_1", "assistant", JSON.stringify({ tokens: { output: 80 }, content: [] }));
+  // As OpenCode 2 stores them: one assistant message per model call with its tokens and empty
+  // content, and its tool calls as session_part rows.
+  db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m1", "ses_1", "assistant", JSON.stringify({ tokens: { input: 900, output: 120, reasoning: 20, cache: { read: 100, write: 40 } }, content: [] }));
+  db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m2", "ses_1", "assistant", JSON.stringify({ tokens: { input: 100, output: 80, reasoning: 0, cache: { read: 1200, write: 0 } }, content: [] }));
+  for (const [ordinal, type, data] of [[0, "reasoning", { type: "reasoning", text: "x" }], [1, "tool", { type: "tool", name: "shell" }], [2, "tool", { type: "tool", name: "docs_find" }], [3, "text", { type: "text", text: "x" }]]) {
+    db.prepare("INSERT INTO session_part VALUES (?, ?, ?, ?, ?)").run("m1", "ses_1", ordinal, type, JSON.stringify(data));
+  }
+  db.prepare("INSERT INTO session_part VALUES (?, ?, ?, ?, ?)").run("mx", "ses_other", 0, "tool", JSON.stringify({ type: "tool", name: "read" }));
   db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m3", "ses_1", "user", JSON.stringify({ text: "hi" }));
   db.close();
   assert.equal(locateOpencodeSession("ses_1", { dbPath }), dbPath, "locate finds the session's database");
@@ -383,9 +390,24 @@ if (!sqlite) {
   assert.equal(stats.details.cost_usd, 0.25, "with the session's cost");
   assert.equal(stats.assistant_turns, 2);
   assert.equal(stats.max_output_tokens, 120);
+  assert.equal(stats.model_calls, 2, "one model call per assistant message");
+  assert.equal(stats.context_tokens, 1300, "the latest call's input, cache reads, and cache writes");
   assert.deepEqual(stats.tools, { Bash: 1, mcp__docs__find: 1 }, "tools are counted under the names captures use");
   assert.deepEqual([stats.mcp_calls, stats.mcp_servers], [1, { docs: 1 }], "and MCP calls by server");
   assert.equal(title, "Fix the thing");
+
+  // A database without session_part counts tool parts the messages' content keeps.
+  const older = path.join(tmp, "older.db");
+  const o = new sqlite.DatabaseSync(older);
+  o.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, title text, model text, cost real, tokens_input integer, tokens_output integer,
+    tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer);
+    CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);`);
+  o.prepare("INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("ses_1", null, null, 0, 1, 1, 0, 0, 0);
+  o.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m1", "ses_1", "assistant", JSON.stringify({ tokens: { output: 5 }, content: [{ type: "tool", name: "shell" }] }));
+  o.close();
+  const olderStats = parseOpencodeSession(older, { sessionId: "ses_1" }).stats;
+  assert.deepEqual(olderStats.tools, { Bash: 1 }, "an older database counts tools from message content");
+  assert.deepEqual([olderStats.model_calls, olderStats.context_tokens], [0, null], "and a message without input tokens is no reported call");
 
   // A schema without a column the reader needs gives empty stats, never a throw.
   const drifted = path.join(tmp, "drifted.db");

@@ -4,8 +4,10 @@
 //
 // Columns read (OpenCode 2 schema): session_v2.id, model, cost, tokens_input, tokens_output,
 // tokens_reasoning, tokens_cache_read, tokens_cache_write, title; session_message.session_id, type,
-// data (JSON: tokens.output and, when the message keeps them, tool content parts). OpenCode changes
-// its schema often, so any query that fails returns the empty stats, never a throw.
+// data (JSON: one assistant message per model call, with tokens.input, output, and cache.read and
+// cache.write); session_part.session_id, type, data (JSON: a tool part's name). OpenCode changes its
+// schema often, so a query that fails returns the empty stats, never a throw; a database with no
+// session_part table counts tool parts kept in the message's content instead.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -65,6 +67,10 @@ export function emptyStats() {
     tokens: { input: 0, output: 0, cache_creation: 0, cache_read: 0, total: 0 },
     max_output_tokens: 0,
     assistant_turns: 0,
+    // Requests made to the model, and the input size of the latest one (fresh input plus cache
+    // writes and cache reads), as the other providers report them. Null until a call reports usage.
+    model_calls: 0,
+    context_tokens: null,
     tool_calls: 0,
     mcp_calls: 0,
     tools: {},
@@ -97,9 +103,9 @@ export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}
     stats.tokens.total = stats.tokens.input + stats.tokens.output + stats.tokens.cache_creation + stats.tokens.cache_read;
     stats.model = modelName(session.model);
     stats.details = { ...stats.details, token_schema_seen: true, reasoning_output_tokens: reasoning, cost_usd: Number(session.cost) || 0 };
-    for (const row of db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant'").all(sessionId)) {
-      countAssistantMessage(stats, row.data, mcpServers);
-    }
+    const messages = db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' ORDER BY rowid").all(sessionId).map((row) => parsed(row.data))
+    for (const message of messages) countAssistantMessage(stats, message)
+    for (const name of toolNames(db, sessionId, messages)) countTool(stats, claudeToolName(name, mcpServers))
     return { stats, heavyTurns: null, title: typeof session.title === "string" && session.title ? session.title : null };
   } catch {
     return { stats: emptyStats(), heavyTurns: null, title: null };
@@ -119,24 +125,44 @@ function modelName(value) {
   }
 }
 
-function countAssistantMessage(stats, text, mcpServers) {
-  let message;
+function parsed(text) {
   try {
-    message = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
-    return;
+    return null;
   }
+}
+
+// Messages arrive oldest first, so the last call that reports usage sets the context size.
+function countAssistantMessage(stats, message) {
+  if (!message) return;
   stats.assistant_turns += 1;
-  const output = Number(message?.tokens?.output) || 0;
-  stats.max_output_tokens = Math.max(stats.max_output_tokens, output);
-  for (const part of Array.isArray(message?.content) ? message.content : []) {
-    if (part?.type !== "tool" || typeof part.name !== "string") continue;
-    stats.tool_calls += 1;
-    const name = claudeToolName(part.name, mcpServers);
-    stats.tools[name] = (stats.tools[name] ?? 0) + 1;
-    const server = mcpServerOf(name);
-    if (!server) continue;
-    stats.mcp_calls += 1;
-    stats.mcp_servers[server] = (stats.mcp_servers[server] ?? 0) + 1;
+  const tokens = message.tokens;
+  stats.max_output_tokens = Math.max(stats.max_output_tokens, Number(tokens?.output) || 0);
+  if (!tokens || typeof tokens !== "object" || typeof tokens.input !== "number") return;
+  stats.model_calls += 1;
+  stats.context_tokens = tokens.input + (Number(tokens.cache?.read) || 0) + (Number(tokens.cache?.write) || 0);
+}
+
+// The session's tool calls, by the name OpenCode gives each: from its session_part rows, or, in a
+// database without that table, from tool parts kept in the messages' content.
+function toolNames(db, sessionId, messages) {
+  let rows;
+  try {
+    rows = db.prepare("SELECT data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(sessionId);
+  } catch {
+    return messages.flatMap((message) => (Array.isArray(message?.content) ? message.content : []))
+      .filter((part) => part?.type === "tool" && typeof part.name === "string")
+      .map((part) => part.name);
   }
+  return rows.map((row) => parsed(row.data)?.name).filter((name) => typeof name === "string");
+}
+
+function countTool(stats, name) {
+  stats.tool_calls += 1;
+  stats.tools[name] = (stats.tools[name] ?? 0) + 1;
+  const server = mcpServerOf(name);
+  if (!server) return;
+  stats.mcp_calls += 1;
+  stats.mcp_servers[server] = (stats.mcp_servers[server] ?? 0) + 1;
 }
