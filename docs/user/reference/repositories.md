@@ -354,8 +354,15 @@ Each worktree row shows how it stands:
 Activity is the latest of a running process Runtime saw, the branch's last commit, and the last
 agent session on the branch. The interval defaults to 7 days. Change it in Runtime's Settings under
 **Worktrees**, or set `ROBOREPO_WORKTREE_STALE_DAYS` to a number from 1 to 365 to override the
-setting. A detached worktree, such as one the desktop app creates, is named by its folder with
-**(detached)**.
+setting. A detached worktree is named by its folder with **(detached)**.
+
+The desktop app keeps spare worktrees under `.claude/worktrees/`, ready for its next sessions. Home
+leaves out a worktree there that is detached, has no submodules, has no uncommitted or untracked
+files Git reports, sits on a commit already in the default branch, has no process working in it,
+and is not named by an open plan, and says how many it left out under the repo's rows. An edit or
+new file Git reports, a commit, a branch, or a process in the folder puts it back in the list.
+Files Git ignores, such as `.env` or build output, are not checked: editing one leaves the
+worktree hidden.
 
 A merged row adds a note only when there is something to act on: the reason a guard keeps it (such
 as **plan not closed** or **not in worktree folder**), or **removed on next pull** when the

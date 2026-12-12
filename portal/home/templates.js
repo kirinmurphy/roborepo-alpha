@@ -104,7 +104,18 @@ function cardRows(domains, actions) {
     rows.push(checkoutRow(checkout, actions, { hookInstalled, identity, plan }));
   }
   rows.push(...checkouts.filter((checkout) => checkout.isWorktree && !consumed.has(checkout)).map((checkout) => checkoutRow(checkout, actions, { hookInstalled })));
+  const spares = domains.runtime.data?.hiddenSpareWorktrees || 0;
+  if (spares > 0) rows.push(hiddenSparesNote(spares));
   return rows;
+}
+
+// Spare worktrees a desktop app keeps ready for its next sessions hold no work, so the server leaves
+// them out of the checkout list; this line says they exist.
+function hiddenSparesNote(count) {
+  const note = document.createElement("p");
+  note.className = "hidden-spare-worktrees";
+  note.textContent = `${count} spare ${count === 1 ? "worktree" : "worktrees"} hidden: the desktop app keeps ${count === 1 ? "it" : "them"} ready for new sessions.`;
+  return note;
 }
 
 function checkoutRow(checkout, actions, { identity = null, hookInstalled = false, plan = null } = {}) {
