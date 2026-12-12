@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: In the worktree case-study-folder-onboarding (draft PR 162, head 3ead90f9), run Validation Loop pass 6, read CI at the head, hand off, and submit the plan for review.
+next_action: In the worktree case-study-folder-onboarding (draft PR 162, head 4e6a7af7), run Validation Loop pass 7, read CI at the head, hand off, and submit the plan for review.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -374,6 +374,7 @@ Also:
 - [x] Onboarding: a folder window left open by a dismissed dialog could choose the folder for the next dialog, or switch it to in-page browsing when it failed — the picker now ignores a window answered after a later choose, open or clear, and a second window refused because one is open is shown as such, not as a failure (browser test fails without the guard)
 - [x] Onboarding: the "already open" refusal told the person to choose in the old window, whose answer the picker drops — now says to close it and choose again, and clears once it closes (3ead90f9)
 - [x] Onboarding: the testing doc did not name `ROBOREPO_FOLDER_WINDOW=off`, the switch that keeps the portal UI suite from opening real windows — added (3ead90f9)
+- [x] Onboarding: on Change, a folder chosen in the window that the portal could not open was replaced by the home folder, with the reason wiped and Save on — the picker now keeps the reason and reports no choice (4e6a7af7; browser test fails without the fix)
 
 ### Verification
 
@@ -400,6 +401,7 @@ Also:
 - Onboarding: CI green at 88f8985a (ubuntu, macOS, windows-installer), so the 13 local `npm run test:portal-ui` failures are local-only: branch-protection's 10 fail on this machine's GitHub state (panel reads "unavailable" where the test expects "missing"), and plans-backlog:674, repository-scope:419 and repository-sources:245 passed on a local rerun at e96cf6b9
 - Onboarding: Validator pass 4 at c8ac1112 (fresh-context subagent), over the native-first pickers and the manifest-described setup: 1 actionable finding (the stale folder window), fixed; notes fixed: a stray blank line in `package-catalog.mjs`, a comment linking the two copies of the case study config command, and plan rows still naming the old setup id and route. Its note that no browser test opens the workspace move dialog with the window available is left: all three dialogs share `choose()`, which the repo and case study tests cover.
 - Onboarding: Validator pass 5 at 1401fc57 (fresh-context subagent): 2 actionable findings (the refusal's wording, the testing doc), fixed in 3ead90f9; its note that `setDefaultDestination` returned an unread `settingsPath` was fixed too.
+- Onboarding: Validator pass 6 at 3ead90f9 (fresh-context subagent): 1 actionable finding (the home fallback after a refused window choice), fixed in 4e6a7af7; its notes fixed too: plan-suite.md now says the portal row offers Set after a skip, config-control-panel.md names Choose Another Folder…, and case-study-command-check holds the two copies of the config command equal.
 
 ### Result
 
