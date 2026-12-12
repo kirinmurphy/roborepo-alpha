@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: "Plain-push rule is built (4b51079e); run the Validation Loop over it, push, and submit for /plan-review."
+next_action: "Run /plan-review: the plain-push rule is built and validated (clean on pass 7); its Validator should cover the review fixes at 1668dbbb, which were made after validation."
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -556,3 +556,12 @@ None.
   blocks their Git cache and plans-init writes)
 - Behavior change noted by validation, intended by the plain-push rule: `git push --tags`, `--thin`,
   `--signed`, `-4`, `--recurse-submodules=check`, and `--prune` now ask (they were allowed)
+- Base: main (038aa2ef) merged in cleanly at b2d936ce. Then
+  `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard,hook,minimize,write-guard`
+  → 17/17 passed (outside the sandbox); `npm run check:prose` → 5/5; `roborepo doctor` → passed
+- CI at b2d936ce: ubuntu, macOS and windows-installer all passed
+- After CI, pull-request review fixes at 1668dbbb, not revalidated: a quoted `git` or `push` word
+  makes a push not plain; a `.git` file's Git folder name keeps a trailing space; the failure check
+  drops an inherited GIT_CONFIG; two doc wordings. Failure check, main push check, and
+  `npm run check:prose` passed there
+- CI at 1668dbbb: ubuntu, macOS and windows-installer all passed
