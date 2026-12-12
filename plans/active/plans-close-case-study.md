@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: In the worktree case-study-folder-onboarding (draft PR 162), run Validation Loop pass 2 over the whole diff, read PR 162's CI to settle whether the 13 local portal UI failures outside the Agents page are local-only, hand off, and submit the plan for review.
+next_action: In the worktree case-study-folder-onboarding (draft PR 162), run Validation Loop pass 3 over the whole diff, read PR 162's CI to settle whether the 13 local portal UI failures outside the Agents page are local-only, hand off, and submit the plan for review.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -285,7 +285,7 @@ Also:
 ## Post-merge checks
 
 - [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder set through the onboarding dialog or prompt, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: the folder is set through the onboarding, which the installed portal and CLI (from `main`) have only once this lands, and closing this plan, which can only happen after the merge, is the check. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Waiting (2026-12-11, at 1f8db436): no case study folder is set, so `roborepo case-study where` refuses; the owner sets one with `roborepo case-study config`.
-- [ ] A real `/plan-close` in Codex, with the folder set through the terminal onboarding (`roborepo package enable case-study-pack` asking for it), ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: the installed CLI (from `main`) asks for the folder on enable only once this lands. Needs a person: the last action is the user's own, outside the agent's sandbox. Waiting (2026-12-11): a Codex `/plan-close` run by the owner, after the case study folder is set.
+- [ ] A real `/plan-close` in Codex, with the folder set through the terminal onboarding (`roborepo package enable case-study-pack` asking for it), ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: the check is a close, and a close needs a merged plan marked `case_study: write`. The two such plans, this one and `harness-opencode-provider` (in review), can each be closed only once they merge. Needs a person: the last action is the user's own, outside the agent's sandbox. Waiting (2026-12-11): a Codex `/plan-close` run by the owner, after the case study folder is set.
 
 ## Documentation impact
 
@@ -340,6 +340,9 @@ Also:
 - 2026-12-11: A workspace or Git package that declares `setup` is refused at catalog load, like any other invalid manifest field, over ignoring the field. A setup writes the user's own settings, and a silently dropped field would hide a manifest error from its author.
 - 2026-12-11: `case-study config --destination` keeps accepting a folder whose parent is missing, over routing it through `setDefaultDestination`. The plan scopes the parent check to the onboarding paths, and `where` already refuses such a folder before any article is written.
 - 2026-12-11: The terminal prompt is checked through an injected prompter in `package-setup-check.mjs`, over a pseudo-terminal. A pseudo-terminal needs a different command on each CI platform (`script` differs between macOS and Linux and is missing on Windows), while the injected prompter runs the same `enablePackageCommand` path.
+- 2026-12-12: The Codex Post-merge check stays in Post-merge checks, with its reason reworded to the real dependency (a merged plan marked `case_study: write` to close), over moving it to Not tested as the validator offered: the owner decided on 2026-12-11 that both real closes are Post-merge checks.
+- 2026-12-12: The setup descriptor carries a `folder` block (`suffix`, `reason`) that the portal dialog reads, over hard-coding `{repo}` in the dialog: the case-study specifics stay in the one setup registry. The dialog's typed field is removed rather than kept as a second mode, since no setup needs it.
+- 2026-12-12: The shared folder picker's `open()` resolves true, false or null (superseded), over the dialog reading the picker's status text, so a caller can tell a failed open from a finished one.
 - 2026-12-12: User decision: the portal sets the case study folder with a folder picker, not a typed field. It reuses the shared `<folder-picker>` that Settings uses to add repos, so the native folder window comes with it.
 - 2026-12-11: The row's folder line shows only while the package is on and only on page rows, not in the recommendations dialog, over always. An off package asks for nothing, and the dialog's rows are there to switch packages on.
 
@@ -357,6 +360,8 @@ Also:
 - [x] Review: the ledger-failure test locked the state folder, so the save stopped at its lock and never exercised the undo after a failed ledger write — fixed in review (bff0314f)
 - [x] Onboarding: no browser test showed the folder dialog opening after a section's Select All — fixed (e96cf6b9)
 - [x] Onboarding: the Post-merge checks' "Needs the merge" reasons named the `/plan-close` step, which landed in PR 154 — reworded to the onboarding this branch adds
+- [x] Onboarding: the folder dialog's browser test refused the home folder, a rule the server does not have — now refuses a folder removed after the picker listed it, with the server's own reason (88f8985a)
+- [x] Onboarding: the Codex Post-merge check's "Needs the merge" reason named the installed CLI, which a person can run from the branch — reworded to the real dependency, a merged plan marked `case_study: write` to close
 
 ### Verification
 
@@ -377,6 +382,8 @@ Also:
 - Close: post-merge command `roborepo update` ran at 1f8db436 and installed the new plan-close, plan-promote, plan-write and case-study skills
 - Onboarding: Validator pass 1 at 56a56dc1 (fresh-context subagent): 2 actionable findings, both fixed; its note that a partly blocked enable skipped the folder question was fixed too (e96cf6b9). Not yet revalidated.
 - Onboarding: `npm run test:portal-ui` locally at 56a56dc1: 316 passed, 13 failed, none on the Agents page (branch-protection 10, plans-backlog:674, repository-scope:419, repository-sources:245). A rerun of those four files at e96cf6b9 fails the branch-protection tests again. CI runs the same suite and is green on `main`; PR 162's CI decides whether they are local-only.
+- Onboarding: Validator pass 2 at 7cfc8e49 (fresh-context subagent): 2 actionable findings, both fixed in 88f8985a; its note that the folder picker kept an earlier dialog's folder when a saved folder was gone is fixed there too (`open()` resolves whether it showed the folder, with a browser assertion); its note that only a check calls `GET /api/case-study/settings` is left, since the plan names that route
+- Onboarding: at 88f8985a, the folder dialog test and the repo dialog's folder-picker tests passed (8/8, `npm run test:portal-ui` filtered), and `package-setup-check.mjs` passed
 
 ### Result
 
