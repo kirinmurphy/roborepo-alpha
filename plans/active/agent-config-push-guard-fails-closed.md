@@ -56,7 +56,8 @@ delete, or a fast-forward: no Git hook can refuse a checkout, and none sees `rm`
   - `&>` and `&>>` are read as redirects, as bash reads them, not as command separators, for every
     reader of the command. The words after one stay part of the same command:
     `git push origin topic &>/dev/null main` is denied where it was deferred, and
-    `git push &>/dev/null --no-verify --all origin` asks.
+    `git push &>/dev/null --no-verify --all origin` asks, and `git push origin topic &>/dev/null`,
+    which deferred, is allowed like `2>/dev/null`.
 - The pushes the repository's own workflows run stay unprompted: `git push`, `git push origin <branch>`,
   `git push -u origin <branch>`, and these with `2>&1` or `2>/dev/null`.
 - A delete, merge, or branch move outside any repository stays unprompted, even when Git is slow.
@@ -226,14 +227,15 @@ The guard reads a push in two steps. The reading in the next two sections finds 
 keeps its denies and asks. This step then decides whether the push may run without a prompt at all.
 
 A push is **plain** when every word Git receives is one of these, and every redirect around it is a
-whole, unquoted redirect with a plain target (`2>&1`, `2>/dev/null`, `> out.log`):
+whole, unquoted redirect with at most a single-digit descriptor (zsh passes `12` in `12>x` to Git) and a
+plain target (`2>&1`, `2>/dev/null`, `> out.log`):
 
 | Word | Plain form |
 | --- | --- |
 | Option | Written out in full, as a word of its own, from this list: `-u`, `--set-upstream`, `-q`, `--quiet`, `-v`, `--verbose`, `-n`, `--dry-run`, `--progress`, `--no-progress`, `--follow-tags`, `--no-follow-tags`, `--atomic`, `--no-atomic`, `--porcelain` |
-| Push option | `-o` or `--push-option` followed by a separate plain value, or `--push-option=<value>`, where the value is made only of letters, digits, and `. _ / @ : = , + -` and does not start with `-` or `=` (zsh reads `=git` as a path) |
+| Push option | `-o` or `--push-option` followed by a separate plain value, or `--push-option=<value>`, where the value is made only of ASCII letters, digits, and `. _ / @ : = , + -` and does not start with `-` or `=` (zsh reads `=git` as a path) |
 | Separator | One `--`, after which every word is a remote or refspec |
-| Remote or refspec | Made only of letters, digits, and `. _ / @ : -`, not starting with `-`. No `^` or `~`: zsh with `extendedglob` reads both as glob operators |
+| Remote or refspec | Made only of ASCII letters, digits, and `. _ / @ : -`, not starting with `-`. No `^` or `~`: zsh with `extendedglob` reads both as glob operators |
 
 Each of these words must also be literal: `splitCommands` records, per word, whether it held a quote or
 an escape (a `quoted` flag beside `expands` and `redirects`). A literal word with no `$`, backtick, brace,
@@ -509,6 +511,9 @@ None.
   dropped; six new cases ask
 - [x] Plain-push pass 5 (actionable): the `splitCommands` header still listed `&` as a plain separator
   and left `&>` out of `redirects` — fixed (f042c4cb)
+- [x] Plain-push pass 6 (blocking): a plain redirect allowed a multi-digit descriptor, but zsh passes
+  `12` in `git push 12>/dev/null` to Git as an argument (pushed into a local repo `12`, its hook ran)
+  — fixed (960d974b): at most one descriptor digit; three new cases ask
 
 ### Verification
 - Validation: clean on pass 1 at 02bd3fbe (fresh-context subagent). Two notes, not findings: a timeout
