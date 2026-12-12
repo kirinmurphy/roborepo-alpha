@@ -376,6 +376,8 @@ if (!sqlite) {
   // content, and its tool calls as session_part rows.
   db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m1", "ses_1", "assistant", JSON.stringify({ tokens: { input: 900, output: 120, reasoning: 20, cache: { read: 100, write: 40 } }, content: [] }));
   db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m2", "ses_1", "assistant", JSON.stringify({ tokens: { input: 100, output: 80, reasoning: 0, cache: { read: 1200, write: 0 } }, content: [] }));
+  // A call still running: OpenCode has written the message, with its tokens still zero.
+  db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)").run("m4", "ses_1", "assistant", JSON.stringify({ tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, content: [] }));
   for (const [ordinal, type, data] of [[0, "reasoning", { type: "reasoning", text: "x" }], [1, "tool", { type: "tool", name: "shell" }], [2, "tool", { type: "tool", name: "docs_find" }], [3, "text", { type: "text", text: "x" }]]) {
     db.prepare("INSERT INTO session_part VALUES (?, ?, ?, ?, ?)").run("m1", "ses_1", ordinal, type, JSON.stringify(data));
   }
@@ -388,10 +390,10 @@ if (!sqlite) {
   assert.deepEqual(stats.tokens, { input: 1000, output: 250, cache_creation: 40, cache_read: 300, total: 1590 }, "tokens come from session_v2, reasoning counted as output");
   assert.equal(stats.model, "opencode/big-pickle");
   assert.equal(stats.details.cost_usd, 0.25, "with the session's cost");
-  assert.equal(stats.assistant_turns, 2);
+  assert.equal(stats.assistant_turns, 3);
   assert.equal(stats.max_output_tokens, 120);
-  assert.equal(stats.model_calls, 2, "one model call per assistant message");
-  assert.equal(stats.context_tokens, 1300, "the latest call's input, cache reads, and cache writes");
+  assert.equal(stats.model_calls, 2, "one model call per assistant message that reports input, not one still running");
+  assert.equal(stats.context_tokens, 1300, "the latest reported call's input, cache reads, and cache writes");
   assert.deepEqual(stats.tools, { Bash: 1, mcp__docs__find: 1 }, "tools are counted under the names captures use");
   assert.deepEqual([stats.mcp_calls, stats.mcp_servers], [1, { docs: 1 }], "and MCP calls by server");
   assert.equal(title, "Fix the thing");

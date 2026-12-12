@@ -133,15 +133,17 @@ function parsed(text) {
   }
 }
 
-// Messages arrive oldest first, so the last call that reports usage sets the context size.
+// Messages arrive oldest first, so the last call that reports usage sets the context size. OpenCode
+// writes the message before its call finishes, so one whose input is still zero is no reported call.
 function countAssistantMessage(stats, message) {
   if (!message) return;
   stats.assistant_turns += 1;
   const tokens = message.tokens;
   stats.max_output_tokens = Math.max(stats.max_output_tokens, Number(tokens?.output) || 0);
-  if (!tokens || typeof tokens !== "object" || typeof tokens.input !== "number") return;
+  const size = (Number(tokens?.input) || 0) + (Number(tokens?.cache?.read) || 0) + (Number(tokens?.cache?.write) || 0);
+  if (size <= 0) return;
   stats.model_calls += 1;
-  stats.context_tokens = tokens.input + (Number(tokens.cache?.read) || 0) + (Number(tokens.cache?.write) || 0);
+  stats.context_tokens = size;
 }
 
 // The session's tool calls, by the name OpenCode gives each: from its session_part rows, or, in a
