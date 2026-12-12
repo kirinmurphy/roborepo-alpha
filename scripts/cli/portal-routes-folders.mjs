@@ -120,7 +120,7 @@ export async function openNativeFolderDialog(start, {
   const spec = command({ start: from });
   if (!spec.available) return { status: 409, body: { error: spec.reason } };
   // `alreadyOpen` tells a picker this is not a failure: the window from an earlier ask is still up.
-  if (nativeDialogOpen) return { status: 409, body: { error: "A folder window is already open. Choose there, or close it and try again.", alreadyOpen: true } };
+  if (nativeDialogOpen) return { status: 409, body: { error: "A folder window is already open. Close it, then choose again.", alreadyOpen: true } };
   nativeDialogOpen = true;
   try {
     const result = await run(spec);

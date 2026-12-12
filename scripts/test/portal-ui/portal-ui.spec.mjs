@@ -826,7 +826,7 @@ test.describe("Agents page", () => {
       asks += 1;
       // The first window stays open until the test answers it; the server refuses a second one.
       if (asks === 1) return route.fulfill({ json: await firstWindow });
-      return route.fulfill({ status: 409, json: { error: "A folder window is already open. Choose there, or close it and try again.", alreadyOpen: true } });
+      return route.fulfill({ status: 409, json: { error: "A folder window is already open. Close it, then choose again.", alreadyOpen: true } });
     });
     // The folder the stale window answers exists, so only the picker's own guard keeps it out.
     await page.route(/\/api\/folders\?/, (route) => route.fulfill({ json: {
@@ -844,7 +844,7 @@ test.describe("Agents page", () => {
 
     // The next dialog says the earlier window is still open, and stays in window mode.
     await row.getByRole("button", { name: `Set ${label}` }).click();
-    await expect(picker.locator("[role=status]")).toHaveText("A folder window is already open. Choose there, or close it and try again.");
+    await expect(picker.locator("[role=status]")).toHaveText("A folder window is already open. Close it, then choose again.");
     await expect(picker.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
 
     // A folder chosen in the earlier window changes nothing in this one.
@@ -853,6 +853,7 @@ test.describe("Agents page", () => {
     await answered;
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(await picker.evaluate((el) => el.value)).toBe("");
+    await expect(picker.locator("[role=status]")).toHaveText("");
     await expect(picker.getByText("No folder chosen")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await dialog.getByRole("button", { name: "Skip" }).click();

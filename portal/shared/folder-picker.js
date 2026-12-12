@@ -30,6 +30,8 @@ class FolderPicker extends HTMLElement {
   #parent = null;
   #hidden = false;
   #request = 0;
+  // The "already open" message shown while an earlier ask's window is up, cleared when it closes.
+  #alreadyOpenNotice = "";
   #loading = false;
   #native = false;
   #inPage = [];
@@ -170,6 +172,14 @@ class FolderPicker extends HTMLElement {
     this.#choose.textContent = this.#value ? "Choose Another Folder…" : "Choose Folder…";
   }
 
+  // An earlier ask's window closed after a later ask took over: its answer is dropped, and the
+  // "already open" message it caused no longer holds.
+  #settleSuperseded() {
+    if (this.#alreadyOpenNotice && this.#status.textContent === this.#alreadyOpenNotice) this.#status.textContent = "";
+    this.#alreadyOpenNotice = "";
+    return null;
+  }
+
   // The window opens on the portal's machine, usually in front of this browser, and the picker is
   // loading while it is open, since `value` may be about to move. A cancel leaves `value` as it was.
   // A window that can't open says why and hands the choice to the in-page browsing, from `start`.
@@ -182,16 +192,18 @@ class FolderPicker extends HTMLElement {
     this.#status.textContent = "Choose a folder in the window that opened.";
     try {
       const data = await portalPostJson("/api/folders/native", { start });
-      if (!this.isConnected || asked !== this.#request) return null;
+      if (!this.isConnected) return null;
+      if (asked !== this.#request) return this.#settleSuperseded();
       this.#status.textContent = "";
       if (data.path) return await this.open(data.path);
       this.#setLoading(false);
       return null;
     } catch (error) {
-      if (asked !== this.#request) return null;
+      if (asked !== this.#request) return this.#settleSuperseded();
       // A window left open by an earlier ask is no failure: say so, and Choose Folder… tries again.
       if (error.body?.alreadyOpen) {
         this.#status.textContent = error.message;
+        this.#alreadyOpenNotice = error.message;
         this.#setLoading(false);
         return null;
       }

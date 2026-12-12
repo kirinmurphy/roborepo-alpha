@@ -28,7 +28,7 @@ export function updateSettings(stateRoot, { repositoryId = null, changes }) {
 // Sets the default destination when the case-study package turns on. The folder that will hold
 // each repo's folder must already exist (for `~/notes/posts/{repo}`, `~/notes/posts`), so a mistyped
 // path is refused now rather than at a close. Without `{repo}`, every repo shares one folder, whose
-// parent must exist.
+// parent must exist. Returns the destination saved.
 export function setDefaultDestination(stateRoot, destination, { home }) {
   const problem = destinationProblem(destination);
   if (problem) throw new Error(problem);
@@ -40,14 +40,14 @@ export function setDefaultDestination(stateRoot, destination, { home }) {
   const base = at >= 0 && /[\\/]$/.test(head) ? path.resolve(head) : path.dirname(path.resolve(head));
   if (!fs.statSync(base, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`The folder ${base} does not exist`);
   updateSettings(stateRoot, { changes: { destination } });
-  return { destination, settingsPath: settingsPathFor(stateRoot) };
+  return destination;
 }
 
 // The default destination as a setting a package's setup asks for (scripts/cli/package-setup.mjs
 // lists it as `case-study.destination`).
 export const destinationSetting = {
   read: (stateRoot) => readSettings(stateRoot).destination ?? null,
-  write: (stateRoot, value, { home }) => setDefaultDestination(stateRoot, value, { home }).destination,
+  write: (stateRoot, value, { home }) => setDefaultDestination(stateRoot, value, { home }),
 };
 
 // Why a configured destination cannot be used, or null.
