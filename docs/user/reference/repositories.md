@@ -359,8 +359,8 @@ setting. A detached worktree is named by its folder with **(detached)**.
 The desktop app keeps spare worktrees under `.claude/worktrees/`, ready for its next sessions. Home
 leaves out a worktree there that is detached, has no submodules, has no uncommitted or untracked
 files Git reports, sits on a commit already in the default branch, has no process working in it,
-and is not named by an open plan, and says how many it left out under the repo's rows. An edit or
-new file Git reports, a commit, a branch, or a process in the folder puts it back in the list.
+and is not named by an open plan. An edit or new file Git reports, a commit, a branch, or a process
+in the folder puts it back in the list.
 Files Git ignores, such as `.env` or build output, are not checked: editing one leaves the
 worktree hidden.
 

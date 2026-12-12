@@ -511,8 +511,7 @@ function buildRepositories({ projects, composeProjects, unmatchedInstances, repo
     // when there is no confirmed present checkout.
     const hasPresentCheckout = entry.roots.some((root) => root.checkoutState === "present");
     entry.roots = entry.roots.filter((root) => root.checkoutState !== "absent" || (!root.isWorktree && !hasPresentCheckout));
-    // A desktop app's spare worktree holds no work (see isAppSpareWorktree); count it instead.
-    entry.hiddenSpareWorktrees = entry.roots.filter((root) => root.worktreeSpare).length;
+    // A desktop app's spare worktree holds no work (see isAppSpareWorktree), so Home leaves it out.
     entry.roots = entry.roots.filter((root) => !root.worktreeSpare);
   }
 
