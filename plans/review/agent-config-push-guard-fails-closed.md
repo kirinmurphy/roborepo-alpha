@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: "Run /plan-review: review the branch at the head commit, including the brace-list refusal (ab448ae3), which no validator pass has seen."
+next_action: "The review is complete and waits for the user's approval of the reviewed commit in /plan-review; after approval, merge the pull request and run /plan-close."
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
@@ -654,3 +654,10 @@ None.
 - Known limits the validators saw, not fixed: `echo {g..g}it push --all origin | bash`, and a brace
   list inside a push built in a `node -e` string (`git p{u,x}sh --all origin`) defer, as before this
   review
+- CI at 5caa609c: ubuntu, macOS and windows-installer passed. CodeRabbit skipped: it paused automatic
+  reviews on this pull request after its reviewed-commit limit
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 5caa609ca45bf5b2534eb218d7c59ab0c63bf052
+- Base commit: d78c239a5d71bd4829e15405d5bf8b70ed7690e3
