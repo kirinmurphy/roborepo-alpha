@@ -656,6 +656,8 @@ None.
   review
 - CI at 5caa609c: ubuntu, macOS and windows-installer passed. CodeRabbit skipped: it paused automatic
   reviews on this pull request after its reviewed-commit limit
+- Approval answer: 2026-12-12, in the /plan-review session, the user chose "Approve 5caa609c" when
+  asked to approve commit 5caa609c of this plan (pull request 157, CI green, review clean)
 
 ### Result
 - Status: complete
