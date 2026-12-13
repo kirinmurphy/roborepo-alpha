@@ -21,6 +21,7 @@ worktree:
 | Thread | T3's name for a session |
 | Native provider | The session provider built into RoboRepo, which runs the `claude` and `codex` CLIs directly; its settings are RoboRepo's defaults |
 | T3 merge tool | `pull_request_merge`, a tool T3 adds to every agent so it can merge a pull request |
+| `managed-workspace` | The Codex permission profile RoboRepo installs as `default_permissions` in `~/.codex/config.toml`: the workspace sandbox, plus RoboRepo's extra writable and denied paths (such as `~/.ssh`) |
 | Runtime mode | T3's permission level for a thread: `approval-required` (Supervised), `auto-accept-edits`, `auto`, `full-access` |
 
 ## Summary
@@ -342,7 +343,8 @@ before review, and `npm run test:portal-ui` for the Plans page changes.
 
 - Should the Plans page offer T3 first when its server is running, or always default to native and
   let the person pick T3 in settings? Recommendation: default to native, with a `defaultProvider`
-  setting, so nothing changes for someone who has not chosen T3.
+  setting, so nothing changes for someone who has not chosen T3. Either answer adds a row to the
+  settings table and a matching check to the Plans page step before `/plan-promote` finishes.
 
 ## Documentation impact
 
