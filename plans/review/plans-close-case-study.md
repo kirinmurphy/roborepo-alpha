@@ -412,6 +412,7 @@ Also:
 - Onboarding review: Validator pass 2 at fc1d973d (fresh-context subagent): 2 actionable findings in the config-read sequencing, fixed in 7ae71b7e. Pass 3 at 7ae71b7e: clean; its note that `reloadSetup` has no catch of its own is left
 - Onboarding review: at 7ae71b7e, `npm run test:portal-ui` filtered to portal-ui.spec.mjs and repository-sources.spec.mjs passed (127/127, `ROBOREPO_FOLDER_WINDOW=off`); at fc1d973d, package-setup, case-study-command, config-bulk-toggle, package-relationships and portal-folders-route checks passed, and package-catalog-check passed with a clean home
 - Onboarding review: CI green at 7ae71b7e (ubuntu, macOS, windows-installer)
+- Onboarding review: approval of 7ae71b7e given by the owner on 2026-12-13 in the /plan-review session, answering "Approve … at commit 7ae71b7e?" with "Approve 7ae71b7e"
 
 ### Result
 
