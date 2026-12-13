@@ -64,6 +64,11 @@ test("the demo report shows every status and every verdict word", async ({ page 
   const list = page.locator("#change-list");
   await expect(group(page, "To do")).toBeVisible();
   await expect(group(page, "Trying")).toContainText("Collecting: 1 of 10 sessions since the change");
+  // The checks that need nothing sit on one closed line that counts them.
+  const others = list.locator("details.change-others");
+  await expect(others.locator("> summary")).toHaveText(/^Other checks: \d+ worked · \d+ fine · \d+ not measured yet$/);
+  for (const label of ["Done:", "Checked, nothing to do:", "Not measured yet:"]) await expect(list.getByText(label, { exact: true })).toBeHidden();
+  await others.locator("> summary").click();
   for (const label of ["Done:", "Checked, nothing to do:", "Not measured yet:"]) await expect(list.getByText(label, { exact: true })).toBeVisible();
   // An action tried before is back in To do, with a note saying how the attempt went.
   await expect(group(page, "To do")).toContainText(/Tried \w+ \d+: no clear change/);
@@ -81,7 +86,25 @@ test("no heading renders for an empty group", async ({ page }) => {
   await page.goto("/tokens");
   await expect(group(page, "To do")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Trying", exact: true })).toHaveCount(0);
-  for (const label of ["Done:", "Checked, nothing to do:", "Not measured yet:", "Hidden:"]) await expect(page.locator("#change-list").getByText(label, { exact: true })).toHaveCount(0);
+  await expect(page.locator("#change-list details.change-others")).toHaveCount(0);
+});
+
+test("an opened row says how to fix it first, and where it comes from stays closed", async ({ page }) => {
+  await clearHidden(page);
+  const demo = await routeReadyDemo(page);
+  await page.goto("/tokens");
+  const action = demo.insights.find((entry) => entry.status === "todo" && entry.sessions?.length);
+  const opened = row(page, action.title);
+  await opened.locator("summary [data-title]").click();
+  await expect(opened.getByRole("heading", { name: "How to fix it", exact: true })).toBeVisible();
+  expect(action.steps.length).toBeGreaterThan(1);
+  await expect(opened.locator("[data-steps] > li")).toHaveText(action.steps);
+  await expect(opened.locator("[data-then]")).toHaveText("Then click Mark as tried. This row will show whether it helped.");
+  const source = opened.locator("details.change-source");
+  await expect(source.locator("> summary")).toHaveText(`▸Where it comes from: ${action.evidence}`);
+  await expect(source.locator(".change-session").first()).toBeHidden();
+  await source.locator("> summary").click();
+  await expect(source.locator(".change-session")).toHaveCount(action.sessions.length);
 });
 
 test("mark as tried records the action and moves its row to Trying", async ({ page }) => {
@@ -134,7 +157,7 @@ test("an opened row stays open when a new report version arrives", async ({ page
   await expect(opened).toHaveAttribute("open", "");
 });
 
-test("not for me moves a row to the Hidden line, and Show brings it back", async ({ page }) => {
+test("not for me moves a row under Other checks, and Show brings it back", async ({ page }) => {
   await clearHidden(page);
   const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
@@ -142,10 +165,13 @@ test("not for me moves a row to the Hidden line, and Show brings it back", async
   await row(page, action.title).locator("summary [data-title]").click();
   await page.getByRole("button", { name: `Not for me: ${action.title}`, exact: true }).click();
   await expect(row(page, action.title)).toHaveCount(0);
-  const hidden = page.locator("#change-list .change-line-hidden");
+  const others = page.locator("#change-list details.change-others");
+  const hidden = others.locator(".change-line-hidden");
+  await expect(others.locator("> summary")).toContainText("1 hidden");
   await expect(hidden).toContainText(`Hidden: ${action.name}`);
   await page.reload();
   await expect(hidden).toContainText(action.name);
+  await others.locator("> summary").click();
   await hidden.getByRole("button", { name: `Show ${action.name}`, exact: true }).click();
   await expect(row(page, action.title)).toHaveCount(1);
   await expect(hidden).toHaveCount(0);

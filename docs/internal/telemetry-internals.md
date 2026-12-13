@@ -358,7 +358,8 @@ every 5 seconds. See `docs/internal/portal-architecture.md` for the shared porta
 (loopback bind, mutation-token contract, route dispatch). Telemetry-specific pieces:
 
 - **Page modules** — `app.js` owns setup state, loading, polling and the session dialog.
-  `change-list.js` renders the headline and the actions grouped by status, and keeps "Not for me" in
+  `change-list.js` renders the headline, the To do and Trying rows (fix steps first, then a closed
+  "Where it comes from"), one closed line counting the other statuses, and keeps "Not for me" in
   `localStorage`. Each row is a `<details data-sec-key="action-<kind>">`, so `preserveViewState`
   keeps it open across refreshes. The collapsed All data holds the `conditions-*.js` change records
   and comparison cards, and `explore.js`'s findings and tables, including `compare-setups.js`'s.

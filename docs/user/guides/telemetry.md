@@ -28,16 +28,18 @@ says that nothing stands out. Beside it are the report's token total, its dates,
 sessions and events it is drawn from.
 
 Every change the page knows is in exactly one group, and a group shows only when it has something
-in it:
+in it. **To do** and **Trying** are rows. The other groups need nothing from you now, so they share
+one closed line under the rows that counts them, such as "Other checks: 4 fine · 1 not measured
+yet"; open it to see their names:
 
 | Group | An action is here when | Shown as |
 | --- | --- | --- |
 | **Trying** | You marked it as tried and the change is still collecting sessions | A row with how many sessions it has, such as "Collecting: 4 of 10 sessions since the change" |
-| **Not measured yet** | Its rule lacks the data it needs, such as a measurement added after your older sessions | One line, with the reason |
+| **Not measured yet** | Its rule lacks the data it needs, such as a measurement added after your older sessions | Under Other checks, with the reason |
 | **To do** | Its tokens at stake are 1% or more of the report's tokens | A row, largest first |
-| **Done** | It is below 1% and the last change you marked for it worked | One line, with the date of that change |
-| **Checked, nothing to do** | It is below 1% | One line |
-| **Hidden** | You chose **Not for me** on it in this browser | One line, each with **Show** |
+| **Done** | It is below 1% and the last change you marked for it worked | Under Other checks, with the date of that change |
+| **Checked, nothing to do** | It is below 1% | Under Other checks |
+| **Hidden** | You chose **Not for me** on it in this browser | Under Other checks, each with **Show** |
 
 The groups are tested in that order, first match wins: an action still collecting sessions stays in
 **Trying** whatever its size. **Hidden** comes before all of them: a hidden action stays hidden
@@ -65,12 +67,12 @@ failing rerun counts only after a full suite already failed earlier in the same 
 ### A row
 
 A row is one line: the change to make, its tokens at stake and share, and **Mark as tried**, or in
-**Trying**, how many sessions the change has collected. Open a row for:
+**Trying**, how many sessions the change has collected. An opened row reads top to bottom:
 
-- one sentence of evidence;
-- the sessions behind it, largest first, at most five, each opening [Session details](#session-details);
-- for **Trim what loads every call**, [what loads at startup](#what-loads-at-startup);
 - how the last attempt went, when you tried it before;
+- **How to fix it**: numbered steps, then a reminder to select **Mark as tried**;
+- for **Trim what loads every call**, the five largest things that [load at startup](#what-loads-at-startup), each linking to the Agents page;
+- **Where it comes from**: one sentence of evidence. Open it for the sessions behind it, largest first, at most five, each opening [Session details](#session-details);
 - **Not for me**, which moves the action to **Hidden**. The mark is kept in this browser only.
 
 **Mark as tried** records the change at once, with the action's title, the repo the page is showing,

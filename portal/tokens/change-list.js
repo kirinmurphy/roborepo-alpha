@@ -1,13 +1,16 @@
 // The Tokens page's list of changes worth making: a headline, then To do and Trying as one-line rows,
-// then one line each for Done, Checked, Not measured and Hidden. Each group renders only when it
-// has an entry. The report sizes each action and gives it its status (report.insights); this
-// module only presents it, plus the viewer's "Not for me" marks, which live in this browser.
+// then one quiet, collapsed line counting every other check (Done, Checked, Not measured, Hidden).
+// Each group renders only when it has an entry. The report sizes each action and gives it its
+// status (report.insights); this module only presents it, plus the viewer's "Not for me" marks,
+// which live in this browser.
 import { conditionTemplate, setText, shortDate } from "./conditions-dom.js";
 import { renderStartupInventory } from "./startup-inventory.js";
 import { groupActions, listHeadline } from "./report-model.js";
 import { tokShort, shareLabel } from "./token-format.js";
 
 const HIDDEN_KEY = "roborepo.tokens.hidden-actions";
+// The startup row lists the largest few things to turn off; All data lists them all.
+const INVENTORY_ROWS = 5;
 
 // Storage can be full or blocked; the marks then live in this copy until the page reloads.
 let unsaved = null;
@@ -48,10 +51,7 @@ export function renderChangeList(data, { config, canRecord, markTried, rerender 
   const rowOptions = { data, config, canRecord, markTried, toggleHidden };
   appendRowGroup(host, "To do", groups.todo, rowOptions);
   appendRowGroup(host, "Trying", groups.trying, rowOptions);
-  appendLine(host, "Done", groups.done.map((action) => `${action.name} (${doneNote(action)})`));
-  appendLine(host, "Checked, nothing to do", groups.checked.map((action) => action.name));
-  appendLine(host, "Not measured yet", groups.not_measured.map((action) => `${action.name} (${lowerFirst(stripPeriod(action.unmeasured_reason))})`));
-  appendHiddenLine(host, groups.hidden, toggleHidden);
+  appendOtherChecks(host, groups, toggleHidden);
 }
 
 function appendRowGroup(host, heading, actions, options) {
@@ -66,8 +66,9 @@ function appendRowGroup(host, heading, actions, options) {
   host.appendChild(section);
 }
 
-// One line closed; opening it shows the evidence, the sessions behind it, the last verdict and
-// "Not for me". The data-sec-key keeps it open across report refreshes (view-state.js).
+// One line closed; opening it shows the last verdict, how to fix it, then a collapsed "Where it
+// comes from" with the evidence and the sessions behind it, and "Not for me". The data-sec-keys
+// keep both open across report refreshes (view-state.js).
 function changeRow(action, { data, config, canRecord, markTried, toggleHidden }) {
   const row = conditionTemplate("change-row-template");
   row.dataset.secKey = `action-${action.kind}`;
@@ -100,12 +101,6 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
       }
     };
   }
-  setText(row, "[data-evidence]", action.evidence);
-  setText(row, "[data-change]", action.change);
-  renderSessions(row.querySelector("[data-sessions]"), action, data);
-  const inventory = row.querySelector("[data-inventory]");
-  inventory.hidden = action.kind !== "startup_context";
-  if (!inventory.hidden) renderStartupInventory(inventory, config, data);
   const verdict = row.querySelector("[data-verdict]");
   verdict.hidden = !action.attempt;
   if (action.attempt) {
@@ -114,6 +109,20 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
     // "worked" and "worse" color the verdict's edge.
     verdict.classList.add(action.attempt.status.state);
   }
+  const steps = row.querySelector("[data-steps]");
+  for (const text of action.steps ?? [action.change]) {
+    const item = document.createElement("li");
+    item.textContent = text;
+    steps.appendChild(item);
+  }
+  const inventory = row.querySelector("[data-inventory]");
+  inventory.hidden = action.kind !== "startup_context";
+  if (!inventory.hidden) renderStartupInventory(inventory, config, data, { limit: INVENTORY_ROWS });
+  row.querySelector("[data-then]").hidden = action.status === "trying" || !canRecord;
+  const source = row.querySelector("[data-source]");
+  source.dataset.secKey = `source-${action.kind}`;
+  setText(source, "[data-evidence]", action.evidence);
+  source.classList.toggle("no-sessions", !renderSessions(source.querySelector("[data-sessions]"), action, data));
   const hide = row.querySelector("[data-hide]");
   hide.setAttribute("aria-label", `Not for me: ${action.title}`);
   hide.onclick = () => toggleHidden(action.kind);
@@ -121,6 +130,7 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
 }
 
 // Each session opens the shared session dialog through the page's .session-chip delegate.
+// Returns whether any session was listed.
 function renderSessions(host, action, data) {
   const list = host.querySelector("ol");
   list.replaceChildren();
@@ -138,6 +148,30 @@ function renderSessions(host, action, data) {
     setText(item, "[data-tokens]", `~${tokShort(entry.tokens)}`);
     list.appendChild(item);
   }
+  return !host.hidden;
+}
+
+// Every check that needs nothing now, counted on one closed line; opening it names them, and
+// Hidden keeps a Show button for each.
+function appendOtherChecks(host, groups, toggleHidden) {
+  const counts = [
+    [groups.done.length, "worked"],
+    [groups.checked.length, "fine"],
+    [groups.not_measured.length, "not measured yet"],
+    [groups.hidden.length, "hidden"],
+  ].filter(([count]) => count > 0);
+  if (!counts.length) return;
+  const others = document.createElement("details");
+  others.className = "change-others";
+  others.dataset.secKey = "other-checks";
+  const summary = document.createElement("summary");
+  summary.textContent = `Other checks: ${counts.map(([count, label]) => `${count} ${label}`).join(" · ")}`;
+  others.appendChild(summary);
+  appendLine(others, "Done", groups.done.map((action) => `${action.name} (${doneNote(action)})`));
+  appendLine(others, "Checked, nothing to do", groups.checked.map((action) => action.name));
+  appendLine(others, "Not measured yet", groups.not_measured.map((action) => `${action.name} (${lowerFirst(stripPeriod(action.unmeasured_reason))})`));
+  appendHiddenLine(others, groups.hidden, toggleHidden);
+  host.appendChild(others);
 }
 
 function appendLine(host, label, entries) {

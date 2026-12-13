@@ -41,7 +41,7 @@
           <p id="changes-headline" class="changes-headline"></p>
           <div id="tokensmeta" class="t2-meta"></div>
         </header>
-        <!-- To do and Trying rows, then one line each for the other statuses: change-list.js. -->
+        <!-- To do and Trying rows, then one quiet line for every other check: change-list.js. -->
         <div id="change-list" class="change-list" aria-label="Changes worth making"></div>
         <div class="change-list-foot">
           <portal-copy-button id="agent-prompt-copy" label="Copy agent prompt" title="Copy a prompt that lists the To do and Trying changes"></portal-copy-button>
@@ -142,15 +142,20 @@
     <script src="/portal/shared/harness-warning.js" type="module"></script>
     <script src="/portal/shared/notice.js" type="module"></script>
     <script src="/portal/tokens/app.js" type="module"></script>
+    <!-- One problem: closed, its title and size; open, how to fix it, then where it comes from. -->
     <template id="change-row-template">
       <details class="change-row">
         <summary><span class="chev" aria-hidden="true">▸</span><span class="change-title" data-title></span><span class="change-stake" data-stake></span><span class="change-status" data-status></span><button type="button" class="change-tried" data-tried>Mark as tried</button></summary>
         <div class="change-detail">
-          <p class="change-evidence" data-evidence></p>
-          <p class="change-instruction"><strong>Change:</strong> <span data-change></span></p>
-          <div class="change-sessions" data-sessions><h3>Sessions behind it</h3><ol></ol></div>
-          <div class="change-inventory" data-inventory hidden></div>
           <div class="change-verdict" data-verdict hidden><strong data-verdict-label></strong><p data-verdict-detail></p></div>
+          <h3 class="change-detail-head">How to fix it</h3>
+          <ol class="change-steps" data-steps></ol>
+          <div class="change-inventory" data-inventory hidden></div>
+          <p class="change-then" data-then>Then click <strong>Mark as tried</strong>. This row will show whether it helped.</p>
+          <details class="change-source" data-source>
+            <summary><span class="chev" aria-hidden="true">▸</span><span><strong>Where it comes from:</strong> <span data-evidence></span></span></summary>
+            <div class="change-sessions" data-sessions><h3>Sessions with the most</h3><ol></ol></div>
+          </details>
           <button type="button" class="change-hide" data-hide>Not for me</button>
         </div>
       </details>

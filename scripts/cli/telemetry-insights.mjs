@@ -10,7 +10,8 @@
 //   share              tokens_at_stake as a share of the report's tokens
 //   measured           whether the rule had the data it needs; unmeasured_reason says what is missing
 //   evidence           the numbers behind it
-//   change             what to do
+//   change             what to do, in one line (the agent prompt and command-line report)
+//   steps              how to do it, as short steps for the Tokens page
 //   metric             the registered metric a tried change is judged by, or null
 //   watching_kinds     the problem kinds a tried change is judged by when it has no metric
 //   status             todo | trying | done | checked | not_measured
@@ -101,6 +102,11 @@ function longSessions(report) {
   const base = {
     kind: "long_sessions", name: "expensive steps in long sessions", lever: LEVERS.session, title: "Compact or hand off before each step gets expensive",
     change: "Compact, or hand the task to a fresh session, once each step costs far more than in a typical session.",
+    steps: [
+      "Compact the conversation when the task moves to a new phase, or when replies start to slow down.",
+      "Start a fresh session for each new task instead of continuing a long one, and open it with a short summary of where things stand.",
+      "Split large plans into steps small enough to finish in one session.",
+    ],
     metric: "tokens.per_tool_call",
   };
   const trusted = (report.sessions || []).filter((session) => session.tokens_per_tool_call != null);
@@ -123,6 +129,12 @@ function startupContext(report) {
   const base = {
     kind: "startup_context", name: "startup context", lever: LEVERS.startup, title: "Trim what loads every call",
     change: "Shorten rules and turn off packages, skills and MCP servers you do not use; the list under this action shows the largest.",
+    steps: [
+      "Look through the list below: it shows what loads into every call, largest first.",
+      "Turn off the packages and skills you rarely use on the Agents page.",
+      "Disconnect MCP servers that most sessions do not need.",
+      "Shorten long rules: keep the instruction and drop the explanation.",
+    ],
     metric: "context.startup",
   };
   const measured = (report.sessions || []).filter((session) => session.startup_context > 0 && session.model_calls > 0);
@@ -140,6 +152,11 @@ function oversizedToolOutput(report, evidence) {
   const base = {
     kind: "oversized_tool_output", name: "large tool output", lever: LEVERS.output, title: "Bound large tool output",
     change: "Limit what a tool returns into context: page or filter its output instead of reading all of it.",
+    steps: [
+      "Ask for paged or filtered output (a line range, a search, the first lines) instead of everything.",
+      "Point tools at the file or folder you need, not the whole repo.",
+      "Send long logs to a file and read only the part that matters.",
+    ],
     watching_kinds: ["spike"],
   };
   if (!evidence.sized_results) return unmeasured(base, "No tool result size has been recorded.");
@@ -154,6 +171,8 @@ function oversizedToolOutput(report, evidence) {
       ? `${formatCount(spikes)} spike${spikes === 1 ? "" : "s"} followed a tool result measured as oversized (${causes.map((row) => `${row.cause} ×${row.spikes}`).join(", ")}).`
       : "No spike followed an oversized tool result.",
     change: causes[0]?.hint ?? base.change,
+    // The largest cause's own hint leads, ahead of the general steps.
+    steps: causes[0]?.hint ? [asSentence(causes[0].hint), ...base.steps] : base.steps,
   });
 }
 
@@ -161,6 +180,11 @@ function documentReads(report, evidence) {
   const base = {
     kind: "document_reads", name: "large or repeated reads", lever: LEVERS.output, title: "Narrow large or repeated reads",
     change: "Read the section you need instead of the whole document, and reuse a result already in context.",
+    steps: [
+      "Read a line range or search for the part you need instead of opening the whole file.",
+      "Reuse a file already read in the session instead of reading it again.",
+      "Split very large docs so each part can be read on its own.",
+    ],
     watching_kinds: ["read-warning"],
   };
   if (!evidence.sized_results) return unmeasured(base, "No tool result size has been recorded.");
@@ -177,6 +201,11 @@ function repeatedCommands(report, evidence) {
   const base = {
     kind: "repeated_commands", name: "repeated commands", lever: LEVERS.session, title: "Stop repeated commands",
     change: "Reuse the first result, or change the call before repeating it; a retry that returns the same answer only re-spends tokens.",
+    steps: [
+      "When a command returns the same result twice, change the approach instead of running it again.",
+      "Add a rule telling agents to reuse a result already in context.",
+      "Open the sessions below to see which command repeated.",
+    ],
     watching_kinds: ["loop"],
   };
   if (!evidence.tool_calls) return unmeasured(base, "No tool call has been captured.");
@@ -196,6 +225,11 @@ function redundantTestRuns(report, evidence) {
   const base = {
     kind: "redundant_test_runs", name: "redundant test runs", lever: LEVERS.testing, title: "Avoid redundant full-suite runs",
     change: "Run targeted tests between edits and keep the full suite for the end.",
+    steps: [
+      "Between edits, run only the tests for the files you changed.",
+      "Run the full suite once, at the end.",
+      "Add that to your rules so agents follow it too.",
+    ],
     metric: "test.full_suite_without_intervening_edit",
   };
   if (!evidence.full_suite_runs) return unmeasured(base, "No full test-suite run has been captured.");
@@ -211,6 +245,11 @@ function repeatedFailingRuns(report, evidence) {
   const base = {
     kind: "repeated_failing_runs", name: "repeated failing suite runs", lever: LEVERS.testing, title: "Reproduce a failure with a targeted test before rerunning the suite",
     change: "When the full suite fails, rerun only the failing test until it passes, then run the suite once.",
+    steps: [
+      "When the full suite fails, rerun only the failing test.",
+      "Fix until that test passes, then run the full suite once.",
+      "Add that to your rules so agents follow it too.",
+    ],
     metric: "test.full_suite_unchanged_failure_signature",
   };
   if (!evidence.failing_full_suite_reruns) return unmeasured(base, "No session has rerun a failing full test suite yet.");
@@ -403,6 +442,11 @@ function shortDate(iso) {
 
 function verdictPhrase(status) {
   return lowerFirst(status.label.replace(": ", ", "));
+}
+
+// The spike detector's hints are lowercase fragments; a step reads as a sentence.
+function asSentence(text) {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`.replace(/[.\s]*$/, ".");
 }
 
 function lowerFirst(text) {

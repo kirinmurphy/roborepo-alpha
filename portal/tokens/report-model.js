@@ -124,6 +124,7 @@ export function buildAgentPrompt(report, harnessNames = [], scope = null, { hidd
     lines.push(`${index + 1}. ${action.title} — ~${tokShort(action.tokens_at_stake)} tokens at stake (${shareLabel(action.share)} of all tokens)`);
     lines.push(`   Evidence: ${action.evidence}`);
     lines.push(`   Change: ${action.change}`);
+    for (const step of action.steps ?? []) lines.push(`     - ${step}`);
     if (action.note) lines.push(`   ${action.note}`);
   });
   if (groups.trying.length) {
