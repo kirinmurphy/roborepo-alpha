@@ -1,6 +1,6 @@
 ---
 id: evs5p3qa
-next_action: Decide where the Agents page's Use System choice is stored (Open questions), then run /plan-promote on this plan.
+next_action: The design is settled and the plan is in Backlog; run /plan-promote on this plan to prepare it for implementation.
 blocked_by: []
 depends_on: []
 related: [jdsobwn]
@@ -45,6 +45,7 @@ Terms used below:
 | System package | A package from the `builtin` source, shipped in `globals/packages/` |
 | Local package | A package from the `local` source, the user's workspace `packages/` folder |
 | Replace override | An entry `{ "type": "package", "id": "<id>", "mode": "replace" }` in the workspace `overrides/resources.json`, read by `hasReplaceOverride` in `scripts/cli/workspace-resources.mjs` |
+| Keep-system override | A new entry `{ "type": "package", "id": "<id>", "mode": "keep-system" }` in the same file, recording that the user chose the System copy |
 | Lock record | The entry for a package ID in `~/.roborepo/packages/package-lock.json`, naming the source it was installed from |
 | Reconcile | `roborepo package reconcile`, which brings harness state in line with the selected packages |
 | Shadowed | A package left out of the catalog because another source's package with the same ID is used; reported so it is never ignored silently |
@@ -154,11 +155,16 @@ is never a collision.
 
 | Command | Effect |
 | --- | --- |
-| `roborepo package install local/<id>` while `builtin/<id>` exists | Adds the replace override, records the Local copy in the lock, and re-applies the package if it is on |
-| `roborepo package install builtin/<id>` while a replace override exists | Removes the override, records the System copy, and re-applies if on |
+| `roborepo package install local/<id>` while `builtin/<id>` exists | Writes the replace override, records the Local copy in the lock, and re-applies the package if it is on |
+| `roborepo package install builtin/<id>` while `local/<id>` exists | Writes the keep-system override, records the System copy, and re-applies if on |
 
-A new writer in `scripts/cli/workspace-resources.mjs`, `setPackageReplaceOverride(id, on)`, adds or
-removes one entry and leaves every other entry in `overrides/resources.json` as written.
+Both choices live in the workspace `overrides/resources.json`, the file the user owns, so they
+carry across machines with the workspace. An ID has at most one package override: writing one mode
+replaces the other. A new writer in `scripts/cli/workspace-resources.mjs`,
+`setPackageOverride(id, mode)`, writes or replaces that one entry and leaves every other entry as
+written. `normalizeOverride` accepts `keep-system` for the `package` type only; `mcp-server` entries
+still accept only `replace`. A keep-system entry changes no resolution, since the System copy wins
+without it; it only records that the user decided.
 
 `refuseSwitchingActive` exempts the System/Local pair: instead of refusing, `installOne` re-applies
 the active package from the new copy, the way `updatePackage` re-applies an active package after a
@@ -178,7 +184,8 @@ for an ID that `builtin` offers, with no override. For each it:
   merged-pr-wrapup now uses the System copy (required by plan-suite, quick-change-close). Your copy in <workspace>/packages/merged-pr-wrapup is kept; to use it instead, run `roborepo package install local/merged-pr-wrapup`.
 ```
 
-Nothing under the workspace folder is written, moved, or deleted.
+Nothing under the workspace folder is written, moved, or deleted. Reconcile writes no override:
+the user has not chosen yet, so the Agents page shows the conflict card until they do.
 
 ### Removing a Local package whose folder is gone
 
@@ -213,8 +220,13 @@ Agents page, System tab row:
 ```
 
 **Replace with mine** runs the same install as `package install local/<id>`, through the existing
-install preview dialog. **Undo** runs `package install builtin/<id>`. **Use System** records the
-user's choice so the card leaves Needs Attention; see Open questions for where that choice lives.
+install preview dialog. **Use System** and **Undo** both run `package install builtin/<id>`, which
+writes the keep-system override.
+
+The conflict card appears only for a pair with no package override. After **Use System**, the
+card leaves Needs Attention, and the Local row keeps a quiet note ("Not used: you chose the System
+copy") with **Replace with mine**. The CLI's `package list` note stays, so the hidden copy is never
+silent there.
 
 ## Implementation plan
 
@@ -223,8 +235,8 @@ user's choice so the card leaves Needs Attention; see Open questions for where t
 - [ ] Report `replaced` entries and `requiredBy` from `composePackageCatalog` and `packageView`.
 - [ ] Stop `loadWorkspacePackages` throwing for a System/Local pair; remove the pair branch of
       `collisionMessage`.
-- [ ] Add `setPackageReplaceOverride`, and make `installPackage` write or remove the override for a
-      pair switch.
+- [ ] Accept the `keep-system` mode for package overrides, add `setPackageOverride`, and make
+      `installPackage` write the matching override for a pair switch.
 - [ ] Exempt the pair from `refuseSwitchingActive` and re-apply the active package from the new copy.
 - [ ] Move stale Local lock records to the System copy in `reconcileEnabledPackages`, with the
       report line.
@@ -234,7 +246,8 @@ user's choice so the card leaves Needs Attention; see Open questions for where t
       (`scripts/cli/package-provenance-doctor.mjs`).
 - [ ] Agents page: replace `nameConflictNote` with the conflict card and its two buttons in
       `attentionSection`; add the **Replaced by yours** badge and **Undo** to the System row.
-- [ ] Persist **Use System** as the Open questions answer decides.
+- [ ] Show the conflict card only for a pair with no package override, and the quiet Local-row
+      note after **Use System**.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
@@ -249,7 +262,9 @@ Agents page browser tests in `scripts/test/portal-ui/package-sources.spec.mjs`.
 | A lock record naming Local without an override resolves to System | Registry check |
 | A replace override resolves to Local, reports `replaced` with `requiredBy`, and a System package requiring the ID installs without `ambiguous` | Registry check with a fixture System package that requires `alpha` |
 | Workspace setup accepts a pair without an override | `workspace-resources-check.mjs`: `validateWorkspace` no longer throws |
-| `package install local/<id>` adds exactly one override entry; `install builtin/<id>` removes it; other entries are untouched | Package service check against a temporary workspace |
+| `package install local/<id>` writes one `replace` entry; `install builtin/<id>` turns it into one `keep-system` entry; other entries are untouched | Package service check against a temporary workspace |
+| `keep-system` is accepted for packages and refused for MCP servers | `workspace-resources-check.mjs`, replacing the "only replace mode is accepted" assertion |
+| The conflict card disappears after **Use System** and does not return after a page reload | `package-sources.spec.mjs` |
 | Switching while on succeeds in both directions, the dependents stay on, and the harness skill link points at the new copy | Package service check with a temporary home, reading the link target |
 | Reconcile moves a stale Local record to System, re-applies, prints the report line, and leaves the workspace folder byte-identical | Reconcile check comparing a hash of the folder before and after |
 | `package remove local/<id>` succeeds after the folder is deleted, with and without a System copy of the ID, and leaves the System copy's skill links in place | Package service check covering both cases |
@@ -263,10 +278,10 @@ above, then `npm run test:portal-ui` and `npm run test:unit`. CI runs the full g
 
 | Doc | Update |
 | --- | --- |
-| `docs/internal/package-sources.md` | Resolution table gains the System/Local pair rule ahead of the lock; the `replaced` report; `installPackage` switching a pair while on; `removePackage` and the `refused` code no longer cover a pair switch |
+| `docs/internal/package-sources.md` | Resolution table gains the System/Local pair rule ahead of the lock; the two package override modes; the `replaced` report; `installPackage` switching a pair while on; `removePackage` and the `refused` code no longer cover a pair switch |
 | `docs/user/reference/config-control-panel.md` | Replace the "Name conflict" row with the conflict card and its buttons; add the **Replaced by yours** badge and **Undo** |
 | `docs/user/reference/roborepo-cli.md` | The ambiguous-name example uses `builtin/code-style` and `local/code-style`, which no longer collide: pick a non-System pair for it, and say a bare name for a System/Local pair means the System copy unless replaced. Say `package install local/<id>` writes the replace override |
-| `docs/internal/root-domains.md` | The Override row says a package replace override applies to every package that requires the ID, and is written by **Replace with mine** or `package install local/<id>` |
+| `docs/internal/root-domains.md` | The Override row covers both package modes: `replace` applies to every package that requires the ID; `keep-system` records the System choice. Both are written by the Agents page buttons or `package install` |
 
 ## Risks
 
@@ -276,16 +291,11 @@ above, then `npm run test:portal-ui` and `npm run test:unit`. CI runs the full g
 | A user's Local copy that was in use stops being used without them noticing | Reconcile prints the change and the switch-back command; the Local tab keeps the conflict card until the user chooses |
 | Retiring a stranded Local record unlinks the System copy's skill of the same ID | The kept-skills rule above, covered by the remove check with a System copy present |
 
-## Open questions
-
-- **Where does Use System live?** Clicking it must keep the conflict card from returning.
-  Recommendation: a second override mode in the workspace file, `{ "type": "package", "id":
-  "<id>", "mode": "keep-system" }`, so both of the user's choices sit in the one file they own and
-  carry across machines with the workspace. Alternative: a flag on the lock record, which needs no
-  schema change to `overrides/resources.json` but is machine-local and lives in a file RoboRepo
-  writes. **Undo** records the same choice as **Use System**.
-
 ## Decision Log
+
+- 2026-12-13, the owner: **Use System** is stored as a `keep-system` override in the workspace
+  `overrides/resources.json`, not as a flag on the lock record. Both of the user's choices sit in
+  the one file they own and carry across machines with the workspace.
 
 - Switching uses `package install <source>/<id>` rather than a new `replace` command: the install
   command already means "use this source's copy", and adding the override there needs no new verb
