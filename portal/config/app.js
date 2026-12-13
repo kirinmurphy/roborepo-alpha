@@ -996,7 +996,8 @@ async function reloadAllNow() {
     const seq = claimConfigRead();
     const [snap] = await Promise.all([fetchConfigOrNull(seq), loadPackageState()]);
     // A newer read started while the sources were read: it applies its own, newer snapshot.
-    if (seq !== configReadSeq) return latestConfigRead;
+    // Awaited here, not returned, so a failure of that read is caught below like this one's.
+    if (seq !== configReadSeq) return await latestConfigRead;
     last = null;
     applySnapshot(snap);
   } catch (err) {
@@ -1080,7 +1081,8 @@ function claimConfigRead() {
   return ++configReadSeq;
 }
 // The newest config read, which a read it overtook waits on instead of applying its own snapshot.
-// Each read is recorded right after it starts, and so after it claims its number.
+// Each read is recorded right after it starts, and so after it claims its number. Every overtaken
+// read waits, so a chain of them resolves only once the newest has applied its snapshot.
 let latestConfigRead = Promise.resolve();
 function trackConfigRead(read) {
   latestConfigRead = read;
@@ -1107,7 +1109,7 @@ async function loadNow() {
   try {
     const seq = claimConfigRead();
     const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState(), loadPackageState()]);
-    if (seq !== configReadSeq) return;
+    if (seq !== configReadSeq) return await latestConfigRead;
     lastSetup = setup;
     applySnapshot(snap);
   } catch (e) {
@@ -1127,7 +1129,7 @@ async function reloadSetupNow() {
   const seq = claimConfigRead();
   const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState()]);
   // A read that started meanwhile applies its own, newer setup and snapshot.
-  if (seq !== configReadSeq) return;
+  if (seq !== configReadSeq) return await latestConfigRead;
   lastSetup = setup;
   applySnapshot(snap);
 }
