@@ -1,5 +1,7 @@
 # RoboRepo
 
+<!-- Maintained in the roborepo repo; edit here, not in installed copies. -->
+
 **Admin panel for your local dev environment.**
 
 RoboRepo sits at the intersection of **Git**, **runtime activity**, **agent configuration**, **development planning**, and **token/session telemetry**.

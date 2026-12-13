@@ -325,7 +325,8 @@ const cases = [
   ["git pu\\sh origin main", "deny"],
   ["git $'push' origin main", "deny"],
   ["git $'pu\\x73h' origin main", "deny"],
-  ["git push origin $'feat'", "allow"],
+  // A quoted refspec reads right, but a push with a quoted word is not plain, so it asks.
+  ["git push origin $'feat'", "ask"],
   ["git {push,} origin main", "refuse"],
   ["git pu{s,}h origin main", "refuse"],
   ["git pu\\\nsh origin main", "deny"],
@@ -753,12 +754,15 @@ for (const [tokens, bucket] of [
 }
 
 fs.writeFileSync(path.join(overrideState, "command-overrides.json"), JSON.stringify({ commands: {} }));
-for (const command of ['git push origin "feat"', "git push origin feat && git push origin special"]) {
-  assert.equal(decide(command, {
-    hookPath: permissionHook, event: "PermissionRequest",
-    env: { ROBOREPO_STATE_ROOT: overrideState },
-  }), "defer", "only literal single pushes may receive automatic approval");
-}
+assert.equal(decide("git push origin feat && git push origin special", {
+  hookPath: permissionHook, event: "PermissionRequest",
+  env: { ROBOREPO_STATE_ROOT: overrideState },
+}), "defer", "only literal single pushes may receive automatic approval");
+// A quoted push word is not plain, so the push guard asks, which Codex turns into a deny.
+assert.equal(decide('git push origin "feat"', {
+  hookPath: permissionHook, event: "PermissionRequest",
+  env: { ROBOREPO_STATE_ROOT: overrideState },
+}), "deny", "a push that is not plain is denied on Codex");
 for (const bucket of ["ask", "deny"]) {
   const tokens = ["git", "push", "origin", "special"];
   fs.writeFileSync(path.join(overrideState, "command-overrides.json"), JSON.stringify({
