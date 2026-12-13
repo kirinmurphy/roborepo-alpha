@@ -1,10 +1,11 @@
 ---
 id: evs5p3qa
-next_action: The design is settled and the plan is in Backlog; run /plan-promote on this plan to prepare it for implementation.
+next_action: The plan is ready and checked against the code at b277cbf2; run /plan-execute on it to start with the shared resolution rule in scripts/cli/package-catalog.mjs.
 blocked_by: []
 depends_on: []
-related: [jdsobwn]
-reviewed_commit: f39e2069
+related: [jdsobwn, 4qzo8h0s]
+reviewed_commit: b277cbf2
+case_study: write
 worktree:
 ---
 
@@ -49,6 +50,9 @@ Terms used below:
 | Lock record | The entry for a package ID in `~/.roborepo/packages/package-lock.json`, naming the source it was installed from |
 | Reconcile | `roborepo package reconcile`, which brings harness state in line with the selected packages |
 | Shadowed | A package left out of the catalog because another source's package with the same ID is used; reported so it is never ignored silently |
+| `requiredBy` | The System packages whose `requires` names an ID directly, for example `plan-suite` and `quick-change-close` for `merged-pr-wrapup` |
+| Needs Attention | The section at the top of the Agents page that lists packages needing a choice |
+| Conflict card | The new Needs Attention entry for a System/Local pair with no package override, with **Use System** and **Replace with mine** buttons |
 
 ## Goals
 
@@ -73,7 +77,8 @@ Terms used below:
 
 ## Current state
 
-Verified against `f39e2069`.
+Verified against `b277cbf2`. The commits since `f39e2069` changed none of the behavior below; they
+made skill, hook, and settings writes skip harnesses that are not installed.
 
 Same-ID resolution has one rule order, written out four times:
 
@@ -110,6 +115,9 @@ Two defects block switching and cleanup:
 Messages that name a conflict without naming its dependents: `shadowedMessage` and
 `collisionMessage` in `scripts/cli/package-catalog.mjs` (CLI `package list` and doctor),
 `nameConflictNote` and `attentionSection` in `portal/config/app.js` (Agents page, Needs Attention).
+The same two shadow messages also serve same-ID pairs between other sources, such as a Remote
+package and a Local one; the Agents page browser test asserts that case (`stshadow`, a Remote
+copy recorded in the lock with a Local copy beside it).
 
 ## Proposed design
 
@@ -157,6 +165,7 @@ is never a collision.
 | --- | --- |
 | `roborepo package install local/<id>` while `builtin/<id>` exists | Writes the replace override, records the Local copy in the lock, and re-applies the package if it is on |
 | `roborepo package install builtin/<id>` while `local/<id>` exists | Writes the keep-system override, records the System copy, and re-applies if on |
+| `roborepo package install <id>` (bare) while both exist | Installs the System copy by the pair rule and writes no override: a bare name is not a choice between the copies |
 
 Both choices live in the workspace `overrides/resources.json`, the file the user owns, so they
 carry across machines with the workspace. An ID has at most one package override: writing one mode
@@ -198,10 +207,22 @@ took over), retiring the old Local record leaves the links alone: they now serve
 `retireStrandedPackage` passes the IDs of skills the effective catalog still owns as kept, and
 skips them.
 
+### Removing a Local package that has a System copy
+
+When `builtin` offers the ID, `package remove local/<id>` also removes the ID's package override,
+so a leftover replace override cannot keep a removed copy in use. If the Local copy was in use, the
+remove switches to the System copy the way `package install builtin/<id>` does, so packages that
+require the ID stay on instead of the remove being refused. The user's folder is left in place, as
+remove does today.
+
 ### Messages
 
-All messages name the dependents from `requiredBy`; a pair with no System dependents leaves that
-clause out. Exact text, using `merged-pr-wrapup`:
+The new wording covers System/Local pairs only. A shadow between other sources (Remote and Local,
+two folder sources) keeps today's `shadowedMessage` and `nameConflictNote` text, including its
+"turn that one off" step, because switching between those sources is still refused while active.
+
+All pair messages name the dependents from `requiredBy`; a pair with no System dependents leaves
+that clause out. Exact text, using `merged-pr-wrapup`:
 
 ```text
 CLI, Local copy shadowed (shadowedMessage):
@@ -242,34 +263,46 @@ silent there.
       report line.
 - [ ] Let `setSkillInstalled(id, false)` clean up without a known source, and keep links the
       effective catalog still owns when retiring a stranded package.
-- [ ] Rewrite `shadowedMessage`, add `replacedMessage`, and use both in `package list` and doctor
+- [ ] Make `package remove local/<id>` drop the ID's package override when `builtin` offers the ID,
+      and switch to the System copy when the Local copy was in use.
+- [ ] Give `shadowedMessage` the pair wording (other sources keep today's text), add
+      `replacedMessage`, and use both in `package list` and doctor
       (`scripts/cli/package-provenance-doctor.mjs`).
-- [ ] Agents page: replace `nameConflictNote` with the conflict card and its two buttons in
-      `attentionSection`; add the **Replaced by yours** badge and **Undo** to the System row.
+- [ ] Agents page: for a System/Local pair, show the conflict card and its two buttons in
+      `attentionSection` instead of `nameConflictNote`, which stays for other sources; add the
+      **Replaced by yours** badge and **Undo** to the System row.
 - [ ] Show the conflict card only for a pair with no package override, and the quiet Local-row
       note after **Use System**.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
 
-Each check fails if the change is wrong. Existing tests to extend: `scripts/test/package-source-registry-check.mjs`,
-`scripts/test/workspace-resources-check.mjs`, `scripts/test/package-catalog-check.mjs`, and the
-Agents page browser tests in `scripts/test/portal-ui/package-sources.spec.mjs`.
+Each check fails if the change is wrong. Existing tests to extend:
 
-| Behavior | Check |
+| File | Covers today | Changes here |
+| --- | --- | --- |
+| `scripts/test/package-source-registry-check.mjs` | Catalog resolution; asserts a builtin/local pair with no record is a collision | That assertion becomes the pair rule |
+| `scripts/test/workspace-resources-check.mjs` | Override parsing; asserts only `replace` is accepted | `keep-system` for packages |
+| `scripts/test/package-resolution-check.mjs` | Install and remove through the CLI; asserts a `fresh-pkg` builtin/local pair makes `package list` fail and a bare install ambiguous | Becomes the pair rule; adds switching, the override writes, and removal |
+| `scripts/test/package-provenance-check.mjs` | Reconcile with unresolved records, and the bare-ID migration | Adds the stale Local record move |
+| `scripts/test/portal-ui/package-sources.spec.mjs` | Agents page notices; the `stshadow` assertion is a Remote/Local shadow | Adds a System/Local pair fixture; `stshadow` stays as written |
+
+| Behavior | Check (the file it extends) |
 | --- | --- |
-| A System/Local pair with no override and no lock record resolves to System, reports Local as shadowed, and does not throw | Registry check: `composePackageCatalog` picks `builtin/alpha`; `shadowed` holds `local/alpha`; `loadPackageCatalog` returns. Replaces today's collision assertion |
-| A lock record naming Local without an override resolves to System | Registry check |
-| A replace override resolves to Local, reports `replaced` with `requiredBy`, and a System package requiring the ID installs without `ambiguous` | Registry check with a fixture System package that requires `alpha` |
-| Workspace setup accepts a pair without an override | `workspace-resources-check.mjs`: `validateWorkspace` no longer throws |
-| `package install local/<id>` writes one `replace` entry; `install builtin/<id>` turns it into one `keep-system` entry; other entries are untouched | Package service check against a temporary workspace |
+| A System/Local pair with no override and no lock record resolves to System, reports Local as shadowed, and does not throw | `package-source-registry-check.mjs`: `composePackageCatalog` picks `builtin/alpha`; `shadowed` holds `local/alpha`; `loadPackageCatalog` returns. Replaces today's collision assertion |
+| A lock record naming Local without an override resolves to System | `package-source-registry-check.mjs` |
+| A replace override resolves to Local, reports `replaced` with `requiredBy`, and a System package requiring the ID installs without `ambiguous` | `package-source-registry-check.mjs`, with a fixture System package that requires `alpha` |
+| Workspace setup accepts a pair without an override | New assertion in `workspace-resources-check.mjs`: with a builtin/local pair written to a temporary workspace and no override, `validateWorkspace` returns without throwing |
+| `package install local/<id>` writes one `replace` entry; `install builtin/<id>` turns it into one `keep-system` entry; other entries are untouched | `package-resolution-check.mjs`, reading the workspace `overrides/resources.json` |
 | `keep-system` is accepted for packages and refused for MCP servers | `workspace-resources-check.mjs`, replacing the "only replace mode is accepted" assertion |
-| The conflict card disappears after **Use System** and does not return after a page reload | `package-sources.spec.mjs` |
-| Switching while on succeeds in both directions, the dependents stay on, and the harness skill link points at the new copy | Package service check with a temporary home, reading the link target |
-| Reconcile moves a stale Local record to System, re-applies, prints the report line, and leaves the workspace folder byte-identical | Reconcile check comparing a hash of the folder before and after |
-| `package remove local/<id>` succeeds after the folder is deleted, with and without a System copy of the ID, and leaves the System copy's skill links in place | Package service check covering both cases |
-| CLI messages name `plan-suite` and `quick-change-close` style dependents | Exact-text assertions on `shadowedMessage` and `replacedMessage` |
-| Conflict card shows both buttons; **Replace with mine** switches; the System row then shows **Replaced by yours**; **Undo** switches back | `package-sources.spec.mjs`, replacing the `stshadow` exact-text assertion PR 155 added |
+| The conflict card disappears after **Use System** and does not return after a page reload | `package-sources.spec.mjs`, also reading the workspace `overrides/resources.json` for one `keep-system` entry |
+| Switching while on succeeds in both directions, the dependents stay on, and the harness skill link points at the new copy | `package-resolution-check.mjs`, reading the link target in the temporary home |
+| Reconcile moves a stale Local record to System, re-applies, prints the report line, and leaves the workspace folder byte-identical | `package-provenance-check.mjs`, comparing a hash of the folder before and after |
+| `package remove local/<id>` succeeds after the folder is deleted, with and without a System copy of the ID, and leaves the System copy's skill links in place | `package-resolution-check.mjs`, covering both cases |
+| `package remove local/<id>` with a replace override and a System copy removes the override, and a System package that requires the ID stays on, now from the System copy | `package-resolution-check.mjs` |
+| A bare `package install <id>` for a pair installs the System copy, not `ambiguous`, and writes no override | `package-resolution-check.mjs`, replacing the `fresh-pkg` collision assertions |
+| CLI messages name the System packages that require the ID | `package-source-registry-check.mjs`, with a fixture System package that requires the ID: exact text from the Messages block for `shadowedMessage` and `replacedMessage` on a pair, and unchanged `shadowedMessage` text for a non-pair shadow |
+| Conflict card shows both buttons; **Replace with mine** switches; the System row then shows **Replaced by yours**; **Undo** switches back | `package-sources.spec.mjs`, with a new System/Local pair fixture; the `stshadow` Remote/Local note keeps its current text |
 
 The change touches shared package resolution and a user-facing contract, so run the touched checks
 above, then `npm run test:portal-ui` and `npm run test:unit`. CI runs the full gate (`npm run check`).
@@ -278,8 +311,8 @@ above, then `npm run test:portal-ui` and `npm run test:unit`. CI runs the full g
 
 | Doc | Update |
 | --- | --- |
-| `docs/internal/package-sources.md` | Resolution table gains the System/Local pair rule ahead of the lock; the two package override modes; the `replaced` report; `installPackage` switching a pair while on; `removePackage` and the `refused` code no longer cover a pair switch |
-| `docs/user/reference/config-control-panel.md` | Replace the "Name conflict" row with the conflict card and its buttons; add the **Replaced by yours** badge and **Undo** |
+| `docs/internal/package-sources.md` | Resolution table gains the System/Local pair rule ahead of the lock; the two package override modes; the `replaced` report; `installPackage` switching a pair while on; `removePackage` drops the ID's package override for a pair and hands over to the System copy; the `refused` code no longer covers a pair switch |
+| `docs/user/reference/config-control-panel.md` | Add a row for the System/Local conflict card and its buttons, and say the "Name conflict" row now covers other sources only; add the **Replaced by yours** badge and **Undo** |
 | `docs/user/reference/roborepo-cli.md` | The ambiguous-name example uses `builtin/code-style` and `local/code-style`, which no longer collide: pick a non-System pair for it, and say a bare name for a System/Local pair means the System copy unless replaced. Say `package install local/<id>` writes the replace override |
 | `docs/internal/root-domains.md` | The Override row covers both package modes: `replace` applies to every package that requires the ID; `keep-system` records the System choice. Both are written by the Agents page buttons or `package install` |
 
@@ -291,6 +324,13 @@ above, then `npm run test:portal-ui` and `npm run test:unit`. CI runs the full g
 | A user's Local copy that was in use stops being used without them noticing | Reconcile prints the change and the switch-back command; the Local tab keeps the conflict card until the user chooses |
 | Retiring a stranded Local record unlinks the System copy's skill of the same ID | The kept-skills rule above, covered by the remove check with a System copy present |
 
+## Related plans
+
+| Plan | Relationship | What it means here |
+| --- | --- | --- |
+| Package Management: Part 04 - Get Packages From GitHub, Catalogs, and Local Folders (`jdsobwn`, completed) | Landed dependency | Its rule that a same-ID collision is never resolved silently, with a `replace` override as the persisted choice, landed as the collision path in `resolvePackageCandidates`. This plan supersedes that rule for the System/Local pair only: the pair resolves to System without a choice. Other source pairs keep the Part 04 rule. The completed plan needs no lifecycle change |
+| Audit Every Third-Party Package Before It Installs or Updates (`4qzo8h0s`, ready) | Shared files, no conflict | Both edit `installPackage`/`installOne` in `scripts/cli/package-service.mjs` and the install dialog in `portal/config/app.js`. The audit leaves `builtin` and `path` installs unchanged, so the pair switch is outside it. Whichever lands second rebases onto the other |
+
 ## Decision Log
 
 - 2026-12-13, the owner: **Use System** is stored as a `keep-system` override in the workspace
@@ -300,3 +340,11 @@ above, then `npm run test:portal-ui` and `npm run test:unit`. CI runs the full g
 - Switching uses `package install <source>/<id>` rather than a new `replace` command: the install
   command already means "use this source's copy", and adding the override there needs no new verb
   in the CLI, the portal API, or the docs.
+
+- 2026-12-13, promotion: a shadow between sources other than System and Local keeps today's
+  `shadowedMessage` and `nameConflictNote` text. The Non-goals leave those pairs unchanged, and
+  switching between them is still refused while active, so their "turn that one off" step stays
+  true.
+
+- 2026-12-13, promotion: `package remove local/<id>` drops the ID's package override when a System
+  copy exists. Leaving a replace override behind would keep a removed copy in use.
