@@ -233,6 +233,15 @@ try {
   git(store, "update-ref", "refs/remotes/origin/repo-plans", "HEAD");
   assert.deepEqual(reportJson("locl0001", "plan-write").record, [docUrl("completed/test-local%23one.md")], "a published plan's link escapes `#`");
 
+  // ── An approved plan whose pull request already merged is closed next, with no merge to wait for ──
+  git(root, "merge", "--no-ff", "-m", "Merge feat-fresh", "feat-fresh");
+  for (const outcome of ["done", "not-done"]) {
+    assert.deepEqual(reportJson("revo0001", "plan-close", "--outcome", outcome).nextSteps, [{ label: null, prompt: portalPrompt("revo0001", "plan-close") }],
+      `a landed plan's /plan-close step does not ask for a merge (--outcome ${outcome})`);
+  }
+  assert.deepEqual(reportJson("revf0001", "plan-close").nextSteps.map(({ label }) => label), ["to continue the review", "to fix the open findings in a separate session"],
+    "a plan without a fresh approval keeps its review steps");
+
   // ── Help and the usage error list the same options ──────────────────────────────────────────
   const help = roborepo(["plans", "report", "--help"], { cwd: root });
   const usageLine = roborepo(["plans", "report", "back0001"], { cwd: root }).stderr.split("\n").find((line) => line.includes("plans report"));

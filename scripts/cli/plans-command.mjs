@@ -243,7 +243,7 @@ function plansApprovalCommand(args) {
 
 // Exit status: 0 whenever the plan resolves, because the status line is information rather than a
 // gate; 1 with only the reason when it does not; 2 on a usage error. Read-only.
-function plansReportCommand(args) {
+async function plansReportCommand(args) {
   const { flags, positional } = parseArgs(args, ["command", "outcome", "base", "next"]);
   // An option given without a value, or followed by another option, is a usage error, never its default.
   const missingValue = ["command", "outcome", "base", "next"].some((name) => name in flags && (!flags[name] || flags[name].startsWith("--")));
@@ -255,14 +255,14 @@ function plansReportCommand(args) {
   }
   // A path stops naming the plan once it moves, so a retry reselects it by its id.
   let selector = positional[0];
-  const report = () => {
+  const report = async () => {
     const primary = primaryCheckout(process.cwd());
     const snapshot = buildRepositoryPlanSnapshot({ cwd: process.cwd() });
     const record = selectRepositoryPlan(snapshot, selector, { cwd: process.cwd() });
     selector = record.plan.id || selector;
     // The Plans page names a repo by its registry display name, so the report's prompts do too.
     const repositoryName = identifyRepositoryRoot(primary)?.displayName || snapshot.repository.name;
-    return reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main" });
+    return await reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main" });
   };
   let result;
   // Another session can move a plan while it is read: between the snapshot and a later read of its
@@ -270,7 +270,7 @@ function plansReportCommand(args) {
   // snapshot finds it in its new folder; a plan that is really missing fails on the last attempt.
   for (let attempt = 1; !result; attempt += 1) {
     try {
-      result = report();
+      result = await report();
     } catch (err) {
       if (["ENOENT", "PLAN_NOT_FOUND"].includes(err?.code) && attempt < 3) continue;
       return failDomain(err, flags.json);
