@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: The owner approves the case study folder onboarding at its reviewed commit in /plan-review, merges PR 162, then runs /plan-close.
+next_action:
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
