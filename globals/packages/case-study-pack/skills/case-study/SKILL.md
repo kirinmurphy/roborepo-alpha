@@ -2,8 +2,9 @@
 name: case-study
 description: >
   Write a long-form architecture case study about a real design decision in a
-  codebase. Follows a 6-beat storyline arc (plus an optional 7th recommendation
-  beat). Written so the architectural
+  codebase, framed around the general architectural or organizational problem
+  behind it so readers on other systems can reuse the lesson. Follows a 6-beat
+  storyline arc (plus an optional 7th recommendation beat). Written so the architectural
   ideas are comprehensible across the whole audience spectrum — non-technical to
   highly technical — without becoming a coding tutorial. Trigger: /case-study,
   "write a case study", "draft the architecture case study", "case study about
@@ -16,6 +17,36 @@ description: >
 
 Write a long-form architecture case study grounded in real code. The subject is an
 architectural **decision** and its story, not a feature list and not a code walkthrough.
+
+## The general lesson (decide it before drafting)
+
+The article is about a general architectural or organizational problem; the codebase is the
+worked example. A reader who will never use this project should recognize the problem from their
+own work and leave with something they can apply there. An article that only makes sense to people
+who run this tool is a changelog with a story, not a case study.
+
+Before drafting, write down two things and keep them in front of every beat:
+
+- **The problem class**, in one sentence with no project nouns: no product name, command, file
+  path, internal term, or plan vocabulary. "Giving an automated agent a narrow, audited way to act
+  outside its sandbox", not "Letting `/plan-close` write into the case-study folder".
+- **The transferable lessons**, two or three, each stated so it holds on a different system. "A
+  single command that checks its own inputs is easier to audit than a standing permission over a
+  folder", not "`roborepo case-study save` refuses paths outside the configured destination".
+
+Then use the specific system as evidence, not as the subject:
+
+- **Problem and lessons speak in general terms; How We Built It speaks in this system's terms.**
+  Real names, commands, and code belong in beat 4, where they prove the general idea works. Beats
+  1, 3, and 6 name the general concept first and show this system's instance second.
+- **Generalize from the decision, not from imagined systems.** The general framing names the class
+  of problem the decision solves. It does not claim what other projects do or invent examples from
+  systems the article did not study; the voice rules below on unfounded generalizations still apply.
+- **When the decision is organizational** (who owns a step, where a human approves, how work is
+  divided between people and agents), say so: the lesson can be about process, not code.
+- **Test:** replace every project-specific noun in the title, the problem beat, and the closing
+  lessons with a neutral one. If the claims still read as true and useful, the framing is general
+  enough. If they collapse into "this tool needed this feature", reframe before drafting.
 
 ## Audience model (read this first — it governs everything)
 
@@ -137,6 +168,12 @@ destination project:
 
 - **Ask nothing.** The topic is the plan's main design decision, from its Decision Log and design:
   one plan, one article, with no candidate list and no split. Anonymize as the passed value says.
+- **Frame the plan as an instance of a general problem.** A plan is written in its repo's own
+  vocabulary, so its title and Decision Log describe a feature of one tool. Before drafting, name
+  the problem class and transferable lessons as "The general lesson" describes, and build the
+  title and the problem beat on those. The plan's terms (its commands, settings, internal names)
+  appear in How We Built It as the worked example, never as the article's subject. Never name the
+  plan id or plan file anywhere in the article.
 - **Read the plan** with `roborepo plans show <plan-id>`, and the code as it landed with
   `git show <commit>:<path>` in the primary checkout, whichever branch that has checked out.
 - **Never read the destination project.** Skip its tags and blacklist; the owner applies them before
@@ -144,8 +181,9 @@ destination project:
 - **Draft in scratch.** Write and revise `draft.md` in the scratch folder through every validator
   pass. Give it a plain one-line title of at least two words, as `title` frontmatter or the H1: the
   save command names the file from it.
-- **Finish by renaming.** Only when a validator pass is clean, rename `draft.md` to `case-study.md`. At
-  the 10-pass cap, leave it as `draft.md` and do not save it.
+- **Finish by renaming.** Only when a validator pass finds no blocking violation and its polish is
+  applied, rename `draft.md` to `case-study.md`. At the 10-pass cap, leave it as `draft.md` and do
+  not save it.
 - **Save once,** from the primary checkout, as a command of its own with no pipe or chain:
   `roborepo case-study save <plan-id> <scratch folder>/case-study.md --json`. Never write into the
   destination by other means, and never retry a refused save outside the sandbox.
@@ -216,9 +254,11 @@ Build context progressively. Introduce each technical concept ONLY at the moment
 decision requires it — concepts arrive as the answer to "why?", never as a glossary
 up front. This is what keeps the piece readable across skill levels.
 
-1. **The Problem** — Open with the real-world problem in plain language. What was
-   broken, slow, fragile, or impossible before. State why it mattered through the
-   concrete consequence, not through narrative or appeals to feeling.
+1. **The Problem** — Open with the general class of problem in plain language (the
+   problem class from "The general lesson"), then show how it appeared in this system:
+   what was broken, slow, fragile, or impossible before. State why it mattered through
+   the concrete consequence, not through narrative or appeals to feeling. A reader on a
+   different system should recognize the problem by the end of the first paragraph.
 
 2. **The Experience We Wanted** — The user-facing outcome driving the design. Describe
    the behavior the product should produce, stated as a goal. Do not stage a scene or
@@ -226,7 +266,9 @@ up front. This is what keeps the piece readable across skill levels.
 
 3. **What That Forced On Us** — The architectural necessities the experience
    _demands_. The bridge beat: introduce the core technical concepts here, each one
-   justified by beat 2. "Because we wanted X, we now needed Y."
+   justified by beat 2. "Because we wanted X, we now needed Y." State each necessity as
+   a general constraint (an approval point, a single writer, a narrow interface) before
+   naming the component that meets it here.
 
 4. **How We Built It** — The implementation and how it satisfies beat 3. Walk the
    real flow using real component/function names. Code references (small, relationship-
@@ -237,7 +279,14 @@ up front. This is what keeps the piece readable across skill levels.
 
 6. **Roads Not Taken** — Alternatives and their tradeoffs. Why the chosen path won,
    and fairly, where an alternative might be better. Surface the pros/cons that
-   mattered. Keep this tighter than beats 3–4.
+   mattered. Keep this tighter than beats 3–4. Name each alternative as the general
+   approach it represents (a standing permission, a background service, a shared
+   database), so the comparison helps a reader choosing between the same approaches
+   elsewhere.
+
+Close on the transferable lessons: after the last beat, state them once, concretely, in
+the general terms decided before drafting. This is the logical takeaway the voice rules
+ask for, not an aphoristic closer, and it does not re-tell the beats.
 
 ## Optional beat: Roads We Should Consider Taking
 
@@ -397,7 +446,11 @@ identifier, number, and tradeoff from the previous version is still present.
   Types from One UNION ALL Query" tell a scanning reader the exact mechanism, not
   just the general idea. Slight color is fine ("Typo-Tolerant") as long as it does
   not blur the principle; the test is whether someone scanning the list knows the
-  architectural concept from the title alone.
+  architectural concept from the title alone. A general technology (Postgres, Git) can
+  sharpen a title; the project's own commands, settings, and internal terms cannot,
+  because a reader outside the project does not know them. "One Guarded Copy Command
+  Instead of a Folder Grant" names this tool's mechanism; "Giving an Agent One Audited
+  Way to Write Outside Its Sandbox" names the concept.
 - Section headers map to the 6 beats but phrased in the article's own voice.
 - **Use `###` subheaders to name and split a beat's sub-topics.** When a beat covers more
   than one distinct idea, give each its own subheader rather than running them together
@@ -417,21 +470,47 @@ not to re-draft. Keep the roles separate; do not let the writer grade its own wo
 the same pass.
 
 - **Creator** — writes and revises the article. Owns the prose.
-- **Validator** — does not write. Reads every rule in this skill (audience model, code
-  rules, diagrams, the 6-beat arc, voice & restraint, pruning, tone & structure,
-  anonymization and any project blacklist) and checks the current draft against each
-  one. Its only output is a report of violations.
+- **Validator** — does not write. Reads every rule in this skill (the general lesson,
+  audience model, code rules, diagrams, the 6-beat arc, voice & restraint, pruning,
+  tone & structure, anonymization and any project blacklist) and checks the current
+  draft against each one. Its only output is a report of violations.
+
+**Transferability check (always run first).** Read the title, the problem beat, and the
+closing lessons with every project-specific noun replaced by a neutral one. Report a
+blocking violation when:
+
+- the title names the project's own command, setting, or internal term instead of the
+  concept;
+- the problem beat opens on this tool's feature or plan rather than the general class
+  of problem, or a reader who has never used the tool could not say what problem is
+  being solved;
+- the closing lessons are missing, or only hold inside this tool ("the save command
+  should check the folder") rather than on a different system.
+
+**Two severities.** Each report line carries one:
+
+- **Blocking** — a breach that changes what the reader learns or trusts: a failed
+  transferability check, a claim the code or source docs contradict, invented code or
+  numbers, a missing or out-of-order beat, an anonymization or blacklist leak, banned
+  voice (emotional adjectives, staged scenes, strawman populations, aphoristic closers),
+  or a code block the code rules exclude.
+- **Polish** — wording that a pruning or voice rule could tighten without changing any
+  claim. Report a polish line only when it matches a named rule's pattern and quotes the
+  phrase; a different phrasing the rules allow is not a finding.
 
 The loop:
 
 1. **Validator pass.** Go through the whole article against the rules above and find
-   violations. For each, write one report line: the rule it breaks, the offending
-   location (section or quoted phrase), and what is wrong.
-2. **If the validator finds violations**, hand the report to the creator. The creator
-   revises the draft to address every reported item, then the loop returns to step 1
-   for a fresh validator pass on the revised draft.
-3. **If the validator finds nothing**, the article passes — proceed to _After drafting_.
-4. **Cap the loop at 10 validator passes.** If the validator still reports violations on
+   violations. For each, write one report line: the severity, the rule it breaks, the
+   offending location (section or quoted phrase), and what is wrong.
+2. **If the validator finds blocking violations**, hand the report to the creator. The
+   creator revises the draft to address every reported item, blocking and polish, then
+   the loop returns to step 1 for a fresh validator pass on the revised draft.
+3. **If the validator finds only polish, or nothing**, the creator applies the polish
+   items once and the article passes — proceed to _After drafting_. Polish alone never
+   starts another pass: wording can always be tightened, so a loop that waits for zero
+   polish does not end.
+4. **Cap the loop at 10 validator passes.** If the validator still reports blocking violations on
    the 10th pass, stop and report the last validator report as an error — do not keep
    looping. Surface what remained unresolved so the user can decide.
 
