@@ -60,10 +60,14 @@ export function findOnPath(name, env = process.env, platform = process.platform)
 }
 
 // Which dialog this machine can show, as { available, command, args, env } or
-// { available: false, reason }. `start` is the folder the window opens in.
+// { available: false, reason }. `start` is the folder the window opens in. ROBOREPO_FOLDER_WINDOW=off
+// turns the window off, for a portal that must not put windows on the screen (the portal UI suite).
 export function nativeDialogCommand({
   start, platform = process.platform, env = process.env, which = (name) => findOnPath(name, env, platform),
 }) {
+  if (env.ROBOREPO_FOLDER_WINDOW === "off") {
+    return { available: false, reason: "Folder windows are turned off for this portal (ROBOREPO_FOLDER_WINDOW=off)." };
+  }
   if (env.SSH_CONNECTION || env.SSH_TTY) {
     return { available: false, reason: "The portal is running over SSH, so a folder window would open on the other machine." };
   }

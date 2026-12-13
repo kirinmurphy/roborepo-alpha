@@ -29,7 +29,13 @@ const USAGE = {
   where: "Usage: roborepo case-study where [<plan-id>] [--json]",
   save: "Usage: roborepo case-study save <plan-id> <draft.md> [--json]",
 };
-const CONFIGURE_COMMAND = 'roborepo case-study config --destination "<folder>/{repo}"';
+// The same line is the case-study package's setup `command` in its package.config.json; this copy
+// serves `where` and `save`, which do not load the package catalog. case-study-command-check
+// holds them equal.
+export const CONFIGURE_COMMAND = 'roborepo case-study config --destination "<folder>/{repo}"';
+// The portal's way in is named too: it sets the folder without the prompt the command raises for an agent.
+const noFolderReason = (repositoryId) =>
+  `No case study folder is set (repo id ${repositoryId}). Set it on the /case-study row of the portal's Agents page (roborepo web), or with the command`;
 // What a harness sandbox, or the folder's own permissions, answers to a write.
 const WRITE_REFUSED = new Set(["EPERM", "EACCES", "EROFS"]);
 
@@ -85,7 +91,7 @@ function where(args, { stateRoot, home: accountHome, cwd }) {
   const saved = planId === undefined ? null : findSavedCaseStudy(stateRoot, { repositoryId, planId });
   const scratch = planId === undefined ? null : caseStudyScratchName({ repositoryId, planId });
   const report = { repository: { name, repositoryId }, destination, anonymize, saved, scratch };
-  if (destination === null) return { ok: false, ...report, reason: `No case study folder is set (repo id ${repositoryId})`, command: CONFIGURE_COMMAND };
+  if (destination === null) return { ok: false, ...report, reason: noFolderReason(repositoryId), command: CONFIGURE_COMMAND };
   // Found here, an unusable folder costs nothing; found by `save`, it costs a finished article its place.
   const problem = folderProblem(destination, home);
   if (problem) return { ok: false, ...report, reason: `${problem}; the case study folder for ${repositoryId} is ${destination}` };
@@ -116,7 +122,7 @@ function save(args, { stateRoot, home, cwd }) {
   });
   const { name, repositoryId, primary } = planRepositoryIdentity({ cwd });
   const { destination } = resolveDestination(readSettings(stateRoot), { name, repositoryId }, home);
-  if (destination === null) return { ok: false, reason: `No case study folder is set (repo id ${repositoryId})`, command: CONFIGURE_COMMAND };
+  if (destination === null) return { ok: false, reason: noFolderReason(repositoryId), command: CONFIGURE_COMMAND };
   try {
     const entry = saveCaseStudy({ stateRoot, home, repositoryId, planId, destination, markdown });
     return { ok: true, ...entry, lines: [`Saved ${entry.path}`] };

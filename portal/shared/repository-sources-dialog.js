@@ -249,8 +249,8 @@ function createRepositorySourcesSurface({ host, info, onPending, onAutoDiscovery
     form.hidden = !open;
     updateFoldersSectionVisibility();
     updateAddToggleVisibility();
-    // Opens at home the first time, then where the last add left off.
-    if (open) picker.open(picker.value || "~");
+    // Starts at home the first time, then where the last add left off.
+    if (open) picker.choose(picker.value || "~");
   }
 
   function updateFoldersSectionVisibility() {

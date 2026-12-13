@@ -1208,6 +1208,16 @@ dialog#config-modal .modal-path {
 .package-state-note {
   color: var(--warn);
 }
+/* A package's setup value on its row (the case study folder), with its Change action beside it. */
+.package-setup-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+.package-setup-change {
+  font-size: var(--text-2xs);
+}
 .package-actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1614,7 +1624,7 @@ dialog#config-modal .modal-path {
   .sources-steps > ol > li { grid-template-columns: 26px minmax(0, 1fr); grid-template-areas: "num title" "num body" "num actions"; }
   .sources-step-actions { justify-self: start; margin-top: var(--space-2xs); }
 }
-.workspace-move-preview { margin: 0; color: var(--ink); font-size: var(--text-xs); }
+.workspace-move-preview, .package-setup-preview { margin: 0; color: var(--ink); font-size: var(--text-xs); }
 .workspace-move-preview.error { color: var(--danger); }
 .sources-step-kept { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-sm); }
 .sources-step-backup { color: var(--dim); font-size: var(--text-xs); }

@@ -16,6 +16,7 @@
     "workspace-move-check.mjs",
     "portal-package-routes-check.mjs",
     "wizard-recommendations-check.mjs",
+    "package-setup-check.mjs",
     "package-relationships-check.mjs",
     "initialization-lifecycle-check.mjs",
     "harness-cohort-presentation-check.mjs",

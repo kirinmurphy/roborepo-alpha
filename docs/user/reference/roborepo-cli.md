@@ -382,6 +382,16 @@ commands set that folder and save into it. They work inside a repo that has a pl
 roborepo case-study config --destination "~/notes/content/posts/{repo}"
 ```
 
+Turning the package on asks for the folder while none is set. `roborepo package enable
+case-study-pack`, or accepting it as `plan-suite`'s recommendation, asks `Case study folder (blank to
+skip):` in a terminal, asks again after a refused folder, and saves it. The folder above `{repo}`
+(for `~/notes/posts/{repo}`, `~/notes/posts`) must exist; without `{repo}`, the folder's parent must.
+Blank skips: the package stays on with no folder, and the next enable asks again. A pipe, a script,
+or an agent is asked nothing and sees `Case study folder not set. Set it with:` and the command
+above; so does the setup wizard when it turned the package on. A `--dry-run` enables nothing and
+says nothing about it. The portal asks in a dialog instead; see the
+[Agents page reference](config-control-panel.md#case-study-folder).
+
 The settings live in `~/.roborepo/case-study/settings.json`, on this machine only:
 
 ```json

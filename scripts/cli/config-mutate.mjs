@@ -159,6 +159,8 @@ export async function mutatePackage(id, enabled, { dryRun = false, cascade = fal
       message: mutationMessage(id, enabled, result),
       outcomes: result.outcomes,
       recommendations: result.recommendations || [],
+      // Setup steps the portal asks for once the enable has applied (package-setup.mjs).
+      setup: result.setup || [],
       keptOnBy: result.keptOnBy || [],
       changedPackageIds: [...changed],
     };
@@ -168,6 +170,7 @@ export async function mutatePackage(id, enabled, { dryRun = false, cascade = fal
       message: String(err?.message || err),
       outcomes: [],
       recommendations: [],
+      setup: [],
       keptOnBy: [],
       includedBy: err?.includedBy || [],
       changedPackageIds: [...changed],

@@ -365,7 +365,7 @@ Stop at the first row that matches, and report its line:
 | The plan's frontmatter has `case_study: skip` | The plan is marked for no case study |
 | The plan's frontmatter does not have `case_study: write` | The plan was not marked for a case study; to write one, add `case_study: write` with `roborepo plans save` and rerun `/plan-close` |
 | `roborepo case-study where <plan-id> --json` prints a `saved` entry | The path of the existing case study |
-| It prints `ok: false` | Its `reason`, and its `command` when it prints one |
+| It prints `ok: false` | Its `reason`, and its `command` when it prints one. With no folder set, the reason names both ways to set it: the `/case-study` row on the portal's Agents page, and the command |
 
 Then, from the primary checkout:
 

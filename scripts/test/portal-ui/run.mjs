@@ -93,6 +93,10 @@ const machineEnv = {
   ROBOREPO_STATE_ROOT: stateDir,
   // Plan fixtures use a local bare repository as their origin.
   ROBOREPO_ALLOW_LOCAL_GIT_REMOTES: "1",
+  // Folder pickers open the system's folder window as soon as a dialog asks for a folder; on a
+  // desktop that would put real windows in front of whoever runs the suite. Tests that need the
+  // window stub its route.
+  ROBOREPO_FOLDER_WINDOW: "off",
   ...fakeGhEnv,
 };
 const server = spawn(

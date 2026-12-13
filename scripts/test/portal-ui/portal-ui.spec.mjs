@@ -602,6 +602,293 @@ test.describe("Agents page", () => {
     await expect(dialog.locator(".package-deps [data-slot=note]")).toBeHidden();
   });
 
+  test("turning the case-study package on asks for its folder, and its row changes it", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const parentRow = snapshot.behaviorView.flatMap((section) => section.items || [])
+      .find((item) => item.toggle === "package" && !item.active && !["case-study-pack", "telemetry"].includes(item.id));
+    expect(rowOf(snapshot)?.setup?.id, "the case-study row carries its setup").toBe("case-study.destination");
+    expect(parentRow, "fixture needs another disabled package").toBeTruthy();
+    const { value: _value, problem: _problem, ...setup } = rowOf(snapshot).setup;
+    Object.assign(rowOf(snapshot), { active: false, selection: "off" });
+    let current = structuredClone(snapshot);
+    const withCaseStudy = (on, value = null) => {
+      const next = structuredClone(snapshot);
+      Object.assign(rowOf(next), { active: on, selection: on ? "selected" : "off" });
+      rowOf(next).setup.value = value;
+      return next;
+    };
+    let folder = null;
+    const saves = [];
+    await page.route("**/api/config", (route) => route.fulfill({ json: current }));
+    await page.route("**/api/config/packages", (route) => {
+      const change = route.request().postDataJSON();
+      const caseStudy = change.id === "case-study-pack";
+      if (caseStudy) current = withCaseStudy(change.enabled, folder);
+      route.fulfill({ json: {
+        ok: true, message: `enabled: ${change.id}`, outcomes: [], changedPackageIds: [change.id], config: current,
+        recommendations: change.id === parentRow.id ? [{ id: "case-study-pack", label: "Case study skill" }] : [],
+        setup: caseStudy && change.enabled && folder === null ? [setup] : [],
+      } });
+    });
+    await page.route("**/api/config/packages/setup", (route) => {
+      const { packageId, value: destination } = route.request().postDataJSON();
+      expect(packageId).toBe("case-study-pack");
+      saves.push(destination);
+      // `drafts` was removed after the picker listed it: the server refuses it as it does any missing folder.
+      if (destination === "/home/me/drafts/{repo}") return route.fulfill({ status: 400, json: { error: "The folder /home/me/drafts does not exist" } });
+      folder = destination;
+      current = withCaseStudy(true, folder);
+      return route.fulfill({ json: { ok: true, value: destination } });
+    });
+    // A home folder holding `drafts` and `notes`; the operating system's folder window is unavailable.
+    const listing = (target) => {
+      const name = target.slice("/home/me/".length);
+      return {
+        path: target, display: target.replace("/home/me", "~"), home: "/home/me",
+        parent: target === "/home/me" ? "/home" : "/home/me", truncated: false,
+        crumbs: [{ name: "~", path: "/home/me" }, ...(name ? [{ name, path: target }] : [])],
+        folders: name ? [] : ["drafts", "notes"].map((child) => ({ name: child, path: `/home/me/${child}`, git: false })),
+      };
+    };
+    await page.route("**/api/folders/native", (route) => route.fulfill({ json: { available: false } }));
+    const gone = new Set();
+    await page.route(/\/api\/folders\?/, (route) => {
+      const asked = new URL(route.request().url()).searchParams.get("path");
+      const target = asked === "~" ? "/home/me" : asked.replace(/^~/, "/home/me");
+      if (gone.has(target)) return route.fulfill({ status: 404, json: { error: "That folder doesn't exist." } });
+      return route.fulfill({ json: listing(target) });
+    });
+
+    await page.goto("/agents");
+    const caseStudyRow = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+
+    // Skip leaves the package on with no folder; the row then offers Set.
+    await caseStudyRow.getByRole("checkbox").dispatchEvent("click");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#package-setup-title")).toHaveText(`Set ${setup.label}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual([]);
+    await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: not set`);
+
+    // Set: the picker starts at home and the preview shows the folder Save stores, with {repo} added.
+    // A refused folder keeps the dialog open with its reason; a valid one closes it and the row shows it.
+    await caseStudyRow.getByRole("button", { name: `Set ${setup.label}` }).click();
+    await expect(dialog).toBeVisible();
+    const picker = dialog.locator("folder-picker");
+    await expect(picker.locator("[aria-current=location]")).toHaveText("~");
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/{repo}`);
+    await picker.getByRole("button", { name: "drafts" }).click();
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/drafts/{repo}`);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.locator("#package-setup-error")).toHaveText("The folder /home/me/drafts does not exist");
+    await expect(dialog).toBeVisible();
+    await picker.getByRole("button", { name: "Up one folder" }).click();
+    await picker.getByRole("button", { name: "notes" }).click();
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual(["/home/me/drafts/{repo}", "/home/me/notes/{repo}"]);
+    await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
+
+    // Change opens the picker at the folder above {repo}.
+    await caseStudyRow.getByRole("button", { name: `Change ${setup.label}` }).click();
+    await expect(picker.locator("[aria-current=location]")).toHaveText("notes");
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // A saved folder that has since gone opens at home, not at the folder the last dialog left chosen.
+    gone.add("/home/me/notes");
+    await caseStudyRow.getByRole("button", { name: `Change ${setup.label}` }).click();
+    await expect(picker.locator("[aria-current=location]")).toHaveText("~");
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/{repo}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // Turned on from another package's recommendations, the folder is asked for once that dialog closes.
+    folder = null;
+    current = withCaseStudy(false);
+    await page.reload();
+    const parent = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: parentRow.label }) }).first();
+    await parent.getByRole("checkbox").dispatchEvent("click");
+    const recommendations = page.locator("dialog#recommendations-modal");
+    await expect(recommendations).toBeVisible();
+    await recommendations.locator("config-item").getByRole("checkbox").dispatchEvent("click");
+    await expect(recommendations.getByRole("button", { name: "Done" })).toBeVisible();
+    await expect(dialog).not.toBeVisible();
+    await recommendations.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // A section's Select All asks once the batch is over.
+    const sectionOf = (snap) => snap.behaviorView.find((section) => (section.items || []).some((item) => item.id === "case-study-pack"));
+    const withBulk = (snap) => { sectionOf(snap).bulkToggle = true; return snap; };
+    current = withBulk(withCaseStudy(false));
+    await page.route("**/api/config/packages/bulk", (route) => {
+      current = withBulk(withCaseStudy(true));
+      route.fulfill({ json: { ok: true, status: 200, results: [], config: current, hookHarnesses: [], setup: [setup] } });
+    });
+    await page.reload();
+    const escaped = sectionOf(current).category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await expect(dialog).not.toBeVisible();
+    await page.getByRole("checkbox", { name: new RegExp(`^${escaped}: Select All$`) }).dispatchEvent("click");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+    await expect(dialog).not.toBeVisible();
+  });
+
+  test("the case study folder dialog's picker opens the system's folder window first, and browses in the page when it can't", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    const withFolder = (value) => {
+      const next = structuredClone(snapshot);
+      Object.assign(rowOf(next), { active: true, selection: "selected" });
+      rowOf(next).setup.value = value;
+      return next;
+    };
+    let current = withFolder(null);
+    const saves = [];
+    const windowStarts = [];
+    // Each POST answers with the next result: a cancel, a chosen folder, then a window that fails.
+    const windowResults = [
+      { json: { cancelled: true } },
+      { json: { path: "/home/me/notes" } },
+      { status: 500, json: { error: "The folder window didn't open: no display" } },
+    ];
+    await page.route("**/api/config", (route) => route.fulfill({ json: current }));
+    await page.route("**/api/config/packages/setup", (route) => {
+      const { packageId, value: destination } = route.request().postDataJSON();
+      expect(packageId).toBe("case-study-pack");
+      saves.push(destination);
+      current = withFolder(destination);
+      return route.fulfill({ json: { ok: true, value: destination } });
+    });
+    await page.route("**/api/folders/native", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      windowStarts.push(route.request().postDataJSON().start);
+      return route.fulfill(windowResults.shift());
+    });
+    await page.route(/\/api\/folders\?/, (route) => route.fulfill({ json: {
+      path: "/home/me/notes", display: "~/notes", home: "/home/me", parent: "/home/me", truncated: false,
+      crumbs: [{ name: "~", path: "/home/me" }, { name: "notes", path: "/home/me/notes" }], folders: [],
+    } }));
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
+    const preview = dialog.locator("#package-setup-preview");
+
+    // Set opens the window at once and shows no in-page browsing; a cancel leaves nothing to save.
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => windowStarts).toEqual(["~"]);
+    await expect(picker.getByRole("button", { name: "Up one folder" })).toBeHidden();
+    await expect(picker.getByRole("list", { name: "Folders" })).toBeHidden();
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(picker.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
+    await expect(preview).toHaveText("");
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    // Choose Folder… opens it again; the folder chosen there is shown, previewed with {repo}, and saved.
+    await picker.getByRole("button", { name: "Choose Folder…" }).click();
+    await expect(picker.locator(".folder-picker-chosen")).toHaveText("~/notes");
+    await expect(preview).toHaveText(`${label}: /home/me/notes/{repo}`);
+    await expect(picker.getByRole("button", { name: "Choose Another Folder…" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual(["/home/me/notes/{repo}"]);
+
+    // Change opens the window at the folder above {repo}; when it fails, browsing in the page takes over there.
+    await row.getByRole("button", { name: `Change ${label}` }).click();
+    await expect(picker.locator("[role=status]")).toHaveText("The folder window didn't open: no display");
+    expect(windowStarts.at(-1)).toBe("/home/me/notes");
+    await expect(picker.locator("[aria-current=location]")).toHaveText("notes");
+    await expect(picker.getByRole("button", { name: /^Choose/ })).toBeHidden();
+    await expect(preview).toHaveText(`${label}: /home/me/notes/{repo}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
+  test("a folder window left open by a dismissed dialog does not choose for the next one", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    Object.assign(rowOf(snapshot), { active: true, selection: "selected" });
+    rowOf(snapshot).setup.value = null;
+    let answerFirstWindow;
+    const firstWindow = new Promise((resolve) => { answerFirstWindow = resolve; });
+    let asks = 0;
+    await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
+    await page.route("**/api/folders/native", async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      asks += 1;
+      // The first window stays open until the test answers it; the server refuses a second one.
+      if (asks === 1) return route.fulfill({ json: await firstWindow });
+      return route.fulfill({ status: 409, json: { error: "A folder window is already open. Close it, then choose again.", alreadyOpen: true } });
+    });
+    // The folder the stale window answers exists, so only the picker's own guard keeps it out.
+    await page.route(/\/api\/folders\?/, (route) => route.fulfill({ json: {
+      path: "/home/me/notes", display: "~/notes", home: "/home/me", parent: "/home/me", truncated: false,
+      crumbs: [{ name: "~", path: "/home/me" }, { name: "notes", path: "/home/me/notes" }], folders: [],
+    } }));
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect.poll(() => asks).toBe(1);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // The next dialog says the earlier window is still open, and stays in window mode.
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect(picker.locator("[role=status]")).toHaveText("A folder window is already open. Close it, then choose again.");
+    await expect(picker.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
+
+    // A folder chosen in the earlier window changes nothing in this one.
+    const answered = page.waitForResponse((response) => response.url().endsWith("/api/folders/native") && response.status() === 200);
+    answerFirstWindow({ path: "/home/me/notes" });
+    await answered;
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(await picker.evaluate((el) => el.value)).toBe("");
+    await expect(picker.locator("[role=status]")).toHaveText("");
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
+  test("a folder chosen in the window that can't be opened keeps its reason, and Change does not offer home instead", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    Object.assign(rowOf(snapshot), { active: true, selection: "selected" });
+    rowOf(snapshot).setup.value = "/home/me/notes/{repo}";
+    await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
+    await page.route("**/api/folders/native", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      return route.fulfill({ json: { path: "/home/me/private" } });
+    });
+    const listed = [];
+    await page.route(/\/api\/folders\?/, (route) => {
+      listed.push(new URL(route.request().url()).searchParams.get("path"));
+      return route.fulfill({ status: 403, json: { error: "The portal can't read /home/me/private" } });
+    });
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
+    await row.getByRole("button", { name: `Change ${label}` }).click();
+    await expect(picker.locator("[role=status]")).toHaveText("The portal can't read /home/me/private");
+    expect(listed).toEqual(["/home/me/private"]);
+    expect(await picker.evaluate((el) => el.value)).toBe("");
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
   test("explains a package whose pieces were installed outside RoboRepo", async ({ page }) => {
     const snapshot = await (await page.request.get("/api/config")).json();
     const shown = new Set(snapshot.behaviorView.flatMap((section) => section.items || []).map((item) => item.id));

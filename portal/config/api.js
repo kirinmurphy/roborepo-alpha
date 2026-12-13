@@ -38,6 +38,12 @@ export function bulkTogglePackages(ids, enabled) {
   return portalPostJson("/api/config/packages/bulk", { ids, enabled });
 }
 
+// The value a package's setup asks for when it turns on. A refused value throws with the server's
+// reason.
+export function savePackageSetup(packageId, value) {
+  return portalPostJson("/api/config/packages/setup", { packageId, value });
+}
+
 export function applyPermission(payload) {
   return portalPostJson("/api/config/permissions", payload);
 }

@@ -251,7 +251,7 @@ export function configItemElement(item, actions) {
 // render, so individual and group selections can never disagree (bidirectional by construction:
 // any mutation re-renders from the fresh server snapshot). All-on => on + "Deselect All";
 // anything else (mixed or all-off) => off + "Select All".
-export function standardSection(section, { onInspectClick, onToggle, onBulkToggle, onDependency, onPackageAction, contextCost }) {
+export function standardSection(section, { onInspectClick, onToggle, onBulkToggle, onDependency, onPackageAction, onSetup, contextCost }) {
   const panel = tpl("tpl-section-packages");
   panel.classList.toggle("wide", !!section.wide);
   toggleSlot(panel, "heading", true, section.category);
@@ -260,7 +260,7 @@ export function standardSection(section, { onInspectClick, onToggle, onBulkToggl
 
   const itemsSlot = panel.querySelector('[data-slot="items"]');
   itemsSlot.replaceChildren(
-    ...section.items.map((item) => configItemElement(item, { onInspect: onInspectClick, onToggle, onDependency, onPackageAction, contextCost })),
+    ...section.items.map((item) => configItemElement(item, { onInspect: onInspectClick, onToggle, onDependency, onPackageAction, onSetup, contextCost })),
   );
 
   const bulkWrap = panel.querySelector('[data-slot="bulk"]');

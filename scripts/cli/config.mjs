@@ -17,6 +17,7 @@ import {
   readPackageCategories,
 } from "./package-catalog.mjs";
 import { buildPackageLiveState } from "./package-probes.mjs";
+import { packageSetupView } from "./package-setup.mjs";
 import { effectiveEnabledIds, isDefaultEnabled, packageSelectionStates } from "./package-state.mjs";
 import { sourceBadge } from "./package-service.mjs";
 import { bundleSelectionStates, selectedBundleRoots } from "./bundle-selection.mjs";
@@ -211,6 +212,7 @@ export function readConfigSnapshot() {
     requiredBy: requiredBy(availablePackages, pkg.id),
     recommendedBy: recommendedBy(availablePackages, pkg.id),
     selectable: pkg.selectable !== false,
+    setup: pkg.setup || null,
     // selected: a root the user (or a default) chose; required: on only because a selected
     // package requires it; off: neither.
     selection: selection.get(pkg.id) || "off",
@@ -705,6 +707,8 @@ function packageItemBase(item, contextCost) {
     note: item.status === "external" ? externalNote(externalComponentLabels(item.componentStatus)) : null,
     contextCost,
     hint: item.id === "telemetry" && (item.enabled || item.status === "configured") ? "roborepo web" : null,
+    // The value the package asked for when it turned on, which the row shows with a Change action.
+    setup: item.setup ? packageSetupView(item) : null,
   };
 }
 
