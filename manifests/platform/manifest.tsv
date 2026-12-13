@@ -5,12 +5,13 @@
 # install-windows.ps1 (PowerShell); TBD Node.
 #
 # Columns (tab-separated):
-#   harness   claude | codex                  which harness this row belongs to
+#   harness   claude | codex | opencode       which harness this row belongs to
 #   kind      link | root_config | cleanup    behavior (see below)
 #   src_rel   path under repo root, or "-" for cleanup rows (no repo source)
-#   home_sub  path relative to the harness home dir (claude=~/.claude, codex=~/.codex);
+#   home_sub  path relative to the harness home dir (claude=~/.claude, codex=~/.codex,
+#             opencode=~/.config/opencode);
 #             the reader joins the home root
-#   home_root home dir token: claude=~/.claude  codex=~/.codex
+#   home_root home dir token: a provider id, whose manifest names its home
 #   flags     comma list, or "-". Flags:
 #               nodoctor  = not checked by doctor --installed (verify still checks)
 #               nosync    = not pulled from live home config by the installer / update path
@@ -62,3 +63,14 @@ codex	managed_files	globals/harnesses/codex/hooks	hooks	codex	-
 codex	managed_files	globals/system/git-hooks	git-hooks	codex	-
 codex	managed_files	globals/system/safeguards	safeguards	codex	-
 codex	managed_copy	generated/codex/rules/roborepo.rules	rules/roborepo.rules	codex	owned
+opencode	root_config	generated/opencode/opencode.json	opencode.json	opencode	-
+opencode	rendered_rules	-	AGENTS.md	opencode	-
+opencode	managed_copy	globals/harnesses/opencode/MANAGED_BY_ROBOREPO.md	MANAGED_BY_ROBOREPO.md	opencode	nodoctor
+# OpenCode runs hooks only as in-process plugins. roborepo/ holds RoboRepo's own: the plugin
+# opencode.json lists, the safeguards core it runs through the bridge, the git-hooks folder its
+# agent shells point core.hooksPath at, and the hooks sidecar the plugin runs command hooks from.
+opencode	managed_files	globals/harnesses/opencode/plugin	roborepo/plugin	opencode	-
+opencode	managed_files	globals/system/git-hooks	roborepo/git-hooks	opencode	-
+opencode	managed_files	globals/system/safeguards	roborepo/safeguards	opencode	-
+opencode	hook_fragment	generated/opencode/hooks.json	roborepo/hooks.json	opencode	-
+opencode	managed_copy	globals/harnesses/codex/hooks/minimize-bash-output.mjs	roborepo/hooks/minimize-bash-output.mjs	opencode	-

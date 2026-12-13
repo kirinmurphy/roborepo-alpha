@@ -1,5 +1,7 @@
 # RoboRepo
 
+<!-- Maintained in the roborepo repo; edit here, not in installed copies. -->
+
 **Admin panel for your local dev environment.**
 
 RoboRepo sits at the intersection of **Git**, **runtime activity**, **agent configuration**, **development planning**, and **token/session telemetry**.
@@ -99,7 +101,7 @@ roborepo runtime --open
 
 Manage shared agent behavior across supported harnesses. A package bundles skills, commands,
 rules, hooks, MCP servers, and permissions; RoboRepo renders each into the native format of
-Claude Code and Codex.
+Claude Code, Codex, and OpenCode.
 
 Common actions:
 

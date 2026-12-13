@@ -61,6 +61,7 @@ if [[ "${dry_run}" -eq 0 && "${assume_yes}" -eq 0 ]]; then
 fi
 
 echo "withdraw: ${harness_id}"
+remove_package_registrations "${harness_id}"
 
 while IFS=$'\t' read -r _h kind src_rel home_abs flags; do
   case "${kind}" in
@@ -72,22 +73,26 @@ while IFS=$'\t' read -r _h kind src_rel home_abs flags; do
   esac
 done < <(manifest_rows "${harness_id}")
 
-# hooks.write and mcp.remove are Claude-only real adapters as of this pass (Codex hooks/MCP live in
-# separate sidecars not yet migrated — see uninstall-lib.sh's strip_package_hooks/remove_mcp_servers
-# comments). Report that gap explicitly for a Codex withdraw rather than silently doing nothing.
+# Package hooks and MCP servers went with the registrations above, permissions with the root config.
+# Claude alone needs a second pass over its settings, and has an adapter for the servers a person
+# added with `roborepo mcp add`; elsewhere those stay.
 if [[ "${harness_id}" == "claude" ]]; then
   strip_package_hooks
   remove_mcp_servers
 else
-  echo "unsupported: hooks.write has no ${harness_id} adapter yet — hooks/permissions were not withdrawn" >&2
-  echo "unsupported: mcp.remove has no ${harness_id} adapter yet — MCP entries were not withdrawn" >&2
+  echo "note: MCP servers you added with 'roborepo mcp add' stay in ${harness_id}'s config"
 fi
+remove_host_service_settings "${harness_id}"
+command_args=(--commands-of "${harness_id}")
+[[ "${dry_run}" -eq 1 ]] && command_args+=(--dry-run)
+node "${repo_root}/scripts/cli/package-projection-cleanup.mjs" "${command_args[@]}"
 
 while IFS=$'\t' read -r id home_path _present _display_name _root_config_path _confidence; do
   [[ "${id}" == "${harness_id}" ]] || continue
   [[ -z "${home_path}" ]] && continue
   remove_skill_links "${home_path}/skills"
   remove_trusted_git_hooks "${home_path}"
+  remove_empty_harness_dirs "${home_path}"
 done < <(harness_detected_rows)
 
 echo "withdraw complete: ${harness_id}"

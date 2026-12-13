@@ -285,6 +285,23 @@ assert.ok(!inTemporaryFolder(path.join(home, "projects", "repo"), home), "a proj
   assert.ok(!hooks.includes("commit-msg"), `a worktree in the real home's scratch folder is not trusted through a linked harness home (ran: ${hooks})`);
 }
 
+// A harness home deeper in the home folder (~/.config/opencode/roborepo/git-hooks): `roborepo git
+// trust` writes the list beside its hooks, and the real home's scratch folder is still refused.
+{
+  const nested = path.join(home, ".config", "opencode", "roborepo");
+  fs.cpSync(sourceHooks, path.join(nested, "git-hooks"), { recursive: true });
+  const nestedEnv = agentEnvFor(path.join(nested, "git-hooks"));
+  assert.deepEqual(agentPush(repo, nestedEnv).hooks, [], "a repository trusted before this harness was installed is not trusted there yet");
+  roborepo(["git", "trust", repo]);
+  assert.ok(fs.existsSync(path.join(nested, "roborepo-trusted-git-hooks")), "the list sits beside the nested hooks folder");
+  assert.deepEqual(agentPush(repo, nestedEnv).hooks, ["pre-push 1"], "a trusted repository's hook runs");
+  const scratch = path.join(home, ".roborepo", "scratch", "nested-wt");
+  fs.mkdirSync(path.dirname(scratch), { recursive: true });
+  gitOk(repo, ["worktree", "add", "-q", scratch, "-b", "nested-in-scratch"]);
+  const { hooks } = agentCommit(scratch, nestedEnv);
+  assert.ok(!hooks.includes("commit-msg"), `a worktree in the home's scratch folder is not trusted from a nested harness home (ran: ${hooks})`);
+}
+
 // Untrusting.
 {
   assert.match(roborepo(["git", "untrust", repo]), /No longer trusted/);

@@ -1,7 +1,7 @@
 # Telemetry
 
 Telemetry is RoboRepo's local, opt-in usage analysis system. It captures per-tool-call facts from
-Claude and Codex hooks, turns them into deterministic conclusions (token spikes, testing behavior,
+Claude, Codex, and OpenCode hooks, turns them into deterministic conclusions (token spikes, testing behavior,
 loops, cost breakdowns), and lets a user mark configuration changes and compare sessions before and
 after them. Everything lives in local JSONL/JSON files under the RoboRepo state directory; nothing
 leaves the machine during normal capture and analysis. The optional `--deep` report passes a
@@ -20,8 +20,9 @@ portal can still browse data captured earlier. Capture is off by default because
 with every session.
 
 **Telemetry-only install.** `roborepo telemetry install` sets up capture without the rest of
-RoboRepo: it wires only the capture hooks into `~/.claude/settings.json` and `~/.codex/hooks.json`
-and turns capture on. Use it to measure baseline token usage before adopting the full suite; running
+RoboRepo: it wires only the capture hooks into `~/.claude/settings.json`, `~/.codex/hooks.json`,
+and `~/.config/opencode/roborepo/hooks.json`, and turns capture on. OpenCode reads that file through
+RoboRepo's plugin, so it captures only after the normal install. Use it to measure baseline token usage before adopting the full suite; running
 the normal install later upgrades it.
 
 **Codex hook trust.** Codex runs only hooks you have reviewed and trusted. When you turn tracking
@@ -33,6 +34,10 @@ the desktop app detected, the Home, Settings, and Tokens notice keeps naming hoo
 review. On a CLI-only installation neither appears: Codex asks for approval when it next starts.
 Codex loads hooks at session start, so sessions that were already running do not capture. Start a
 new session in the app; a full app restart is not part of normal setup.
+
+**OpenCode.** Captures go through `~/.config/opencode/roborepo/hooks.json`, with tokens and cost read from
+OpenCode's own database. They do not record whether a test run passed, so conclusions that need the
+result stay empty for OpenCode sessions.
 
 ## Capture
 

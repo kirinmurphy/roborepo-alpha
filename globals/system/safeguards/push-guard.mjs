@@ -18,8 +18,14 @@ import path from 'node:path'
 // Protected: main, master, the remote's default branch (refs/remotes/<remote>/HEAD), any names in
 // ROBOREPO_PROTECTED_BRANCHES (comma-separated), and repo-plans, the plans store branch, which only
 // `roborepo plans` commands push. A push that lands on one is denied, and so is any force push (a
-// force option or a `+` refspec). A push this parser cannot pin down (--all, --mirror, shell
-// expansion, globbed or configured refspecs, an unknown remote default branch) asks.
+// force option or a `+` refspec). A push this parser cannot pin down (--all, --mirror, a word the
+// shell fills in anywhere in it, globbed or configured refspecs, an unknown remote default branch)
+// asks. A shortened long option counts as the full one, as Git reads it.
+//
+// It reads branches through Git. A Git read that fails inside a repository stops the command rather
+// than passing it: a read that times out runs once more, then denies and asks the agent to run the
+// command again; any other failure asks (see git() and
+// gitReadFailed). Git saying it found nothing, or a folder outside any repository, is no failure.
 //
 // A push that has a safe form needing no approval is denied with that form instead of asking: one the
 // parser cannot read or that shares its command with Git setup (run it as a plain `git push`), and
@@ -27,7 +33,9 @@ import path from 'node:path'
 // the hooks that repository runs).
 //
 // A push it has verified is allowed, which is what lets agents push without a prompt. It allows only
-// when the whole command is pushes (and `cd`), so the approval never covers anything chained on, only
+// a plain push, whose every word reads the same to the shell, Git, and this parser (see
+// notPlainPushWord); any other push asks, so a spelling the parser misreads costs a prompt, never a
+// silent push. It allows only when the whole command is pushes (and `cd`), so the approval never covers anything chained on, only
 // when the git pre-push backstop is installed (context.gitHooksDir), and only when the harness routes
 // its shells' git through it (context.backstopWired). Without both, a verified push asks or defers.
 //
@@ -77,13 +85,9 @@ const UNCLASSIFIABLE_OPTIONS = new Set(['--all', '--branches', '--mirror'])
 // Skips the pre-push backstop, so a push carrying it is never allowed without a prompt.
 const SKIPS_BACKSTOP = new Set(['--no-verify'])
 // Options that name the program Git runs to carry the push. A verified push says only that the
-// destination refs are safe, so it never covers one of these. Git accepts any unambiguous
-// abbreviation of a long option (`--receive`, `--exe`), with or without `=value`.
+// destination refs are safe, so it never covers one of these. classifyPush reads a shortened spelling
+// (`--receive`, `--exe`) as the full one.
 const TRANSPORT_PROGRAM_OPTIONS = ['--receive-pack', '--exec']
-function namesTransportProgram(arg) {
-  const name = arg.split('=')[0]
-  return name.length > 2 && TRANSPORT_PROGRAM_OPTIONS.some((option) => option.startsWith(name))
-}
 // `roborepo plans` pushes this branch with Git hooks off, so a push that reaches either guard is a
 // hand-made one.
 const PLANS_STORE_BRANCH = 'repo-plans'
@@ -197,20 +201,40 @@ function ansiCEscape(text, i) {
 }
 
 // Splits a shell command into simple commands (word lists), honoring quotes, including `$'…'`
-// with its escapes. Separators are ; & | && || and newlines; a backslash-newline joins lines. With
+// with its escapes. Separators are ; & | && || and newlines, but a `&` followed by `>` starts a
+// redirect word (`&>`, `&>>`), as in bash; a backslash-newline joins lines. With
 // `parens`, an unquoted `(` or `)` is a word of its own, so `(true; git push origin main)` reads
 // `main` and not `main)`.
 // Expansion is not performed; a word that still holds $ or a backtick is reported so the caller can
 // decline to classify it. Each word list carries `expands`: per word, whether a $ or backtick in it
-// sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand).
+// sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand),
+// `redirects`: per word, whether bash reads it as a redirect: an unquoted `<` or `>` with nothing but
+// unquoted digits before it, or an unquoted `&>`/`&>>` (`2>`, `>out`, `&>out`; not `'<'` or `'2'>x`),
+// and `quoted`: per word, whether a
+// quote or an escape appeared in it. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
+// splitter keeps `a>b` whole and unflagged, so the argument stays in place and a reader that sees
+// the `>` declines the word.
 // With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
 // carries the text of its here-strings as `hereStrings`. A quoted or escaped `<` or `>` is text.
 function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
   const commands = []
   let words = []
   let expands = []
+  let redirects = []
+  let quoted = []
   let word = null
+  // The last character of `word`: reading it back would copy a word built by appending each time.
+  let wordLast = ''
+  // Whether `word` is digits only, kept for the same reason.
+  let wordDigitsOnly = true
+  const append = (piece) => {
+    word = (word ?? '') + piece
+    if (piece) wordLast = piece[piece.length - 1]
+    if (!/^\d*$/.test(piece)) wordDigitsOnly = false
+  }
   let expanding = false
+  let redirecting = false
+  let quotedSoFar = false // a quote or escape has appeared in the word
   let quote = null
   let redirect = null // the operator whose target is the next word
   let hereStrings = []
@@ -221,15 +245,23 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     } else if (word !== null) {
       words.push(word)
       expands.push(expanding)
+      redirects.push(redirecting)
+      quoted.push(quotedSoFar)
     }
     word = null
+    wordLast = ''
+    wordDigitsOnly = true
     expanding = false
+    redirecting = false
+    quotedSoFar = false
   }
   const endCommand = () => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { expands }, dropRedirects ? { hereStrings } : {}))
+    if (words.length) commands.push(Object.assign(words, { expands, redirects, quoted }, dropRedirects ? { hereStrings } : {}))
     words = []
     expands = []
+    redirects = []
+    quoted = []
     redirect = null
     hereStrings = []
   }
@@ -239,41 +271,55 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     if ((ch === '$' || ch === '`') && quote !== "'" && quote !== "$'" && !opensQuote) expanding = true
     if (quote === "'") {
       if (ch === "'") quote = null
-      else word += ch
+      else append(ch)
     } else if (quote === "$'") {
       if (ch === "'") quote = null
       else if (ch === '\\') {
         const [decoded, used] = ansiCEscape(text, i + 1)
-        word += decoded
+        append(decoded)
         i += used
-      } else word += ch
+      } else append(ch)
     } else if (quote === '"') {
       if (ch === '"') quote = null
       else if (ch === '\\' && text[i + 1] === '\n') i += 1
       // Inside double quotes a backslash escapes only $, `, ", \, and newline; before anything else
       // it stays, so `sh -c "echo a\ #b; …"` hands the inner shell an escaped blank, not a comment.
-      else if (ch === '\\' && i + 1 < text.length && '$`"\\'.includes(text[i + 1])) word += text[++i]
-      else word += ch
+      else if (ch === '\\' && i + 1 < text.length && '$`"\\'.includes(text[i + 1])) append(text[++i])
+      else append(ch)
     } else if (ch === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) {
       // `$'…'` is a quoted string with escapes, and `$"…"` a double-quoted one.
       quote = text[i + 1] === "'" ? "$'" : '"'
+      quotedSoFar = true
       word ??= ''
       i += 1
     } else if (ch === "'" || ch === '"') {
       quote = ch
+      quotedSoFar = true
       word ??= ''
     } else if (ch === '\\' && text[i + 1] === '\n') {
       i += 1
     } else if (ch === '\\' && i + 1 < text.length) {
-      word = (word ?? '') + text[++i]
+      quotedSoFar = true
+      append(text[++i])
     } else if (dropRedirects && (ch === '<' || ch === '>')) {
       // `2>` and `{fd}>` name the descriptor, which is no argument.
-      if (/^(?:\d+|\{\w+\})$/.test(word ?? '')) word = null
+      if (/^(?:\d+|\{\w+\})$/.test(word ?? '')) {
+        word = null
+        wordLast = ''
+      }
       endWord()
       redirect = /^(?:<<<|<<-?|<>|>>|[<>])/.exec(text.slice(i, i + 3))[0]
       i += redirect.length - 1
-    } else if (!dropRedirects && ch === '&' && word !== null && /[<>]$/.test(word)) {
-      word += ch // `2>&1`: a redirection, not a separator
+    } else if (!dropRedirects && ch === '&' && word !== null && (wordLast === '<' || wordLast === '>')) {
+      append(ch) // `2>&1`: a redirection, not a separator
+    } else if (ch === '&' && text[i + 1] === '>') {
+      // `&>` and `&>>` redirect both outputs and can sit mid-command: in `git push &>/dev/null --all
+      // origin`, Git still receives `--all origin`. They start a redirect word, not a new command.
+      endWord()
+      if (!dropRedirects) {
+        append('&')
+        redirecting = true
+      }
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
       endCommand()
     } else if (ch === ' ' || ch === '\t') {
@@ -282,8 +328,13 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
       endWord()
       words.push(ch)
       expands.push(false)
+      redirects.push(false)
+      quoted.push(false)
     } else {
-      word = (word ?? '') + ch
+      // Bash reads a redirect only where everything before the operator is unquoted digits (the
+      // descriptor) or nothing: in `'2'>x` and `\2>x` the 2 is an argument, so the word is no redirect.
+      if ((ch === '<' || ch === '>') && !quotedSoFar && wordDigitsOnly) redirecting = true
+      append(ch)
     }
   }
   endCommand()
@@ -358,7 +409,8 @@ function withoutComments(text) {
       wordStart = false
       continue
     }
-    if (ch === '#' && wordStart && !inBrackets && top !== '"' && top !== '${' && top !== '$((') {
+    // Inside an in-word group (`x*(#qN)`, `@(#x)`) a `#` is glob pattern text.
+    if (ch === '#' && wordStart && !inBrackets && top !== '"' && top !== '${' && top !== '$((' && top !== '(g') {
       let end = text.indexOf('\n', i)
       if (end === -1) end = text.length
       const tick = top === '`' ? text.indexOf('`', i) : -1
@@ -459,22 +511,144 @@ function withoutComments(text) {
   return open.some((q) => q === "'" || q === "$'" || q === '"') ? text : out
 }
 
-function git(cwd, args) {
-  try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim()
-  } catch {
-    return ''
+// A Git read that failed where the guard needed its answer: inside a repository, Git timed out, was
+// killed, could not start, or exited with an error that does not mean "nothing found". `stalled` marks
+// a timeout or kill, which usually passes by itself. Callers do not catch it: it reaches the place a
+// simple command is judged (classifyCommand, judgeCommand), which turns it into that command's answer,
+// so a read whose failure is forgotten stops the command instead of passing it.
+class GitReadFailure extends Error {
+  constructor(args, detail, stalled) {
+    super(`\`git ${args.join(' ')}\` ${detail}`)
+    this.stalled = stalled
   }
+}
+
+// Set by the first timeout or kill in a decision, which then runs no more Git: one stall costs one
+// timeout, not one per read. decide() clears it. Error exits are not remembered, so a broken
+// repository does not hide the healthy one beside it.
+let stalledGit = null
+
+// Messages and exit statuses with which Git says it found nothing, rather than that it failed.
+const NOTHING_FOUND = /not a git repository|must be run in a work tree|cannot use bare repository|No such ref/
+
+// How often a read that timed out inside a repository runs again before it counts as stalled: a
+// momentary stall then passes with no deny, at the cost of a second 3-second wait when it does not.
+const TIMEOUT_RETRIES = 1
+
+// Git's output without its final line break (a remote address can end in a space that matters), or ''
+// when Git found nothing. `emptyStatus` is the exit with which this command says so: 1 for most, 2 for
+// `git remote get-url`, null for a command that has none. Any other failure throws GitReadFailure,
+// unless the folder lies in no repository, where nothing the guard protects can be.
+function git(cwd, args, { emptyStatus = 1 } = {}) {
+  if (stalledGit) {
+    if (!fs.existsSync(cwd) || !inRepository(cwd)) return ''
+    throw stalledGit
+  }
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return execFileSync('git', args, {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 3000,
+        maxBuffer: 64 * 1024 * 1024,
+        // Git's messages are matched in English.
+        env: { ...process.env, LC_ALL: 'C' },
+      }).replace(/\n$/, '')
+    } catch (error) {
+      // A Git that exits 1 as it is stopped for the timeout found nothing only by accident: the
+      // timeout decides, before the exit status is read.
+      const interrupted = error.code === 'ETIMEDOUT' || Boolean(error.signal)
+      const message = String(error.stderr ?? '').trim()
+      if (!interrupted && emptyStatus !== null && error.status === emptyStatus) return ''
+      if (!interrupted && typeof error.status === 'number' && NOTHING_FOUND.test(message)) return ''
+      // Node reports ENOENT both for a folder that does not exist yet and for a missing `git`.
+      if (!fs.existsSync(cwd) || !inRepository(cwd)) return ''
+      if (error.code === 'ETIMEDOUT' && attempt < TIMEOUT_RETRIES) continue
+      throw readFailure(args, error, message, attempt + 1)
+    }
+  }
+}
+
+// The GitReadFailure for a read that failed inside a repository, remembered in stalledGit when it timed
+// out or was killed. `attempts` is how many times it ran.
+function readFailure(args, error, message, attempts) {
+  // Output past the buffer also arrives with a signal, but a retry gives the same overflow.
+  const stalled = error.code === 'ETIMEDOUT' || (Boolean(error.signal) && error.code !== 'ENOBUFS')
+  const detail = error.code === 'ETIMEDOUT' ? `did not answer within 3 seconds${attempts > 1 ? `, ${attempts} times` : ''}`
+    : error.code === 'ENOBUFS' ? 'printed more than this hook reads'
+      : error.signal ? `was stopped by ${error.signal}`
+        : typeof error.status === 'number' ? `failed with exit ${error.status}${message ? `: ${message.split('\n')[0]}` : ''}`
+          : `could not run (${error.code ?? error.message})`
+  const failure = new GitReadFailure(args, detail, stalled)
+  if (stalled) stalledGit = failure
+  return failure
+}
+
+// Whether `cwd` lies in a repository, read from the files alone so it needs no Git: a `.git` entry in it
+// or a folder above it, or a bare repository (HEAD, objects, and refs together). GIT_DIR names one
+// from anywhere. A `.git` file whose `gitdir:` target is gone (a leftover worktree folder) is none:
+// Git versions word that error differently, so it is not left to NOTHING_FOUND.
+function inRepository(cwd) {
+  if (process.env.GIT_DIR) return true
+  let dir = realDirectory(cwd)
+  for (;;) {
+    const dotGit = path.join(dir, '.git')
+    if (fs.existsSync(dotGit)) return !fs.statSync(dotGit).isFile() || gitfileTargetExists(dir, dotGit)
+    if (['HEAD', 'objects', 'refs'].every((name) => fs.existsSync(path.join(dir, name)))) return true
+    const parent = path.dirname(dir)
+    if (parent === dir) return false
+    dir = parent
+  }
+}
+
+// Whether the folder a `.git` file names (`gitdir: <path>`, relative to the file's folder) exists. A
+// file that names none counts as existing, so an unreadable one still stops the command. As Git does,
+// only the line ending is removed: a folder name can end in a space.
+function gitfileTargetExists(dir, dotGit) {
+  let target
+  try {
+    const line = fs.readFileSync(dotGit, 'utf8').split('\n')[0].replace(/\r$/, '')
+    target = line.startsWith('gitdir: ') ? line.slice('gitdir: '.length) : null
+  } catch {
+    return true
+  }
+  return !target || fs.existsSync(path.resolve(dir, target))
+}
+
+// The answer for `command` when a Git read it needed failed: a deny that asks for a retry after a
+// stall, which usually passes by itself and so prompts nobody; an ask quoting the error otherwise,
+// since a retry gives the same error and a deny would leave the agent unable to work there at all.
+// Anything but a GitReadFailure is rethrown.
+function gitReadFailed(command, error) {
+  if (!(error instanceof GitReadFailure)) throw error
+  const lead = `roborepo: this hook could not read Git to check \`${command}\` (${error.message}), so it cannot tell whether it reaches a protected branch`
+  if (error.stalled) {
+    return { decision: 'deny', reason: `${lead}. Run the same command again; if it is refused this way twice, stop and tell the person.` }
+  }
+  return {
+    decision: 'ask',
+    reason: `${lead}. Confirm it does not reach a protected branch.`,
+    refusal: { lead, scope: '', instead: 'Fix the Git error it quotes, or run the command yourself.' },
+  }
+}
+
+// The protected names that need no Git read: main, master, the plans store branch, and any in
+// ROBOREPO_PROTECTED_BRANCHES. Set by decide().
+let FIXED_PROTECTED = new Set()
+function fixedProtectedBranches() {
+  const names = new Set(['main', 'master', PLANS_STORE_BRANCH])
+  for (const name of (process.env.ROBOREPO_PROTECTED_BRANCHES || '').split(',')) {
+    if (name.trim()) names.add(name.trim())
+  }
+  return names
 }
 
 // `defaultKnown` is false when no refs/remotes/<remote>/HEAD is recorded (a remote added but never
 // fetched, or a push to a URL): the remote's default branch is then unknown, and this hook has no
 // network access to ask the remote.
 function protectedBranches(cwd, remote) {
-  const names = new Set(['main', 'master', PLANS_STORE_BRANCH])
-  for (const name of (process.env.ROBOREPO_PROTECTED_BRANCHES || '').split(',')) {
-    if (name.trim()) names.add(name.trim())
-  }
+  const names = new Set(FIXED_PROTECTED)
   const remoteHead = git(cwd, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`])
   const defaultKnown = remoteHead.startsWith(`${remote}/`)
   if (defaultKnown) names.add(remoteHead.slice(remote.length + 1))
@@ -512,73 +686,267 @@ function soleRemote(cwd) {
 // The branch a refspec writes to on the remote, or null when it writes no branch (a tag, a
 // non-branch ref). `deleting` marks the `:branch` form.
 function refspecDestination(cwd, refspec) {
+  const destination = writtenDestination(refspec)
+  if (destination?.currentBranch) destination.branch = currentBranch(cwd)
+  return destination
+}
+
+// refspecDestination as far as the refspec itself says, with no Git read. `currentBranch` marks a bare
+// `HEAD` or `@`, which Git reads as the branch checked out; `refs/heads/HEAD` and `refs/heads/@` are
+// literal branch names.
+function writtenDestination(refspec) {
   const spec = refspec.replace(/^\+/, '')
   const colon = spec.indexOf(':')
   const src = colon === -1 ? spec : spec.slice(0, colon)
   let dst = colon === -1 || colon === spec.length - 1 ? src : spec.slice(colon + 1)
-  if (dst === 'HEAD' || dst === '@') dst = currentBranch(cwd)
+  const alias = dst === 'HEAD' || dst === '@'
   if (dst.startsWith('refs/heads/')) dst = dst.slice('refs/heads/'.length)
   else if (dst.startsWith('refs/')) return null
-  return { branch: dst, deleting: colon === 0 }
+  return { branch: dst, deleting: colon === 0, currentBranch: alias }
 }
 
-// Where a bare `git push [remote]` writes: @{push} is git's own answer for the current branch.
+// Where a bare `git push [remote]` writes, as the branch name on the remote: '' for no push, or null
+// when the guard cannot tell. Worked out from push.default as Git does, not from the remote-tracking
+// ref Git reports for the branch, which a fetch refspec can rename or leave out and which describes
+// the branch's own push remote rather than the one the command names:
+//   upstream (and its old name tracking): the branch it merges from, `branch.<name>.merge`
+//   simple, current, and unset: the branch's own name (simple refuses a differing upstream name)
+//   nothing: no push at all
 function implicitDestination(cwd) {
-  const pushRef = git(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{push}'])
-  const slash = pushRef.indexOf('/')
-  return slash === -1 ? currentBranch(cwd) : pushRef.slice(slash + 1)
+  const branch = currentBranch(cwd)
+  if (!branch) return ''
+  const mode = git(cwd, ['config', 'push.default']) || 'simple'
+  if (mode === 'nothing') return ''
+  if (['simple', 'current'].includes(mode)) return branch
+  if (!['upstream', 'tracking'].includes(mode)) return null
+  const merge = git(cwd, ['config', `branch.${branch}.merge`])
+  // With no upstream, Git refuses the push.
+  if (!merge) return ''
+  return merge.startsWith('refs/heads/') ? merge.slice('refs/heads/'.length) : null
+}
+
+// Whether a bundle of short options (`-qd`, `-uf`) holds `letter` as an option. Letters after an o
+// are -o's value, not options.
+function shortBundleHas(arg, letter) {
+  // Digits are short options too: `-4d` is --ipv4 and --delete.
+  const cluster = /^-([A-Za-z0-9]+)$/.exec(arg)?.[1]
+  return Boolean(cluster) && cluster.split('o')[0].includes(letter)
 }
 
 // A force option in any spelling: --force, --force-with-lease[=...], or a short cluster holding f
-// (-f, -uf). Letters after o are -o's value, not options.
+// (-f, -uf).
 function isForceOption(arg) {
   if (arg === '--force' || arg === '--force-with-lease' || arg.startsWith('--force-with-lease=')) return true
-  const cluster = /^-([A-Za-z]+)$/.exec(arg)?.[1]
-  return Boolean(cluster) && cluster.split('o')[0].includes('f')
+  return shortBundleHas(arg, 'f')
+}
+
+// The `git push` long options this guard acts on. Git accepts any unambiguous start of a long option
+// (`--al`, `--no-verif`, `--force-w`), so the guard reads such a start as the option it begins.
+const GUARDED_PUSH_OPTIONS = ['--all', '--branches', '--mirror', '--no-verify', '--force', '--force-with-lease', '--delete', '--repo', '--push-option', '--receive-pack', '--exec']
+
+// Whether the word after `arg` is its value: `-o --force` sends `--force` as a push option, and so does
+// a short bundle ending in o (`-qo --force`).
+function takesValue(arg) {
+  // A bundle's first o takes the rest of the bundle as its value (`-oo` sends "o"), so only an o that
+  // is both first and last takes the next word.
+  return VALUE_OPTIONS.has(arg) || /^-[A-Za-np-z0-9]*o$/.test(arg)
+}
+
+// The positions in `args` that are option values, read left to right, so a value is never itself an
+// option: in `-o -o --force` the second `-o` is the first one's value and `--force` is an option.
+// Reading stops at the separator, after which no word is an option.
+function valuePositions(args) {
+  const values = new Set()
+  for (const [k, arg] of args.entries()) {
+    if (values.has(k)) continue
+    if (arg === '--') break
+    if (takesValue(arg)) values.add(k + 1)
+  }
+  return values
+}
+
+// The position of the `--` that ends the options, or -1. A `--` that is an option's value is not it:
+// Git reads `-o -- --force` as the push option `--` followed by the option `--force`.
+function separatorIndex(args) {
+  const values = valuePositions(args)
+  return args.findIndex((arg, k) => arg === '--' && !values.has(k))
+}
+
+// `args` with each long option before `--` that starts a guarded option spelled out in full, any
+// `=value` kept; or { ambiguous } for a start that fits several, such as `--re`. Git rejects an
+// ambiguous start, so asking about one stops nothing that would have run. Options that only share a
+// few letters with a guarded one (`--follow-tags`) are left alone.
+// One left-to-right pass, as Git reads them: whether a word is an option's value depends on the
+// spelled-out option before it, so `--push-opt --` sends `--` as a push option and ends nothing.
+function spelledOutPushOptions(args) {
+  const spelled = []
+  let isValue = false
+  let ended = false
+  for (const arg of args) {
+    // The word after `-o` and the like is that option's value (`-o --force-w` sends a push option),
+    // never an option of its own.
+    if (ended || isValue || !arg.startsWith('-')) {
+      spelled.push(arg)
+      isValue = false
+      continue
+    }
+    if (arg === '--') {
+      ended = true
+      spelled.push(arg)
+      continue
+    }
+    let word = arg
+    if (arg.startsWith('--')) {
+      const equals = arg.indexOf('=')
+      const name = equals === -1 ? arg : arg.slice(0, equals)
+      const fits = GUARDED_PUSH_OPTIONS.includes(name) ? [name] : GUARDED_PUSH_OPTIONS.filter((option) => option.startsWith(name))
+      if (fits.length > 1) return { ambiguous: name }
+      if (fits.length === 1) word = fits[0] + (equals === -1 ? '' : arg.slice(equals))
+    }
+    spelled.push(word)
+    isValue = takesValue(word)
+  }
+  return spelled
+}
+
+// The push words Git receives: a redirect with its target (`2>&1`, `2>/dev/null`, `> out.log`) changes
+// nothing about where the push lands and is left out, before any word is read as an option, so a file
+// named `--` or `-o` is never taken for one. Only a word whose `<` or `>` the shell reads counts
+// (`redirects`, from splitCommands): a quoted `'<'` is a word Git receives, such as `-o`'s value.
+// Unlike withoutRedirects, a redirect target the shell fills in stays, to be asked about.
+function withoutPushRedirects(words, redirects) {
+  const kept = []
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]
+    const redirect = !redirects[i] || /[$`{}]/.test(word) ? null : /^(\d*|&)(>>?|<)(.*)$/.exec(word)
+    if (redirect) {
+      if (redirect[3] === '') i += 1
+      continue
+    }
+    kept.push(word)
+  }
+  return kept
+}
+
+// The push options a plain push may carry: written out in full, each a word of its own.
+const PLAIN_PUSH_OPTIONS = new Set(['-u', '--set-upstream', '-q', '--quiet', '-v', '--verbose', '-n', '--dry-run', '--progress', '--no-progress', '--follow-tags', '--no-follow-tags', '--atomic', '--no-atomic', '--porcelain'])
+// A remote or refspec, and a push option's value, in a plain push: characters the shell passes through
+// unchanged and Git reads as written.
+// No `^` or `~`: a leading `~` is the home folder, and zsh with `extendedglob` reads both as glob
+// operators (`^x` can become `main`). No leading `=`: zsh reads `=git` as the path of `git`.
+const PLAIN_PUSH_NAME = /^[A-Za-z0-9._/@:][A-Za-z0-9._/@:-]*$/
+const PLAIN_PUSH_VALUE = /^[A-Za-z0-9._/@:,+][A-Za-z0-9._/@:=,+-]*$/
+// A redirect target that is one literal file name, or a descriptor after `>&`. At most one digit names
+// the descriptor: zsh passes `12` in `12>x` to the program as an argument, where bash reads fd 12.
+const PLAIN_REDIRECT = /^(?:\d?(?:>>?|<)(?:&(?:\d+|-)|([A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*|))|&>>?([A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*|))$/
+const PLAIN_REDIRECT_TARGET = /^[A-Za-z0-9._/@:+,-][A-Za-z0-9._/@:+,=-]*$/
+
+// The first word of a `git push` word list (words after `push`, with splitCommands' per-word flags)
+// that is not plain, or null when the whole push is plain. Only a plain push may run without a prompt:
+// every word in it is literal and reads the same to the shell, to Git, and to this guard, so no
+// spelling the reading in classifyPush gets wrong can become a silent push. A redirect around it must
+// be a whole, unquoted redirect with a literal target (`2>&1`, `2>/dev/null`, `> out.log`).
+function notPlainPushWord(words, { expands, redirects, quoted }) {
+  const literal = (k) => !quoted[k] && !expands[k]
+  let ended = false
+  for (let k = 0; k < words.length; k += 1) {
+    const word = words[k]
+    if (!literal(k)) return word
+    if (redirects[k]) {
+      const redirect = PLAIN_REDIRECT.exec(word)
+      if (!redirect) return word
+      // An empty target is the next word; `>&1` has none.
+      if ((redirect[1] ?? redirect[2]) === '') {
+        k += 1
+        if (k >= words.length) return word
+        if (!literal(k) || redirects[k] || !PLAIN_REDIRECT_TARGET.test(words[k])) return words[k]
+      }
+      continue
+    }
+    if (ended || !word.startsWith('-')) {
+      if (!PLAIN_PUSH_NAME.test(word)) return word
+    } else if (word === '--') {
+      ended = true
+    } else if (word === '-o' || word === '--push-option') {
+      k += 1
+      if (k >= words.length) return word
+      if (!literal(k) || redirects[k] || !PLAIN_PUSH_VALUE.test(words[k])) return words[k]
+    } else if (word.startsWith('--push-option=')) {
+      if (!PLAIN_PUSH_VALUE.test(word.slice('--push-option='.length))) return word
+    } else if (!PLAIN_PUSH_OPTIONS.has(word)) {
+      return word
+    }
+  }
+  return null
+}
+
+function notPlainPush(word) {
+  return ask(`this push is written in a form this hook does not read (\`${word}\`), so it cannot be sure where it lands or what it skips. Approve it only if it is the push you expected`)
 }
 
 // Returns { decision, reason } for a `git push` word list (words after `push`): VERIFIED for a push
 // that lands only on non-protected branches, or null to stay out.
-function classifyPush(cwd, args) {
-  const end = args.indexOf('--')
+function classifyPush(cwd, written, redirects) {
+  const args = spelledOutPushOptions(withoutPushRedirects(written, redirects))
+  if (args.ambiguous) return ask(`\`${args.ambiguous}\` can be the start of more than one push option this hook checks`)
+  const end = separatorIndex(args)
   const options = end === -1 ? args : args.slice(0, end)
-  const forceOption = options.find(isForceOption)
+  const values = valuePositions(options)
+  const forceOption = options.find((arg, k) => isForceOption(arg) && !values.has(k))
   if (forceOption) return denyForce(`\`${forceOption}\``)
 
   const words = []
   let remote = null
   let deleteFlag = false
+  // After `--` every word is a remote or refspec, never an option, and each is still checked.
+  let afterSeparator = false
+  const expanded = (word) => ask(`cannot tell where this push lands: \`${word}\` is expanded by the shell. To restart CI, run \`roborepo delivery retry-ci <run-id>\` instead of pushing again`)
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]
-    if (/^[0-9]?>&[0-9]$/.test(arg)) continue // 2>&1 only merges output streams
     // A brace word expands to several: `{--receive-pack=./p.sh,feat}` is an option and a refspec.
     if (/^\$\{?TMPDIR\b/.test(arg)) return refuseLocalPush(`\`${arg}\` is a repository on this machine`)
-    if (/[$`{}]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\` is expanded by the shell. To restart CI, run \`roborepo delivery retry-ci <run-id>\` instead of pushing again`)
-    if (arg === '--') {
-      words.push(...args.slice(i + 1))
-      break
-    }
-    if (UNCLASSIFIABLE_OPTIONS.has(arg)) return ask(`\`git push ${arg}\` can include a protected branch`)
-    if (SKIPS_BACKSTOP.has(arg)) return ask(`\`${arg}\` skips the pre-push check`)
-    if (namesTransportProgram(arg)) return ask(`\`${arg.split('=')[0]}\` names the program that carries this push`)
-    // A redirect (`2>/dev/null`, `> out.log`) changes nothing about where the push lands.
-    const redirect = /^(\d*|&)(>>?|<)(.*)$/.exec(arg)
-    if (redirect) {
-      if (redirect[3] === '') i += 1
-      continue
-    }
+    if (/[$`{}]/.test(arg)) return expanded(arg)
     if (/[<>]/.test(arg)) return ask(`cannot tell where this push lands: \`${arg}\``)
-    if (arg === '--delete' || arg === '-d') deleteFlag = true
+    const option = !afterSeparator && arg.startsWith('-')
+    // The shell fills in a glob when a file matches it: `mai?` can become `main`, and `--no-verif?`
+    // `--no-verify`. A `*` in a refspec is a Git pattern, asked about below; text after an option's `=`
+    // is its value (`--push-option=title=[WIP]`).
+    if (option ? /[*?[]/.test(arg.split('=')[0]) : /[?[]/.test(arg)) return expanded(arg)
+    // `-do x`: a bundle can delete and take a value, so its value is skipped below too.
+    if (option && shortBundleHas(arg, 'd')) deleteFlag = true
+    if (!option) words.push(arg)
+    else if (arg === '--') afterSeparator = true
+    else if (UNCLASSIFIABLE_OPTIONS.has(arg)) return ask(`\`git push ${arg}\` can include a protected branch`)
+    else if (SKIPS_BACKSTOP.has(arg)) return ask(`\`${arg}\` skips the pre-push check`)
+    else if (TRANSPORT_PROGRAM_OPTIONS.includes(arg.split('=')[0])) return ask(`\`${arg.split('=')[0]}\` names the program that carries this push`)
+    else if (arg === '--delete') deleteFlag = true
     else if (arg.startsWith('--repo=')) remote = arg.slice('--repo='.length)
-    else if (VALUE_OPTIONS.has(arg)) {
-      if (arg === '--repo') remote = args[i + 1]
+    else if (takesValue(arg)) {
+      // The value is a word of its own, which the shell can fill in too: `-o {a,--no-verify}`.
+      const value = args[i + 1]
+      if (value !== undefined && /[$`{}]/.test(value)) return expanded(value)
+      if (arg === '--repo') remote = value
       i += 1
-    } else if (!arg.startsWith('-')) words.push(arg)
+    }
   }
 
   remote ??= words.shift() ?? null
   const forcedRefspec = words.find((word) => word.startsWith('+'))
   if (forcedRefspec) return denyForce(`refspec \`${forcedRefspec}\``)
+  try {
+    return judgePushDestination(cwd, remote, words, deleteFlag)
+  } catch (error) {
+    // A refspec that names a protected branch outright is denied without any read, so a failed read
+    // never softens that deny into the failed read's answer.
+    const named = words.map((refspec) => (deleteFlag ? refspec.replace(/^refs\/heads\//, '') : writtenDestination(refspec)?.branch))
+      .find((name) => name && FIXED_PROTECTED.has(name))
+    if (error instanceof GitReadFailure && named) return deny(named, `\`${named}\` is always protected`)
+    throw error
+  }
+}
+
+// Where a push lands, read from Git: the second half of classifyPush, after its words are parsed.
+function judgePushDestination(cwd, remote, words, deleteFlag) {
   const branch = currentBranch(cwd)
   remote ??= defaultRemote(cwd, branch)
   const { names: protectedNames, defaultKnown } = protectedBranches(cwd, remote)
@@ -589,6 +957,7 @@ function classifyPush(cwd, args) {
     if (git(cwd, ['config', 'push.default']) === 'matching') return ask('push.default is "matching", which can include a protected branch')
     if (mapped) return ask(`remote.${remote}.push is configured; cannot tell where this push lands`)
     const target = implicitDestination(cwd)
+    if (target === null) return ask(`cannot tell which branch on ${remote} \`git push\` from ${branch || 'this branch'} writes to`)
     if (target && protectedNames.has(target)) return deny(target, `\`git push\` from ${branch || 'this branch'} writes to ${remote}/${target}`)
     return localTransport(cwd, remote) ?? (defaultKnown ? VERIFIED : unknownDefault(remote))
   }
@@ -617,16 +986,14 @@ function classifyPush(cwd, args) {
 // settings do not count: only the local and worktree scopes, included files with them.
 const LOCAL_TRANSPORT_KEYS = '^(remote\\..+\\.(receivepack|uploadpack)|core\\.(sshcommand|gitproxy|alternaterefscommand|askpass)|credential\\.(.+\\.)?helper|protocol\\.(.+\\.)?allow)$'
 function localTransport(cwd, remote) {
-  const unread = ask('this hook could not read this repository\'s Git config in full, so it cannot tell where the push lands or what it runs')
-  // `git config` exits 1 when nothing matches, and `git remote get-url` exits 2 for a name that is no remote.
-  const listed = strictGit(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS], 1)
-  if (listed === null) return unread
+  // `git config` exits 1 when nothing matches, `git remote get-url` exits 2 for a name that is no
+  // remote, and `git ls-remote --get-url` has no such exit.
+  const listed = git(cwd, ['config', '--show-scope', '--includes', '--get-regexp', LOCAL_TRANSPORT_KEYS])
   const local = listed.split('\n').map((line) => /^(?:local|worktree)\t(\S+)/.exec(line)?.[1]).find(Boolean)
   if (local) return ask(`this repository's own Git config sets \`${local}\`, which names a program this push would run`)
-  const pushUrls = strictGit(cwd, ['remote', 'get-url', '--push', '--all', remote], 2)
-  const fetchUrl = strictGit(cwd, ['ls-remote', '--get-url', remote])
-  const rewrites = strictGit(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'], 1)
-  if (pushUrls === null || fetchUrl === null || rewrites === null) return unread
+  const pushUrls = git(cwd, ['remote', 'get-url', '--push', '--all', remote], { emptyStatus: 2 })
+  const fetchUrl = git(cwd, ['ls-remote', '--get-url', remote], { emptyStatus: null })
+  const rewrites = git(cwd, ['config', '-z', '--get-regexp', '^(remote\\..+\\.(url|pushurl)|url\\..+\\.(push)?insteadof)$'])
   // A helper address (`ext::sh -c …`) is a command line of its own.
   const helper = pushUrls.split('\n').find((url) => /^[A-Za-z0-9+.-]+::/.test(url))
   if (helper) return ask(`\`${remote}\` pushes through \`${helper.split('::')[0]}::\`, a helper program this repository's config names`)
@@ -639,16 +1006,6 @@ function localTransport(cwd, remote) {
   const localAddress = addresses.find((address) => isLocalAddress(cwd, remote, address))
   if (localAddress) return refuseLocalPush(`\`${remote}\` is the repository at \`${localAddress}\` on this machine`)
   return null
-}
-
-// Git's output without its final line break, or null when it fails, times out, or prints more than
-// the buffer holds. Exit status `emptyStatus` is the command's way to say "nothing found": ''.
-function strictGit(cwd, args, emptyStatus = null) {
-  try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, maxBuffer: 64 * 1024 * 1024 }).replace(/\n$/, '')
-  } catch (error) {
-    return emptyStatus !== null && error.status === emptyStatus ? '' : null
-  }
 }
 
 // Whether any value in a `git config -z` listing holds a line break. Each entry is
@@ -771,14 +1128,19 @@ function apiLiftRefusal(args) {
   return null
 }
 
-// A provider's CLI with its options removed, matched against that entry's denied list.
-// `expands` holds, per argument, whether the shell expands anything in it (see splitCommands).
-function classifyHostCli(entry, args, expands) {
+function withoutHostCliOptions(entry, args) {
   const words = []
   for (let i = 0; i < args.length; i += 1) {
     if (entry.valueOptions.includes(args[i])) i += 1
     else if (!args[i].startsWith('-')) words.push(args[i])
   }
+  return words
+}
+
+// A provider's CLI with its options removed, matched against that entry's denied list.
+// `expands` holds, per argument, whether the shell expands anything in it (see splitCommands).
+function classifyHostCli(entry, args, expands) {
+  const words = withoutHostCliOptions(entry, args)
   const denied = entry.denied.find((prefix) => prefix.every((word, k) => words[k] === word))
   if (!denied) return null
   if (entry.allowedAsAgent.some((prefix) => prefix.join(' ') === denied.join(' ')) && agentIdentityActive(entry)) {
@@ -841,10 +1203,19 @@ function manifestTemporaryLocations() {
 function usableTemporaryLocations(folders, home) {
   const bases = [home, realDirectory(home)]
   const under = (names) => bases.flatMap((base) => names.map((name) => path.join(base, name)))
-  const harnessHomes = (context.harnessHomes ?? []).map((dir) => path.basename(dir))
+  // Each harness home as given and through the real home folder, since a home need not sit
+  // directly in the home folder (~/.config/opencode).
+  const harnessHomes = (context.harnessHomes ?? [])
+    .filter((dir) => typeof dir === 'string' && path.isAbsolute(dir))
+    .flatMap((dir) => {
+      const resolved = path.resolve(dir).replace(/\/+$/, '')
+      const relative = path.relative(home, resolved)
+      const insideHome = relative && !relative.startsWith('..') && !path.isAbsolute(relative)
+      return insideHome ? bases.map((base) => path.join(base, relative)) : [resolved]
+    })
   // Folders an entry must not hold, and folders an entry must not sit inside.
-  const homes = [...bases, ...under(['.ssh', ...harnessHomes, '.roborepo'])].map((dir) => dir.split('/'))
-  const closed = under(['.ssh', ...harnessHomes])
+  const homes = [...bases, ...under(['.ssh', '.roborepo']), ...harnessHomes].map((dir) => dir.split('/'))
+  const closed = [...under(['.ssh']), ...harnessHomes]
   const managed = under(['.roborepo'])
   return folders
     .filter((folder) => typeof folder === 'string')
@@ -1305,34 +1676,48 @@ function exposeNestedCommands(text) {
   // Reads until `end` (`)` or a backtick; null for the whole text) and returns the rewritten text.
   const parse = (end) => {
     let out = ''
+    // How `out` ends, kept as it grows: reading the end of a string built by appending copies all of it.
+    let last = ''
+    let tail = TAIL_BOUNDARY
+    // `ending` is the end of `piece` when it is long; only text after its last blank, `;`, `&`, or `|`
+    // can change how `out` ends.
+    const add = (piece, ending = piece) => {
+      out += piece
+      if (!ending) return
+      let from = ending.length
+      while (from > 0 && !/[\s;&|]/.test(ending[from - 1])) from -= 1
+      if (from > 0) tail = TAIL_BOUNDARY
+      for (const c of ending.slice(from)) tail = nextTail(tail, c)
+      last = ending[ending.length - 1]
+    }
     let quote = null
     let depth = 0
     let pending = []
     const flush = () => {
       // The newline ends a comment inside the substitution (`` `#x` ``) where the substitution ends.
-      for (const inner of pending) out += ` ; ${SCOPE_OPEN} ; ${inner}\n ; ${SCOPE_CLOSE} ; `
+      for (const inner of pending) add(` ; ${SCOPE_OPEN} ; ${inner}\n ; ${SCOPE_CLOSE} ; `, ` ; ${SCOPE_CLOSE} ; `)
       pending = []
     }
     while (i < text.length) {
       const ch = text[i]
       if (quote === "'") {
         if (ch === "'") quote = null
-        out += ch
+        add(ch)
         i += 1
       } else if (quote === "$'") {
         // A `$'…'` string runs nothing either; its `\'` does not close it.
         if (ch === "'") quote = null
         const escaped = ch === '\\' && i + 1 < text.length
-        out += escaped ? ch + text[i + 1] : ch
+        add(escaped ? ch + text[i + 1] : ch)
         i += escaped ? 2 : 1
       } else if (ch === '\\' && text[i + 1] === '\n') {
         i += 2 // a backslash-newline joins the lines
       } else if (ch === '$' && text[i + 1] === "'" && quote === null) {
         quote = "$'"
-        out += "$'"
+        add("$'")
         i += 2
       } else if (ch === '\\' && i + 1 < text.length) {
-        out += ch + text[i + 1]
+        add(ch + text[i + 1])
         i += 2
       } else if (ch === '`' && end === '`') {
         i += 1
@@ -1343,32 +1728,31 @@ function exposeNestedCommands(text) {
         pending.push(parse(ch === '$' ? ')' : '`'))
         // The placeholder joins the word it is part of (`$TMPDIR/$(date)`), except after a bare
         // name or option, so `rm$(…)` and `-delete$(…)` still read as `rm` and `-delete`.
-        const word = /[^\s;&|]*$/.exec(out)[0]
-        out += quote === null && /^-*[A-Za-z]+$/.test(word) ? ` ${JOINED_SUBSTITUTION_PLACEHOLDER}` : SUBSTITUTION_PLACEHOLDER
+        add(quote === null && tail === TAIL_NAME ? ` ${JOINED_SUBSTITUTION_PLACEHOLDER}` : SUBSTITUTION_PLACEHOLDER)
       } else if (ch === '"' || (ch === "'" && quote === null)) {
         quote = quote === ch ? null : quote ?? ch
-        out += ch
+        add(ch)
         i += 1
       } else if (quote === '"') {
-        out += ch
+        add(ch)
         i += 1
       } else if (ch === '(') {
         depth += 1
         flush()
-        out += ` ; ${SCOPE_OPEN} ; `
+        add(` ; ${SCOPE_OPEN} ; `)
         i += 1
       } else if (ch === ')') {
         i += 1
         flush()
         if (depth === 0 && end === ')') return out
         if (depth > 0) depth -= 1
-        out += ` ; ${SCOPE_CLOSE} ; `
-      } else if (';|\n'.includes(ch) || (ch === '&' && !/[<>]$/.test(out))) {
-        out += ch
+        add(` ; ${SCOPE_CLOSE} ; `)
+      } else if (';|\n'.includes(ch) || (ch === '&' && last !== '<' && last !== '>')) {
+        add(ch)
         i += 1
         flush()
       } else {
-        out += ch
+        add(ch)
         i += 1
       }
     }
@@ -1522,23 +1906,32 @@ function classifyDeletes(text, startCwd) {
   return result
 }
 
-// The delete, merge, or branch-move decision for one simple command run in `cwd`.
+// The delete, merge, or branch-move decision for one simple command run in `cwd`. Each judgment that
+// reads Git answers for itself when that read fails, so a deny from another one survives.
 function judgeCommand(cwd, program, args) {
   let result = null
+  const command = [program, ...args].join(' ')
+  const judged = (judge) => {
+    try {
+      return judge()
+    } catch (error) {
+      return gitReadFailed(command, error)
+    }
+  }
   if (SHELLS.has(program)) {
     const flag = args.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w))
     if (flag !== -1 && args[flag + 1]) result = stricter(result, classifyDeletes(args[flag + 1], cwd))
   } else if (DELETE_PROGRAMS.has(program)) {
-    result = stricter(result, classifyDelete(cwd, program, deleteTargets(args)))
+    result = stricter(result, judged(() => classifyDelete(cwd, program, deleteTargets(args))))
   } else if (program === 'find') {
     const targets = findDeleteTargets(args)
-    if (targets) result = stricter(result, classifyDelete(cwd, 'find -delete', targets))
+    if (targets) result = stricter(result, judged(() => classifyDelete(cwd, 'find -delete', targets)))
   } else if (program === 'xargs') {
     // Most paths arrive on stdin, so the directory xargs runs in stands in for them; any written
     // after the program are checked too.
     const deleter = xargsProgram(args)
     if (deleter && DELETE_PROGRAMS.has(path.basename(deleter.program))) {
-      result = stricter(result, classifyDelete(cwd, `xargs ${deleter.program}`, ['.', ...deleteTargets(deleter.args)]))
+      result = stricter(result, judged(() => classifyDelete(cwd, `xargs ${deleter.program}`, ['.', ...deleteTargets(deleter.args)])))
     }
   } else if (program === 'git') {
     let gitCwd = cwd
@@ -1563,15 +1956,26 @@ function judgeCommand(cwd, program, args) {
       })
     }
     if (['switch', 'checkout'].includes(args[j])) {
-      const move = branchMove(gitCwd, args[j], args.slice(j + 1))
-      result = stricter(result, judgeBranchMove(gitCwd, `git ${args.slice(j).join(' ')}`, move))
-      recordBranchChange(gitCwd, move)
+      let move = null
+      result = stricter(result, judged(() => {
+        move = branchMove(gitCwd, args[j], args.slice(j + 1))
+        return judgeBranchMove(gitCwd, `git ${args.slice(j).join(' ')}`, move)
+      }))
+      // Recording reads Git too; its failure joins the move's answer instead of replacing a deny.
+      if (move) result = stricter(result, judged(() => recordBranchChange(gitCwd, move)))
     }
     const deletes = args[j] && gitDeletes(args[j], args.slice(j + 1))
-    if (deletes) result = stricter(result, classifyDelete(gitCwd, deletes, []))
-    const checkout = args[j] && INTEGRATING_SUBCOMMANDS.includes(args[j]) && checkoutAt(gitCwd)
-    const integrates = checkout && gitIntegrates(gitCwd, args[j], args.slice(j + 1), checkout.branch, configured)
-    if (integrates) result = stricter(result, denyIntegrate(integrates, checkout))
+    if (deletes) result = stricter(result, judged(() => classifyDelete(gitCwd, deletes, [])))
+    // Stopping an integration in progress brings nothing in, so it needs no checkout read, which
+    // could fail and turn the recovery command into an ask.
+    const stops = args.slice(j + 1).some((arg) => arg === '--abort' || arg === '--quit')
+    if (args[j] && INTEGRATING_SUBCOMMANDS.includes(args[j]) && !stops) {
+      result = stricter(result, judged(() => {
+        const checkout = checkoutAt(gitCwd)
+        const integrates = checkout && gitIntegrates(gitCwd, args[j], args.slice(j + 1), checkout.branch, configured)
+        return integrates ? denyIntegrate(integrates, checkout) : null
+      }))
+    }
   }
   return result
 }
@@ -1694,11 +2098,31 @@ function classifyCommand(text, startCwd) {
       result = stricter(result, refusePush(`the shell fills in \`${unreadDirectory}\`, so this hook cannot tell which repository the push runs in`))
       continue
     }
-    const pushResult = classifyPush(gitCwd, words.slice(j + 1))
+    let pushResult
+    try {
+      pushResult = classifyPush(gitCwd, words.slice(j + 1), words.redirects.slice(j + 1))
+    } catch (error) {
+      pushResult = gitReadFailed(words.slice(i).join(' '), error)
+    }
     if (pushResult !== VERIFIED || !plain || configured) onlyVerifiedPushes = false
     result = stricter(result, withoutAllow(pushResult))
     if ((!plain || configured) && pushResult === VERIFIED) {
       result = stricter(result, refusePush('a `git` option before `push` or an environment prefix can change where this push lands or skip the pre-push check'))
+    }
+    // The reading's denies and asks stand; anything it would allow, or leave to the harness, asks
+    // unless the push is plain, so a spelling the reading gets wrong costs a prompt, not a silent push.
+    // Only the `)` words that end the command close a subshell, and Git never receives them. Any other
+    // `(` or `)` stays and is not plain: in zsh `ma(i)n` and `topic(N)` are globs, and `f(e:./x:)` runs code.
+    let last = words.length
+    while (last > j + 1 && words[last - 1] === ')' && !words.quoted[last - 1]) last -= 1
+    const kept = words.map((_, k) => k).filter((k) => k > j && k < last)
+    const pick = (list) => kept.map((k) => list[k])
+    // `git`, its global options, and `push` must be literal too: `git "push"` is no plain push.
+    const quotedPrefix = words.slice(i, j + 1).find((_, k) => words.quoted[i + k] || words.expands[i + k])
+    const notPlain = quotedPrefix ?? notPlainPushWord(pick(words), { expands: pick(words.expands), redirects: pick(words.redirects), quoted: pick(words.quoted) })
+    if (notPlain !== null && pushResult?.decision !== 'deny' && pushResult?.decision !== 'ask') {
+      onlyVerifiedPushes = false
+      result = stricter(result, notPlainPush(notPlain))
     }
   }
   if (result) return result
@@ -1740,7 +2164,7 @@ function programName(word) {
 // Text the launched program at `at` runs as a script: the string a shell gets with `-c` or `<<<`,
 // what `eval` or `watch` runs, and an `env -S` string before it. An argument that only spells one
 // of these (`printf '%s' sh -c '…'`) runs nothing.
-function launchScripts(words, at) {
+function launchScripts(words, at, spend = () => {}) {
   const name = programName(words[at])
   const scripts = []
   if (SHELLS.has(name)) {
@@ -1753,12 +2177,18 @@ function launchScripts(words, at) {
     })
   }
   if (name === 'eval' || name === 'watch') scripts.push(words.slice(at + 1).join(' '))
-  words.slice(0, at).forEach((word, k) => {
-    const rest = words.slice(k + 1, at + 1)
-    if (path.basename(word) === 'env' && rest.some((w) => /^(-S|--split-string)/.test(w))) {
-      scripts.push(words.slice(k + 1).map((w) => w.replace(/^(-S|--split-string=?)/, '')).join(' '))
-    }
-  })
+  // From the right, so whether an `env` has `-S` among its later words up to the program is one pass.
+  let splitLater = false
+  // Characters of the words after `k`, which each script below is built from.
+  let after = words.slice(at + 1).reduce((n, word) => n + word.length + 1, 0)
+  for (let k = Math.min(at, words.length) - 1; k >= 0; k -= 1) {
+    const next = words[k + 1] ?? ''
+    if (/^(-S|--split-string)/.test(next)) splitLater = true
+    after += next.length + 1
+    if (!splitLater || path.basename(words[k]) !== 'env') continue
+    spend(after)
+    scripts.push(words.slice(k + 1).map((w) => w.replace(/^(-S|--split-string=?)/, '')).join(' '))
+  }
   return scripts
 }
 
@@ -1779,6 +2209,289 @@ function classifyLaunches(text) {
     for (const script of launchScripts(words, at)) result = stricter(result, classifyLaunches(script))
   }
   return result
+}
+
+// Programs that run another one named somewhere in their own words (`sudo -Eu root rm`,
+// `find . -exec rm`). Their options are not all known, so any later word may be that program.
+const RUNS_NAMED_PROGRAM = new Set([
+  'sudo', 'doas', 'env', 'nice', 'ionice', 'nohup', 'setsid', 'stdbuf', 'time', 'exec', 'command', 'builtin', 'timeout', 'caffeinate', 'arch',
+  'busybox', 'xargs', 'parallel', 'find', 'fd', 'npx', 'bunx', 'function', 'coproc', 'flock', 'script', 'unbuffer', 'su', 'runuser', 'pkexec',
+  'systemd-run', 'setpriv', 'unshare', 'chroot', 'taskset', 'chrt', 'strace', 'ltrace', 'nsenter', 'entr', 'sg', 'noglob', 'nocorrect', 'repeat',
+  // GNU tools under their Homebrew names.
+  'gtimeout', 'genv', 'gnice', 'gnohup', 'gstdbuf', 'gxargs', 'gfind', 'gchroot',
+])
+// Shells whose scripts readShellCommand reads, and the other programs that take one with `-c`.
+const READ_SHELLS = new Set([...SHELLS, 'dash', 'ash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh'])
+const TAKES_SCRIPT = new Set([...READ_SHELLS, 'su', 'runuser', 'sg', 'flock', 'script', 'npx', 'npm', 'pnpm'])
+// Subcommands that run another program. The package managers' take options with values before it
+// (`npm exec -p pkg gh …`), so without a `--` any later word may be that program; RoboRepo's and git's
+// run the next word.
+const RUNNER_SUBCOMMANDS = {
+  roborepo: [['run'], ['agent-run']],
+  npm: [['exec'], ['x']],
+  pnpm: [['exec'], ['dlx']],
+  yarn: [['exec'], ['dlx']],
+  bun: [['x'], ['exec']],
+  corepack: [['npm'], ['pnpm'], ['yarn']],
+  git: [['bisect', 'run']],
+}
+const EXACT_RUNNERS = new Set(['roborepo', 'git', 'corepack'])
+
+// What a shell command runs, for a harness that matches its own command rules by their first words
+// and would miss another spelling of them:
+//   commands             every command, nested ones included, as plain words from its program on:
+//                        quotes, backslashes, redirects, assignments, and the program's folder are
+//                        gone, and so are the options between `git` or a host's CLI and its
+//                        subcommand. One command gives several when it may run a later word.
+//   changesHostIdentity  whether it could make a host's CLI act as another account
+//   unreadable           true when reading it took more than READ_BUDGET characters of work: each
+//                        word after a runner may start a command, and runners nested inside runners
+//                        multiply the word lists to read, so a long enough command would hold up the
+//                        caller for minutes. `commands` is then incomplete, and a caller that guards
+//                        by them refuses the command.
+// It reads text, as well as text can be read: a shell always has another spelling. Examples that pass are a
+// script file, an alias, a program name held in a variable, code for another interpreter
+// (`python3 -c`), and text a shell reads from a program that computes it (`base64 -d`).
+export function readShellCommand(command) {
+  const commands = []
+  const visited = new Set()
+  const visitedWords = new Set()
+  // A command longer than this is not parsed at all: some steps before the budget is charged grow
+  // faster than its length.
+  if (command.length > READ_MAX_CHARS) return { commands: [], changesHostIdentity: true, unreadable: true }
+  let budget = READ_BUDGET
+  // Characters of a word list, or a count already worked out.
+  const spend = (cost) => {
+    if (typeof cost === 'number') budget -= cost
+    else for (const word of cost) budget -= word.length + 1
+    if (budget < 0) throw OVER_BUDGET
+  }
+  const visit = (script) => {
+    if (visited.has(script)) return
+    visited.add(script)
+    const printed = []
+    let runsPrinted = false
+    // Each word list once: runners inside runners would otherwise read the same tails again and again.
+    const visitWords = (words) => {
+      // Charged before the duplicate check, which costs as much as the list is long.
+      spend(words)
+      const key = JSON.stringify(words)
+      if (visitedWords.has(key)) return
+      visitedWords.add(key)
+      const at = launchedProgram(words)
+      const runner = words.findIndex((word, i) => i <= at && RUNS_NAMED_PROGRAM.has(path.basename(word)))
+      const starts = new Set([at, ...(runner === -1 ? [] : words.map((_, i) => i).filter((i) => i > runner))])
+      const scripts = launchScripts(words, at, spend)
+      if (runner !== -1 && TAKES_SCRIPT.has(path.basename(words[runner]))) scripts.push(...optionScripts(words.slice(runner + 1)))
+      for (const start of starts) {
+        if (start >= words.length) continue
+        const named = ruleWords(words.slice(start))
+        spend(named)
+        commands.push(named)
+        const name = programName(words[start])
+        const args = words.slice(start + 1)
+        if (TAKES_SCRIPT.has(name)) scripts.push(...optionScripts(args))
+        if (name === 'git') scripts.push(...gitScripts(args, named.slice(1)))
+        if (name === 'trap') scripts.push(args.find((arg) => !arg.startsWith('-')) ?? '')
+        if (readsInputAsScript(name, args) || (name === 'eval' && args.some((arg) => arg.includes('$')))) runsPrinted = true
+        if (PRINTERS.has(name)) printed.push(...printedTexts(name, args))
+        for (const launched of afterRunnerSubcommand(named)) visitWords(launched)
+        scripts.push(...sessionScripts(name, args))
+      }
+      for (const nested of scripts) {
+        // A script made of another command's output, or of what `xargs` reads.
+        if (nested.includes(SUBSTITUTION_PLACEHOLDER) || nested.includes('{}')) runsPrinted = true
+        visit(nested)
+      }
+    }
+    for (const parsed of splitCommands(exposeNestedCommands(withoutComments(script)))) {
+      if (parsed[0] === SCOPE_OPEN || parsed[0] === SCOPE_CLOSE) continue
+      const { rest, strings } = takeHereStrings(parsed)
+      printed.push(...strings)
+      // `{rm,-rf,x}` is three words to the shell.
+      const words = withoutRedirects(rest.flatMap(splitAttachedRedirect))
+        .flatMap((word) => (/^\{\S*,\S*\}$/.test(word) ? word.slice(1, -1).split(',') : [word]))
+      if (words.length) visitWords(words)
+    }
+    // Which command feeds which is not followed: with a shell that runs its input, all printed text
+    // counts as its script.
+    if (runsPrinted) for (const text of printed) visit(text)
+  }
+  const text = withoutHeredocBodies(command)
+  try {
+    visit(text)
+  } catch (error) {
+    if (error !== OVER_BUDGET) throw error
+    // Not worked out: that reading is not budgeted, and a caller refuses an unreadable command anyway.
+    return { commands, changesHostIdentity: true, unreadable: true }
+  }
+  return { commands, changesHostIdentity: changesHostIdentity(text), unreadable: false }
+}
+
+// Characters of work readShellCommand does before it gives up on a command: an ordinary one, wrappers
+// and all, takes hundreds.
+const READ_BUDGET = 2_000_000
+const READ_MAX_CHARS = 256 * 1024
+const OVER_BUDGET = Symbol('over budget')
+
+const PRINTERS = new Set(['echo', 'printf', 'print'])
+
+// What a printing command may write: its words together and each alone, as written and with escapes
+// (`\n`) and `printf`'s placeholders filled in.
+function printedTexts(name, args) {
+  const first = args.findIndex((arg) => !arg.startsWith('-'))
+  if (first === -1) return []
+  const [format, ...values] = args.slice(first)
+  const texts = [[format, ...values].join(' '), format, ...values]
+  if (name === 'printf') {
+    let next = 0
+    texts.push(format.replace(/%[-+ #0-9.]*[a-zA-Z]/g, () => values[next++] ?? ''))
+  }
+  return [...new Set(texts.flatMap((text) => [text, decodeEscapes(text)]))]
+}
+
+function decodeEscapes(text) {
+  let out = ''
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== '\\') {
+      out += text[i]
+      continue
+    }
+    const [decoded, used] = ansiCEscape(text, i + 1)
+    out += decoded
+    i += used
+  }
+  return out
+}
+
+// The scripts a program is given with `-c`, alone or among other letters (`-ce`, `-Ec`, fish's `-C`),
+// or with a long option. Other options may stand between `-c` and its script (`bash -c -e '…'`).
+function optionScripts(args) {
+  const long = /^--(?:init-command|command|call)(?:=([^]*))?$/
+  return args.flatMap((arg, i) => {
+    const option = long.exec(arg)
+    if (option) return [option[1] ?? args[i + 1] ?? '']
+    if (/^-c\S*\s/.test(arg)) return [arg.slice(2)]
+    if (!/^-[A-Za-z]*[cC][A-Za-z]*$/.test(arg)) return []
+    let at = i + 1
+    while (/^[-+]/.test(args[at] ?? '')) at += /^[-+][a-z]*[oO]$/.test(args[at]) ? 2 : 1
+    return args[at] ? [args[at]] : []
+  })
+}
+
+// The commands git itself runs: an alias set for this call, `submodule foreach`, and `rebase --exec`.
+function gitScripts(args, [verb, ...rest]) {
+  const scripts = args.flatMap((arg) => /^alias\.[^=]*=!([^]*)$/.exec(arg)?.[1] ?? [])
+  // Settings git runs as a command.
+  scripts.push(...args.flatMap((arg) => /^(?:core\.(?:editor|sshCommand|fsmonitor|pager|hooksPath)|diff\.external|sequence\.editor|gpg\.program|credential\.helper)=!?([^]*)$/i.exec(arg)?.[1] ?? []))
+  if (verb === 'submodule' && rest.includes('foreach')) {
+    const words = rest.slice(rest.indexOf('foreach') + 1)
+    scripts.push(words.slice(Math.max(0, words.findIndex((word) => !word.startsWith('-')))).join(' '))
+  }
+  if (verb === 'rebase') {
+    rest.forEach((arg, i) => {
+      if (arg === '-x' || arg === '--exec') scripts.push(rest[i + 1] ?? '')
+      else if (arg.startsWith('--exec=')) scripts.push(arg.slice('--exec='.length))
+    })
+  }
+  return scripts
+}
+
+// The word lists a runner's subcommand may start (`pnpm -C . exec gh …`), each from its program on.
+// Global options may come before the subcommand, with values that are not marked. Given one at a
+// time, so a reader that stops at its budget never builds the rest.
+function* afterRunnerSubcommand([name, ...args]) {
+  const prefixes = Object.hasOwn(RUNNER_SUBCOMMANDS, name) ? RUNNER_SUBCOMMANDS[name] : []
+  for (let at = 0; at < args.length; at += 1) {
+    const prefix = prefixes.find((candidate) => candidate.every((word, i) => args[at + i] === word))
+    if (!prefix) continue
+    const rest = args.slice(at + prefix.length)
+    if (rest.includes('--')) {
+      yield rest.slice(rest.indexOf('--') + 1)
+      return
+    }
+    const program = rest.findIndex((word) => !word.startsWith('-'))
+    if (program === -1) return
+    if (EXACT_RUNNERS.has(name)) {
+      yield rest.slice(program)
+      return
+    }
+    for (let i = 0; i < rest.length; i += 1) if (!rest[i].startsWith('-')) yield rest.slice(i)
+    return
+  }
+}
+
+// Whether text so far ends in a bare name or option (`rm`, `-delete`): letters, after any dashes, at
+// the start or after a blank, `;`, `&`, or `|`. One character at a time.
+const TAIL_BOUNDARY = 0
+const TAIL_DASHES = 1
+const TAIL_NAME = 2
+const TAIL_OTHER = 3
+function nextTail(tail, c) {
+  if (/[\s;&|]/.test(c)) return TAIL_BOUNDARY
+  if (c === '-') return tail === TAIL_BOUNDARY || tail === TAIL_DASHES ? TAIL_DASHES : TAIL_OTHER
+  if (/[A-Za-z]/.test(c)) return tail === TAIL_OTHER ? TAIL_OTHER : TAIL_NAME
+  return TAIL_OTHER
+}
+
+// The shell command `watch`, `tmux` or `screen` is given to run.
+function sessionScripts(name, args) {
+  const operands = []
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i].startsWith('-')) i += /^-[ntscxS]$|^--interval$/.test(args[i]) ? 1 : 0
+    else operands.push(args[i])
+  }
+  if (name === 'watch' || name === 'screen') return operands.length ? [operands.join(' ')] : []
+  if (name !== 'tmux') return []
+  const command = operands.findIndex((word) => ['new-session', 'new', 'new-window', 'neww', 'split-window', 'splitw', 'run-shell', 'run', 'respawn-pane', 'send-keys', 'send'].includes(word))
+  return command === -1 ? [] : operands.slice(command + 1)
+}
+
+// Whether a shell takes its script from its input (`… | sh`, `bash -s`, `bash <<< …`, `bash <(…)`)
+// rather than from a file or `-c`.
+function readsInputAsScript(name, args) {
+  const input = (arg) => arg === '-' || arg === '/dev/stdin' || arg === '/dev/fd/0' || arg.startsWith('<(')
+  if (name === 'source' || name === '.') return args.length === 0 || args.some(input)
+  if (!READ_SHELLS.has(name)) return false
+  const operands = args.filter((arg, i) => !/^[-+]/.test(arg) && !/^[-+][a-z]*[oO]$/.test(args[i - 1] ?? ''))
+  return operands.length === 0 || args.some((arg) => input(arg) || /^-[a-z]*s[a-z]*$/.test(arg))
+}
+
+// A command's words without its here-strings (`<<< text`, `<<<text`), and their texts.
+function takeHereStrings(words) {
+  const rest = []
+  const strings = []
+  for (let i = 0; i < words.length; i += 1) {
+    const at = words[i].indexOf('<<<')
+    if (at === -1) {
+      rest.push(words[i])
+      continue
+    }
+    if (at > 0) rest.push(words[i].slice(0, at))
+    strings.push(words[i].slice(at + 3) || words[(i += 1)] || '')
+  }
+  return { rest, strings }
+}
+
+// `rm>log` is `rm` and a redirect. A word with a blank was quoted, so its `>` is text.
+// Found by index, not one regular expression: that one backtracked on a long word without a redirect.
+function splitAttachedRedirect(word) {
+  const at = word.search(/[<>]/)
+  if (at <= 0 || /\s/.test(word)) return [word]
+  const program = word.slice(0, at)
+  // `2>log` is a redirect of its own, not a word with one attached.
+  return /[^\d&]/.test(program) ? [program, word.slice(at)] : [word]
+}
+
+// In any letter case, as macOS and Windows find programs. What a `$` adds to the name is unknown
+// (`rm$IFS-rf`), so the name ends there.
+function ruleWords([program, ...args]) {
+  const name = programName(program).split(/[$`]/)[0].toLowerCase().replace(/\.exe$/, '')
+  const host = hostCliFor(name)
+  if (host) return [name, ...withoutHostCliOptions(host, args)]
+  let verb = 0
+  if (name === 'git') while (args[verb]?.startsWith('-')) verb += GIT_VALUE_OPTIONS.has(args[verb]) ? 2 : 1
+  return [name, ...args.slice(verb)]
 }
 
 // Programs that run text they are given, or a file written earlier in the command.
@@ -1903,8 +2616,9 @@ function readsHeredocAsData(words) {
 // backtick in the body). Every other body is kept. Quotes, `$(…)`, backticks, and comments are
 // tracked so a `<<` inside a string is not taken for a heredoc, and a body whose closing line never
 // appears is kept. With `skeleton`, every body is dropped except one the shell expands, leaving the
-// commands around them for `mayRunScripts`.
-function withoutHeredocBodies(text, skeleton = false) {
+// commands around them for `mayRunScripts`. With an `expanded` list, every body is dropped but one
+// kept for a script reader (with `skeleton`, none), and each body the shell expands goes on the list.
+function withoutHeredocBodies(text, skeleton = false, expanded = null) {
   let out = ''
   const open = [] // quotes and substitutions still open: ' $' " $( ( `
   let pending = []
@@ -1952,7 +2666,9 @@ function withoutHeredocBodies(text, skeleton = false) {
     else if (ch === '`') top === '`' ? open.pop() : open.push('`')
     else if (ch === '(') open.push('(')
     else if (ch === ')' && (top === '$(' || top === '(')) open.pop()
-    else if (ch === '#' && (i === 0 || /[\s;&|(]/.test(text[i - 1]))) {
+    // A `#` right after an in-word `(` (`x*(#qN)`) is glob pattern text, not a comment.
+    else if (ch === '#' && (i === 0 || /[\s;&|]/.test(text[i - 1])
+      || (text[i - 1] === '(' && (i < 2 || /[\s;&|(<>$]/.test(text[i - 2]))))) {
       const end = text.indexOf('\n', i)
       out += text.slice(i, end === -1 ? text.length : end)
       i = end === -1 ? text.length : end
@@ -2011,7 +2727,11 @@ function withoutHeredocBodies(text, skeleton = false) {
         if (closing === -1) break // no closing line: keep the rest as it is
         const body = text.slice(i, closing)
         // The shell runs `$(…)` and backticks in a body whose delimiter is unquoted.
-        if (heredoc.kept || (!heredoc.literal && /\$\(|`/.test(body))) out += body
+        const expands = !heredoc.literal && /\$\(|`/.test(body)
+        if (expanded) {
+          if (heredoc.kept) out += body
+          if (expands) expanded.push(body)
+        } else if (heredoc.kept || expands) out += body
         i = closing
       }
       pending = []
@@ -2087,6 +2807,427 @@ function mayPush(words, mentionsOnly = false) {
   return /[$`]/.test(words[p] ?? '') && words.slice(p + 1).includes('push')
 }
 
+// Whether the shell can turn `word` into the command name `name`: a glob that can match it (`gi?`,
+// `pu[s]h`, `*`), a zsh glob group, qualifier, or extendedglob operator (`pu(sh|ll)`, `^x`), a brace
+// list, bash extglob (`@(push)`), or zsh's `=name`, which becomes the program's path. Approximate on
+// the side of yes: a bracket matches any one character; a glob group, brace list, or `*` matches any
+// run; a leading `^` (zsh: anything but the rest) matches everything; a `(#` flag such as `(#i)`
+// makes the match ignore case; and a word too long to read cheaply may match. A match only costs a
+// refusal of an unusual spelling. Runs of `.*` collapse to one, so the match takes linear time.
+function mayExpandTo(word, name) {
+  const base = path.basename(word.startsWith('=') ? word.slice(1) : word)
+  if (base === name) return word !== name
+  if (!/[*?[(){}^~#]/.test(base)) return false
+  if (base.startsWith('^') || base.length > 256) return true
+  let pattern = ''
+  const any = () => {
+    if (!pattern.endsWith('.*')) pattern += '.*'
+  }
+  for (let i = 0; i < base.length; i += 1) {
+    const ch = base[i]
+    if (ch === '?') pattern += '.'
+    else if ('@+!'.includes(ch) && base[i + 1] === '(') continue // bash extglob: the group follows
+    else if (ch === '[') {
+      // A bracket ends at the first `]` after its first character, past any `[:class:]` inside it.
+      let close = i + 2
+      while (close !== -1 && close < base.length && base[close] !== ']') {
+        close = base.startsWith('[:', close) ? base.indexOf(':]', close + 2) : close + 1
+        if (close !== -1 && base[close] === ':') close += 2
+      }
+      if (close >= base.length) close = -1
+      pattern += close === -1 ? '\\[' : '.'
+      if (close !== -1) i = close
+    } else if (ch === '(' || ch === '{') {
+      const close = base.indexOf(ch === '(' ? ')' : '}', i + 1)
+      any()
+      if (close !== -1) i = close
+    } else if ('*^~#)}'.includes(ch)) any()
+    else pattern += ch.replace(/[.+$|\\]/g, '\\$&')
+  }
+  return new RegExp(`^${pattern}$`, base.includes("(#") ? "i" : "").test(name)
+}
+
+// Programs that run a command named in their arguments (`timeout 5 git …`, `find -exec git …`).
+const COMMAND_RUNNERS = new Set([
+  'xargs', 'eval', 'watch', 'timeout', 'stdbuf', 'nohup', 'nice', 'ionice', 'chrt', 'taskset', 'flock',
+  'doas', 'sudo', 'env', 'command', 'builtin', 'exec', 'time', 'coproc', 'caffeinate', 'setsid',
+  // macOS launchers and the GNU tools Homebrew installs with a `g` prefix.
+  'arch', 'xcrun', 'gtimeout', 'gstdbuf', 'gnice', '-exec', '-execdir', '-ok', '-okdir',
+])
+// Options that take a value, for any runner. Shared and approximate: `-s` takes a value for
+// `timeout` but not for `sudo`. A miscount only makes the walk treat a word as a runner argument.
+const RUNNER_VALUE_OPTIONS = new Set([
+  ...XARGS_VALUE_OPTIONS, ...Object.values(WRAPPER_VALUE_OPTIONS).flatMap((set) => [...set]),
+  '-s', '--signal', '-k', '--kill-after', '-c', '--class', '--classdata', '--cpu-list', '-w', '--timeout', '-E', '--conflict-exit-code',
+])
+// Runners that take one positional argument before the command: `flock <file>`, `taskset <mask>`,
+// `coproc <name>`.
+const RUNNERS_WITH_ARGUMENT = new Set(['flock', 'taskset', 'coproc'])
+
+// Stands for quoted text with nothing left once reduced (`''`, `'@'`, `\ `): it keeps a word a word,
+// so a redirect to `'@'` still has a target and `git -C '' pus?` still has its `''` argument, and it
+// is dropped from a word that has other text (`pu''sh` reads as `push`).
+const EMPTY_QUOTE = '\u0001'
+// Stands for an unquoted `${IFS}` inside a word, so a brace list is read before the word splits there.
+const IFS_MARK = '\u0002'
+
+// The text of an ANSI-C string (`$'…'`) after the shell decodes its escapes: `\x73`, `\163`,
+// `\u0073`, `\cA`, `\n`, and a backslash before any other character.
+function decodeAnsiC(raw) {
+  const named = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' }
+  return raw.replace(/\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|[\s\S])/g, (_, e) => {
+    if (/^[xuU]/.test(e)) return String.fromCodePoint(Math.min(parseInt(e.slice(1), 16), 0x10ffff))
+    if (/^[0-7]/.test(e)) return String.fromCharCode(parseInt(e, 8) & 0xff)
+    if (e[0] === 'c' && e.length === 2) return String.fromCharCode(e.charCodeAt(1) & 0x1f)
+    return named[e] ?? e
+  })
+}
+
+// The text with its quoting taken away the way globbedGitPush reads it. Quoted and escaped text stays
+// joined to its word, with each glob or shell metacharacter in it turned into a plain `x`
+// (`"pu"[s]h` globs as `pu[s]h`; `'pus?'` is the text `pusx`; `'-C'` and `'/usr/bin/git'` keep
+// their meaning). `$'…'` is decoded as the shell decodes it, and `$"…"` reads as `"…"`. A `$(…)` or backtick inside double quotes is code, so it is kept
+// as code. A `${…}` is kept whole, without its parentheses. Approximate: it is read only for git and
+// push words.
+function unquotedShellText(text) {
+  const reduce = (quoted) => quoted.replace(/^=/, 'x').replace(/[*?[\]{}()^~#|&;<>!@+$`'"\\\s\u0002]/g, 'x')
+  let i = 0
+  // A `${…}` ends at the first `}` outside its own quotes (`${x:-"}"}`).
+  const parameter = () => {
+    let close = i + 2
+    for (let quote = null; close < text.length; close += 1) {
+      const c = text[close]
+      if (c === '\\') close += 1
+      else if (quote) {
+        if (c === quote) quote = null
+      } else if (c === "'" || c === '"') quote = c
+      else if (c === '}') break
+    }
+    const end = Math.min(close + 1, text.length)
+    const out = text.slice(i, end).replace(/[()'"]/g, '')
+    i = end
+    return out
+  }
+  // Reads code until `end` (`)` or a backtick; null for the whole text).
+  const code = (end) => {
+    let out = ''
+    let parens = 0
+    while (i < text.length) {
+      const ch = text[i]
+      if (end === '`' && ch === '`') break
+      if (end === ')' && ch === ')' && parens === 0) break
+      if (ch === '$' && text[i + 1] === "'") {
+        // An ANSI-C string ends at the first `'` no backslash escapes; its escapes are decoded.
+        let raw = ''
+        i += 2
+        while (i < text.length && text[i] !== "'") {
+          raw += text[i] === '\\' ? text.slice(i, i + 2) : text[i]
+          i += text[i] === '\\' ? 2 : 1
+        }
+        out += reduce(decodeAnsiC(raw)) || EMPTY_QUOTE
+        i += 1
+      } else if (ch === '$' && text[i + 1] === '"') {
+        i += 2
+        out += doubleQuoted()
+      } else if (ch === "'") {
+        const close = text.indexOf("'", i + 1)
+        const stop = close === -1 ? text.length : close
+        out += reduce(text.slice(i + 1, stop)) || EMPTY_QUOTE
+        i = stop + 1
+      } else if (ch === '\\') {
+        out += reduce(text[i + 1] ?? '') || EMPTY_QUOTE
+        i += 2
+      } else if (ch === '"') {
+        i += 1
+        out += doubleQuoted()
+      } else if (ch === '$' && text[i + 1] === '{') out += parameter()
+      else {
+        if (ch === '(') parens += 1
+        if (ch === ')') parens -= 1
+        out += ch
+        i += 1
+      }
+    }
+    return out
+  }
+  const doubleQuoted = () => {
+    let out = ''
+    let run = ''
+    const flush = () => {
+      out += reduce(run)
+      run = ''
+    }
+    while (i < text.length && text[i] !== '"') {
+      const ch = text[i]
+      if (ch === '\\') {
+        run += text[i + 1] ?? ''
+        i += 2
+      } else if ((ch === '$' && text[i + 1] === '(') || ch === '`') {
+        flush()
+        const open = ch === '$' ? '$(' : '`'
+        const close = ch === '$' ? ')' : '`'
+        i += open.length
+        out += `${open}${code(close)}${close}`
+        i += 1
+      } else if (ch === '$' && text[i + 1] === '{') {
+        flush()
+        out += parameter()
+      } else {
+        run += ch
+        i += 1
+      }
+    }
+    i += 1
+    flush()
+    return out || EMPTY_QUOTE
+  }
+  return code(null)
+}
+
+// The first `git <subcommand>` in `text` that the shell can turn into a push it does not spell out,
+// or null: a subcommand word such as `pus?`, `pu[s]h`, or zsh `pu(sh|ll)`, or a program word such as
+// `gi?` or zsh `=git` followed by `push`.
+//
+// The command readers split a zsh glob group at its parenthesis and bar, and drop which part of a
+// word was quoted, so this reads the raw text, unquoted by unquotedShellText. Commands end at a
+// newline, `;`, `&`, `|`, `$(`, `<(`, `>(`, zsh `=(`, a backtick, a parenthesis outside a word's own
+// glob group, a function's `name()`, and a case pattern's `(…)`. Words end at blanks and at a
+// redirect, whose target is dropped (`>log gi? push`).
+//
+// A spelled git word counts only where it runs: as the program (past `function name` and `{`), or
+// right after a program that runs its arguments (`xargs -n 1`, `timeout 5`, `find -exec`, `coproc`),
+// so `ls g* p*` is not a push. A literal `git` counts anywhere except as text an inert program prints
+// (`echo git pus?`).
+//
+// A heredoc body is read apart from the code after it: an apostrophe in a body would otherwise
+// open a quote that hides that code. The code is read without any body, then with the bodies a
+// script reader runs (`sh <<EOF`). A body the shell expands is read only for its `$(…)` and
+// backticks, where quotes mean what they do in code; elsewhere in the body they are plain text.
+// `braces: 'all'` refuses every brace list as a command. Callers that rewrite a command first (quotes or
+// parentheses turned into breaks) pass `'git'`: there a list may be data (`print("{a,b}")`), so only a
+// list whose letters can form `git` in order, or that holds a glob, `$`, backtick, or `=`, is refused.
+function globbedGitPush(text, braces = 'all') {
+  const expanded = []
+  const found = globbedGitPushIn(withoutHeredocBodies(text, true, expanded), braces)
+    ?? globbedGitPushIn(withoutHeredocBodies(text, false, []), braces)
+  if (found) return found
+  for (const body of expanded) {
+    for (const code of bodySubstitutions(body)) {
+      const inner = globbedGitPushIn(code)
+      if (inner) return inner
+    }
+  }
+  return null
+}
+
+// The code inside each `$(…)` and backtick of an expanded heredoc body.
+function bodySubstitutions(body) {
+  const found = []
+  let escaped = false // the character before is an unescaped backslash: `\$(…)` is text
+  for (let i = 0; i < body.length; i += 1) {
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (body[i] === '\\') escaped = true
+    else if (body[i] === '$' && body[i + 1] === '(') {
+      let depth = 1
+      let k = i + 2
+      for (; k < body.length && depth > 0; k += 1) {
+        if (body[k] === '(') depth += 1
+        if (body[k] === ')') depth -= 1
+      }
+      found.push(body.slice(i + 2, k - 1))
+      i = k - 1
+    } else if (body[i] === '`') {
+      const close = body.indexOf('`', i + 1)
+      const end = close === -1 ? body.length : close
+      found.push(body.slice(i + 1, end))
+      i = end
+    }
+  }
+  return found
+}
+
+// The rest of a bracket expression after its `[`: an optional `!` or `^`, an optional leading `]`, then
+// anything but a blank, a separator, or `]`, up to its closing `]`. `[]` with no `]` after it is read
+// as just those two characters.
+const BRACKET_EXPRESSION = /^[!^]?\]?[^\s\];|&<>]*\]/
+
+// Whether a word holds a brace list: an unquoted `{` that opens no parameter (`${…}`), with a comma
+// after it. The list may be cut short where a substitution ends the word (`{git,$(echo push)}`).
+function holdsBraceList(word) {
+  const open = word.search(/(?:^|[^$])\{/)
+  return open !== -1 && word.indexOf(',', open) !== -1
+}
+
+// The words a word becomes where an `${IFS}` or a blank splits it. A word with neither stays whole,
+// even an empty one (`-C ''`), since it is still an argument.
+function splitAtIfs(word) {
+  return /[\s\u0002]/.test(word) ? word.split(/[\s\u0002]+/).filter(Boolean) : [word]
+}
+
+// `${IFS}` splits a word where it stands (`gi?${IFS}pus?`). An operator form (`${IFS:0:0}`,
+// `${IFS:+git}`) may instead be empty or any text, so the command is read a second time with it as `*`.
+const IFS_PLAIN = /\$\{IFS\}|\$IFS(?![A-Za-z0-9_])/g
+const IFS_OPERATOR = /\$\{IFS[^A-Za-z0-9_}][^}]{0,256}\}/g // bounded, so an unclosed run stays linear
+
+function globbedGitPushIn(text, braces = 'all') {
+  const marked = text.replace(IFS_PLAIN, IFS_MARK)
+  return globbedGitPushRead(marked.replace(IFS_OPERATOR, IFS_MARK), braces)
+    ?? (/\$\{IFS[^A-Za-z0-9_}]/.test(text) ? globbedGitPushRead(marked.replace(IFS_OPERATOR, '*'), braces) : null)
+}
+
+// Whether a brace list's letters can form `git`, in order, or it holds a glob or something the shell
+// fills in. Every word a list expands to is a subsequence of the list's own text.
+function mayFormGit(word) {
+  if (/[*?[$`=]/.test(word)) return true
+  const g = word.indexOf('g')
+  const i = g === -1 ? -1 : word.indexOf('i', g + 1)
+  return i !== -1 && word.indexOf('t', i + 1) !== -1
+}
+
+function globbedGitPushRead(text, braces) {
+  const plain = unquotedShellText(withoutComments(text.replace(/\\\n/g, '')))
+  const commands = [[]]
+  let word = ''
+  let depth = 0
+  let target = false // the next word is a redirect's target, not an argument
+  const endWord = () => {
+    if (word && !target) commands.at(-1).push(word.replaceAll(EMPTY_QUOTE, ''))
+    if (word) target = false
+    word = ''
+    depth = 0
+  }
+  const endCommand = () => {
+    endWord()
+    target = false
+    commands.push([])
+  }
+  for (let i = 0; i < plain.length; i += 1) {
+    const ch = plain[i]
+    const startsCommand = word === '' && (commands.at(-1).length === 0 || commands.at(-1).at(-1) === 'in')
+    if (ch === '(' && startsCommand) endCommand() // a subshell, or a case pattern's `(`
+    else if (ch === '(' && word === '=' && depth === 0) {
+      word = ''
+      endCommand() // zsh's process substitution, `=(…)`
+    } else if ((ch === '$' && plain[i + 1] === '(') || ch === '`') {
+      endCommand()
+      if (ch === '$') i += 1
+    } else if (ch === '$' && plain[i + 1] === '{') {
+      const close = plain.indexOf('}', i)
+      const end = close === -1 ? plain.length - 1 : close
+      word += plain.slice(i, end + 1)
+      i = end
+    } else if (ch === '[' && BRACKET_EXPRESSION.test(plain.slice(i + 1, i + 260))) {
+      // A bracket expression is one part of a word, so a `(` inside it (`[(]`) opens no group.
+      const close = i + BRACKET_EXPRESSION.exec(plain.slice(i + 1, i + 260))[0].length
+      word += plain.slice(i, close + 1)
+      i = close
+    } else if (ch === '(' && depth === 0 && plain[i + 1] === ')' && /^[\w.:-]+$/.test(word)) {
+      word = ''
+      endCommand() // a function definition, `name()`
+      i += 1
+    } else if (ch === '(') {
+      depth += 1
+      word += ch
+    } else if (ch === ')' && depth > 0) {
+      depth -= 1
+      word += ch
+    } else if (depth === 0 && (ch === '<' || ch === '>') && plain[i + 1] === '(') {
+      endCommand() // a process substitution, `<(…)` or `>(…)`
+      i += 1
+    } else if (depth === 0 && (ch === '<' || ch === '>')) {
+      // A redirect (`>log`, `2>&1`, `<<EOF`): its descriptor digits and its target are not words.
+      if (/^(\d+|\{[A-Za-z_]\w*\})$/.test(word)) word = '' // `2>`, bash's `{fd}>`
+      else endWord()
+      while (/[<>&|]/.test(plain[i + 1] ?? '') && plain[i + 2] !== '(') i += 1
+      target = true
+    } else if (depth === 0 && /[\n;&|)]/.test(ch)) endCommand()
+    else if (depth === 0 && /\s/.test(ch)) endWord()
+    else word += ch
+  }
+  endWord()
+  for (const all of commands) {
+    const named = (all[0] === 'function' ? all.slice(2) : all)
+    // A literal `git push` that `${IFS}` splits out of one word (`git${IFS}push`) counts: the command
+    // readers see only the one word.
+    const split = []
+    const fromIfs = new Set()
+    for (const word of named) {
+      const parts = holdsBraceList(word) ? [word] : splitAtIfs(word)
+      for (const part of parts) {
+        const at = split.push(part) - 1
+        if (parts.length > 1 || word.includes(IFS_MARK)) fromIfs.add(at)
+      }
+    }
+    const found = spelledGitPush(split, fromIfs)
+    if (found) return found
+    // A brace list as the command or behind a runner is refused outright: it can spell any command
+    // (`{git,push}`, `{git,$(echo push)}`, `find . -exec {git,push} \;`), and an agent's ordinary
+    // commands never start with one. The program and runners are found on IFS-split words
+    // (`env${IFS}X=1 {git,push}`).
+    const first = programIndex(split)
+    const list = split.find((word, g) => holdsBraceList(word) && (braces === 'all' || mayFormGit(word))
+      && (g === first || followsRunner(split, g)))
+    if (list) return list.replaceAll(IFS_MARK, "${IFS}")
+  }
+  return null
+}
+
+// The first `git <subcommand>` in one command's words that the shell can turn into a push it does
+// not spell out. `hidden` holds the indexes of words `${IFS}` split out of a longer word: a literal
+// `git push` among them counts too, because the command readers see only the longer word.
+// A glob word with zsh's `N` qualifier: `x*(N)`, `x*(#qN)`, `x*(.N)`.
+const NULL_GLOB = /\((?:#q)?[^()N]*N[^()]*\)$/ // `[^()N]` keeps the match linear
+
+function spelledGitPush(words, hidden) {
+  const p = programIndex(words)
+  // Null globs before the program may vanish, so each word after them may be the program
+  // (`zz*(N) =git push`).
+  let lastProgram = p
+  while (NULL_GLOB.test(words[lastProgram] ?? '')) lastProgram += 1
+  const inert = INERT_PROGRAMS.has(path.basename(words[p] ?? ''))
+  for (let g = 0; g < words.length; g += 1) {
+    if (words[g].startsWith('-')) continue
+    const literal = path.basename(words[g]) === 'git'
+    const program = g >= p && g <= lastProgram
+    if (literal ? inert && !program : !(mayExpandTo(words[g], 'git') && (program || followsRunner(words, g)))) continue
+    let k = g + 1
+    // zsh's null-glob qualifier (`zzq*(N)`) removes a word that matches nothing, which can bring the
+    // next word into the subcommand's place.
+    let removable = false
+    while (words[k]?.startsWith('-') || NULL_GLOB.test(words[k] ?? '')) {
+      // The null glob may also match a file named `push` and be the subcommand itself (`git pus*(N)`).
+      if (!words[k].startsWith('-') && mayExpandTo(words[k], 'push')) return `${words[g]} ${words[k]}`
+      if (!words[k].startsWith('-')) removable = true
+      k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
+    }
+    const subcommand = words[k] ?? ''
+    if (subcommand === 'push' ? !literal || removable || hidden.has(g) || hidden.has(k) : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
+    g = Math.max(g, k - 1) // the git options and their values are not program words
+  }
+  return null
+}
+
+// Whether the word at `g` is the command a runner runs: the nearest word before it, past options,
+// their values, counts or durations (`xargs -n 1`, `timeout 5s`), a `{` (`coproc { … }`), and the
+// one argument `flock`, `taskset`, and `coproc` take, is a runner. The walk stops after a few words: a runner's own arguments are few.
+function followsRunner(words, g) {
+  let positional = false
+  for (let k = g - 1, steps = 0; k >= 0 && steps < 12; steps += 1) {
+    const name = path.basename(words[k])
+    if (COMMAND_RUNNERS.has(name)) return !positional || RUNNERS_WITH_ARGUMENT.has(name)
+    if (k > 0 && RUNNER_VALUE_OPTIONS.has(words[k - 1])) k -= 2
+    else if (words[k].startsWith('-') || words[k] === '{' || /^\d+(\.\d+)?[smhd]?$/.test(words[k])) k -= 1
+    else if (!positional) {
+      positional = true
+      k -= 1
+    } else return false
+  }
+  return false
+}
+
 // Text a command hands to a shell to run: `sh -c` strings, `eval` and `watch` arguments, `env -S`
 // strings, and a `<<<` here-string given to a shell or to `source`.
 function nestedScripts(words) {
@@ -2131,12 +3272,24 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
       if (changesGitConfig(words[j], words.slice(j + 1))) found.environmentChanged = true
     }
     const scripts = nestedScripts(words)
-    for (const script of scripts) scanPushes(script, found)
+    for (const script of scripts) {
+      if (globbedGitPush(script)) found.pushes += 1
+      scanPushes(script, found)
+    }
     // Where something can run text as a script, a quoted word may be that text
     // (`echo 'git push origin main' | bash`), or code that builds it (`os.system("git push …")`).
     if (!mentionsOnly) {
       for (const word of words) {
-        if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
+        if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) {
+          // As written for a shell script, and for code that builds one: with quotes and parentheses
+          // blanked (`['git','pus?']`), and as command breaks (`os.system('gi? pus? …')`).
+          // Every reading passes `'git'`: a word here is often an ordinary argument
+          // (`rm -f {a,b}.txt && bash run.sh`), so only a list that can form `git`, or that holds a
+          // glob or `$`, is refused.
+          if (globbedGitPush(word, 'git') || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), 'git')
+            || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '), 'git')) found.pushes += 1
+          scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
+        }
       }
     }
   }
@@ -2200,12 +3353,16 @@ const POLICY_ENTRIES = [
   'globals/system/safeguards',
   'globals/harnesses/claude/hooks',
   'globals/harnesses/codex/hooks',
+  'globals/harnesses/opencode/plugin',
   'globals/harnesses/claude/hooks-claude.json',
   'globals/harnesses/codex/hooks-codex.json',
+  'globals/harnesses/opencode/hooks-opencode.json',
   'generated/claude/settings.json',
   'generated/codex/config.toml',
   'generated/codex/hooks.json',
   'generated/codex/rules',
+  'generated/opencode/opencode.json',
+  'generated/opencode/hooks.json',
 ]
 const POLICY_GUARDED_COMMANDS = [['roborepo', 'update'], ['roborepo', 'delivery', 'post-merge']]
 
@@ -2359,6 +3516,8 @@ function decide(request, requestContext) {
   pushesRead = 0
   checkoutCache.clear()
   branchChanges.clear()
+  stalledGit = null
+  FIXED_PROTECTED = fixedProtectedBranches()
   TEMP_ROOTS = temporaryRoots()
   const { command, cwd } = request
   // Quotes, backslashes, backslash-newlines, and brace punctuation split a word without changing what
@@ -2366,10 +3525,18 @@ function decide(request, requestContext) {
   // backtick can build a word the quick check cannot see (`$'pu\x73h'`, `pu$(true)sh`), so it sends
   // the command to the full check. Interpreter code lists words with commas (`['git','push']`), so the
   // check also reads the text with its commas kept.
-  // Every provider's CLI is a keyword, so a second host's commands reach the checks too.
+  // Every provider's CLI is a keyword, so a second host's commands reach the checks too. A word the
+  // shell can turn into `git` or `push` in a git command (`git pus?`, zsh `=git push`) is one as well,
+  // read as written, with each quoted or parenthesized string as a command of its own, and with the
+  // quotes deleted; the last two find one in a script string (`sh -c 'git pus?'`,
+  // `sh -c "git 'pu'[s]h"`, `os.system("git pus?")`). Only a command holding a glob character or a word
+  // starting with `=` can spell one, so no other (`LC_ALL=C cat <<E …`) pays for the reading.
   if (request.kind !== 'shell' || typeof command !== 'string'
     || !(KEYWORDS.test(command.replace(/\\\n/g, '').replace(/['"\\{},]/g, ''))
-      || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command))) return null
+      || KEYWORDS.test(command.replace(/['"\\{}]/g, '')) || /[$`]/.test(command)
+      || (/[*?[(){}^~#]|(?:^|[\s;&|(])=/.test(command) && (globbedGitPush(command)
+        || globbedGitPush(command.replace(/['"()]/g, ' ; '), 'git')
+        || globbedGitPush(command.replace(/['"\\]/g, ''), 'git'))))) return null
 
   // Every walk reads the command without the heredoc bodies that are plainly data.
   const text = withoutHeredocBodies(command)
@@ -2402,6 +3569,8 @@ function decide(request, requestContext) {
       ? refuseHeredocScript(interpreter, 'its body mentions a push the hook cannot check')
       : refusePush('cannot check this `git push`: it runs behind a wrapper, in a subshell, substitution, or script string, through an alias, or with words the shell fills in'))
   }
+  const globbed = globbedGitPush(command) // it reads heredoc bodies itself
+  if (globbed) result = stricter(result, refusePush(`cannot check this \`git push\`: the shell can turn \`${globbed}\` into one`))
   // The hook reads git's configuration and environment as they are before the command runs.
   if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
     result = stricter(result, refusePush('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))

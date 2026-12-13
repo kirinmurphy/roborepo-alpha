@@ -30,7 +30,8 @@
           "name": "case-study",
           "harnesses": [
             "claude",
-            "codex"
+            "codex",
+            "opencode"
           ]
         }
       ]

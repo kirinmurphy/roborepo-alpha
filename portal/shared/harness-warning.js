@@ -27,7 +27,9 @@ export function harnessWarningSpec(snap, outcome = null) {
     const names = listNames(ready.map((entry) => entry.displayName));
     const failed = outcome?.failed && (!outcome.failed.ids.length || ready.some((entry) => outcome.failed.ids.includes(entry.id)));
     if (failed) {
-      return spec("failed", "warning", `RoboRepo couldn't finish setting up ${names}. Run roborepo update in a terminal to see why.`,
+      // A reason the portal explains needs no trip to the terminal.
+      const next = outcome.failed.explained ? "" : " Run roborepo update in a terminal to see why.";
+      return spec("failed", "warning", `RoboRepo couldn't finish setting up ${names}.${next}`,
         { action: "Try again", detail: firstLine(outcome.failed.error) });
     }
     return spec("setting-up", "info", `Setting up ${names}…`, { readyIds: ready.map((entry) => entry.id) });

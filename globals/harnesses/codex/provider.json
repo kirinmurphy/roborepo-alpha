@@ -38,6 +38,7 @@
     "rulesOverride": { "path": "~/.codex/AGENTS.override.md", "kind": "file" },
     "skills": { "path": "~/.codex/skills", "kind": "directory" },
     "commands": { "path": "~/.codex/commands", "kind": "directory" },
+    "gitHooks": { "path": "~/.codex/git-hooks", "kind": "directory" },
     "hooks": { "path": "~/.codex/hooks.json", "kind": "file" }
   },
   "capabilities": [

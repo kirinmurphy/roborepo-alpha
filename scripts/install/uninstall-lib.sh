@@ -217,6 +217,15 @@ remove_root_config() {
   local src_rel="${3:-}"
   [[ -f "${home_abs}" ]] || return 0
 
+  # The person and the harness write to this file too, so RoboRepo's settings are taken out of it and
+  # theirs stay. Exit 3 means the provider cannot do that; the whole-file checks below then decide.
+  if [[ -n "${harness}" && -n "${src_rel}" ]] && command -v node >/dev/null 2>&1; then
+    local args=(root-config "${harness}" "${home_abs}" "${src_rel}") status=0
+    [[ "${dry_run}" -eq 1 ]] && args+=(--dry-run)
+    node "${repo_root}/scripts/cli/uninstall-harness-config.mjs" "${args[@]}" || status=$?
+    [[ "${status}" -eq 3 ]] || return 0
+  fi
+
   # Drift gate: a root_config file is
   # mutable and may have been hand-edited or written by a native harness flow after roborepo's own
   # last write. If the recorded sidecar hash no longer matches on-disk content, the file has drifted
@@ -331,6 +340,44 @@ import(process.argv[1] + "/scripts/harnesses/claude/index.mjs").then(async ({ cl
 ' "${repo_root}" || true
 }
 
+# What applied packages registered in harness files: hooks and their scripts, config settings, MCP
+# servers. Runs first, while the state that records them is still there. An optional harness id scopes
+# it to one provider, for withdraw.
+remove_package_registrations() {
+  command -v node >/dev/null 2>&1 || return 0
+  local args=(packages)
+  [[ -n "${1:-}" ]] && args+=(--harness "$1")
+  [[ "${dry_run}" -eq 1 ]] && args+=(--dry-run)
+  node "${repo_root}/scripts/cli/uninstall-harness-config.mjs" "${args[@]}" || true
+}
+
+# The worktree-cleanup hook a person can have RoboRepo install in a repo (`git worktrees hook install`).
+remove_repo_hooks() {
+  command -v node >/dev/null 2>&1 || return 0
+  local args=(repo-hooks)
+  [[ "${dry_run}" -eq 1 ]] && args+=(--dry-run)
+  node "${repo_root}/scripts/cli/uninstall-harness-config.mjs" "${args[@]}" || true
+}
+
+# Folders install makes in a harness home, removed once nothing is left in them.
+remove_empty_harness_dirs() {
+  local home_path="$1" name
+  for name in skills commands hooks rules; do
+    remove_empty_dir "${home_path}/${name}"
+  done
+}
+
+# Settings a harness keeps in its background service rather than a file (OpenCode's service
+# environment), removed through each provider's hostService adapter. An optional harness id scopes
+# it to one provider, for withdraw.
+remove_host_service_settings() {
+  command -v node >/dev/null 2>&1 || return 0
+  local args=(remove)
+  [[ "${dry_run}" -eq 1 ]] && args+=(--dry-run)
+  [[ -n "${1:-}" ]] && args+=("$1")
+  node "${repo_root}/scripts/cli/harness-host-service.mjs" "${args[@]}" || true
+}
+
 # The list of repositories whose own hooks agent Git commands may run (`roborepo git trust`). It
 # sits beside the agent Git hooks in the harness home, which uninstall and withdraw remove.
 remove_trusted_git_hooks() {
@@ -351,7 +398,8 @@ remove_install_backups() {
     [[ -z "${home_path}" ]] && continue
     dir="${home_path}"
     [[ -d "${dir}" ]] || continue
-    for file in "${dir}"/*_original_*; do
+    # Only names install gives a backup (timestamped_path), never a person's own "x_original_y".
+    for file in "${dir}"/*_original_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]*; do
       [[ -e "${file}" ]] || continue
       if [[ "${dry_run}" -eq 1 ]]; then
         echo "remove (backup): ${file}"
@@ -539,6 +587,16 @@ remove_runtime_state() {
   remove_path "${state_dir}/hook-snapshot" "remove"
   remove_path "${state_dir}/initialization.json" "remove"
   remove_path "${state_dir}/experimental.json" "remove"
+  # Logs and settings of the Runtime service, worktree cleanup, browser checks (with the Playwright copy
+  # they install), opened terminals, skill reads, and a dismissed offer.
+  local name
+  for name in developer-runtime worktree-cleanup browser terminal-launch skill-visibility agent-identity; do
+    remove_path_keeping_workspace "${state_dir}/${name}" "${workspace}"
+  done
+  # Agents' temporary files, which RoboRepo deletes by age anyway. The permission render makes this
+  # folder under the home folder even when the state folder is elsewhere.
+  remove_path_keeping_workspace "${state_dir}/scratch" "${workspace}"
+  remove_path_keeping_workspace "${HOME}/$(cli_state_dirname)/scratch" "${workspace}"
 
   if [[ "${ROBOREPO_UNINSTALL_DELETE_WORKSPACE:-0}" -eq 1 ]] && workspace_is_nested; then
     remove_path "${workspace}" "remove (workspace, explicitly requested)"
@@ -551,6 +609,7 @@ remove_runtime_state() {
   # Only succeeds when nothing is left — preserves the state root whenever the workspace (or any
   # unrecognized user content) still lives inside it.
   remove_empty_dir "${state_dir}"
+  remove_empty_dir "${HOME}/$(cli_state_dirname)"
 
   # Per-port PID files live under ${state_dir}/portal (removed above); a sandbox override is one file.
   if [[ -n "${ROBOREPO_PORTAL_PID_PATH:-}" ]]; then
@@ -704,11 +763,10 @@ check_no_active_remnants() {
     failed=1
   done < <(cli_process_pids || true)
 
-  local profile line
-  line='export PATH="${HOME}/.local/bin:${PATH}"'
+  local profile
   for profile in "${HOME}/.zshrc" "${HOME}/.bashrc" "${HOME}/.bash_profile" "${HOME}/.profile"; do
     [[ -f "${profile}" ]] || continue
-    if grep -Fq "${repo_root}/shell/" "${profile}" || grep -Fqx "${line}" "${profile}"; then
+    if grep -Fq "${repo_root}/shell/" "${profile}" || grep -Fqx "# Harness config global commands" "${profile}"; then
       echo "remnant: ${profile} contains roborepo shell wiring" >&2
       failed=1
     fi
@@ -843,7 +901,7 @@ remove_shell_wiring() {
     [[ -f "${profile}" ]] || continue
     if grep -Fq "${repo_root}/shell/" "${profile}" \
       || { [[ -n "${recorded_repo}" ]] && grep -Fq "${recorded_repo}/shell/" "${profile}"; } \
-      || grep -Fqx "${line}" "${profile}" \
+      || grep -Fqx "# Harness config global commands" "${profile}" \
       || grep -Fqx "# Harness config shell helpers" "${profile}"; then
       if [[ "${dry_run}" -eq 1 ]]; then
         echo "prune: would remove roborepo shell wiring from ${profile}"
@@ -856,7 +914,9 @@ remove_shell_wiring() {
       # before the PATH export) and are removed unconditionally — a user is not expected to have
       # authored these exact strings. Dropping the marker regardless of what follows also cleans
       # up comments orphaned by earlier uninstall runs that pruned the wiring line but not the
-      # marker. Blank lines elsewhere in the profile are left untouched.
+      # marker. The installer writes a blank line before each marker, which goes with it; blank lines
+      # elsewhere are left untouched. The PATH line is dropped only right after its marker: without one
+      # the person wrote it themselves, and the installer found it already there.
       #
       # Wiring lines are matched against the current checkout, the recorded prior checkout, and
       # any `source ".../shell/..."` line whose target no longer exists. Keying only on repo_root
@@ -875,19 +935,31 @@ remove_shell_wiring() {
           if (quote_end == 0) return ""
           return substr(rest, 1, quote_end - 1)
         }
-        $0 == path_line { next }
+        $0 == path_line && after_marker { after_marker = 0; next }
+        { after_marker = 0 }
         index($0, "source \"" repo_root "/shell/") == 1 { next }
         recorded_repo != "" && index($0, "source \"" recorded_repo "/shell/") == 1 { next }
         {
           target = wiring_target($0)
           if (target != "" && target ~ /\/shell\// && system("test -e \"" target "\"") != 0) next
         }
-        $0 == "# Harness config shell helpers" { next }
-        $0 == "# Harness config global commands" { next }
+        $0 == "# Harness config shell helpers" { held = 0; next }
+        $0 == "# Harness config global commands" { held = 0; after_marker = 1; next }
+        held { print ""; held = 0 }
+        $0 == "" { held = 1; next }
         { print }
+        END { if (held) print "" }
       ' "${profile}" > "${tmp}"
-      mv "${tmp}" "${profile}"
-      echo "prune: removed roborepo shell wiring from ${profile}"
+      if [[ -s "${tmp}" ]]; then
+        # Written in place, so the profile keeps its permissions, and a linked dotfile stays a link.
+        cat "${tmp}" > "${profile}"
+        rm -f "${tmp}"
+        echo "prune: removed roborepo shell wiring from ${profile}"
+      else
+        # Nothing but RoboRepo's lines: the installer created it.
+        rm -f "${tmp}" "${profile}"
+        echo "remove: ${profile} (held only roborepo shell wiring)"
+      fi
     fi
   done
 }

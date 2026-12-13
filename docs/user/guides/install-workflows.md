@@ -124,9 +124,10 @@ the checkout.
 
 Managed cleanup removes RoboRepo-owned copied files, rendered rules, managed skill copies, shell
 wiring, package projections, and machine-local state, including the agent bot's saved GitHub
-token (revoke that token on GitHub yourself). If a genuine pre-install backup exists under
-`~/.roborepo/backups/pre-install/`, it is restored. Content that has drifted from what RoboRepo
-wrote, and harness files RoboRepo does not own, are left alone and reported.
+token (revoke that token on GitHub yourself) and agents' temporary files in `~/.roborepo/scratch`.
+Files you had before the install come back. In config files you share with RoboRepo, only its settings
+are taken out; yours stay, including ones added later. The worktree-cleanup hook is removed from the
+repos RoboRepo knows; in any other repo, run `roborepo git worktrees hook uninstall` there first.
 
 ### What uninstall keeps
 

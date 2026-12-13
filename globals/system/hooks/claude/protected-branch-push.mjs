@@ -41,7 +41,7 @@ export function decideHookInput(input) {
       // Deletes skip the prompt only in the temporary locations listed for Claude.
       temporaryLocationsFor: 'claude',
       // The harness homes: no temporary location may hold or sit inside one.
-      harnessHomes: [path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.codex')],
+      harnessHomes: [path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.codex'), path.join(os.homedir(), '.config', 'opencode')],
     }), SETTINGS)
   } catch (error) {
     return failClosed(input, `the push guard failed (${error?.message ?? error})`)

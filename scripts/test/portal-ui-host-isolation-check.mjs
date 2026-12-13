@@ -21,13 +21,13 @@ if (process.platform === "win32") {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portal-ui-host-isolation-"));
 const saved = { ...process.env };
 try {
-  // A stand-in for an installed CLI: answers --version successfully.
+  // A stand-in for an installed CLI: answers --version with a release every provider supports.
   const installed = path.join(tmp, "installed-bin");
   fs.mkdirSync(installed);
   const names = new Set(listHarnessProviders().flatMap(({ manifest }) => effectiveDetection(manifest).executables ?? []));
   assert.ok(names.size > 0, "registered providers declare executables");
   for (const name of names) {
-    fs.writeFileSync(path.join(installed, name), "#!/bin/sh\necho 1.0.0\n");
+    fs.writeFileSync(path.join(installed, name), "#!/bin/sh\necho 99.0.0\n");
     fs.chmodSync(path.join(installed, name), 0o755);
   }
 
