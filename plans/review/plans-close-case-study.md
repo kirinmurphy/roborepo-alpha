@@ -1,6 +1,6 @@
 ---
 id: r39y8kgu
-next_action: Review the case study folder onboarding and the window-first folder pickers (PR 162, worktree case-study-folder-onboarding) with /plan-review.
+next_action: The owner approves the case study folder onboarding at its reviewed commit in /plan-review, merges PR 162, then runs /plan-close.
 blocked_by: []
 depends_on: []
 related: [gdmeoy8y, 1byrqfpb, kqgr1d65, d9ywaa8d, iz3vuxyi, 0jped168]
@@ -405,12 +405,19 @@ Also:
 - Onboarding: Validator pass 7 at 4e6a7af7 (fresh-context subagent): clean; the loop ended there. Its two notes were fixed after it: the Claude Post-merge check's reason and Waiting line now name only the close and the onboarding, and repositories.md names Choose Folder… as well as Choose Another Folder…. Not revalidated: those two wording edits.
 - Onboarding: `roborepo doctor` at 4e6a7af7 → passed (104 checks; one warning that Node is behind the latest v26 security release, a machine setting).
 - Onboarding: CI green at 5585dc93 (ubuntu, macOS, windows-installer, CodeRabbit).
+- Onboarding review: base `main` at b277cbf2 merged in (ac600d6e); one import conflict in `scripts/cli/packages.mjs` resolved by keeping both imports (the setup helpers and `harnessInstalled`). CI green at ac600d6e (ubuntu, macOS, windows-installer, CodeRabbit)
+- Onboarding review: plan checks passed at ac600d6e: package-setup, case-study-command, config-bulk-toggle, package-relationships, delivery-operations, scratch-command, agent-permission-defaults, plan-suite-skills, plan-store, portal-folders-route, `roborepo skill audit --check`, `npm run check:prose`; package-catalog-check fails with the machine's real home only (base failure above)
+- Onboarding review: Validator pass 1 at ac600d6e (fresh-context subagent, `git diff main...HEAD`): clean. Notes left: no browser test opens the workspace move dialog with the window available; Change on a gone folder whose window then fails loses the window's error when the picker falls back to home
+- Onboarding review: CodeRabbit's nine comments at ac600d6e handled in 3f9709e0, 2ebfd8a3, bf13ae71, fc1d973d
+- Onboarding review: Validator pass 2 at fc1d973d (fresh-context subagent): 2 actionable findings in the config-read sequencing, fixed in 7ae71b7e. Pass 3 at 7ae71b7e: clean; its note that `reloadSetup` has no catch of its own is left
+- Onboarding review: at 7ae71b7e, `npm run test:portal-ui` filtered to portal-ui.spec.mjs and repository-sources.spec.mjs passed (127/127, `ROBOREPO_FOLDER_WINDOW=off`); at fc1d973d, package-setup, case-study-command, config-bulk-toggle, package-relationships and portal-folders-route checks passed, and package-catalog-check passed with a clean home
+- Onboarding review: CI green at 7ae71b7e (ubuntu, macOS, windows-installer)
 
 ### Result
 
 - Status: complete
-- Reviewed implementation commit: eca4ce3158099fe5c07e1618c202fe923e489f4d
-- Base commit: 4ddb19c10154accce22dd0d1a55e1b97273d3dba
+- Reviewed implementation commit: 7ae71b7ea19b2256bf6f13fa6fd79805ffe426db
+- Base commit: b277cbf206545700ec686defbb6531994c89b1f9
 
 ### Approval
 - Decision: invalidated
