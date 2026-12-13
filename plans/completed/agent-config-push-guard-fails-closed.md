@@ -1,6 +1,6 @@
 ---
 id: gcd5050y
-next_action: "The review is complete and waits for the user's approval of the reviewed commit in /plan-review; after approval, merge the pull request and run /plan-close."
+next_action:
 blocked_by: []
 depends_on: []
 related: ["1byrqfpb", "cngtkkqx", "git-exec-consolidation", "8tmvbh4c", "gdmeoy8y"]
