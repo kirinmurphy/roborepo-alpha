@@ -174,16 +174,24 @@ async function offerRecommendations(item, recommendations) {
   const shown = recommendations.filter((rec) => packageRow(rec.id));
   if (shown.length === 0) return [];
   const deferredSetups = [];
+  // The dialog can close while a switch's enable is still running; its setups count once it lands.
+  const toggles = [];
   await recommendationsDialog.ask(item.label, shown, {
     rowFor: packageRow,
     renderRow: (row) => tmpl.configItemElement(row, {
       onInspect: openSourceModal,
-      onToggle: (target, enabled) => handleToggle(target, enabled, { offer: false, deferredSetups }),
+      onToggle: (target, enabled) => {
+        const toggle = handleToggle(target, enabled, { offer: false, deferredSetups });
+        toggles.push(toggle);
+        return toggle;
+      },
       onDependency: openDependency,
       offersOnEnable: false,
       contextCost: lastSnapshot?.contextCost || null,
     }),
   });
+  // A failed switch reports its own error on its row; the others' setups still count.
+  await Promise.allSettled(toggles);
   return deferredSetups;
 }
 
@@ -977,13 +985,18 @@ async function checkForUpdates() {
 
 // After any package or source action: the snapshot, the package view, and the sources, together.
 // The action already happened, so a failed re-read is logged and left to the next poll rather than
-// reported as the action failing.
-async function reloadAll() {
+// reported as the action failing. Resolves once the page shows a snapshot read after the call, so a
+// caller can act on the rows (the enable's setup dialogs check that their package is still on).
+function reloadAll() {
+  return trackConfigRead(reloadAllNow());
+}
+
+async function reloadAllNow() {
   try {
     const seq = claimConfigRead();
     const [snap] = await Promise.all([fetchConfigOrNull(seq), loadPackageState()]);
     // A newer read started while the sources were read: it applies its own, newer snapshot.
-    if (seq !== configReadSeq) return;
+    if (seq !== configReadSeq) return latestConfigRead;
     last = null;
     applySnapshot(snap);
   } catch (err) {
@@ -1066,6 +1079,13 @@ let configReadSeq = 0;
 function claimConfigRead() {
   return ++configReadSeq;
 }
+// The newest config read, which a read it overtook waits on instead of applying its own snapshot.
+// Each read is recorded right after it starts, and so after it claims its number.
+let latestConfigRead = Promise.resolve();
+function trackConfigRead(read) {
+  latestConfigRead = read;
+  return read;
+}
 async function fetchConfigOrNull(seq) {
   try {
     const snap = await api.fetchConfig();
@@ -1079,7 +1099,11 @@ async function fetchConfigOrNull(seq) {
   }
 }
 
-async function load() {
+function load() {
+  return trackConfigRead(loadNow());
+}
+
+async function loadNow() {
   try {
     const seq = claimConfigRead();
     const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState(), loadPackageState()]);
@@ -1095,7 +1119,11 @@ async function load() {
 
 // The banner runs the harness check itself; this only re-reads what it changed. The page's own
 // poll already re-reads setup state, so the banner does not watch it separately.
-async function reloadSetup() {
+function reloadSetup() {
+  return trackConfigRead(reloadSetupNow());
+}
+
+async function reloadSetupNow() {
   const seq = claimConfigRead();
   const [snap, setup] = await Promise.all([fetchConfigOrNull(seq), api.fetchSetupState()]);
   // A read that started meanwhile applies its own, newer setup and snapshot.
