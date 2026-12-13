@@ -680,3 +680,7 @@ Phase 3: page
   or post at once. The plan's goal names one click and its validation says the click saves the
   change, and Edit under Recorded changes already corrects a recorded change, so posting at once
   won.
+- 2026-12-13 (owner): Simplify the page further. An opened row leads with numbered fix steps
+  (each action now carries `steps`), then a closed "Where it comes from" with the evidence and
+  sessions. Done, Checked, Not measured and Hidden share one closed "Other checks" line. The
+  period line and All data are toned down. Commit 4c2b073d.
