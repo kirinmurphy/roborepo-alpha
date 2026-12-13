@@ -98,7 +98,8 @@ async function childChecks() {
   };
 
   // ---- setDefaultDestination
-  for (const [value, pattern] of [["notes/{repo}", /absolute path or start with ~\//], ["~/missing/{repo}", /The folder .*missing does not exist/], ["~/missing/all", /The folder .*missing does not exist/]]) {
+  fs.writeFileSync(path.join(home, "notes", "article.md"), "");
+  for (const [value, pattern] of [["notes/{repo}", /absolute path or start with ~\//], ["~/missing/{repo}", /The folder .*missing does not exist/], ["~/missing/all", /The folder .*missing does not exist/], ["~/notes/article.md", /article\.md is a file, not a folder/]]) {
     assert.throws(() => setDefaultDestination(stateRoot, value, { home }), pattern, `${value} is refused`);
     assert.equal(fs.existsSync(settingsFile), false, `${value}: nothing written`);
   }

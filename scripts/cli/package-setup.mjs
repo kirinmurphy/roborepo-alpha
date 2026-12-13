@@ -36,7 +36,7 @@ export function normalizePackageSetup(pkgId, setup, origin) {
   if (!setup || typeof setup !== "object" || Array.isArray(setup)) throw new Error(`${pkgId}: setup must be an object`);
   if (origin !== "built-in") throw new Error(`${pkgId}: only a built-in package may declare a setup`);
   if (!SETUP_KINDS.includes(setup.kind)) throw new Error(`${pkgId}: setup.kind must be one of: ${SETUP_KINDS.join(", ")}`);
-  if (!SETTINGS[setup.setting]) throw new Error(`${pkgId}: setup.setting must be one of: ${Object.keys(SETTINGS).join(", ")}`);
+  if (typeof setup.setting !== "string" || !Object.hasOwn(SETTINGS, setup.setting)) throw new Error(`${pkgId}: setup.setting must be one of: ${Object.keys(SETTINGS).join(", ")}`);
   for (const field of ["label", "reason", "command"]) {
     if (typeof setup[field] !== "string" || !setup[field].trim()) throw new Error(`${pkgId}: setup.${field} must be a non-empty string`);
   }

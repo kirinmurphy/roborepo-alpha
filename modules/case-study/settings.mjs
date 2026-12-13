@@ -39,6 +39,9 @@ export function setDefaultDestination(stateRoot, destination, { home }) {
   const head = at < 0 ? expanded : expanded.slice(0, at);
   const base = at >= 0 && /[\\/]$/.test(head) ? path.resolve(head) : path.dirname(path.resolve(head));
   if (!fs.statSync(base, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`The folder ${base} does not exist`);
+  // Without `{repo}` the destination is one path, which may already be there: it must be a folder.
+  const target = at < 0 ? fs.statSync(path.resolve(expanded), { throwIfNoEntry: false }) : null;
+  if (target && !target.isDirectory()) throw new Error(`${path.resolve(expanded)} is a file, not a folder`);
   updateSettings(stateRoot, { changes: { destination } });
   return destination;
 }
