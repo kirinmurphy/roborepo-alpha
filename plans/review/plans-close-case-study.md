@@ -23,6 +23,10 @@ access to anything else in that repo. In Claude the save raises no permission pr
 whose sandbox also confines pre-approved commands, the report gives the user the one save command to
 run. The step never blocks or undoes a close, and it never commits in the destination repo.
 
+## Completion summary
+
+Closed 2026-12-13. `/plan-close` now ends by writing a case study for a plan marked `case_study: write`, when the session lists the `case-study` skill. It drafts in scratch and saves through `roborepo case-study save` into a folder the user sets once. Turning the case-study package on asks for that folder, in the portal through a folder picker and in an interactive `roborepo package enable`. The first part merged in PR 154 and the onboarding in PR 162 (merge commit a77d78e2). Closing this plan wrote its own case study into the owner's notes folder with no permission prompt. The Codex save path was not exercised live, and was dropped by the owner's decision (see Decision Log).
+
 ## Context
 
 A case study is a long-form article about one design decision: the problem, what it forced, how it
@@ -288,8 +292,7 @@ Also:
 
 ## Post-merge checks
 
-- [ ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder set through the onboarding dialog or prompt, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: closing this plan, which can only happen after the merge, is the check. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Saved by agent 2026-12-13 at a77d78e2, during this plan's `/plan-close` in Claude and before its close commit, with the owner's go-ahead: `roborepo case-study save r39y8kgu <scratch>/case-study.md --json` → `ok: true`, no permission prompt, one new file `~/projects/activedev/diff-notes/content/posts/roborepo/one-guarded-copy-command-instead-of-a-folder-grant.md`, and `roborepo case-study where r39y8kgu` reports it as saved. The validator loop did not converge (12 passes, each finding new wording items, no factual ones); the owner chose to save after the last round's fixes. Waiting: the owner's judgment of the article.
-- [ ] A real `/plan-close` in Codex, with the folder set through the terminal onboarding (`roborepo package enable case-study-pack` asking for it), ends with a save command that works when pasted into a terminal. Expected: the same one new file. Needs the merge: the check is a close, and a close needs a merged plan marked `case_study: write`. This plan is now the only one: `harness-opencode-provider` is already completed. Needs a person: the last action is the user's own, outside the agent's sandbox. Waiting (2026-12-13, at a77d78e2): a Codex `/plan-close` run by the owner; the folder is set. One close cannot settle both this and the Claude check, so one of them needs a later plan marked `case_study: write`, or the owner's decision to drop it.
+- [x ] A real `/plan-close` in Claude, in a session with `case-study` listed and a folder set through the onboarding dialog or prompt, writes a case study into that folder with no permission prompt. Closing this plan, which is marked `case_study: write`, is that close. Expected: one new uncommitted file there, named in the close report. Needs the merge: closing this plan, which can only happen after the merge, is the check. Needs a person: it needs an interactive close of a real merged plan and a judgment of the article. Saved by agent 2026-12-13 at a77d78e2, during this plan's `/plan-close` in Claude and before its close commit, with the owner's go-ahead: `roborepo case-study save r39y8kgu <scratch>/case-study.md --json` → `ok: true`, no permission prompt, one new file `~/projects/activedev/diff-notes/content/posts/roborepo/one-guarded-copy-command-instead-of-a-folder-grant.md`, and `roborepo case-study where r39y8kgu` reports it as saved. The validator loop did not converge (12 passes, each finding new wording items, no factual ones); the owner chose to save after the last round's fixes. — Confirmed by the user 2026-12-13: after reading the saved article, "as far as the workflow, it works"; the article's framing (too specific to this toolkit) went to separate work on the case-study skill, PR 165.
 
 ## Documentation impact
 
@@ -354,6 +357,7 @@ Also:
 - 2026-12-12: User decision: the case study folder dialog opens the operating system's folder window first, without the in-page picker shown before it; the in-page picker stays only as the fallback where the window can't open.
 - 2026-12-12: User decision: the portal sets the case study folder with a folder picker, not a typed field. It reuses the shared `<folder-picker>` that Settings uses to add repos, so the native folder window comes with it.
 - 2026-12-11: The row's folder line shows only while the package is on and only on page rows, not in the recommendations dialog, over always. An off package asks for nothing, and the dialog's rows are there to switch packages on.
+- 2026-12-13: User decision: the Codex post-merge check (a real Codex `/plan-close` ending with a save command that works when pasted) is dropped, over keeping the plan open. One close cannot exercise both the Claude and the Codex path, and no other merged plan is marked `case_study: write`. The owner asked to close this plan after the Claude close was confirmed ("can we close this plan and session?"). The Codex path stays covered by `case-study-command-check.mjs` (a destination that cannot be written exits non-zero and prints the terminal command), and is exercised live by the next plan marked `case_study: write` that the owner closes in Codex.
 
 ## Review
 
@@ -413,6 +417,13 @@ Also:
 - Onboarding review: at 7ae71b7e, `npm run test:portal-ui` filtered to portal-ui.spec.mjs and repository-sources.spec.mjs passed (127/127, `ROBOREPO_FOLDER_WINDOW=off`); at fc1d973d, package-setup, case-study-command, config-bulk-toggle, package-relationships and portal-folders-route checks passed, and package-catalog-check passed with a clean home
 - Onboarding review: CI green at 7ae71b7e (ubuntu, macOS, windows-installer)
 - Onboarding review: approval of 7ae71b7e given by the owner on 2026-12-13 in the /plan-review session, answering "Approve … at commit 7ae71b7e?" with "Approve 7ae71b7e"
+- Close (2026-12-13): approval fresh at 7ae71b7e, the branch tip; main at a77d78e2 (PR 162) has the same tree as 7ae71b7e
+- Close: CI green on main at a77d78e2 (check ubuntu-latest, check macos-latest, windows-installer; run 49081065173)
+- Close: focused checks passed on main at a77d78e2: package-setup, case-study-command, config-bulk-toggle, package-relationships, plan-suite-skills, portal-folders-route, agent-permission-defaults (the first three need local ports and temp-repo worktrees, so they ran outside the agent sandbox)
+- Close: `roborepo plans validate r39y8kgu` → 0 findings
+- Close: post-merge command `roborepo update` ran at a77d78e2
+- Close: docs of record spot-checked against a77d78e2: `/api/config/packages/setup` in `docs/internal/portal-architecture.md`, `case-study.destination` in `docs/internal/package-sources.md`, Case Studies in `docs/user/reference/roborepo-cli.md`, `config-control-panel.md` and `plan-suite.md`; no reference to the removed `/api/case-study/settings` remains
+- Close: the case study was saved during this close, before its commit: `~/projects/activedev/diff-notes/content/posts/roborepo/one-guarded-copy-command-instead-of-a-folder-grant.md` (uncommitted). Its validator loop did not converge (12 passes, wording items only), and the owner chose to save it
 
 ### Result
 
