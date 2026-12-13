@@ -216,6 +216,8 @@ class FolderPicker extends HTMLElement {
       nativeFailed = true;
       this.#showMode(false);
       const opened = await this.open(start);
+      // The person opened another folder while this one loaded: that folder's status stands.
+      if (opened === null) return null;
       this.#status.textContent = error.message;
       this.#status.classList.add("error");
       return opened;

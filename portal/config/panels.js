@@ -607,15 +607,20 @@ export function createPackageSetupDialog() {
     event.preventDefault();
     const value = current && !saveEl.disabled ? chosenValue() : "";
     if (!value) return;
+    // Skip or close can end this dialog while the save runs, and another can open: the save's
+    // outcome belongs to the dialog it came from, so it closes or shows an error only there.
+    const owner = current;
     saving = true;
     saveEl.disabled = true;
     errorEl.hidden = true;
     try {
-      await current.save(value);
-      finish(true);
+      await owner.save(value);
+      if (current === owner) finish(true);
     } catch (error) {
-      errorEl.textContent = error.message;
-      errorEl.hidden = false;
+      if (current === owner) {
+        errorEl.textContent = error.message;
+        errorEl.hidden = false;
+      }
     } finally {
       saving = false;
       showChoice();
@@ -660,5 +665,7 @@ function folderAbove(value, suffix) {
   if (at < 0) return value;
   const head = value.slice(0, at);
   const cut = Math.max(head.lastIndexOf("/"), head.lastIndexOf("\\"));
-  return cut === 0 ? head.slice(0, 1) : head.slice(0, cut);
+  // A root keeps its separator: `/` stays `/`, and `C:\` stays `C:\`, since `C:` alone is not absolute.
+  const atRoot = cut === 0 || /^[A-Za-z]:$/.test(head.slice(0, cut));
+  return head.slice(0, atRoot ? cut + 1 : cut);
 }
