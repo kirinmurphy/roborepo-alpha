@@ -668,3 +668,31 @@ None.
 - Decision: approved
 - Reviewed implementation commit: 5caa609ca45bf5b2534eb218d7c59ab0c63bf052
 - Confirmed by: the user
+
+## Completion
+
+Closed 2026-12-13 after pull request https://github.com/kirinmurphy/roborepo-alpha/pull/157 merged
+into `main`. The push guard now treats a Git read that fails or times out as a reason to stop the
+command rather than as "no protected branch here": a timed-out read is retried once, then the command
+is denied with a retry message; any other failed read asks, quoting Git's error. A push runs without
+a prompt only when it is plain, written in a form the shell and Git read exactly as the guard does;
+every other push asks or is denied. Shortened options are read as the full ones, push words after
+`--` and in option values are checked, and a `git` or `push` word the shell can fill in is refused as
+an unread push.
+
+## Verification
+
+- Approved commit: 5caa609ca45bf5b2534eb218d7c59ab0c63bf052 (approval fresh; no authored commits after it)
+- Absorbing commit: b277cbf206545700ec686defbb6531994c89b1f9
+- Landed tree: `git diff 5caa609c b277cbf2` is empty, so main holds exactly the reviewed tree
+- CI on main at b277cbf2: passed (check ubuntu-latest, check macos-latest, windows-installer), run https://github.com/kirinmurphy/roborepo-alpha/actions/runs/49068892844
+- Focused checks on main at b277cbf2: `node scripts/test/run-checks.mjs --filter protected-branch-push,safeguard` → 6/6 passed
+- Post-merge command: `roborepo update` → ok, no changes
+- Docs of record checked against the landed code: `docs/user/reference/claude-hooks.md` (Protected
+  Branches row, Which pushes run without a prompt, When Git is slow or fails),
+  `docs/user/reference/codex-hooks.md` (protected-branch push row: denies on a failed read and on a
+  push that is not plain), `docs/internal/hooks-internals.md` (`GitReadFailure`, only a plain push is
+  allowed)
+- `## Not tested`: the one entry was settled by an agent check during review
+- Not verified at close: the known limits recorded under Review → Verification (a push built inside
+  `echo … | bash` or a `node -e` string) remain, as accepted before approval
