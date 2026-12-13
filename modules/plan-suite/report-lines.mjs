@@ -4,6 +4,7 @@
 // page copies for the same plan; the record names what no other line carries. Read-only.
 import { buildPrompt } from "./index.mjs";
 import { git, linkedWorktreeNamed } from "./plan-git.mjs";
+import { planLanding } from "./landing-gate.mjs";
 import { approvalFreshness } from "./review-gates.mjs";
 import { providerForRepositoryId } from "../forge/registry.mjs";
 import { RESERVED_PLANS_BRANCH } from "../repositories/worktree-inventory.mjs";
@@ -31,14 +32,14 @@ export const REPORT_NEXT = ["plan-archive"];
 // `primary` is the code repository's main checkout, `record` the plan's snapshot record, and
 // `snapshot` the repository snapshot it came from (for the plans that depend on it).
 // `repositoryName` is the name the Plans page shows for the repo, so prompts match its copies.
-export function reportLines({ primary, snapshot, record, repositoryName, command, outcome = "done", base = "main", next = null }) {
+export async function reportLines({ primary, snapshot, record, repositoryName, command, outcome = "done", base = "main", next = null }) {
   const { plan } = record;
   const needsApproval = command === "plan-review" || plan.lifecycle === "review";
   const approval = needsApproval ? approvalFreshness({ primary, record, base }) : null;
   const statusLine = statusFor({ plan, command, outcome, approval });
   const { steps: nextSteps, waiting } = next
     ? { steps: requestedSteps(record, next, repositoryName), waiting: [] }
-    : nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome });
+    : await nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome });
   const recordLines = [];
   // A link to the plan's file on the Git host, when the repo has one; the link carries the path.
   // Without one, the path is shown only when no prompt already names it.
@@ -101,9 +102,9 @@ function folderName(lifecycle) {
 // The prompts for what comes next, each carrying the plan it names so the record can tell whether
 // a prompt already shows this plan's path. `waiting` holds record lines for dependents of a closed
 // plan that cannot start yet.
-function nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome }) {
+async function nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome }) {
   const { plan } = record;
-  if (plan.lifecycle === "completed") return dependentSteps({ primary, snapshot, plan, base, repositoryName });
+  if (plan.lifecycle === "completed") return await dependentSteps({ primary, snapshot, plan, base, repositoryName });
   // A promotion that held the plan back did not make it ready, whatever folder it is in, so the
   // next step is another promotion rather than execution.
   if (command === "plan-promote" && outcome === "not-done" && plan.lifecycle !== "archived") {
@@ -114,12 +115,12 @@ function nextStepsFor({ primary, snapshot, record, approval, base, repositoryNam
   if (awaitsApprovalHere({ plan, command, outcome, approval })) {
     return { steps: [stepFor(record, repositoryName)("plan-close", "after you approve here and merge the pull request")], waiting: [] };
   }
-  return { steps: stepsByFolder(record, approval, repositoryName), waiting: [] };
+  return { steps: stepsByFolder(record, approval, repositoryName, await landedForClose({ primary, record, approval, base })), waiting: [] };
 }
 
 // A dependent gets a prompt only once nothing else holds it: every other plan it depends on is
 // completed and it has no blocker. The rest are named in the record with what they wait on.
-function dependentSteps({ primary, snapshot, plan, base, repositoryName }) {
+async function dependentSteps({ primary, snapshot, plan, base, repositoryName }) {
   const completed = new Set(snapshot.plans.filter((other) => other.plan.lifecycle === "completed").map((other) => other.plan.id));
   const steps = [];
   const waiting = [];
@@ -135,7 +136,8 @@ function dependentSteps({ primary, snapshot, plan, base, repositoryName }) {
       continue;
     }
     const otherApproval = other.plan.lifecycle === "review" ? approvalFreshness({ primary, record: other, base }) : null;
-    for (const step of stepsByFolder(other, otherApproval, repositoryName)) {
+    const otherLanded = await landedForClose({ primary, record: other, approval: otherApproval, base });
+    for (const step of stepsByFolder(other, otherApproval, repositoryName, otherLanded)) {
       steps.push({ ...step, label: `for ${name}, which depended on this plan${step.label ? `, ${step.label}` : ""}` });
     }
   }
@@ -154,13 +156,25 @@ function stepFor(record, repositoryName) {
   return (command, label = null) => ({ label, prompt: buildPrompt(command, [named]), planId: plan.id, planPath: plan.relativePath });
 }
 
-function stepsByFolder(record, approval, repositoryName) {
+// Whether an approved plan in review has already landed, so its close needs no merge first. Only an
+// approved plan is closed next, so only then is the landing check worth its Git reads; a check that
+// cannot answer counts as not landed, which keeps the merge reminder.
+async function landedForClose({ primary, record, approval, base }) {
+  if (record.plan.lifecycle !== "review" || approval?.state !== "fresh") return false;
+  try {
+    return (await planLanding({ primary, record, base })).landed === true;
+  } catch {
+    return false;
+  }
+}
+
+function stepsByFolder(record, approval, repositoryName, landed = false) {
   const { plan } = record;
   const step = stepFor(record, repositoryName);
   if (plan.lifecycle === "backlog") return [step("plan-promote")];
   if (plan.lifecycle === "ready" || plan.lifecycle === "active") return [step("plan-execute")];
   if (plan.lifecycle === "review") {
-    if (approval?.state === "fresh") return [step("plan-close", "after you merge the pull request")];
+    if (approval?.state === "fresh") return [step("plan-close", landed ? null : "after you merge the pull request")];
     if (plan.qa.openFindings > 0) {
       return [step("plan-review", "to continue the review"), step("plan-execute", "to fix the open findings in a separate session")];
     }
