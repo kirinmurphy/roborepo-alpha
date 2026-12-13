@@ -18,7 +18,7 @@ import { confirmYesNo, makePrompter, selectMenu, wizard } from "./skill-lib.mjs"
 import { pathExists, findSiblingArtifact, findSiblingArtifacts, copyTree, stageCandidate, backupOriginal, timestampedPath } from "./staging-lib.mjs";
 import { checkDrift, recordWrite } from "./root-config-state.mjs";
 import { BUNDLE_STATE_SCHEMA_VERSION, bundleSelectionStates, effectiveBundleIds, selectedBundleRoots } from "./bundle-selection.mjs";
-import { requiresCycles } from "./package-graph.mjs";
+import { requiredClosure, requiresCycles } from "./package-graph.mjs";
 import { loadPackageCatalog } from "./package-catalog.mjs";
 import { effectiveEnabledIds } from "./package-state.mjs";
 import { disabledRecommendations } from "./packages.mjs";
@@ -249,6 +249,7 @@ export async function applyWizardChanges(steps) {
   console.log("\nApplying changes…");
   let failed = 0;
   const enabled = [];
+  const attempted = [];
   for (const row of pending) {
     if (row.states) {
       const result = await applyBehaviorBucket(row.item.id, row.state);
@@ -262,10 +263,11 @@ export async function applyWizardChanges(steps) {
     const status = result.ok ? "ok" : `failed: ${result.message}`;
     if (!result.ok) failed += 1;
     console.log(`  ${verb} ${row.item.id ?? row.label} — ${status}`);
+    if (row.active) attempted.push(row.item.id);
     if (row.active && result.ok) enabled.push(row.item.id);
   }
   printRecommendationsStillOff(enabled);
-  printSetupsStillToDo(enabled);
+  printSetupsStillToDo(attempted);
   return { applied: true, changed: true, failed };
 }
 
@@ -286,12 +288,15 @@ function printRecommendationsStillOff(enabledIds) {
 }
 
 // The wizard asks nothing past its own toggles, so a package it turned on that still needs a setup
-// gets the command that does it, on its own line. A package a later toggle turned off again is left out.
-function printSetupsStillToDo(enabledIds) {
-  if (enabledIds.length === 0) return;
+// gets the command that does it, on its own line. That includes a package an enable turned on as a
+// requirement, even when the package that required it then failed, since it stays on. A package a
+// later toggle turned off again is left out.
+function printSetupsStillToDo(attemptedIds) {
+  if (attemptedIds.length === 0) return;
   const catalog = loadPackageCatalog();
   const effective = new Set(effectiveEnabledIds(catalog));
-  for (const setup of pendingPackageSetups(catalog, enabledIds.filter((id) => effective.has(id)))) {
+  const turnedOn = requiredClosure(catalog, attemptedIds).filter((id) => effective.has(id));
+  for (const setup of pendingPackageSetups(catalog, turnedOn)) {
     console.log(packageSetupCommandLine(setup));
   }
 }
