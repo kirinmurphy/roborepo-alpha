@@ -1,6 +1,6 @@
 ---
 id: dgs0q94w
-next_action: Ready to build. Start with the client's new workflow-folder read and the fake gh route that serves it, then change how required checks are chosen; the Implementation plan lists the steps in order.
+next_action: Implementation is committed and pushed (draft PR #167); the Validation Loop runs next, then the handoff and submit to review.
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
@@ -226,33 +226,33 @@ so no lifecycle cleanup is needed; its prose stays as the record of the earlier 
 
 ## Implementation plan
 
-- [ ] Add `workflowFiles(context, repo, ref)` to `githubClient` in `client.mjs`: the `.yml` and
+- [x] Add `workflowFiles(context, repo, ref)` to `githubClient` in `client.mjs`: the `.yml` and
       `.yaml` paths directly in `.github/workflows/` at `ref`, `[]` on 404, `GitHubError`
       otherwise.
-- [ ] Change `githubClient.pullRequestCheckJobs` to take those paths and skip active workflows
+- [x] Change `githubClient.pullRequestCheckJobs` to take those paths and skip active workflows
       whose `path` is not among them. Keep its run and job filters as they are.
-- [ ] Change the `pullRequestCheckJobs` wrapper in `protection.mjs` to take `defaultBranch`, read
+- [x] Change the `pullRequestCheckJobs` wrapper in `protection.mjs` to take `defaultBranch`, read
       the folder, skip the run read when it is empty, and return `{ workflowFiles, jobs,
       actionsOff }`. Update its comment. Store the result in the snapshot from `readSnapshot`.
-- [ ] Change `chooseRequiredChecks` to the flow above, returning `checksReason`, and add it to the
+- [x] Change `chooseRequiredChecks` to the flow above, returning `checksReason`, and add it to the
       report from `assessProtection`. Rewrite the comment above `chooseRequiredChecks` to state
       when checks are kept and when they are dropped.
-- [ ] Add `checksReason: null` to `emptyProtectionReport`.
-- [ ] Update `requiredChecksLine` and `requiredChecksText` to the wording table, keeping the two
+- [x] Add `checksReason: null` to `emptyProtectionReport`.
+- [x] Update `requiredChecksLine` and `requiredChecksText` to the wording table, keeping the two
       identical.
-- [ ] Extend `scripts/test/lib/fake-gh.mjs`: give each fake workflow a `path` (default
+- [x] Extend `scripts/test/lib/fake-gh.mjs`: give each fake workflow a `path` (default
       `.github/workflows/<id>.yml`); add a `contents/.github/workflows` route answering from a new
       `workflowFiles` state (default: every workflow's path), 404 when it is empty; add failure
       modes `workflows-rate-limited` (403 with a rate-limit message) and `workflows-error` (502).
       Document them in the header comment.
-- [ ] Update the existing `kept` cases. The `{ runs: [] }` case in `scripts/test/protect-check.mjs`
+- [x] Update the existing `kept` cases. The `{ runs: [] }` case in `scripts/test/protect-check.mjs`
       and in `scripts/test/portal-ui/branch-protection.spec.mjs` now has no workflow files under the
       fake's defaults and would read `no-workflows`: give it a `workflowFiles` entry so it keeps
       testing `kept`. The `actions-off` and all-skipped cases in `protect-check.mjs` keep their
       workflow files and need only `checksReason` assertions. Assert the new wording in each.
-- [ ] Add the tests listed under Validation to `scripts/test/protect-check.mjs`.
-- [ ] Add a portal spec case for one `none` reason.
-- [ ] Update the docs listed under Documentation impact.
+- [x] Add the tests listed under Validation to `scripts/test/protect-check.mjs`.
+- [x] Add a portal spec case for one `none` reason.
+- [x] Update the docs listed under Documentation impact.
 
 ## Validation
 
@@ -302,6 +302,10 @@ code produces, so the contents endpoint answered as the design expects.
 - **One more request per read.** Doctor runs the read with a timeout; one small request should not
   approach it, but `doctor-protection-check.mjs` will show it if it does.
 
+## Not tested
+
+- [ ] After `kirinmurphy/research-bots` PR #2 merges (it moves `.github/workflows/test.yml` into `archive/v1/`), run `roborepo protect --check --json` from a checkout of that repo with this branch's code. Expected: `state: drifted`, `checksSource: none`, `checksReason: no-workflows`, and the merge ruleset's detail names `rule required_status_checks is not part of the policy`. Then `roborepo protect` rewrites `roborepo-main-merge` without the status rule. Needs a person: PR #2 is open and blocked in another repo (read 2026-12-14: `open`, `blocked`, `test.yml` still on `main`), and merging it needs that repo's admin bypass, which is outside this plan's scope. The same flow is asserted against the fake `gh` in `scripts/test/protect-check.mjs`, and GitHub's 404 for a missing folder was confirmed live on this repo.
+
 ## Decision Log
 
 - 2026-12-14: The user chose option 2, the default-branch cross-check, over parsing workflow files
@@ -316,3 +320,7 @@ code produces, so the contents endpoint answered as the design expects.
   keeps its checks and the report says why. A 404 from the Actions endpoints has not been checked
   against a token that lacks Actions read access; if that also answers 404, dropping would loosen
   protection over a permissions gap.
+- 2026-12-14: The `pullRequestCheckJobs` wrapper in `protection.mjs` is renamed `readChecks`, since it now returns the workflow files, the job names, and whether Actions is off, not only jobs. Keeping the old name was the alternative; it would name one of three fields.
+- 2026-12-14: The `kept`, `actions-off` line reads "(kept from roborepo-main-merge: the default branch still has workflows, but GitHub Actions is turned off for this repo)." The wording table says "Same, ending …"; replacing only the clause after "but" was the one reading that keeps the sentence grammatical.
+- 2026-12-14: `workflowFiles` returns `[]` when the contents endpoint answers with a single object (a file named `.github/workflows`), since GitHub runs nothing from it. Treating it as an error was the alternative; it would make the report `unavailable` for a repo whose state is clear.
+- 2026-12-14: The fake `gh` lists a path in a subfolder of `.github/workflows/` as that subfolder (`type: dir`), as GitHub's contents endpoint does, so a test can model a workflow moved into a subfolder.
