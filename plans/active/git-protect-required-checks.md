@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
 reviewed_commit: 693772d791e5ce064fc73d4a16b6354606206c55
-worktree:
+worktree: git-protect-required-checks
 case_study: write
 ---
 
