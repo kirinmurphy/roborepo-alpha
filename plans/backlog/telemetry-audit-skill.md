@@ -69,10 +69,9 @@ The Settings page's **Enable token tracking** button enables the `telemetry` pac
 `/api/config/packages`, which calls `mutatePackage` in `scripts/cli/config-mutate.mjs`; the Packages
 page and `roborepo telemetry enable`/`disable` reach the same function. `mutatePackage`, `roborepo
 package enable`/`disable` and bulk changes all end in `enablePackage` and `disablePackage` in
-`scripts/cli/packages.mjs`. That package holds the capture hooks, the telemetry service, and the
+`scripts/cli/packages.mjs`. The `telemetry` package holds the capture hooks, the telemetry service, and the
 `telemetry-marker` skill. Packages can declare `requires`: enabling a package enables what it
-requires, and a required package that is not itself a selected root turns off with it
-(`disablePackage` in `scripts/cli/packages.mjs`).
+requires, and a required package that is not itself a selected root turns off with it.
 
 ## Goals
 
