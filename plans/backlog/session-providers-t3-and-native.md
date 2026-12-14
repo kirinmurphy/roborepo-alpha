@@ -111,8 +111,9 @@ rules allow.
 
 ### How each orchestrator can be driven
 
-Facts read from each project's source (T3 Code 0.1.15 and 0.1.16; Cloudroom at commit `df5d848`,
-2026-12-12), except where the live test table above covers them.
+The T3 Code and Cloudroom columns are facts read from each project's source (T3 Code 0.1.15 and
+0.1.16; Cloudroom at commit `df5d848`, 2026-12-12), except where the live test table above covers
+them. The Native column is this plan's proposed design; the native live checks confirm it.
 
 | | Native | T3 Code | Cloudroom |
 | --- | --- | --- | --- |
@@ -373,8 +374,8 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 - [ ] **Native orchestrator**: `session-launch` and `session-resume` in the Claude provider, then the
       Codex provider, and the Claude Notification hook.
 - [ ] **T3 Code orchestrator**: Connect flow and credential, version gate, project lookup, launch into
-      an existing worktree, state, open link, stop.
-- [ ] **Cloudroom orchestrator**: launch, list and approve, local only; open and stop only if the live
+      an existing worktree, state, open link, send, stop.
+- [ ] **Cloudroom orchestrator**: launch, list, send and approve, local only; open and stop only if the live
       test finds a way.
 - [ ] **Agents page**: the Orchestrators section, with the default picker, one card per orchestrator,
       settings with overrides, warnings and reset, and T3's Connect button.
@@ -412,6 +413,7 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 | Cleanup keeps a worktree with a live session, keeps it when the orchestrator cannot be reached, and removes it once the session is `done` | Test beside the existing cleanup tests |
 | A hook record for a RoboRepo-started session carries its `sessionId` | Telemetry hook tests with `T3CODE_THREAD_ID` set, and with a native session id RoboRepo recorded |
 | The Orchestrators section shows settings, overrides and reset; Start session works from the Plans page | `npm run test:portal-ui` against stub orchestrators |
+| The Plans page lists sessions with state and an Open link, and Allow and Deny on a waiting session send the answer to its orchestrator | `npm run test:portal-ui` against a stub orchestrator that supports `approve` and records the answer |
 
 The change touches the shared permission manifest, generated Claude and Codex config, and worktree
 cleanup, so it also runs `npm run check` (the repo's CI gate, `scripts/test/ci.sh`) before review.
