@@ -1,7 +1,7 @@
 ---
 id: x6hkisto
-next_action: Get CodeRabbit to answer a review request on PR #168 (kirinmurphy/roborepo-alpha), then run the worktree CLI report with --harness claude and confirm sessionTitle carries 🐇; then finish the Validation Loop
-blocked_by: []
+next_action: Answer the open question on what the CodeRabbit 🐇 should count (CodeRabbit reviewed PR #168 itself and never answered a review request), then rerun /plan-execute to finish the last task and submit
+blocked_by: [coderabbit-badge-rule]
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
 reviewed_commit: aa27cdf4ef509509b0bbf35363b95355239feb08
@@ -229,7 +229,7 @@ pull request only through it.
       line in `scripts/cli/plans-command.mjs`.
 - [x] Update `completion-report.md` and the rule text in `rules.md`, regenerate the tracked outputs
       built from rule fragments, and update the docs under Documentation impact.
-- [ ] Run this plan's own `/plan-execute` handoff report through the worktree's CLI
+- [ ] (Blocked: see Open Questions, coderabbit-badge-rule) Run this plan's own `/plan-execute` handoff report through the worktree's CLI
       (`node bin/roborepo plans report …` from the worktree) with `--harness claude` and the
       session's title, after `roborepo delivery request-review` reports a started review, and
       confirm the returned `sessionTitle` carries 🐇.
@@ -310,3 +310,40 @@ pull request only through it.
   that matters here, that badges are read from the plan's worktree, with no host.
 - `globals/packages/plan-suite/rules.md` is a package fragment rendered into live homes only, not
   into a tracked `generated/` baseline, so the rule change needed no regenerated output.
+
+## Open Questions
+
+- **coderabbit-badge-rule: should the 🐇 also count a review CodeRabbit ran on its own?** On this
+  plan's pull request (kirinmurphy/roborepo-alpha#168), CodeRabbit submitted reviews of the head
+  commit twice (22:38 at 27677546 and 23:34 at 780d5946, as PR reviews with inline comments), but
+  never answered any of the three `@coderabbitai review` requests: no command reply with "Action
+  performed", before or after the pull request left draft. Under the rule the user chose (Decision
+  Log: the rabbit shows only for a review CodeRabbit accepted on a request), the report correctly
+  returns no 🐇, so the last implementation task cannot pass. Verified with the worktree CLI:
+  `node scripts/cli/main.mjs plans report x6hkisto --command plan-execute --harness claude
+  --current-title "/plan-execute: Session Titles Show Whether a Plan Step Is…" --json` →
+  `⛔ /plan-execute: Session Titles Show Whether a Plan Step…`; with `--harness codex` → `null`.
+  Options:
+  - **A. Also count a CodeRabbit review submitted on the head commit.** Pros: matches what
+    CodeRabbit actually does here; the badge means "a review ran on the current code". Cons: the
+    forge provider's conversation read (`comments,commits,createdAt`) does not return reviews yet,
+    so it needs a forge change; a review still in progress shows nothing until it is submitted.
+  - **B. Keep the rule as is.** Pros: no change. Cons: on a repo where CodeRabbit auto-reviews, the
+    rabbit may never show, which defeats the goal.
+  - **C. Count either signal (A or an accepted request).** Pros: covers both behaviors seen so far.
+    Cons: same forge change as A.
+  Recommendation: C. Blocked rather than decided because it changes a rule the user decided.
+  Blocks: the last implementation task, and with it submission to review.
+
+## Review
+
+### Findings
+
+### Verification
+- Validation: clean on pass 1 at 27677546 (fresh-context subagent). Two notes, no blocking or
+  actionable findings.
+- After the loop, two small fixes landed without a further Validator pass, each with a test:
+  780d5946 (`--current-title` followed by another option is a usage error, from a Validator note
+  and a CodeRabbit comment) and 19014994 (a title cut never splits an emoji's surrogate pair, from a
+  CodeRabbit comment). `/plan-review`'s Validator covers them.
+- CI: green at 780d5946 (check macos-latest, check ubuntu-latest, windows-installer).
