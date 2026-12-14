@@ -494,15 +494,17 @@ The report says where the list came from:
 | --- | --- |
 | A workflow on the default branch has a successful pull-request run with a passing job | Those job names |
 | The default branch has workflows, but no such run (old runs expired, every job was skipped, or Actions is turned off) | An existing `roborepo-main-merge` keeps the checks it already requires, and the report says they were kept and why. Without one, none yet |
-| The default branch has no workflow files | None: merges are not held for CI. An existing `roborepo-main-merge` that requires checks reads `drifted`, and `roborepo protect` removes its status-check rule |
+| The default branch has no workflow files, and no dynamic workflow is active | None. An existing `roborepo-main-merge` that requires checks reads `drifted`, and `roborepo protect` removes its status-check rule |
 
 After a CI job is renamed, the state reads `drifted` as soon as a pull request with the new name has
 a successful run, even before it merges. Running `roborepo protect` then requires the new name on
 every pull request, so wait until the rename has merged.
 
 A pull request that removes or renames a required job is held by the old check name, which nothing
-will report: GitHub waits for a required check forever. Merge it as a repo admin with the bypass, or
-run `roborepo protect --skip main-merge` first, then run `roborepo protect` once it has merged.
+will report: GitHub waits for a required check forever. Either merge it as a repo admin with the
+bypass, then run `roborepo protect`; or run `roborepo protect --skip main-merge` first, merge it, then
+run `roborepo protect --unskip main-merge`. A plain `roborepo protect` leaves a skipped merge
+ruleset turned off.
 
 The command writes only rulesets named `roborepo-*`. It never edits or deletes a ruleset you made by
 hand. Managed and hand-made rulesets stack, so adding the managed ones never loosens protection.
