@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
 reviewed_commit: aa27cdf4ef509509b0bbf35363b95355239feb08
-worktree:
+worktree: session-status-marked-titles
 case_study: skip
 ---
 # Session Titles Show Whether a Plan Step Is Ready or Blocked
