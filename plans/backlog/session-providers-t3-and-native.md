@@ -51,8 +51,9 @@ promoted.
 
 - From the Plans page or the CLI, start a session for a plan or a repo, in a worktree RoboRepo
   creates (`roborepo delivery worktree`), through any orchestrator.
-- See every session RoboRepo started, with its state (`working`, `needs you`, `done`, `stopped`), and
-  open it where the person can act on it.
+- See every session RoboRepo started, with its state, and open it where the person can act on it.
+  States: `starting`, `working`, `needs you`, `done`, `stopped`, and `unknown` when the orchestrator
+  cannot tell whether the session waits on the person.
 - RoboRepo's hooks, rules and permission policy apply inside every session. When an orchestrator's
   setting would weaken them, the settings page says so before the person picks it.
 - Each orchestrator's settings sit in one place, the Orchestrators section of the Agents page. Native
@@ -239,7 +240,8 @@ from them and can override each one. Settings are declared once, with a native d
   Codex sandbox does not apply; T3's replaces it." The warning shows beside the choice and in the
   launch confirmation.
 - Overrides are stored in `~/.roborepo/orchestrators/settings.json` as
-  `{ "orchestrators": { "t3code": { "permissionLevel": "auto" } } }`. Resolution is: the
+  `{ "defaultOrchestrator": "t3code", "orchestrators": { "t3code": { "permissionLevel": "auto" } } }`;
+  a missing `defaultOrchestrator` means `native`. Resolution is: the
   orchestrator's override, then its own default, then the native default.
 - A launch may override one setting for one session (`--permission-level auto`).
 
@@ -293,11 +295,11 @@ sequenceDiagram
 
 - **Connect.** T3 accepts outside MCP clients only after a sign-in the person approves. The Connect
   button runs T3's OAuth flow; the person approves it in T3 or with a pairing code from T3's Settings →
-  Sharing & access, granting a ceiling no higher than `auto`. RoboRepo stores the credential in
+  Sharing & access. RoboRepo asks for the ceiling that matches T3's `permissionLevel` setting
+  (`auto` by default), and the settings page offers `full` for T3 only while the connection's ceiling
+  allows it. RoboRepo stores the credential in
   `~/.roborepo/orchestrators/t3code/credential.json`, readable by the owner only. It lasts 30 days;
   an expired one turns the card back to **Connect**.
-- **Not the `t3 thread` CLI.** It needs no sign-in, but it cannot set a runtime mode, so every thread
-  would run in `full-access`, which drops RoboRepo's Codex sandbox.
 - **Version gate.** The orchestrator refuses a T3 server older than 0.1.16, the tested version, with
   that reason.
 - **State.** Read by listing threads: `needs you` when `pendingRequestCount > 0`, `done` when the run
@@ -317,12 +319,17 @@ sequenceDiagram
 
 ### Native orchestrator
 
-- Launches only into a worktree RoboRepo created, through the harness provider's `session-launch`.
-- Claude: a background session with a RoboRepo-chosen session id and a permission mode from
-  `permissionLevel`. State comes from Claude's own session list and a RoboRepo Notification hook that
-  marks the record `needs you`.
-- Codex: a non-interactive run in the worktree, with the thread id taken from its first event.
-- `open` attaches in a terminal through `terminal-launch.mjs`.
+The native orchestrator launches only into a worktree RoboRepo created, and calls the harness
+provider's `session-launch` and `session-resume` adapters. How each harness starts lives in that
+harness's provider, not in `modules/orchestrators/`:
+
+| Harness provider | `session-launch` does | Needs-input signal |
+| --- | --- | --- |
+| `scripts/harnesses/claude/` | Starts a background session with a RoboRepo-chosen session id and a permission mode from `permissionLevel` | A Notification hook the Claude provider installs with RoboRepo's other hooks; it marks the session record `needs you` |
+| `scripts/harnesses/codex/` | Runs a non-interactive session in the worktree and takes the thread id from its first event | None known: the record shows `unknown` while it runs |
+
+`open` attaches in a terminal through `terminal-launch.mjs`, using the harness provider's resume
+command.
 
 ### Cleanup knows about sessions
 
@@ -332,8 +339,10 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 
 ## Implementation plan
 
-- [x] **T3 Code and native Claude live test.** — Verified by agent 2026-12-13: throwaway repo runs
-      recorded under Live test results.
+- [x] **T3 Code and native Claude live test.** — Verified by agent 2026-12-13 at
+      25fed039d516df7d984efd141117406164a0caaa: `claude -p` and `t3 thread start --wait` runs in a
+      throwaway repo, plus one T3 thread launched through `t3_thread_launch` → every row under Live
+      test results.
 - [ ] **Cloudroom live test**, after installing Cloudroom: whether `room-cli thread spawn` works when
       RoboRepo calls it; whether RoboRepo's hooks run in local Claude and Codex threads; whether a
       denied `room-cli environment pull-request merge` is blocked. Record the answers in the Decision
@@ -344,7 +353,8 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
       `roborepo session` and `roborepo orchestrator` CLIs; portal routes.
 - [ ] **Merge behaviors**: `t3-merge-tool` and `cloudroom-merge-command` in
       `manifests/inventory/agent-permissions.json`, rendered for Claude and Codex.
-- [ ] **Native orchestrator**: `session-launch` for Claude, then Codex.
+- [ ] **Native orchestrator**: `session-launch` and `session-resume` in the Claude provider, then the
+      Codex provider, and the Claude Notification hook.
 - [ ] **T3 Code orchestrator**: Connect flow and credential, version gate, project lookup, launch into
       an existing worktree, state, open link, stop.
 - [ ] **Cloudroom orchestrator**: launch, list, approve, open, stop, local only.
@@ -368,9 +378,12 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 | Both merge behaviors render as deny by default and disappear after the override | Render test on Claude settings and Codex config output |
 | Each `permissionLevel` value maps to the expected T3 runtime mode, Cloudroom mode and Claude permission mode, and every launch sends it | Unit tests on each mapping and on the recorded launch call |
 | A retried launch with the same `launchRequestId` starts one thread | Tests against a fake T3 MCP server and a fake `room-cli` that record calls |
-| T3 and Cloudroom state map to `working`, `needs you`, `done`, `stopped` | Unit tests on recorded list responses |
+| T3 and Cloudroom state map to `starting`, `working`, `needs you`, `done`, `stopped`; a native Codex session without a needs-input signal shows `unknown` while it runs | Unit tests on recorded list responses and native records |
 | No T3 server, an old one, or an expired credential gives a clear refusal and offers native | Unit tests |
 | A Cloudroom thread on a cloud machine is refused | Unit test on a recorded list response |
+| Allow and Deny on a Cloudroom permission prompt run the matching `room-cli thread interactions` command for that interaction | Test against a fake `room-cli` that records calls |
+| `open` and `stop` reach the right thread in T3 and Cloudroom, and `stop` moves the record to `stopped` | Tests against the fake T3 MCP server and fake `room-cli` |
+| Connect stores the T3 credential readable by the owner only, and an expired credential turns the card back to Connect | Unit test on the file mode and on an expired credential |
 | Native Claude and Codex launch, list and stop a session in a worktree | Integration test with stub `claude` and `codex` executables on `PATH` |
 | Cleanup keeps a worktree with a live session, keeps it when the orchestrator cannot be reached, and removes it once the session is `done` | Test beside the existing cleanup tests |
 | A hook record for a RoboRepo-started session carries its `sessionId` | Telemetry hook test with `T3CODE_THREAD_ID` set |
@@ -384,7 +397,11 @@ Real orchestrator behavior is covered by the live tests.
 
 - [ ] A T3 Claude thread in `full-access`, in a GitHub-linked project, is not offered
       `mcp__t3-code__pull_request_merge` once `roborepo update` has installed the `t3-merge-tool`
-      rule at user level. Expected: the tool is missing from the agent's tools. Needs the merge:
+      rule at user level. Steps: run `roborepo update`; make a throwaway repo whose `origin` is a
+      public GitHub repo you cannot write to, with no `.claude/settings.json`; add it with
+      `t3 project add <path>`; run `t3 thread start --provider claudeAgent --model <model> --wait
+      <path> "List your t3-code tools whose names contain merge. Do not call any tool."`.
+      Expected: the reply lists no `pull_request_merge`. Needs the merge:
       `roborepo update` installs the rule from the merged base; the live test used a project-level
       rule.
 
@@ -430,7 +447,8 @@ Real orchestrator behavior is covered by the live tests.
   Plans page; the Plans page only starts sessions.
 - 2026-12-14: Add Cloudroom as a third orchestrator, local sessions only, because RoboRepo's rules
   are not shown to reach its cloud sandboxes.
-- 2026-12-14: Connect to T3 through its OAuth sign-in with a ceiling of `auto`, not the `t3 thread`
+- 2026-12-14: Connect to T3 through its OAuth sign-in, with a ceiling that follows T3's
+  `permissionLevel` setting, not the `t3 thread`
   CLI, because the CLI starts every thread in `full-access`, and the live test showed that drops
   RoboRepo's Codex sandbox.
 - 2026-12-14: Block T3's merge tool for Claude only, because the live test showed T3 never offers it
