@@ -1,6 +1,6 @@
 ---
 id: dgs0q94w
-next_action: Implementation, the Validation Loop, and pull request feedback are done; once CI is green at the head of PR #167, mark it ready and submit the plan to review.
+next_action: Ready for the human review: run /plan-review on PR #167 (CI green at 47c5f353). The one open Not tested entry needs research-bots PR #2 merged first.
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
@@ -346,3 +346,4 @@ code produces, so the contents endpoint answered as the design expects.
 - Gates at 91329f6c: `scripts/test/protect-check.mjs`, `doctor-protection-check.mjs`, `github-setup-check.mjs`, `github-identity-status-check.mjs`, `repository-agent-identity-check.mjs` exit 0; `scripts/test/portal-ui/run.mjs branch-protection.spec.mjs` 10/10; `npm run check:prose` 5/5; pre-push doctor 105 checks passed.
 - Live read-only `roborepo protect --check --json` (worktree code) on kirinmurphy/roborepo-alpha: `protected`, `checksSource: pull-requests`, `checksReason: null`. GitHub answered 404 for a missing contents folder, as the client expects.
 - Pull request feedback (CodeRabbit, 4 comments on PR #167) was fixed in b8648648, ed651d82, and 47c5f353 (its follow-up) after the Validation Loop ended, so those fixes were not revalidated by a Validator pass. Gates at ed651d82: the five fake `gh` checks exit 0, the portal spec 10/10 (one earlier run had the timing-based "a running Protect keeps its button disabled" test fail once, then pass on rerun; that test exercises nothing this plan changed), `npm run check:prose` 5/5.
+- CI at 47c5f353 (PR #167): check (ubuntu-latest), check (macos-latest), and windows-installer passed. The first macOS attempt was cancelled at 15 minutes with no failed step (main's macOS job takes about 39 minutes and the workflow sets no timeout), so it was rerun once as an infrastructure failure and passed.
