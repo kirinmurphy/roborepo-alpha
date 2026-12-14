@@ -1,6 +1,6 @@
 ---
 id: dgs0q94w
-next_action: Implementation is committed and pushed (draft PR #167); the Validation Loop runs next, then the handoff and submit to review.
+next_action: Implementation and the Validation Loop are done (clean on pass 2); the pull request handoff and the submit to review come next.
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
@@ -157,19 +157,21 @@ The contents endpoint is not an Actions endpoint, so with Actions turned off it 
 ### Where it runs
 
 The folder read needs the default branch, and the run read needs the folder's answer, so the two
-run in order inside the `pullRequestCheckJobs` wrapper in `protection.mjs`. That wrapper still runs
+run in order inside the `pullRequestCheckJobs` wrapper in `protection.mjs` (renamed `readChecks`
+in the implementation; see the Decision Log). That wrapper still runs
 beside the ruleset and classic-protection reads in `readSnapshot`, which passes `defaultBranch` to
 it. The wrapper returns one value, which replaces the snapshot's `foundChecks` field with
 `checks`; `assessProtection` reads `snapshot.checks` and passes it to `chooseRequiredChecks`:
 
 | Field of `checks` | Meaning |
 | --- | --- |
-| `workflowFiles` | The folder's workflow paths (`[]` when there are none) |
+| `workflows` | The workflows that count: the folder's workflow paths plus GitHub's active dynamic workflows (paths starting `dynamic/`, such as CodeQL default setup). With Actions off, the folder's paths alone. `[]` when there are none |
 | `jobs` | The job names read from runs, or `null` when no successful run had a passing job |
 | `actionsOff` | `true` when an Actions endpoint answered 404 |
 
-With no workflow files the wrapper skips the run read. Otherwise `client.pullRequestCheckJobs`
-takes the paths and reads runs only for active workflows whose `path` is among them. Which run and
+`client.pullRequestCheckJobs` takes the folder's paths, lists the workflow records to find the
+dynamic ones, and reads runs only for active workflows whose `path` is among the folder's paths or
+is dynamic (see the Decision Log). Which run and
 which jobs count is unchanged: each workflow's newest successful pull-request run, and its jobs
 whose conclusion is `success`.
 
@@ -179,7 +181,7 @@ whose conclusion is `success`.
 
 ```mermaid
 flowchart TD
-  W{Workflow files on<br/>the default branch?} -- folder read failed --> U[unavailable<br/>nothing written]
+  W{Workflow files on the default<br/>branch, or dynamic workflows?} -- folder read failed --> U[unavailable<br/>nothing written]
   W -- none --> N1[No status rule<br/>checksSource: none<br/>reason: no-workflows]
   W -- some --> R{A passing job in a newest<br/>successful pull-request run?}
   R -- yes --> P[Their job names<br/>checksSource: pull-requests]
@@ -301,6 +303,12 @@ code produces, so the contents endpoint answered as the design expects.
   is the chosen trade (see the Decision Log).
 - **One more request per read.** Doctor runs the read with a timeout; one small request should not
   approach it, but `doctor-protection-check.mjs` will show it if it does.
+- **A 404 from the contents endpoint for a token without Contents read (unverified).** The folder
+  read takes 404 to mean "no workflow folder". Whether GitHub also answers 404 to a token that can
+  read the repo but lacks Contents read (a fine-grained token on a private repo) has not been
+  checked. If it does, the report reads `no-workflows` and `protect` would drop the status rule.
+  An admin token, which `protect` needs to write, normally has Contents read, so the write path is
+  unlikely to meet it; a read by doctor or a bot could report `drifted` for the wrong reason.
 
 ## Not tested
 
@@ -325,3 +333,12 @@ code produces, so the contents endpoint answered as the design expects.
 - 2026-12-14: `workflowFiles` returns `[]` when the contents endpoint answers with a single object (a file named `.github/workflows`), since GitHub runs nothing from it. Treating it as an error was the alternative; it would make the report `unavailable` for a repo whose state is clear.
 - 2026-12-14: The fake `gh` lists a path in a subfolder of `.github/workflows/` as that subfolder (`type: dir`), as GitHub's contents endpoint does, so a test can model a workflow moved into a subfolder.
 - 2026-12-14: GitHub's dynamic workflows (paths starting `dynamic/`, such as CodeQL default setup) count whenever they are active, as they did before this plan, and the workflows that count for `no-workflows` are the default branch's workflow files plus those dynamic workflows. Validator pass 1 noted that the file check alone would drop a code-scanning gate with no reason given. Excluding them and documenting it was the alternative; it would break the non-goal of not changing which runs supply names, and a dynamic workflow has no file whose removal could signal that CI is gone. Unverified against a live repo: this repo has no dynamic workflow, so the `dynamic/` path prefix rests on GitHub's documented workflow paths, asserted against the fake `gh` in `scripts/test/protect-check.mjs`.
+
+## Review
+
+### Findings
+
+### Verification
+- Validation: clean on pass 2 at 91329f6c (fresh-context subagent). Pass 1 at 3666e8af had no blocking or actionable findings; its note on dynamic workflows was acted on in 91329f6c (see the Decision Log). Pass 2's notes (a doc sentence, design prose in this plan, and the contents-404 risk) were addressed in docs and in Risks after the pass.
+- Gates at 91329f6c: `scripts/test/protect-check.mjs`, `doctor-protection-check.mjs`, `github-setup-check.mjs`, `github-identity-status-check.mjs`, `repository-agent-identity-check.mjs` exit 0; `scripts/test/portal-ui/run.mjs branch-protection.spec.mjs` 10/10; `npm run check:prose` 5/5; pre-push doctor 105 checks passed.
+- Live read-only `roborepo protect --check --json` (worktree code) on kirinmurphy/roborepo-alpha: `protected`, `checksSource: pull-requests`, `checksReason: null`. GitHub answered 404 for a missing contents folder, as the client expects.
