@@ -159,12 +159,13 @@ The contents endpoint is not an Actions endpoint, so with Actions turned off it 
 The folder read needs the default branch, and the run read needs the folder's answer, so the two
 run in order inside the `pullRequestCheckJobs` wrapper in `protection.mjs`. That wrapper still runs
 beside the ruleset and classic-protection reads in `readSnapshot`, which passes `defaultBranch` to
-it. The wrapper returns one value the snapshot stores:
+it. The wrapper returns one value, which replaces the snapshot's `foundChecks` field with
+`checks`; `assessProtection` reads `snapshot.checks` and passes it to `chooseRequiredChecks`:
 
-| Field | Meaning |
+| Field of `checks` | Meaning |
 | --- | --- |
 | `workflowFiles` | The folder's workflow paths (`[]` when there are none) |
-| `jobs` | The job names read from runs, or `null` when no run was found |
+| `jobs` | The job names read from runs, or `null` when no successful run had a passing job |
 | `actionsOff` | `true` when an Actions endpoint answered 404 |
 
 With no workflow files the wrapper skips the run read. Otherwise `client.pullRequestCheckJobs`
@@ -180,7 +181,7 @@ whose conclusion is `success`.
 flowchart TD
   W{Workflow files on<br/>the default branch?} -- folder read failed --> U[unavailable<br/>nothing written]
   W -- none --> N1[No status rule<br/>checksSource: none<br/>reason: no-workflows]
-  W -- some --> R{Successful pull-request<br/>run for any of them?}
+  W -- some --> R{A passing job in a newest<br/>successful pull-request run?}
   R -- yes --> P[Their job names<br/>checksSource: pull-requests]
   R -- no --> K{Managed merge ruleset<br/>requires checks?}
   K -- yes --> KE[Keep them<br/>checksSource: kept<br/>reason: no-runs or actions-off]
@@ -188,15 +189,16 @@ flowchart TD
 ```
 
 The report gains `checksReason`, one of `no-workflows`, `no-runs`, or `actions-off`, null when the
-list came from runs. The CLI line and the portal panel word each case:
+list came from runs. `no-runs` covers both no successful pull-request run and a successful run
+whose jobs were all skipped: either way there is no passing job to read a name from. The CLI line and the portal panel word each case:
 
 | Source and reason | Line |
 | --- | --- |
 | `pull-requests` | `Required CI checks: build, lint` |
-| `kept`, `no-runs` | `Required CI checks: test (3.9) (kept from roborepo-main-merge: the default branch still has workflows, but none has a successful pull-request run to read job names from).` |
+| `kept`, `no-runs` | `Required CI checks: test (3.9) (kept from roborepo-main-merge: the default branch still has workflows, but none has a successful pull-request run with a passing job to read job names from).` |
 | `kept`, `actions-off` | Same, ending `GitHub Actions is turned off for this repo).` |
 | `none`, `no-workflows` | `Required CI checks: none. The default branch has no workflows in .github/workflows, so merges are not held for CI.` |
-| `none`, `no-runs` | `Required CI checks: none yet. No workflow has a successful pull-request run to read job names from; run roborepo protect again after the first one.` |
+| `none`, `no-runs` | `Required CI checks: none yet. No workflow has a successful pull-request run with a passing job to read job names from; run roborepo protect again after the first one.` |
 | `none`, `actions-off` | `Required CI checks: none. GitHub Actions is turned off for this repo, so merges are not held for CI.` |
 
 With research-bots after PR #2 merges, the folder read returns 404 (`archive/v1/` is outside it),
@@ -243,9 +245,13 @@ so no lifecycle cleanup is needed; its prose stays as the record of the earlier 
       `workflowFiles` state (default: every workflow's path), 404 when it is empty; add failure
       modes `workflows-rate-limited` (403 with a rate-limit message) and `workflows-error` (502).
       Document them in the header comment.
+- [ ] Update the existing `kept` cases. The `{ runs: [] }` case in `scripts/test/protect-check.mjs`
+      and in `scripts/test/portal-ui/branch-protection.spec.mjs` now has no workflow files under the
+      fake's defaults and would read `no-workflows`: give it a `workflowFiles` entry so it keeps
+      testing `kept`. The `actions-off` and all-skipped cases in `protect-check.mjs` keep their
+      workflow files and need only `checksReason` assertions. Assert the new wording in each.
 - [ ] Add the tests listed under Validation to `scripts/test/protect-check.mjs`.
-- [ ] Update the kept wording in `scripts/test/portal-ui/branch-protection.spec.mjs`, and add a
-      case for one `none` reason.
+- [ ] Add a portal spec case for one `none` reason.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
@@ -263,15 +269,18 @@ so no lifecycle cleanup is needed; its prose stays as the record of the earlier 
 - The default branch has workflows, no runs, and no managed ruleset: `none`, `no-runs`, and the
   CLI line says to run `protect` again after the first run.
 - The folder read answers 403 rate limit or 502: `unavailable`, nothing written.
+- A successful run whose jobs were all skipped, with a managed ruleset that has checks: `kept`,
+  `no-runs` (the existing all-skipped case, with its expectation extended).
 - The existing tests for busy workflows, large matrices, push-only workflows, and failed or
-  cancelled runs being passed over still pass.
+  cancelled runs being passed over still pass unchanged.
 
 Also run `scripts/test/doctor-protection-check.mjs` and the portal spec, then the repo's health
 check, because the report shape is shared by the CLI, doctor, setup, and the portal.
 
 Live read, no writes: from the worktree, `node scripts/cli/protect.mjs --check --json` (or
 `roborepo protect --check --json` run from the worktree's code) in this repo reads the folder from
-GitHub, reports `checksSource: "pull-requests"`, and lists no job from `ci-parallel-probe.yml`.
+GitHub and reports `checksSource: "pull-requests"` with `checksReason: null`, a field only the new
+code produces, so the contents endpoint answered as the design expects.
 
 ## Documentation impact
 
