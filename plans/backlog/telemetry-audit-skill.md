@@ -67,7 +67,9 @@ The seven action kinds, from `ACTION_KINDS` in `scripts/cli/telemetry-schemas/ma
 The Settings page's **Enable token tracking** button enables the `telemetry` package
 (`globals/packages/telemetry/package.config.json`, category `monitoring`). It posts to
 `/api/config/packages`, which calls `mutatePackage` in `scripts/cli/config-mutate.mjs`; the Packages
-page and `roborepo telemetry enable`/`disable` reach the same function. That package holds the capture hooks, the telemetry service, and the
+page and `roborepo telemetry enable`/`disable` reach the same function. `mutatePackage`, `roborepo
+package enable`/`disable` and bulk changes all end in `enablePackage` and `disablePackage` in
+`scripts/cli/packages.mjs`. That package holds the capture hooks, the telemetry service, and the
 `telemetry-marker` skill. Packages can declare `requires`: enabling a package enables what it
 requires, and a required package that is not itself a selected root turns off with it
 (`disablePackage` in `scripts/cli/packages.mjs`).
@@ -105,7 +107,7 @@ flowchart TD
   C -- yes: reports --> D["Since last audit: sessions, tokens; tried changes and their verdicts"]
   D -- explains --> E["Top todo actions"]
   E -- asks --> F{User picks one to act on?}
-  F -- no --> R
+  F -- no: records the run --> R
   F -- yes: applies --> G{Plan or No Plan rule}
   G -- no plan: fixes --> H["Quick change"]
   G -- plan: writes --> I["/plan-write, with a post-merge check to mark it tried"]
@@ -118,11 +120,10 @@ flowchart TD
 
 The skill reads one JSON document and writes a short report in chat:
 
-1. **Since the last audit.** New sessions and tokens since then. Then, for each action with an
-   `attempt`, its current verdict in one line and what it means: collecting (how many sessions
-   to go), worked (keep it), no clear change (revert or try something else), got worse (revert),
-   can't judge (why, from the verdict's detail). A verdict repeats across audits until a new
-   attempt replaces it.
+1. **Since the last audit.** New sessions and tokens since then. Then, for each action whose
+   `attempt` has a final verdict, that verdict in one line and what it means: worked (keep it),
+   no clear change (revert or try something else), got worse (revert), can't judge
+   (why, from the verdict's detail). A verdict repeats across audits until a new attempt replaces it.
 2. **Top problems.** The `todo` actions, largest `tokens_at_stake` first, at most three. For each:
    - what is wrong: the action's `problem`;
    - why it happens: the concept behind the behavior, from the skill's concepts reference (below);
@@ -218,13 +219,14 @@ The user's rules, and how each is met:
 
 | Rule | Mechanism |
 | --- | --- |
-| Turning telemetry on turns the audit on; off turns it off | `mutatePackage("telemetry", true)` also enables `telemetry-audit`. `mutatePackage("telemetry", false)` passes `cascade: true`, which already turns off the selected packages that require telemetry |
+| Turning telemetry on turns the audit on; off turns it off | Enabling `telemetry` also enables `telemetry-audit`. Disabling `telemetry` always cascades, which already turns off the selected packages that require it |
 | Turning the audit on turns telemetry on when it is off | The `telemetry-audit` package declares `requires: ["telemetry"]` |
-| With telemetry on, turning the audit off leaves telemetry on | `mutatePackage("telemetry-audit", true)` also selects `telemetry` as a root. With `requires` alone, telemetry would be on only as a dependency and would turn off with the audit |
+| With telemetry on, turning the audit off leaves telemetry on | Enabling `telemetry-audit` also selects `telemetry` as a root. With `requires` alone, telemetry would be on only as a dependency and would turn off with the audit |
 | The audit shows under system packages, category Monitoring | `presentation.category: "monitoring"`, ordered after `telemetry` |
 
-Both special cases live in `mutatePackage`, where the Settings toggle, the Packages page and the
-telemetry commands meet, so every path follows the same rules. No other package needs this yet, so
+Both special cases live in `enablePackage` and `disablePackage`, which every path reaches (the
+Settings toggle, the Packages page, `roborepo package`, `roborepo telemetry` and bulk changes), so
+every path follows the same rules. No other package needs this yet, so
 it stays a special case rather than a new manifest field.
 
 The new package is `globals/packages/telemetry-audit/`, holding one skill, `telemetry-audit`, with
@@ -238,7 +240,7 @@ The new package is `globals/packages/telemetry-audit/`, holding one skill, `tele
 | Package manifest | `globals/packages/telemetry-audit/package.config.json` |
 | JSON report, flag parsing, `--action-kind` | `scripts/cli/telemetry.mjs` |
 | Action lookup by kind, `since_last_audit` | `scripts/cli/telemetry-insights.mjs` (pure functions over the report and markers) |
-| Coupled enable and disable | `mutatePackage` in `scripts/cli/config-mutate.mjs` |
+| Coupled enable and disable | `enablePackage` and `disablePackage` in `scripts/cli/packages.mjs` |
 
 ## Implementation checklist
 
@@ -250,7 +252,7 @@ The new package is `globals/packages/telemetry-audit/`, holding one skill, `tele
 - [ ] Compute `since_last_audit` from the latest `telemetry-audit` note marker.
 - [ ] Add the `telemetry-audit` package and its skill, with `references/concepts.md` covering every
       action kind.
-- [ ] Couple the two packages in `mutatePackage`: telemetry on enables the audit, telemetry off
+- [ ] Couple the two packages in `enablePackage` and `disablePackage`: telemetry on enables the audit, telemetry off
       cascades, the audit on selects telemetry as a root.
 - [ ] Update the docs listed under Documentation impact.
 
@@ -265,7 +267,7 @@ The new package is `globals/packages/telemetry-audit/`, holding one skill, `tele
 | A marker from the command line gives the action a verdict, as a Tokens page marker does | `telemetry-marker-cli-check` asserting `attachActionStatus` sets `attempt` |
 | Every action kind has a concepts entry | A check that compares `ACTION_KINDS` with the headings in `references/concepts.md` |
 | The package and skill are valid and listed under Monitoring | `package-catalog-check`, `skill-structure-check`, `skill-trigger-fixtures-check` |
-| The four switching rules hold | Extend `scripts/test/package-lifecycle-check.mjs`: enable and disable both packages in each order |
+| The four switching rules hold | Extend `scripts/test/package-lifecycle-check.mjs`: enable and disable both packages in each order, through `roborepo package` and through `mutatePackage` |
 | The Settings toggle turns both on and off | Extend the Settings tests in `scripts/test/portal-ui/portal-ui.spec.mjs` |
 
 The quality of the audit's explanations is judged by a person; it goes under `## Not tested` during
@@ -303,7 +305,7 @@ implementation if no fixture run settles it.
 - An audit shows each tried change's current verdict rather than only verdicts new since the last
   audit, so no list of reported changes is stored. (User's choice.)
 - `--since` and `--group` are refused rather than left silently ignored; no caller uses them.
-- The package coupling is a special case in `mutatePackage`, not a new manifest field, because no
+- The package coupling is a special case in `enablePackage` and `disablePackage`, not a new manifest field, because no
   other package needs it.
 
 ## Possible follow-ups
