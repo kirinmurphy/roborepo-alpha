@@ -428,6 +428,10 @@ export function revisionCacheDir(sourceId, revision) {
   return path.join(cacheDir, sourceId, revision);
 }
 
+// Builds in progress wait here, outside every source's own cache folder, so pruning one source's
+// cache never removes a build another process has under way. A source id never starts with a dot.
+const stagingDir = path.join(cacheDir, ".staging");
+
 // The last good listing of a git source, or null when it was never refreshed.
 export function readGitCatalog(sourceId) {
   try {
@@ -448,7 +452,10 @@ export function readGitCatalog(sourceId) {
 // With `stage`, nothing is published: the build waits beside the cache and the result carries
 // `publish()` and `discard()`. Adding a source stages its listing, so an add that is then refused
 // (another add took the id meanwhile) never replaces the listing of the source that won.
-export function refreshGitSource(record, { revision = null, validate = null, stage = false } = {}) {
+//
+// Without `stage`, `commit(publish)` runs the publication: a caller passes one that takes the package
+// lock and checks the source is still the same repo, since the fetch ran without the lock.
+export function refreshGitSource(record, { revision = null, validate = null, stage = false, commit = (publish) => publish() } = {}) {
   let target = revision;
   if (!target && record.trust === "trusted") {
     target = trustedEntryFor(record.url)?.commit || null;
@@ -479,7 +486,7 @@ export function refreshGitSource(record, { revision = null, validate = null, sta
     };
   }
   try {
-    publishGitRevision(record, built);
+    commit(() => publishGitRevision(record, built));
   } finally {
     discard();
   }
@@ -490,7 +497,7 @@ export function refreshGitSource(record, { revision = null, validate = null, sta
 // and the catalog that describes it. A failed build leaves nothing behind.
 function buildGitRevision(record, target, validate) {
   const revisionDir = revisionCacheDir(record.id, target);
-  const building = `${revisionDir}.building-${process.pid}-${Date.now()}`;
+  const building = path.join(stagingDir, `${record.id}-${target}-${process.pid}-${Date.now()}`);
   try {
     const tree = path.join(building, "tree");
     fetchCommit(record.url, target, tree);
@@ -551,7 +558,8 @@ export function forgetGitSourceCache(sourceId) {
 function gitSource(record) {
   const entries = () => {
     const catalog = readGitCatalog(record.id);
-    if (!catalog) return [];
+    // A catalog built for another repo that once had this id is not this source's listing.
+    if (!catalog || catalog.url !== record.url) return [];
     // A listing whose cached files were deleted offers nothing until the next refresh, rather than
     // breaking every listing of every source.
     return catalog.packages.flatMap((item) => {

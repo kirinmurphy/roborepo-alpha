@@ -88,6 +88,14 @@ const lock = () => {
   return JSON.parse(text).packages;
 };
 const sourcesFile = path.join(roots.stateRoot, "package-sources.json");
+// Waits until a build for `sourceId` is staged, which means its fetch has started.
+async function waitForStagedBuild(sourceId, deadline, message) {
+  const staging = path.join(roots.stateRoot, "packages", "cache", ".staging");
+  while (!(fs.existsSync(staging) && fs.readdirSync(staging).some((name) => name.startsWith(`${sourceId}-`)))) {
+    assert.ok(Date.now() < deadline, message);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 
 try {
   // ---------------------------------------------------------------------------------------------
@@ -530,11 +538,7 @@ exec "${realGit}" "$@"
     const slowDone = new Promise((resolve) => slow.on("close", resolve));
     // The loser is past its first duplicate check once it is waiting at the gate.
     const deadline = Date.now() + 20_000;
-    const raceCache = path.join(roots.stateRoot, "packages", "cache", "race");
-    while (!(fs.existsSync(raceCache) && fs.readdirSync(raceCache).length)) {
-      assert.ok(Date.now() < deadline, "the slow add reached its fetch");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    await waitForStagedBuild("race", deadline, "the slow add reached its fetch");
     json("package", "source", "add", winner.url, "--id", "race");
     fs.writeFileSync(gate, "");
     const slowStatus = await slowDone;
@@ -544,6 +548,52 @@ exec "${realGit}" "$@"
     assert.equal(listing.location, winner.url);
     assert.deepEqual(listing.packages, ["race-won"]);
     ok("package", "source", "remove", "race");
+  }
+
+  // A refresh whose source is removed, and its id given to another repo, while the fetch runs
+  // publishes nothing: the listing stays the new repo's, and that repo's cache survives the prune.
+  {
+    const before = makeRepo("swap-before", { "skills/swap-old/SKILL.md": skill("swap-old", "The removed repo.") });
+    const after = makeRepo("swap-after", { "skills/swap-new/SKILL.md": skill("swap-new", "The repo that took the id.") });
+    ok("package", "source", "add", before.url, "--id", "swap");
+    before.commit({ "skills/swap-old/SKILL.md": skill("swap-old", "A newer revision to fetch.") });
+    const slowBin = path.join(roots.tmp, "swap-git");
+    const gate = path.join(roots.tmp, "swap-git-gate");
+    fs.mkdirSync(slowBin, { recursive: true });
+    const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    fs.writeFileSync(path.join(slowBin, "git"), `#!/bin/sh
+case "$*" in *fetch*swap-before*) while [ ! -e "${gate}" ]; do sleep 0.05; done ;; esac
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+    const slow = spawn(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "package", "source", "refresh", "swap"], { env: { ...roots.env, PATH: `${slowBin}${path.delimiter}${process.env.PATH}` } });
+    let slowOutput = "";
+    slow.stdout.on("data", (chunk) => { slowOutput += chunk; });
+    slow.stderr.on("data", (chunk) => { slowOutput += chunk; });
+    const slowDone = new Promise((resolve) => slow.on("close", resolve));
+    await waitForStagedBuild("swap", Date.now() + 20_000, "the slow refresh reached its fetch");
+    ok("package", "source", "remove", "swap");
+    ok("package", "source", "add", after.url, "--id", "swap");
+    fs.writeFileSync(gate, "");
+    assert.notEqual(await slowDone, 0, `the stale refresh is refused\n${slowOutput}`);
+    assert.match(slowOutput, /was removed or changed during the refresh/);
+    const listing = json("package", "source", "info", "swap");
+    assert.equal(listing.location, after.url);
+    assert.deepEqual(listing.packages, ["swap-new"]);
+    ok("package", "source", "remove", "swap");
+  }
+
+  // A stale catalog left under an id now used by another repo lists nothing for it.
+  {
+    const first = makeRepo("stale-first", { "skills/stale-one/SKILL.md": skill("stale-one", "First repo.") });
+    const second = makeRepo("stale-second", { "skills/stale-two/SKILL.md": skill("stale-two", "Second repo.") });
+    ok("package", "source", "add", first.url, "--id", "stale");
+    const catalogFile = path.join(roots.stateRoot, "packages", "catalogs", "stale.json");
+    const firstCatalog = fs.readFileSync(catalogFile, "utf8");
+    ok("package", "source", "remove", "stale");
+    ok("package", "source", "add", second.url, "--id", "stale");
+    fs.writeFileSync(catalogFile, firstCatalog);
+    assert.deepEqual(json("package", "source", "info", "stale").packages, []);
+    ok("package", "source", "remove", "stale");
   }
 
   const fakeBin = path.join(roots.tmp, "hanging-git");
