@@ -68,7 +68,6 @@ hr.banner-break { border: none; border-top: 1px solid var(--line); margin: var(-
 .invest-body { padding: var(--space-md); display: grid; gap: var(--space-sm); max-height: 500px;
   overflow-y: auto; }
 
-#invest-sections { display: grid; gap: var(--space-md); }
 
 /* ── Item rows (shared by spikes, loops, reads, etc.) ── */
 .item-row { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-sm);
@@ -126,15 +125,7 @@ hr.banner-break { border: none; border-top: 1px solid var(--line); margin: var(-
   body:has(#tokenscontent) .portal-header nav a { padding: .25rem .65rem; }
 }
 
-/* ── Full data drawer ── */
-.fulldata { border-top: 1px solid var(--line); padding-top: var(--space-lg); opacity: .72; }
-.fulldata > summary { cursor: pointer; list-style: none; font-size: var(--text-2xs);
-  color: var(--dim); text-transform: uppercase; letter-spacing: .08em; font-weight: 600;
-  padding: var(--space-xs) 0; }
-.fulldata > summary::-webkit-details-marker { display: none; }
-.fulldata > summary::before { content: "▸ "; color: var(--accent); }
-.fulldata[open] > summary::before { content: "▾ "; }
-.fulldata > summary:hover { color: var(--ink); }
+/* ── The tables at the end of All data ── */
 .fulldata-content { display: grid; gap: var(--space-md); padding-top: var(--space-sm); }
 .raw-table { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   padding: var(--space-md); }
@@ -235,7 +226,8 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .startup-inventory { display: grid; gap: var(--space-xs); }
 .startup-inventory p { margin: 0; font-size: var(--text-2xs); color: var(--dim); line-height: 1.45; }
 .startup-inventory-rows { list-style: none; margin: 0; padding: 0; display: grid; }
-.startup-inventory-rows li { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-3xs) 0; font-size: var(--text-xs); }
+.startup-inventory-rows li { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-3xs) 0; font-size: var(--text-xs); border-top: 1px dotted var(--line); }
+.startup-inventory-rows li:first-child { border-top: none; }
 .startup-inventory-rows a { flex: 1 1 auto; min-width: 0; color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
 .startup-inventory-rows .num { width: 3.4em; text-align: right; }
 .startup-inventory-rows a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -294,7 +286,7 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .spike-head strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 .spike-split { display: flex; height: 6px; border-radius: 3px; overflow: hidden; max-width: 320px; background: var(--raised); }
 .spike-makeup { margin: 0; font-size: var(--text-xs); color: var(--ink); line-height: 1.4; }
-.spike-open { justify-self: start; font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
+.spike-open { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
 
 /* ── Recorded changes: before and after, as two bars ── */
 .change-bars { display: inline-flex; align-items: flex-end; gap: var(--space-3xs); height: 22px; flex: none; }
@@ -305,76 +297,45 @@ dialog#tokenssession-modal .modal-head portal-close-button { position: absolute;
 .condition-change-verdict.worse .change-bars [data-after] { background: var(--danger); }
 .condition-change-verdict:not(.worked):not(.worse) .change-bars [data-after] { background: var(--accent); }
 
-/* ── The list of changes: To do and Trying rows, then one line of symbols for the rest ── */
-.changes-top { display: grid; gap: var(--space-2xs); }
-.change-list { min-width: 0; display: grid; gap: var(--space-md); }
+/* ── The list: one card per problem, all the same shape, then one quiet line ── */
+.changes-top { display: flex; align-items: baseline; gap: var(--space-xs); }
+.changes-top .t2-meta { margin-bottom: 0; }
+.change-list { min-width: 0; display: grid; gap: var(--space-sm); margin-top: var(--space-md); }
 .change-empty { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--ok); }
-.change-group { display: grid; gap: var(--space-2xs); }
-.change-group-title { margin: 0; font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
-.change-row { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-.change-row > summary { list-style: none; display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-md); cursor: pointer; }
-.change-row > summary::-webkit-details-marker { display: none; }
-.change-row > summary .chev { color: var(--dim); transition: transform .12s; flex: none; }
-.change-row[open] > summary .chev { transform: rotate(90deg); }
-.change-title { font-size: var(--text-md); font-weight: 600; color: var(--ink); flex: 1 1 auto; min-width: 0; }
-/* A bar: a dim track, filled in proportion; used for a row's share and for session and package sizes. */
-.change-bar { display: inline-block; width: 96px; height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; flex: none; }
-.change-bar > [data-fill] { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
-.change-share { display: inline-flex; align-items: center; gap: var(--space-2xs); flex: none; }
-.change-percent { width: 3.2em; text-align: right; font-size: var(--text-xs); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-.change-tokens { width: 4.2em; text-align: right; font-size: var(--text-2xs); color: var(--dim); font-variant-numeric: tabular-nums; flex: none; }
-.change-row[data-action-status="trying"] .change-share [data-fill] { background: var(--dim); }
-/* A verdict badge: a colored symbol and a short figure; the full label is its tooltip. */
-.change-status { font-size: var(--text-2xs); color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums;
-  border: 1px solid var(--line); border-radius: 999px; padding: 0 var(--space-xs); }
-.change-status[hidden] { display: none; }
-.change-status.worked, .change-verdict.worked strong { color: var(--ok); }
-.change-status.worse, .change-verdict.worse strong { color: var(--danger); }
-.change-status.collecting { color: var(--accent); }
-.change-status.error { color: var(--danger); border-color: var(--danger); white-space: normal; }
-.change-row button { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none;
+.issue-card { min-width: 0; display: grid; gap: var(--space-xs); padding: var(--space-md); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.issue-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); }
+.issue-problem { margin: 0; font-size: var(--text-md); font-weight: 650; color: var(--ink); line-height: 1.3; }
+.issue-size { flex: none; font-size: var(--text-xs); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.issue-fix { margin: 0; font-size: var(--text-xs); line-height: 1.45; color: var(--ink); }
+.issue-fix strong { color: var(--accent); }
+.issue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.issue-actions > button { font: inherit; font-size: var(--text-2xs); color: var(--accent); background: none;
   border: 1px solid var(--line); border-radius: 6px; padding: var(--space-3xs) var(--space-sm); cursor: pointer; white-space: nowrap; }
-.change-row button:hover:not(:disabled) { border-color: var(--accent); }
-.change-row button:disabled { color: var(--dim); cursor: not-allowed; }
-@media (max-width: 760px) {
-  .change-row > summary { flex-wrap: wrap; }
-  .change-title { flex-basis: 70%; }
-}
-.change-detail { min-width: 0; display: grid; gap: var(--space-sm); padding: var(--space-2xs) var(--space-md) var(--space-sm) calc(var(--space-md) + 1.25em); }
-/* Grid children default to their content's width; a long session title must not set it. */
-.change-detail > * { min-width: 0; }
-.change-detail p { margin: 0; font-size: var(--text-xs); line-height: 1.45; color: var(--dim); }
-/* The fix steps are the row's main content: full ink, numbered. */
-.change-steps { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-2xs); font-size: var(--text-xs); line-height: 1.45; color: var(--ink); }
-.change-steps li::marker { color: var(--accent); font-weight: 700; }
-.change-sessions[hidden], .change-inventory[hidden], .change-verdict[hidden] { display: none; }
-.change-source { font-size: var(--text-2xs); color: var(--dim); line-height: 1.45; }
-.change-source > summary { list-style: none; display: flex; gap: var(--space-2xs); cursor: pointer; }
-.change-source > summary::-webkit-details-marker { display: none; }
-.change-source > summary .chev { flex: none; transition: transform .12s; }
-.change-source[open] > summary .chev { transform: rotate(90deg); }
-.change-source.no-sessions > summary { cursor: default; }
-.change-source.no-sessions > summary .chev { visibility: hidden; }
-.change-sessions { min-width: 0; list-style: none; margin: var(--space-2xs) 0 0 1.1em; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.issue-actions > button:hover:not(:disabled) { border-color: var(--accent); }
+.issue-actions > button:disabled { color: var(--dim); cursor: not-allowed; }
+.issue-actions > .issue-hide { margin-left: auto; color: var(--dim); border-color: transparent; }
+.issue-status { font-size: var(--text-2xs); color: var(--dim); }
+.issue-status[hidden] { display: none; }
+.issue-status.collecting { color: var(--accent); }
+.issue-status.worked { color: var(--ok); }
+.issue-status.worse, .issue-status.error { color: var(--danger); }
+.issue-evidence { border-top: 1px solid var(--line); padding-top: var(--space-xs); }
+.issue-evidence > summary { cursor: pointer; width: fit-content; font-size: var(--text-2xs); color: var(--dim); }
+.issue-evidence > summary:hover { color: var(--ink); }
+.issue-evidence-body { min-width: 0; display: grid; gap: var(--space-sm); padding-top: var(--space-xs); }
+.issue-evidence-body > * { min-width: 0; }
+.issue-evidence-body p { margin: 0; font-size: var(--text-xs); line-height: 1.45; color: var(--dim); }
+.issue-sessions { min-width: 0; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 /* One line per session: a long first prompt is cut, never widening the page. */
-.change-row .change-session { display: flex; align-items: center; gap: var(--space-xs); width: 100%; min-width: 0; text-align: left; color: var(--ink); border-color: transparent; padding: var(--space-3xs) var(--space-2xs); }
+.issue-sessions .change-session { display: flex; gap: var(--space-xs); width: 100%; min-width: 0; text-align: left; font: inherit;
+  font-size: var(--text-2xs); color: var(--ink); background: none; border: none; padding: var(--space-3xs) 0; cursor: pointer; }
+.issue-sessions .change-session:hover [data-session-title] { color: var(--accent); }
 .change-session [data-session-title] { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.change-session .change-bar { width: 64px; }
 .change-session-date, .change-session-tokens { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
-.change-session-tokens { width: 3.4em; text-align: right; }
-.change-verdict { font-size: var(--text-xs); border-left: 3px solid var(--line); padding-left: var(--space-xs); }
-.change-verdict.worked { border-left-color: var(--ok); }
-.change-verdict.worse { border-left-color: var(--danger); }
-.change-row .change-hide { justify-self: start; color: var(--dim); border-color: transparent; padding-left: 0; }
-/* Checks that need nothing now: symbols with counts, closed; open, one chip per check. */
-.change-others { font-size: var(--text-2xs); color: var(--dim); }
-.change-others > summary { cursor: pointer; width: fit-content; }
-.change-chips { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin-top: var(--space-2xs); }
-.change-chip { border: 1px solid var(--line); border-radius: 999px; padding: 0 var(--space-xs); cursor: help; }
-.change-chip button { font: inherit; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
-.change-symbol { font-weight: 700; }
-.change-symbol.done { color: var(--ok); }
-.change-symbol.not_measured { color: var(--warn, var(--dim)); }
-.change-list-foot { display: flex; align-items: center; gap: var(--space-xs); }
+/* Every other check: one quiet line. */
+.change-quiet { margin: 0; font-size: var(--text-2xs); color: var(--dim); line-height: 1.5; }
+.change-quiet strong { font-weight: 600; }
+.change-quiet span[title]:not([title=""]) { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.change-quiet button { font: inherit; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
 .rate-limit-line { margin: 0; font-size: var(--text-xs); color: var(--dim); }
 .rate-limit-line[hidden] { display: none; }

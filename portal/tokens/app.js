@@ -15,9 +15,9 @@ import { sessionConditionLine, capturedSessionFindings } from "./conditions-cont
 import { createDocGuideModal } from "/portal/shared/doc-guide-modal.js";
 import { createTokensRepositoryScope, isRepositoryScopeUnavailable } from "./repository-scope.js";
 import { preserveViewState } from "./view-state.js";
-import { renderChangeList, readHidden } from "./change-list.js";
+import { renderChangeList, revealEvidence } from "./change-list.js";
 import { renderCompareSetups } from "./compare-setups.js";
-import { createExplore, revealExplorePanel } from "./explore.js";
+import { createExplore, buildFindings } from "./explore.js";
 import { buildAgentPrompt } from "./report-model.js";
 import { fmt, tokShort, esc } from "./token-format.js";
 
@@ -51,7 +51,7 @@ const conditionsView = createConditionsReport({
   getData: () => lastSessionData,
   onSaved: async () => { lastVersion = null; await load(); },
 });
-const explore = createExplore({ openSession: openSessionModal, getConfig: () => config });
+const explore = createExplore({ openSession: openSessionModal });
 // A scope change forgets the remembered version: two scopes can report the same one.
 const repositoryScope = createTokensRepositoryScope({
   onChange: () => { lastVersion = null; void load(!setupReady); },
@@ -246,21 +246,22 @@ async function load(force) {
   preserveViewState(document.getElementById("tokenscontent"), () => {
     renderMeta(data);
     renderRateLimit(data);
-    renderAgentPrompt(data, force);
-    renderList(data);
+    renderList(data, force);
     renderCompareSetups(data);
     conditionsView.render(data, setupReady);
     explore.render(data);
   });
 }
 
-// "Not for me" and "Show" repaint only the list, from the report already on the page.
-function renderList(data) {
+// "Not for me" and "Show" repaint only the list, from the report already on the page. `mock`
+// is whether the report is the demo one, which ignores the repo scope.
+function renderList(data, mock) {
   renderChangeList(data, {
-    config,
+    findings: buildFindings(data, config, openSessionModal),
     canRecord: setupReady,
     markTried: (action) => conditionsView.markTried(changeDraft(action, data)),
-    rerender: () => preserveViewState(document.getElementById("tokenscontent"), () => renderList(lastSessionData)),
+    promptFor: agentPrompt(data, mock),
+    rerender: () => preserveViewState(document.getElementById("tokenscontent"), () => renderList(lastSessionData, mock)),
   });
 }
 
@@ -278,20 +279,18 @@ function changeDraft(action, data) {
   };
 }
 
-// "Copy agent prompt", under the list: built from the same report fields as the list. On a scoped
-// page it is built when copied, beside the all-repos report fetched then, so a poll never fetches
-// that second report. The demo report ignores the scope, so its prompt does too.
-function renderAgentPrompt(data, mock) {
+// Each card's "Copy agent prompt": that card's problem, built from the same report fields as the
+// list. On a scoped page it is built when copied, beside the all-repos report fetched then, so a
+// poll never fetches that second report. The demo report ignores the scope, so its prompt does too.
+function agentPrompt(data, mock) {
   const installed = activePresentedHarnesses(config || {}).map((harness) => harness.displayName || harness.id);
   const names = installed.length ? installed : [...new Set((data.harnesses || []).filter(Boolean))];
   const harnessNames = names.length ? [formatHarnessList(names)] : [];
-  // The scope and the hidden actions are read at copy time: the selector may learn the repo's name
-  // after this render, and a row may be hidden after it.
-  document.getElementById("agent-prompt-copy").copySource = async () => {
+  // The scope is read at copy time: the selector may learn the repo's name after this render.
+  return (focus) => async () => {
     const scope = mock ? null : repositoryScope.promptScope(data);
-    const options = { hidden: readHidden() };
-    if (!scope) return buildAgentPrompt(data, harnessNames, null, options);
-    return buildAgentPrompt(data, harnessNames, { ...scope, overall: await portalGetJson("/api/data").catch(() => null) }, options);
+    if (!scope) return buildAgentPrompt(data, harnessNames, null, focus);
+    return buildAgentPrompt(data, harnessNames, { ...scope, overall: await portalGetJson("/api/data").catch(() => null) }, focus);
   };
 }
 
@@ -434,7 +433,7 @@ async function loadSessionIntoModal(sessionId, harness, finding, requestId) {
         <p class="sess-finding-jump">${f.section_key ? `<button type="button" class="sess-evidence-link" data-sec-key="${esc(f.section_key)}">see the evidence ↓</button>` : ""}</p>`;
       row.querySelector(".sess-evidence-link")?.addEventListener("click", () => {
         sessionModal.close();
-        revealExplorePanel(f.section_key, stickyHeaderOffset);
+        revealEvidence(f.section_key, stickyHeaderOffset);
       });
       whatHappened.appendChild(row);
     }

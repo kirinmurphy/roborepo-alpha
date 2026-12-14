@@ -25,7 +25,6 @@ for (const theme of ["light", "dark"]) {
     await page.goto("/tokens");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await openAllData(page);
-    await page.locator("#all-data .fulldata > summary").click();
     await expect(page.locator("#condition-report")).toBeVisible();
     await expect(page.locator("#condition-cards h3").first()).toBeVisible();
     const recent = page.getByText("Recent problem sessions", { exact: true });
@@ -134,7 +133,6 @@ test("condition signals lead to compact session evidence", async ({ page }) => {
   await expect(dialog).not.toBeVisible();
   // The full list is one scroll layer (the panel body), not a nested scroller.
   await openAllData(page);
-  await page.locator("#all-data .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const list = page.getByRole("region", { name: "Problem sessions" });
   expect(await list.evaluate((element) => getComputedStyle(element).overflowY)).toBe("visible");
@@ -185,7 +183,6 @@ test("a delayed session response cannot overwrite the next session", async ({ pa
   });
   await page.goto("/tokens");
   await openAllData(page);
-  await page.locator("#all-data .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   const actions = page.getByRole("region", { name: "Problem sessions" }).getByRole("button", { name: "Session details", exact: true });
   await actions.nth(0).click();

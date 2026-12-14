@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
-// The Tokens page on the demo report: a headline and a list of changes worth making, grouped by
-// status, with everything behind them in a collapsed "All data".
+// The Tokens page on the demo report: one card per problem, each the same shape, then one quiet
+// line for every other check, with everything behind them in a collapsed "All data".
 
 const HIDDEN_KEY = "roborepo.tokens.hidden-actions";
 
@@ -26,8 +26,8 @@ async function routeReadyDemo(page, { versioned = false, report = null } = {}) {
   return demo;
 }
 
-const row = (page, title) => page.locator("#change-list details.change-row").filter({ has: page.locator("[data-title]", { hasText: title }) });
-const group = (page, name) => page.locator("#change-list section.change-group").filter({ has: page.getByRole("heading", { name, exact: true, level: 2 }) });
+const list = (page) => page.locator("#change-list");
+const card = (page, problem) => page.locator("#change-list article.issue-card").filter({ has: page.locator("[data-problem]", { hasText: problem }) });
 
 // Clears the "Not for me" marks once per tab, so a reload inside a test keeps what the test hid.
 async function clearHidden(page) {
@@ -38,24 +38,37 @@ async function clearHidden(page) {
   }, HIDDEN_KEY);
 }
 
-test("the To do list is visible without scrolling, each row with its share bar, and All data starts closed", async ({ page }) => {
+async function copiedText(page) {
+  // The click returns before the copy finishes; wait until the clipboard holds a prompt.
+  let text = "";
+  await expect.poll(async () => (text = await page.evaluate(() => navigator.clipboard.readText()))).toContain("=== THE PROBLEM ===");
+  return text;
+}
+
+test("every card has the same shape: problem, size, fix, agent prompt, then closed evidence", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.stack || error.message));
   await page.setViewportSize({ width: 1280, height: 900 });
   await clearHidden(page);
   const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
-  const todo = demo.insights.filter((action) => action.status === "todo");
   await expect(page.locator("#tokensmeta")).toHaveText(/^\S+ tokens · .+ – .+\d+ sessions$/);
-  const todoGroup = group(page, "To do");
-  for (const action of todo) await expect(row(page, action.title)).toBeInViewport();
-  expect(await todoGroup.locator("[data-title]").allTextContents()).toEqual(todo.map((action) => action.title));
-  const top = row(page, todo[0].title);
-  await expect(top.locator("[data-percent]")).toHaveText(/^\d+%$/);
-  await expect(top.locator("summary [data-tokens]")).toHaveText(/^~\S+$/);
-  // The bar's fill is the action's share of all tokens.
-  const fill = await top.locator("[data-share] [data-fill]").evaluate((node) => node.style.width);
-  expect(Number.parseFloat(fill)).toBeCloseTo(todo[0].share * 100, 0);
+  const actions = [...demo.insights.filter((action) => action.status === "todo"), ...demo.insights.filter((action) => action.status === "trying")];
+  const problems = await list(page).locator("article.issue-card [data-problem]").allTextContents();
+  expect(problems.slice(0, actions.length)).toEqual(actions.map((action) => action.problem));
+  await expect(card(page, actions[0].problem)).toBeInViewport();
+  for (const action of actions) {
+    const shown = card(page, action.problem);
+    await expect(shown.locator("[data-size]")).toHaveText(/^\S+% of tokens · ~\S+$/);
+    await expect(shown.locator(".issue-fix")).toHaveText(`Fix: ${action.change}`);
+    await expect(shown.getByRole("button", { name: `Copy agent prompt: ${action.problem}` })).toBeVisible();
+    await expect(shown.locator("details.issue-evidence")).not.toHaveAttribute("open", "");
+  }
+  // Findings no action card covers are cards of the same shape, without a size.
+  const findings = list(page).locator("article.issue-card:not([data-action-kind])");
+  expect(await findings.count()).toBeGreaterThan(0);
+  await expect(findings.first().locator("[data-size]")).toHaveCount(0);
+  await expect(findings.first().locator(".issue-fix")).toHaveText(/^Fix: \S/);
   await expect(page.locator("#all-data")).not.toHaveAttribute("open", "");
   await expect(page.locator("#tokensbanner-stack")).toBeHidden();
   expect(errors).toEqual([]);
@@ -63,71 +76,66 @@ test("the To do list is visible without scrolling, each row with its share bar, 
 
 test("the demo report shows every status and every verdict word", async ({ page }) => {
   await clearHidden(page);
-  await routeReadyDemo(page);
+  const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
-  const list = page.locator("#change-list");
-  await expect(group(page, "To do")).toBeVisible();
-  // Trying shows sessions collected as a figure; the full label is the badge's tooltip.
-  const collecting = group(page, "Trying").locator(".change-status.collecting");
-  await expect(collecting).toHaveText("◔ 1/10");
-  await expect(collecting).toHaveAttribute("title", "Collecting: 1 of 10 sessions since the change");
-  // The checks that need nothing sit on one closed line of symbols and counts.
-  const others = list.locator("details.change-others");
-  await expect(others.locator("> summary")).toHaveText(/^✓ \d+ worked · ✓ \d+ fine · ○ \d+ not measured$/);
-  const chips = others.locator(".change-chip");
-  await expect(chips.first()).toBeHidden();
-  await others.locator("> summary").click();
-  for (const group of ["done", "checked", "not_measured"]) await expect(others.locator(`.change-chip[data-group="${group}"]`).first()).toBeVisible();
-  // A not-measured chip says why on hover.
-  await expect(others.locator('.change-chip[data-group="not_measured"]').first()).toHaveAttribute("title", /\S/);
-  // An action tried before is back in To do, with a badge for how the attempt went.
-  const tried = group(page, "To do").locator(".change-status.no_change");
-  await expect(tried).toHaveText(/^= \w+ \d+$/);
-  await expect(tried).toHaveAttribute("title", /Tried \w+ \d+: no clear change/);
+  const trying = demo.insights.find((action) => action.status === "trying");
+  await expect(card(page, trying.problem).locator(".issue-status.collecting")).toHaveText("Trying · Collecting: 1 of 10 sessions since the change");
+  await expect(card(page, trying.problem).getByRole("button", { name: /^Mark as tried/ })).toHaveCount(0);
+  // An action tried before is back in To do, saying how the attempt went.
+  await expect(list(page).locator(".issue-status.no_change")).toHaveText(/^Tried \w+ \d+: no clear change$/);
+  // Every other check is one quiet line; a not-measured one says why on hover.
+  const quiet = list(page).locator(".change-quiet");
+  // The demo's checked actions all have finding cards, so it has no "Fine" part.
+  for (const label of ["Worked:", "Not measured yet:"]) await expect(quiet).toContainText(label);
+  await expect(quiet).not.toContainText("Fine:");
+  const unmeasured = demo.insights.find((action) => action.status === "not_measured");
+  await expect(quiet.getByText(unmeasured.name, { exact: true })).toHaveAttribute("title", unmeasured.unmeasured_reason);
   await page.locator("#all-data > summary").click();
   const changes = page.locator("#condition-changes");
   for (const word of ["Worked", "No clear change", "Got worse", "Collecting", "Can't judge"]) await expect(changes).toContainText(word);
 });
 
-test("no heading renders for an empty group", async ({ page }) => {
+test("with nothing to fix the list says so", async ({ page }) => {
   const demo = await (await page.request.get("/api/tokens/mock")).json();
-  const only = { ...demo.insights.find((action) => action.status === "todo"), note: null, attempt: null };
-  const report = { ...demo, insights: [only], conditions: { ...demo.conditions, changes: [] } };
+  const report = { ...demo, spikes: [], loops: [], read_warnings: [], group_cost: [], insights: demo.insights.map((action) => ({ ...action, status: "checked", note: null, attempt: null })) };
   await clearHidden(page);
   await routeReadyDemo(page, { report });
+  await page.route("**/api/config", async (route) => {
+    const config = await (await route.fetch()).json();
+    for (const cost of Object.values(config.contextCost?.packages ?? {})) cost.activeStartupTokens = 0;
+    await route.fulfill({ json: config });
+  });
   await page.goto("/tokens");
-  await expect(group(page, "To do")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Trying", exact: true })).toHaveCount(0);
-  await expect(page.locator("#change-list details.change-others")).toHaveCount(0);
+  await expect(list(page).locator(".change-empty")).toHaveText("Nothing to fix right now.");
+  await expect(list(page).locator("article.issue-card")).toHaveCount(0);
 });
 
-test("with nothing to do the list says so", async ({ page }) => {
-  const demo = await (await page.request.get("/api/tokens/mock")).json();
-  const report = { ...demo, insights: demo.insights.map((action) => ({ ...action, status: "checked", note: null, attempt: null })) };
-  await clearHidden(page);
-  await routeReadyDemo(page, { report });
-  await page.goto("/tokens");
-  await expect(page.locator("#change-list .change-empty")).toHaveText("✓ Nothing to fix right now");
-  await expect(page.getByRole("heading", { name: "To do", exact: true })).toHaveCount(0);
-});
-
-test("an opened row shows the fix as steps, and the evidence line stays closed over its sessions", async ({ page }) => {
+test("a card's evidence opens to the numbers and the sessions behind it", async ({ page }) => {
   await clearHidden(page);
   const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
   const action = demo.insights.find((entry) => entry.status === "todo" && entry.sessions?.length);
-  const opened = row(page, action.title);
-  await opened.locator("summary [data-title]").click();
-  expect(action.steps.length).toBeGreaterThan(1);
-  await expect(opened.getByRole("list", { name: "How to fix it" }).locator("> li")).toHaveText(action.steps);
-  const source = opened.locator("details.change-source");
-  await expect(source.locator("> summary")).toHaveText(`▸${action.evidence}`);
-  await expect(source.locator(".change-session").first()).toBeHidden();
-  await source.locator("> summary").click();
-  await expect(source.locator(".change-session")).toHaveCount(action.sessions.length);
+  const evidence = card(page, action.problem).locator("details.issue-evidence");
+  await expect(evidence.locator(".change-session").first()).toBeHidden();
+  await evidence.locator("> summary").click();
+  await expect(evidence.locator(".issue-evidence-text").first()).toHaveText(action.evidence);
+  await expect(evidence.locator(".change-session")).toHaveCount(action.sessions.length);
 });
 
-test("mark as tried records the action and moves its row to Trying", async ({ page }) => {
+test("a card's prompt names that card's problem and fix, and no other card's", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await clearHidden(page);
+  const demo = await routeReadyDemo(page);
+  await page.goto("/tokens");
+  const [first, second] = demo.insights.filter((action) => action.status === "todo");
+  await card(page, second.problem).getByRole("button", { name: `Copy agent prompt: ${second.problem}` }).click();
+  const prompt = await copiedText(page);
+  expect(prompt).toContain(`Suggested fix: ${second.change}`);
+  for (const step of second.steps) expect(prompt).toContain(`  - ${step}`);
+  expect(prompt).not.toContain(first.problem);
+});
+
+test("mark as tried records the action and moves its card to Trying", async ({ page }) => {
   await clearHidden(page);
   const demo = await routeReadyDemo(page);
   const action = demo.insights.find((entry) => entry.status === "todo" && entry.metric);
@@ -144,11 +152,10 @@ test("mark as tried records the action and moves its row to Trying", async ({ pa
   });
   await page.goto("/tokens");
   // One click records it: no dialog to confirm.
-  await row(page, action.title).getByRole("button", { name: `Mark as tried: ${action.title}`, exact: true }).click();
+  await card(page, action.problem).getByRole("button", { name: `Mark as tried: ${action.problem}`, exact: true }).click();
   await expect(page.locator("#condition-change-dialog")).not.toBeVisible();
   expect(posted).toMatchObject({ type: "change", title: action.title, action_kind: action.kind, metric: action.metric });
-  await expect(group(page, "Trying").locator("[data-title]", { hasText: action.title })).toBeVisible();
-  await expect(group(page, "To do").locator("[data-title]", { hasText: action.title })).toHaveCount(0);
+  await expect(card(page, action.problem).locator(".issue-status")).toHaveText("Trying · Collecting: 0 of 10 sessions since the change");
 });
 
 test("a refused mark as tried says why and can be tried again", async ({ page }) => {
@@ -157,64 +164,39 @@ test("a refused mark as tried says why and can be tried again", async ({ page })
   const action = demo.insights.find((entry) => entry.status === "todo");
   await page.route("**/api/telemetry/markers", (route) => route.fulfill({ status: 400, json: { ok: false, error: "unknown marker action_kind: x" } }));
   await page.goto("/tokens");
-  const button = row(page, action.title).getByRole("button", { name: `Mark as tried: ${action.title}`, exact: true });
+  const button = card(page, action.problem).getByRole("button", { name: `Mark as tried: ${action.problem}`, exact: true });
   await button.click();
-  await expect(row(page, action.title)).toContainText("Could not record the change: unknown marker action_kind: x");
+  await expect(card(page, action.problem)).toContainText("Could not record the change: unknown marker action_kind: x");
   await expect(button).toBeEnabled();
 });
 
-test("an opened row stays open when a new report version arrives", async ({ page }) => {
+test("opened evidence stays open when a new report version arrives", async ({ page }) => {
   await clearHidden(page);
   const demo = await routeReadyDemo(page, { versioned: true });
   await page.goto("/tokens");
-  const title = demo.insights.find((action) => action.status === "todo").title;
-  const opened = row(page, title);
-  await opened.locator("summary [data-title]").click();
-  await expect(opened).toHaveAttribute("open", "");
+  const problem = demo.insights.find((action) => action.status === "todo").problem;
+  const evidence = card(page, problem).locator("details.issue-evidence");
+  await evidence.locator("> summary").click();
+  await expect(evidence).toHaveAttribute("open", "");
   // Tag the current element so the assertion below runs against the rebuilt one.
-  await opened.evaluate((node) => { node.dataset.beforePoll = ""; });
+  await evidence.evaluate((node) => { node.dataset.beforePoll = ""; });
   await expect(page.locator("#change-list details[data-before-poll]")).toHaveCount(0, { timeout: 8000 });
-  await expect(opened).toHaveAttribute("open", "");
+  await expect(evidence).toHaveAttribute("open", "");
 });
 
-test("not for me moves a row under Other checks, and Show brings it back", async ({ page }) => {
+test("not for me moves a card to the Hidden part of the quiet line, and Show brings it back", async ({ page }) => {
   await clearHidden(page);
   const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
   const action = demo.insights.find((entry) => entry.status === "todo");
-  await row(page, action.title).locator("summary [data-title]").click();
-  await page.getByRole("button", { name: `Not for me: ${action.title}`, exact: true }).click();
-  await expect(row(page, action.title)).toHaveCount(0);
-  const others = page.locator("#change-list details.change-others");
-  const hidden = others.locator('.change-chip[data-group="hidden"]');
-  await expect(others.locator("> summary")).toContainText("⊘ 1 hidden");
-  await expect(hidden).toHaveText(`⊘ ${action.name} Show`);
+  await page.getByRole("button", { name: `Not for me: ${action.problem}`, exact: true }).click();
+  await expect(card(page, action.problem)).toHaveCount(0);
+  const quiet = list(page).locator(".change-quiet");
+  await expect(quiet).toContainText(`Hidden: ${action.name} Show`);
   await page.reload();
-  await expect(hidden).toContainText(action.name);
-  await others.locator("> summary").click();
-  await hidden.getByRole("button", { name: `Show ${action.name}`, exact: true }).click();
-  await expect(row(page, action.title)).toHaveCount(1);
-  await expect(hidden).toHaveCount(0);
-});
-
-test("the copied prompt names the To do actions in order and leaves out a hidden one", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await clearHidden(page);
-  const demo = await routeReadyDemo(page);
-  await page.goto("/tokens");
-  const todo = demo.insights.filter((action) => action.status === "todo");
-  const [hiddenAction, ...shown] = todo;
-  await row(page, hiddenAction.title).locator("summary [data-title]").click();
-  await page.getByRole("button", { name: `Not for me: ${hiddenAction.title}`, exact: true }).click();
-  await page.getByRole("button", { name: "Copy agent prompt" }).click();
-  // The click returns before the copy finishes; wait until the clipboard holds the prompt.
-  let prompt = "";
-  await expect.poll(async () => (prompt = await page.evaluate(() => navigator.clipboard.readText()))).toContain("=== TO DO");
-  const positions = shown.map((action) => prompt.indexOf(action.title));
-  expect(positions.every((position) => position !== -1)).toBe(true);
-  expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  expect(prompt).not.toContain(hiddenAction.title);
-  expect(prompt).toContain("=== TRYING");
+  await quiet.getByRole("button", { name: `Show ${action.name}`, exact: true }).click();
+  await expect(card(page, action.problem)).toHaveCount(1);
+  await expect(quiet).not.toContainText("Hidden:");
 });
 
 test("the list names no harness when the report has no rate limit", async ({ page }) => {
@@ -225,15 +207,16 @@ test("the list names no harness when the report has no rate limit", async ({ pag
   const names = (config.harnesses ?? []).flatMap((harness) => [harness.id, harness.displayName]).filter(Boolean);
   expect(names.length).toBeGreaterThan(0);
   await page.goto("/tokens");
-  await expect(group(page, "To do")).toBeVisible();
-  for (const selector of [".changes-top", "#change-list"]) {
-    const text = await page.locator(selector).innerText();
+  await expect(list(page).locator("article.issue-card").first()).toBeVisible();
+  // Card text only: the evidence quotes session titles, which are the user's own words.
+  for (const selector of [".changes-top", "#change-list .issue-head", "#change-list .issue-fix", "#change-list .change-quiet"]) {
+    const text = (await page.locator(selector).allInnerTexts()).join("\n");
     for (const name of names) expect(text.toLowerCase()).not.toContain(name.toLowerCase());
   }
   await expect(page.locator("#rate-limit-line")).toBeHidden();
 });
 
-test("All data holds the recorded changes, the comparison cards and setups", async ({ page }) => {
+test("All data holds the recorded changes, the comparison cards, setups and tool cost, one level deep", async ({ page }) => {
   await page.goto("/tokens");
   const allData = page.locator("#all-data");
   await allData.locator("> summary").click();
@@ -242,25 +225,22 @@ test("All data holds the recorded changes, the comparison cards and setups", asy
   const cards = page.locator("#condition-cards");
   await expect(cards.getByRole("heading", { name: "Packages and skills", exact: true })).toHaveCount(1);
   await expect(cards.getByRole("heading", { name: "Configured packages", exact: true })).toHaveCount(0);
-
-  await allData.locator(".fulldata > summary").click();
   const table = page.locator("#compare-setups table");
   await expect(table.getByRole("columnheader", { name: "Tokens per tool call" })).toBeVisible();
   const thin = table.getByRole("row", { name: /claude-haiku-4-5/ });
   await expect(thin).toContainText("more evidence needed (1 of 10)");
   await expect(thin.locator("[data-median]")).toHaveText("—");
   await expect(page.getByRole("heading", { name: "Flagged tokens", exact: true })).toBeVisible();
+  await expect(page.locator("#explore-tool-cost .cost-table")).toBeVisible();
 });
 
-// Findings inside All data: every title is its recommendation, and the spikes finding explains each spike.
-test("All data leads each finding with its fix and explains each spike", async ({ page }) => {
+test("the spikes card explains each spike in its evidence", async ({ page }) => {
+  await clearHidden(page);
+  await routeReadyDemo(page);
   await page.goto("/tokens");
-  await page.locator("#all-data > summary").click();
-  const titles = await page.locator("#invest-sections .invest-title").allTextContents();
-  expect(titles.length).toBeGreaterThan(0);
-  for (const title of titles) expect(title).toMatch(/: \S/);
-  const spikes = page.locator('#invest-sections details[data-sec-key="spikes"]');
-  await spikes.locator("summary").click();
+  const spikes = list(page).locator('article.issue-card[data-finding-keys~="spikes"]');
+  await expect(spikes.locator("[data-problem]")).toHaveText(/spike|step/);
+  await spikes.locator("details.issue-evidence > summary").click();
   const first = spikes.locator(".spike-row").first();
   await expect(first).toContainText(/\+\S+ tokens in one step/);
   await expect(first.locator(".spike-split")).toBeVisible();
@@ -283,9 +263,10 @@ test("a repo's page copies a prompt for that repo beside all repos", async ({ pa
     return route.fulfill({ json: repo ? scoped : demo });
   });
   await page.goto(`/tokens?repo=${encodeURIComponent(listed.urlKey)}`);
-  await expect(page.locator("#change-list details.change-row").first()).toBeVisible();
+  const first = list(page).locator("article.issue-card").first();
+  await expect(first).toBeVisible();
   expect(allRepoFetches).toBe(0);
-  await page.getByRole("button", { name: "Copy agent prompt" }).click();
+  await first.getByRole("button", { name: /^Copy agent prompt/ }).click();
   await expect.poll(() => allRepoFetches).toBe(1);
   // The copy finishes after the all-repos fetch, so wait for the clipboard rather than read it once.
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`This report covers only my sessions in the repo ${listed.displayName}.`);
@@ -294,7 +275,7 @@ test("a repo's page copies a prompt for that repo beside all repos", async ({ pa
   expect(prompt).toContain(`Sessions: 3 in this repo, of ${demo.sessions.length} across all repos`);
 });
 
-test("the startup row lists packages largest first and links to the Agents page", async ({ page }) => {
+test("the startup card's evidence lists packages largest first and links to the Agents page", async ({ page }) => {
   // The demo setup: three packages that add startup context, and the rest adding none.
   const config = await (await page.request.get("/api/config")).json();
   const sizes = [900, 4200, 1700];
@@ -307,8 +288,8 @@ test("the startup row lists packages largest first and links to the Agents page"
   expect(expected).toHaveLength(3);
   await clearHidden(page);
   await page.goto("/tokens");
-  const startup = row(page, "Trim what loads every call");
-  await startup.locator("summary [data-title]").click();
+  const startup = list(page).locator('article.issue-card[data-action-kind="startup_context"]');
+  await startup.locator("details.issue-evidence > summary").click();
   const rows = startup.locator(".startup-inventory-rows li");
   await expect(rows).toHaveCount(expected.length);
   expect(await rows.locator("a").allTextContents()).toEqual(expected);

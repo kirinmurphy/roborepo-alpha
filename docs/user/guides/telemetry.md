@@ -1,8 +1,8 @@
 # Tokens page user guide
 
-The **Tokens** page (`/tokens`) is a list of changes worth making to how you use your agents, each
-sized by the tokens it could save and marked with where it stands. Everything behind the list sits
-in one collapsed **All data** section. This guide explains what each number means and how far it can
+The **Tokens** page (`/tokens`) is a list of problems in how you use your agents, one card each:
+what is wrong, how to fix it, a prompt to hand the fix to an agent, and the evidence. Everything
+behind the cards sits in one collapsed **All data** section. This guide explains what each number means and how far it can
 be trusted. The page's info icons open the matching section.
 
 ## Before you start
@@ -17,29 +17,28 @@ If the page asks you to turn on telemetry, enable it and run a session in an ins
 harness. Until the first capture arrives, the page may show a **simulated tracking report** built
 from sample data. Recording changes requires live telemetry.
 
-A typical visit: open the first row under **To do**, follow its steps, and select
-**Mark as tried**. The row moves to **Trying** while sessions after the change are collected, then
-to **Done** when it worked, or back to **To do** with a badge saying how the attempt went.
+A typical visit: read the first card, select **Copy agent prompt** and paste it into an agent
+session, make the change, and select **Mark as tried**. The card shows **Trying** while sessions after
+the change are collected, then leaves the list when it worked, or comes back with a note saying how
+the attempt went.
 
 ## The Tokens page
 
 The top line is the report's token total, its dates and its session count; hover the count for how
-many sessions have token data and how many events they hold. With nothing in **To do** or
-**Trying**, the list says "✓ Nothing to fix right now".
+many sessions have token data and how many events they hold. With no card to show, the list says
+"Nothing to fix right now."
 
-Every change the page knows is in exactly one group, and a group shows only when it has something
-in it. **To do** and **Trying** are rows. The other groups need nothing from you now, so they share
-one closed line of symbols and counts under the rows, such as "✓ 4 fine · ○ 1 not measured"; open
-it for one chip per check, and hover a chip for its detail:
+Every action the page knows has one status. **To do** and **Trying** actions are cards, largest
+first; the rest need nothing from you now, so they share one quiet line under the cards:
 
-| Group | An action is here when | Shown as |
+| Status | An action has it when | Shown as |
 | --- | --- | --- |
-| **Trying** | You marked it as tried and the change is still collecting sessions | A row with ◔ and the sessions collected, such as "◔ 4/10" |
-| **Not measured yet** | Its rule lacks the data it needs, such as a measurement added after your older sessions | ○, with the reason on hover |
-| **To do** | Its tokens at stake are 1% or more of the report's tokens | A row, largest first |
-| **Done** | It is below 1% and the last change you marked for it worked | Green ✓ "worked", with the change's date on hover |
-| **Checked, nothing to do** | It is below 1% | ✓ "fine" |
-| **Hidden** | You chose **Not for me** on it in this browser | ⊘, each with **Show** |
+| **Trying** | You marked it as tried and the change is still collecting sessions | A card saying, for example, "Trying · Collecting: 4 of 10 sessions since the change" |
+| **Not measured yet** | Its rule lacks the data it needs, such as a measurement added after your older sessions | Quiet line, with the reason on hover |
+| **To do** | Its tokens at stake are 1% or more of the report's tokens | A card |
+| **Done** | It is below 1% and the last change you marked for it worked | Quiet line, under **Worked**, with the change's date on hover |
+| **Checked, nothing to do** | It is below 1% | Quiet line, under **Fine** |
+| **Hidden** | You chose **Not for me** on it in this browser | Quiet line, each with **Show** |
 
 The groups are tested in that order, first match wins: an action still collecting sessions stays in
 **Trying** whatever its size. **Hidden** comes before all of them: a hidden action stays hidden
@@ -49,54 +48,46 @@ each time the report refreshes, so an action that grows back to 1% returns to **
 **Tokens at stake** is the tokens a change could plausibly remove. It is an upper estimate of what
 the pattern cost, not a promised saving.
 
-| Action | Tokens at stake | Judged by |
+| Card (the problem) | Tokens at stake | Judged by |
 | --- | --- | --- |
-| **Compact or hand off before each step gets expensive** | For each session that costs more per tool call than your typical (median) session: its tool calls times the amount above typical | Tokens per tool call |
-| **Trim what loads every call** | Each session's startup context multiplied by its model calls | Startup context |
-| **Bound large tool output** | The size of the spikes that followed a tool result measured as oversized | Spikes |
-| **Narrow large or repeated reads** | The tokens flagged for large or repeated document reads | Read warnings |
-| **Stop repeated commands** | The tokens spent on every repeat after the first, when a session ran the same command or read the same file 8 or more times in a row | Loops |
-| **Avoid redundant full-suite runs** | The tokens spent on full test-suite runs with no edit since the run before | Full-suite reruns without an edit |
-| **Reproduce a failure with a targeted test before rerunning the suite** | The tokens spent rerunning a full suite that failed again with the same failure | Full-suite reruns on an unchanged failure |
+| **Steps get expensive as sessions run long** | For each session that costs more per tool call than your typical (median) session: its tool calls times the amount above typical | Tokens per tool call |
+| **Startup context is re-read on every call** | Each session's startup context multiplied by its model calls | Startup context |
+| **Large tool output fills context** | The size of the spikes that followed a tool result measured as oversized | Spikes |
+| **Files are read whole or more than once** | The tokens flagged for large or repeated document reads | Read warnings |
+| **Commands repeat with the same result** | The tokens spent on every repeat after the first, when a session ran the same command or read the same file 8 or more times in a row | Loops |
+| **The full test suite reruns with no edit in between** | The tokens spent on full test-suite runs with no edit since the run before | Full-suite reruns without an edit |
+| **A failing test suite is rerun unchanged** | The tokens spent rerunning a full suite that failed again with the same failure | Full-suite reruns on an unchanged failure |
 
 A session whose tool-call count cannot be trusted is left out of the first action. The estimates can
 overlap, so do not add them together: the waste ledger counts a turn once among reads, repeated
 commands, test runs and failing reruns, but the first three actions are sized on their own. A
 failing rerun counts only after a full suite already failed earlier in the same session.
 
-### A row
+### A card
 
-A row is one line: the change to make, a bar and percentage for its share of all tokens, its tokens
-at stake, a badge for the last attempt, and **Mark as tried**. A badge is a symbol and a date, or in
-**Trying** the sessions collected; hover it for the full verdict:
+Every card has the same parts, top to bottom:
 
-| Symbol | Verdict |
-| --- | --- |
-| ◔ | Collecting sessions since the change |
-| ✓ (green) | Worked |
-| = | No clear change |
-| ▲ (red) | Got worse |
-| ? | Can't judge, with the reason on hover |
-
-An opened row reads top to bottom:
-
-- how the last attempt went, when you tried it before;
-- the fix, as numbered steps;
-- for **Trim what loads every call**, the five largest things that [load at startup](#what-loads-at-startup), each linking to the Agents page;
-- one closed line of evidence. Open it for the sessions behind it, largest first, at most five, each with a bar against the largest and opening [Session details](#session-details);
-- **Not for me**, which moves the action to **Hidden**. The mark is kept in this browser only.
+- **The problem**, and for an action its share of all tokens and its tokens at stake.
+- **Fix**: how to resolve it, in one sentence.
+- **Copy agent prompt**; for an action, **Mark as tried** and **Not for me**. A card in **Trying**
+  shows how many sessions it has collected instead of **Mark as tried**; one tried before says how
+  that went, such as "Tried Dec 3: no clear change".
+- **Evidence**, closed: the numbers behind the problem, the sessions behind it, largest first, at most
+  five, each opening [Session details](#session-details), and any [finding](#findings) about the
+  same action. The startup card lists [what loads at startup](#what-loads-at-startup), each linking
+  to the Agents page.
 
 **Mark as tried** records the change at once, with the action's title, the repo the page is showing,
-and what to watch. It records which action you tried, so the report can judge it: by the action's measure where it has one, otherwise by the problems it watches. A row returned to
-**To do** keeps its badge, such as "= Dec 3" for no clear change, and offers **Mark as tried** again.
-To change what was recorded, use **Edit** under [Recorded changes](#recorded-changes), which also
-says how each verdict is reached.
+and what to watch. It records which action you tried, so the report can judge it: by the action's
+measure where it has one, otherwise by the problems it watches. To change what was recorded, use
+**Edit** under [Recorded changes](#recorded-changes), which also says how each verdict is reached.
+**Not for me** hides the card in this browser only.
 
 ### Copy agent prompt
 
-**Copy agent prompt**, under the list, copies where your tokens go and the **To do** and **Trying**
-actions as text, and asks the agent what exactly to edit and how to check that it helped. Hidden
-actions are left out.
+**Copy agent prompt** copies that card's problem, evidence, fix and, for an action, the steps to take,
+then where your tokens go for context, and asks the agent what exactly to edit and how to check that
+it helped.
 
 With a repo selected in **Viewing**, the prompt covers that repo only. It names the repo, sets the
 repo's sessions, tokens, median session and re-read share beside the figures for all repos, and
@@ -108,9 +99,10 @@ change.
 
 ## All data
 
-Closed until you open it. It holds a provider's rate limit when your captures report one,
-[Recorded changes](#recorded-changes), the [comparison cards](#do-problems-follow-a-condition),
-[Findings](#findings), and **Full data** with every table behind them.
+Closed until you open it, with every part inside it shown at once: a provider's rate limit when your
+captures report one, [Recorded changes](#recorded-changes), the
+[comparison cards](#do-problems-follow-a-condition), tool cost by group, and every table behind the
+cards.
 
 ## Recorded changes
 
@@ -179,20 +171,20 @@ Keep in mind when reading cards:
 
 ## Findings
 
-Every finding's title is the recommendation, such as "Large command output is behind 4 of 6
-spikes: limit what it prints"; open it for the evidence. A pattern that recommends nothing is not
-shown.
+A finding is a pattern the report found beyond the ranked actions. It is a card of its own, in the
+same shape, without a size, **Mark as tried** or **Not for me**; a finding about an action that has
+a card joins that card's evidence instead. A pattern that recommends nothing is not shown.
 
-| Finding | Shown when | Inside |
+| Finding | Shown when | Evidence |
 | --- | --- | --- |
 | **Spikes** | The report has spikes | Each session's largest spike, explained (see [What a spike is](#what-a-spike-is)), with a link to open the session |
 | **Tool loops** | A command or file read repeated 8 or more times in a row | Each loop and its session |
 | **Document reads** | Large or repeated document reads were flagged | The reads, grouped by kind |
-| **A dominant tool group** | One tool group takes 40% or more of measured tool tokens. Below that the panel still shows, marked as nothing standing out | Each group's share, and its heaviest tools |
-| **Startup** | A package loads at startup and the **Trim what loads every call** row is not in **To do** or **Trying**, where it already shows the list | [What loads at startup](#what-loads-at-startup) |
+| **A dominant tool group** | One tool group takes 40% or more of measured tool tokens. Every group's figures are in All data either way | Each group's share, and its heaviest tools |
+| **Startup** | A package loads at startup | [What loads at startup](#what-loads-at-startup) |
 
-The spikes finding names a fix when most spikes share a measured cause; otherwise it says to open
-the largest. Three rules decide what the findings, and the actions built on them, count:
+The spikes card names a fix when most spikes share a measured cause; otherwise it says to open the
+largest. Three rules decide what the findings, and the actions built on them, count:
 
 - **A spike** is a turn that added far more tokens than your turns usually do. Its cause is named
   only when the tool result's size was recorded; otherwise the page does not guess from which tool
@@ -225,7 +217,7 @@ Loop and spike figures seen before these rules changed were computed differently
 tool used 8 times in a row, and a session with subagents could show false spikes. Expect both counts
 to drop; that is the correction, not lost data.
 
-**Full data**, at the bottom of All data, keeps every table: [Compare setups](#compare-setups),
+The rest of All data keeps every table: [Compare setups](#compare-setups),
 [Flagged tokens](#flagged-tokens), recent problem sessions,
 [What happened, in order](#what-happened-in-order), when problems happened, and the top lists,
 sessions and data quality.
@@ -255,7 +247,7 @@ What a session loads before any work, largest first.
 | Row | Source |
 | --- | --- |
 | **measured at start** | The median startup context from your own sessions. Use it as the total the estimates should roughly add up to. |
-| A package, a bar and `~` tokens | The estimate the **Agents** page shows for that package's rules and skill listings; the bar compares it with the largest. Select the row to open **Agents**, where the package can be turned off. |
+| A package and `~` tokens | The estimate the **Agents** page shows for that package's rules and skill listings. Select the row to open **Agents**, where the package can be turned off. |
 | **MCP servers** | Servers your sessions called. Their tool definitions load at startup too, but are not sized, so they are listed by name only. |
 
 ## Flagged tokens

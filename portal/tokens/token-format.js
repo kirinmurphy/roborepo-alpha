@@ -19,5 +19,11 @@ export function shareLabel(share) {
   return `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)}%`;
 }
 
+// A session's title is its first prompt, which can open with markup tags; the words read better
+// without them.
+export function readableTitle(text) {
+  return String(text ?? "").replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, " ").replace(/\s+/g, " ").trim();
+}
+
 export const esc = (s) => String(s == null ? "" : s).replace(
   /[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

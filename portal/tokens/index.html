@@ -39,16 +39,13 @@
         <!-- The token total, the period and the sessions it is drawn from. -->
         <header class="changes-top">
           <div id="tokensmeta" class="t2-meta"></div>
-        </header>
-        <!-- To do and Trying rows, then one quiet line of symbols for every other check: change-list.js. -->
-        <div id="change-list" class="change-list" aria-label="Changes worth making"></div>
-        <div class="change-list-foot">
-          <portal-copy-button id="agent-prompt-copy" label="Copy agent prompt" title="Copy a prompt that lists the To do and Trying changes"></portal-copy-button>
           <portal-info-icon data-doc-anchor="the-tokens-page" aria-label="About the Tokens page" title="About this page"></portal-info-icon>
-        </div>
-        <!-- Everything behind the list, closed until asked for. -->
+        </header>
+        <!-- One card per problem, then one quiet line for every other check: change-list.js. -->
+        <div id="change-list" class="change-list" aria-label="Problems worth fixing"></div>
+        <!-- Everything behind the cards, closed until asked for, one level deep. -->
         <details class="explore" id="all-data" data-sec-key="all-data">
-          <summary class="explore-summary"><span class="chev">▸</span><span class="explore-title">All data</span><span class="explore-framing" id="explore-framing">The tables, comparisons and recorded changes behind the list</span></summary>
+          <summary class="explore-summary"><span class="chev">▸</span><span class="explore-title">All data</span><span class="explore-framing">Recorded changes, comparisons and every table</span></summary>
           <div class="explore-body">
             <p id="rate-limit-line" class="rate-limit-line" hidden></p>
             <section class="explore-block" id="condition-changes-section">
@@ -60,11 +57,9 @@
               <div id="condition-cards" class="condition-grid"></div><p class="condition-ledger-note">Rates compare affected sessions with and without a condition. Unknown context is excluded; overlapping categories don't add up.</p>
             </section>
             <section class="explore-block">
-              <header class="explore-head"><h3>Findings</h3><portal-info-icon data-doc-anchor="findings" aria-label="About Findings" title="About this section"></portal-info-icon></header>
-              <div id="invest-sections" class="show-hints"></div>
+              <header class="explore-head"><h3>Tool cost</h3></header>
+              <div id="explore-tool-cost"></div>
             </section>
-            <details class="fulldata">
-              <summary>Full data: every table behind the findings</summary>
             <section class="explore-block" id="compare-setups" hidden>
               <header class="explore-head"><h3>Compare setups</h3><portal-info-icon data-doc-anchor="compare-setups" aria-label="About Compare setups" title="About this section"></portal-info-icon></header>
               <div class="panel setups-panel">
@@ -102,8 +97,7 @@
               <div id="timeline-strip" class="timeline-strip"></div>
               <p class="timeline-legend" id="timeline-legend"></p>
             </section>
-              <div class="fulldata-content" id="fulldata-content"></div>
-            </details>
+            <div class="fulldata-content" id="fulldata-content"></div>
           </div>
         </details>
       </div>
@@ -141,26 +135,19 @@
     <script src="/portal/shared/harness-warning.js" type="module"></script>
     <script src="/portal/shared/notice.js" type="module"></script>
     <script src="/portal/tokens/app.js" type="module"></script>
-    <!-- One problem: closed, its title, share bar and size; open, the fix as steps, then the evidence. -->
-    <template id="change-row-template">
-      <details class="change-row">
-        <summary><span class="chev" aria-hidden="true">▸</span><span class="change-title" data-title></span><span class="change-share" data-share><span class="change-bar" aria-hidden="true"><span data-fill></span></span><span class="change-percent" data-percent></span></span><span class="change-tokens" data-tokens></span><span class="change-status" data-status></span><button type="button" class="change-tried" data-tried>Mark as tried</button></summary>
-        <div class="change-detail">
-          <div class="change-verdict" data-verdict hidden><strong data-verdict-label></strong><p data-verdict-detail></p></div>
-          <ol class="change-steps" data-steps aria-label="How to fix it"></ol>
-          <div class="change-inventory" data-inventory hidden></div>
-          <details class="change-source" data-source>
-            <summary><span class="chev" aria-hidden="true">▸</span><span data-evidence></span></summary>
-            <ol class="change-sessions" data-sessions></ol>
-          </details>
-          <button type="button" class="change-hide" data-hide>Not for me</button>
-        </div>
-      </details>
+    <!-- One problem: what is wrong and its size, the fix, its actions, then the closed evidence. -->
+    <template id="issue-card-template">
+      <article class="issue-card">
+        <header class="issue-head"><h2 class="issue-problem" data-problem></h2><span class="issue-size" data-size></span></header>
+        <p class="issue-fix"><strong>Fix:</strong> <span data-fix></span></p>
+        <div class="issue-actions"><portal-copy-button label="Copy agent prompt" data-prompt></portal-copy-button><button type="button" class="issue-tried" data-tried>Mark as tried</button><span class="issue-status" data-status hidden></span><button type="button" class="issue-hide" data-hide>Not for me</button></div>
+        <details class="issue-evidence" data-evidence><summary>Evidence</summary><div class="issue-evidence-body show-hints" data-evidence-body></div></details>
+      </article>
     </template>
-    <template id="change-session-template"><li><button type="button"><span class="change-session-date" data-date></span><span data-session-title></span><span class="change-bar" aria-hidden="true"><span data-fill></span></span><span class="change-session-tokens" data-tokens></span></button></li></template>
+    <template id="change-session-template"><li><button type="button"><span class="change-session-date" data-date></span><span data-session-title></span><span class="change-session-tokens" data-tokens></span></button></li></template>
     <template id="setup-row-template"><tr><td data-kind></td><th scope="row" data-setup></th><td class="num" data-sessions></td><td class="num" data-median></td><td class="num" data-per-call></td><td data-evidence></td></tr></template>
     <template id="startup-inventory-template"><div class="startup-inventory"><p class="startup-inventory-summary" data-summary></p><ol class="startup-inventory-rows" data-rows></ol><p class="startup-inventory-mcp" data-mcp hidden></p></div></template>
-    <template id="startup-inventory-row-template"><li><a></a><span class="change-bar" aria-hidden="true"><span data-fill></span></span><span class="num" data-tokens></span></li></template>
+    <template id="startup-inventory-row-template"><li><a></a><span class="num" data-tokens></span></li></template>
     <template id="condition-card-template">
       <article class="panel condition-card"><header class="condition-card-head"><h3></h3></header>
         <div class="condition-columns"><div class="condition-fewer"><h4>Cheaper</h4><ul data-fewer></ul></div><div class="condition-more"><h4>More expensive</h4><ul data-more></ul></div></div>

@@ -1,32 +1,32 @@
-// The findings and tables inside "All data", collapsed by default. Every finding's title is the
-// recommendation, with the evidence behind it inside; a pattern that recommends nothing is not
-// shown. The tables behind the findings sit under "Full data", where problem sessions, condition
-// ledger and the timeline of flagged events also render from the conditions modules.
-import { fmt, tokShort, pct, esc } from "./token-format.js";
+// The findings the list shows as cards (buildFindings), and the tables inside the collapsed
+// "All data": flagged tokens, tool cost, the timeline of flagged events and the raw tables. Problem
+// sessions, the condition ledger and recorded changes render there from the conditions modules.
+import { fmt, tokShort, pct, esc, readableTitle } from "./token-format.js";
 import { measuredResultShareLine, causeLabel, readWarningLabel, WASTE_CATEGORIES, spikeExplanation } from "./explore-format.js";
 import { renderStartupInventory } from "./startup-inventory.js";
 import { startupInventory } from "./report-model.js";
 
-export function createExplore({ openSession, getConfig }) {
+export function createExplore({ openSession }) {
   return {
     render(data) {
       renderWasteTotals(data);
-      renderFindings(data, getConfig(), openSession);
+      renderToolCost(data);
       renderTimelineStrip(data, openSession);
       renderFullData(data);
     },
   };
 }
 
-// Open All data and the finding inside it, then scroll there. Used by "see the evidence" links.
-export function revealExplorePanel(key, stickyOffset = 16) {
-  const explore = document.getElementById("all-data");
-  const panel = document.querySelector(`#invest-sections details[data-sec-key="${CSS.escape(key)}"]`);
-  if (!explore || !panel) return;
-  explore.open = true;
-  panel.open = true;
-  const y = panel.getBoundingClientRect().top + window.scrollY - stickyOffset;
-  window.scrollTo({ top: y, behavior: "smooth" });
+// Every tool group's share and per-call cost, in All data.
+function renderToolCost(data) {
+  const host = document.getElementById("explore-tool-cost");
+  host.replaceChildren();
+  if (!data.group_cost?.length) {
+    host.appendChild(emptyMsg("No tool call has been sized yet."));
+    return;
+  }
+  host.appendChild(paragraph("token-share-line", measuredResultShareLine(data)));
+  host.appendChild(costComparisonBody(data.group_cost, data.tool_cost));
 }
 
 // ── Waste totals per category ──
@@ -61,40 +61,37 @@ const SPIKE_CAUSE_SHORT = {
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 // ── Findings ──
-function renderFindings(data, config, openSession) {
-  const container = document.getElementById("invest-sections");
-  container.replaceChildren();
-  const findings = [spikeFinding(data, openSession), loopFinding(data), readFinding(data, config), toolGroupFinding(data), startupFinding(data, config)].filter(Boolean);
-  for (const finding of findings) container.appendChild(panel(finding));
-  if (!findings.length) container.appendChild(emptyMsg("Nothing else stands out in this report."));
-  const framing = document.getElementById("explore-framing");
-  framing.textContent = findings.length
-    ? `${plural(findings.length, "more finding")}, each with the evidence behind it`
-    : "Nothing else stands out; every table is under Full data";
+// What the report found beyond the ranked actions, in the card shape the list renders:
+//   { key, action, problem, change, evidence, body }
+// `key` matches the session dialog's "see the evidence" links; `action` is the action kind whose
+// card takes this finding's body as more evidence, or null for a finding with no action; `evidence`
+// is the text the card's agent prompt carries; `body` is the element its Evidence section shows.
+export function buildFindings(data, config, openSession) {
+  return [spikeFinding(data, openSession), loopFinding(data), readFinding(data, config), toolGroupFinding(data), startupFinding(data, config)].filter(Boolean);
 }
 
 // Spikes: led by the measured cause most of them share, or by "open the largest" when causes are
-// unknown or mixed. Inside, each session's largest spike, explained.
+// unknown or mixed. The evidence is each session's largest spike, explained.
 function spikeFinding(data, openSession) {
   const spikes = data.spikes ?? [];
   if (!spikes.length) return null;
-  const total = (data.spike_causes ?? []).reduce((sum, cause) => sum + (cause.spikes || 0), 0) || spikes.length;
-  const top = (data.spike_causes ?? []).filter((cause) => cause.cause !== "unknown").sort((a, b) => b.spikes - a.spikes)[0];
-  const title = top && top.spikes * 2 >= total
-    ? `${SPIKE_CAUSE_SHORT[top.cause] ?? causeLabel(top.cause)} ${top.spikes === 1 ? "is" : "are"} behind ${top.spikes} of ${plural(total, "spike")}: ${fixOf(top.hint)}`
-    : `${plural(total, "spike")} with ${top ? "mixed" : "unrecorded"} causes: open the largest to see what ran before it`;
+  const causes = data.spike_causes ?? [];
+  const total = causes.reduce((sum, cause) => sum + (cause.spikes || 0), 0) || spikes.length;
+  const top = causes.filter((cause) => cause.cause !== "unknown").sort((a, b) => b.spikes - a.spikes)[0];
+  const led = top && top.spikes * 2 >= total;
   return {
     key: "spikes",
-    icon: "trend-up",
-    tone: "alert",
-    title,
-    framing: "A spike is one step far larger than your usual step. Each one below says what it was made of.",
-    badge: plural(total, "spike"),
-    bodyEl: spikesBody(spikes, openSession, top && top.spikes * 2 >= total ? top.cause : null),
+    action: null,
+    problem: led
+      ? `${SPIKE_CAUSE_SHORT[top.cause] ?? causeLabel(top.cause)} ${top.spikes === 1 ? "is" : "are"} behind ${top.spikes} of ${plural(total, "spike")}`
+      : `${plural(total, "step")} far larger than usual, with ${top ? "mixed" : "unrecorded"} causes`,
+    change: led ? fixOf(top.hint) : "Open the largest spike below to see what ran before it, then fix that pattern.",
+    evidence: `${plural(total, "spike")} (one step far larger than the usual step). Causes: ${causes.map((cause) => `${causeLabel(cause.cause)} ×${cause.spikes}`).join(", ") || "not recorded"}.`,
+    body: spikesBody(spikes, openSession, led ? top.cause : null),
   };
 }
 
-// `ledCause` is the cause the finding's title already gives a fix for; its spikes do not repeat it.
+// `ledCause` is the cause the finding's fix already covers; its spikes do not repeat it.
 function spikesBody(spikes, openSession, ledCause) {
   const frag = document.createDocumentFragment();
   for (const spike of [...spikes].sort((a, b) => b.delta_tokens - a.delta_tokens).slice(0, 8)) {
@@ -113,7 +110,7 @@ function spikesBody(spikes, openSession, ledCause) {
     const open = document.createElement("button");
     open.type = "button";
     open.className = "spike-open";
-    const title = spike.context?.title || spike.repo || "session";
+    const title = readableTitle(spike.context?.title) || spike.repo || "session";
     open.textContent = `Open ${title}${spike.spike_count > 1 ? ` (${spike.spike_count} spikes)` : ""}`;
     open.onclick = () => openSession(spike.session_id, spike.harness, `${view.headline}. ${view.story}. ${view.makeup}`, title);
     row.appendChild(open);
@@ -151,14 +148,14 @@ function loopFinding(data) {
   const hints = new Map();
   for (const loop of loops) if (loop.hint) hints.set(loop.hint, (hints.get(loop.hint) ?? 0) + 1);
   const hint = [...hints].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const longest = loops[0];
   return {
     key: "loops",
-    icon: "repeat",
-    tone: "alert",
-    title: `${plural(loops.length, "tool loop")} repeated the same call${hint ? `: ${fixOf(hint)}` : ""}`,
-    framing: "Each loop re-sent the same command or file and its result.",
-    badge: plural(loops.length, "loop"),
-    bodyEl: loopsBody(loops, data),
+    action: "repeated_commands",
+    problem: `${plural(loops.length, "tool loop")} repeated the same call`,
+    change: hint ? fixOf(hint) : "Reuse the first result instead of repeating the call.",
+    evidence: `${plural(loops.length, "tool loop")}; the longest ran ${longest.tool} ${longest.max_repeat}× in a row in ${longest.repo}.`,
+    body: loopsBody(loops, data),
   };
 }
 
@@ -174,38 +171,34 @@ function readFinding(data, config) {
   const tokens = list.reduce((sum, warning) => sum + (warning.approx_tokens || 0), 0);
   return {
     key: "reads",
-    icon: "file",
-    tone: "warn",
-    title: `${readWarningLabel(type)}s added about ${tokShort(tokens)} tokens: ${fixOf(docLookupHint(list[0], type, config))}`,
-    framing: "Large or repeated document reads, grouped by kind.",
-    badge: plural(warnings.length, "read"),
-    bodyEl: readWarningsBody(warnings, data, config),
+    action: "document_reads",
+    problem: `${readWarningLabel(type)}s added about ${tokShort(tokens)} tokens`,
+    change: fixOf(docLookupHint(list[0], type, config)),
+    evidence: `${plural(warnings.length, "large or repeated document read")}; ${readWarningLabel(type).toLowerCase()}s added about ${tokShort(tokens)} tokens.`,
+    body: readWarningsBody(warnings, data, config),
   };
 }
 
-// A warning only when one tool group takes 40% or more of measured tool tokens: below that, no group
-// stands out enough to act on, and the panel stays for its per-tool table.
+// A finding only when one tool group takes 40% or more of measured tool tokens: below that, no
+// group stands out enough to act on. Every group's figures are in All data either way.
 function toolGroupFinding(data) {
   if (!data.group_cost?.length) return null;
   const top = [...data.group_cost].sort((a, b) => (b.share_of_tokens || 0) - (a.share_of_tokens || 0))[0];
   const share = Math.round((top.share_of_tokens || 0) * 100);
-  const dominant = share >= 40;
+  if (share < 40) return null;
   return {
     key: "group-cost",
-    icon: "tool",
-    tone: dominant ? "warn" : "ok",
-    title: dominant ? `${top.group} tools take ${share}% of measured tool tokens: scope those calls more narrowly`
-      : `No tool group stands out: the largest, ${top.group}, takes ${share}% of measured tool tokens`,
-    framing: measuredResultShareLine(data),
-    badge: `${share}%`,
-    bodyEl: costComparisonBody(data.group_cost, data.tool_cost),
+    action: null,
+    problem: `${top.group} tools take ${share}% of measured tool tokens`,
+    change: "Scope those calls more narrowly.",
+    evidence: `${top.group} tools take ${share}% of measured tool tokens. ${measuredResultShareLine(data)}`,
+    body: costComparisonBody(data.group_cost, data.tool_cost),
   };
 }
 
-// Startup context, when no startup row carries it: the largest package that loads on every call.
+// What loads at startup, largest first. On the startup action's card it is that card's evidence;
+// with no such card it is a card of its own.
 function startupFinding(data, config) {
-  // The startup row already shows the inventory while it is in To do or Trying.
-  if ((data.insights ?? []).some((action) => action.kind === "startup_context" && (action.status === "todo" || action.status === "trying"))) return null;
   const inventory = startupInventory(config, data);
   const largest = inventory.rows[0];
   if (!largest) return null;
@@ -213,51 +206,12 @@ function startupFinding(data, config) {
   renderStartupInventory(body, config, data);
   return {
     key: "startup",
-    icon: "layers",
-    tone: "warn",
-    title: `${largest.label} loads about ${tokShort(largest.tokens)} tokens on every call: turn it off where you do not use it`,
-    framing: "What loads before your first prompt, largest first.",
-    badge: inventory.estimated_total ? `~${tokShort(inventory.estimated_total)}` : plural(inventory.rows.length, "package"),
-    bodyEl: body,
+    action: "startup_context",
+    problem: `${largest.label} loads about ${tokShort(largest.tokens)} tokens on every call`,
+    change: "Turn it off where you do not use it.",
+    evidence: `Largest startup loads: ${inventory.rows.slice(0, 5).map((row) => `${row.label} ~${tokShort(row.tokens)}`).join(", ")}.`,
+    body,
   };
-}
-
-function withShareLine(body, line) {
-  const frag = document.createDocumentFragment();
-  const note = document.createElement("p");
-  note.className = "token-share-line";
-  note.textContent = line;
-  frag.appendChild(note);
-  frag.appendChild(body);
-  return frag;
-}
-
-// Badge color rule (one rule for every panel):
-//   red    — measured incidents: turns or loops that already cost extra tokens
-//   yellow — a pattern worth a look (share, lift or read thresholds crossed)
-//   green  — checked, nothing flagged
-const BADGE_TIPS = {
-  alert: "Red: incidents that already cost extra tokens.",
-  warn: "Yellow: a pattern worth a look, not a confirmed loss.",
-  ok: "Green: checked, nothing flagged.",
-};
-
-function panel({ key, icon, tone, title, framing, badge, bodyEl }) {
-  const details = document.createElement("details");
-  details.className = `invest-section finding-${tone}`;
-  details.dataset.secKey = key;
-  details.innerHTML = `<summary>
-    <span class="chev">▸</span>
-    <portal-icon class="finding-icon" name="${esc(icon)}" aria-hidden="true"></portal-icon>
-    <span class="invest-head">
-      <span class="invest-title">${esc(title)}</span>
-      <span class="invest-framing">${esc(framing)}</span>
-    </span>
-    <span class="invest-badge ${esc(tone)}" title="${esc(BADGE_TIPS[tone] ?? "")}">${esc(badge)}</span>
-  </summary>
-  <div class="invest-body"></div>`;
-  details.querySelector(".invest-body").appendChild(bodyEl);
-  return details;
 }
 
 function loopsBody(rows, data) {

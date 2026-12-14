@@ -12,6 +12,9 @@ import { ACTION_KINDS } from "../cli/telemetry-schemas/marker-schema.mjs";
 import { computeMetric } from "../cli/telemetry-metrics.mjs";
 import { setupRows, buildAgentPrompt, groupActions } from "../../portal/tokens/report-model.js";
 
+// A card for the prompt tests that only check what surrounds it.
+const FOCUS = { problem: "Steps get expensive", evidence: "e", change: "c" };
+
 // What the report says about where tokens go and which changes to make first: the token split,
 // how concentrated usage is, tokens per tool call, startup context, and the ranked action list
 // shared with the command line.
@@ -67,7 +70,7 @@ testCommandLineReportPrintsTheSameActions();
 testSetupRowsCompareEachHarness();
 testScopedPromptComparesTheRepoWithAllRepos();
 testListGroupsActionsAndHidesTheViewersPicks();
-testPromptListsToDoAndTryingWithoutHiddenActions();
+testPromptNamesOnlyTheCardsProblem();
 testOneFailingRunLeavesFailingRerunsNotMeasured();
 testActionsListTheSessionsBehindThem();
 testSmallMetricValuesKeepTheirDecimals();
@@ -315,10 +318,10 @@ function testScopedPromptComparesTheRepoWithAllRepos() {
     capture("r1", { input: 100, cache_read: 900 }), capture("r2", { input: 300, cache_read: 700 }),
     capture("o1", { input: 2000 }), capture("o2", { input: 6000 }),
   ]);
-  const unscoped = buildAgentPrompt(repoReport);
+  const unscoped = buildAgentPrompt(repoReport, [], null, FOCUS);
   assert.doesNotMatch(unscoped, /this repo/i, "the all-repos prompt names no repo");
 
-  const scoped = buildAgentPrompt(repoReport, [], { outside: false, name: "api", overall });
+  const scoped = buildAgentPrompt(repoReport, [], { outside: false, name: "api", overall }, FOCUS);
   assert.match(scoped, /This report covers only my sessions in the repo api\./);
   assert.match(scoped, /changes inside this repo \(its instruction\nfiles, project skills, scripts and tests\), and changes to my global setup/);
   assert.match(scoped, /=== THIS REPO AGAINST ALL REPOS ===/);
@@ -326,10 +329,10 @@ function testScopedPromptComparesTheRepoWithAllRepos() {
   assert.match(scoped, /Tokens: 2k in this repo, of 10k across all repos \(20%\)\./);
   assert.match(scoped, /Re-read context: 80% of tokens in this repo, 16% across all repos\./);
 
-  const offline = buildAgentPrompt(repoReport, [], { outside: false, name: "api", overall: null });
+  const offline = buildAgentPrompt(repoReport, [], { outside: false, name: "api", overall: null }, FOCUS);
   assert.match(offline, /The all-repos report could not be loaded, so there is no comparison\./);
 
-  const outside = buildAgentPrompt(repoReport, [], { outside: true, overall });
+  const outside = buildAgentPrompt(repoReport, [], { outside: true, overall }, FOCUS);
   assert.match(outside, /This report covers only sessions outside my listed repos\./);
   assert.match(outside, /=== OUTSIDE LISTED REPOS AGAINST ALL REPOS ===/);
   assert.doesNotMatch(outside, /changes inside this repo/, "outside activity has no repo to change");
@@ -624,21 +627,16 @@ function testListGroupsActionsAndHidesTheViewersPicks() {
   assert.deepEqual(hidden.hidden.map((action) => action.kind), ["a", "c"], "hidden whatever the status");
 }
 
-// The copied prompt lists To do in order, then Trying, and leaves out what the viewer hid.
-function testPromptListsToDoAndTryingWithoutHiddenActions() {
-  const action = (kind, status, share, extra = {}) => ({ kind, status, share, title: `Fix ${kind}`, tokens_at_stake: share * 1_000_000,
-    evidence: `${kind} evidence`, change: `${kind} change`, note: null, ...extra });
-  const report = { composition: {}, insights: [
-    action("first", "todo", 0.3), action("second", "todo", 0.2, { note: "Tried Dec 3: no clear change" }), action("hidden", "todo", 0.1),
-    action("waiting", "trying", 0.05, { attempt: { status: { label: "Collecting: 4 of 10 sessions since the change" } } }),
-    action("quiet", "checked", 0),
-  ] };
-  const prompt = buildAgentPrompt(report, [], null, { hidden: new Set(["hidden"]) });
-  assert.ok(prompt.indexOf("1. Fix first") < prompt.indexOf("2. Fix second"), "To do in order");
-  assert.match(prompt, /Tried Dec 3: no clear change/);
-  assert.match(prompt, /=== TRYING [^\n]*\n {2}- Fix waiting: Collecting: 4 of 10 sessions since the change/);
-  assert.doesNotMatch(prompt, /Fix hidden/, "a hidden action is left out");
-  assert.doesNotMatch(prompt, /Fix quiet/, "checked actions are not in the prompt");
+// A card's prompt leads with that card's problem, evidence, fix and steps, and names no other.
+function testPromptNamesOnlyTheCardsProblem() {
+  const action = (kind, share, extra = {}) => ({ kind, status: "todo", share, problem: `Problem ${kind}`, title: `Fix ${kind}`,
+    tokens_at_stake: share * 1_000_000, evidence: `${kind} evidence`, change: `${kind} change`, steps: [`${kind} step`], note: null, ...extra });
+  const report = { composition: {}, insights: [action("first", 0.3), action("second", 0.2, { note: "Tried Dec 3: no clear change" })] };
+  const prompt = buildAgentPrompt(report, [], null, report.insights[1]);
+  assert.match(prompt, /=== THE PROBLEM ===\nProblem second — ~200k tokens at stake \(20% of all tokens\)\nEvidence: second evidence\nSuggested fix: second change\n {2}- second step\nTried Dec 3: no clear change/);
+  assert.doesNotMatch(prompt, /first/, "another card's problem is left out");
+  const finding = buildAgentPrompt(report, [], null, { problem: "8 spikes", evidence: "spike evidence", change: "open the largest" });
+  assert.match(finding, /=== THE PROBLEM ===\n8 spikes\nEvidence: spike evidence\nSuggested fix: open the largest\n/, "a finding has no size line");
 }
 
 // One failing full-suite run cannot repeat a failure, so the rule has nothing to measure yet.

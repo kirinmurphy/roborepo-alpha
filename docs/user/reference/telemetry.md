@@ -65,7 +65,7 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 | --- | --- | --- |
 | `counter` | A hash of the file name of the transcript the token counts were read from, never the name or path itself. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
 | `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
-| `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the "Trim what loads every call" estimate |
+| `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the startup-context estimate |
 
 All three are optional additions to schema v3. A record written before they existed still validates.
 
@@ -232,7 +232,7 @@ what to change:
 | `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`: how much of all tokens the 20 largest sessions hold. Uses session totals, which under a filter or time window also include usage from before it, so do not divide these by `composition.all` |
 | `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
 | `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
-| `insights[]` | Every action, largest `tokens_at_stake` first: `kind`, `name`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change` (the fix in one line), `steps` (the fix as short steps), `metric` (the registered metric that judges it, or null), `watching_kinds`, `sessions` (up to five `{ harness, session_id, tokens }`, largest first), `status`, `note`, `attempt`, and, for a `not_measured` action, `unmeasured_reason` |
+| `insights[]` | Every action, largest `tokens_at_stake` first: `kind`, `problem` (what is wrong, the card's heading), `name`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change` (the fix in one line), `steps` (the fix as short steps), `metric` (the registered metric that judges it, or null), `watching_kinds`, `sessions` (up to five `{ harness, session_id, tokens }`, largest first), `status`, `note`, `attempt`, and, for a `not_measured` action, `unmeasured_reason` |
 | `insights[].status` | `todo`, `trying`, `done`, `checked` or `not_measured`; see the rules below |
 | `insights[].attempt` | The latest change marker with this action's `action_kind`: `marker_id`, `title`, `effective_at`, and its verdict `status`. Null when the action was never marked as tried |
 | `action_evidence` | Counts that decide whether each rule has data: `tool_calls`, `sized_results`, `full_suite_runs`, `failing_full_suite_reruns`, `unchanged_failing_full_suite_runs` |

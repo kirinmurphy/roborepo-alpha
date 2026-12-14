@@ -158,7 +158,7 @@ flowchart LR
   Portal -->|shows| Compare["Before / After"]
 ```
 
-![The Tokens page: the changes worth making under To do, each with a bar for its share of tokens and its tokens at stake, then one line of symbols counting the other checks](docs/images/tokens.png)
+![The Tokens page: one card per problem, each with its share of tokens, the fix, a Copy agent prompt button and a closed Evidence section, then one quiet line for the other checks](docs/images/tokens.png)
 
 [Tokens page user guide →](docs/user/guides/telemetry.md)
 

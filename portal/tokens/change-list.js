@@ -1,28 +1,14 @@
-// The Tokens page's list of changes worth making: To do and Trying as one-line rows, each with a bar
-// for its share of tokens, then one quiet line of symbols for every other check (Done, Checked,
-// Not measured, Hidden). Each group renders only when it has an entry. The report sizes each action
-// and gives it its status (report.insights); this module only presents it, plus the viewer's
-// "Not for me" marks, which live in this browser.
+// The Tokens page's list: one card per problem, every card the same shape — the problem, the fix,
+// "Copy agent prompt" (and "Mark as tried" for an action), then a closed Evidence section. Action
+// cards (To do, then Trying) come first, largest first; then findings no action card covers. One
+// quiet line names every other check. The report sizes each action and gives it its status
+// (report.insights); this module only presents it, plus the viewer's "Not for me" marks, which
+// live in this browser.
 import { conditionTemplate, setText, shortDate } from "./conditions-dom.js";
-import { renderStartupInventory } from "./startup-inventory.js";
 import { groupActions } from "./report-model.js";
-import { tokShort, shareLabel } from "./token-format.js";
+import { tokShort, shareLabel, readableTitle } from "./token-format.js";
 
 const HIDDEN_KEY = "roborepo.tokens.hidden-actions";
-// The startup row lists the largest few things to turn off; All data lists them all.
-const INVENTORY_ROWS = 5;
-
-// One symbol per verdict state, so a row's last attempt reads at a glance; the CSS colors them.
-const VERDICT_SYMBOLS = { worked: "✓", no_change: "=", worse: "▲", cant_judge: "?", collecting: "◔" };
-
-// The other checks, in the order the quiet line counts them: symbol, count word, and the tooltip
-// each entry carries.
-const OTHER_GROUPS = [
-  { group: "done", symbol: "✓", word: "worked", tip: (action) => `Worked${action.attempt?.effective_at ? `, changed ${shortDate(action.attempt.effective_at)}` : ""}` },
-  { group: "checked", symbol: "✓", word: "fine", tip: () => "Checked: below 1% of your tokens" },
-  { group: "not_measured", symbol: "○", word: "not measured", tip: (action) => action.unmeasured_reason ?? "Not measured yet" },
-  { group: "hidden", symbol: "⊘", word: "hidden", tip: () => "Hidden in this browser" },
-];
 
 // Storage can be full or blocked; the marks then live in this copy until the page reloads.
 let unsaved = null;
@@ -46,9 +32,10 @@ function writeHidden(kinds) {
   }
 }
 
-// `markTried(action)` records a change for that action and resolves once the report is reloaded.
-// `rerender()` paints the list again after a "Not for me" or "Show" click.
-export function renderChangeList(data, { config, canRecord, markTried, rerender }) {
+// `findings` come from buildFindings (explore.js). `promptFor(focus)` returns the copy source for a
+// card's agent prompt. `markTried(action)` records a change for that action and resolves once the
+// report is reloaded. `rerender()` paints the list again after a "Not for me" or "Show" click.
+export function renderChangeList(data, { findings, canRecord, markTried, promptFor, rerender }) {
   const groups = groupActions(data.insights ?? [], readHidden());
   const host = document.getElementById("change-list");
   host.replaceChildren();
@@ -59,178 +46,170 @@ export function renderChangeList(data, { config, canRecord, markTried, rerender 
     writeHidden(hidden);
     rerender();
   };
-  if (!groups.todo.length && !groups.trying.length) {
+  const actions = [...groups.todo, ...groups.trying];
+  const carded = new Set(actions.map((action) => action.kind));
+  // A finding about an action with a card becomes more of that card's evidence; one about an
+  // action the viewer hid stays hidden with it.
+  const hiddenKinds = new Set(groups.hidden.map((action) => action.kind));
+  const folded = findings.filter((finding) => carded.has(finding.action));
+  const standalone = findings.filter((finding) => !carded.has(finding.action) && !hiddenKinds.has(finding.action));
+  for (const action of actions) {
+    host.appendChild(actionCard(action, { data, canRecord, markTried, promptFor, toggleHidden, findings: folded.filter((finding) => finding.action === action.kind) }));
+  }
+  for (const finding of standalone) host.appendChild(findingCard(finding, promptFor));
+  if (!host.children.length) {
     const empty = document.createElement("p");
     empty.className = "change-empty";
-    empty.textContent = "✓ Nothing to fix right now";
+    empty.textContent = "Nothing to fix right now.";
     host.appendChild(empty);
   }
-  const rowOptions = { data, config, canRecord, markTried, toggleHidden };
-  appendRowGroup(host, "To do", groups.todo, rowOptions);
-  appendRowGroup(host, "Trying", groups.trying, rowOptions);
-  appendOtherChecks(host, groups, toggleHidden);
+  // A check whose finding has its own card is not also listed as fine.
+  const covered = new Set(standalone.map((finding) => finding.action).filter(Boolean));
+  appendQuietLine(host, groups, covered, toggleHidden);
 }
 
-function appendRowGroup(host, heading, actions, options) {
-  if (!actions.length) return;
-  const section = document.createElement("section");
-  section.className = "change-group";
-  const title = document.createElement("h2");
-  title.className = "change-group-title";
-  title.textContent = heading;
-  section.appendChild(title);
-  for (const action of actions) section.appendChild(changeRow(action, options));
-  host.appendChild(section);
+// Opens the card holding a finding's evidence and scrolls to it: the session dialog's "see the
+// evidence" links.
+export function revealEvidence(key, stickyOffset = 16) {
+  const card = document.querySelector(`#change-list [data-finding-keys~="${CSS.escape(key)}"]`);
+  if (!card) return;
+  card.querySelector("details.issue-evidence").open = true;
+  const y = card.getBoundingClientRect().top + window.scrollY - stickyOffset;
+  window.scrollTo({ top: y, behavior: "smooth" });
 }
 
-// One line closed: title, share bar, tokens, a verdict badge and "Mark as tried". Opening it shows
-// the last verdict, the fix as numbered steps, and a closed evidence line over the sessions behind
-// it. The data-sec-keys keep both open across report refreshes (view-state.js).
-function changeRow(action, { data, config, canRecord, markTried, toggleHidden }) {
-  const row = conditionTemplate("change-row-template");
-  row.dataset.secKey = `action-${action.kind}`;
-  row.dataset.actionKind = action.kind;
-  row.dataset.actionStatus = action.status;
-  setText(row, "[data-title]", action.title);
-  const share = row.querySelector("[data-share]");
-  share.title = `About ${tokShort(action.tokens_at_stake)} tokens at stake, ${shareLabel(action.share)} of all tokens`;
-  share.querySelector("[data-fill]").style.width = `${Math.min(100, Math.max(1, action.share * 100))}%`;
-  setText(share, "[data-percent]", shareLabel(action.share));
-  setText(row, "[data-tokens]", `~${tokShort(action.tokens_at_stake)}`);
-  const status = row.querySelector("[data-status]");
-  const tried = row.querySelector("[data-tried]");
+function actionCard(action, { data, canRecord, markTried, promptFor, toggleHidden, findings }) {
+  const card = baseCard(action.kind, action, promptFor);
+  card.dataset.actionKind = action.kind;
+  card.dataset.findingKeys = findings.map((finding) => finding.key).join(" ");
+  const size = card.querySelector("[data-size]");
+  size.textContent = `${shareLabel(action.share)} of tokens · ~${tokShort(action.tokens_at_stake)}`;
+  size.title = `About ${tokShort(action.tokens_at_stake)} tokens at stake, ${shareLabel(action.share)} of all tokens`;
+  const status = card.querySelector("[data-status]");
+  const tried = card.querySelector("[data-tried]");
   if (action.status === "trying") {
-    const progress = action.attempt?.status;
-    setBadge(status, progress?.state ?? "collecting", progress?.minimum ? `${progress.count}/${progress.minimum}` : "", progress?.label ?? "Collecting");
+    setStatus(status, action.attempt?.status?.state ?? "collecting", `Trying · ${action.attempt?.status?.label ?? "Collecting"}`);
     tried.remove();
   } else {
-    if (action.attempt) setBadge(status, action.attempt.status.state, shortDate(action.attempt.effective_at), action.note ?? action.attempt.status.label);
-    else status.hidden = true;
+    if (action.note) setStatus(status, action.attempt?.status?.state ?? "", action.note);
     tried.disabled = !canRecord;
     tried.title = canRecord ? "Record that you made this change, then watch whether it helped" : "Turn on tracking to record changes";
-    tried.setAttribute("aria-label", `Mark as tried: ${action.title}`);
-    // A button inside <summary> would also open the row; the click only records the change.
-    tried.onclick = async (event) => {
-      event.preventDefault();
+    tried.setAttribute("aria-label", `Mark as tried: ${action.problem}`);
+    tried.onclick = async () => {
       tried.disabled = true;
       try {
         await markTried(action);
       } catch (error) {
-        status.className = "change-status error";
-        status.textContent = `Could not record the change: ${error.message}`;
-        status.hidden = false;
+        setStatus(status, "error", `Could not record the change: ${error.message}`);
         tried.disabled = false;
       }
     };
   }
-  const verdict = row.querySelector("[data-verdict]");
-  verdict.hidden = !action.attempt;
-  if (action.attempt) {
-    const state = action.attempt.status.state;
-    verdict.classList.add(state);
-    setText(verdict, "[data-verdict-label]", `${VERDICT_SYMBOLS[state] ?? ""} ${action.attempt.status.label} · ${shortDate(action.attempt.effective_at)}`.trim());
-    setText(verdict, "[data-verdict-detail]", action.attempt.status.detail ?? "");
-  }
-  const steps = row.querySelector("[data-steps]");
-  for (const text of action.steps ?? [action.change]) {
-    const item = document.createElement("li");
-    item.textContent = text;
-    steps.appendChild(item);
-  }
-  const inventory = row.querySelector("[data-inventory]");
-  inventory.hidden = action.kind !== "startup_context";
-  if (!inventory.hidden) renderStartupInventory(inventory, config, data, { limit: INVENTORY_ROWS });
-  const source = row.querySelector("[data-source]");
-  source.dataset.secKey = `source-${action.kind}`;
-  setText(source, "[data-evidence]", action.evidence);
-  source.classList.toggle("no-sessions", !renderSessions(source.querySelector("[data-sessions]"), action, data));
-  const hide = row.querySelector("[data-hide]");
-  hide.setAttribute("aria-label", `Not for me: ${action.title}`);
+  const hide = card.querySelector("[data-hide]");
+  hide.setAttribute("aria-label", `Not for me: ${action.problem}`);
   hide.onclick = () => toggleHidden(action.kind);
-  return row;
+  const body = card.querySelector("[data-evidence-body]");
+  if (action.attempt?.status?.detail) body.appendChild(paragraph("issue-verdict", `${action.attempt.status.label}: ${action.attempt.status.detail}`));
+  body.appendChild(paragraph("issue-evidence-text", action.evidence));
+  appendSessions(body, action, data);
+  for (const finding of findings) body.appendChild(finding.body);
+  return card;
 }
 
-// A verdict symbol and a short figure (a date, or sessions collected), with the full label on hover.
-function setBadge(node, state, text, label) {
-  node.className = `change-status ${state}`;
-  node.textContent = `${VERDICT_SYMBOLS[state] ?? ""} ${text}`.trim();
-  node.title = label;
-  node.setAttribute("aria-label", label);
+function findingCard(finding, promptFor) {
+  const card = baseCard(finding.key, finding, promptFor);
+  card.dataset.findingKeys = finding.key;
+  card.querySelector("[data-size]").remove();
+  card.querySelector("[data-tried]").remove();
+  card.querySelector("[data-hide]").remove();
+  const body = card.querySelector("[data-evidence-body]");
+  body.appendChild(paragraph("issue-evidence-text", finding.evidence));
+  body.appendChild(finding.body);
+  return card;
+}
+
+// The parts every card shares. The data-sec-key keeps the Evidence section open across report
+// refreshes (view-state.js).
+function baseCard(key, focus, promptFor) {
+  const card = conditionTemplate("issue-card-template");
+  card.dataset.cardKey = key;
+  setText(card, "[data-problem]", focus.problem);
+  setText(card, "[data-fix]", focus.change);
+  const copy = card.querySelector("[data-prompt]");
+  copy.setAttribute("aria-label", `Copy agent prompt: ${focus.problem}`);
+  copy.copySource = promptFor(focus);
+  card.querySelector("[data-evidence]").dataset.secKey = `evidence-${key}`;
+  return card;
+}
+
+function setStatus(node, state, text) {
+  node.className = `issue-status ${state}`;
+  node.textContent = text;
   node.hidden = false;
 }
 
-// Each session opens the shared session dialog through the page's .session-chip delegate; its bar
-// is its tokens against the largest listed. Returns whether any session was listed.
-function renderSessions(list, action, data) {
-  list.replaceChildren();
-  const entries = action.sessions ?? [];
-  list.hidden = !entries.length;
-  const largest = Math.max(1, ...entries.map((entry) => entry.tokens));
-  for (const entry of entries) {
+// The sessions behind an action, largest first; each opens the shared session dialog through the
+// page's .session-chip delegate.
+function appendSessions(host, action, data) {
+  if (!action.sessions?.length) return;
+  const list = document.createElement("ol");
+  list.className = "issue-sessions";
+  for (const entry of action.sessions) {
     const session = (data.sessions ?? []).find((row) => row.session_id === entry.session_id && (row.harness ?? null) === (entry.harness ?? null));
     const item = conditionTemplate("change-session-template");
     const button = item.querySelector("button");
     button.className = "session-chip change-session";
     button.dataset.sessionId = entry.session_id;
     button.dataset.harness = entry.harness ?? "";
-    button.dataset.finding = action.title;
+    button.dataset.finding = action.problem;
     setText(item, "[data-date]", session?.first_ts ? shortDate(session.first_ts) : "");
     setText(item, "[data-session-title]", readableTitle(session?.title || session?.activity || entry.session_id));
-    item.querySelector("[data-fill]").style.width = `${Math.max(2, (entry.tokens / largest) * 100)}%`;
     setText(item, "[data-tokens]", `~${tokShort(entry.tokens)}`);
     list.appendChild(item);
   }
-  return !list.hidden;
+  host.appendChild(list);
 }
 
-// A session's title is its first prompt, which can open with markup tags; the words read better
-// without them.
-function readableTitle(text) {
-  return String(text).replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, " ").replace(/\s+/g, " ").trim();
-}
-
-// Every check that needs nothing now, as symbols with counts on one closed line; opening it shows
-// one chip per check, each explaining itself on hover, and a Show button on each hidden one.
-function appendOtherChecks(host, groups, toggleHidden) {
-  const present = OTHER_GROUPS.filter(({ group }) => groups[group].length);
-  if (!present.length) return;
-  const others = document.createElement("details");
-  others.className = "change-others";
-  others.dataset.secKey = "other-checks";
-  const summary = document.createElement("summary");
-  present.forEach(({ group, symbol, word }, index) => {
-    if (index) summary.append(" · ");
-    summary.append(symbolSpan(group, symbol), ` ${groups[group].length} ${word}`);
+// Every other check on one quiet line: what was checked and found nothing, what worked, what is
+// not measured yet (its reason on hover) and what this browser hid, each hidden one with Show.
+function appendQuietLine(host, groups, covered, toggleHidden) {
+  const line = document.createElement("p");
+  line.className = "change-quiet";
+  const part = (label, actions, describe) => {
+    if (!actions.length) return;
+    if (line.childNodes.length) line.append(" · ");
+    const strong = document.createElement("strong");
+    strong.textContent = `${label}: `;
+    line.appendChild(strong);
+    actions.forEach((action, index) => {
+      if (index) line.append(", ");
+      describe(action);
+    });
+  };
+  const named = (title) => (action) => {
+    const span = document.createElement("span");
+    span.textContent = action.name;
+    if (title) span.title = title(action);
+    line.appendChild(span);
+  };
+  part("Fine", groups.checked.filter((action) => !covered.has(action.kind)), named(null));
+  part("Worked", groups.done, named((action) => (action.attempt?.effective_at ? `Changed ${shortDate(action.attempt.effective_at)}` : "")));
+  part("Not measured yet", groups.not_measured, named((action) => action.unmeasured_reason ?? ""));
+  part("Hidden", groups.hidden, (action) => {
+    line.append(`${action.name} `);
+    const show = document.createElement("button");
+    show.type = "button";
+    show.textContent = "Show";
+    show.setAttribute("aria-label", `Show ${action.name}`);
+    show.onclick = () => toggleHidden(action.kind);
+    line.appendChild(show);
   });
-  others.appendChild(summary);
-  const chips = document.createElement("div");
-  chips.className = "change-chips";
-  for (const { group, symbol, tip } of present) {
-    for (const action of groups[group]) {
-      const chip = document.createElement("span");
-      chip.className = "change-chip";
-      chip.dataset.group = group;
-      chip.title = tip(action);
-      chip.append(symbolSpan(group, symbol), ` ${action.name}`);
-      if (group === "hidden") {
-        const show = document.createElement("button");
-        show.type = "button";
-        show.textContent = "Show";
-        show.setAttribute("aria-label", `Show ${action.name}`);
-        show.onclick = () => toggleHidden(action.kind);
-        chip.append(" ", show);
-      }
-      chips.appendChild(chip);
-    }
-  }
-  others.appendChild(chips);
-  host.appendChild(others);
+  if (line.childNodes.length) host.appendChild(line);
 }
 
-function symbolSpan(group, symbol) {
-  const span = document.createElement("span");
-  span.className = `change-symbol ${group}`;
-  span.setAttribute("aria-hidden", "true");
-  span.textContent = symbol;
-  return span;
+function paragraph(className, text) {
+  const p = document.createElement("p");
+  p.className = className;
+  p.textContent = text;
+  return p;
 }

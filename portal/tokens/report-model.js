@@ -76,25 +76,34 @@ export function groupActions(actions = [], hidden = new Set()) {
   return groups;
 }
 
-// The text behind "Copy agent prompt": the token split and the To do and Trying actions the page
-// lists, without the ones the viewer hid, so the prompt and the page never disagree. `scope` is set
-// on a page scoped to one repo, or to activity outside listed repos: { name, outside, overall },
-// where `overall` is the all-repos report, or null when it could not be loaded.
-export function buildAgentPrompt(report, harnessNames = [], scope = null, { hidden = new Set() } = {}) {
+// The text behind a card's "Copy agent prompt": where the tokens go, for context, then that one
+// card's problem, evidence and fix. `focus` is an action from report.insights or a finding:
+// { problem, evidence, change, steps?, tokens_at_stake?, share?, note? }. `scope` is set on a page
+// scoped to one repo, or to activity outside listed repos: { name, outside, overall }, where
+// `overall` is the all-repos report, or null when it could not be loaded.
+export function buildAgentPrompt(report, harnessNames = [], scope = null, focus) {
   const lines = [];
   const harnesses = harnessNames.length ? harnessNames.join(", ") : "my AI coding agent";
   lines.push(`I track token usage across my AI coding agent sessions (${harnesses}).`);
   if (scope) lines.push(scope.outside
     ? "This report covers only sessions outside my listed repos."
     : `This report covers only my sessions in the repo ${scope.name}.`);
-  lines.push("Below is a deterministic report from my own captures. Help me use fewer tokens without");
-  lines.push("slowing my work down: for each change, say exactly what to edit or do, and how I can");
-  lines.push("check afterward that it helped.");
+  lines.push("Below is a deterministic report from my own captures and one problem it found. Help me");
+  lines.push("fix that problem without slowing my work down: say exactly what to edit or do, and how I");
+  lines.push("can check afterward that it helped.");
   if (scope && !scope.outside) {
     lines.push("Split your recommendations into two lists: changes inside this repo (its instruction");
     lines.push("files, project skills, scripts and tests), and changes to my global setup, which affect");
     lines.push("every repo. Prefer a change inside the repo when this repo differs from all repos.");
   }
+  lines.push("");
+  lines.push("=== THE PROBLEM ===");
+  const size = focus.tokens_at_stake ? ` — ~${tokShort(focus.tokens_at_stake)} tokens at stake (${shareLabel(focus.share)} of all tokens)` : "";
+  lines.push(`${focus.problem}${size}`);
+  lines.push(`Evidence: ${focus.evidence}`);
+  lines.push(`Suggested fix: ${focus.change}`);
+  for (const step of focus.steps ?? []) lines.push(`  - ${step}`);
+  if (focus.note) lines.push(focus.note);
   lines.push("");
   lines.push("=== WHERE MY TOKENS GO ===");
   const all = report.composition?.all;
@@ -107,22 +116,6 @@ export function buildAgentPrompt(report, harnessNames = [], scope = null, { hidd
   const startup = report.startup_context;
   if (startup?.median != null) lines.push(`Median startup context: ${tokShort(startup.median)} tokens (${startup.measured_sessions} sessions measured, ${startup.unknown_sessions} unknown).`);
   if (scope) lines.push(...scopeComparison(report, scope));
-  const groups = groupActions(report.insights ?? [], hidden);
-  lines.push("");
-  lines.push("=== TO DO (ranked by tokens at stake) ===");
-  if (!groups.todo.length) lines.push("No change clears the reporting floor yet.");
-  groups.todo.forEach((action, index) => {
-    lines.push(`${index + 1}. ${action.title} — ~${tokShort(action.tokens_at_stake)} tokens at stake (${shareLabel(action.share)} of all tokens)`);
-    lines.push(`   Evidence: ${action.evidence}`);
-    lines.push(`   Change: ${action.change}`);
-    for (const step of action.steps ?? []) lines.push(`     - ${step}`);
-    if (action.note) lines.push(`   ${action.note}`);
-  });
-  if (groups.trying.length) {
-    lines.push("");
-    lines.push("=== TRYING (a change is recorded; its sessions are still being collected) ===");
-    for (const action of groups.trying) lines.push(`  - ${action.title}: ${action.attempt?.status?.label ?? "collecting"}`);
-  }
   return lines.join("\n");
 }
 

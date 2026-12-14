@@ -228,7 +228,7 @@ const SHOTS = [
   },
   { file: "agents-config.png", page: "/agents", element: "section.panel:has(h2:text-is('Skills - Development Life Cycle'))" },
   { file: "harness-files.png", page: "/agents", element: "section.panel.wide >> nth=0" },
-  { file: "tokens.png", page: "/tokens", from: "#tokensmeta", to: ".change-list-foot" },
+  { file: "tokens.png", page: "/tokens", from: "#tokensmeta", to: "#change-list" },
 ];
 const PAD = 20;
 const BOTTOM_PAD = 12;

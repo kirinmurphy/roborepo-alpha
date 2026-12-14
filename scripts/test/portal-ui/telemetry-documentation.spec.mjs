@@ -19,7 +19,7 @@ test("every Tokens info icon names a section of the user guide", async ({ reques
   expect(guide.ok).toBe(true);
   expect(guide.title).toBe("Tokens page user guide");
   const anchors = tokensDocAnchors();
-  expect(anchors).toEqual(expect.arrayContaining(["the-tokens-page", "recorded-changes", "do-problems-follow-a-condition", "compare-setups", "findings", "flagged-tokens", "what-happened-in-order", "session-details"]));
+  expect(anchors).toEqual(expect.arrayContaining(["the-tokens-page", "recorded-changes", "do-problems-follow-a-condition", "compare-setups", "flagged-tokens", "what-happened-in-order", "session-details"]));
   for (const anchor of anchors) expect(guide.html, `guide heading for ${anchor}`).toContain(`id="${anchor}"`);
   // Sections the page no longer has are gone from the guide too.
   for (const removed of ["identifiable-waste", "are-you-over-testing", "where-your-tokens-go", "do-next", "did-your-change-work", "explore"]) expect(guide.html).not.toContain(`id="${removed}"`);
@@ -48,7 +48,6 @@ test("the session details guide opens over the session drill-down and leaves it 
   await page.route("**/api/session**", (route) => route.fulfill({ json: { found: false, findings: [], analysis_prompt: "Fictional sample session prompt", heavy_turns: [] } }));
   await page.goto("/tokens");
   await page.locator("#all-data > summary").click();
-  await page.locator("#all-data .fulldata > summary").click();
   await page.getByText("Recent problem sessions", { exact: true }).click();
   await page.getByRole("region", { name: "Problem sessions" }).getByRole("button", { name: "Session details", exact: true }).first().click();
   const sessionDialog = page.locator("#tokenssession-modal");

@@ -5,6 +5,7 @@
 // Each action carries:
 //   kind               stable rule id (ACTION_KINDS in the marker schema)
 //   lever              which thing the reader can change
+//   problem            what is wrong, in a few words (the Tokens page leads each card with it)
 //   title              the change, as an instruction
 //   tokens_at_stake    tokens the change could plausibly remove; the ranking value
 //   share              tokens_at_stake as a share of the report's tokens
@@ -100,7 +101,7 @@ function unmeasured(fields, reason) {
 // the sum.
 function longSessions(report) {
   const base = {
-    kind: "long_sessions", name: "expensive steps in long sessions", lever: LEVERS.session, title: "Compact or hand off before each step gets expensive",
+    kind: "long_sessions", problem: "Steps get expensive as sessions run long", name: "expensive steps in long sessions", lever: LEVERS.session, title: "Compact or hand off before each step gets expensive",
     change: "Compact, or hand the task to a fresh session, once each step costs far more than in a typical session.",
     steps: [
       "Compact when the task changes phase or replies slow down.",
@@ -127,8 +128,8 @@ function longSessions(report) {
 
 function startupContext(report) {
   const base = {
-    kind: "startup_context", name: "startup context", lever: LEVERS.startup, title: "Trim what loads every call",
-    change: "Shorten rules and turn off packages, skills and MCP servers you do not use; the list under this action shows the largest.",
+    kind: "startup_context", problem: "Startup context is re-read on every call", name: "startup context", lever: LEVERS.startup, title: "Trim what loads every call",
+    change: "Shorten rules and turn off packages, skills and MCP servers you do not use; the evidence lists the largest.",
     steps: [
       "Turn off packages and skills you rarely use (Agents page).",
       "Disconnect MCP servers most sessions don't need.",
@@ -149,7 +150,7 @@ function startupContext(report) {
 
 function oversizedToolOutput(report, evidence) {
   const base = {
-    kind: "oversized_tool_output", name: "large tool output", lever: LEVERS.output, title: "Bound large tool output",
+    kind: "oversized_tool_output", problem: "Large tool output fills context", name: "large tool output", lever: LEVERS.output, title: "Bound large tool output",
     change: "Limit what a tool returns into context: page or filter its output instead of reading all of it.",
     steps: [
       "Ask for paged or filtered output, not everything.",
@@ -177,7 +178,7 @@ function oversizedToolOutput(report, evidence) {
 
 function documentReads(report, evidence) {
   const base = {
-    kind: "document_reads", name: "large or repeated reads", lever: LEVERS.output, title: "Narrow large or repeated reads",
+    kind: "document_reads", problem: "Files are read whole or more than once", name: "large or repeated reads", lever: LEVERS.output, title: "Narrow large or repeated reads",
     change: "Read the section you need instead of the whole document, and reuse a result already in context.",
     steps: [
       "Read a line range or search, not the whole file.",
@@ -198,7 +199,7 @@ function documentReads(report, evidence) {
 
 function repeatedCommands(report, evidence) {
   const base = {
-    kind: "repeated_commands", name: "repeated commands", lever: LEVERS.session, title: "Stop repeated commands",
+    kind: "repeated_commands", problem: "Commands repeat with the same result", name: "repeated commands", lever: LEVERS.session, title: "Stop repeated commands",
     change: "Reuse the first result, or change the call before repeating it; a retry that returns the same answer only re-spends tokens.",
     steps: [
       "Same result twice: change the approach, don't rerun.",
@@ -221,7 +222,7 @@ function repeatedCommands(report, evidence) {
 
 function redundantTestRuns(report, evidence) {
   const base = {
-    kind: "redundant_test_runs", name: "redundant test runs", lever: LEVERS.testing, title: "Avoid redundant full-suite runs",
+    kind: "redundant_test_runs", problem: "The full test suite reruns with no edit in between", name: "redundant test runs", lever: LEVERS.testing, title: "Avoid redundant full-suite runs",
     change: "Run targeted tests between edits and keep the full suite for the end.",
     steps: [
       "Between edits, run only the tests you touched.",
@@ -241,7 +242,7 @@ function redundantTestRuns(report, evidence) {
 
 function repeatedFailingRuns(report, evidence) {
   const base = {
-    kind: "repeated_failing_runs", name: "repeated failing suite runs", lever: LEVERS.testing, title: "Reproduce a failure with a targeted test before rerunning the suite",
+    kind: "repeated_failing_runs", problem: "A failing test suite is rerun unchanged", name: "repeated failing suite runs", lever: LEVERS.testing, title: "Reproduce a failure with a targeted test before rerunning the suite",
     change: "When the full suite fails, rerun only the failing test until it passes, then run the suite once.",
     steps: [
       "Suite fails: rerun only the failing test.",
