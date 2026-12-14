@@ -1,6 +1,6 @@
 ---
 id: 06w0gvq2
-next_action: Run /plan-promote on this plan once "Make the Tokens Page a Todo List of Changes Worth Making" merges, and settle the open question on how enabling the audit keeps telemetry on
+next_action: Run /plan-promote on this plan once "Make the Tokens Page a Todo List of Changes Worth Making" (pull request 159) merges
 blocked_by: []
 depends_on: ["j5rvawzh"]
 related: ["nl40n9vr", "5c9yallm", "k8mngttv"]
@@ -35,6 +35,9 @@ last ran.
 | Tokens at stake | The tokens an action could plausibly remove; actions are ranked by it |
 | Change marker | An append-only telemetry event saying "this changed at this time". With an `action_kind`, it says which action the change tries |
 | Verdict | How a tried change went, judged from sessions before and after its marker: collecting, worked, no clear change, got worse, or can't judge |
+| Action status | `todo` (worth doing: at least 1% of tokens), `trying` (marked as tried, verdict still collecting), `done` (tried, worked, now below 1%), `checked` (below 1%, nothing to do), `not_measured` (the rule lacks the data it needs) |
+| Plan or No Plan rule | The repo's rule for whether a change needs a plan, decided by three questions: open design decisions, reach (hooks, install flows, shared interfaces), and whether it fits one session and one pull request |
+| Quick change | A change made without a plan: a worktree, a commit, a pull request, then `/quick-change-close` after merge |
 
 ### Where the data and verdicts come from
 
@@ -42,8 +45,8 @@ This plan builds on [[j5rvawzh]] (pull request 159, in review), which makes ever
 fixed shape and a status. On that branch, `deriveInsights` in `scripts/cli/telemetry-insights.mjs`
 builds one action per rule, and `attachActionStatus` gives each its status from the latest change
 marker whose `action_kind` matches. Each action carries `kind`, `problem`, `name`, `lever`, `title`,
-`tokens_at_stake`, `share`, `evidence`, `change`, `steps`, `metric`, `watching_kinds`, `sessions`,
-`status`, `attempt`, and `note`. The fields and status rules are documented under "Report fields"
+`tokens_at_stake`, `share`, `measured`, `unmeasured_reason`, `evidence`, `change`, `steps`, `metric`,
+`watching_kinds`, `sessions`, `status`, `attempt`, and `note`. The fields and status rules are documented under "Report fields"
 and "Rules behind the figures" in `docs/user/reference/telemetry.md`.
 
 The seven action kinds, from `ACTION_KINDS` in `scripts/cli/telemetry-schemas/marker-schema.mjs`:
@@ -54,7 +57,7 @@ The seven action kinds, from `ACTION_KINDS` in `scripts/cli/telemetry-schemas/ma
 
 | Need | Today | Gap |
 | --- | --- | --- |
-| Read the actions | `roborepo telemetry report` prints them as text, first in the output | No machine-readable form. `--conditions` prints only the conditions JSON, without the actions |
+| Read the actions | `roborepo telemetry report` prints them as text, first in the output | No machine-readable form. `--conditions` adds the conditions JSON before the text report; the actions are still only text |
 | Report options | `--since`, `--group` and `--format` are accepted and silently ignored (`rejectSupportedReportArgs` in `scripts/cli/telemetry.mjs`) | A caller asking for JSON gets text with no error |
 | Mark a change as tried | Only the Tokens page's **Mark as tried**, which posts `action_kind`, `metric` and `watching_kinds` to `POST /api/telemetry/markers` | `roborepo telemetry mark` has no `--action-kind`, so a command-line change is never tied to an action and never gets a verdict |
 | Know when the audit last ran | Nothing | No "since last time" figures |
@@ -62,8 +65,9 @@ The seven action kinds, from `ACTION_KINDS` in `scripts/cli/telemetry-schemas/ma
 ### Where telemetry is switched on
 
 The Settings page's **Enable token tracking** button enables the `telemetry` package
-(`globals/packages/telemetry/package.config.json`, category `monitoring`), the same switch as
-`roborepo telemetry enable`. That package holds the capture hooks, the telemetry service, and the
+(`globals/packages/telemetry/package.config.json`, category `monitoring`). It posts to
+`/api/config/packages`, which calls `mutatePackage` in `scripts/cli/config-mutate.mjs`; the Packages
+page and `roborepo telemetry enable`/`disable` reach the same function. That package holds the capture hooks, the telemetry service, and the
 `telemetry-marker` skill. Packages can declare `requires`: enabling a package enables what it
 requires, and a required package that is not itself a selected root turns off with it
 (`disablePackage` in `scripts/cli/packages.mjs`).
@@ -76,8 +80,8 @@ requires, and a required package that is not itself a selected root turns off wi
   repo's Plan or No Plan rule.
 - Every fix the user applies is recorded as tried with its `action_kind`, so the next audit reports
   its verdict.
-- Each audit opens with what changed since the last one: new sessions and tokens, and verdicts that
-  arrived for tried changes.
+- Each audit opens with what changed since the last one (new sessions and tokens) and how each
+  tried change is going.
 - Telemetry and the audit switch on and off together the way the user expects (see "Package and
   Settings").
 
@@ -95,29 +99,30 @@ requires, and a required package that is not itself a selected root turns off wi
 
 ```mermaid
 flowchart TD
-  A[User runs /telemetry-audit] --> B[roborepo telemetry report --format json]
-  B --> C{Any captures?}
-  C -- no --> Z[Say capture is off or empty; stop]
-  C -- yes --> D[Since last audit: sessions, tokens, new verdicts]
-  D --> E[Top To do actions, explained]
-  E --> F{User picks one to act on?}
+  A["User runs /telemetry-audit"] -- reads --> B["roborepo telemetry report --format json"]
+  B -- checks --> C{Any captures?}
+  C -- no: says capture is off or empty --> Z[Stop]
+  C -- yes: reports --> D["Since last audit: sessions, tokens; tried changes and their verdicts"]
+  D -- explains --> E["Top todo actions"]
+  E -- asks --> F{User picks one to act on?}
   F -- no --> R
-  F -- yes --> G{Plan or No Plan}
-  G -- no plan --> H[Fix in place, delivered as a quick change]
-  G -- plan --> I[/plan-write, with a post-merge check to mark it tried/]
-  H --> J[Mark as tried once the fix is in effect]
-  I --> R
-  J --> R[Record this audit run]
+  F -- yes: applies --> G{Plan or No Plan rule}
+  G -- no plan: fixes --> H["Quick change"]
+  G -- plan: writes --> I["/plan-write, with a post-merge check to mark it tried"]
+  H -- once in effect, records --> J["Change marker with action_kind"]
+  I -- ends with --> R
+  J -- ends with --> R["Note marker recording this audit run"]
 ```
 
 ### What the audit says
 
 The skill reads one JSON document and writes a short report in chat:
 
-1. **Since the last audit.** New sessions and tokens since then. For each tried change whose verdict
-   became final since then, the verdict in one line and what it means: worked (keep it), no clear
-   change (revert or try something else), got worse (revert), can't judge (why, from the verdict's
-   detail).
+1. **Since the last audit.** New sessions and tokens since then. Then, for each action with an
+   `attempt`, its current verdict in one line and what it means: collecting (how many sessions
+   to go), worked (keep it), no clear change (revert or try something else), got worse (revert),
+   can't judge (why, from the verdict's detail). A verdict repeats across audits until a new
+   attempt replaces it.
 2. **Top problems.** The `todo` actions, largest `tokens_at_stake` first, at most three. For each:
    - what is wrong: the action's `problem`;
    - why it happens: the concept behind the behavior, from the skill's concepts reference (below);
@@ -126,7 +131,9 @@ The skill reads one JSON document and writes a short report in chat:
    - the suggested fix: `change` and `steps`, and the `note` from a past attempt when there is one.
 3. **Trying.** One line per `trying` action, with its collecting progress.
 4. **Not measured.** One line per `not_measured` action, with its `unmeasured_reason`.
-5. **Ask.** Which problem, if any, to act on.
+5. **Where the tokens go.** One line from `composition` and `startup_context`: the total, the
+   largest parts, and the median startup context, as background for the problems above.
+6. **Ask.** Which problem, if any, to act on.
 
 The concepts reference, `references/concepts.md` in the skill, explains each action kind once, for
 a reader who has not met it: for example that every model call re-sends the whole context, so a
@@ -185,9 +192,8 @@ watching_kinds, title }` there rather than repeating the values in the command.
 | `capture_count`, `session_count` | How much data the report covers |
 | `composition`, `startup_context` | Where tokens go, as in the report object |
 | `insights` | Every action, with all its fields, as in the report object |
-| `changes` | Per change marker: `marker_id`, `title`, `action_kind`, `effective_at`, and its verdict `status` |
 | `data_quality_warnings`, `read_warnings` | As in the report object |
-| `since_last_audit` | `audited_at` (null when no audit has run), `sessions` and `tokens` started after it, and `verdicts`: changes with a final verdict that the last audit did not report |
+| `since_last_audit` | `audited_at` (null when no audit has run), and the `sessions` and `tokens` after it |
 
 The shape is a documented contract in `docs/user/reference/telemetry.md`, so the skill does not
 break when the text report changes. `--format text` is the default and prints today's report.
@@ -202,10 +208,7 @@ At the end of each run, the audit records a `note` marker tagged `telemetry-audi
 roborepo telemetry mark --type note --tag telemetry-audit --title "Telemetry audit"
 ```
 
-Its description lists the change markers whose verdict was final at that run, as
-`reported: <marker_id>, <marker_id>`, copied from the JSON's `changes`. No verdict stores when it
-became final, so `since_last_audit.verdicts` is every change with a final verdict now that the
-latest audit marker does not list. A marker is used because markers are already
+`since_last_audit` counts from the latest such marker. A marker is used because markers are already
 stored, append-only, listed on the Tokens page and by `GET /api/telemetry/markers`, and readable by
 a future page that tracks periodic activity. A `note` marker never takes part in a verdict.
 
@@ -215,10 +218,14 @@ The user's rules, and how each is met:
 
 | Rule | Mechanism |
 | --- | --- |
-| Turning telemetry on turns the audit on; off turns it off | The Settings toggle and `roborepo telemetry enable`/`disable` enable or disable both packages. Disabling disables the audit first |
+| Turning telemetry on turns the audit on; off turns it off | `mutatePackage("telemetry", true)` also enables `telemetry-audit`. `mutatePackage("telemetry", false)` passes `cascade: true`, which already turns off the selected packages that require telemetry |
 | Turning the audit on turns telemetry on when it is off | The `telemetry-audit` package declares `requires: ["telemetry"]` |
-| With telemetry on, turning the audit off leaves telemetry on | Telemetry must be a selected root, not only on because the audit requires it. See Open Questions |
+| With telemetry on, turning the audit off leaves telemetry on | `mutatePackage("telemetry-audit", true)` also selects `telemetry` as a root. With `requires` alone, telemetry would be on only as a dependency and would turn off with the audit |
 | The audit shows under system packages, category Monitoring | `presentation.category: "monitoring"`, ordered after `telemetry` |
+
+Both special cases live in `mutatePackage`, where the Settings toggle, the Packages page and the
+telemetry commands meet, so every path follows the same rules. No other package needs this yet, so
+it stays a special case rather than a new manifest field.
 
 The new package is `globals/packages/telemetry-audit/`, holding one skill, `telemetry-audit`, with
 `invocation: "manual"` and a `/telemetry-audit` slash-command entrypoint for Claude and Codex.
@@ -231,7 +238,7 @@ The new package is `globals/packages/telemetry-audit/`, holding one skill, `tele
 | Package manifest | `globals/packages/telemetry-audit/package.config.json` |
 | JSON report, flag parsing, `--action-kind` | `scripts/cli/telemetry.mjs` |
 | Action lookup by kind, `since_last_audit` | `scripts/cli/telemetry-insights.mjs` (pure functions over the report and markers) |
-| Coupled enable and disable | The telemetry enable and disable entry points in `scripts/cli/telemetry.mjs`, which the Settings toggle already calls |
+| Coupled enable and disable | `mutatePackage` in `scripts/cli/config-mutate.mjs` |
 
 ## Implementation checklist
 
@@ -240,12 +247,11 @@ The new package is `globals/packages/telemetry-audit/`, holding one skill, `tele
 - [ ] Export an action lookup by `kind` from `telemetry-insights.mjs`.
 - [ ] Add `--action-kind` to `roborepo telemetry mark`, filling `metric` and `watching_kinds`.
 - [ ] Add `--format json|text` to `roborepo telemetry report`; refuse `--since` and `--group`.
-- [ ] Compute `since_last_audit` from the latest `telemetry-audit` note marker and its `reported:`
-      list.
+- [ ] Compute `since_last_audit` from the latest `telemetry-audit` note marker.
 - [ ] Add the `telemetry-audit` package and its skill, with `references/concepts.md` covering every
       action kind.
-- [ ] Couple the Settings toggle and `roborepo telemetry enable`/`disable` to both packages.
-- [ ] Settle and build the Open Question on keeping telemetry on.
+- [ ] Couple the two packages in `mutatePackage`: telemetry on enables the audit, telemetry off
+      cascades, the audit on selects telemetry as a root.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
@@ -253,14 +259,14 @@ The new package is `globals/packages/telemetry-audit/`, holding one skill, `tele
 | Behavior | Check |
 | --- | --- |
 | `report --format json` prints valid JSON with the documented fields, and every action field from [[j5rvawzh]] | Extend `scripts/test/telemetry-token-report-check.mjs` over a fixture spool |
-| `since_last_audit` counts only sessions after the latest audit marker, lists only final verdicts that marker does not report, and has a null `audited_at` with no marker | Same check, with and without an audit marker in the fixture |
+| `since_last_audit` counts only sessions and tokens after the latest audit marker, and has a null `audited_at` with no marker | Same check, with and without an audit marker in the fixture |
 | `--since` and `--group` are refused; `--format text` matches today's output | Same check |
 | `mark --action-kind` records `action_kind`, `metric` and `watching_kinds` equal to what **Mark as tried** sends; an unknown kind and a non-change type are refused | Extend `scripts/test/telemetry-marker-cli-check.mjs` |
 | A marker from the command line gives the action a verdict, as a Tokens page marker does | `telemetry-marker-cli-check` asserting `attachActionStatus` sets `attempt` |
 | Every action kind has a concepts entry | A check that compares `ACTION_KINDS` with the headings in `references/concepts.md` |
 | The package and skill are valid and listed under Monitoring | `package-catalog-check`, `skill-structure-check`, `skill-trigger-fixtures-check` |
-| The four switching rules hold | A package-state check enabling and disabling both packages in each order |
-| The Settings toggle turns both on and off | A portal-ui spec for the Settings page |
+| The four switching rules hold | Extend `scripts/test/package-lifecycle-check.mjs`: enable and disable both packages in each order |
+| The Settings toggle turns both on and off | Extend the Settings tests in `scripts/test/portal-ui/portal-ui.spec.mjs` |
 
 The quality of the audit's explanations is judged by a person; it goes under `## Not tested` during
 implementation if no fixture run settles it.
@@ -273,7 +279,6 @@ implementation if no fixture run settles it.
   on the data.
 - `docs/internal/telemetry-internals.md`: `since_last_audit` and the action lookup under "Action
   ranking".
-- The packages reference that lists package ids, if it lists them by hand.
 
 ## Risks
 
@@ -285,15 +290,6 @@ implementation if no fixture run settles it.
   `unmeasured_reason` rather than judging size itself, and says "associated with", never "caused
   by", as `telemetry-marker` does.
 
-## Open Questions
-
-- **How enabling the audit keeps telemetry on.** With plain `requires`, enabling the audit when
-  telemetry is off makes telemetry on only as a dependency, so disabling the audit later turns
-  telemetry off, which breaks the third rule. Options: (a) enabling `telemetry-audit` also selects
-  `telemetry` as a root, as a special case in the telemetry module; (b) a general manifest field
-  meaning "select this required package as a root". Recommendation: (a), since no other package
-  needs it yet. `/plan-promote` settles it against `scripts/cli/packages.mjs`.
-
 ## Decision Log
 
 - The skill ships as its own package that requires `telemetry`, so it can be switched off while
@@ -304,7 +300,11 @@ implementation if no fixture run settles it.
 - The audit runs on demand. Scheduling belongs to a separate effort. (User's choice.)
 - The JSON report is a curated, documented subset of the report object, not the whole object, so
   its contract stays small.
+- An audit shows each tried change's current verdict rather than only verdicts new since the last
+  audit, so no list of reported changes is stored. (User's choice.)
 - `--since` and `--group` are refused rather than left silently ignored; no caller uses them.
+- The package coupling is a special case in `mutatePackage`, not a new manifest field, because no
+  other package needs it.
 
 ## Possible follow-ups
 
