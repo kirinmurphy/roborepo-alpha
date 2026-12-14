@@ -121,7 +121,12 @@ function fitTitle(prefix, description) {
   const head = description.slice(0, room + 1);
   const boundary = head.lastIndexOf(" ");
   const atWord = boundary > 0 ? head.slice(0, boundary).replace(/[\s.,;:!?-]+$/, "") : "";
-  return `${prefix} ${atWord || description.slice(0, room)}${ELLIPSIS}`;
+  return `${prefix} ${atWord || withoutSplitPair(description.slice(0, room))}${ELLIPSIS}`;
+}
+
+// A cut at a UTF-16 index can land inside an emoji's surrogate pair; drop the orphaned half.
+function withoutSplitPair(text) {
+  return /[\uD800-\uDBFF]$/.test(text) ? text.slice(0, -1) : text;
 }
 
 function collapse(text) {

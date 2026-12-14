@@ -99,6 +99,9 @@ assert.ok(longMarked.length <= SESSION_TITLE_MAX, `marked title cut to ${SESSION
 assert.equal(longMarked, "🟡 🐇 /plan-execute: Session Titles Show Whether a Plan…", "cut on a word boundary, marks counted");
 const fullDescription = "a".repeat(SESSION_TITLE_MAX - "/plan-close: ".length);
 assert.ok(markedSessionTitle(`/plan-close: ${fullDescription}`, "✅").endsWith("…"), "a title at the limit is cut to make room for the mark");
+const pairAtCut = markedSessionTitle(`/plan-execute: ${"界".repeat(40)}🐇bb`, "✅");
+assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(pairAtCut), `a mid-word cut never leaves half a surrogate pair: ${JSON.stringify(pairAtCut)}`);
+assert.ok(pairAtCut.length <= SESSION_TITLE_MAX && pairAtCut.endsWith("界…"));
 assert.ok(hasStagePrefix(`⛔ /plan-execute: ${X}`), "a marked stage title still has a stage prefix");
 assert.ok(hasStagePrefix(`✅ 🐇 /plan-execute: ${X}`));
 assert.ok(!hasStagePrefix("✅ My retry work"));
