@@ -2,8 +2,7 @@
 id: plan-session-launching-milestone-2
 next_action: Review Milestone 1 runtime incidents and define the reconciliation and terminal-registry contracts
 blocked_by: []
-depends_on:
-  - plan-session-launching-milestone-1
+depends_on: []
 related: ["plan-session-launching-milestone-1", "plan-session-launching-milestone-3"]
 reviewed_commit: 57f8f2199b6db87d829af8d41e387800518024c9
 ---

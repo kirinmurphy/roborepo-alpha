@@ -1,6 +1,6 @@
 ---
 id: plan-session-launching-milestone-1
-next_action: Define and test the launch-request schema and machine-local session store
+next_action:
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-2", "plan-session-launching-milestone-3"]
@@ -688,3 +688,7 @@ the session domain. This plan still owns request persistence, process control, A
 terminal handoff, and Plan-to-Session UI; none is established by the capability declaration.
 Current lifecycle operations live in `scripts/cli/plans-command.mjs`; do not restore generic portal
 lifecycle mutation. Use `roborepo web` for portal startup and `npm run check` as full parity.
+
+## Archived
+
+2026-12-14: Superseded by "Start and Track Agent Sessions Through T3 Code, Cloudroom or RoboRepo's Own Tools" (0ji5jg0). That plan starts sessions from the plan lifecycle buttons through an orchestrator (native, T3 Code or Cloudroom), and its native orchestrator covers this milestone's macOS launch, status and terminal-open workflow. This plan's background mode with retained output, its required plan link and its separate launch actions are not carried forward.
