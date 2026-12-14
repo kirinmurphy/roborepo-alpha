@@ -485,9 +485,8 @@ file is on the default branch, the jobs that passed in its newest successful pul
 combined. GitHub runs only the `.yml` and `.yaml` files directly in `.github/workflows/`, so a
 workflow file deleted or moved elsewhere (into a subfolder, say) no longer counts. GitHub's
 dynamic workflows, such as CodeQL default setup, run from a repo setting rather than a file, and
-count whenever they are active. They are read
-each time the command runs. A workflow that never runs on pull requests, such as a release or docs
-workflow, adds no check.
+count whenever they are active. The checks are read each time the command runs. A workflow that
+never runs on pull requests, such as a release or docs workflow, adds no check.
 
 The report says where the list came from:
 
